@@ -95,6 +95,9 @@ pub(crate) fn check(generated: &GeneratedLookups, glyph_count: usize, rules_limi
         if !glyphs_ok {
             return refuse(format!("generated lookup {i} names a glyph the font does not have"));
         }
+        if lookup.joined && !i.checked_sub(1).and_then(|p| generated.lookups.get(p)).is_some_and(|before| joins(before, lookup)) {
+            return refuse(format!("generated lookup {i} cannot be part of the lookup before it"));
+        }
         if let Some(problem) = lookup_metrics(lookup).find_map(|m| metric_problem(m, &generated.axes)) {
             return refuse(format!("generated lookup {i}: {problem}"));
         }
@@ -231,6 +234,16 @@ pub(crate) fn order_feature_variations(gsub: &mut Gsub, generated: &GeneratedLoo
     fv.feature_variation_records.sort_by_cached_key(rank);
 }
 
+/// Whether `next` can share the lookup of `before`.
+fn joins(before: &GeneratedLookup, next: &GeneratedLookup) -> bool {
+    let kind = matches!(
+        (&before.rules, &next.rules),
+        (GeneratedRules::MarkToBase { .. }, GeneratedRules::MarkToBase { .. })
+            | (GeneratedRules::MarkToLigature { .. }, GeneratedRules::MarkToLigature { .. })
+    );
+    kind && before.flags == next.flags && before.filter_set == next.filter_set
+}
+
 fn lookup_glyphs(lookup: &GeneratedLookup) -> Box<dyn Iterator<Item = GlyphId16> + '_> {
     match &lookup.rules {
         GeneratedRules::Pair { glyph_pairs, class_pairs } => Box::new(
@@ -303,7 +316,12 @@ pub(crate) struct Provider<'a> {
 impl FeatureProvider for Provider<'_> {
     fn add_features(&self, builder: &mut FeatureBuilder) {
         let generated = self.generated;
-        let ids: Vec<Option<LookupId>> = generated.lookups.iter().map(|l| add_lookup(builder, l, &generated.axes)).collect();
+        // One lookup for each entry and those joined to it, under the index of each.
+        let ids: Vec<Option<LookupId>> = generated
+            .lookups
+            .chunk_by(|_, next| next.joined)
+            .flat_map(|run| std::iter::repeat_n(add_lookup(builder, run, &generated.axes), run.len()))
+            .collect();
         for (key, indices) in &generated.features {
             let lookups: Vec<LookupId> = indices.iter().filter_map(|&i| ids.get(i).copied().flatten()).collect::<BTreeSet<_>>().into_iter().collect();
             if !lookups.is_empty() {
@@ -449,7 +467,9 @@ fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangSys)) {
 }
 
 /// Adds one lookup; `None` when it has no rules, which fea-rs cannot build.
-fn add_lookup(builder: &mut FeatureBuilder, lookup: &GeneratedLookup, axes: &[Tag]) -> Option<LookupId> {
+/// Adds the lookup of an entry and those joined to it ([`GeneratedLookup::joined`]).
+fn add_lookup(builder: &mut FeatureBuilder, run: &[GeneratedLookup], axes: &[Tag]) -> Option<LookupId> {
+    let lookup = run.first()?;
     let value = |v: &Value| value(v, axes);
     let anchor = |a: &Anchor| anchor(a, axes);
     let mut bits = lookup.flags.0;
@@ -458,7 +478,6 @@ fn add_lookup(builder: &mut FeatureBuilder, lookup: &GeneratedLookup, axes: &[Ta
     }
     let flags = LookupFlag::from_bits_truncate(bits);
     let filter: Option<GlyphSet> = lookup.filter_set.as_ref().map(|s| s.iter().copied().collect());
-    let class = lookup.class.as_str();
     match &lookup.rules {
         GeneratedRules::Pair { glyph_pairs, class_pairs } => {
             let mut sub = PairPosBuilder::default();
@@ -470,17 +489,30 @@ fn add_lookup(builder: &mut FeatureBuilder, lookup: &GeneratedLookup, axes: &[Ta
             }
             (!sub.is_empty()).then(|| builder.add_lookup(PendingLookup::new(vec![sub], flags, filter)))
         }
-        GeneratedRules::MarkToBase { marks, bases } => {
-            if marks.is_empty() || bases.is_empty() {
+        GeneratedRules::MarkToBase { .. } => {
+            // An entry without marks or bases adds nothing: the mark writers leave it out.
+            let parts: Vec<_> = run
+                .iter()
+                .filter_map(|l| match &l.rules {
+                    GeneratedRules::MarkToBase { marks, bases } if !marks.is_empty() && !bases.is_empty() => Some((l.class.as_str(), marks, bases)),
+                    _ => None,
+                })
+                .collect();
+            if parts.is_empty() {
                 return None;
             }
             let mut sub = MarkToBaseBuilder::default();
-            for (g, a) in marks {
-                // A mark already in the lookup keeps its first anchor, as the mark writers do.
-                let _ = sub.insert_mark(*g, class, anchor(a));
+            // The builder numbers classes from the marks, so bases come after them.
+            for (class, marks, _) in &parts {
+                for (g, a) in marks.iter() {
+                    // A mark already in the lookup keeps its first anchor, as the mark writers do.
+                    let _ = sub.insert_mark(*g, class, anchor(a));
+                }
             }
-            for (g, a) in bases {
-                sub.insert_base(*g, class, anchor(a));
+            for (class, _, bases) in &parts {
+                for (g, a) in bases.iter() {
+                    sub.insert_base(*g, class, anchor(a));
+                }
             }
             Some(builder.add_lookup(PendingLookup::new(vec![sub], flags, filter)))
         }
@@ -490,24 +522,36 @@ fn add_lookup(builder: &mut FeatureBuilder, lookup: &GeneratedLookup, axes: &[Ta
             }
             let mut sub = MarkToMarkBuilder::default();
             for (g, a) in marks {
-                let _ = sub.insert_mark1(*g, class, anchor(a));
+                let _ = sub.insert_mark1(*g, &lookup.class, anchor(a));
             }
             for (g, a) in bases {
-                sub.insert_mark2(*g, class, anchor(a));
+                sub.insert_mark2(*g, &lookup.class, anchor(a));
             }
             Some(builder.add_lookup(PendingLookup::new(vec![sub], flags, filter)))
         }
-        GeneratedRules::MarkToLigature { marks, ligatures } => {
-            if marks.is_empty() || ligatures.is_empty() {
+        GeneratedRules::MarkToLigature { .. } => {
+            let parts: Vec<_> = run
+                .iter()
+                .filter_map(|l| match &l.rules {
+                    GeneratedRules::MarkToLigature { marks, ligatures } if !marks.is_empty() && !ligatures.is_empty() => {
+                        Some((l.class.as_str(), marks, ligatures))
+                    }
+                    _ => None,
+                })
+                .collect();
+            if parts.is_empty() {
                 return None;
             }
             let mut sub = MarkToLigBuilder::default();
-            for (g, a) in marks {
-                let _ = sub.insert_mark(*g, class, anchor(a));
+            for (class, marks, _) in &parts {
+                for (g, a) in marks.iter() {
+                    let _ = sub.insert_mark(*g, class, anchor(a));
+                }
             }
-            for (g, components) in ligatures {
-                let components = components.iter().map(|c| c.iter().map(|a| (class.to_string(), anchor(a))).collect()).collect();
-                sub.add_ligature_components_directly(*g, components);
+            for (class, _, ligatures) in &parts {
+                for (g, components) in ligatures.iter() {
+                    sub.insert_ligature(*g, class, components.iter().map(|c| c.as_ref().map(&anchor)).collect());
+                }
             }
             Some(builder.add_lookup(PendingLookup::new(vec![sub], flags, filter)))
         }
