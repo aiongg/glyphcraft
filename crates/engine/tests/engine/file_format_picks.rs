@@ -39,6 +39,8 @@ fn unnecessary(path: &std::path::Path) -> usize {
 fn a_ufo_saved_into_another_folder_keeps_its_image_names() {
     let dir = temp_dir("format-picks-images");
     let mut s = document();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("one/X.ufo")}));
+    // In a UFO's document a bare name is a file of its images folder, there or missing.
     s.edit("image", |font| {
         let mut g = font.glyph_mut("A").unwrap();
         let layer = g.layers.first_mut().unwrap();
@@ -46,7 +48,7 @@ fn a_ufo_saved_into_another_folder_keeps_its_image_names() {
         Ok(())
     })
     .unwrap();
-    run(&mut s, "file.saveAs", json!({"path": dir.join("one/X.ufo")}));
+    run(&mut s, "file.save", json!({}));
     run(&mut s, "file.saveAs", json!({"path": dir.join("two/deeper/Y.ufo")}));
     let font = s.font().unwrap();
     let image = font.glyph("A").unwrap().layers.first().unwrap().info.image.clone().unwrap();

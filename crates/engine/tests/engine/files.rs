@@ -1383,16 +1383,24 @@ fn save_as_writes_a_ufo_3_as_a_ufo_2() {
 /// has no image shapes, and the loss report says so. A UFO keeps the shapes and their places.
 #[test]
 fn image_shapes_are_the_layer_image_in_version_3_and_stay_shapes_in_a_ufo() {
+    use glyphcraft_engine::imagery::{Rgba8, to_png};
     use glyphcraft_engine::model::{Image, Shape};
     let dir = temp("image-shapes");
+    let names = ["a.png", "b.png"];
+    for (name, red) in names.into_iter().zip([10, 20]) {
+        let png = to_png(&Rgba8 { width: 1, height: 1, pixels: vec![red, 0, 0, 255] }).unwrap();
+        std::fs::write(dir.join(name), png).unwrap();
+    }
     for (path, version) in [(dir.join("Img.glyphs"), 3), (dir.join("Img.ufo"), 3)] {
         // A fresh document for each format: a save leaves the document as it was written.
         let mut s = Session::with_document();
         s.edit("images", |f| {
             let mut g = f.glyph_mut("A")?;
             let layer = g.layers.first_mut().unwrap();
-            for name in ["a.png", "b.png"] {
-                layer.shapes.push(Shape::Image(Box::new(Image { path: Some(name.into()), ..Default::default() })));
+            for name in names {
+                // Absolute, as a document never saved stores the files placed in it.
+                let file = dir.join(name).to_str().unwrap().to_string();
+                layer.shapes.push(Shape::Image(Box::new(Image { path: Some(file), ..Default::default() })));
             }
             Ok(())
         })
