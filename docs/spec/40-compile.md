@@ -161,6 +161,13 @@ last (`compile.feaTableOverrides`).
 ### 1.6 Layout compile
 
 1. Parse and validate feature code once against the final glyph order (`compile.featureCompilation`).
+   A UFO master whose `features.fea` differs from the default source's: its static build and
+   interpolatable master compile its own file; an instance between masters compiles the default's.
+   A variable font compiles one text. The files are compared token by token without comments and
+   white space, and where only numbers of value records, anchors and ligature carets differ, each
+   becomes a variable value with one number per master. Any other difference keeps the default
+   source's code, with a warning naming the master and line. Code changed since the designspace
+   was read replaces every master's file.
 2. Decide which generated features run and where their lookups land
    (`compile.featureWriterModes`).
 3. Generate kerning: resolve pair values per master (`compile.kernValueLookup`), reconcile

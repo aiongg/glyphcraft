@@ -336,6 +336,8 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
         ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
     }
     out.kerning = Arc::new(interpolate_kerning(font, &weights.x, &origin.id)?);
+    // An instance compiles the default source's feature code, as fontmake's instancer keeps it.
+    master.extra.remove(glyphcraft_model::Family::Ufo, glyphcraft_model::feature_text::UFO_FEATURES);
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     Ok((out, notes))
