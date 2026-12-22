@@ -207,7 +207,7 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
         Some(other) => return Err(p.bad(format!("`overlap` is \"auto\", \"all\" or \"none\", not `{other}`"))),
     };
     let overlap_list: BTreeSet<String> = p.opt_strings("overlapGlyphs")?.unwrap_or_default().into_iter().map(str::to_string).collect();
-    let options = Options {
+    let mut options = Options {
         no_flex: !p.bool_or("flex", true)?,
         no_hint_sub: !p.bool_or("hintSubstitution", true)?,
         max_segments,
@@ -234,6 +234,9 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
             Some(text) => Some(fontinfo::parse(text, &base, &names, 2.0 * upm, -upm).map_err(|e| p.bad(format!("`fontinfo`: {e}")))?),
             None => None,
         };
+        if let Some(info) = &info {
+            info.add_counter_glyphs(&mut options);
+        }
         dicts.push((base, info));
     }
 
