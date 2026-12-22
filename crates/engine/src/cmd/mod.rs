@@ -285,6 +285,7 @@ pub mod related;
 mod reporter_draw;
 mod rules_schema;
 mod script;
+mod script_module;
 mod segment_reshape;
 mod selections;
 pub mod status;
@@ -691,6 +692,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     plugin_manager::specs,
     reporter_draw::specs,
     script::specs,
+    script_module::specs,
     url::specs,
     detect::specs,
     expressions::specs,

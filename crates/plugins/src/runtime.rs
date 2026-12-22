@@ -5,7 +5,7 @@
 //! run, and the reporter deadline is added.
 //!
 //! Loading checks the size, compiles the module with full validation, refuses any import, checks
-//! the exports and their types, calls `fc_abi_version` (must be [`ABI_VERSION`]) and
+//! the exports and their types, calls `fc_abi_version` (must be 1 to [`ABI_VERSION`]) and
 //! `fc_manifest`, and parses the manifest. Each [`Plugin::call`] makes a fresh store and
 //! instance, copies the input and parameters into memory through `fc_alloc`, runs `fc_run` with
 //! fuel handed out in slices (between slices the native build checks the wall clock), and copies
@@ -25,8 +25,11 @@ use crate::error::{
 use crate::manifest::{Kind, Manifest};
 use crate::{Error, Result};
 
-/// The module ABI version this host implements (`fc_abi_version` must return it).
-pub const ABI_VERSION: i32 = 1;
+/// The newest module ABI version this host implements; it runs modules of every version from 1 on.
+/// Version 2 adds script modules and changes nothing for the other kinds.
+pub const ABI_VERSION: i32 = 2;
+/// The first ABI version with script modules.
+pub const SCRIPT_ABI_VERSION: i32 = 2;
 
 /// Fuel handed out per slice; between slices the native build checks the deadline.
 const FUEL_SLICE: u64 = 20_000_000;
@@ -76,7 +79,7 @@ impl Limits {
     pub fn for_kind(kind: Kind) -> Self {
         match kind {
             Kind::Reporter => Self { wall_time_ms: REPORTER_WALL_TIME_MS, ..Self::default() },
-            Kind::Filter | Kind::Check => Self::default(),
+            Kind::Filter | Kind::Check | Kind::Script => Self::default(),
         }
     }
 }
@@ -198,8 +201,8 @@ impl Plugin {
         let mut live = p.guarded(|| p.instantiate(&p.limits))?;
         let version: TypedFunc<(), i32> = live.func("fc_abi_version")?;
         let v = p.guarded(|| p.call_func(&mut live, &version, (), p.limits.fuel_base, &deadline))?;
-        if v != ABI_VERSION {
-            return Err(Error::Abi(format!("fc_abi_version returned {v}; this host implements version {ABI_VERSION}")));
+        if !(1..=ABI_VERSION).contains(&v) {
+            return Err(Error::Abi(format!("fc_abi_version returned {v}; this host implements versions 1 to {ABI_VERSION}")));
         }
         let manifest: TypedFunc<(), i64> = live.func("fc_manifest")?;
         let packed = p.guarded(|| p.call_func(&mut live, &manifest, (), p.limits.fuel_base, &deadline))?;
@@ -208,6 +211,9 @@ impl Plugin {
             e => e,
         })?;
         p.manifest = Manifest::parse(&text)?;
+        if p.manifest.kind == Kind::Script && v < SCRIPT_ABI_VERSION {
+            return Err(Error::Abi(format!("script modules need ABI version {SCRIPT_ABI_VERSION}; fc_abi_version returned {v}")));
+        }
         // The other exports must exist with the right types.
         live.func::<i32, i32>("fc_alloc")?;
         live.func::<RunArgs, i64>("fc_run")?;
@@ -244,7 +250,8 @@ impl Plugin {
     /// Runs `fc_run` once on `input` (the kind's input JSON) and `params` (the parameter object
     /// as JSON) in a fresh instance under the module's limits, and returns the output bytes
     /// unparsed. Parse them with the kind's parser ([`crate::layer_json::FilterOutput::parse`],
-    /// [`crate::reporter::Drawing::parse`], [`crate::check::parse_findings`]).
+    /// [`crate::reporter::Drawing::parse`], [`crate::check::parse_findings`]); [`crate::script::run`]
+    /// calls scripts.
     pub fn call(&self, input: &[u8], params: &[u8]) -> Result<Vec<u8>> {
         self.call_limited(input, params, &self.limits)
     }

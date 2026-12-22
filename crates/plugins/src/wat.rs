@@ -1,7 +1,8 @@
 //! Small modules in WebAssembly text (WAT) for tests and the authoring guide: the ABI skeleton,
-//! a few JSON helpers, and four working modules (a filter that shifts every node, a reporter that
-//! draws the bounding box, a check that flags every path, a check of licence names). Tests turn the text into binaries with
-//! the `wat` crate.
+//! a few JSON helpers, and six working modules (a filter that shifts every node, a reporter that
+//! draws the bounding box, a check that flags every path, a check of licence names, a script that
+//! adds small-cap glyphs and one that doubles a width). Tests turn the text into binaries with the
+//! `wat` crate.
 //!
 //! The skeleton ([`module`], [`returning`], [`manifest`], [`string`]) is ported from
 //! VectorCraft's `crates/plugins/src/wat.rs` (MIT OR Apache-2.0, the same owner; see `NOTICE`)
@@ -337,4 +338,75 @@ pub fn license_check(id: &str) -> String {
     (call $pack (local.get $out) (i32.sub (local.get $o) (local.get $out)))"#
     );
     module(&man, &run, &format!("{HELPERS}\n{data}"), 1)
+}
+
+/// The manifest of a script module `id` whose steps may run `commands`.
+pub fn script_manifest(id: &str, commands: &[&str]) -> String {
+    let commands = commands.iter().map(|c| format!("\"{c}\"")).collect::<Vec<_>>().join(",");
+    format!(r#"{{"id":"{id}","name":"Test {id}","version":"1","kind":"script","commands":[{commands}]}}"#)
+}
+
+/// A script module that always returns `output`.
+pub fn script_returning(id: &str, commands: &[&str], output: &str) -> String {
+    let run = format!("(i64.or (i64.shl (i64.const {}) (i64.const 32)) (i64.const {OUTPUT_AT}))", output.len());
+    let extra = format!(r#"(data (i32.const {OUTPUT_AT}) "{}")"#, string(output));
+    let pages = (OUTPUT_AT + output.len()).div_ceil(0x1_0000) + 1;
+    module_abi(2, &script_manifest(id, commands), &run, &extra, u32::try_from(pages).unwrap_or(u32::MAX))
+}
+
+/// A script that adds an empty `.sc` glyph for every glyph named with one lowercase letter.
+pub fn small_caps_script(id: &str) -> String {
+    let man = script_manifest(id, &["glyph.newGlyph"]);
+    let (data, s) = strings(&[r#"{"name":""#, r#"{"steps":["#, ",", r#"{"command":"glyph.newGlyph","params":{"name":""#, r#".sc"}}"#, "]}"]);
+    let (key, head, comma, open, close, tail) = (arg(&s, 0), arg(&s, 1), arg(&s, 2), arg(&s, 3), arg(&s, 4), arg(&s, 5));
+    // A step is 53 bytes and a comma, from a glyph entry of at least 40.
+    let run = format!(
+        r#"(local $p i32) (local $end i32) (local $out i32) (local $o i32) (local $c i32) (local $n i32)
+    (local.set $p (local.get $in))
+    (local.set $end (i32.add (local.get $in) (local.get $il)))
+    (local.set $out (call $alloc (i32.add (i32.mul (local.get $il) (i32.const 2)) (i32.const 64))))
+    (local.set $o (call $put (local.get $out) {head}))
+    (block $done (loop $next
+      (local.set $p (call $find (local.get $p) (local.get $end) {key}))
+      (br_if $done (i32.lt_s (local.get $p) (i32.const 0)))
+      (local.set $p (i32.add (local.get $p) (i32.const 9)))
+      (local.set $c (i32.load8_u (local.get $p)))
+      (if (i32.and (i32.lt_u (i32.sub (local.get $c) (i32.const 97)) (i32.const 26))
+                   (i32.eq (i32.load8_u (i32.add (local.get $p) (i32.const 1))) (i32.const 34)))
+        (then
+          (if (local.get $n) (then (local.set $o (call $put (local.get $o) {comma}))))
+          (local.set $n (i32.const 1))
+          (local.set $o (call $put (local.get $o) {open}))
+          (i32.store8 (local.get $o) (local.get $c))
+          (local.set $o (i32.add (local.get $o) (i32.const 1)))
+          (local.set $o (call $put (local.get $o) {close}))))
+      (br $next)))
+    (local.set $o (call $put (local.get $o) {tail}))
+    (call $pack (local.get $out) (i32.sub (local.get $o) (local.get $out)))"#
+    );
+    module_abi(2, &man, &run, &format!("{HELPERS}\n{data}"), 1)
+}
+
+/// A script that asks for the master layers of the glyph `a`, then doubles the advance width of
+/// the first (whole numbers).
+pub fn double_width_script(id: &str) -> String {
+    let man = script_manifest(id, &["spacing.setWidth"]);
+    let (data, s) = strings(&[
+        r#""width":"#,
+        r#"{"layers":[{"glyph":"a"}],"log":["reading a"]}"#,
+        r#"{"steps":[{"command":"spacing.setWidth","params":{"glyphs":["a"],"value":"#,
+        r#"}}],"log":["doubled"]}"#,
+    ]);
+    let (key, ask, head, tail) = (arg(&s, 0), arg(&s, 1), arg(&s, 2), arg(&s, 3));
+    let run = format!(
+        r#"(local $p i32) (local $out i32) (local $o i32)
+    (local.set $p (call $find (local.get $in) (i32.add (local.get $in) (local.get $il)) {key}))
+    (if (i32.lt_s (local.get $p) (i32.const 0)) (then (return (call $pack {ask}))))
+    (local.set $out (call $alloc (i32.const 1024)))
+    (local.set $o (call $put (local.get $out) {head}))
+    (local.set $o (call $int (local.get $o) (i64.mul (call $num (i32.add (local.get $p) (i32.const 8))) (i64.const 2))))
+    (local.set $o (call $put (local.get $o) {tail}))
+    (call $pack (local.get $out) (i32.sub (local.get $o) (local.get $out)))"#
+    );
+    module_abi(2, &man, &run, &format!("{HELPERS}\n{data}"), 1)
 }

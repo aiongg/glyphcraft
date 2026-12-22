@@ -56,8 +56,9 @@ Each step is a command with the parameters it takes anywhere else. `commands.lis
 `glyphcraft-cli commands`) lists every command with its parameters.
 
 These commands cannot be steps: `edit.undo`, `edit.redo`, `script.recordMacro`,
-`script.rerunLast` and `script.repeatLastAction`. Undo and redo act on history outside the
-macro's own undo step, and the others would make a macro depend on what ran before it.
+`script.rerunLast`, `script.repeatLastAction` and `script.allowCommands`. Undo and redo act on
+history outside the macro's own undo step, only the user allows a script module its commands, and
+the others would make a macro depend on what ran before it.
 
 ## Arguments
 

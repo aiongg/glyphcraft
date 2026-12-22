@@ -210,6 +210,7 @@
 "script.rerunLast" = "Runs the last macro again on the current selection."
 "script.repeatLastAction" = "Repeats the last macro or set of actions on the current selection."
 "script.runActionSet" = "Runs a saved or given set of commands one after another."
+"script.allowCommands" = "Lets a script module run the commands it lists."
 "script.saveActionSet" = "Saves a set of commands as a macro file."
 "script.recordMacro" = "Records the changes you make so that you can replay them as a macro."
 "script.openScriptsFolder" = "Shows the folder where your macros are kept."
