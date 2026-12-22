@@ -448,7 +448,8 @@ impl Cell<'_> {
             Column::Note => glyph.info.note.lines().next().unwrap_or_default().to_string(),
             Column::Components => components(glyph, self.master).join(", "),
             Column::LastChanged => glyph.info.last_change.clone().unwrap_or_default(),
-            Column::Lsb | Column::Rsb | Column::Width => self.number(column).map(|n| format!("{}", n.round())).unwrap_or_default(),
+            // Adding 0.0 turns the -0 that -0.4 rounds to into 0.
+            Column::Lsb | Column::Rsb | Column::Width => self.number(column).map(|n| format!("{}", n.round() + 0.0)).unwrap_or_default(),
             Column::LeftGroup => glyph.kern_groups.left.clone().unwrap_or_default(),
             Column::RightGroup => glyph.kern_groups.right.clone().unwrap_or_default(),
             Column::Status => self.status.map(|d| d.name.clone()).unwrap_or_default(),
