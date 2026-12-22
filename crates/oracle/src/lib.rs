@@ -21,6 +21,8 @@
 
 pub mod allow;
 pub mod cache;
+mod cff;
+mod color;
 pub mod compare;
 pub mod corpus;
 pub mod evaluate;
@@ -31,6 +33,7 @@ pub mod outline;
 pub mod report;
 mod rule_order;
 pub mod tools;
+mod values;
 pub mod variable;
 
 #[cfg(test)]
