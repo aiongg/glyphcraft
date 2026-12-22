@@ -209,7 +209,7 @@ pub(super) struct Line {
     /// The font the glyphs are drawn from: the document's, or the instance's view.
     pub view: Arc<Font>,
     /// Each glyph drawn with the layer it was drawn from, where it stands, and the layer's identity for reporter
-    /// drawings; filled only when `reporters` is given.
+    /// drawings; filled only when the render draws reporters.
     pub placed: Vec<Placed>,
 }
 
@@ -428,7 +428,7 @@ pub(super) fn filled(font: &Font, corners: &OpenCorners, master: &str, name: &st
 }
 
 /// The line the parameters ask for. `invert` draws Master Colors for a dark ground.
-pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec<String>) -> Result<Line> {
+pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool, warnings: &mut Vec<String>) -> Result<Line> {
     let font = Arc::clone(&s.doc()?.font);
     let mut items = items(p, &font, warnings)?;
     let mut place = place(p, &font)?;
@@ -552,7 +552,6 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
         view: Arc::clone(&view),
         placed: Vec::new(),
     };
-    let want_placed = p.opt_strings("reporters")?.is_some_and(|r| !r.is_empty());
     let place_key = format!("{place:?}");
     let mut left_out = false;
     let mut last_item = None;
@@ -923,7 +922,7 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
     };
 
     let mut warnings = Vec::new();
-    let drawn_line = line(s, &fp, false, &mut warnings)?;
+    let drawn_line = line(s, &fp, false, false, &mut warnings)?;
     let source = match (shows, instance) {
         (Shows::Instance, Some(i)) => instance_key(&font, i),
         (Shows::Location, _) => "location".to_string(),

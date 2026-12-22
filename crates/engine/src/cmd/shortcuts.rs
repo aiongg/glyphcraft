@@ -9,9 +9,12 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::settings::Reserved;
-use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, Platform, display, meet, system};
+use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, Platform, arg_key, arg_params, display, meet, read_arg, system};
 use crate::window_commands::{self, WINDOW_COMMANDS};
+use glyphcraft_plugins::Kind;
 
+/// Most entries whose macro or module is gone that `problems` names.
+const MAX_GONE_NAMED: usize = 64;
 /// Longest search text, in characters.
 const MAX_SEARCH_CHARS: usize = 128;
 /// Largest file of shortcuts read, in bytes.
@@ -24,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Shortcuts",
             [],
             None,
-            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one; fixed ones cannot be changed, and params is what a numbered key runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
+            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area; every macro of the Macros folder under Script and every filter module under Filter, each with the params (script.run {macro}, plugin.runFilter {id}) its shortcut runs. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one; fixed ones cannot be changed, and params is what the row runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read and those whose macro or filter module is gone (kept, and listed) → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
             always,
             list
         ),
@@ -33,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Shortcut",
             [],
             None,
-            "{command: id, shortcut: string in Mac notation (Cmd+Alt+K: at least one modifier and a key), replace?: bool} give a command a keyboard shortcut in place of its own. When another command that can get the same press has it, or the system keeps it, nothing changes and the reply says which (set false); with replace true it is taken from those commands, unless one of them is fixed → {command, shortcut, set, conflicts: [{command, label, fixed?}], system?}",
+            "{command: id, params?: {macro} for script.run or {id} for plugin.runFilter (the shortcut of that macro or filter module), shortcut: string in Mac notation (Cmd+Alt+K: at least one modifier and a key), replace?: bool} give a command a keyboard shortcut in place of its own. When another command that can get the same press has it, or the system keeps it, nothing changes and the reply says which (set false); with replace true it is taken from those commands, unless one of them is fixed → {command, params?, shortcut, set, conflicts: [{command, params?, label, fixed?}], system?}",
             always,
             set
         ),
@@ -42,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Shortcut",
             [],
             None,
-            "{command: id} take a command's keyboard shortcut away, so that no combination runs it → {command, shortcut: null}",
+            "{command: id, params?: object (as settings.setShortcut takes it)} take a command's keyboard shortcut away, so that no combination runs it → {command, params?, shortcut: null}",
             always,
             remove
         ),
@@ -51,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reset Shortcut",
             [],
             None,
-            "{command?: id, replace?: bool} give a command its built-in keyboard shortcut back, or every command without one. When another command has the built-in shortcut now, nothing changes and conflicts names it, unless replace is true, which takes it back → {reset: [id], conflicts: [{command, label, fixed?}]}",
+            "{command?: id, params?: object (as settings.setShortcut takes it), replace?: bool} give a command its built-in keyboard shortcut back, or every command without one. When another command has the built-in shortcut now, nothing changes and conflicts names it, unless replace is true, which takes it back → {reset: [id, or {command, params} for a macro or a filter], conflicts: [{command, params?, label, fixed?}]}",
             always,
             reset
         ),
@@ -60,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Import Shortcuts",
             [],
             None,
-            "{path?: a file settings.exportShortcuts wrote, shortcuts?: [{command, shortcut: string in Mac notation, or \"\" for none}] (exactly one of the two)} replace every keyboard shortcut of the user's own by this set. Entries that cannot be read, that the system keeps, or that a fixed key has are left out and named; one for a command this build does not have is kept → {imported, problems: [string]}",
+            "{path?: a file settings.exportShortcuts wrote, shortcuts?: [{command, params?, shortcut: string in Mac notation, or \"\" for none}] (exactly one of the two), keepParams?: bool} replace every keyboard shortcut of the user's own by this set; keepParams keeps the stored macro and filter shortcuts the set neither names nor takes the keys of. Entries that cannot be read, that the system keeps, or that a fixed key has are left out and named; one for a command this build does not have, or for a macro or filter module that is not there, is kept and named → {imported, problems: [string]}",
             always,
             import
         ).files(const { &[FileParam::read("path")] }),
@@ -78,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Resolve Shortcut",
             [],
             None,
-            "{key: a key name (S, Return, Left, F5, +), cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\" | \"editView\" | \"textMode\" (default editView), tool?: tool id (default select), platform?: \"mac\" | \"windows\" | \"linux\" (default this one; for display only)} the engine command a key combination runs there: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the tool. A shortcut of the user's own comes before a built-in one, then the command whose when is narrowest. source says whose shortcut it is; display is the shortcut as menus on `platform` show it; system says what the operating system does with the combination, and blocked that no application receives it → {command, label, shortcut, display, source: \"custom\" | \"builtin\", system?: {reason, blocked}} or {command: null, system?}",
+            "{key: a key name (S, Return, Left, F5, +), cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\" | \"editView\" | \"textMode\" (default editView), tool?: tool id (default select), platform?: \"mac\" | \"windows\" | \"linux\" (default this one; for display only)} the engine command a key combination runs there: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the tool. A shortcut of the user's own comes before a built-in one, then the command whose when is narrowest. source says whose shortcut it is; display is the shortcut as menus on `platform` show it; system says what the operating system does with the combination, and blocked that no application receives it → {command, params? (what to run it with), label, shortcut, display, source: \"custom\" | \"builtin\", system?: {reason, blocked}} or {command: null, system?}",
             always,
             resolve_shortcut
         ),
@@ -129,7 +132,12 @@ fn resolve_shortcut(s: &mut Session, v: &Value) -> Result<Value> {
     match crate::shortcuts::resolve(&chord, &custom, place, tool) {
         Some(found) => {
             out.insert("command".into(), json!(found.command));
-            out.insert("label".into(), json!(found.label));
+            let arg = found.params.as_ref().and_then(|params| read_arg(found.command, params).ok());
+            let name = arg.and_then(|arg| installed(s, found.command, &arg));
+            out.insert("label".into(), json!(name.map_or(found.label, |found| found.label)));
+            if let Some(params) = found.params {
+                out.insert("params".into(), params);
+            }
             out.insert("display".into(), json!(display(&found.shortcut, platform)));
             out.insert("shortcut".into(), json!(found.shortcut));
             out.insert("source".into(), json!(if found.custom { "custom" } else { "builtin" }));
@@ -156,6 +164,10 @@ struct Action {
     allowed: bool,
     /// What a numbered key runs its command with.
     params: Option<Value>,
+    /// The macro or filter module the shortcut runs ([`arg_key`]).
+    arg: Option<String>,
+    /// The macro or filter module is not there.
+    gone: bool,
 }
 
 /// The section the tools' letters are listed under.
@@ -176,11 +188,22 @@ impl Action {
             fixed: true,
             allowed: true,
             params: None,
+            arg: None,
+            gone: false,
         }
     }
 
+    fn customized(&self, custom: &Custom) -> bool {
+        !self.fixed && custom.get_for(&self.id, self.arg.as_deref()).is_some()
+    }
+
+    /// Whether this is the command of `id` with `arg`.
+    fn is(&self, id: &str, arg: Option<&str>) -> bool {
+        self.id == id && self.arg.as_deref() == arg
+    }
+
     fn shortcut(&self, custom: &Custom) -> Option<String> {
-        if self.fixed { self.default.clone() } else { custom.shortcut(&self.id, self.default.as_deref()) }
+        if self.fixed { self.default.clone() } else { custom.shortcut_for(&self.id, self.arg.as_deref(), self.default.as_deref()) }
     }
 }
 
@@ -220,6 +243,8 @@ fn table_actions() -> Vec<Action> {
             fixed: false,
             allowed: true,
             params: None,
+            arg: None,
+            gone: false,
         })
         .collect();
     let tools = glyphcraft_tools::TOOLS.iter().filter(|t| !t.shortcut.is_empty());
@@ -234,9 +259,70 @@ fn table_actions() -> Vec<Action> {
     out
 }
 
-/// The engine's commands that change or show something, then the window's: the list a window handed over, else the
-/// table's.
-fn actions(s: &Session) -> Vec<Action> {
+/// A macro or filter module a shortcut can name.
+struct Installed {
+    /// The name the shortcut stores: a macro's path in the Macros folder, or a module's id.
+    arg: String,
+    label: String,
+    allowed: bool,
+}
+
+/// The macro or filter module `name` means for `command`; a macro goes by its path, path without extension or title.
+fn installed(s: &Session, command: &str, name: &str) -> Option<Installed> {
+    let ext = s.extensions();
+    match arg_key(command)? {
+        "macro" => {
+            let (path, _) = ext.find_macro(name)?;
+            ext.macros.iter().find(|e| e.path == path).map(|e| Installed { arg: e.path.clone(), label: e.title.clone(), allowed: e.error.is_none() })
+        }
+        _ => ext.registry.get(name).filter(|m| m.plugin.kind() == Kind::Filter).map(|m| Installed {
+            arg: name.to_string(),
+            label: m.plugin.manifest().name.clone(),
+            allowed: ext.runnable(name, Kind::Filter).is_ok(),
+        }),
+    }
+}
+
+/// The action of the macro or filter module `arg`; `found` is `None` when it is not there.
+fn module_action(command: &str, arg: &str, found: Option<Installed>) -> Action {
+    let macro_ = arg_key(command) == Some("macro");
+    let gone = found.is_none();
+    let (label, allowed) = found.map_or_else(|| (arg.to_string(), false), |f| (f.label, f.allowed));
+    Action {
+        id: command.to_string(),
+        label,
+        section: if macro_ { "Script" } else { "Filter" }.to_string(),
+        default: None,
+        when: None,
+        menu: !gone,
+        fixed: false,
+        allowed,
+        params: arg_params(command, arg),
+        arg: Some(arg.to_string()),
+        gone,
+    }
+}
+
+/// Every macro of the Macros folder and every filter module, then the entries of `custom` for ones that are gone.
+fn module_actions(s: &Session, custom: &Custom) -> Vec<Action> {
+    let ext = s.extensions();
+    let macros = ext.macros.iter().map(|e| ("script.run", e.path.clone()));
+    let filters = ext.registry.list().iter().filter(|m| m.plugin.kind() == Kind::Filter);
+    let filters = filters.map(|m| ("plugin.runFilter", m.plugin.id().to_string()));
+    let mut out: Vec<Action> = macros.chain(filters).map(|(command, arg)| module_action(command, &arg, installed(s, command, &arg))).collect();
+    let gone: Vec<Action> = custom
+        .entries()
+        .filter_map(|(command, arg, _)| Some((command, arg?)))
+        .filter(|(command, arg)| !out.iter().any(|a| a.is(command, Some(*arg))))
+        .map(|(command, arg)| module_action(command, arg, None))
+        .collect();
+    out.extend(gone);
+    out
+}
+
+/// The engine's commands that change or show something, then the window's (the list a window handed over, else the
+/// table's), then the macros and filter modules, those `custom` names included.
+fn actions(s: &Session, custom: &Custom) -> Vec<Action> {
     let engine = command_specs().iter().filter(|spec| spec.journal).map(|spec| Action {
         id: spec.id.to_string(),
         label: spec.label.to_string(),
@@ -247,9 +333,11 @@ fn actions(s: &Session) -> Vec<Action> {
         fixed: false,
         allowed: (spec.enabled)(s).is_ok(),
         params: None,
+        arg: None,
+        gone: false,
     });
     if s.window_commands().is_empty() {
-        return engine.chain(table_actions()).collect();
+        return engine.chain(table_actions()).chain(module_actions(s, custom)).collect();
     }
     let window = s.window_commands().iter().map(|w| Action {
         id: w.id.clone(),
@@ -261,8 +349,10 @@ fn actions(s: &Session) -> Vec<Action> {
         fixed: w.fixed,
         allowed: true,
         params: None,
+        arg: None,
+        gone: false,
     });
-    engine.chain(window).collect()
+    engine.chain(window).chain(module_actions(s, custom)).collect()
 }
 
 fn list(s: &mut Session, v: &Value) -> Result<Value> {
@@ -274,10 +364,13 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     let platform = requested_platform(&p)?;
     let search: String = p.opt_str("search")?.unwrap_or_default().chars().take(MAX_SEARCH_CHARS).collect::<String>().to_lowercase();
     let custom = Custom::of(s.settings());
-    let rows: Vec<Value> = actions(s)
+    let actions = actions(s, &custom);
+    let mut problems = custom.problems().to_vec();
+    problems.extend(actions.iter().filter(|a| a.gone).take(MAX_GONE_NAMED).map(gone_problem));
+    let rows: Vec<Value> = actions
         .iter()
         .filter(|a| match scope {
-            "customized" => !a.fixed && custom.get(&a.id).is_some(),
+            "customized" => a.customized(&custom),
             "menu" => a.menu,
             "commands" => a.allowed,
             _ => true,
@@ -285,7 +378,13 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
         .filter(|a| search.is_empty() || a.label.to_lowercase().contains(&search) || a.id.to_lowercase().contains(&search))
         .map(|a| row(a, &custom, platform))
         .collect();
-    Ok(json!({ "shortcuts": rows, "problems": custom.problems() }))
+    Ok(json!({ "shortcuts": rows, "problems": problems }))
+}
+
+/// What `problems` says of a shortcut whose macro or filter module is gone.
+fn gone_problem(a: &Action) -> String {
+    let what = if arg_key(&a.id) == Some("macro") { "macro" } else { "filter module" };
+    format!("{}: there is no {what} `{}`; its shortcut is kept", a.id, a.label)
 }
 
 fn row(a: &Action, custom: &Custom, platform: Platform) -> Value {
@@ -295,7 +394,7 @@ fn row(a: &Action, custom: &Custom, platform: Platform) -> Value {
     out.insert("label".into(), json!(a.label));
     out.insert("section".into(), json!(a.section));
     out.insert("default".into(), json!(a.default));
-    out.insert("customized".into(), json!(!a.fixed && custom.get(&a.id).is_some()));
+    out.insert("customized".into(), json!(a.customized(custom)));
     if a.fixed {
         out.insert("fixed".into(), json!(true));
     }
@@ -313,12 +412,23 @@ fn row(a: &Action, custom: &Custom, platform: Platform) -> Value {
     Value::Object(out)
 }
 
-/// The action `id` whose shortcut can be changed.
-fn changeable<'a>(actions: &'a [Action], p: &Params, id: &str) -> Result<&'a Action> {
-    match actions.iter().find(|a| a.id == id && !a.fixed) {
+/// The command and argument a request names with `command` and `params`. A macro is taken by its path in the Macros
+/// folder however it was named; one that is not there keeps the name given.
+fn requested_target(s: &Session, p: &Params, id: &str) -> Result<Option<String>> {
+    let Some(params) = p.get("params") else { return Ok(None) };
+    let arg = read_arg(id, params).map_err(|e| p.bad(e))?;
+    Ok(Some(installed(s, id, &arg).map_or(arg, |found| found.arg)))
+}
+
+/// The action of `id` and `arg` whose shortcut can be changed.
+fn changeable<'a>(actions: &'a [Action], p: &Params, id: &str, arg: Option<&str>) -> Result<&'a Action> {
+    match actions.iter().find(|a| a.is(id, arg) && !a.fixed) {
         Some(action) => Ok(action),
-        None if actions.iter().any(|a| a.id == id) => Err(p.bad(format!("the key of `{id}` is fixed"))),
-        None => Err(p.bad(format!("there is no command `{id}` a shortcut can run"))),
+        None if actions.iter().any(|a| a.is(id, arg)) => Err(p.bad(format!("the key of `{id}` is fixed"))),
+        None => match arg {
+            Some(arg) => Err(p.bad(format!("`{id}` has no shortcut for `{arg}`, and there is nothing of that name to give one"))),
+            None => Err(p.bad(format!("there is no command `{id}` a shortcut can run"))),
+        },
     }
 }
 
@@ -327,20 +437,30 @@ fn holders<'a>(actions: &'a [Action], of: &Action, chord: &Chord, custom: &Custo
     let pressed = chord.pressed();
     actions
         .iter()
-        .filter(|a| a.id != of.id && meet(a.when, of.when))
+        .filter(|a| !a.is(&of.id, of.arg.as_deref()) && meet(a.when, of.when))
         .filter(|a| a.shortcut(custom).and_then(|text| Chord::parse(&text).ok()).is_some_and(|c| c.pressed() == pressed))
         .collect()
+}
+
+/// `{command, params?}` of a macro's or filter's action, for a reply.
+fn named(id: &str, arg: Option<&str>) -> Value {
+    let mut out = json!({ "command": id });
+    if let (Some(params), Some(map)) = (arg.and_then(|arg| arg_params(id, arg)), out.as_object_mut()) {
+        map.insert("params".into(), params);
+    }
+    out
 }
 
 fn conflicts_json(holders: &[&Action]) -> Vec<Value> {
     holders
         .iter()
         .map(|a| {
-            let mut out = json!({"command": a.id, "label": a.label});
-            if a.fixed
-                && let Some(map) = out.as_object_mut()
-            {
-                map.insert("fixed".into(), json!(true));
+            let mut out = named(&a.id, a.arg.as_deref());
+            if let Some(map) = out.as_object_mut() {
+                map.insert("label".into(), json!(a.label));
+                if a.fixed {
+                    map.insert("fixed".into(), json!(true));
+                }
             }
             out
         })
@@ -351,8 +471,8 @@ fn conflicts_json(holders: &[&Action]) -> Vec<Value> {
 fn take_from(custom: &mut Custom, holders: &[&Action], p: &Params) -> Result<()> {
     for holder in holders {
         if holder.default.is_none() {
-            custom.remove(&holder.id);
-        } else if !custom.set(&holder.id, None) {
+            custom.remove(&holder.id, holder.arg.as_deref());
+        } else if !custom.set(&holder.id, holder.arg.as_deref(), None) {
             return Err(p.bad(format!("at most {MAX_CUSTOM} commands have a shortcut of their own")));
         }
     }
@@ -372,9 +492,14 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let id = p.str("command")?;
     let chord = Chord::custom(p.str("shortcut")?).map_err(|e| p.bad(e))?;
     let replace = p.bool_or("replace", false)?;
-    let actions = actions(s);
-    let action = changeable(&actions, &p, id)?;
+    let arg = requested_target(s, &p, id)?;
+    let arg = arg.as_deref();
     let mut custom = Custom::of(s.settings());
+    let actions = actions(s, &custom);
+    let action = changeable(&actions, &p, id, arg)?;
+    if action.gone {
+        return Err(p.bad(gone_problem(action)));
+    }
     let found = system(&chord);
     let holders = holders(&actions, action, &chord, &custom);
     let blocked = found.is_some_and(|f| f.blocked);
@@ -384,15 +509,20 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
         take_from(&mut custom, &holders, &p)?;
         let own = action.default.as_deref().and_then(|text| Chord::parse(text).ok()) == Some(chord);
         if own {
-            custom.remove(id);
-        } else if !custom.set(id, Some(chord)) {
+            custom.remove(id, arg);
+        } else if !custom.set(id, arg, Some(chord)) {
             return Err(p.bad(format!("at most {MAX_CUSTOM} commands have a shortcut of their own")));
         }
         store(s, &custom, &p)?;
     }
-    let mut out = json!({"command": id, "shortcut": action.shortcut(&custom), "set": set, "conflicts": conflicts_json(&holders)});
-    if let (Some(found), Some(map)) = (found, out.as_object_mut()) {
-        map.insert("system".into(), json!(found.reason));
+    let mut out = named(id, arg);
+    if let Some(map) = out.as_object_mut() {
+        map.insert("shortcut".into(), json!(action.shortcut(&custom)));
+        map.insert("set".into(), json!(set));
+        map.insert("conflicts".into(), json!(conflicts_json(&holders)));
+        if let Some(found) = found {
+            map.insert("system".into(), json!(found.reason));
+        }
     }
     Ok(out)
 }
@@ -400,49 +530,66 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
 fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("settings.removeShortcut", v)?;
     let id = p.str("command")?;
-    let actions = actions(s);
-    let action = changeable(&actions, &p, id)?;
+    let arg = requested_target(s, &p, id)?;
+    let arg = arg.as_deref();
     let mut custom = Custom::of(s.settings());
+    let actions = actions(s, &custom);
+    let action = changeable(&actions, &p, id, arg)?;
     if action.default.is_none() {
-        custom.remove(id);
-    } else if !custom.set(id, None) {
+        custom.remove(id, arg);
+    } else if !custom.set(id, arg, None) {
         return Err(p.bad(format!("at most {MAX_CUSTOM} commands have a shortcut of their own")));
     }
     store(s, &custom, &p)?;
-    Ok(json!({ "command": id, "shortcut": null }))
+    let mut out = named(id, arg);
+    if let Some(map) = out.as_object_mut() {
+        map.insert("shortcut".into(), Value::Null);
+    }
+    Ok(out)
 }
 
 fn reset(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("settings.resetShortcut", v)?;
     let mut custom = Custom::of(s.settings());
+    let listed = |id: &str, arg: Option<&str>| match arg {
+        Some(_) => named(id, arg),
+        None => json!(id),
+    };
     let Some(id) = p.opt_str("command")? else {
-        let reset: Vec<String> = custom.iter().map(|(id, _)| id.to_string()).collect();
+        if p.get("params").is_some() {
+            return Err(p.bad("`params` goes with `command`"));
+        }
+        let reset: Vec<Value> = custom.entries().map(|(id, arg, _)| listed(id, arg)).collect();
         s.settings_mut().clear_reserved(Reserved::Shortcuts);
         return Ok(json!({ "reset": reset, "conflicts": [] }));
     };
     let replace = p.bool_or("replace", false)?;
+    let arg = requested_target(s, &p, id)?;
+    let arg = arg.as_deref();
     // An override of a command this build does not have can be dropped too.
-    if custom.get(id).is_none() {
-        changeable(&actions(s), &p, id)?;
+    if custom.get_for(id, arg).is_none() {
+        changeable(&actions(s, &custom), &p, id, arg)?;
         return Ok(json!({ "reset": [], "conflicts": [] }));
     }
-    let actions = actions(s);
+    let actions = actions(s, &custom);
     let mut conflicts = Vec::new();
-    if let Some(action) = actions.iter().find(|a| a.id == id && !a.fixed)
+    if let Some(action) = actions.iter().find(|a| a.is(id, arg) && !a.fixed)
         && let Some(chord) = action.default.as_deref().and_then(|text| Chord::parse(text).ok())
     {
         // Only a command the user gave the shortcut to stands in the way; built-in ones may share it.
-        let taken: Vec<&Action> =
-            holders(&actions, action, &chord, &custom).into_iter().filter(|h| matches!(custom.get(&h.id), Some(Some(_)))).collect();
+        let taken: Vec<&Action> = holders(&actions, action, &chord, &custom)
+            .into_iter()
+            .filter(|h| matches!(custom.get_for(&h.id, h.arg.as_deref()), Some(Some(_))))
+            .collect();
         conflicts = conflicts_json(&taken);
         if !taken.is_empty() && !replace {
             return Ok(json!({ "reset": [], "conflicts": conflicts }));
         }
         take_from(&mut custom, &taken, &p)?;
     }
-    custom.remove(id);
+    custom.remove(id, arg);
     store(s, &custom, &p)?;
-    Ok(json!({ "reset": [id], "conflicts": conflicts }))
+    Ok(json!({ "reset": [listed(id, arg)], "conflicts": conflicts }))
 }
 
 /// What the exported file holds under its one key.
@@ -466,14 +613,24 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
         (None, Some(_)) => return Err(p.bad("`shortcuts` is a list of {command, shortcut}")),
         _ => return Err(p.bad("give either `path` or `shortcuts`")),
     };
+    let keep = p.bool_or("keepParams", false)?;
     let read = Custom::read(&list);
     let mut problems = read.problems().to_vec();
-    let actions = actions(s);
+    // A macro named by its title or without its extension is stored by its path.
+    let mut wanted = Custom::default();
+    for (id, arg, chord) in read.entries() {
+        let found = arg.and_then(|arg| installed(s, id, arg));
+        wanted.set(id, found.as_ref().map(|f| f.arg.as_str()).or(arg), chord);
+    }
+    let actions = actions(s, &wanted);
     let mut custom = Custom::default();
-    for (id, chord) in read.iter() {
-        let known = actions.iter().find(|a| a.id == id && !a.fixed);
+    for (id, arg, chord) in wanted.entries() {
+        let known = actions.iter().find(|a| a.is(id, arg) && !a.fixed);
+        if let Some(gone) = known.filter(|a| a.gone) {
+            problems.push(gone_problem(gone));
+        }
         if let Some(chord) = chord {
-            let held = known.map(|a| holders(&actions, a, &chord, &read)).unwrap_or_default();
+            let held = known.map(|a| holders(&actions, a, &chord, &wanted)).unwrap_or_default();
             let fixed = held.iter().any(|h| h.fixed);
             let blocked = system(&chord).is_some_and(|found| found.blocked);
             if fixed || blocked {
@@ -482,8 +639,12 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
                 continue;
             }
             // Two commands of the set that share a shortcut are named once.
-            let shared: Vec<&str> =
-                held.iter().map(|h| h.id.as_str()).filter(|other| !(*other < id && read.iter().any(|(id, _)| id == *other))).collect();
+            let listed = |h: &Action| wanted.get_for(&h.id, h.arg.as_deref()).is_some();
+            let shared: Vec<&str> = held
+                .iter()
+                .filter(|h| !((h.id.as_str(), h.arg.as_deref()) < (id, arg) && listed(h)))
+                .map(|h| if h.arg.is_some() { h.label.as_str() } else { h.id.as_str() })
+                .collect();
             if !shared.is_empty() {
                 problems.push(format!("{id}: {} is also the shortcut of {}", chord.text(), shared.join(", ")));
             }
@@ -491,7 +652,17 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
         // The built-in shortcut, or none where there is none, is no override.
         let built_in = known.map(|a| a.default.as_deref().and_then(|text| Chord::parse(text).ok()));
         if built_in != Some(chord) {
-            custom.set(id, chord);
+            custom.set(id, arg, chord);
+        }
+    }
+    if keep {
+        let stored = Custom::of(s.settings());
+        for (id, arg, chord) in stored.entries() {
+            let Some(arg) = arg else { continue };
+            let taken = chord.is_some_and(|chord| wanted.entries().any(|(_, _, c)| c.is_some_and(|c| c.pressed() == chord.pressed())));
+            if wanted.get_for(id, Some(arg)).is_none() && !taken {
+                custom.set(id, Some(arg), chord);
+            }
         }
     }
     store(s, &custom, &p)?;

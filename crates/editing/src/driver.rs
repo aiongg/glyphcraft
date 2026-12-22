@@ -747,7 +747,7 @@ impl ToolSession {
         let tool = self.toolbox.base_id();
         let place = if tool == TEXT_TOOL { Place::TextMode } else { Place::EditView };
         let Some(found) = shortcuts::resolve(&chord, &custom, place, tool) else { return Ok(None) };
-        self.run(session, Invocation::new(found.command, Value::Null))?;
+        self.run(session, Invocation::new(found.command, found.params.unwrap_or(Value::Null)))?;
         Ok(Some(found.command.to_string()))
     }
 

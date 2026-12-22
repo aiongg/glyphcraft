@@ -34,6 +34,7 @@ use crate::extension_index::{Entry, EntryKind};
 use crate::extensions::{self, MODULE_EXTENSION};
 use crate::macros::{self, MACRO_EXTENSION, MAX_MACRO_BYTES, Macro};
 use crate::params::{Params, TargetKind, Targets};
+use crate::settings::Reserved;
 
 /// Most layer ids one `layers` list may hold.
 const MAX_LAYER_IDS: usize = 1024;
@@ -76,6 +77,15 @@ pub fn specs() -> Vec<CommandSpec> {
             remove
         )
         .writes_files(),
+        cmd!(
+            "view.showReporter",
+            "Show (reporter name)",
+            [],
+            None,
+            "{id: reporter module id, on?: bool (omitted: toggle)} show or hide an installed reporter module's drawing: the View menu's Show rows run it. The switch is kept in the user's settings (view.shownReporters); menus.dynamicRows and preview.render read it when `reporters` is left out. Only an installed reporter can be switched on; any id can be switched off → {id, on, reporters: [id] (every reporter switched on, in the order they were)}",
+            always,
+            show_reporter
+        ),
         cmd!(
             query "pluginManager.list",
             "List Extensions",
@@ -631,6 +641,38 @@ struct Scope {
     selection_only: bool,
 }
 
+fn show_reporter(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("view.showReporter", v)?;
+    let id = p.str("id")?;
+    let mut list = extensions::shown_reporters(s.settings());
+    let was = list.iter().any(|shown| shown == id);
+    let on = p.bool_or("on", !was)?;
+    let registry = &s.extensions().registry;
+    let is_reporter = |id: &str| registry.get(id).is_some_and(|m| m.plugin.kind() == Kind::Reporter);
+    if on && !is_reporter(id) {
+        return Err(p.bad(match registry.get(id) {
+            Some(m) => format!("module {id:?} is a {} module, not a reporter", m.plugin.kind().name()),
+            None => format!("no module {id:?} is installed"),
+        }));
+    }
+    // A switch that is on already keeps its place.
+    if on != was {
+        if on {
+            if list.len() >= extensions::MAX_SHOWN_REPORTERS {
+                list.retain(|shown| is_reporter(shown));
+            }
+            if list.len() >= extensions::MAX_SHOWN_REPORTERS {
+                return Err(p.bad(format!("at most {} reporters can be shown", extensions::MAX_SHOWN_REPORTERS)));
+            }
+            list.push(id.to_string());
+        } else {
+            list.retain(|shown| shown != id);
+        }
+        s.settings_mut().set_reserved(Reserved::ShownReporters, &list).map_err(|e| p.bad(e.to_string()))?;
+    }
+    Ok(json!({ "id": id, "on": on, "reporters": list }))
+}
+
 fn run_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("plugin.runFilter", v)?;
     let id = p.str("id")?;
@@ -666,6 +708,11 @@ fn run_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let ext = s.extensions_mut();
     for line in &computed.log {
         ext.log.push_module_line(id, line);
+    }
+    if s.console_on() {
+        for line in &computed.log {
+            s.extensions().console.write(&format!("[{id}] {line}"));
+        }
     }
     Ok(json!({"id": id, "glyphs": glyphs, "layers": count, "skipped": computed.skipped, "log": computed.log}))
 }
