@@ -290,7 +290,7 @@ milestone = "M6"
 summary = "Sets any of the component values shown in the base-glyph Info box: offset, horizontal and vertical scale in percent, rightward slant and counterclockwise rotation. Offset changes have no effect while the component is automatically aligned."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "Documented, not yet observed. Positions are rounded to the grid. A matrix transform from a file is shown as position, scale, slant and rotation with a horizontal slant only; a position edit keeps it a matrix. `components` edits several in one undo step and lists the members it leaves alone in `skipped` (M6.34)."
+notes = "Documented, not yet observed. Positions are rounded to the grid. A matrix transform from a file is shown as position, scale, slant and rotation with a horizontal slant only; a position edit keeps it a matrix. `components` edits several in one undo step and lists the members it leaves alone in `skipped` (M6.34). An aligned component is placed again after a scale, slant or rotation edit; the reply's x and y are that place."
 guesses = [
   "The command refuses a position edit on an aligned component (only `y` on one aligned horizontally) and any edit on a locked component, and accepts slants within ±89°, rotations within ±360° and scales from −10,000 % to 10,000 % except 0; typing such values into the Info box of the reference app settles it.",
 ]
