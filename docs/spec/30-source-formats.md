@@ -348,6 +348,7 @@ Rules for every key:
 | `com.glyphcraft.stems` | `{name?, horizontal?, filter?, extra?, value?}` |
 | `com.glyphcraft.numbers` | `{name, extra?, value?}` |
 | `com.glyphcraft.guides` | what a guideline cannot say of the master's guides: `count`, how many there are, and `guides`, a list of `{index, filter?, angleLocked?, showMeasurement?, orientation?, distance?, extra?}`. `distance` is the stored x of a guide that counts from the right edge. A guide's place is the file's; with another number of guides than `count` the entry stays unread |
+| `com.glyphcraft.colorGradients` | beside ufo2ft's `colorLayers` list, whose radial paints are circles: base glyph → a list of `{index, geometry}`, the place of a paint in the glyph's entry and the gradient's geometry as JSON, for a radial gradient that is an ellipse or turned and a conic one with a knob radius. Read only while the paint in the list is the one it gives (`crates/io-ufo/src/colorkeys.rs`) |
 | `com.glyphcraft.kerning.rightToLeft` | `pairs`: first side → second side → value, spelled as the model spells them; `leftToRight?`: the left-to-right values of pairs both tables have, where `kerning.plist` has the right-to-left one |
 | `com.glyphcraft.kerning.vertical` | first side → second side → value |
 
