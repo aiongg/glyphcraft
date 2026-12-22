@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open…",
             ["File"],
             Some("Cmd+O"),
-            "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. faces (two or more member numbers) opens those members as the masters of one document instead: the first is the default master, a Weight axis and a Width axis are made wherever the members OS/2 classes differ, kerning follows each member, and the OpenType features are the first member. Members must have the same units per em and glyphs with compatible outlines, and no two the same classes, or nothing opens. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. A UFO, a designspace, or a compiled font that opened with anchors (its mark attachment read back) has its composites aligned automatically as it opens, so their metrics follow their bases (aligned counts the glyphs that changed); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on instead. A UFO, designspace or compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. keepGlyphNames (default: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors and advance): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A Type 1 font (.pfa or .pfb) also reads the kerning of the AFM file beside it (the same name with .afm), else of the PFM file (.pfm), into its default master as glyph pairs when the read roots allow that file; the file's widths are ignored, a file that cannot be read or whose pairs name glyphs the font lacks is told in warnings, and metricsFrom is its name. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, metricsFrom?, warnings}",
+            "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. faces (two or more member numbers) opens those members as the masters of one document instead: the first is the default master, a Weight axis and a Width axis are made wherever the members OS/2 classes differ, kerning follows each member, and the OpenType features are the first member. Members must have the same units per em and glyphs with compatible outlines, and no two the same classes, or nothing opens. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. A UFO, a designspace, or a compiled font that opened with anchors (its mark attachment read back) has its composites aligned automatically as it opens, so their metrics follow their bases (aligned counts the glyphs that changed); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on instead. A UFO, designspace or compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. keepGlyphNames (default: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors, advance and PostScript hints): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A Type 1 font (.pfa or .pfb) also reads the kerning of the AFM file beside it (the same name with .afm), else of the PFM file (.pfm), into its default master as glyph pairs when the read roots allow that file; the file's widths are ignored, a file that cannot be read or whose pairs name glyphs the font lacks is told in warnings, and metricsFrom is its name. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, metricsFrom?, warnings}",
             always,
             open
         ).files(const { &[FileParam::read("path")] }),
@@ -209,8 +209,14 @@ fn remember(s: &mut Session, path: &std::path::Path) {
 /// The UFO layer the AFDKO tools write corrected outlines to.
 const PROCESSED_LAYER: &str = "com.adobe.type.processedglyphs"; // brand-ok: a layer name in UFO files
 
-/// `font`, read from a UFO, with the outlines, anchors and advances of its layer `name` on the
-/// master layers of the glyphs that have it.
+/// The UFO layer a `layer` or `writeLayer` parameter names: `processed` stands for
+/// [`PROCESSED_LAYER`].
+pub(super) fn ufo_layer_name(name: &str) -> &str {
+    if name == "processed" { PROCESSED_LAYER } else { name }
+}
+
+/// `font`, read from a UFO, with the outlines, anchors, advances and PostScript hints of its layer
+/// `name` on the master layers of the glyphs that have it.
 fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     if !matches!(
         font.source.format,
@@ -218,11 +224,10 @@ fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     ) {
         return Err(p.bad("`layer` applies to a UFO, UFOZ or designspace"));
     }
-    let wanted = match name {
-        "default" => return Ok(font),
-        "processed" => PROCESSED_LAYER,
-        other => other,
-    };
+    if name == "default" {
+        return Ok(font);
+    }
+    let wanted = ufo_layer_name(name);
     let mut found = false;
     for i in 0..font.glyphs.len() {
         let others: Vec<glyphcraft_model::Layer> = font
@@ -237,6 +242,7 @@ fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
         let Some(mut glyph) = font.glyphs.get_mut_at(i) else { continue };
         for other in others {
             let Some(layer) = glyph.layers.iter_mut().find(|l| l.is_master_layer() && l.master == other.master) else { continue };
+            glyphcraft_io_ufo::pskeys::copy_hints(layer, &other);
             layer.shapes = other.shapes;
             layer.anchors = other.anchors;
             layer.width = other.width;
@@ -349,7 +355,9 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
 /// The font a save with `layer` writes: the document's file as it is on disk, its default layer
 /// untouched, with the document's master layers (outlines, anchors, advance, hints) added to each
 /// glyph as the UFO layer `name` (`processed` is the layer the PostScript tools write). A glyph of
-/// the document the file does not have is left out. Also answers `{name, glyphs, skipped}`.
+/// the document the file does not have is left out. An autohinter's hints the file has on that layer
+/// stay while the outline is the same, where the document has none and had none when it was opened
+/// or last saved. Also answers `{name, glyphs, skipped}`.
 fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: crate::io::SaveFormat) -> Result<(Font, Value)> {
     if !format.is_ufo() {
         return Err(p.bad("`layer` applies to UFO, UFOZ and designspace files"));
@@ -360,11 +368,10 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
     if native || !glyphcraft_model::is_ufo_family(font.source.format) {
         return Err(p.bad("`layer` applies to a document read from a UFO, UFOZ or designspace"));
     }
-    let wanted = match name {
-        "default" => return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway")),
-        "processed" => PROCESSED_LAYER,
-        other => other,
-    };
+    if name == "default" {
+        return Err(p.bad("`layer` names a layer other than the default one, which a save writes anyway"));
+    }
+    let wanted = ufo_layer_name(name);
     if wanted.is_empty() || wanted.len() > MAX_LAYER_NAME || wanted.chars().any(char::is_control) {
         return Err(p.bad("`layer` is not a layer name"));
     }
@@ -379,7 +386,12 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
             let mut layer = master.clone();
             layer.id = id.clone();
             layer.info.name = Some(wanted.to_string());
-            match target.layers.iter().position(|l| l.id == id) {
+            let at = target.layers.iter().position(|l| l.id == id);
+            let had_hints = || doc.saved.glyph(&glyph.name).and_then(|g| g.layer(&master.master)).is_some_and(glyphcraft_hinting::ps::has_ps_hints);
+            if let Some(old) = at.and_then(|i| target.layers.get(i)).filter(|_| !had_hints()) {
+                glyphcraft_io_ufo::pskeys::take_autohint(&mut layer, old);
+            }
+            match at {
                 Some(at) => {
                     if let Some(slot) = target.layers.get_mut(at) {
                         *slot = layer;

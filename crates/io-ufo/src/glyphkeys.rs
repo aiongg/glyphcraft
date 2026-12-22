@@ -16,6 +16,7 @@
 //! | the smart glyph's properties | `com.schriftgestaltung.smartComponentAxes` |
 //! | the layer's left, right and width metrics keys | `…Glyphs.layer.leftMetricsKey`… |
 //! | hints | `com.schriftgestaltung.hints`: glyphsLib's dictionaries; read as hints of the UFO family |
+//! | PostScript hints an autohinter made | `com.adobe.type.autohint.v2` or `public.postscript.hints`, see [`crate::pskeys`]; the stems then stay out of `com.schriftgestaltung.hints` unless the file had stems there |
 //! | annotations | `com.schriftgestaltung.annotations` |
 //! | the image's crop, lock and opacity | `com.schriftgestaltung.backgroundImage.crop`, `…locked`, `…alpha` |
 //! | the width of a non-spacing mark | the GLIF width 0 and `…Glyphs.originalWidth` |
@@ -35,6 +36,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::{
     Annotation, Family, Font, Glyph, Hint, Layer, MAX_ANNOTATIONS, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, Master, PaletteEntry,
     PartProperty, UserData,
@@ -442,6 +444,12 @@ impl Glif<'_> {
         self.layer.info.user_data.get(key).is_some()
     }
 
+    /// The file read had PostScript hints under [`HINTS`].
+    fn had_stems(&self) -> bool {
+        let items = self.kept().and_then(|d| d.get(HINTS)).and_then(Value::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
+        items.iter().any(|v| is_ps(&Hint { family: Family::Ufo, value: v.clone() }))
+    }
+
     /// A key of the glyph goes to this file (glyphsLib writes it to every layer's).
     fn glyph_level(&self, key: &str) -> bool {
         self.primary || self.new || self.had(key)
@@ -493,16 +501,21 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
                 w.put(key, string(v));
             }
         }
-        let hints: Vec<Value> = li.hints.iter().filter_map(hint_to_ufo).map(|(v, _)| v).collect();
-        if !hints.is_empty() {
-            w.put(HINTS, array(hints));
-        }
         if !li.annotations.is_empty() {
             w.put(ANNOTATIONS, array(li.annotations.iter().map(annotation_to_ufo).collect()));
         }
         if l.width > 0.0 && !c.user(ORIGINAL_WIDTH) && (c.had(ORIGINAL_WIDTH) || c.new && is_nonspacing_mark(g)) {
             w.zero_width = true;
             w.put(ORIGINAL_WIDTH, number(l.width));
+        }
+        let recorded = crate::pskeys::glyph_to_ufo(l, if w.zero_width { 0.0 } else { l.width });
+        let stems_elsewhere = recorded.is_some() && !c.had_stems();
+        let hints: Vec<Value> = li.hints.iter().filter(|h| !(stems_elsewhere && is_ps(h))).filter_map(hint_to_ufo).map(|(v, _)| v).collect();
+        if !hints.is_empty() {
+            w.put(HINTS, array(hints));
+        }
+        if let Some((key, v)) = recorded {
+            w.put(key, v);
         }
         if let Some(m) = color_mapping(c.font, g, l) {
             w.put(COLOR_LAYER_MAPPING, m);
@@ -686,7 +699,7 @@ fn has_candidates(g: &Glyph) -> bool {
             || k == COLOR_LAYER_MAPPING
             || k == shapekeys::OBJECT_LIBS
             || k == crate::pathkeys::PATH_ATTRIBUTES
-            || k == crate::ttkeys::INSTRUCTIONS
+            || [crate::ttkeys::INSTRUCTIONS, crate::pskeys::AUTOHINT, crate::pskeys::PUBLIC].contains(&k)
     };
     g.layers.iter().any(|l| {
         l.info.user_data.0.entries.iter().any(|(k, _)| key(k.as_str()))
@@ -817,6 +830,8 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
     let mut palettes: Vec<(String, String, PaletteEntry)> = Vec::new();
     for (li, l) in g.layers.iter_mut().enumerate() {
         let data = l.info.user_data.0.clone();
+        // The advance the file says, which the ids of hint dictionaries are made with.
+        let advance = l.width;
         let mut consumed: Vec<String> = Vec::new();
         for (k, v) in &data.entries {
             let k = k.as_str();
@@ -857,6 +872,15 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
             };
             if done.is_some() {
                 consumed.push(k.to_string());
+            }
+        }
+        // After the layer's own hints, which come before those of a hint dictionary.
+        for key in [crate::pskeys::AUTOHINT, crate::pskeys::PUBLIC] {
+            if !skip(li, false, key)
+                && l.info.user_data.get(crate::pskeys::RECORD_KEY).is_none()
+                && data.get(key).is_some_and(|v| crate::pskeys::glyph_to_model(l, advance, v).is_some())
+            {
+                consumed.push(key.to_string());
             }
         }
         let shapes = shapekeys::apply(&g.name, l, &|k| skip(li, false, k));

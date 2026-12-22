@@ -1114,6 +1114,7 @@ pub fn read_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     libkeys::read(&mut font, false, &master_id);
     warnings.extend(crate::colorkeys::read(&mut font));
     warnings.extend(crate::ttkeys::read_warnings(&font));
+    warnings.extend(crate::pskeys::read_warnings(&font));
     crate::gdef::strip_derived(&mut font, &master_id);
     font.check()?;
     Ok((font, warnings))

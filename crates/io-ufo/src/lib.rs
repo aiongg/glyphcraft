@@ -40,6 +40,7 @@ pub mod kerning;
 pub(crate) mod libkeys;
 pub mod names;
 mod pathkeys;
+pub mod pskeys;
 mod shapekeys;
 pub mod ttkeys;
 pub mod ufo;

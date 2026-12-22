@@ -168,8 +168,14 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
             found.push(format!("the font programs of master `{}` ({reason})", m.name));
         }
     }
+    listed(found).map(|list| format!("this TrueType hinting was kept as it is but will not be compiled: {list}")).into_iter().collect()
+}
+
+/// The items separated by commas, the first [`MAX_NAMED`] of them and how many more there are;
+/// `None` for none.
+pub(crate) fn listed(mut found: Vec<String>) -> Option<String> {
     if found.is_empty() {
-        return Vec::new();
+        return None;
     }
     let more = found.len().saturating_sub(MAX_NAMED);
     found.truncate(MAX_NAMED);
@@ -177,7 +183,7 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
     if more > 0 {
         let _ = write!(list, " and {more} more");
     }
-    vec![format!("this TrueType hinting was kept as it is but will not be compiled: {list}")]
+    Some(list)
 }
 
 /// The `HashPointPen` id of the TrueType glyph the layer makes, or `None` when the layer is not
@@ -185,8 +191,13 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
 pub fn outline_id(font: &Font, layer: &Layer) -> Option<String> {
     let mut text = format!("w{}", round(layer.width)?);
     draw(font, layer, &mut text, 0)?;
+    Some(hashed(text))
+}
+
+/// An id's text, or its SHA-512 in hexadecimal from [`HASH_FROM`] characters.
+pub(crate) fn hashed(text: String) -> String {
     if text.len() < HASH_FROM {
-        return Some(text);
+        return text;
     }
     use sha2::Digest as _;
     let digest = sha2::Sha512::digest(text.as_bytes());
@@ -194,7 +205,7 @@ pub fn outline_id(font: &Font, layer: &Layer) -> Option<String> {
     for b in digest {
         let _ = write!(hex, "{b:02x}");
     }
-    Some(hex)
+    hex
 }
 
 /// A coordinate as the TrueType glyph holds it, rounded half up.
