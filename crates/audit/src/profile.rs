@@ -59,6 +59,57 @@ pub const MAX_TAGS: usize = 1024;
 /// Largest `warnSize` or `failSize`, in bytes.
 pub const MAX_FILE_SIZE: i64 = 1 << 40;
 
+/// The start of the check ids of check modules: `check.plugin.<module>.<name>`. They are not in
+/// the registry, so profiles name them without their being known.
+pub const MODULE_CHECK_PREFIX: &str = "check.plugin.";
+
+/// Whether the check id or `prefix*` pattern `pattern` can match a module check id.
+pub fn names_module_checks(pattern: &str) -> bool {
+    match pattern.strip_suffix('*') {
+        Some(prefix) => prefix.starts_with(MODULE_CHECK_PREFIX) || MODULE_CHECK_PREFIX.starts_with(prefix),
+        None => pattern.starts_with(MODULE_CHECK_PREFIX),
+    }
+}
+
+/// What one profile of a resolution says about module checks.
+#[derive(Clone, Debug, Default)]
+pub struct ModuleRules {
+    add: Vec<String>,
+    exclude: Vec<String>,
+    include: Vec<ModuleRules>,
+}
+
+impl ModuleRules {
+    /// Whether the profile runs (`Some(true)`) or leaves out (`Some(false)`) the module check
+    /// `id`; `None` when it says nothing. As for built-in checks, a profile's exclusions do not
+    /// reach what another profile included beside it brings.
+    pub fn decide(&self, id: &str) -> Option<bool> {
+        if self.exclude.iter().any(|p| matches_pattern(id, p)) {
+            return Some(false);
+        }
+        if self.add.iter().any(|p| matches_pattern(id, p)) {
+            return Some(true);
+        }
+        let mut silent = self.include.is_empty();
+        for inc in &self.include {
+            match inc.decide(id) {
+                Some(true) => return Some(true),
+                Some(false) => {}
+                None => silent = true,
+            }
+        }
+        if silent { None } else { Some(false) }
+    }
+
+    /// Whether some profile of the resolution adds a check whose id may start with `prefix`.
+    pub fn may_add(&self, prefix: &str) -> bool {
+        self.add.iter().any(|p| match p.strip_suffix('*') {
+            Some(stem) => stem.starts_with(prefix) || prefix.starts_with(stem),
+            None => p.starts_with(prefix),
+        }) || self.include.iter().any(|i| i.may_add(prefix))
+    }
+}
+
 /// Threshold values per check id and threshold name.
 pub type ThresholdMap = BTreeMap<String, BTreeMap<String, f64>>;
 
@@ -172,7 +223,7 @@ fn check_patterns(what: &str, list: &[String]) -> Result<(), String> {
     }
     for pat in list {
         check_name(&format!("an entry of `{what}`"), pat)?;
-        if !CHECKS.iter().any(|c| matches_pattern(c.id, pat)) {
+        if !CHECKS.iter().any(|c| matches_pattern(c.id, pat)) && !names_module_checks(pat) {
             return Err(format!("`{what}`: no check matches `{}` (a pattern is an id, or a prefix followed by `*`)", clip(pat)));
         }
     }
@@ -208,6 +259,13 @@ impl ProfileDef {
             return Err(format!("`overrides` holds {} entries; at most {MAX_OVERRIDES} are allowed", self.overrides.len()));
         }
         for o in &self.overrides {
+            if o.check.starts_with(MODULE_CHECK_PREFIX) {
+                check_name("`overrides`: `check`", &o.check)?;
+                if o.code.as_deref().is_some_and(|c| c != "module") {
+                    return Err("`overrides`: the only message code of a module check is `module`".into());
+                }
+                continue;
+            }
             let spec = find(&o.check).ok_or_else(|| format!("`overrides`: there is no check `{}`", clip(&o.check)))?;
             if let Some(code) = &o.code
                 && !spec.codes.contains(&code.as_str())
@@ -435,9 +493,19 @@ pub struct Resolved {
     pub overrides: Vec<SeverityOverride>,
     /// The threshold defaults the profile sets, an includer's values over the included ones'.
     pub thresholds: ThresholdMap,
+    /// Which module checks the profile adds and leaves out.
+    pub modules: ModuleRules,
 }
 
 impl Resolved {
+    /// The severity the profile gives the module check `id`; `None` keeps the module's own.
+    pub fn module_severity(&self, id: &str) -> Option<Severity> {
+        if !id.starts_with(MODULE_CHECK_PREFIX) {
+            return None;
+        }
+        self.overrides.iter().rev().find(|o| o.check == id).map(|o| o.severity)
+    }
+
     /// The severity of a result with message `code` of `check` under this profile: the last
     /// override for that code, else the last override for the whole check, else the registry's.
     pub fn severity(&self, check: &CheckSpec, code: &str) -> Severity {
@@ -505,20 +573,21 @@ impl<'a> Profiles<'a> {
     pub fn resolve(&self, id: &str) -> Result<Resolved, String> {
         let store = self.store_of(id).ok_or_else(|| format!("there is no profile `{}`", clip(id)))?;
         let mut walk = Walk { visits: 0, stack: Vec::new(), overrides: Vec::new(), thresholds: ThresholdMap::new() };
-        let picked = self.walk(id, store, 0, &mut walk)?;
+        let (picked, modules) = self.walk(id, store, 0, &mut walk)?;
         let checks = CHECKS.iter().enumerate().filter(|(i, _)| picked.contains(i)).map(|(_, c)| c).collect();
-        Ok(Resolved { id: id.to_string(), store, checks, overrides: walk.overrides, thresholds: walk.thresholds })
+        Ok(Resolved { id: id.to_string(), store, checks, overrides: walk.overrides, thresholds: walk.thresholds, modules })
     }
 
     /// The checks of profile `id`, as indices in the registry. A profile's exclusions remove checks
     /// from its own set only, not from those of the profiles included beside it.
-    fn walk(&self, id: &str, store: Store, depth: usize, w: &mut Walk) -> Result<BTreeSet<usize>, String> {
+    fn walk(&self, id: &str, store: Store, depth: usize, w: &mut Walk) -> Result<(BTreeSet<usize>, ModuleRules), String> {
         w.visits += 1;
         if w.visits > MAX_RESOLVE_VISITS {
             return Err(format!("resolving the profile visits more than {MAX_RESOLVE_VISITS} profiles"));
         }
         if let Some(builtin) = Profile::parse(id) {
-            return Ok(CHECKS.iter().enumerate().filter(|(_, c)| builtin.includes(c.profile)).map(|(i, _)| i).collect());
+            let picked = CHECKS.iter().enumerate().filter(|(_, c)| builtin.includes(c.profile)).map(|(i, _)| i).collect();
+            return Ok((picked, ModuleRules::default()));
         }
         if depth > MAX_INCLUDE_DEPTH {
             return Err(format!("profile includes nest deeper than {MAX_INCLUDE_DEPTH}: {} → {id}", w.stack.join(" → ")));
@@ -532,8 +601,12 @@ impl<'a> Profiles<'a> {
         })?;
         w.stack.push(id.to_string());
         let mut picked = BTreeSet::new();
+        let only_modules = |list: &[String]| -> Vec<String> { list.iter().filter(|p| names_module_checks(p)).cloned().collect() };
+        let mut modules = ModuleRules { add: only_modules(&def.checks), exclude: only_modules(&def.exclude), include: Vec::new() };
         for inc in &def.include {
-            picked.extend(self.walk(inc, store, depth + 1, w)?);
+            let (checks, rules) = self.walk(inc, store, depth + 1, w)?;
+            picked.extend(checks);
+            modules.include.push(rules);
         }
         w.stack.pop();
         for pat in &def.checks {
@@ -553,7 +626,7 @@ impl<'a> Profiles<'a> {
                 slot.insert(name.clone(), *v);
             }
         }
-        Ok(picked)
+        Ok((picked, modules))
     }
 
     /// The profiles of `store` that include `id` directly.
@@ -1211,5 +1284,39 @@ mod tests {
         let mut p = def("x", &["universal"], &[], &[]);
         p.thresholds.entry("check.outlines.tinyContour".into()).or_default().insert("minArea".into(), -1.0);
         assert!(p.check().is_err());
+    }
+}
+
+#[cfg(test)]
+mod module_rule_tests {
+    use super::{ProfileDef, Profiles, Severity, SeverityOverride};
+
+    #[test]
+    fn profiles_add_exclude_and_override_module_checks() {
+        let def = |id: &str, include: &[&str], checks: &[&str], exclude: &[&str]| {
+            let list = |l: &[&str]| l.iter().map(|s| (*s).to_string()).collect();
+            ProfileDef { id: id.into(), include: list(include), checks: list(checks), exclude: list(exclude), ..ProfileDef::default() }
+        };
+        let mut quiet = def("quiet", &["universal"], &[], &["check.plugin.m.one"]);
+        quiet.overrides.push(SeverityOverride { check: "check.plugin.m.two".into(), code: None, severity: Severity::Info });
+        quiet.check().unwrap();
+        let user = [
+            quiet,
+            def("both", &["quiet", "universal"], &[], &[]),
+            def("back", &["quiet"], &["check.plugin.m.one"], &[]),
+            def("only", &[], &["check.plugin.*"], &[]),
+        ];
+        let profiles = Profiles { project: &[], user: &user };
+        let decide = |profile: &str, id: &str| profiles.resolve(profile).unwrap().modules.decide(id);
+        assert_eq!(decide("universal", "check.plugin.m.one"), None);
+        assert_eq!(decide("quiet", "check.plugin.m.one"), Some(false));
+        assert_eq!(decide("quiet", "check.plugin.m.two"), None);
+        assert_eq!(decide("both", "check.plugin.m.one"), None);
+        assert_eq!(decide("back", "check.plugin.m.one"), Some(true));
+        assert_eq!(decide("only", "check.plugin.m.one"), Some(true));
+        let quiet = profiles.resolve("quiet").unwrap();
+        assert_eq!(quiet.module_severity("check.plugin.m.two"), Some(Severity::Info));
+        assert_eq!(quiet.module_severity("check.plugin.m.one"), None);
+        assert!(def("bad", &[], &["check.nothing.*"], &[]).check().is_err());
     }
 }
