@@ -240,6 +240,59 @@ fn thickness_markers_and_appearance_are_one_undo_step_each() {
     refused(&mut s, "guide.setAppearance", json!({"glyph": "A", "guide": g, "magnetism": 101}), "magnetism");
 }
 
+/// `toHint`: the hint covers the band, whichever way the guide points, and its size is negative.
+#[test]
+fn a_negative_thickness_becomes_a_hint_of_negative_direction() {
+    let mut s = session_with_bar();
+    let add =
+        |s: &mut Session, x: f64, y: f64, angle: f64| run(s, "guide.add", json!({"glyph": "A", "x": x, "y": y, "angle": angle}))["guide"].clone();
+    let hints = |s: &mut Session| {
+        let out = s.query("hint.ps.listHints", &json!({"glyph": "A"})).unwrap();
+        let list = out["hints"].as_array().unwrap().clone();
+        list.iter()
+            .map(|h| (h["direction"].as_str().unwrap().to_owned(), h["origin"].as_f64().unwrap(), h["size"].as_f64().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "A", "origin": 5, "size": 7}));
+
+    // The guide has the band already.
+    let level = add(&mut s, 0.0, 100.0, 0.0);
+    run(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": level, "thickness": -30}));
+    let out = one_step(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": level, "toHint": true}));
+    assert_eq!((&out["hint"], &out["thickness"]), (&json!(1), &json!(0.0)), "{out}");
+    assert_eq!(out["warnings"].as_array().unwrap().len(), 1, "a node lies at y 100, none at y 70: {out}");
+    assert_eq!(guide_data::thickness(&local_guide(&s, "A", 0)), None);
+    // The right of a guide that points left is above it, of one that points up to its right.
+    let left = add(&mut s, 0.0, 40.0, 180.0);
+    one_step(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": left, "thickness": -20, "toHint": true}));
+    let up = add(&mut s, 250.0, 0.0, 90.0);
+    one_step(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": up, "thickness": -50, "toHint": true}));
+    let expected = [("vertical", 5.0, 7.0), ("horizontal", 100.0, -30.0), ("horizontal", 60.0, -20.0), ("vertical", 300.0, -50.0)];
+    assert_eq!(hints(&mut s), expected.map(|(d, o, z)| (d.to_owned(), o, z)));
+
+    // The place counts, not the stored x.
+    let width = s.font().unwrap().glyph("A").unwrap().layers[0].width;
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": up, "relativeTo": "right"}));
+    assert_eq!(local_guide(&s, "A", 2).x, 250.0 - width);
+    run(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": up, "thickness": -10, "toHint": true}));
+    assert_eq!(hints(&mut s).last().unwrap(), &("vertical".to_owned(), 260.0, -10.0));
+
+    let slanted = add(&mut s, 0.0, 0.0, 45.0);
+    let global = run(&mut s, "guide.addGlobal", json!({"y": 200}))["guide"].clone();
+    for (guide, thickness, needle) in [
+        (&slanted, json!(-20), "45 degrees"),
+        (&global, json!(-20), "local guide"),
+        (&level, json!(20), "negative"),
+        (&level, json!(0), "negative"),
+        (&level, json!(-10001), "negative"),
+        (&level, Value::Null, "no thickness"),
+    ] {
+        refused(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": guide, "thickness": thickness, "toHint": true}), needle);
+    }
+    run(&mut s, "guide.lock", json!({"glyph": "A", "guides": [level]}));
+    refused(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": level, "thickness": -20, "toHint": true}), "locked");
+}
+
 #[test]
 fn locking_is_one_undo_step_and_scoped_to_the_named_guides() {
     let mut s = session_with_bar();
