@@ -69,6 +69,7 @@ use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use crate::Decompiled;
 use crate::color::LayerGlyphs;
+use crate::peaks::DeltaWork;
 
 /// Most anchor records (marks, attachment points, cursive records) read from one font.
 pub const MAX_ANCHOR_RULES: usize = 1_000_000;
@@ -204,11 +205,19 @@ enum Parsed {
 }
 
 /// An anchor coordinate at a layer's location: its default plus the delta of its variation index,
-/// rounded as OpenType rounds. `unvaried` counts the ones whose delta could not be worked out.
-fn placed(base: i16, index: Option<(u16, u16)>, store: Option<&ItemVariationStore<'_>>, coords: Option<&[F2Dot14]>, unvaried: &mut usize) -> f64 {
+/// rounded as OpenType rounds. `unvaried` counts the ones whose delta could not be worked out, or
+/// not with the work `deltas` has left.
+fn placed(
+    base: i16,
+    index: Option<(u16, u16)>,
+    store: Option<&ItemVariationStore<'_>>,
+    coords: Option<&[F2Dot14]>,
+    deltas: &mut DeltaWork,
+    unvaried: &mut usize,
+) -> f64 {
     let Some((outer, inner)) = index else { return f64::from(base) };
     let delta = match (store, coords) {
-        (Some(store), Some(coords)) => store.compute_delta(DeltaSetIndex { outer, inner }, coords).map(|d| d.to_f64()),
+        (Some(store), Some(coords)) => deltas.delta(store, DeltaSetIndex { outer, inner }, coords),
         _ => None,
     };
     match delta {
@@ -225,6 +234,9 @@ struct Reader<'a> {
     glyph_count: usize,
     steps: usize,
     approximate: usize,
+    /// The encoded glyphs, and those with a code point that joins left to right, read for the first
+    /// cursive lookup.
+    encoded: Option<(HashSet<u32>, HashSet<u32>)>,
 }
 
 impl Reader<'_> {
@@ -262,6 +274,8 @@ impl Reader<'_> {
     }
 
     fn coverage(&mut self, cov: Result<CoverageTable<'_>, ReadError>) -> Result<Vec<u16>, Stop> {
+        // Lookups and subtables may share one place in the font, so an empty one is charged too.
+        self.spend(1)?;
         let cov = cov.map_err(unreadable)?;
         let mut out = Vec::new();
         for g in cov.iter() {
@@ -407,14 +421,17 @@ impl Reader<'_> {
                 }
                 // The mark writer attaches the glyphs of a left-to-right script left to right and all
                 // others, those without a code point among them, right to left.
-                let mut encoded: HashSet<u32> = HashSet::new();
-                let mut left_to_right: HashSet<u32> = HashSet::new();
-                for (cp, g) in self.font.charmap().mappings() {
-                    encoded.insert(g.to_u32());
-                    if cursive_left_to_right(cp) {
-                        left_to_right.insert(g.to_u32());
+                let font = self.font;
+                let (encoded, left_to_right) = self.encoded.get_or_insert_with(|| {
+                    let (mut encoded, mut left_to_right) = (HashSet::new(), HashSet::new());
+                    for (cp, g) in font.charmap().mappings() {
+                        encoded.insert(g.to_u32());
+                        if cursive_left_to_right(cp) {
+                            left_to_right.insert(g.to_u32());
+                        }
                     }
-                }
+                    (encoded, left_to_right)
+                });
                 let is_ltr = flag & RIGHT_TO_LEFT == 0;
                 if let Some((g, ..)) = records.iter().find(|(g, ..)| left_to_right.contains(&u32::from(*g)) != is_ltr) {
                     let why = if !encoded.contains(&u32::from(*g)) {
@@ -658,6 +675,7 @@ fn language_specific(gpos: &Gpos) -> Option<HashSet<u16>> {
         }
         let Some(first) = systems.first() else { continue };
         for other in systems.iter().skip(1) {
+            spend(first.len())?;
             out.extend(first.symmetric_difference(other));
         }
     }
@@ -680,7 +698,7 @@ fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Foun
     let by_language = language_specific(&gpos);
     let upem = font.head().map(|h| f64::from(h.units_per_em())).unwrap_or(1000.0);
     let x_height = font.metrics(Size::unscaled(), LocationRef::default()).x_height.map_or(upem / 2.0, f64::from);
-    let mut reader = Reader { font, glyph_count, steps: limit, approximate: 0 };
+    let mut reader = Reader { font, glyph_count, steps: limit, approximate: 0, encoded: None };
     let mut names = Names::default();
     let mut found = Found::default();
     let mut rest = indices.iter();
@@ -758,6 +776,7 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     let data = GlyphData::new().ok();
     let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
     let mut unvaried = 0usize;
+    let mut deltas = DeltaWork::default();
     let mut between = 0usize;
     let mut budget = MAX_PLACED_ANCHORS;
     for (gid, list) in per_glyph {
@@ -776,7 +795,8 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
             let coords = normalized(&axes, &masters, layer);
             for (name, p) in &list {
                 let (store, coords) = (found.store.as_ref(), coords.as_deref());
-                let (x, y) = (placed(p.x, p.dx, store, coords, &mut unvaried), placed(p.y, p.dy, store, coords, &mut unvaried));
+                let (x, y) =
+                    (placed(p.x, p.dx, store, coords, &mut deltas, &mut unvaried), placed(p.y, p.dy, store, coords, &mut deltas, &mut unvaried));
                 layer.anchors.push(Anchor::new(*name, x, y));
             }
         }
@@ -953,19 +973,27 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
     if gdef.approximate > 0 {
         d.warnings.push(format!("{} ligature carets adjusted by device tables were read as their position only", gdef.approximate));
     }
+    let copies =
+        gdef.carets.iter().map(|(g, list)| list.len().saturating_mul(d.font.glyphs.as_arcs().get(usize::from(*g)).map_or(0, |g| g.layers.len())));
+    let carets_fit = copies.fold(0, usize::saturating_add) <= MAX_PLACED_ANCHORS;
+    if !carets_fit {
+        d.warnings.push(format!("the ligature carets stay feature code: the font's layers would hold more than {MAX_PLACED_ANCHORS} of them"));
+    }
     let mut wrote = false;
+    let mut deltas = DeltaWork::default();
     let mut unvaried = 0usize;
     let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
-    for (gid, carets) in &gdef.carets {
+    for (gid, carets) in gdef.carets.iter().filter(|_| carets_fit) {
         let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(*gid)) else { continue };
         let mut sorted = carets.clone();
         sorted.sort_unstable();
         for layer in g.layers.iter_mut().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()) {
             let coords = normalized(&axes, &masters, layer);
+            let present: HashSet<String> = layer.anchors.iter().map(|a| &a.name).filter(|n| n.starts_with("caret_")).cloned().collect();
             for (i, (x, index)) in sorted.iter().enumerate() {
                 let name = format!("caret_{}", i + 1);
-                if !layer.anchors.iter().any(|a| a.name == name) {
-                    let x = placed(*x, *index, gdef.store.as_ref(), coords.as_deref(), &mut unvaried);
+                if !present.contains(&name) {
+                    let x = placed(*x, *index, gdef.store.as_ref(), coords.as_deref(), &mut deltas, &mut unvaried);
                     layer.anchors.push(Anchor::new(name, x, 0.0));
                 }
             }
@@ -1017,7 +1045,7 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
         }
     }
     let classes_kept = gdef.has_classes && !classes_given;
-    let carets_kept = gdef.has_carets && !gdef.carets_complete;
+    let carets_kept = gdef.has_carets && !(gdef.carets_complete && carets_fit);
     GdefGiven { classes: classes_given, all: !classes_kept && !carets_kept && !gdef.attach }
 }
 

@@ -1140,10 +1140,12 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
     let from_gpos = !gpos_kern::read(sfnt, names, MASTER, &mut Vec::new()).kerning.is_empty();
     let kerning = Arc::make_mut(&mut font.kerning);
     let mut varied = std::collections::BTreeSet::new();
+    let mut deltas = crate::peaks::DeltaWork::default();
     for source in sources.iter().skip(1) {
         if from_gpos {
             // The default read already warned about what is not read; the text is not repeated.
-            let read = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new());
+            let read = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, deltas, &mut Vec::new());
+            deltas = read.deltas;
             // Every location meets the same values.
             varied = read.varied;
             let at = read.kerning;
@@ -1158,6 +1160,9 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
         if let Some(base) = kerning.vertical.0.iter().find(|m| m.master == MASTER).cloned() {
             kerning.vertical.0.push(MasterKerning { master: source.master.clone(), ..base });
         }
+    }
+    if deltas.cut {
+        warnings.push("kerning was read only in part: its variations are too large to work out at every master".into());
     }
     let Some(store) = sfnt.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok) else { return };
     let masters = sources.iter().map(|s| s.coords.as_slice());

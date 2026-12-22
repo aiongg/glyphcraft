@@ -37,6 +37,8 @@ use skrifa::raw::tables::variations::{DeltaSetIndex, ItemVariationStore};
 use skrifa::raw::types::{F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
+use crate::peaks::DeltaWork;
+
 /// Most covered pairs read from one font.
 pub const MAX_KERN_PAIRS: usize = 2_000_000;
 /// Most class pairs (class-1 count × class-2 count) in a class subtable that is read.
@@ -61,18 +63,28 @@ pub(crate) struct Recovered {
     pub groups: Vec<KernGroups>,
     /// The variation indices of the values, as (outer, inner), when read at a location.
     pub varied: BTreeSet<(u16, u16)>,
+    /// The work left for deltas; when it is cut, some values are the default ones.
+    pub deltas: DeltaWork,
 }
 
 /// Reads the `kern` feature's pair kerning into kerning for `master`. `names` are the glyph names
 /// by glyph id. A font without that feature gives empty kerning and no warning.
 pub(crate) fn read(font: &FontRef, names: &[String], master: &str, warnings: &mut Vec<String>) -> Recovered {
-    read_at(font, names, master, &[], warnings)
+    read_at(font, names, master, &[], DeltaWork::default(), warnings)
 }
 
 /// [`read`] for the location `coords` (normalized, one per axis) of a variable font: pair values
-/// with a variation index get their delta there. Empty `coords` give the default values.
-pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[F2Dot14], warnings: &mut Vec<String>) -> Recovered {
-    let Some((records, cache, mut reader)) = collect(font, names.len(), coords, warnings) else { return Recovered::default() };
+/// with a variation index get their delta there, for as long as the work `deltas` lasts. Empty
+/// `coords` give the default values.
+pub(crate) fn read_at(
+    font: &FontRef,
+    names: &[String],
+    master: &str,
+    coords: &[F2Dot14],
+    deltas: DeltaWork,
+    warnings: &mut Vec<String>,
+) -> Recovered {
+    let Some((records, cache, mut reader)) = collect(font, names.len(), coords, deltas, warnings) else { return Recovered::default() };
     let mut groups = Groups::new(names);
     let mut kerning = Kerning::default();
     for direction in [Direction::Ltr, Direction::Rtl] {
@@ -86,8 +98,8 @@ pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[
         }
     }
     reader.warn(warnings);
-    let varied = reader.varied.map(|v| v.used).unwrap_or_default();
-    Recovered { kerning, groups: groups.into_kern_groups(), varied }
+    let (varied, deltas) = reader.varied.map(|v| (v.used, v.deltas)).unwrap_or_default();
+    Recovered { kerning, groups: groups.into_kern_groups(), varied, deltas }
 }
 
 /// The `kern` feature records of the font and what each lookup they use gives, read with
@@ -97,13 +109,14 @@ fn collect<'a>(
     font: &FontRef<'a>,
     glyph_count: usize,
     coords: &[F2Dot14],
+    deltas: DeltaWork,
     warnings: &mut Vec<String>,
 ) -> Option<(Vec<KernRecord>, HashMap<u16, LookupPairs>, Reader<'a>)> {
     let gpos = font.gpos().ok()?;
     let mut reader = Reader::new(glyph_count);
     if !coords.is_empty() {
         let store = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok);
-        reader.varied = store.map(|store| Varied { store, coords: coords.to_vec(), used: BTreeSet::new() });
+        reader.varied = store.map(|store| Varied { store, coords: coords.to_vec(), used: BTreeSet::new(), deltas });
     }
     let (records, by_language) = kern_records(&gpos, &mut reader.budget);
     reader.by_language = by_language;
@@ -162,7 +175,7 @@ pub fn legacy_pairs(font: &[u8], limit: usize) -> Result<LegacyPairs, String> {
     let font = FontRef::new(font).map_err(|e| format!("the font cannot be read: {e}"))?;
     let glyph_count = font.maxp().map(|m| usize::from(m.num_glyphs())).map_err(|e| format!("the maxp table cannot be read: {e}"))?;
     let mut out = LegacyPairs::default();
-    let Some((records, cache, mut reader)) = collect(&font, glyph_count, &[], &mut out.warnings) else { return Ok(out) };
+    let Some((records, cache, mut reader)) = collect(&font, glyph_count, &[], DeltaWork::default(), &mut out.warnings) else { return Ok(out) };
     let ltr: Vec<&KernRecord> = records.iter().filter(|r| r.ltr).collect();
     let effective = effective_values(&ltr, &cache, &mut reader.budget, &mut reader.conflicts);
     reader.warn(&mut out.warnings);
@@ -350,13 +363,13 @@ fn split(key: u32) -> (u16, u16) {
 /// reader has a location.
 fn advance(v: &ValueRecord, varied: &mut Option<Varied<'_>>) -> i32 {
     let base = v.x_advance().map_or(0, i32::from);
-    let Some(Varied { store, coords, used }) = varied else { return base };
+    let Some(Varied { store, coords, used, deltas }) = varied else { return base };
     let Some(Ok(DeviceOrVariationIndex::VariationIndex(index))) = v.x_advance_device() else { return base };
     let at = DeltaSetIndex { outer: index.delta_set_outer_index(), inner: index.delta_set_inner_index() };
     used.insert((at.outer, at.inner));
-    let Some(delta) = store.compute_delta(at, coords) else { return base };
+    let Some(delta) = deltas.delta(store, at, coords) else { return base };
     // Rounded to whole units, and clamped so a hostile store cannot overflow.
-    let sum = (f64::from(base) + delta.to_f64() + 0.5).floor().clamp(-1.0e9, 1.0e9);
+    let sum = (f64::from(base) + delta + 0.5).floor().clamp(-1.0e9, 1.0e9);
     sum as i32
 }
 
@@ -366,6 +379,7 @@ struct Varied<'a> {
     coords: Vec<F2Dot14>,
     /// The variation indices met, as (outer, inner).
     used: BTreeSet<(u16, u16)>,
+    deltas: DeltaWork,
 }
 
 struct Budget {

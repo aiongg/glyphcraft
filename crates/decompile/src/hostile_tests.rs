@@ -230,3 +230,33 @@ fn overlapping_coverage_ranges_are_not_walked_to_their_end() {
     let glyphs = usize::from(FontRef::new(&base).unwrap().maxp().unwrap().num_glyphs());
     open(&with_table(&base, b"GSUB", words(&list)), glyphs, "`GSUB` with overlapping ranges");
 }
+
+/// Rules that name every glyph id there is, in a font with few glyphs, are noted once per id.
+#[test]
+fn glyph_ids_past_the_fonts_glyphs_are_noted_in_one_pass() {
+    let mut list = vec![1, 0, 10, 12, 14]; // version, scripts, features, lookups
+    list.extend([0, 0]); // no script, no feature
+    list.extend([1, 4, 1, 0, 1, 8]); // one single substitution
+    list.extend([1, 6, 1]); // each glyph by the next
+    list.extend([2, 1, 0, 0xFFFF, 0]); // one range of every glyph id
+    let base = plain(&Font::new("Past The End"));
+    let glyphs = usize::from(FontRef::new(&base).unwrap().maxp().unwrap().num_glyphs());
+    open(&with_table(&base, b"GSUB", words(&list)), glyphs, "`GSUB` with every glyph id");
+}
+
+/// The carets of a ligature can share one caret table.
+#[test]
+fn a_ligature_of_many_carets_opens_soon() {
+    const CARETS: u16 = 30_000;
+    let mut list = vec![1, 0, 0, 0, 12, 0]; // version, classes, attachment points, carets, mark classes
+    list.extend([6, 1, 12]); // coverage, one ligature
+    list.extend([1, 1, 1]); // glyph 1
+    list.push(CARETS);
+    list.extend((0..CARETS).map(|_| 2 * (CARETS + 1)));
+    list.extend([1, 100]); // the caret, at 100
+    let base = plain(&Font::new("Carets"));
+    let glyphs = usize::from(FontRef::new(&base).unwrap().maxp().unwrap().num_glyphs());
+    let bytes = with_table(&base, b"GDEF", words(&list));
+    open(&bytes, glyphs, "`GDEF` with many carets");
+    assert_eq!(crate::decompile(&bytes, None).unwrap().font.glyphs.as_arcs()[1].layers[0].anchors.len(), usize::from(CARETS));
+}
