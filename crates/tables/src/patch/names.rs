@@ -188,10 +188,11 @@ pub fn clean_name_records(font: &SfntFont, options: &NameOptions) -> Result<Name
     let data = font.get(NAME).ok_or_else(|| missing(NAME))?;
     let (format, records, tags) = parse(data)?;
     let before = records.len();
-    let mut changed = 0usize;
-    let mut kept: Vec<Record> = Vec::with_capacity(records.len());
+    // Each record that stays, and whether its text changed.
+    let mut kept: Vec<(Record, bool)> = Vec::with_capacity(records.len());
     let mut keys: HashSet<(u16, u16, u16, u16)> = HashSet::with_capacity(records.len());
     for mut r in records {
+        let mut changed = false;
         if options.drop_mac && r.platform == 1 {
             continue;
         }
@@ -205,29 +206,31 @@ pub fn clean_name_records(font: &SfntFont, options: &NameOptions) -> Result<Name
             {
                 r.raw = raw;
                 r.text = Some(cleaned);
-                changed = changed.saturating_add(1);
+                changed = true;
             }
         }
         if !keys.insert(r.key()) {
             continue;
         }
-        kept.push(r);
+        kept.push((r, changed));
     }
     // One PostScript name: the CFF font name, else the Windows English record, else the first.
     let ps = cff_name(font)
-        .or_else(|| kept.iter().find(|r| r.id == 6 && r.platform == 3 && r.language == 0x409).and_then(|r| r.text.clone()))
-        .or_else(|| kept.iter().find(|r| r.id == 6).and_then(|r| r.text.clone()));
+        .or_else(|| kept.iter().find(|(r, _)| r.id == 6 && r.platform == 3 && r.language == 0x409).and_then(|(r, _)| r.text.clone()))
+        .or_else(|| kept.iter().find(|(r, _)| r.id == 6).and_then(|(r, _)| r.text.clone()));
     if let Some(ps) = ps {
-        for r in kept.iter_mut().filter(|r| r.id == 6) {
+        for (r, changed) in kept.iter_mut().filter(|(r, _)| r.id == 6) {
             if r.text.as_deref() != Some(ps.as_str())
                 && let Some(raw) = r.encode(&ps)
             {
                 r.raw = raw;
                 r.text = Some(ps.clone());
-                changed = changed.saturating_add(1);
+                *changed = true;
             }
         }
     }
+    let changed = kept.iter().filter(|(_, changed)| *changed).count();
+    let mut kept: Vec<Record> = kept.into_iter().map(|(r, _)| r).collect();
     kept.sort_by_key(Record::key);
     let removed = before.saturating_sub(kept.len());
     let mut out = font.clone();

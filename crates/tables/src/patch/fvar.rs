@@ -56,6 +56,17 @@ fn sort_key(coords: &[i32], wght: Option<usize>) -> Vec<i32> {
     key
 }
 
+/// `instances` without those that repeat an earlier one's coordinates and name IDs.
+fn without_repeats(instances: Vec<Instance>) -> Vec<Instance> {
+    let mut kept: Vec<Instance> = Vec::with_capacity(instances.len());
+    for inst in instances {
+        if !kept.iter().any(|k| k.coords == inst.coords && k.subfamily == inst.subfamily && k.ps == inst.ps) {
+            kept.push(inst);
+        }
+    }
+    kept
+}
+
 /// The font with its named instances sorted, repeats removed, every record in one form, and
 /// the instance at the default location named with the font's own subfamily and PostScript
 /// names.
@@ -102,13 +113,7 @@ pub fn clean_instances(font: &SfntFont) -> Result<InstanceCleanup> {
         });
     }
     let original = instances.clone();
-    let mut kept: Vec<Instance> = Vec::with_capacity(instances.len());
-    for inst in instances {
-        if !kept.iter().any(|k| k.coords == inst.coords && k.subfamily == inst.subfamily && k.ps == inst.ps) {
-            kept.push(inst);
-        }
-    }
-    let removed = count.saturating_sub(kept.len());
+    let mut kept = without_repeats(instances);
     let mixed = with_ps && kept.iter().any(|i| i.ps == Some(NO_PS_NAME)) && kept.iter().any(|i| i.ps.is_some_and(|p| p != NO_PS_NAME));
     let keep_ps = with_ps && !mixed;
     let subfamily = if has_name(font, 17) { 17 } else { 2 };
@@ -123,6 +128,9 @@ pub fn clean_instances(font: &SfntFont) -> Result<InstanceCleanup> {
             }
         }
     }
+    // Records that differed only in the names or the field changed above repeat each other now.
+    let mut kept = without_repeats(kept);
+    let removed = count.saturating_sub(kept.len());
     let wght = tags.iter().position(|t| t == b"wght");
     let before: Vec<Vec<i32>> = kept.iter().map(|i| i.coords.clone()).collect();
     kept.sort_by_key(|i| sort_key(&i.coords, wght));
