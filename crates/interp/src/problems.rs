@@ -7,12 +7,13 @@
 
 use std::collections::HashMap;
 
+use glyphcraft_model::alternates::has_range;
 use glyphcraft_model::{Font, Glyph, Layer, axes};
 
 use crate::designspace::{Designspace, Location, variable_settings};
 use crate::instance::instances_beyond_masters;
 use crate::rules::RangeSet;
-use crate::sources::{has_range, is_inactive, is_outline_layer, own_location, range_box};
+use crate::sources::{is_inactive, is_outline_layer, own_location, range_box};
 use crate::{InterpError, MAX_INSTANCES, MAX_RANGE_SETS, MAX_SOURCES, params};
 
 /// Most problems one call reports.
@@ -220,7 +221,7 @@ fn virtual_masters(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
             out.push(Problem::new(VIRTUAL_SHARES_LOCATION, message).masters(vec![m.index]));
         }
     }
-    for (n, entry) in params::virtual_masters(font).unwrap_or_default().iter().enumerate() {
+    for (n, entry) in params::usable_virtual_masters(font).unwrap_or_default().0.iter().enumerate() {
         for (axis, _) in entry.coordinates.iter().filter(|(name, _)| !font.axes.iter().any(|a| a.name == *name)) {
             let message = format!("Virtual Master {} names the axis {axis}, which the font does not have.", n.saturating_add(1));
             out.push(Problem::new(VIRTUAL_UNKNOWN_AXIS, message));

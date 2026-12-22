@@ -391,16 +391,10 @@ impl NameBuilder {
         self.names.get(&id).map(String::as_str)
     }
 
-    /// A family name with the words of a style name added; with `drop_ribbi`, trailing
-    /// `Regular`, `Bold` and `Italic` words left out (fontc's `make_family_name`).
-    fn family_name(family: &str, style: &str, drop_ribbi: bool) -> String {
+    /// A family name with the words of a style name added (fontc's `make_family_name`).
+    fn family_name(family: &str, style: &str) -> String {
         let mut words = vec![family];
         words.extend(style.split_ascii_whitespace());
-        if drop_ribbi {
-            while words.last().is_some_and(|w| matches!(*w, "Regular" | "Bold" | "Italic")) {
-                words.pop();
-            }
-        }
         words.join(" ")
     }
 
@@ -437,7 +431,7 @@ impl NameBuilder {
             self.add(5, &format!("Version {major}.{minor:0>3}"));
         }
         if self.get(4).is_none() {
-            let full = Self::family_name(self.get(16).unwrap_or_default(), self.get(17).unwrap_or_default(), false);
+            let full = Self::family_name(self.get(16).unwrap_or_default(), self.get(17).unwrap_or_default());
             self.add(4, &full);
         }
         if self.get(6).is_none() {
@@ -446,7 +440,7 @@ impl NameBuilder {
             if !style.is_empty() {
                 family.push('-');
             }
-            let mut ps = Self::family_name(&family, style, false);
+            let mut ps = Self::family_name(&family, style);
             ps.retain(|c| !c.is_ascii_whitespace() && !"[](){}<>/%".contains(c) && (33..127).contains(&u32::from(c)));
             self.add(6, &ps);
         }
@@ -630,16 +624,14 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
             selection |= SelectionFlags::REGULAR;
         }
     } else {
-        if metric_angle != 0.0 {
+        // An italic angle or an italic word anywhere in the master's name; bold only for these
+        // whole names (fontc and glyphsLib's `names.py`).
+        if metric_angle != 0.0 || style.split_ascii_whitespace().any(|w| matches!(w, "Italic" | "Oblique")) {
             selection |= SelectionFlags::ITALIC;
         }
-        // The master's name, compared in lower case as it is.
-        selection |= match style.to_ascii_lowercase().as_str() {
-            "italic" => SelectionFlags::ITALIC,
-            "bold" => SelectionFlags::BOLD,
-            "bold italic" => SelectionFlags::BOLD | SelectionFlags::ITALIC,
-            _ => SelectionFlags::empty(),
-        };
+        if matches!(style, "Bold" | "Bold Italic" | "Bold Oblique") {
+            selection |= SelectionFlags::BOLD;
+        }
         if let Some(link) = &font.style {
             if link.is_bold {
                 selection |= SelectionFlags::BOLD;
@@ -1054,9 +1046,10 @@ fn names(
         }
     } else {
         // fontc's `.glyphs` rules: the legacy style from the style flags, the legacy family
-        // with the master's style words that are not Regular, Bold or Italic.
+        // with the master's style words that the flags do not say.
         b.add(2, ribbi_name(selection & (SelectionFlags::BOLD | SelectionFlags::ITALIC)));
-        b.add(1, &NameBuilder::family_name(family, style, true));
+        let words = linked_style_words(style, selection.contains(SelectionFlags::BOLD), selection.contains(SelectionFlags::ITALIC));
+        b.add(1, &NameBuilder::family_name(family, &words));
         if b.get(16).is_none() {
             b.add(16, family);
         }

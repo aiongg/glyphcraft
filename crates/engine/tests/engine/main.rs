@@ -185,6 +185,7 @@ mod glyph_selectors;
 mod glyph_set;
 mod glyph_sources;
 mod glyphs_kept_extras;
+mod glyphs_reader_cases;
 mod guides;
 mod hint_describe;
 mod hint_dialogs;

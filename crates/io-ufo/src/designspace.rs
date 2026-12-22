@@ -541,12 +541,12 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
 }
 
 /// Whether a designspace holds an alternate layer, as a glyph of its own that a rule substitutes
-/// (one of a glyph that is not exported comes back as that glyph): an alternate layer of a master
-/// with a UFO of its own, in a font with axes.
+/// (one of a glyph that is not exported comes back as that glyph): an alternate layer with a bound,
+/// of a master with a UFO of its own, in a font with axes.
 pub(crate) fn alternate_comes_back(font: &Font, l: &glyphcraft_model::Layer) -> bool {
     !font.axes.is_empty()
         && !l.is_master_layer()
-        && !l.info.attrs.axis_rules.is_empty()
+        && glyphcraft_model::alternates::has_range(l)
         && !l.info.name.as_deref().is_some_and(|n| n.contains(".background"))
         && font.masters.iter().any(|m| m.id == l.master && m.extra.get(Family::Designspace, "layer").is_none())
 }
@@ -608,7 +608,9 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     });
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace);
     let alternates = rules::alternate_losses(font);
+    let blank = font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| glyphcraft_model::alternates::is_blank_alternate(l)).count();
     let lines = [
+        (blank, "alternate layers with every bound empty, which come back as the master layer they stand for or as ordinary layers"),
         (
             alternates.ranges,
             "the rules of alternate layers that a later alternate layer of their glyph overlaps, which come back running on to the axis's end",

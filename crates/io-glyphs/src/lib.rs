@@ -195,15 +195,14 @@ pub(crate) fn keep_layout(d: &mut Dict, key: &str, source: Value) {
 
 /// Whether `source`, a value as a file has it, says the same as `written`, the writer's form of
 /// the field read from it: the same dictionary entries in any order, the same list items, and
-/// scalars that read alike whatever their spelling (`"Bold"` for `Bold`, `1.0` for `1`). Version 2
-/// also spells the flags `1` and `0` as strings.
+/// scalars that read alike whatever their spelling (`"Bold"` for `Bold`, `1.0` for `1`), a number
+/// also written as text. Version 2 also spells the flags `1` and `0` as strings.
 pub(crate) fn same_value(written: &Value, source: &Value) -> bool {
     match (written, source) {
         (Value::Dict(w), Value::Dict(s)) => same_entries(&w.entries, &s.entries),
         (Value::Array(w), Value::Array(s)) => w.items.len() == s.items.len() && w.items.iter().zip(&s.items).all(|(a, b)| same_value(a, b)),
-        (Value::Number(_), Value::String(_)) | (Value::String(_), Value::Number(_)) => {
-            (is_one(written) && is_one(source)) || (is_zero(written) && is_zero(source))
-        }
+        (Value::Number(n), Value::String(s)) => s.as_str().trim().parse::<f64>().is_ok_and(|v| v == n.value().as_f64()),
+        (Value::String(_), Value::Number(_)) => (is_one(written) && is_one(source)) || (is_zero(written) && is_zero(source)),
         _ => written == source,
     }
 }
@@ -1510,6 +1509,8 @@ fn tidy(fields: Decomposed, m: [f64; 4]) -> Decomposed {
     fields
 }
 
+#[cfg(test)]
+mod reader_cases_tests;
 #[cfg(test)]
 mod tests;
 

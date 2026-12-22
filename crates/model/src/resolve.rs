@@ -349,7 +349,7 @@ impl Font {
         }
         let style_name = match instance {
             Some(inst) if !inst.name.is_empty() => inst.name.clone(),
-            _ => master.name.clone(),
+            _ => self.master_name(master).to_string(),
         };
         // A master's value list may be shorter than the definitions: a value it does not have is
         // absent, and the format's default applies (the editor shows it as zero).
@@ -367,8 +367,10 @@ impl Font {
         let axes = (0..self.axes.len())
             .filter_map(|i| {
                 let axis = self.axes.get(i)?;
-                let location = instance.map_or(&master.location, |inst| &inst.location);
-                let user = crate::axes::mapping(self, i).to_user(axis_value(location, i));
+                let user = match instance {
+                    Some(inst) => crate::axes::instance_axis_value(self, i, inst),
+                    None => crate::axes::mapping(self, i).to_user(axis_value(&master.location, i)),
+                };
                 let range = crate::axes::range(self, i);
                 Some(ResolvedAxis { tag: axis.tag.chars().take(4).collect(), user, variable: range.minimum < range.maximum })
             })
@@ -388,7 +390,7 @@ impl Font {
             if g.layers.iter().any(|l| l.master == master.id && !l.is_master_layer() && !l.info.attrs.axis_rules.is_empty()) {
                 alternates += 1;
             }
-            let Some(layer) = g.layer(&master.id) else {
+            let Some(layer) = crate::alternates::normal_layer(g, &master.id) else {
                 if g.export {
                     missing.push(g.name.clone());
                 }

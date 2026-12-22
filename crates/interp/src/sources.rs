@@ -16,8 +16,9 @@
 //! - A master that has no layer in the glyph is listed in [`GlyphSources::missing_masters`];
 //!   interpolation then uses a sub-model without it.
 //! - A master layer may carry a range itself (`alternateLayer.onMasterLayer`). When a layer under
-//!   the same master is an alternate layer with every bound empty (the `[]` partner), the partner
-//!   is the master's main source and the master layer joins the alternate set of its range.
+//!   the same master, and only one, is an alternate layer with every bound empty (the `[]` partner,
+//!   [`glyphcraft_model::alternates`]), the partner is the master's main source and the master
+//!   layer joins the alternate set of its range.
 //!   Without a partner the master layer is both. A `[]` layer whose master layer has no range is
 //!   no source at all.
 //! - Range sets are told apart by the box they cover, an empty bound standing for the axis end,
@@ -35,6 +36,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_model::alternates::{has_range, partner};
 use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
 use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
@@ -156,7 +158,7 @@ impl GlyphSources {
                 out.missing_masters.push(m.id.clone());
                 continue;
             };
-            let main = if has_range(layer) { partner(g, &m.id).unwrap_or(layer) } else { layer };
+            let main = partner(g, &m.id).unwrap_or(layer);
             let source = Source { layer_id: main.id.clone(), master: m.id.clone(), location: m.location.clone(), is_master: true };
             let list = if is_inactive(main) && origin != Some(m.id.as_str()) { &mut out.inactive } else { &mut out.main };
             push_limited(list, source)?;
@@ -250,19 +252,6 @@ impl GlyphSources {
 pub(crate) fn is_outline_layer(layer: &Layer) -> bool {
     let a = &layer.info.attrs;
     a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty()
-}
-
-/// An alternate layer with at least one bound.
-pub(crate) fn has_range(layer: &Layer) -> bool {
-    layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
-}
-
-/// The `[]` partner under `master`: an alternate layer with every bound empty.
-fn partner<'a>(g: &'a Glyph, master: &str) -> Option<&'a Layer> {
-    g.layers.iter().find(|l| {
-        let a = &l.info.attrs;
-        l.master == master && !l.is_master_layer() && is_outline_layer(l) && a.coordinates.is_empty() && !a.axis_rules.is_empty() && !has_range(l)
-    })
 }
 
 /// An intermediate layer's location: its coordinates matched to the designspace's axes, a

@@ -332,8 +332,8 @@ impl Designspace {
         self.setting
     }
 
-    /// What building the designspace ignored: a mapping that neither rises nor falls, a
-    /// disabled master name that is not a master. For the export report.
+    /// What building the designspace ignored: a mapping that neither rises nor falls, a virtual
+    /// master that cannot be read, a disabled master name that is not a master. For the export report.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
@@ -492,7 +492,7 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
     if font.instances.len() > MAX_INSTANCES {
         return Err(InterpError::LimitExceeded { what: "instances", limit: MAX_INSTANCES });
     }
-    let virtual_entries = params::virtual_masters(font)?;
+    let (virtual_entries, mut warnings) = params::usable_virtual_masters(font)?;
     if font.masters.len().saturating_add(virtual_entries.len()) > MAX_SOURCES {
         return Err(InterpError::LimitExceeded { what: "masters and virtual masters", limit: MAX_SOURCES });
     }
@@ -521,7 +521,6 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
         virtual_masters.push(VirtualMasterInfo { name: format!("Virtual Master {}", n + 1), location: Location(values) });
     }
 
-    let mut warnings = Vec::new();
     let mut tags: Vec<String> = Vec::with_capacity(font.axes.len());
     let mut axis_infos = Vec::with_capacity(font.axes.len());
     for (i, axis) in font.axes.iter().enumerate() {

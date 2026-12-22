@@ -218,6 +218,24 @@ pub fn virtual_masters(font: &Font) -> Result<Vec<VirtualMasterEntry>, InterpErr
     Ok(out)
 }
 
+/// The Virtual Master parameters the interpolation uses, in order, with a warning for each one
+/// left out because it cannot be read (a location that is not a number), as glyphsLib leaves it
+/// out. [`virtual_masters`] refuses such a one, for a command that would write the list back.
+pub fn usable_virtual_masters(font: &Font) -> Result<(Vec<VirtualMasterEntry>, Vec<String>), InterpError> {
+    let (mut out, mut warnings) = (Vec::new(), Vec::new());
+    for value in font.info.params.all(VIRTUAL_MASTER) {
+        if out.len() + warnings.len() >= MAX_VIRTUAL_MASTERS {
+            return Err(InterpError::LimitExceeded { what: "virtual masters", limit: MAX_VIRTUAL_MASTERS });
+        }
+        match read_locations(VIRTUAL_MASTER, value) {
+            Ok(coordinates) => out.push(VirtualMasterEntry { coordinates }),
+            Err(e @ InterpError::BadParameter { .. }) => warnings.push(format!("a virtual master was left out: {e}")),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((out, warnings))
+}
+
 /// `params` (a font's) with the Virtual Master parameters replaced by `entries`. The new ones
 /// take the place of the first one replaced; switched-off ones are kept.
 pub fn set_virtual_masters(params: &Params, entries: &[VirtualMasterEntry]) -> Result<Params, InterpError> {
