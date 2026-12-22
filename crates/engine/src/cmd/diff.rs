@@ -188,7 +188,7 @@ fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str, key: &str) -> Result<u
 fn pair(p: &Params<'_>, a: &Path, b: &Path, request: &Request) -> Result<Value> {
     let (mut result, texts) = compare(p, a, b, request, "")?;
     if let Some(dir) = &request.output_dir {
-        let files = write_texts(dir, &texts)?;
+        let files = write_texts(dir, texts)?;
         if let Some(obj) = result.as_object_mut() {
             obj.insert("files".into(), json!(files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>()));
         }
@@ -282,7 +282,7 @@ fn folders(p: &Params<'_>, a: &Path, b: &Path, request: &Request) -> Result<Valu
     all_identical &= only_a.is_empty() && only_b.is_empty();
     let mut result = json!({ "pairs": pairs, "onlyA": only_a, "onlyB": only_b, "identical": all_identical });
     if let Some(dir) = &request.output_dir {
-        let files = write_texts(dir, &texts)?;
+        let files = write_texts(dir, texts)?;
         if let Some(obj) = result.as_object_mut() {
             obj.insert("files".into(), json!(files.iter().map(|f| f.to_string_lossy()).collect::<Vec<_>>()));
         }
@@ -320,30 +320,18 @@ fn font_names(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
     Err(EngineError::Io(format!("cannot read the folder {}: there are no files on the web", dir.display())))
 }
 
-/// Writes every text into `dir`, all or none: on a failure the files written and the folders
-/// created are removed again.
+/// Writes every text into `dir`, staged first: when one cannot be written, none is moved into
+/// place and earlier texts there stay ([`super::dump::staged::write_all`]).
 #[cfg(not(target_arch = "wasm32"))]
-fn write_texts(dir: &Path, texts: &[(String, String)]) -> Result<Vec<PathBuf>> {
+fn write_texts(dir: &Path, texts: Vec<(String, String)>) -> Result<Vec<PathBuf>> {
     let request = super::file_io::OutputRequest { output_dir: Some(dir.to_path_buf()), ..Default::default() };
-    let created = super::file_io::create_output_dir(&request)?;
-    let mut written: Vec<PathBuf> = Vec::with_capacity(texts.len());
-    for (name, text) in texts {
-        let path = dir.join(name);
-        let result =
-            super::file_io::check_write(&path).and_then(|()| glyphcraft_format::write_atomic(&path, text.as_bytes()).map_err(EngineError::from));
-        if let Err(e) = result {
-            for f in &written {
-                let _ = glyphcraft_format::output::remove_file(f);
-            }
-            super::file_io::remove_created(&created);
-            return Err(e);
-        }
-        written.push(path);
-    }
-    Ok(written)
+    let files: Vec<(PathBuf, Vec<u8>)> = texts.into_iter().map(|(name, text)| (dir.join(name), text.into_bytes())).collect();
+    let paths = files.iter().map(|(path, _)| path.clone()).collect();
+    super::dump::staged::write_all(files, &request)?;
+    Ok(paths)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn write_texts(dir: &Path, _: &[(String, String)]) -> Result<Vec<PathBuf>> {
+fn write_texts(dir: &Path, _: Vec<(String, String)>) -> Result<Vec<PathBuf>> {
     Err(EngineError::Io(format!("cannot write into {}: there are no files on the web", dir.display())))
 }

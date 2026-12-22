@@ -19,7 +19,7 @@ fn ttx_specs() -> Vec<CommandSpec> {
         "Dump Tables",
         [],
         None,
-        "{font: path, face?: number, tables?: [tag | {tag, view?}], excludeTables?: [tag], format?: \"ttx\"|\"json\"|\"hex\"|\"text\", split?: \"tables\"|\"glyphs\", output?: path, outputDir?: path, noClobber?: bool, disassemble?: bool, bitmapFormat?: \"raw\"|\"row\"|\"bitwise\"|\"extfile\", strict?: bool, newline?: \"lf\"|\"cr\"|\"crlf\", normalize?: bool, version?: bool, hints?: bool, showExtensions?: bool, glyphs?: [name] | string, excludeGlyphs?: [name] | string, glyphDetail?: \"short\"|\"medium\"|\"long\", cmapSubtable?: number, units?: \"font\"|\"1000\", cffParts?: string, cffLevel?: \"offsets\"|\"bytes\"|\"values\", wrap?: bool, allowVirtualGids?: bool, unicodeData?: path, fd?: [int], excludeFd?: [int], flattenSeac?: bool, names?: \"source\"|\"final\", goadb?: path} the tables of a compiled font, collection face, WOFF or WOFF2 file as TTX (the XML of the reference dump tool), the same tree as JSON, or hex; tables that cannot be read are written as hex unless strict; tables leaves the glyph order out; split writes one file per table beside the main file (glyphs also one file per glyph outline); bitmapFormat writes bitmap images as hex (raw, the default), hex per pixel row (row), a character per pixel (bitwise) or one file each under bitmaps/strikeN/ beside the dump (extfile, TTX with an output only; the dump and its images are written to temporary files first and moved into place once all are written: a failure while writing them changes nothing, and a failure while moving them leaves the files moved before it in place and removes the rest). Text views: a table with a view ({tag: \"GPOS\", view: \"fea\"|\"normalized\"|\"features\"|\"pairs\"}; a table without a view, or with view raw, is listed as stored (cmap, head, hhea, vhea, hmtx, vmtx, maxp, post, OS/2, gasp, loca, LTSH, hdmx, trak, fvar, VORG, kern, BASE, GSUB, GDEF, glyf, CFF (its font information), CFF2, EBLC, bloc, META, SING, feat, fdsc, TYP1, CID, MMVR, name); the listings cmap hex-gid, dec-gid, hex-name, dec-name and summary (cmapSubtable picks one encoding record), hmtx advances and advances-lsb (units \"1000\" rescales), name raw, lines and described, GSUB names (the GSUB structure with glyph names), GSUB and GPOS features, GPOS pairs (the kern and vkrn adjustments as KPX lines), glyf points, VORG names, kern headers, indices, names and pairs, BASE list and friendly; CFF literal (a CFF or CFF2 table): its structures, cffParts letters h n t s g e C f F c p l or \"all\", cffLevel, wrap false keeps flowed data on one line; with glyphs only the charstrings of those glyphs, subroutine calls followed, plus the cffParts given; glyphs there are glyph indices or ranges (5, 5-9), names (name-keyed fonts) and CIDs or CID ranges (/5, /5-/9; CID-keyed fonts), and selectors that match nothing are skipped), the pseudo-tables @font (the font program's DICTs) and @glyphs (the glyphs given, every glyph by default, less excludeGlyphs: index, name, encoding and, with glyphDetail medium or long, the path with hints unless hints is false), written as text. avar with the view designspace writes the fvar axes and the avar maps as a designspace snippet. For @glyphs: fd and excludeFd keep or leave out the glyphs of these font dicts of a CID-keyed CFF or a CFF2 font (indexes from 0); an accented seac glyph prints its seac operator, and flattenSeac draws it out (the base glyph with its hints, then the moved accent without them); goadb maps the names shown through a glyph name database, final names to source names (names \"source\", the default with goadb) or source names to final names (names \"final\"), and glyphs and excludeGlyphs use the names shown. unicodeData (a UnicodeData.txt file; TTX only) writes each character's name as a comment after the mappings of Unicode cmap subtables, ???? for a code point the file does not name; no names are bundled, so without it no comments are written. allowVirtualGids is accepted and changes nothing: glyph indices past the glyph count are always written as glyphNNNNN. normalize writes the normalised dump: tables sorted, values that always differ zeroed, outlines as text paths, GSUB and GPOS as rules (version false also blanks the version fields, showExtensions marks extension lookups) → {format, text} or {format, json} without an output, {format, paths, images} with one (images: how many bitmap images extfile wrote to files)",
+        "{font: path, face?: number, tables?: [tag | {tag, view?}], excludeTables?: [tag], format?: \"ttx\"|\"json\"|\"hex\"|\"text\", split?: \"tables\"|\"glyphs\", output?: path, outputDir?: path, noClobber?: bool, disassemble?: bool, bitmapFormat?: \"raw\"|\"row\"|\"bitwise\"|\"extfile\", strict?: bool, newline?: \"lf\"|\"cr\"|\"crlf\", normalize?: bool, version?: bool, hints?: bool, showExtensions?: bool, glyphs?: [name] | string, excludeGlyphs?: [name] | string, glyphDetail?: \"short\"|\"medium\"|\"long\", cmapSubtable?: number, units?: \"font\"|\"1000\", cffParts?: string, cffLevel?: \"offsets\"|\"bytes\"|\"values\", wrap?: bool, allowVirtualGids?: bool, unicodeData?: path, fd?: [int], excludeFd?: [int], flattenSeac?: bool, names?: \"source\"|\"final\", goadb?: path} the tables of a compiled font, collection face, WOFF or WOFF2 file as TTX (the XML of the reference dump tool), the same tree as JSON, or hex; tables that cannot be read are written as hex unless strict; tables leaves the glyph order out; split writes one file per table beside the main file (glyphs also one file per glyph outline), all of them or, when one cannot be written or exists with noClobber, none; bitmapFormat writes bitmap images as hex (raw, the default), hex per pixel row (row), a character per pixel (bitwise) or one file each under bitmaps/strikeN/ beside the dump (extfile, TTX with an output only; the dump and its images are written to temporary files first and moved into place once all are written: a failure while writing them changes nothing, and a failure while moving them leaves the files moved before it in place and removes the rest). Text views: a table with a view ({tag: \"GPOS\", view: \"fea\"|\"normalized\"|\"features\"|\"pairs\"}; a table without a view, or with view raw, is listed as stored (cmap, head, hhea, vhea, hmtx, vmtx, maxp, post, OS/2, gasp, loca, LTSH, hdmx, trak, fvar, VORG, kern, BASE, GSUB, GDEF, glyf, CFF (its font information), CFF2, EBLC, bloc, META, SING, feat, fdsc, TYP1, CID, MMVR, name); the listings cmap hex-gid, dec-gid, hex-name, dec-name and summary (cmapSubtable picks one encoding record), hmtx advances and advances-lsb (units \"1000\" rescales), name raw, lines and described, GSUB names (the GSUB structure with glyph names), GSUB and GPOS features, GPOS pairs (the kern and vkrn adjustments as KPX lines), glyf points, VORG names, kern headers, indices, names and pairs, BASE list and friendly; CFF literal (a CFF or CFF2 table): its structures, cffParts letters h n t s g e C f F c p l or \"all\", cffLevel, wrap false keeps flowed data on one line; with glyphs only the charstrings of those glyphs, subroutine calls followed, plus the cffParts given; glyphs there are glyph indices or ranges (5, 5-9), names (name-keyed fonts) and CIDs or CID ranges (/5, /5-/9; CID-keyed fonts), and selectors that match nothing are skipped), the pseudo-tables @font (the font program's DICTs) and @glyphs (the glyphs given, every glyph by default, less excludeGlyphs: index, name, encoding and, with glyphDetail medium or long, the path with hints unless hints is false), written as text. avar with the view designspace writes the fvar axes and the avar maps as a designspace snippet. For @glyphs: fd and excludeFd keep or leave out the glyphs of these font dicts of a CID-keyed CFF or a CFF2 font (indexes from 0); an accented seac glyph prints its seac operator, and flattenSeac draws it out (the base glyph with its hints, then the moved accent without them); goadb maps the names shown through a glyph name database, final names to source names (names \"source\", the default with goadb) or source names to final names (names \"final\"), and glyphs and excludeGlyphs use the names shown. unicodeData (a UnicodeData.txt file; TTX only) writes each character's name as a comment after the mappings of Unicode cmap subtables, ???? for a code point the file does not name; no names are bundled, so without it no comments are written. allowVirtualGids is accepted and changes nothing: glyph indices past the glyph count are always written as glyphNNNNN. normalize writes the normalised dump: tables sorted, values that always differ zeroed, outlines as text paths, GSUB and GPOS as rules (version false also blanks the version fields, showExtensions marks extension lookups) → {format, text} or {format, json} without an output, {format, paths, images} with one (images: how many bitmap images extfile wrote to files)",
         super::always,
         ttx::run
     ).files(const {
@@ -171,13 +171,12 @@ mod ttx {
     }
 
     /// Writes the dump's files and the image files of its bitmap tables, which go below `dir`,
-    /// the folder of the main file. Without images each file is written atomically on its own;
-    /// with them every file is staged first and moved into place once all are written
-    /// ([`super::staged::write_all`]).
+    /// the folder of the main file. One file is written atomically on its own; several are staged
+    /// first and moved into place once all are written ([`super::staged::write_all`]).
     fn written(format_name: &str, files: Vec<(PathBuf, Vec<u8>)>, dir: &Path, images: Vec<ImageFile>, request: &OutputRequest) -> Result<Value> {
         let paths: Vec<String> = files.iter().map(|(p, _)| p.display().to_string()).collect();
         let count = images.len();
-        if images.is_empty() {
+        if images.is_empty() && files.len() == 1 {
             for (target, bytes) in &files {
                 write_output(target, bytes, request)?;
             }
@@ -234,6 +233,15 @@ mod ttx {
             let split = s.execute("font.dumpTables", &json!({"font": f, "split": "tables", "outputDir": dir.display().to_string()})).unwrap();
             assert_eq!(split["paths"].as_array().unwrap().len(), 5, "main file, glyph order and three tables");
             assert!(dir.join("Dump._c_v_t.ttx").exists());
+
+            // A part that exists stops the whole split dump with noClobber.
+            let kept = dir.join("kept");
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("Dump._m_a_x_p.ttx"), "mine").unwrap();
+            let request = json!({"font": f, "split": "tables", "outputDir": kept.display().to_string(), "noClobber": true});
+            assert!(s.execute("font.dumpTables", &request).is_err());
+            assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 1, "nothing is written beside it");
+            assert_eq!(std::fs::read_to_string(kept.join("Dump._m_a_x_p.ttx")).unwrap(), "mine");
 
             for bad in [
                 json!({"font": f, "format": "xml"}),
@@ -414,6 +422,10 @@ mod views {
                 }
                 if !skip.is_empty() {
                     tables = font.tables.keys().copied().filter(|t| !skip.contains(t)).collect();
+                    // An empty list would stand for every table.
+                    if tables.is_empty() {
+                        return Err(p.bad("`excludeTables` leaves no table to write"));
+                    }
                 }
             }
             let options = ViewOptions { normalize: true, tables, ..base };
@@ -490,14 +502,11 @@ mod views {
         (main.parent().map(Path::to_path_buf).unwrap_or_default(), stem)
     }
 
-    /// Writes the files of a split dump, each on its own and atomically, with `newline` line ends.
+    /// Writes the files of a split dump with `newline` line ends, all or none ([`super::staged::write_all`]).
     fn write_parts(format_name: &str, files: Vec<(PathBuf, String)>, newline: &str, request: &OutputRequest) -> Result<Value> {
-        let mut paths = Vec::with_capacity(files.len());
-        for (target, text) in files {
-            let text = if newline == "\n" { text } else { text.replace('\n', newline) };
-            write_output(&target, text.as_bytes(), request)?;
-            paths.push(target.display().to_string());
-        }
+        let paths: Vec<String> = files.iter().map(|(target, _)| target.display().to_string()).collect();
+        let lines = |text: String| if newline == "\n" { text } else { text.replace('\n', newline) };
+        super::staged::write_all(files.into_iter().map(|(target, text)| (target, lines(text).into_bytes())).collect(), request)?;
         Ok(json!({ "format": format_name, "paths": paths }))
     }
 
@@ -580,11 +589,20 @@ mod views {
             assert_eq!(std::fs::read_to_string(sdir.join("Views.txt")).unwrap(), "Views.@font.txt\nViews._g_l_y_f.points.txt\n");
             assert!(std::fs::read_to_string(sdir.join("Views.@font.txt")).unwrap().starts_with("## Top Dict"));
 
+            // A part that exists stops the whole split dump with noClobber.
+            let kept = dir.join("kept");
+            std::fs::create_dir_all(&kept).unwrap();
+            std::fs::write(kept.join("Views._h_e_a_d.ttx"), "mine").unwrap();
+            let request = json!({"font": f, "normalize": true, "tables": ["head", "maxp"], "split": "tables", "outputDir": kept.display().to_string(), "noClobber": true});
+            assert!(s.execute("font.dumpTables", &request).is_err());
+            assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 1, "nothing is written beside it");
+
             for bad in [
                 json!({"font": f, "tables": [{"tag": "CFF", "view": "literal"}], "cffLevel": "huge"}),
                 json!({"font": f, "tables": [{"tag": "hmtx", "view": "advances"}], "units": "2048"}),
                 json!({"font": f, "tables": [{"tag": "CFF", "view": "literal"}]}),
                 json!({"font": f, "normalize": true, "format": "json"}),
+                json!({"font": f, "normalize": true, "excludeTables": ["head", "maxp", "loca", "glyf"]}),
                 json!({"font": f, "tables": ["@nothing"], "format": "text"}),
                 json!({"font": f, "format": "text"}),
                 json!({"font": f, "tables": ["@glyphs"], "glyphDetail": "huge"}),
@@ -796,9 +814,10 @@ mod extras {
     }
 }
 
-/// Writing a dump and its image files together: each file goes to a temporary name in its
-/// folder first, and only when all are written are they renamed into place.
-mod staged {
+/// Writing several files together (a split dump, a dump and its image files, the texts of
+/// `font.diff`): each file goes to a temporary name in its folder first, and only when all are
+/// written are they renamed into place.
+pub(super) mod staged {
     use std::collections::HashMap;
     use std::io::Write as _;
     use std::path::{Path, PathBuf};
@@ -819,7 +838,7 @@ mod staged {
     /// folders made for them are removed and nothing is replaced. When a temporary file cannot be
     /// moved into place, the files moved before it stay; the other temporary files and the empty
     /// folders made for them are removed.
-    pub(super) fn write_all(files: Vec<(PathBuf, Vec<u8>)>, request: &OutputRequest) -> Result<()> {
+    pub(in crate::cmd) fn write_all(files: Vec<(PathBuf, Vec<u8>)>, request: &OutputRequest) -> Result<()> {
         let mut unique: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(files.len());
         let mut index: HashMap<PathBuf, usize> = HashMap::new();
         for (path, bytes) in files {

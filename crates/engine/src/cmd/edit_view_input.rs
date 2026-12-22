@@ -175,7 +175,7 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Key::Char(_) | Key::Space if m.cmd || m.ctrl => handled = false,
         // Key names come in lower case, with Shift in the modifiers.
-        Key::Char(c) => type_char(&font, &mut session, if m.shift { c.to_ascii_uppercase() } else { c }).map_err(|e| p.bad(e))?,
+        Key::Char(c) => type_char(&font, &mut session, if m.shift { shifted(c) } else { c }).map_err(|e| p.bad(e))?,
         Key::Space => type_char(&font, &mut session, ' ').map_err(|e| p.bad(e))?,
         Key::Return if plain => type_char(&font, &mut session, '\n').map_err(|e| p.bad(e))?,
         Key::Backspace | Key::Delete if plain && !m.shift => session.delete(key == Key::Delete).map_err(|e| p.bad(e))?,
@@ -246,6 +246,15 @@ fn reply(session: &TextSession, handled: bool, leave: bool, command: Option<Valu
         "measurementHeight": session.measurement_height,
         "command": command,
     })
+}
+
+/// `c` as Shift types it: its upper-case letter, or `c` itself when that takes more than one character (`ß`).
+fn shifted(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
 }
 
 /// Types `c` at the cursor, in place of the selection.

@@ -127,6 +127,7 @@ status = "docs"
 notes = "H4.cmpl.1: on the Variable Fonts tab the feature code is compiled as the variable export compiles it (variable syntax lowered for the variable font, number tokens of metric statements read at every master) and once for each master's own font; an error of the variable compile lists in `masters` the masters whose code meets it, when that is not every master. Errors only a master's own font meets (a `variation` block, which a static font cannot hold) are not listed. Test: `crates/engine/tests/engine/export_check.rs`."
 guesses = [
   "Feature code is compiled per exported font for the OTF tab.",
+  "One check looks at the first 64 fonts of an export and warns when there are more, so that a family of hundreds of instances answers in reasonable time.",
   "The Variable Fonts tab compiles the code for the variable font of the whole designspace and every master of the font, once per document, rather than once per variable font setting: a setting's masters are among them.",
 ]
 
