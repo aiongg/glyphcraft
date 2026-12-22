@@ -92,7 +92,8 @@ pub fn interpolate_gpos(masters: &[SfntFont], base: usize, scalars: &[f64]) -> R
         crate::layout_budget::check_gpos(data)?;
         let read =
             read_fonts::tables::gpos::Gpos::read(FontData::new(data)).map_err(|e| bad(format!("master {i}: the GPOS table cannot be read: {e}")))?;
-        let gpos: Gpos = read.to_owned_table();
+        let mut gpos: Gpos = read.to_owned_table();
+        crate::layout_budget::restore_empty_pair_records(&mut gpos)?;
         tables.push(gpos);
         let own = crate::ttx::glyph_order(m)?;
         remap.push(if own == names { None } else { Some(own.iter().map(|n| index.get(n.as_str()).copied()).collect::<Vec<_>>()) });
