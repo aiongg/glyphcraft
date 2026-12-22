@@ -1,5 +1,6 @@
 //! Metrics export and import (`file.exportMetrics`, `file.importMetrics`): kerning-text restores
-//! a master exactly, AFM its expanded pairs and widths; the four import modes; Selected Glyphs;
+//! a master exactly, in every direction and with its vertical metrics; AFM its expanded pairs and
+//! widths; the four import modes; Selected Glyphs;
 //! font sources and open documents; hostile files. The AFM measure of `docs/plans/M5.md` § 5 is
 //! the ignored test at the end.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
@@ -420,6 +421,8 @@ fn hostile_files_and_bad_requests_fail_with_a_message_and_change_nothing() {
     for (params, says) in [
         (json!({"format": "pdf"}), "metrics or afm"),
         (json!({"format": "afm", "direction": "rtl"}), "left-to-right"),
+        (json!({"format": "afm", "direction": "all"}), "left-to-right"),
+        (json!({"format": "metrics", "direction": "both"}), "\"all\""),
         (json!({"format": "metrics", "destination": "x", "fileName": "a/b"}), "fileName"),
         (json!({"format": "metrics", "path": "x", "destination": "y"}), "not both"),
         (json!({"format": "metrics", "fileName": "x"}), "destination"),
@@ -482,6 +485,228 @@ fn files_that_are_not_metrics_are_refused_and_change_nothing() {
         assert!(!e.is_empty(), "{name}");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------- every direction and the vertical metrics ----------
+
+/// [`font`] with pairs in three directions, groups on four sides (`flat` is a bottom group of A
+/// and Aacute and a top group of V) and, on m01, a key in each of the seven fields: o left, n
+/// right, V width, H top (glyph-wide) and bottom (local), T vertical width and vertical origin.
+/// o stores a vertical width and origin, n an origin, V a width.
+fn vertical_font() -> Font {
+    let mut f = font();
+    for (glyph, top, bottom) in [("A", None, Some("flat")), ("Aacute", None, Some("flat")), ("T", Some("bar"), None), ("V", Some("flat"), None)] {
+        let mut g = f.glyph_mut(glyph).unwrap();
+        g.kern_groups.top = top.map(str::to_string);
+        g.kern_groups.bottom = bottom.map(str::to_string);
+    }
+    let k = Arc::make_mut(&mut f.kerning);
+    k.rtl.set("m01", "@MMK_R_o", "@MMK_L_T", 14.0);
+    k.rtl.set("m01", "A", "V", 21.0);
+    k.vertical.set("m01", "@MMK_T_flat", "@MMK_B_bar", -30.5);
+    k.vertical.set("m01", "@MMK_T_flat", "@MMK_B_flat", 9.0);
+    k.vertical.set("m01", "A", "V", 33.0);
+    {
+        let mut o = f.glyph_mut("o").unwrap();
+        o.layers[0].info.vert_width = Some(900.0);
+        o.layers[0].info.vert_origin = Some(-35.5);
+        o.layers[1].info.vert_width = Some(1234.0);
+    }
+    f.glyph_mut("n").unwrap().layers[0].info.vert_origin = Some(20.0);
+    {
+        let mut v = f.glyph_mut("V").unwrap();
+        v.info.metrics_keys.width = Some("=T".into());
+        v.layers[0].info.vert_width = Some(1000.0);
+    }
+    {
+        let mut h = f.glyph_mut("H").unwrap();
+        h.info.metrics_keys.top = Some("=n".into());
+        h.layers[0].info.metrics_keys.bottom = Some("=T".into());
+    }
+    {
+        let mut t = f.glyph_mut("T").unwrap();
+        t.info.metrics_keys.vert_width = Some("=H".into());
+        t.info.metrics_keys.vert_origin = Some("=n".into());
+    }
+    f
+}
+
+/// [`disturbed`] in the other directions and the vertical metrics too.
+fn vertical_disturbed(font: &Font) -> Font {
+    let mut f = disturbed(font);
+    let k = Arc::make_mut(&mut f.kerning);
+    for table in [&mut k.rtl, &mut k.vertical] {
+        table.0.iter_mut().for_each(|m| m.firsts.clear());
+        table.set("m01", "V", "A", 1.0);
+    }
+    {
+        let mut o = f.glyph_mut("o").unwrap();
+        o.layers[0].info.vert_width = None;
+        o.layers[0].info.vert_origin = None;
+    }
+    {
+        let mut n = f.glyph_mut("n").unwrap();
+        n.layers[0].info.vert_origin = Some(99.0);
+        n.layers[0].info.vert_width = Some(500.0);
+        n.layers[0].info.metrics_keys.top = Some("=H".into());
+    }
+    f.glyph_mut("V").unwrap().info.metrics_keys.width = None;
+    f.glyph_mut("V").unwrap().layers[0].info.vert_width = Some(1.0);
+    {
+        let mut h = f.glyph_mut("H").unwrap();
+        h.info.metrics_keys.top = None;
+        h.layers[0].info.metrics_keys.bottom = Some("=n".into());
+        h.layers[0].info.vert_origin = Some(7.0);
+    }
+    f.glyph_mut("T").unwrap().info.metrics_keys.vert_width = None;
+    f.glyph_mut("T").unwrap().info.metrics_keys.vert_origin = None;
+    f
+}
+
+fn session_of(font: Font) -> Session {
+    let mut s = Session::new();
+    s.add_document(font, None).unwrap();
+    s
+}
+
+fn export(s: &mut Session, p: Value) -> (Value, String) {
+    let out = run(s, "file.exportMetrics", p);
+    let text = out["text"].as_str().unwrap().to_string();
+    (out, text)
+}
+
+#[test]
+fn a_master_in_every_direction_with_its_vertical_metrics_is_restored_exactly_as_one_undo_step() {
+    let original = vertical_font();
+    let (out, text) = export(&mut session_of(original.clone()), json!({"format": "metrics", "direction": "all"}));
+    assert_eq!((&out["direction"], &out["directions"]), (&json!("all"), &json!(["ltr", "rtl", "vertical"])));
+    assert_eq!((&out["pairs"], &out["verticalGlyphs"]), (&json!(9), &json!(5)), "{text}");
+    assert!(text.starts_with("kerning-text\t2\nmaster\tRegular\ngroup\t"), "{text}");
+    for line in ["group\tbottom\tflat\tA\tAacute", "group\ttop\tflat\tV", "direction\tvertical\n@flat\t@bar\t-30.5\n@flat\t@flat\t9\nA\tV\t33"] {
+        assert!(text.contains(&format!("\n{line}\n")), "{line}: {text}");
+    }
+    let vmetrics = |glyph: &str| -> Vec<String> {
+        text.lines().find_map(|l| l.strip_prefix(&format!("vmetrics\t{glyph}\t"))).unwrap().split('\t').map(str::to_string).collect()
+    };
+    assert_eq!(vmetrics("o")[2..], ["900", "-35.5", "", "", "", ""]);
+    assert_eq!(vmetrics("H")[2..], ["", "", "=n", "==T", "", ""], "nothing of its own, and the keys as the fields show them");
+    assert_eq!(vmetrics("T")[2..], ["", "", "", "", "=H", "=n"]);
+
+    let mut s = session_of(vertical_disturbed(&original));
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": "lsbAndWidth"}));
+    assert_eq!((&r["kerning"]["directions"], &r["kerning"]["pairs"]), (&json!(["ltr", "rtl", "vertical"]), &json!(9)));
+    assert_eq!((&r["metrics"]["verticalGlyphs"], &r["metrics"]["skipped"], &r["metrics"]["badKeys"]), (&json!(5), &json!([]), &json!([])));
+    let after = s.font().unwrap();
+    assert_eq!(after.kerning, original.kerning);
+    for g in original.glyphs.iter() {
+        assert_eq!(after.glyph(&g.name), Some(g), "glyph {}", g.name);
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "the import is one undo step");
+}
+
+#[test]
+fn a_file_of_one_horizontal_direction_stays_version_1_and_unchanged() {
+    let (_, plain) = export(&mut session(), json!({"format": "metrics"}));
+    let (_, all) = export(&mut session(), json!({"format": "metrics", "direction": "all"}));
+    assert_eq!(all, plain, "nothing in the other directions: the same file");
+    // Vertical data does not enter a horizontal export, but a vertical one.
+    let mut s = session_of(vertical_font());
+    for direction in ["ltr", "rtl"] {
+        let (out, text) = export(&mut s, json!({"format": "metrics", "direction": direction}));
+        assert!(text.starts_with(&format!("kerning-text\t1\nmaster\tRegular\ndirection\t{direction}\n")) && !text.contains("vmetrics"), "{text}");
+        assert!(out.get("verticalGlyphs").is_none());
+    }
+    let (out, text) = export(&mut s, json!({"format": "metrics", "direction": "vertical"}));
+    assert!(text.starts_with("kerning-text\t2\n") && text.contains("\nvmetrics\to\t"), "{text}");
+    assert_eq!((&out["directions"], &out["pairs"]), (&json!(["vertical"]), &json!(3)));
+
+    // A linked master writes what it shows.
+    let mut f = vertical_font();
+    let (_, regular) = export(&mut s, json!({"format": "metrics", "direction": "all"}));
+    Arc::make_mut(&mut f.masters)[1].params.0.push(Param::new("Link Metrics With First Master", Plist::Bool(true)));
+    let (_, linked) = export(&mut session_of(f), json!({"format": "metrics", "direction": "all", "master": "m02"}));
+    assert_eq!(linked, regular.replace("master\tRegular\n", "master\tBold\n"));
+}
+
+#[test]
+fn each_section_of_a_text_replaces_its_own_direction_and_no_other() {
+    let value = |s: &mut Session, direction: &str, left: &str, right: &str| {
+        run(s, "kerning.getPair", json!({"left": left, "right": right, "direction": direction}))["value"].clone()
+    };
+    let mut s = session_of(vertical_font());
+    let text = "kerning-text\t2\ndirection\trtl\nA\tV\t5\ndirection\tvertical\nA\tV\t6\ndirection\trtl\nT\tV\t7\n";
+    let r = run(&mut s, "file.importMetrics", json!({"text": text}));
+    assert_eq!((&r["kerning"]["directions"], &r["kerning"]["pairs"]), (&json!(["rtl", "vertical"]), &json!(3)));
+    assert_eq!((value(&mut s, "rtl", "A", "V"), value(&mut s, "rtl", "T", "V")), (json!(5.0), json!(7.0)), "both sections");
+    assert_eq!(value(&mut s, "vertical", "A", "V"), json!(6.0));
+    assert_eq!(s.font().unwrap().kerning.ltr, vertical_font().kerning.ltr, "no left-to-right section");
+    // A text that names no direction and holds no pairs leaves the kerning.
+    let mut s = session_of(vertical_font());
+    let r = run(&mut s, "file.importMetrics", json!({"text": "metrics\tn\t30\t70\t700\t\t\t\n", "importMetrics": true}));
+    assert_eq!(r["kerning"]["directions"], json!([]));
+    assert_eq!(s.font().unwrap().kerning, vertical_font().kerning);
+}
+
+/// Imports the metrics of one version 2 text into master m01 of `s`; gives the `metrics` report.
+fn import_vertical(s: &mut Session, lines: &str, glyphs: Value) -> Value {
+    let text = format!("kerning-text\t2\n{lines}");
+    run(s, "file.importMetrics", json!({"text": text, "importKerning": false, "importKerningGroups": false, "importMetrics": true, "glyphs": glyphs}))
+        ["metrics"]
+        .clone()
+}
+
+#[test]
+fn a_vertical_line_without_a_width_or_an_origin_takes_its_sidebearings() {
+    let mut s = session();
+    import_vertical(&mut s, "vmetrics\tn\t30\t40\t\t\t\t\t\t\n", json!([]));
+    let f = s.font().unwrap();
+    assert_eq!((metric(f, "n", "m01", Field::Top), metric(f, "n", "m01", Field::Bottom)), (30.0, 40.0));
+    assert_eq!(f.glyph("n").unwrap().layers[1], font().glyph("n").unwrap().layers[1], "the other master stays");
+    // The width given wins over BSB, the origin given over TSB; the last line of a glyph counts.
+    let lines = "vmetrics\tn\t1\t2\t3\t4\t\t\t\t\nvmetrics\tn\t55\t1\t950\t\t\t\t\t\nvmetrics\to\t1\t60\t\t12.5\t\t\t\t\n";
+    let r = import_vertical(&mut s, lines, json!([]));
+    assert_eq!(r["verticalGlyphs"], 2);
+    let f = s.font().unwrap();
+    assert_eq!((metric(f, "n", "m01", Field::Top), metric(f, "n", "m01", Field::VertWidth)), (55.0, 950.0));
+    assert_eq!((metric(f, "o", "m01", Field::VertOrigin), metric(f, "o", "m01", Field::Bottom)), (12.5, 60.0));
+    // An empty glyph has no sidebearings; a line of empty fields removes what the layer stores.
+    import_vertical(&mut s, "vmetrics\tspace\t5\t5\t1200\t\t\t\t\t\nvmetrics\tn\t\t\t\t\t\t\t\t\n", json!([]));
+    let info = |s: &Session, glyph: &str| {
+        let l = &s.font().unwrap().glyph(glyph).unwrap().layers[0].info;
+        (l.vert_width, l.vert_origin)
+    };
+    assert_eq!((info(&s, "space"), info(&s, "n")), ((Some(1200.0), None), (None, None)));
+    // Only the glyphs asked for.
+    import_vertical(&mut s, "vmetrics\tn\t\t\t700\t\t\t\t\t\nvmetrics\to\t\t\t700\t\t\t\t\t\n", json!(["o"]));
+    assert_eq!((info(&s, "o"), info(&s, "n")), ((Some(700.0), None), (None, None)));
+}
+
+#[test]
+fn vertical_lines_that_do_not_fit_are_reported_or_refused() {
+    let mut s = session();
+    let lines = "vmetrics\tn\t\t-20000\t\t\t\t\t\t\nvmetrics\tmissing\t\t\t1\t\t\t\t\t\nvmetrics\to\t\t\t800\t\t=\t\t=n\t\n";
+    let r = import_vertical(&mut s, lines, json!([]));
+    assert_eq!((r["skipped"][0]["glyph"].as_str(), &r["unknownGlyphs"]), (Some("n"), &json!(["missing"])));
+    assert!(r["skipped"][0]["reason"].as_str().unwrap().contains("vertical width would be"), "{r}");
+    assert_eq!((&r["badKeys"][0]["glyph"], &r["badKeys"][0]["field"]), (&json!("o"), &json!("top")), "{r}");
+    let f = s.font().unwrap();
+    assert_eq!(f.glyph("n").unwrap(), font().glyph("n").unwrap(), "a skipped glyph stays as it was");
+    assert_eq!(f.glyph("o").unwrap().info.metrics_keys.vert_width.as_deref(), Some("=n"));
+    // A line that cannot be read stops the import and names itself; so does a locked glyph.
+    let text = "kerning-text\t2\nvmetrics\to\t\t\t800\t\t\t\t\t\nvmetrics\tn\t\t\t1e999\t\t\t\t\t\n";
+    let e = refused(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": true}));
+    assert!(e.contains("line 3") && e.contains("too large"), "{e}");
+    let mut locked = font();
+    locked.glyph_mut("o").unwrap().info.locked = true;
+    let mut s = session_of(locked);
+    let text = "kerning-text\t2\nvmetrics\to\t\t\t800\t\t\t\t\t\n";
+    let e = refused(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": true}));
+    assert!(e.contains("glyph `o` is locked"), "{e}");
+    // Without Import Metrics the vertical lines are left alone.
+    run(&mut s, "file.importMetrics", json!({"text": text}));
+    assert_eq!(s.font().unwrap().glyph("o").unwrap().layers[0].info.vert_width, None);
 }
 
 // ---------- the § 5 AFM measure ----------

@@ -163,16 +163,17 @@ label = "Export Metrics"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{master?: id, format: "metrics"|"afm", direction?: "ltr"|"rtl"|"vertical", path?: path, destination?: folder, fileName?: string}'
+params = '{master?: id, format: "metrics"|"afm", direction?: "ltr"|"rtl"|"vertical"|"all", path?: path, destination?: folder, fileName?: string}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Writes the spacing and kerning of one master to a metrics file or an AFM file, or returns the text. Commands take explicit targets, so the master defaults to the first master; the dialog's Metrics tab passes the master the toolbar shows. Headless form of that tab."
 ref = "Import & Export › Exporting Font Files › Exporting Metrics"
 status = "handbook"
-notes = "Built (M5.14) in `crates/engine/src/cmd/metrics_io.rs`. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and one metrics line per glyph (LSB, RSB, width and the three keys as the fields show them); file.importMetrics reads it back to the same font. afm: `glyphcraft_spacing::afm::from_master`. A linked master writes what it shows: the widths and kerning of the master it follows. `destination` with `fileName` (default Family-Master) adds .tsv or .afm; the file is written atomically. Documented, not yet observed."
+notes = "Built (M5.14) in `crates/engine/src/cmd/metrics_io.rs`. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and one metrics line per glyph (LSB, RSB, width and the three keys as the fields show them); file.importMetrics reads it back to the same font. `direction: \"all\"` writes a section for each direction that has pairs and the groups on all four sides; it and `vertical` add a vertical metrics line (TSB, BSB, the stored vertical width and origin, the four keys) for each glyph that stores any of them. afm: `glyphcraft_spacing::afm::from_master`. A linked master writes what it shows: the widths and kerning of the master it follows. `destination` with `fileName` (default Family-Master) adds .tsv or .afm; the file is written atomically. Documented, not yet observed."
 guesses = [
   "The `metrics` format is our kerning-text format (`kerning-text` in 30-formats.toml), because the reference does not document its own metrics file; files in the reference format are neither read nor written.",
-  "A metrics file holds the pairs of one direction (left to right by default, `direction` for the others), because kerning-text has one direction line; an export of a master with right-to-left or vertical pairs needs one file per direction. A reference metrics file with such pairs would settle it.",
+  "The command writes left-to-right pairs unless `direction` names another direction or `all`; the dialog opens on every direction. A reference metrics file of a master with right-to-left and vertical pairs would show whether it holds them all.",
+  "A master without vertical metrics, right-to-left pairs or vertical groups gives the same file with `all` as with `ltr`; a glyph that stores no vertical metric gets no vertical line.",
   "The metrics file's extension is .tsv; the reference's own extension is not documented.",
 ]
 
@@ -285,6 +286,7 @@ location = "dialog"
 controls = [
   "Master pop-up: the master the toolbar shows at first",
   "Format pop-up: Metrics File or AFM File",
+  "Kerning pop-up: Every Direction, Left to Right, Right to Left or Vertical (an AFM File holds left-to-right pairs)",
   "File Name field (without extension; empty: family and master name)",
   "Export Folder with Choose…",
   "Next… / Cancel",
@@ -297,6 +299,7 @@ status = "handbook"
 notes = "Built (M5.14) as the Metrics tab of dialog.export (`crates/ui/src/dialogs/export.rs`), running file.exportMetrics on Next…; Next… with no folder asks for one, as the other tabs do. Documented, not yet observed."
 guesses = [
   "The format, file name and folder sit on the tab, with the folder chooser for the folder, because the dialog framework has no save-file chooser; the handbook puts them in a save dialog after Next…. A save-file chooser in the shell would settle it.",
+  "The tab has a Kerning pop-up for the direction, on Every Direction at first, so a Metrics File holds all the master's kerning; the handbook names no such control.",
   "The tab shows a Master pop-up that starts on the toolbar's master, so a master can be exported without changing the toolbar; the handbook names no such control.",
 ]
 
@@ -599,7 +602,7 @@ milestone = "M5"
 summary = "The reference's own metrics file format carries all spacing and kerning data of the master, including what AFM cannot express. Its layout is proprietary and undocumented in the handbook; we need our own lossless equivalent."
 ref = "Import & Export › Exporting Font Files › Exporting Metrics"
 status = "handbook"
-notes = "Built (M5.14) with kerning-text: pairs in stored order, groups, LSB, RSB, width and the left, right and width keys of every glyph. Exporting a master and importing the file into the master again gives back the same glyphs and kerning (test `kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step`). Vertical metrics (TSB, BSB, vertical width) and their keys are not in the format."
+notes = "Built (M5.14) with kerning-text: pairs in stored order, groups, LSB, RSB, width and the left, right and width keys of every glyph. Exporting a master and importing the file into the master again gives back the same glyphs and kerning (test `kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step`). With `direction: \"all\"` (what the dialog sends) the file holds the pairs of every direction, the groups on four sides, and TSB, BSB, vertical width, vertical origin and their keys (test `a_master_in_every_direction_with_its_vertical_metrics_is_restored_exactly_as_one_undo_step`)."
 
 [[behavior]]
 id = "export.afmIsLossy"
@@ -1093,6 +1096,8 @@ guesses = [
   "Importing kerning replaces the master's pairs in each imported direction, so export then import gives back the same table; the handbook does not say whether it merges. Importing into a master with pairs in the reference app would settle it.",
   "Import Kerning and Import Kerning Classes default to on (Import Kerning off for a Glyphs file, which cannot give kerning values), and Import Metrics to off; the handbook states no defaults.",
   "A metrics file also sets the left, right and width keys as it gives them, an empty key field removing the key the field shows; an AFM leaves the keys as they are.",
+  "In every import mode a vertical metrics line sets the layer's vertical width, vertical origin and the four vertical keys as it gives them; where the line has no width or origin the layer keeps none of its own, unless its BSB or TSB would then differ from the line's: that sidebearing then sets the width or the origin. A glyph without such a line keeps its vertical metrics. The handbook's four modes name horizontal metrics only.",
+  "A kerning-text that names no direction and holds no pairs leaves the kerning as it is.",
   "Width, Outline Centred rounds the new LSB half up, so the outline stays on whole units; the handbook does not say.",
   "Selected Glyphs limits glyph metrics and kerning classes; kerning values are imported whole.",
   "Selected Glyphs means the glyphs selected in Font View, also while an Edit View tab shows; the handbook does not say which selection. Ticking it with a tab open in the reference app would settle it.",
@@ -1107,15 +1112,15 @@ kind = "engine"
 params = '{path?: file, text?: string, format?: "fea-kern", master?: id, importKerningGroups?: bool}'
 area = "spacing-kerning"
 milestone = "M8"
-summary = "Reads the kerning of a feature file into one master: the class definitions as kerning groups and the pair rules of its kern (or dist) feature as pairs. Headless form; reads what file.exportFeatures writes with format fea-kern."
+summary = "Reads the kerning of a feature file into one master: the class definitions as kerning groups and the pair rules of its kern (or dist) and vkrn features as pairs. Headless form; reads what file.exportFeatures writes with format fea-kern."
 ref = "Import & Export › Importing OpenType Features"
 status = "inferred"
-notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value). A lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_` and `MMK_R_` prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767."
+notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value); in `feature vkrn` the same rules give vertical pairs, with the y advance as the value. Outside `vkrn` a lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_`, `MMK_R_`, `MMK_T_` (a bottom group) and `MMK_B_` (a top group) prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767."
 guesses = [
   "Pairs replace the master's pairs in each direction the file has rules for (as file.importMetrics does), so export then import gives back the same table.",
   "A glyph named in two classes of one side keeps the first class; glyphs no class names keep their groups, since the fea-kern export writes only the groups pairs use.",
-  "A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule is left to right.",
-  "The value of a value record is its x advance, the third number.",
+  "A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule of `kern` and `dist` is left to right, and every rule of `vkrn` is vertical.",
+  "The value of a value record is its x advance, the third number, and in `vkrn` its y advance, the fourth.",
 ]
 
 [[panel]]
@@ -1259,14 +1264,14 @@ kind = "engine"
 params = '{format?: "fea"|"fea-kern", master?: id, path?: path, destination?: folder, fileName?: string}'
 area = "features"
 milestone = "M8"
-summary = "Writes a feature file, or returns its text: the font's enabled prefixes, classes and features assembled for one master as export compiles them (`fea`), or the master's kerning as a `kern` feature with the groups it uses as classes (`fea-kern`). Headless form of the feature-file formats; file.importFeatures reads the first back to the same entries."
+summary = "Writes a feature file, or returns its text: the font's enabled prefixes, classes and features assembled for one master as export compiles them (`fea`), or the master's kerning as a `kern` feature, and a `vkrn` feature for vertical pairs, with the groups they use as classes (`fea-kern`). Headless form of the feature-file formats; file.importFeatures reads the first back to the same entries."
 ref = "AFDKO OpenTypeFeatureFileSpecification; Import & Export › Importing Font Data › Importing Feature Files"
 status = "inferred"
-notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically."
+notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; vertical pairs go into `feature vkrn` as `<0 0 0 v>`, the y advance the generated `vkrn` has; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically."
 guesses = [
   "The reference app documents no feature-file export; the command exists for the command line and automation.",
   "The fea export assembles the stored entries without running Update first, so automatic entries are written as they were last updated; running Update before the export gives the regenerated code.",
-  "The fea-kern export names group classes as the reference's feature code does (`@MMK_L_` for a right-side group, `@MMK_R_` for a left-side group) and leaves out pairs whose glyphs are missing or whose names feature code cannot spell, counting them in the warnings.",
+  "The fea-kern export names group classes as the reference's feature code does (`@MMK_L_` for a right-side group, `@MMK_R_` for a left-side group, `@MMK_T_` for a bottom group, `@MMK_B_` for a top group) and leaves out pairs whose glyphs are missing or whose names feature code cannot spell, counting them in the warnings.",
 ]
 
 
