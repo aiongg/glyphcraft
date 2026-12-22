@@ -27,7 +27,7 @@ pub const ORIGIN: &str = "Variable Font Origin";
 /// Most points one axis mapping may have, in a parameter or in an opened font's `avar` map.
 pub const MAX_MAPPING_POINTS: usize = 256;
 /// The older name of [`ORIGIN`], which names the master by name.
-const ORIGIN_BY_NAME: &str = "Variation Font Origin";
+pub const ORIGIN_BY_NAME: &str = "Variation Font Origin";
 
 /// The reference's weight names and the user value of each.
 const WEIGHT_CODES: &[(&str, f64)] = &[
