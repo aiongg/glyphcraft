@@ -276,6 +276,7 @@ fn tables_import_ttx(_: &mut Session, p: &Value) -> Result<Value> {
         let root = read_dump(Path::new(dump))?;
         let (merged, notes) = import_tree_with_warnings(font, &root, &options).map_err(|e| match e {
             TablesError::Invalid(m) => EngineError::Tables(TablesError::Invalid(format!("{dump}: {m}"))),
+            TablesError::Overflow(m) => EngineError::Tables(TablesError::Overflow(format!("{dump}: {m}"))),
             other => tables_err(other),
         })?;
         font = merged;

@@ -7,7 +7,7 @@
 //! `CFF ` (charstrings, charset, FDSelect), `CFF2` (charstrings, FDSelect; the variation store
 //! is kept as it is), `GDEF`, `GSUB`, `GPOS`, `kern`, `gvar`, `HVAR`,
 //! `VVAR`, `VORG`, `hdmx` and `LTSH`. A font with another table known to index glyphs (colour,
-//! bitmap, `MATH`, the Apple layout tables…) is refused; tables that do not index glyphs,
+//! bitmap, `MATH`, the Apple and Graphite layout tables…) is refused; tables that do not index glyphs,
 //! and unknown tables, pass through byte for byte, as fontTools passes them.
 
 pub(crate) mod be;
@@ -38,9 +38,9 @@ pub struct ReorderOptions {
 }
 
 /// Tables that index glyphs and that [`reorder_glyphs`] does not rewrite.
-const REFUSED: [&[u8; 4]; 25] = [
+const REFUSED: [&[u8; 4]; 30] = [
     b"COLR", b"sbix", b"CBLC", b"CBDT", b"EBLC", b"EBDT", b"bloc", b"bdat", b"MATH", b"JSTF", b"SVG ", b"morx", b"mort", b"kerx", b"prop", b"lcar",
-    b"opbd", b"bsln", b"just", b"ankr", b"Zapf", b"gcid", b"VARC", b"TSI0", b"TSI1",
+    b"opbd", b"bsln", b"just", b"ankr", b"Zapf", b"gcid", b"VARC", b"TSI0", b"TSI1", b"TSI5", b"Silf", b"Glat", b"Gloc", b"acnt",
 ];
 
 /// The font with its glyphs in the new order.

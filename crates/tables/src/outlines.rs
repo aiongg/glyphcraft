@@ -475,8 +475,8 @@ fn encode_simple(outline: &[Vec<Pt>], instructions: &[u8]) -> std::result::Resul
     let (mut px, mut py) = (0i32, 0i32);
     for &(x, y, on) in all() {
         let mut flag = u8::from(on);
-        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs);
-        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys);
+        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs)?;
+        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys)?;
         (px, py) = (i32::from(x), i32::from(y));
         flags.push(flag);
     }
@@ -496,17 +496,19 @@ fn encode_simple(outline: &[Vec<Pt>], instructions: &[u8]) -> std::result::Resul
     Ok(out)
 }
 
-/// Writes one coordinate delta and returns its flag bits.
-fn delta(d: i32, short: u8, same_or_positive: u8, out: &mut Vec<u8>) -> u8 {
-    if d == 0 {
+/// Writes one coordinate delta and returns its flag bits. Two points within the 16-bit range can
+/// lie further apart than a delta can say.
+fn delta(d: i32, short: u8, same_or_positive: u8, out: &mut Vec<u8>) -> std::result::Result<u8, String> {
+    Ok(if d == 0 {
         same_or_positive
     } else if (-255..=255).contains(&d) {
         out.push(d.unsigned_abs() as u8);
         short | if d > 0 { same_or_positive } else { 0 }
     } else {
-        out.extend_from_slice(&(d as i16).to_be_bytes());
+        let word = i16::try_from(d).map_err(|_| format!("two neighbouring points lie {} units apart, more than 32,767", d.unsigned_abs()))?;
+        out.extend_from_slice(&word.to_be_bytes());
         0
-    }
+    })
 }
 
 fn coord(v: f64) -> std::result::Result<i16, String> {

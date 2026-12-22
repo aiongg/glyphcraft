@@ -74,17 +74,29 @@ pub(super) fn order_for(plan: &Plan, font: usize) -> Result<Order> {
     Ok(Order { new_to_old: vec![0; plan.slots.len()], old_to_new })
 }
 
-/// The first font's layout tables, moved to the merged glyph ids.
-pub(super) fn base(fonts: &[SfntFont], plan: &Plan, out: &mut SfntFont) -> Result<()> {
+/// The first font's layout tables, moved to the merged glyph ids. A variable font's tables in a
+/// static result (`variable` is false) lose their variation data as [`merge`] removes it.
+/// Tables in `skip` are left out.
+pub(super) fn base(
+    fonts: &[SfntFont],
+    plan: &Plan,
+    skip: &BTreeSet<Tag>,
+    variable: bool,
+    out: &mut SfntFont,
+    warnings: &mut Vec<String>,
+) -> Result<()> {
     let Some(font) = fonts.first() else { return Ok(()) };
-    if [GSUB, GPOS, GDEF].iter().all(|t| font.get(*t).is_none()) {
+    if [GSUB, GPOS, GDEF].iter().all(|t| skip.contains(t) || font.get(*t).is_none()) {
         return Ok(());
+    }
+    if !variable && font.get(*b"fvar").is_some() {
+        return merge(std::slice::from_ref(font), plan, &[], skip, false, out, warnings);
     }
     let order = order_for(plan, 0)?;
     type Rewrite = fn(&[u8], &Order) -> Result<Vec<u8>>;
     let rewrites: [(Tag, Rewrite); 3] = [(GSUB, remap::gsub), (GPOS, remap::gpos), (GDEF, remap::gdef)];
     for (tag, rewrite) in rewrites {
-        if let Some(bytes) = font.get(tag) {
+        if let Some(bytes) = font.get(tag).filter(|_| !skip.contains(&tag)) {
             out.insert(tag, rewrite(bytes, &order)?);
         }
     }
@@ -363,11 +375,13 @@ impl LayoutLookup for PositionLookup {
 
 /// fontTools' `GSUB.merge` duplicate handling: one single substitution (earlier glyph → this
 /// font's glyph) put first in the `locl` feature of every language system outside `DFLT`,
-/// adding the feature where a language system lacks it.
+/// adding the feature where a language system lacks it. Where the font's feature variations
+/// replace such a `locl` feature, the substitution goes first in the replacement too.
 fn add_locl(part: &mut Part<SubstitutionLookup>, dups: &BTreeMap<u16, u16>) -> Result<()> {
     let locl = OtTag::new(b"locl");
     let dflt = OtTag::new(b"DFLT");
-    let Part { scripts, features, lookups, .. } = part;
+    let Part { scripts, features, lookups, variations } = part;
+    let mut extended: BTreeSet<u16> = BTreeSet::new();
     let mut synth_feature: Option<u16> = None;
     let mut synth_lookup: Option<u16> = None;
     for record in scripts.iter_mut() {
@@ -415,7 +429,15 @@ fn add_locl(part: &mut Part<SubstitutionLookup>, dups: &BTreeMap<u16, u16>) -> R
                 && record.feature.lookup_list_indices.first() != Some(&li)
             {
                 record.feature.lookup_list_indices.insert(0, li);
+                extended.insert(fi);
             }
+        }
+    }
+    let (Some(li), Some(variations)) = (synth_lookup, variations.as_mut()) else { return Ok(()) };
+    for record in &mut variations.feature_variation_records {
+        let Some(table) = record.feature_table_substitution.as_mut() else { continue };
+        for sub in table.substitutions.iter_mut().filter(|s| extended.contains(&s.feature_index)) {
+            sub.alternate_feature.lookup_list_indices.insert(0, li);
         }
     }
     Ok(())
@@ -847,4 +869,36 @@ fn merge_gdef(parts: Vec<Gdef>) -> Result<Gdef> {
         gdef.mark_glyph_sets_def = Some(MarkGlyphSets::new(mark_sets)).into();
     }
     Ok(gdef)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use write_fonts::tables::layout::{ConditionSet, FeatureTableSubstitution, FeatureTableSubstitutionRecord, FeatureVariationRecord};
+
+    /// A `locl` feature that the font's feature variations replace: the substitution for the
+    /// shared characters must hold in the replacement too.
+    #[test]
+    fn the_locl_lookup_goes_into_the_features_variations_put_in_place_of_locl() {
+        let own = SubstitutionLookup::Single(Lookup::new(LookupFlag::empty(), vec![single_subst(&BTreeMap::from([(7, 8)]))]));
+        let replacement = FeatureTableSubstitutionRecord::new(0, Feature::new(None, vec![0]));
+        let other = FeatureTableSubstitutionRecord::new(1, Feature::new(None, vec![0]));
+        let record = FeatureVariationRecord::new(Some(ConditionSet::new(vec![])), Some(FeatureTableSubstitution::new(vec![replacement, other])));
+        let mut part = Part {
+            scripts: vec![ScriptRecord::new(OtTag::new(b"latn"), Script::new(Some(LangSys::new(vec![0, 1])), vec![]))],
+            features: vec![
+                FeatureRecord::new(OtTag::new(b"locl"), Feature::new(None, vec![])),
+                FeatureRecord::new(OtTag::new(b"salt"), Feature::new(None, vec![0])),
+            ],
+            lookups: vec![own],
+            variations: Some(FeatureVariations::new(vec![record])),
+        };
+        add_locl(&mut part, &BTreeMap::from([(3, 5)])).unwrap();
+        assert_eq!(part.lookups.len(), 2);
+        assert_eq!(part.features[0].feature.lookup_list_indices, [1]);
+        let table = part.variations.unwrap().feature_variation_records[0].feature_table_substitution.clone().into_inner().unwrap();
+        let lookups: Vec<Vec<u16>> = table.substitutions.iter().map(|s| s.alternate_feature.lookup_list_indices.clone()).collect();
+        assert_eq!(lookups, [vec![1, 0], vec![0]]);
+    }
 }

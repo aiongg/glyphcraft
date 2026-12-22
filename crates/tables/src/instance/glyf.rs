@@ -378,8 +378,8 @@ fn encode_glyph(glyph: &Glyph) -> std::result::Result<Vec<u8>, String> {
             for (i, (x, y)) in s.points.iter().enumerate() {
                 let (x, y) = (i32::from(coord(*x)?), i32::from(coord(*y)?));
                 let mut f = s.flags.get(i).copied().unwrap_or(FLAG_ON_CURVE) & KEPT_POINT_FLAGS;
-                f |= delta(x - px, FLAG_X_SHORT, FLAG_X_SAME, &mut xs);
-                f |= delta(y - py, FLAG_Y_SHORT, FLAG_Y_SAME, &mut ys);
+                f |= delta(x - px, FLAG_X_SHORT, FLAG_X_SAME, &mut xs)?;
+                f |= delta(y - py, FLAG_Y_SHORT, FLAG_Y_SAME, &mut ys)?;
                 (px, py) = (x, y);
                 flags.push(f);
             }
@@ -444,17 +444,19 @@ fn encode_glyph(glyph: &Glyph) -> std::result::Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Writes one coordinate delta and returns its flag bits.
-fn delta(d: i32, short: u8, same: u8, out: &mut Vec<u8>) -> u8 {
-    if d == 0 {
+/// Writes one coordinate delta and returns its flag bits. Two points within the 16-bit range can
+/// lie further apart than a delta can say.
+fn delta(d: i32, short: u8, same: u8, out: &mut Vec<u8>) -> std::result::Result<u8, String> {
+    Ok(if d == 0 {
         same
     } else if (-255..=255).contains(&d) {
         out.push(d.unsigned_abs() as u8);
         if d > 0 { short | same } else { short }
     } else {
-        out.extend_from_slice(&(d as i16).to_be_bytes());
+        let word = i16::try_from(d).map_err(|_| format!("two neighbouring points lie {} units apart, more than 32,767", d.unsigned_abs()))?;
+        out.extend_from_slice(&word.to_be_bytes());
         0
-    }
+    })
 }
 
 /// Each glyph's component depth: 0 for simple and empty glyphs, one more than the deepest

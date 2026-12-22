@@ -61,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint PostScript",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], masters?: [id] (default: every master), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted unless glyphs are named; default and at most 100), hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false), fontinfo?: text (override sets: FDDict and GlyphSet blocks; once a set is defined, glyphs no set takes are hinted without alignment zones), overlap?: \"auto\"|\"all\"|\"none\" (hint on the outline with overlaps removed: auto for the glyphs in overlapGlyphs and glyphs hinted in several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), allowChanges?: bool (let the autohinter reorder contours and treat nearly straight curves as lines while it works; the outlines stored are not changed), keepConflicts?: bool (keep a stem whose order against another changes between masters), decimal?: bool (keep fractional coordinates instead of rounding them before hinting), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex; default false)} run the PostScript autohinter on the glyphs in each master and store its stems as PostScript hints on the master layers, the masters of one glyph hinted together so their hints match; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings, nearMisses?: [{glyph, master, message}] (with verbose)}",
+            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], masters?: [id] (default: every master), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted; a value under 100 does not apply to named glyphs; default and at most 100), hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false), fontinfo?: text (override sets: FDDict and GlyphSet blocks; once a set is defined, glyphs no set takes are hinted without alignment zones), overlap?: \"auto\"|\"all\"|\"none\" (hint on the outline with overlaps removed: auto for the glyphs in overlapGlyphs and glyphs hinted in several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), allowChanges?: bool (let the autohinter read nearly straight curves as lines, and a line that is a curve in another master as a curve, while it works; the outlines stored are not changed), keepConflicts?: bool (keep a stem whose order against another changes between masters), decimal?: bool (keep fractional coordinates instead of rounding them before hinting), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex; default false)} run the PostScript autohinter on the glyphs in each master and store its stems as PostScript hints on the master layers, the masters of one glyph hinted together so their hints match; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings, nearMisses?: [{glyph, master, message}] (with verbose)}",
             has_doc,
             run
         ),
@@ -232,6 +232,11 @@ fn hint_layers(
         };
         dicts.push(entry);
     }
+    let mut with_counters = options.clone();
+    for info in dicts.iter().flatten().filter_map(|(_, info)| info.as_ref()) {
+        info.add_counter_glyphs(&mut with_counters);
+    }
+    let options = &with_counters;
     crate::work::plan(glyphs.len());
     for name in glyphs {
         crate::work::check()?;

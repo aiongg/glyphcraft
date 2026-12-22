@@ -136,7 +136,8 @@ fn dict(d: Data<'_>, bytes: &[u8]) -> Result<Vec<Entry>> {
         let b0 = byte(i)?;
         let (len, value): (usize, Option<i64>) = match b0 {
             23 => (1, None),
-            0..=24 => {
+            // Operator 25 is `maxstack`, which CFF2 fonts of the first years store.
+            0..=25 => {
                 let op = if b0 == 12 { 1200 + u16::from(byte(i + 1)?) } else { u16::from(b0) };
                 i += if b0 == 12 { 2 } else { 1 };
                 if out.len() >= MAX_DICT_ENTRIES {
@@ -640,6 +641,14 @@ fn encode_private(p: &Private<'_>) -> Result<Vec<u8>> {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    /// A Top DICT with `maxstack` (513), as CFF2 fonts of the first years have it.
+    #[test]
+    fn a_top_dict_may_hold_maxstack() {
+        let bytes = [28, 2, 1, 25, 139 + 30, 17];
+        let entries = dict(Data::new(TAG, &bytes), &bytes).unwrap();
+        assert_eq!(entries.iter().map(|e| (e.op, e.last)).collect::<Vec<_>>(), [(MAXSTACK, Some(513)), (CHARSTRINGS, Some(30))]);
+    }
 
     /// Ranges whose starts go back would each fill up to every glyph again.
     #[test]

@@ -6,12 +6,19 @@
 //! contributors), the method the reference compiler uses: cumulative counts over the width range
 //! give the cost of every nominal width, the best default for it, and the cheapest pair. It runs in
 //! time linear in the width range plus the glyph count, and ties go to the smallest width, as the
-//! reference's do.
+//! reference's do. Unlike the reference, a pair that leaves an advance more than 32,767 from the
+//! nominal width is replaced by the best pair that reaches every advance.
 
 use std::collections::BTreeMap;
 
+/// Widest range between the smallest and the largest width: the work and the memory grow with it.
+pub(crate) const MAX_WIDTH_SPAN: i64 = 1 << 18;
+
+/// Largest difference from `nominalWidthX` a charstring number holds.
+const MAX_WIDTH_DIFFERENCE: i64 = 32_767;
+
 /// The best `(defaultWidthX, nominalWidthX)` for these widths (already rounded to integers).
-/// `None` for an empty list.
+/// `None` for an empty list, or for widths more than [`MAX_WIDTH_SPAN`] apart.
 pub(crate) fn optimize(widths: &[i64]) -> Option<(i64, i64)> {
     let mut freq: BTreeMap<i64, i64> = BTreeMap::new();
     for &w in widths {
@@ -19,7 +26,8 @@ pub(crate) fn optimize(widths: &[i64]) -> Option<(i64, i64)> {
     }
     let (&min_w, _) = freq.iter().next()?;
     let (&max_w, _) = freq.iter().next_back()?;
-    let span = usize::try_from(max_w - min_w).ok()?.checked_add(1)?;
+    let span = max_w.checked_sub(min_w).filter(|s| *s <= MAX_WIDTH_SPAN)?;
+    let span = usize::try_from(span).ok()?.checked_add(1)?;
     let at = |x: i64| freq.get(&x).copied().unwrap_or(0);
 
     // Cumulative sums and maxima, upwards (over widths ≤ x) and downwards (over widths ≥ x).
@@ -80,47 +88,57 @@ pub(crate) fn optimize(widths: &[i64]) -> Option<(i64, i64)> {
     let dflt_cost_d = |x: i64| max_d(x).max(max_d(x + 108) * 2).max(max_d(x + 1132) * 5);
     let best_cost = |x: i64| nomn_cost(x) - dflt_cost_u(x).max(dflt_cost_d(x));
 
-    // The first width with the lowest cost.
-    let mut nominal = min_w;
-    let mut lowest = best_cost(min_w);
-    for x in min_w + 1..=max_w {
-        let c = best_cost(x);
-        if c < lowest {
-            lowest = c;
-            nominal = x;
+    let choose = |from: i64, to: i64| {
+        // The first width of `from..=to` with the lowest cost.
+        let mut nominal = from;
+        let mut lowest = best_cost(from);
+        for x in from + 1..=to {
+            let c = best_cost(x);
+            if c < lowest {
+                lowest = c;
+                nominal = x;
+            }
         }
-    }
 
-    // Work back to the default that achieves it.
-    let dflt_c = nomn_cost(nominal) - best_cost(nominal);
-    let mut ends = Vec::with_capacity(3);
-    if dflt_c == dflt_cost_u(nominal) {
-        for start in [nominal, nominal - 108, nominal - 1132] {
-            let mut x = start;
-            while max_u(x) != 0 && max_u(x) == max_u(x - 1) {
-                x -= 1;
+        // Work back to the default that achieves it.
+        let dflt_c = nomn_cost(nominal) - best_cost(nominal);
+        let mut ends = Vec::with_capacity(3);
+        if dflt_c == dflt_cost_u(nominal) {
+            for start in [nominal, nominal - 108, nominal - 1132] {
+                let mut x = start;
+                while max_u(x) != 0 && max_u(x) == max_u(x - 1) {
+                    x -= 1;
+                }
+                ends.push(x);
             }
-            ends.push(x);
-        }
-    } else {
-        for start in [nominal, nominal + 108, nominal + 1132] {
-            let mut x = start;
-            while max_d(x) != 0 && max_d(x) == max_d(x + 1) {
-                x += 1;
+        } else {
+            for start in [nominal, nominal + 108, nominal + 1132] {
+                let mut x = start;
+                while max_d(x) != 0 && max_d(x) == max_d(x + 1) {
+                    x += 1;
+                }
+                ends.push(x);
             }
-            ends.push(x);
         }
-    }
-    let mut default = *ends.first()?;
-    let mut default_cost = byte_cost(&freq, default, nominal);
-    for &e in ends.iter().skip(1) {
-        let c = byte_cost(&freq, e, nominal);
-        if c < default_cost {
-            default_cost = c;
-            default = e;
+        let mut default = ends.first().copied().unwrap_or(nominal);
+        let mut default_cost = byte_cost(&freq, default, nominal);
+        for &e in ends.iter().skip(1) {
+            let c = byte_cost(&freq, e, nominal);
+            if c < default_cost {
+                default_cost = c;
+                default = e;
+            }
         }
+        (default, nominal)
+    };
+    let (default, nominal) = choose(min_w, max_w);
+    if freq.keys().all(|&w| w == default || (w - nominal).abs() <= MAX_WIDTH_DIFFERENCE) {
+        return Some((default, nominal));
     }
-    Some((default, nominal))
+    // A charstring cannot hold one of the differences. The reference stops here; a nominal width
+    // near the middle reaches every advance unless they are more than twice the limit apart.
+    let (from, to) = ((max_w - MAX_WIDTH_DIFFERENCE).max(min_w), (min_w + MAX_WIDTH_DIFFERENCE).min(max_w));
+    Some(if from <= to { choose(from, to) } else { (default, nominal) })
 }
 
 /// Bytes the widths take with this default and nominal width.
@@ -170,6 +188,22 @@ mod tests {
     fn one_width_is_the_default() {
         assert_eq!(optimize(&[500, 500, 500]), Some((500, 500)));
         assert_eq!(optimize(&[]), None);
+    }
+
+    #[test]
+    fn widths_too_far_apart_are_refused_before_any_table_is_made() {
+        assert_eq!(optimize(&[0, 2_000_000_000]), None);
+        assert_eq!(optimize(&[i64::MIN, i64::MAX]), None);
+        assert!(optimize(&[-65_535, 65_535]).is_some());
+    }
+
+    /// Every advance fits, but the cheapest nominal width is out of reach of the wide ones.
+    #[test]
+    fn the_nominal_width_reaches_every_advance() {
+        for widths in [vec![0, 1, 2, 40_000, 41_000], vec![0, 1, 40_000, 41_000], vec![0, 65_534]] {
+            let (default, nominal) = optimize(&widths).unwrap();
+            assert!(widths.iter().all(|w| *w == default || (w - nominal).abs() <= 32_767), "{widths:?}: {default}, {nominal}");
+        }
     }
 
     #[test]

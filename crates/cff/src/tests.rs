@@ -490,6 +490,21 @@ mod hinted {
     }
 
     #[test]
+    fn many_masks_and_flexes_are_checked_in_linear_time() {
+        // A mask and a flex at every second curve of the longest path a glyph may have.
+        let path = vec![PathOp::CurveTo((1.0, 2.0), (3.0, 4.0), (5.0, 6.0)); MAX_SEGMENTS];
+        let every_second = || (0..MAX_SEGMENTS).step_by(2);
+        let hints =
+            CharstringHints { masks: every_second().map(|op| (op, Mask::default())).collect(), flex: every_second().collect(), ..Default::default() };
+        let start = std::time::Instant::now();
+        hints.validate("g", &path).unwrap();
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
+        // A mask between the two curves of a flex is still found.
+        let hints = CharstringHints { masks: vec![(0, Mask::default()), (5, Mask::default())], flex: vec![4], ..Default::default() };
+        assert!(matches!(hints.validate("g", &path), Err(Error::BadHints { .. })));
+    }
+
+    #[test]
     fn hints_the_format_cannot_hold_are_refused() {
         let path = rect(0.0, 0.0, 100.0, 700.0);
         let two = vec![StemHint::between(0.0, 80.0), StemHint::between(40.0, 120.0)];

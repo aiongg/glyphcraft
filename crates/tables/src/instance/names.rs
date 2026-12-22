@@ -336,6 +336,9 @@ pub(super) fn update_name_table(font: &mut SfntFont, defaults: &[(Tag, f64)]) ->
     let non_ribbi: Vec<u16> = ids.iter().copied().filter(|n| !ribbi.contains(n)).collect();
     let elided_ribbi = names.is_ribbi(stat.elided);
     let platforms: BTreeSet<Platform> = names.records.iter().map(|r| (r.platform, r.encoding, r.language)).collect();
+    // Read before any platform changes: names 16 and 17 may go on every platform at once.
+    let families: HashMap<Platform, String> =
+        platforms.iter().filter_map(|p| names.get(16, *p).or_else(|| names.get(1, *p)).map(|f| (*p, f))).collect();
     let revision = font.get(*b"head").and_then(|h| fixed_at(h, 4)).unwrap_or(0.0);
     let vendor = vendor(font);
     for p in platforms {
@@ -353,10 +356,17 @@ pub(super) fn update_name_table(font: &mut SfntFont, defaults: &[(Tag, f64)]) ->
                 typo = Some(elided);
             }
         }
+        let Some(family) = families.get(&p) else { continue };
         let suffix = join(&non_ribbi);
         let version = font_version(revision, &names, p);
-        let style =
-            Style { suffix: &suffix, subfamily: &subfamily, typo: typo.as_deref().filter(|t| !t.is_empty()), version: &version, vendor: &vendor };
+        let style = Style {
+            family,
+            suffix: &suffix,
+            subfamily: &subfamily,
+            typo: typo.as_deref().filter(|t| !t.is_empty()),
+            version: &version,
+            vendor: &vendor,
+        };
         style_records(&mut names, p, &style)?;
     }
     font.insert(*b"name", names.write()?);
@@ -392,6 +402,8 @@ fn sort_axis_values<'a>(values: &[&'a AxisValue]) -> Vec<&'a AxisValue> {
 
 /// What one platform's style records are made from.
 struct Style<'a> {
+    /// The font's typographic family name before the update.
+    family: &'a str,
     suffix: &'a str,
     subfamily: &'a str,
     typo: Option<&'a str>,
@@ -400,19 +412,14 @@ struct Style<'a> {
 }
 
 fn style_records(names: &mut Names, p: Platform, s: &Style<'_>) -> Result<()> {
-    let (suffix, subfamily, typo, version, vendor) = (s.suffix, s.subfamily, s.typo, s.version, s.vendor);
-    let family = names.get(16, p).or_else(|| names.get(1, p));
-    let style = names.get(17, p).or_else(|| names.get(2, p));
-    let (Some(family), Some(_)) = (family, style) else {
-        return Err(refuse(format!("names 1 and 2 are missing for platform {}, encoding {}, language {}", p.0, p.1, p.2)));
-    };
-    let mut set: Vec<(u16, String)> = vec![(1, family.clone()), (2, if subfamily.is_empty() { "Regular".into() } else { subfamily.to_string() })];
+    let (family, suffix, subfamily, typo, version, vendor) = (s.family, s.suffix, s.subfamily, s.typo, s.version, s.vendor);
+    let mut set: Vec<(u16, String)> = vec![(1, family.to_string()), (2, if subfamily.is_empty() { "Regular".into() } else { subfamily.to_string() })];
     match typo {
         Some(t) => {
             if let Some(slot) = set.iter_mut().find(|(id, _)| *id == 1) {
                 slot.1 = format!("{family} {suffix}").trim().to_string();
             }
-            set.push((16, family.clone()));
+            set.push((16, family.to_string()));
             set.push((17, t.to_string()));
         }
         None => names.records.retain(|r| r.id != 16 && r.id != 17),
