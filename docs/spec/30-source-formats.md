@@ -296,10 +296,10 @@ keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones s
 | Colour palette layers | UFO layers `color.<index>`, and on the master layer's GLIF `com.github.googlei18n.ufo2ft.colorLayerMapping` (implemented, M1.7 steps 5b and 8b), whose order is the palette layers' order in the model; read from `…ufo2ft.colorLayers`, or beside a full-colour layer, entries of that list. A glyph's palette layers in one master all go to one of the two, since a reader takes no list entry for a glyph with a mapping. The mapping in `lib.plist` that ufo2ft uses for every glyph without one stays `userData`, with a warning |
 | Layer background of non-master layers; annotations | backgrounds: UFO layers `<layer>.background` (implemented, M1.7 step 5b); annotations: glyph lib `com.schriftgestaltung.annotations` (implemented, step 8b), a background's in `com.glyphcraft.layer` (§ 3.1a) |
 | Shape order; component `anchor` | glyph lib `com.schriftgestaltung.Glyphs.shapeOrder`, `…ComponentInfo` (implemented, M1.7 step 8b) |
-| Component alignment, `masterId`, lock, orientation; smart `piece` values | alignment in `…ComponentInfo`, locks and smart values in `com.schriftgestaltung.componentsLocked` and `…componentsSmartComponentValues` (implemented, M1.7 step 8b; smart components stay components); `masterId` and orientation planned as an object lib `org.glyphcraft.component`, reported lost |
+| Component alignment, `masterId`, lock, orientation; smart `piece` values | alignment in `…ComponentInfo`, locks and smart values in `com.schriftgestaltung.componentsLocked` and `…componentsSmartComponentValues` (implemented, M1.7 step 8b; smart components stay components); `masterId`, orientation, drawing attributes, user data and the placement of a background's components: the object lib key `com.glyphcraft.component` (implemented, § 3.1a) |
 | Smart glyph definition and poles | glyph lib `com.schriftgestaltung.smartComponentAxes` (implemented, M1.7 step 8b); version 2 poles travel in layer user data `PartSelection`; version 3 and 4 poles in `com.glyphcraft.layer` (implemented, § 3.1a) |
 | Corner, cap, segment, brush components; node-attached hints; TT instructions as authored | glyph lib `com.schriftgestaltung.hints` in glyphsLib's form, index paths as `.glyphs` counts them (implemented, M1.7 step 8b), hint `settings` and a background's hints in `com.glyphcraft.layer` (§ 3.1a); optionally decomposed outlines for other tools |
-| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); the rest planned as object libs `org.glyphcraft.shape`, `org.glyphcraft.node`; v4 curve types additionally need a cubic approximation as the visible outline |
+| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); node locks, orientations and tangent joins, and the path attributes the key `com.glyphcraft.pathAttributes` has no form for: GlyphCraft's object libs (implemented, § 3.1a). Version 4 curve types additionally need a cubic approximation as the visible outline |
 | Guide filter, measurement, lock, circle and rectangle guides | in `com.glyphcraft.layer`, a master's in `com.glyphcraft.guides` (implemented, § 3.1a); non-line guides are omitted from the visible guideline list |
 | Feature structure (`automatic`, `disabled`, `notes`, `labels`, snippet boundaries) | comment markers in `features.fea` as glyphsLib writes them (`# Prefix: <name>`, `# automatic`, `# notes:`, `# disabled`, `featureNames`; implemented, M1.7). Notes of prefixes and classes, and what else has no marker: `com.glyphcraft.features` (implemented, § 3.1a) |
 | Image crop, alpha, lock, original path and type | crop, alpha, lock: glyph lib `com.schriftgestaltung.backgroundImage.crop`, `…alpha`, `…locked` (implemented, M1.7 step 8b); original path and type planned as `org.glyphcraft.image` |
@@ -361,6 +361,28 @@ Elsewhere:
 
 `extra` is a list of `{family, key, value}`: the keys a `.glyphs` file (`glyphs`) or a newer GlyphCraft (`native`) had
 on the object that the model has no field for, and the mark (`ufo`, `raw`) of a font information value written as it was.
+
+Data of one shape or anchor follows its object: it is a key of that object's dictionary in the GLIF's
+`public.objectLibs` (`crates/io-ufo/src/shapedata.rs`), so it stays with it when another tool adds or removes
+nodes or shapes. An object gets an identifier only when it has something to keep and none of its own; that
+identifier is derived from the glyph's name and the object's place, and is taken off on reading while it still
+matches. Deleting an object deletes what was kept for it.
+
+| Object lib key | Holds |
+|---|---|
+| `com.glyphcraft.node` | `locked`, `orientation` (`right` or `center`), `tangent`, and `smooth` for the first node of an open path |
+| `com.glyphcraft.path` | `contourName`, and `more`: gradient, shadows and other stored attributes, as JSON |
+| `com.glyphcraft.component` | `orientation`, `masterId`, `attributes` (as in `com.glyphcraft.pathAttributes`), `more`, `userData`; in a background also `alignment`, `anchor`, `locked`, `smartValues` |
+| `com.glyphcraft.anchor` | `locked`, `orientation` |
+
+Images among the shapes are in the GLIF lib key `com.glyphcraft.imageShapes`: `count` of contours and components,
+and `images`, a list of `{index, image, shown?}`. A layer without a layer image also writes its first image shape
+as the GLIF's `<image>`, so other tools see it (`shown`).
+
+On opening, data whose object is gone or no longer agrees with it (a tangent join on a node another tool made a
+corner, images beside another number of shapes, a `<image>` another tool changed) is dropped with a warning; an
+entry that does not read stays in the lib with a warning. UFO 2 has no identifiers, so it keeps none of the object
+lib keys; the loss report names what is lost.
 
 A note, a hint list, an annotation list or a layer name of ours is used only while the file still says what it would
 say of it, so an edit in another tool wins. A layer without a name goes to a UFO layer called `unnamed`.

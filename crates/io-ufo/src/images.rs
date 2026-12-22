@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Image};
+use glyphcraft_model::{Font, Image, Shape};
 
 use crate::ufo::FilesFrom;
 
@@ -51,9 +51,17 @@ pub fn stored_key(font: &Font, files: FilesFrom, master: &str, path: &str) -> Op
     font.files.0.contains_key(&key).then_some(key)
 }
 
-/// The images of a layer: its own and its background's.
+fn among(s: &Shape) -> Option<&Image> {
+    match s {
+        Shape::Image(i) => Some(&**i),
+        _ => None,
+    }
+}
+
+/// The images of a layer and its background: their own and those among their shapes.
 fn images(l: &glyphcraft_model::Layer) -> impl Iterator<Item = &Image> {
-    l.info.image.iter().chain(l.info.background.iter().flat_map(|b| b.image.iter()))
+    let background = l.info.background.iter().flat_map(|b| b.image.iter().chain(b.shapes.iter().filter_map(among)));
+    l.info.image.iter().chain(l.shapes.iter().filter_map(among)).chain(background)
 }
 
 /// `font` with the JPEG and TIFF files its glyph images name in their UFO's `images/` folder as
@@ -120,17 +128,25 @@ pub fn to_png(font: &Font, files: FilesFrom, convert: &dyn Fn(&[u8]) -> Option<V
         let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
         for l in &mut g.layers {
             let master = l.master.clone();
-            if let Some(im) = l.info.image.as_mut()
-                && let Some(new) = im.path.as_deref().and_then(|path| renamed(&master, path))
-            {
-                im.path = Some(new);
+            let rename = |im: &mut Image| {
+                if let Some(new) = im.path.as_deref().and_then(|path| renamed(&master, path)) {
+                    im.path = Some(new);
+                }
+            };
+            let shape = |s: &mut Shape| {
+                if let Shape::Image(i) = s {
+                    rename(i);
+                }
+            };
+            l.shapes.iter_mut().for_each(shape);
+            if let Some(im) = l.info.image.as_mut() {
+                rename(im);
             }
-            let background =
-                l.info.background.as_ref().and_then(|b| b.image.as_ref()).and_then(|im| im.path.as_deref()).and_then(|path| renamed(&master, path));
-            if let Some(new) = background
-                && let Some(im) = l.info.background.as_mut().and_then(|b| b.image.as_mut())
-            {
-                im.path = Some(new);
+            if let Some(b) = l.info.background.as_mut() {
+                b.shapes.iter_mut().for_each(shape);
+                if let Some(im) = b.image.as_mut() {
+                    rename(im);
+                }
             }
         }
     }
