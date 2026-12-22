@@ -113,6 +113,20 @@ fn set_code_points_replaces_the_code_points_of_the_named_glyphs_only() {
 }
 
 #[test]
+fn set_code_points_adds_unicode_subtables_to_a_symbol_font() {
+    // U+F041 to glyph 1, in the symbol encoding only.
+    let symbol: &[u8] =
+        &[0, 4, 0, 32, 0, 0, 0, 4, 0, 4, 0, 1, 0, 0, 0xF0, 0x41, 0xFF, 0xFF, 0, 0, 0xF0, 0x41, 0xFF, 0xFF, 0x0F, 0xC0, 0, 1, 0, 0, 0, 0];
+    let mut maxp = vec![0, 0, 0x50, 0];
+    maxp.extend(5u16.to_be_bytes());
+    let font = with(vec![(b"cmap", cmap_of(&[(3, 0, symbol)])), (b"maxp", maxp), (b"OS/2", vec![0; 78])]);
+    let out = set_code_points(&font, &[(2, vec![0x42])]).unwrap();
+    assert_eq!(mappings(&out), [(0, 3, vec![(0x42, 2)]), (3, 0, vec![(0xF041, 1)]), (3, 1, vec![(0x42, 2)])]);
+    assert_eq!(set_code_points(&font, &[(2, vec![])]).unwrap(), font);
+    assert!(matches!(rebuild_cmap(&font), Err(TablesError::Unsupported(_))), "a rebuild would lose the mapping");
+}
+
+#[test]
 fn rebuild_cmap_fits_a_large_font_whose_glyph_order_breaks_now_and_then() {
     // 40,000 consecutive code points; the glyph ids skip one every 100, so one run holds 400
     // stretches. A single glyph array for the run would take 80,000 bytes.
