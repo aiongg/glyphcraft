@@ -159,7 +159,7 @@ fn open(p: &Params<'_>, path: &Path, face: Option<&Value>, key: &str) -> Result<
             v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad(format!("`{key}` must be a face number or a PostScript name")))?
         }
     };
-    Ok(crate::cmd::file_io::input_font(&input.bytes, face)?)
+    crate::cmd::file_io::input_font(&input.bytes, face)
 }
 
 /// The face of a collection whose PostScript name (name ID 6) is `name`.
