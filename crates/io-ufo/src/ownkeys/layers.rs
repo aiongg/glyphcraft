@@ -443,8 +443,8 @@ fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, design
         f.put("coordinates", gaps(a.coordinates.iter().copied()));
     }
     f.opt("extra", extra_value(&l.extra));
-    // A master layer's is the colour layer list's to keep.
-    f.flag("fullColor", a.full_color && !l.is_master_layer());
+    // Where the colour layer list paints a master layer, the list says it.
+    f.flag("fullColor", a.full_color && !crate::colorglyphs::paints_master(written));
     f.opt("guides", guides_value(&i.guides));
     if glyphkeys::own_hints_lost(l) {
         f.opt("hints", hints_value(&i.hints));
@@ -518,7 +518,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 true
             }
             "attributeExtra" => add_extra(&mut i.attrs.extra, v),
-            "axisRules" if !master => {
+            "axisRules" => {
                 let rule = |v: &Value| match items_of(v, gap)?.as_slice() {
                     [min, max] => Some(AxisRule { min: *min, max: *max }),
                     _ => None,
@@ -530,7 +530,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
             "colorPalette" if !master => palette_of(v).map(|p| i.attrs.color_palette = i.attrs.color_palette.or(Some(p))).is_some(),
             "coordinates" if !master => items_of(v, gap).map(|c| i.attrs.coordinates = c).is_some(),
             "extra" => add_extra(&mut l.extra, v),
-            "fullColor" if !master => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
+            "fullColor" => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
             "guides" => set_guides(&mut i.guides, v, Some(width)),
             "hints" => {
                 let Some(h) = items_of(v, hint_of) else { return false };

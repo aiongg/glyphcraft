@@ -503,8 +503,9 @@ fn a_ufo_zone_at_no_metric_is_reported_when_saved_as_version_3() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The fields a designspace's attributes or a UFO have no place for travel in GlyphCraft's own lib keys.
 #[test]
-fn instance_fields_travel_in_a_designspace_but_not_a_ufo() {
+fn instance_fields_travel_in_a_designspace_and_in_a_ufo() {
     let dir = temp("instances");
     let text = V3.replacen(
         "familyName = \"Test Sans\";",
@@ -512,27 +513,22 @@ fn instance_fields_travel_in_a_designspace_but_not_a_ufo() {
         1,
     );
     std::fs::write(dir.join("I.glyphs"), text).unwrap();
-    let mut s = Session::new();
-    run(&mut s, "file.open", json!({ "path": dir.join("I.glyphs") }));
-    let items = |saved: &Value, what: &str| saved["losses"].as_array().unwrap().iter().find(|l| l["what"] == what).map(|l| l["items"].clone());
-    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("I.designspace") }));
-    assert_eq!(
-        items(&saved, "font information a designspace and its UFOs have no place for yet"),
-        Some(json!(["instance `Bold`: visibility"])),
-        "{saved}"
-    );
-    let mut s = Session::new();
-    run(&mut s, "file.open", json!({ "path": dir.join("I.glyphs") }));
-    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("I.ufo") }));
-    assert_eq!(
-        items(&saved, "font information a UFO has no place for yet"),
-        Some(json!(["instance `Bold`: visibility, weight class, style linking"])),
-        "{saved}"
-    );
-    let mut s = Session::new();
-    run(&mut s, "file.open", json!({ "path": dir.join("I.designspace") }));
-    let back = &s.doc().unwrap().font.instances[0];
-    assert_eq!((back.name.as_str(), back.is_bold, back.weight_class.clone()), ("Bold", true, Some(glyphcraft_model::StyleClass::Number(700.0))));
+    for file in ["I.designspace", "I.ufo"] {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": dir.join("I.glyphs") }));
+        let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join(file) }));
+        assert_eq!(saved["losses"], json!([]), "{saved}");
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": dir.join(file) }));
+        let instances = &s.doc().unwrap().font.instances;
+        assert_eq!(instances.len(), 1, "{file}");
+        let back = &instances[0];
+        assert_eq!(
+            (back.name.as_str(), back.is_bold, back.visible, back.weight_class.clone()),
+            ("Bold", true, false, Some(glyphcraft_model::StyleClass::Number(700.0))),
+            "{file}"
+        );
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

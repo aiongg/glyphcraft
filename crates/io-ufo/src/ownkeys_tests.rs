@@ -892,7 +892,7 @@ fn glyph_and_layer_data_come_back_from_a_ufo() {
     assert_eq!(ufo::write(&back).unwrap(), files, "saved again unedited, it is the same");
     assert_eq!(ufo::layers_left_out(&font, false), 0);
     let losses = ufo::info_losses(&font);
-    assert!(losses.iter().all(|l| l.starts_with(ufo::LAYER_LOSSES[3])), "only the image file, which the font does not hold: {losses:?}");
+    assert!(losses.iter().all(|l| l.starts_with(ufo::LAYER_LOSSES[2])), "only the image file, which the font does not hold: {losses:?}");
     // A glyph without such data gets no key.
     assert!(!s(&files, "glyphs/B_.glif").contains("com.glyphcraft"));
 }

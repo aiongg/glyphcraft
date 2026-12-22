@@ -850,6 +850,19 @@ pub(crate) fn keep_advances(font: &mut Font, format: SaveFormat) -> bool {
     renamed
 }
 
+/// Puts the variation sequences that glyph names stand for into the font's list when a document of
+/// another format becomes a UFO or a designspace, where a name gives none. The caller then makes
+/// `font` one of `format`.
+pub(crate) fn keep_sequences(font: &mut Font, format: SaveFormat) {
+    if !format.is_ufo() || glyphcraft_model::is_ufo_family(font.source.format) {
+        return;
+    }
+    let all = glyphcraft_model::effective_variation_sequences(font);
+    if all.iter().any(|(_, named)| *named) {
+        Arc::make_mut(&mut font.info).variation_sequences = all.into_iter().map(|(s, _)| s).collect();
+    }
+}
+
 /// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
 /// advances kept ([`keep_advances`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
