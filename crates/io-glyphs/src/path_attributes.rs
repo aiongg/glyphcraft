@@ -63,7 +63,7 @@ fn lists(l: &Layer, version: u32) -> [(&'static str, Option<Value>); 2] {
 }
 
 /// Puts `value` under `key`, a new key where a sorted dictionary has it.
-fn put(u: &mut UserData, key: &str, value: Value) {
+pub(crate) fn put(u: &mut UserData, key: &str, value: Value) {
     if u.0.get(key).is_some() {
         u.0.insert(key, value);
         return;

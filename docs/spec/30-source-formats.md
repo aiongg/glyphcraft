@@ -400,10 +400,10 @@ instance's UFO is built, not kept, and gets none of these keys.
 | Font-info values that differ per master where Glyphs has one font-level value | master custom parameter or master `properties[]` override |
 | Float `unitsPerEm` | rounded value in `unitsPerEm`, exact value in `userData` (loss report) |
 | Point `name`, point/contour/component/anchor/guideline `identifier`, object libs | node `attr.userData` (nodes), `userData`/`attr` of the object; contour identifiers in the path's `attr` |
-| GLIF file names, layer directory names, `layerinfo.plist` colour and lib | font `userData` → `org.glyphcraft.ufo` |
+| GLIF file names, layer directory names, `layerinfo.plist` colour and lib | the records below (implemented, P12.files.10) |
 | Non-kerning groups | classes after the feature classes, named in font `userData` `com.schriftgestaltung.Glyphs.groupsNotInFeature`, as glyphsLib writes them (implemented, M1.7) |
-| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | font or master `userData` → `org.glyphcraft.ufo.groups` (planned) |
-| Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | layer `userData` on the master layer that differs (planned; for now they stay in that layer's `Extra`, written back to the UFO and counted as lost when saving `.glyphs`) |
+| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10) |
+| Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | the records below (implemented, P12.files.10) |
 | Anchor and guideline colour; unnamed anchors | `userData` / `attr` of the object |
 | `public.postscript.hints`, and otfautohint's `com.adobe.type.autohint.v2` | the stems as the layer's PostScript hints and the dictionary in `com.glyphcraft.psAutohint` user data, written back under its own key while its id names the outline and its stems are the layer's hints (`crates/io-ufo/src/pskeys.rs`; [13 § 10](13-postscript-hinting.md)); a dictionary that cannot be taken stays `userData` under its own key |
 | `public.truetype.overlap`, `public.verticalOrigin` (when not equal to `vertOrigin` semantics), `public.unicodeVariationSequences`, `public.openTypeMeta`, any foreign lib key | layer or font `userData` under the same key name, so that writing UFO again restores it verbatim |
@@ -413,8 +413,18 @@ instance's UFO is built, not kept, and gets none of these keys.
 | Axis minimum and maximum, `<map>` nodes | `Axis Mappings` custom parameter, listing every axis (one without a map gets the identity over its range), as glyphsLib does (implemented, M1.7) |
 | Discrete axes, avar 2 `<mappings>`, variable-font axis subsets, STAT labels with ranges and linked values, location labels | discrete values, localised axis names, STAT labels with the design-axis order, and a range the axis parameters do not give back: font `userData` → `org.glyphcraft.designspace`, a dictionary whose `axes` list has one entry per axis, named by its tag (implemented, H10.fmt.1). Planned: the parts Glyphs can express (STAT names, variable settings) also written natively |
 | Rules that swap unrelated glyphs (not expressible as alternate layers of one glyph) | font `userData`, plus feature code when a fixed feature is acceptable |
-| DS `filename` paths, source and instance `name`, deprecated MutatorMath elements, the three libs | an instance's `filename` is its `UFO Filename` parameter and its lib its user data, a source's `name` the master id (implemented, M1.7); the rest: font, master and instance `userData` → `org.glyphcraft.designspace` (planned) |
+| DS `filename` paths, source and instance `name`, deprecated MutatorMath elements, the three libs | an instance's `filename` is its `UFO Filename` parameter and its lib its user data, a source's `name` the master id (implemented, M1.7); the rest: the records below (implemented, P12.files.10) |
 | Quadratic contours made only of off-curve points | stored as `q`/`o` nodes if the reference accepts it; otherwise an explicit on-curve is inserted and flagged (Open questions) |
+
+What the UFO and designspace readers keep about their files (their `Extra` entries) is in `.glyphs`
+user data as a string under `com.glyphcraft.ufoRecords`: the font's in the font `userData`, each
+master's, glyph's and layer's in its own, and a background's in its layer's under
+`com.glyphcraft.ufoBackgroundRecords`. The string is the native format's JSON form of the entries,
+which keeps booleans, dates and data. Opening the file gives the objects their entries back, so
+saving as a UFO or designspace writes what the files held: per-master groups, feature code, code
+points, notes and mark colours, layer colours, kept GLIF elements, rules that are not alternate
+layers, location labels and variable-font subsets. The contents of `data/` are not carried. A string
+over 16 MB is left out and the save reports it.
 
 ### 3.3 Consequences for the model
 
