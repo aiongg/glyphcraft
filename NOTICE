@@ -540,5 +540,11 @@ crates/tables (reference_cases_tests.rs, merge/tests.rs, ttx/core/tests.rs, subs
 ports ttLib/scaleUpem.py and `OnlineMultiVarStoreBuilder` of varLib/multiVarStore.py, and the subtable splitting of
 ttx/read_otdata/overflow.rs ports the `split…` functions of otTables.py.
 
+  The feature-file diagnostics (crates/fea/src/hotconv_tests.rs and the variable value cases of
+  crates/fea/src/var_values.rs, P12.tests.11) follow tests/addfeatures_test.py and the files of
+  tests/addfeatures_data in AFDKO (https://github.com/adobe-type-tools/afdko), Apache License 2.0,
+  Copyright 2014-2021 Adobe: which files must compile or be refused, and which conflicting rules and
+  offset overflows are tried.
+
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.
