@@ -59,7 +59,6 @@ mod features_highlight;
 mod features_io;
 pub mod features_targets;
 mod file;
-#[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
 mod files_store;
 pub mod filter;
@@ -479,7 +478,6 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     audit::specs,
     recovery::specs,
     crash_reports::specs,
-    #[cfg(not(target_arch = "wasm32"))]
     file_versions::specs,
     settings::specs,
     shortcuts::specs,
