@@ -166,6 +166,7 @@ bundled, the file says so in its header and the project is listed here with its 
   crates/tables/src/ttx/color/bitmap/forms.rs (M12.7f) ports the image writers of E_B_D_T_ and C_B_D_T_: _writeRowImageData, _writeBitwiseImageData, _writeExtFileImageData, _extFileName, _data2binary, the getRow methods of ByteAlignedBitmapMixin and BitAlignedBitmapMixin, and the colour glyphs' choice of forms and file extension.
   The CPAL version 1 writer (crates/compile/src/color/cpal.rs, M13.65) follows the compile method of C_P_A_L_: the order of the palette type, palette label and palette entry label arrays after the colour records, and an offset of 0 for an array holding only defaults.
   crates/tables/src/variations.rs ports varLib.avar.map, the avar table's renormalizeLocation, VarStoreInstancer, _add_avar and designspaceLib's get_validated_map.
+  crates/tables/src/variations/analyze.rs, reverse.rs and plot.rs (P12.cli.13) port fontTools 4.69.1 varLib.avar.analyze, reachability, reverse, roundtrip and plot (MIT License); the bounded least squares that stands in for SciPy's is our own.
   crates/tables/src/variations/unbuild.rs (M12.76) ports varLib.avar.unbuild: mappings_from_avar, _pruneLocations and unbuild. crates/tables/src/text/unicode_data.rs (M12.76) ports the UnicodeData reading of fontTools.unicode (_makeunicodes and _UnicodeCustom).
   crates/tables/src/variations_model.rs and variations_model/ port varLib.hvar, varLib.models' main, piecewiseLinearMap and supportScalar, varLib.plot (drawn as SVG), varLib.avar.plan, ttLib.ttGlyphSet's variable glyph drawing and designspaceLib's normalize.
   crates/geom/src/qu2cu.rs ports qu2cu (Apache License 2.0, Copyright 2023 Google Inc. and Behdad Esfahbod) with misc/bezierTools.py's splitCubicAtTC, and crates/tables/src/outlines_curves.rs follows the qu2cu command line, pens/qu2cuPen.py, pens/cu2quPen.py, pens/ttGlyphPen.py and the glyf table's draw and dropImpliedOnCurvePoints.
@@ -311,6 +312,7 @@ bundled, the file says so in its header and the project is listed here with its 
   crates/tables/src/instance/avar2.rs ports _instantiateAvarV2, _computeOldIntermediates, _estimateAvar2OffsetError, _effectiveAvar2VarIdx and _instantiateFvarForAvar2 of fontTools' varLib.instancer with the one-axis case of varLib.models.VariationModel; varc.rs ports _getVARCAxisIndexRecords, _checkVARCAxisLimits and instantiateVARC (MIT License).
 
   crates/tables/src/merge_masters.rs and merge_masters/ port fontTools' varLib.build (_add_CFF2 and varLib.cff's merging for CFF masters; _add_gvar, _merge_TTHinting, _remove_TTHinting, _add_VHVAR's advances, _add_MVAR, _unset_inconsistent_use_my_metrics_flags) and varLib.featureVars' addFeatureVariations, addFeatureVariationsRaw, buildSubstitutionLookups and sortFeatureList (MIT License, Copyright (c) 2017 Google Inc. and the fontTools authors).
+  The designspace tests of crates/oracle/tests/varlib_expected.rs and the overlay cases in crates/interp/src/overlay.rs (P12.tests.12) take the cases of fontTools' Tests/varLib/varLib_test.py, reversed_axis_test.py and featureVars_test.py, MIT License, and read their data files from the corpus.
   crates/tables/src/interpolate_layout/variable.rs ports the VariationMerger of fontTools' varLib.merger (MIT License).
   crates/tables/src/interpolate_layout.rs and interpolate_layout/ port fontTools' varLib.interpolate_layout, the AligningMerger and InstancerMerger of varLib.merger (PairPos, PairSet, SinglePos, CursivePos, MarkBasePos, MarkMarkPos and Lookup merging, the pair subtable joining and class realignment), misc.classifyTools.Classifier and otlLib's buildSinglePos (MIT License); the masterFinder pattern of crates/engine/src/cmd/instance/layout.rs follows varLib's MasterFinder and _open_font. The same file follows fontmake's (Apache License 2.0) font_project.py for the compiled-instance path of --interpolate-binary-layout (save_otfs, _varLib_finder) and glyphsLib's (Apache License 2.0) builder/sources.py for the file names of the master UFOs of a Glyphs source.
 
@@ -474,6 +476,11 @@ bundled, the file says so in its header and the project is listed here with its 
   (crates/io-ufo/src/public_info.rs), glyphsLib 6.15.0's builder/instances.py (Apache License 2.0)
   and fontTools' designspaceLib rule evaluation (MIT License).
 
+  The source filters (crates/compile/src/source_filters.rs, P12.tests.13) are ported from ufo2ft
+  3.9.1's filters/transformations.py, dottedCircle.py, sortContours.py, reverseContourDirection.py
+  and base.py and preProcessor.py (MIT License); their tests and those of
+  crates/compile/src/tests/ufo2ft.rs take cases from ufo2ft's tests/filters and
+  tests/{outlineCompiler,preProcessor,fontInfoData,instructionCompiler}_test.py (commit 541fd0e).
   The VORG and meta tables of crates/compile/src/extras.rs (M12.42) follow ufo2ft's
   outlineCompiler.py (setupTable_VORG, setupTable_meta) and glyphsLib's meta Table conversion
   (MIT License and Apache License 2.0).
@@ -538,6 +545,12 @@ crates/tables (reference_cases_tests.rs, merge/tests.rs, ttx/core/tests.rs, subs
 `misc/arrayTools.quantizeRect` in crates/compile/src/color/colr.rs. The `VARC` scaling of crates/tables/src/subset/varc.rs
 ports ttLib/scaleUpem.py and `OnlineMultiVarStoreBuilder` of varLib/multiVarStore.py, and the subtable splitting of
 ttx/read_otdata/overflow.rs ports the `split…` functions of otTables.py.
+
+  The feature-file diagnostics (crates/fea/src/hotconv_tests.rs and the variable value cases of
+  crates/fea/src/var_values.rs, P12.tests.11) follow tests/addfeatures_test.py and the files of
+  tests/addfeatures_data in AFDKO (https://github.com/adobe-type-tools/afdko), Apache License 2.0,
+  Copyright 2014-2021 Adobe: which files must compile or be refused, and which conflicting rules and
+  offset overflows are tried.
 
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.

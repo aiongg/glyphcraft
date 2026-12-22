@@ -311,8 +311,13 @@ fn list_fd_dicts(s: &mut Session, p: &Value) -> Result<Value> {
         warnings.extend(cut);
         // The extremes otfautohint takes for a source font: one em below the baseline, two above.
         let info: FontInfo = fontinfo::parse(text, &base, &names, 2.0 * upm, -upm).map_err(|e| p.bad(e.to_string()))?;
-        for (i, d) in info.dicts.iter().enumerate() {
-            let glyphs: Vec<&String> = names.iter().filter(|g| info.glyph_dict.get(*g).copied().unwrap_or(0) == i).collect();
+        let mut members: Vec<Vec<&String>> = vec![Vec::new(); info.dicts.len()];
+        for name in &names {
+            if let Some(list) = members.get_mut(info.glyph_dict.get(name).copied().unwrap_or(0)) {
+                list.push(name);
+            }
+        }
+        for (d, glyphs) in info.dicts.iter().zip(members) {
             let mut entry = dict_json(master, d);
             if let Some(obj) = entry.as_object_mut() {
                 obj.insert("glyphCount".into(), json!(glyphs.len()));

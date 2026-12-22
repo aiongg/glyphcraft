@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Layer, Shape, Transform};
 use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, metric};
 use serde_json::{Value, json};
 
@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Transform Metrics",
             ["Glyph"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), width?: number (0 to 65535), onBothSides?: bool = false, lsb?: number, rsb?: number, relative?: bool = false} with `width`, give every layer that advance width: the outline keeps its coordinates, or with `onBothSides` it moves by half the change, so both sidebearings share it. Without `width`, set the sidebearings given (`lsb`, `rsb` or both, from -32768 to 32767): `relative` adds them to the current ones, otherwise they replace them. `width` does not combine with `lsb` or `rsb`. The outline, components, anchors, guides, annotations, image and background move together; shifts and new widths are rounded to the grid. A layer without an outline has no sidebearings and is skipped in sidebearing mode → {glyphs: [names], skipped: [{glyph, layer?, reason}], mode: \"width\" | \"sidebearings\"}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), width?: number (0 to 65535), onBothSides?: bool = false, lsb?: number, rsb?: number, relative?: bool = false} with `width`, give every layer that advance width: the outline keeps its coordinates, or with `onBothSides` it moves by half the change, so both sidebearings share it. Without `width`, set the sidebearings given (`lsb`, `rsb` or both, from -32768 to 32767): `relative` adds them to the current ones, otherwise they replace them. `width` does not combine with `lsb` or `rsb`. The outline, components, anchors, guides, annotations, image and background move together; shifts and new widths are rounded to the grid. A component whose base glyph is changed too does not move twice. A layer without an outline has no sidebearings and is skipped in sidebearing mode → {glyphs: [names], skipped: [{glyph, layer?, reason}], mode: \"width\" | \"sidebearings\"}",
             has_doc,
             transform_metrics
         )
@@ -93,7 +93,7 @@ fn read_mode(p: &Params) -> Result<Mode> {
 fn plan(p: &Params, font: &Font, glyph: &str, layer: &Layer, mode: Mode, step: f64) -> Result<std::result::Result<Change, String>> {
     let change = match mode {
         Mode::Width { width, both } => {
-            let width = width.after(layer.width);
+            let width = round_to_grid(width.after(layer.width), step);
             let dx = if both { round_to_grid((width - layer.width) / 2.0, step) } else { 0.0 };
             Change { dx, width }
         }
@@ -116,27 +116,98 @@ fn plan(p: &Params, font: &Font, glyph: &str, layer: &Layer, mode: Mode, step: f
     Ok(Ok(change))
 }
 
-fn change_layer(layer: &mut Layer, change: Change, both: BothGuides) -> std::result::Result<(), String> {
+/// How far the contents of the layers changed together move, by glyph and layer id.
+#[derive(Default)]
+struct Shifts<'a>(HashMap<&'a str, Vec<(String, f64)>>);
+
+impl<'a> Shifts<'a> {
+    fn add(&mut self, glyph: &'a str, layer: &str, dx: f64) {
+        if dx != 0.0 {
+            self.0.entry(glyph).or_default().push((layer.to_string(), dx));
+        }
+    }
+
+    /// What takes back, in the components of `layer`, the move that the glyphs they show make
+    /// themselves: a composite and its base shifted together are each shifted once.
+    fn corrections(&self, font: &Font, layer: &Layer) -> Corrections {
+        let of = |shapes: &[Shape]| -> Vec<(usize, (f64, f64))> {
+            if self.0.is_empty() {
+                return Vec::new();
+            }
+            let correction = |shape: &Shape| {
+                let Shape::Component(c) = shape else { return None };
+                let shifts = self.0.get(c.glyph.as_str())?;
+                let base = font.glyph(&c.glyph)?;
+                let id = &c.pinned_layer(base).or_else(|| base.layer(&layer.master))?.id;
+                let dx = shifts.iter().find(|(layer, _)| layer == id)?.1;
+                let [a, b, ..] = c.affine().as_coeffs();
+                Some((-a * dx, -b * dx))
+            };
+            shapes.iter().enumerate().filter_map(|(i, shape)| Some((i, correction(shape)?))).collect()
+        };
+        Corrections { foreground: of(&layer.shapes), background: layer.info.background.as_ref().map(|b| of(&b.shapes)).unwrap_or_default() }
+    }
+}
+
+/// Offsets added to the components of a layer, by shape index.
+#[derive(Default)]
+struct Corrections {
+    foreground: Vec<(usize, (f64, f64))>,
+    background: Vec<(usize, (f64, f64))>,
+}
+
+impl Corrections {
+    fn apply(&self, layer: &mut Layer) {
+        offset_components(&mut layer.shapes, &self.foreground);
+        if !self.background.is_empty()
+            && let Some(background) = layer.info.background.as_mut()
+        {
+            offset_components(&mut background.shapes, &self.background);
+        }
+    }
+}
+
+fn offset_components(shapes: &mut [Shape], by: &[(usize, (f64, f64))]) {
+    for &(i, (x, y)) in by {
+        let Some(Shape::Component(c)) = shapes.get_mut(i) else { continue };
+        match &mut c.transform {
+            Transform::Decomposed { pos, .. } => *pos = (pos.0 + x, pos.1 + y),
+            Transform::Matrix([_, _, _, _, dx, dy]) => (*dx, *dy) = (*dx + x, *dy + y),
+        }
+    }
+}
+
+fn change_layer(layer: &mut Layer, change: Change, corrections: &Corrections, both: BothGuides) -> std::result::Result<(), String> {
     // The shift moves the guides with the contents; they then follow the rest of the change.
     let before = layer.width + change.dx;
     shift_with_right_edge(layer, change.dx, both)?;
+    corrections.apply(layer);
     layer.width = change.width;
     follow_width(layer, before, both);
     Ok(())
 }
 
-/// Changes the metrics of the layer `t` names as `mode` says. A layer that has no sidebearings is
-/// left alone when they are to change.
-pub(super) fn change_target(p: &Params, font: &mut Font, t: &Targets, mode: Mode, step: f64) -> Result<()> {
-    let change = {
+/// Changes the metrics of the layers `targets` name as `mode` says, each from what it measures
+/// before any of them changes. A layer that has no sidebearings is left alone when they are to
+/// change.
+pub(super) fn change_targets(p: &Params, font: &mut Font, targets: &[Targets], mode: Mode, step: f64) -> Result<()> {
+    let mut changes = Vec::with_capacity(targets.len());
+    let mut shifts = Shifts::default();
+    for t in targets {
         let r = t.resolve(font)?;
-        plan(p, font, &t.glyph, r.layer, mode, step)?
-    };
-    let both = BothGuides::of(font);
-    match change {
-        Ok(change) => t.edit_layer(font, |l| change_layer(l, change, both).map_err(|e| p.bad(format!("glyph `{}`: {e}", t.glyph)))),
-        Err(_) => Ok(()),
+        let change = plan(p, font, &t.glyph, r.layer, mode, step)?.ok();
+        if let Some(change) = change {
+            shifts.add(&t.glyph, &r.layer.id, change.dx);
+        }
+        changes.push(change);
     }
+    let both = BothGuides::of(font);
+    for (t, change) in targets.iter().zip(changes) {
+        let Some(change) = change else { continue };
+        let corrections = shifts.corrections(font, t.resolve(font)?.layer);
+        t.edit_layer(font, |l| change_layer(l, change, &corrections, both).map_err(|e| p.bad(format!("glyph `{}`: {e}", t.glyph))))?;
+    }
+    Ok(())
 }
 
 fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
@@ -145,19 +216,36 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let scope = scope(&p, font)?;
     let step = grid(font);
+    let mut shifts = Shifts::default();
     let mut plans: HashMap<(String, String), std::result::Result<Change, String>> = HashMap::new();
     for name in &scope.glyphs {
-        let Some(glyph) = font.glyph(name) else { continue };
+        // A locked glyph is refused or skipped whatever its metrics would be.
+        let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
         for layer in glyph.layers.iter().filter(|l| scope.layers.contains(&l.id)) {
-            plans.insert((name.clone(), layer.id.clone()), plan(&p, font, name, layer, mode, step)?);
+            let change = plan(&p, font, name, layer, mode, step)?;
+            if let Ok(change) = &change {
+                shifts.add(name, &layer.id, change.dx);
+            }
+            plans.insert((name.clone(), layer.id.clone()), change);
         }
     }
+    let mut corrections: HashMap<(String, String), Corrections> = HashMap::new();
+    if !shifts.0.is_empty() {
+        for (name, id) in plans.keys() {
+            let Some(layer) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else { continue };
+            corrections.insert((name.clone(), id.clone()), shifts.corrections(font, layer));
+        }
+    }
+    let none = Corrections::default();
     let out = s.edit("Transform Metrics", |font| {
         let both = BothGuides::of(font);
-        each_layer(font, &scope, "glyph.transformMetrics", |glyph, layer| match plans.get(&(glyph.to_string(), layer.id.clone())) {
-            Some(Ok(change)) => Ok(change_layer(layer, *change, both).err()),
-            Some(Err(reason)) => Ok(Some(reason.clone())),
-            None => Ok(Some("the layer was not measured".into())),
+        each_layer(font, &scope, "glyph.transformMetrics", |glyph, layer| {
+            let key = (glyph.to_string(), layer.id.clone());
+            match plans.get(&key) {
+                Some(Ok(change)) => Ok(change_layer(layer, *change, corrections.get(&key).unwrap_or(&none), both).err()),
+                Some(Err(reason)) => Ok(Some(reason.clone())),
+                None => Ok(Some("the layer was not measured".into())),
+            }
         })
     })?;
     let mut v = out.to_json();

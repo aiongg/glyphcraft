@@ -221,12 +221,17 @@ mod native {
             None => Designspace::new(font),
         }
         .map_err(bad)?;
-        let axes = VarAxes::from_designspace(&ds)?;
+        let mut axes = VarAxes::from_designspace(&ds)?;
         if !axes.axes.iter().any(|a| a.min < a.max) {
             return Err(p.bad("the designspace has no axis with a range"));
         }
         check_default(p, font, &ds)?;
         let mut warnings: Vec<String> = ds.warnings().to_vec();
+        for (axis, info) in axes.axes.iter_mut().zip(ds.axes()) {
+            if let Some(source) = font.axes.get(info.font_axis) {
+                axis.translations = var::names::translations(&source.label_names, &mut warnings);
+            }
+        }
         let masters = designspace_masters(p, input, font, &ds, options.finder)?;
         let cff = masters.iter().any(|m| m.font.get(*b"glyf").is_none() && m.font.get(*b"CFF ").is_some());
         if options.format.is_some_and(|f| (f == Flavour::Cff) != cff) {
@@ -242,6 +247,7 @@ mod native {
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
         let labelled = font.axes.iter().any(|a| !a.labels.is_empty());
         let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(font, &ds)? } else { None };
+        warnings.extend(stat.iter().flat_map(|s| s.warnings.iter().cloned()));
         let rules = rules(p, font, &ds, &mut warnings)?;
         let features = if rules.is_empty() { Vec::new() } else { featvar::feature_tags(font, &mut warnings) };
         let merged = merge_masters(

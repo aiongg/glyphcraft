@@ -30,6 +30,8 @@ const MAX_CLOUD_ITEMS: usize = 500;
 const MAX_CLOUD_ANCHORS: usize = 16;
 /// Most outline elements the marks of one cloud hold; marks past it are left out.
 const MAX_CLOUD_ELEMENTS: usize = 50_000;
+/// Most marks one reply places, over all items and anchors.
+const MAX_CLOUD_PLACEMENTS: usize = 100_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -116,7 +118,9 @@ fn mark_cloud(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut shapes: HashMap<(Option<Vec<String>>, String), CloudMarks> = HashMap::new();
     let mut parts = Vec::new();
-    for (item, glyph, layer) in &items {
+    let mut room = MAX_CLOUD_PLACEMENTS;
+    let mut truncated = false;
+    'items: for (item, glyph, layer) in &items {
         let Ok(anchors) = effective_anchors_with(font, Some(&*data), glyph, layer) else { continue };
         let mut listed: Option<Option<Vec<String>>> = None;
         for name in &names {
@@ -127,6 +131,11 @@ fn mark_cloud(s: &mut Session, v: &Value) -> Result<Value> {
             if marks.is_empty() {
                 continue;
             }
+            if marks.len() > room {
+                truncated = true;
+                break 'items;
+            }
+            room -= marks.len();
             parts.push(json!({
                 "item": item,
                 "anchor": name,
@@ -135,7 +144,7 @@ fn mark_cloud(s: &mut Session, v: &Value) -> Result<Value> {
             }));
         }
     }
-    Ok(json!({"parts": parts}))
+    Ok(json!({"parts": parts, "truncated": truncated}))
 }
 
 fn set_context(s: &mut Session, v: &Value) -> Result<Value> {

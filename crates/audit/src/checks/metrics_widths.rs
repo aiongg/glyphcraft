@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{BezPath, Shape};
 use glyphcraft_model::glyphdata::GeneralCategory;
-use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
-use read_fonts::tables::layout::CoverageTable;
+use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionLookupList, SubstitutionSubtables};
+use read_fonts::tables::layout::{ChainedSequenceContext, CoverageTable, SequenceContext, SequenceLookupRecord};
 use read_fonts::types::{GlyphId, Tag};
 use read_fonts::{FontRef, TableProvider};
 use skrifa::MetadataProvider;
@@ -787,22 +787,126 @@ struct Ligature {
     right: GlyphId,
 }
 
+/// Adds the lookups `records` call to `out`, as far as `left` lasts.
+fn record_targets(records: &[SequenceLookupRecord], left: &mut usize, out: &mut Vec<u16>) {
+    if spend(left, records.len().saturating_add(1)) {
+        out.extend(records.iter().map(|r| r.lookup_list_index()));
+    }
+}
+
+/// The lookups a contextual subtable calls.
+fn sequence_targets(subtable: &SequenceContext<'_>, left: &mut usize, out: &mut Vec<u16>) {
+    match subtable {
+        SequenceContext::Format1(t) => {
+            for set in t.seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        SequenceContext::Format2(t) => {
+            for set in t.class_seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.class_seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        SequenceContext::Format3(t) => record_targets(t.seq_lookup_records(), left, out),
+    }
+}
+
+/// The lookups a chaining contextual subtable calls.
+fn chain_targets(subtable: &ChainedSequenceContext<'_>, left: &mut usize, out: &mut Vec<u16>) {
+    match subtable {
+        ChainedSequenceContext::Format1(t) => {
+            for set in t.chained_seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.chained_seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        ChainedSequenceContext::Format2(t) => {
+            for set in t.chained_class_seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.chained_class_seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        ChainedSequenceContext::Format3(t) => record_targets(t.seq_lookup_records(), left, out),
+    }
+}
+
+/// Queues each lookup of `targets` once. One that no script uses by itself is written the way
+/// `used`, the lookup that first calls it, is.
+fn follow<'a>(
+    list: Option<&SubstitutionLookupList<'a>>,
+    targets: Vec<u16>,
+    used: Directions,
+    directions: &mut BTreeMap<u16, Directions>,
+    called: &mut HashSet<u16>,
+    queue: &mut Vec<(u16, SubstitutionLookup<'a>)>,
+) {
+    let Some(list) = list else { return };
+    for i in targets {
+        directions.entry(i).or_insert(used);
+        if called.insert(i)
+            && let Ok(lookup) = list.lookups().get(usize::from(i))
+        {
+            queue.push((i, lookup));
+        }
+    }
+}
+
 /// The ligature substitutions of the GSUB `liga`, `clig`, `dlig`, `hlig` and `rlig` features with
-/// two or more components, each once. The first component stands at the right end when only right-to-left scripts use the
-/// lookup, or, when the scripts do not tell, when it is mapped from a character of such a script. Reading is charged to
-/// `left`.
+/// two or more components, also those of lookups their contextual rules call, each once. The first component stands at the
+/// right end when only right-to-left scripts use the lookup, or, when the scripts do not tell, when it is mapped from a
+/// character of such a script. Reading is charged to `left`.
 fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<Ligature> {
     let tags = [Tag::new(b"clig"), Tag::new(b"dlig"), Tag::new(b"hlig"), Tag::new(b"rlig"), Tag::new(b"liga")];
     let mut out = BTreeSet::new();
-    let Some(lookups) = feature_lookups(font, &tags, left) else { return out };
-    let directions = lookup_directions(font, &tags, left);
+    let Some(mut lookups) = feature_lookups(font, &tags, left) else { return out };
+    let mut directions = lookup_directions(font, &tags, left);
     let rtl_glyphs = right_to_left_glyphs(font);
-    for (index, lookup) in &lookups {
+    let list = font.gsub().ok().and_then(|g| g.lookup_list().ok());
+    let mut called: HashSet<u16> = HashSet::new();
+    let mut next = 0;
+    while let Some((index, read)) = lookups.get(next).map(|(i, lookup)| (*i, lookup.subtables())) {
+        next += 1;
         if !spend(left, 1) {
             return out;
         }
-        let used = directions.get(index).copied().unwrap_or_default();
-        let Ok(SubstitutionSubtables::Ligature(subtables)) = lookup.subtables() else { continue };
+        let used = directions.get(&index).copied().unwrap_or_default();
+        let mut nested = Vec::new();
+        let subtables = match read {
+            Ok(SubstitutionSubtables::Ligature(subtables)) => subtables,
+            Ok(SubstitutionSubtables::Contextual(subtables)) => {
+                for subtable in subtables.iter().filter_map(Result::ok) {
+                    sequence_targets(&subtable, left, &mut nested);
+                }
+                follow(list.as_ref(), nested, used, &mut directions, &mut called, &mut lookups);
+                continue;
+            }
+            Ok(SubstitutionSubtables::ChainContextual(subtables)) => {
+                for subtable in subtables.iter().filter_map(Result::ok) {
+                    chain_targets(&subtable, left, &mut nested);
+                }
+                follow(list.as_ref(), nested, used, &mut directions, &mut called, &mut lookups);
+                continue;
+            }
+            _ => continue,
+        };
         for subtable in subtables.iter() {
             if !spend(left, 1) {
                 return out;

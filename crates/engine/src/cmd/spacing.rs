@@ -166,8 +166,10 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
     let mut values = Map::new();
     let mut changed = Vec::new();
     let mut skipped = Vec::new();
+    // A composite placed by hand is measured once its bases stand where they will stay.
+    let order = if names.len() > 1 { super::autospace::bases_first(font, names.clone()) } else { names.clone() };
     s.edit(label, |font| {
-        for name in &names {
+        for name in &order {
             // The width field of a glyph without this master's layer gives it one.
             if field == Field::Width && is_master(font, &layer) && font.glyph(name).is_some_and(|g| !g.layers.iter().any(|l| l.id == layer)) {
                 font.glyph_mut(name)?.layers.push(Layer::new(&layer, 0.0));
@@ -229,6 +231,11 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
         }
         Ok(())
     })?;
+    // Listed as they were named.
+    let at: std::collections::HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (n.as_str(), i)).collect();
+    for list in [&mut changed, &mut skipped] {
+        list.sort_by_key(|n: &String| at.get(n.as_str()).copied());
+    }
     let mut out = json!({ "glyphs": changed, "layer": layer, "values": values, "skipped": skipped });
     if let (Some(k), Some(o)) = (key, out.as_object_mut()) {
         o.insert("key".into(), json!(k.display()));

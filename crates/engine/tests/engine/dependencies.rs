@@ -68,3 +68,16 @@ fn feature_code_that_does_not_compile_gives_a_note_and_the_component_half() {
     assert!(out["note"].as_str().unwrap().contains("not listed"), "{out}");
     assert!(out["components"].is_array());
 }
+
+/// A compiled font names its glyphs by production names (`a-cy` is `uni0430` there); the list goes by the names the
+/// document has.
+#[test]
+fn substitutions_are_listed_for_glyphs_exported_under_another_name() {
+    let mut s = Session::with_document();
+    for name in ["a-cy", "a-cy.ss01"] {
+        run(&mut s, "glyph.newGlyph", json!({ "name": name }));
+    }
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub a-cy by a-cy.ss01;"}));
+    let out = run(&mut s, "glyph.listDependencies", json!({"glyph": "a-cy", "kind": "substitutions"}));
+    assert_eq!(out["substitutions"], json!([{"glyph": "a-cy.ss01", "depth": 1, "via": "a-cy", "feature": "ss01"}]), "{out}");
+}

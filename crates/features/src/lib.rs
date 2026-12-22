@@ -279,6 +279,7 @@ pub fn kern_lookups(req: &KernRequest) -> Result<(glyphcraft_fea::GeneratedLooku
             flags: glyphcraft_fea::LookupFlags(flags),
             filter_set,
             rules: glyphcraft_fea::GeneratedRules::Pair { glyph_pairs: lookup.glyph_pairs, class_pairs: lookup.class_pairs },
+            joined: false,
         });
     }
     for (key, indices) in kerns.features {

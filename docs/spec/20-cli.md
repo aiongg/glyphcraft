@@ -84,10 +84,12 @@ several operations on one kind of object (`tables`, `glyphs`, `outlines`, `check
 | `variations` | (shell) | cli-tools | M12 | varLib.avar.unbuild |
 | `variations build-avar` | `variations.buildAvar` | cli-tools | M12 | varLib.avar |
 | `variations plan-avar` | `variations.planAvar` | cli-tools | M12 | varLib.avar.plan |
-| `variations map` | `variations.mapCoordinates` | cli-tools | M12 | varLib.avar.map |
+| `variations map` | `variations.mapCoordinates` | cli-tools | M12 | varLib.avar.map, varLib.avar.reverse, varLib.avar.roundtrip |
+| `variations reachable` | `variations.reachable` | cli-tools | M12 | varLib.avar.reachability |
+| `variations analyze` | `variations.analyzeAvar` | cli-tools | M12 | varLib.avar.analyze |
 | `variations build-hvar` | `variations.buildHvar` | cli-tools | M12 | varLib.hvar |
 | `variations model` | `variations.describeModel` | cli-tools | M12 | varLib.models |
-| `variations plot` | `variations.plot` | cli-tools | M12 | varLib.plot |
+| `variations plot` | `variations.plot`, `variations.plotAvar` | cli-tools | M12 | varLib.plot, varLib.avar.plot |
 | `run` | (shell) | cli-tools | M0 | tx, sfntedit, spot, sfntdiff |
 | `commands` | `commands.list` | cli-tools | M0 | fonttools help, afdko |
 | `mcp` | (shell) | cli-tools | M13 | — |
@@ -294,7 +296,8 @@ source's file name, relative to the designspace's folder. A source that is a lay
 the name fontmake gives it.
 
 - The default master is copied. `fvar`, `avar` and the named instances come from the designspace; `STAT` from its
-  axis labels, else the default master's own table, else the axes without values.
+  axis labels, else the default master's own table, else the axes without values. Axis names come with their
+  translations; a language without a Windows id is left out, with a warning.
 - `gvar`, `HVAR`, `VVAR` and `MVAR` vary each glyph and each metric between the masters that have it. A glyph without
   an outline, an advance of 65,535 and an underline value of −32,768 mean "not in this master", as fontmake writes
   sparse masters.
@@ -2961,9 +2964,12 @@ Converts a location between coordinate spaces of a variable font: user values th
 
 ```
 glyphcraft-cli variations map FONT [AXIS=VALUE...] [--from user|normalized] [--to normalized|user] [--all-axes]
+glyphcraft-cli variations map FONT [AXIS=VALUE...] --reverse|--roundtrip [--pin AXIS[=VALUE],...] [--vary TAGS] [--tolerance N] [--show-error]
 ```
 
 Engine command: `variations.mapCoordinates`.
+
+With `--reverse` the values are a location after avar (version 1 or 2), and the result is inputs that map there; an axis not named aims at its default unless it is pinned or hidden. `--roundtrip` maps the values forward first and searches from the result. The search is numerical and ranks candidates with the font's own forward map; among those within the tolerance of the best, fewer moved axes win. A large error does not show that the target cannot be reached: `variations reachable` tells the two apart where it can. Fonts of up to 32 axes, 4,096 avar regions and 65,536 deltas are searched; a search past its work limit reports the nearest inputs found.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2971,6 +2977,40 @@ Engine command: `variations.mapCoordinates`.
 | varLib.avar.map | `-f` | --all-axes |  |
 | varLib.avar.map | `-i` | --from normalized |  |
 | varLib.avar.map | `-o` | --to normalized |  |
+| varLib.avar.reverse | font [AXIS=value…] | variations map FONT AXIS=VALUE... --reverse | `-f`, `-i`, `-o` as above |
+| varLib.avar.reverse | `--pin / --vary / --show-error` | same |  |
+| varLib.avar.roundtrip | font [AXIS=value…] | variations map FONT AXIS=VALUE... --roundtrip |  |
+
+#### `variations reachable`
+
+Says whether some input, hidden axes at their default, maps through avar to a location: `reachable` with the input found, `unreachable` when the bounds of an output exclude it, `undetermined` when the search finds nothing (which proves nothing). Prints JSON.
+
+```
+glyphcraft-cli variations reachable FONT [AXIS=VALUE...] [--from user|normalized] [--tolerance N]
+```
+
+Engine command: `variations.reachable`.
+
+| Reference tool | Reference option | Ours | Note |
+|---|---|---|---|
+| varLib.avar.reachability | font [AXIS=value…] | variations reachable FONT AXIS=VALUE... |  |
+| varLib.avar.reachability | `-i` | --from normalized |  |
+| varLib.avar.reachability | `--tolerance` | --tolerance |  |
+
+#### `variations analyze`
+
+Reports the structure of the avar mapping on the inputs a user can set: the knots of each axis, the boundaries where the mapping may bend or jump, the regions with what they add, and bounds on each output. With `--contour` it traces one normalised output level over one or two input axes, on the map before rounding and clipping. Prints JSON.
+
+```
+glyphcraft-cli variations analyze FONT [--contour AXIS=LEVEL --axes TAGS [--at AXIS=VALUE,...] [--samples N]]
+```
+
+Engine command: `variations.analyzeAvar`.
+
+| Reference tool | Reference option | Ours | Note |
+|---|---|---|---|
+| varLib.avar.analyze | font | variations analyze FONT |  |
+| varLib.avar.analyze | `--axes / --contour / --samples / --at` | same |  |
 
 #### `variations build-hvar`
 
@@ -3009,6 +3049,7 @@ Draws the supports of a variation model as charts, one per master: for one axis 
 
 ```
 glyphcraft-cli variations plot (DESIGNSPACE | FONT | --locations LOC...) [-o OUT.svg]
+glyphcraft-cli variations plot FONT --avar --axes TAGS [--out-axis TAG] [--at AXIS=VALUE,...] [--samples N] [--levels LIST] [-o OUT.svg]
 ```
 
 Engine command: `variations.plot`.
@@ -3017,6 +3058,11 @@ Engine command: `variations.plot`.
 |---|---|---|---|
 | varLib.plot | source.designspace | variations plot DESIGNSPACE |  |
 | varLib.plot | location1 location2 … | --locations |  |
+| varLib.avar.plot | font axes… | variations plot FONT --avar --axes TAGS |  |
+| varLib.avar.plot | `--output` | --out-axis | `-o` names the SVG file |
+| varLib.avar.plot | `--at / --samples / --levels` | same |  |
+
+With `--avar` one input axis is drawn as the curve of an output; two are drawn as the output over the inputs, with region boundaries and level curves, beside the image of the sample grid on two outputs.
 
 ### `run`
 

@@ -44,3 +44,12 @@ fn the_print_preset_makes_pdf_pages_and_refuses_what_the_dialog_refuses() {
         assert!(s.execute("font.proof", &bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_waterfall_of_glyphs_without_characters_is_refused_rather_than_showing_the_whole_font() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "A.alt"}));
+    let e = s.execute("font.proof", &json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": ["A.alt"]})).unwrap_err().to_string();
+    assert!(e.contains("give `text`"), "{e}");
+    run(&mut s, "font.proof", json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": ["A.alt"], "text": "A"}));
+}

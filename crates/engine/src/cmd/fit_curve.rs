@@ -56,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Increase Handle Length",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], min?: percent, max?: percent} moves each named curve segment to the next of the eight steps above its mean percentage (at most the top of the range) → {segments: count, selection}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], min?: percent, max?: percent} moves each named curve segment to the next of the eight steps above its mean percentage (at most the top of the range; handles longer than that keep their mean length) → {segments: count, selection}",
             has_doc,
             increase
         )
@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decrease Handle Length",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], min?: percent, max?: percent} moves each named curve segment to the step below its mean percentage (at least the bottom of the range) → {segments: count, selection}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], min?: percent, max?: percent} moves each named curve segment to the step below its mean percentage (at least the bottom of the range; handles shorter than that keep their mean length) → {segments: count, selection}",
             has_doc,
             decrease
         )
@@ -305,9 +305,9 @@ fn shift_step(s: &mut Session, v: &Value, command: &'static str, up: bool) -> Re
     let next = |a: f64, b: f64| {
         let mean = (a + b) / 2.0;
         let to = if up {
-            steps.iter().copied().find(|v| *v > mean + STEP_TOLERANCE).unwrap_or(r.1)
+            steps.iter().copied().find(|v| *v > mean + STEP_TOLERANCE).unwrap_or(mean.max(r.1))
         } else {
-            steps.iter().rev().copied().find(|v| *v < mean - STEP_TOLERANCE).unwrap_or(r.0)
+            steps.iter().rev().copied().find(|v| *v < mean - STEP_TOLERANCE).unwrap_or(mean.min(r.0))
         };
         (to, to)
     };

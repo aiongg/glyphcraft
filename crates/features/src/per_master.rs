@@ -218,12 +218,15 @@ fn differences(base: &[Token<'_>], varies: &[bool], own: &[Token<'_>]) -> Result
     Ok(out)
 }
 
+/// A master with the code of its own file; `None` for one that uses the font's.
+type OwnCode<'a> = Option<(&'a Master, &'a str)>;
+
 /// The variable font's feature code from the files of the masters of `layout`. A master made of
 /// a UFO layer has no file of its own and takes no part in the values.
 pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
     let mut merged = Merged::default();
     // One master per location, with its own code where it has some.
-    let mut masters: Vec<(&[f64], Option<(&Master, &str)>)> = Vec::new();
+    let mut masters: Vec<(&[f64], OwnCode)> = Vec::new();
     for m in layout.masters() {
         let Ok(master) = font.master(&m.id) else { continue };
         if master.extra.get(Family::Designspace, "layer").is_some() || masters.iter().any(|(at, _)| *at == m.location.as_slice()) {

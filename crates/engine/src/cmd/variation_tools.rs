@@ -11,9 +11,12 @@
 //! Every coordinate here is a design (internal) coordinate.
 //!
 //! Set Master Locations moves the masters and the instances. When it moves the whole font (no
-//! `masters` or `instances` list), the virtual masters, the intermediate layers, the alternate
-//! layers' ranges and the internal side of the axis's Axis Mappings move through the same map,
-//! so every source keeps its place relative to the masters.
+//! `masters` or `instances` list), everything else that holds a design coordinate on the axis
+//! moves through the same map, so every source keeps its place relative to the masters: the
+//! virtual masters, the intermediate layers, the alternate layers' ranges, the component
+//! locations, the internal side of the axis's Axis Mappings (the font's and those of the variable
+//! font settings), the cross-axis mappings, and the Local Interpolation and
+//! InterpolationWeightY values.
 //!
 //! Merge Fonts to Masters places each font by its weight class (`wght`, the class value) and its
 //! width class (`wdth`, the percentage the class stands for). An axis is made only for a class
@@ -28,11 +31,11 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
 use glyphcraft_interp::GlyphSources;
 use glyphcraft_interp::designspace::{Designspace, Location};
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
-use glyphcraft_interp::params as iparams;
-use glyphcraft_model::plist::{Num, Value as PValue};
+use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, VIRTUAL_MASTER};
+use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
     Axis, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef, NumberDef,
-    Source, StemDef, StyleClass,
+    Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys,
 };
 use serde_json::{Map, Value, json};
 
@@ -51,6 +54,11 @@ const MAX_SCALE: f64 = 1e6;
 pub const MAX_VARIATION_STEPS: usize = 1_000;
 /// The text in Add Variation's command parameters that stands for the new master's id.
 pub const MASTER_PLACEHOLDER: &str = "$master";
+/// The parameter that places the glyphs it names elsewhere than their export: design coordinates
+/// in axis order, then `include:` and the glyphs.
+const LOCAL_INTERPOLATION: &str = "Local Interpolation";
+/// The parameter of an export that interpolates y at another design coordinate on the weight axis.
+const INTERPOLATION_WEIGHT_Y: &str = "InterpolationWeightY";
 /// How deep into a step's parameters the placeholder is looked for.
 const MAX_PLACEHOLDER_DEPTH: usize = 64;
 
@@ -61,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Master Locations…",
             ["Font"],
             None,
-            "{axis: tag|name, map?: [{from: number, to: number}] (at most 1024), scale?: number, offset?: number, masters?: [id|name|index], instances?: [id|name|index]} change the design coordinates on one axis in one step. `map` is a table: a coordinate equal to a `from` becomes its `to`, one between two entries is placed proportionally, one beyond the ends follows the nearest pair (a single entry shifts every coordinate); the `to` values must rise, or fall, with `from`. Otherwise each coordinate becomes coordinate × scale + offset (scale 1 and offset 0 when left out). Without `masters` and `instances` every master and instance moves, and so do the virtual masters, the intermediate layers, the alternate layers' ranges and the internal values of the axis's Axis Mappings; with either list only the masters and instances named move. A coordinate pushed beyond ±1000000 is refused → {axis, masters: [id], instances: [index], virtualMasters: number, layers: number, axisMappings: bool}",
+            "{axis: tag|name, map?: [{from: number, to: number}] (at most 1024), scale?: number, offset?: number, masters?: [id|name|index], instances?: [id|name|index]} change the design coordinates on one axis in one step. `map` is a table: a coordinate equal to a `from` becomes its `to`, one between two entries is placed proportionally, one beyond the ends follows the nearest pair (a single entry shifts every coordinate); the `to` values must rise, or fall, with `from`. Otherwise each coordinate becomes coordinate × scale + offset (scale 1 and offset 0 when left out). Without `masters` and `instances` every master and instance moves, and so do the virtual masters, the intermediate layers, the alternate layers' ranges, the component locations, the internal values of the axis's Axis Mappings (the font's and the variable font settings'), the cross-axis mappings and the Local Interpolation and InterpolationWeightY values; with either list only the masters and instances named move. A coordinate pushed beyond ±1000000 is refused → {axis, masters: [id], instances: [index], virtualMasters: number, layers: number, axisMappings: bool}",
             has_doc,
             set_master_locations
         ),
@@ -255,6 +263,87 @@ fn layer_on_axis(layer: &Layer, axis: usize) -> bool {
     a.coordinates.get(axis).is_some_and(Option::is_some) || a.axis_rules.get(axis).is_some_and(|r| r.min.is_some() || r.max.is_some())
 }
 
+/// Whether a component of the layer or its background is drawn at a location that names axis `tag`.
+fn component_on_axis(layer: &Layer, tag: &str) -> bool {
+    let names = |shapes: &[Shape]| shapes.iter().any(|s| matches!(s, Shape::Component(c) if c.location().is_some_and(|at| at.contains_key(tag))));
+    names(&layer.shapes) || layer.info.background.as_ref().is_some_and(|b| names(&b.shapes))
+}
+
+/// Moves the coordinate on axis `tag` of the locations `shapes`' components are drawn at.
+fn move_component_locations(shapes: &mut [Shape], tag: &str, moved: impl Fn(f64) -> Result<f64>) -> Result<()> {
+    for shape in shapes {
+        let Shape::Component(c) = shape else { continue };
+        let Some(mut at) = c.location() else { continue };
+        let Some(value) = at.get_mut(tag) else { continue };
+        *value = moved(*value)?;
+        c.set_location(&at);
+    }
+    Ok(())
+}
+
+/// `params` (the font's, or a variable font setting's) with the internal values of axis `tag`'s
+/// Axis Mappings moved; `None` when they map no such axis.
+fn moved_axis_mappings(p: &Params, map: &CoordinateMap, font: &Font, params: &ModelParams, tag: &str) -> Result<Option<ModelParams>> {
+    if params.get(AXIS_MAPPINGS).is_none() {
+        return Ok(None);
+    }
+    let mut lite = font.clone();
+    Arc::make_mut(&mut lite.info).params = params.clone();
+    let mappings = iparams::axis_mappings(&lite).map_err(|e| p.bad(e.to_string()))?;
+    let Some((_, points)) = mappings.iter().find(|(t, _)| t == tag) else { return Ok(None) };
+    let points = points
+        .iter()
+        .map(|&(external, internal)| -> Result<(f64, f64)> {
+            Ok((external, move_value(p, map, internal, || format!("the Axis Mappings point at {external}"))?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    iparams::set_axis_mappings(params, tag, &points).map(Some).map_err(|e| p.bad(e.to_string()))
+}
+
+/// `params` with the design coordinates its Local Interpolation (one value per axis in the font's
+/// order) and, for the weight axis, its InterpolationWeightY give on axis `axis` moved; `None`
+/// when nothing changes. Values that do not read as coordinates stay as written.
+fn moved_interpolation_values(p: &Params, map: &CoordinateMap, params: &ModelParams, axis: usize, tag: &str) -> Result<Option<ModelParams>> {
+    let mut out = params.clone();
+    for param in &mut out.0 {
+        if param.name == LOCAL_INTERPOLATION {
+            let Some(text) = param.value.as_str() else { continue };
+            let mut parts: Vec<String> = text.split(';').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+            let Some(slot) = parts.iter_mut().filter(|t| !t.starts_with("include:")).nth(axis) else { continue };
+            let Some(value) = slot.parse::<f64>().ok().filter(|v| in_range(*v)) else { continue };
+            *slot = move_value(p, map, value, || format!("a {LOCAL_INTERPOLATION} value"))?.to_string();
+            param.value = PValue::String(Str::new(parts.join("; ")));
+        } else if param.name == INTERPOLATION_WEIGHT_Y && tag == "wght" {
+            let Some(value) = param_number(&param.value).filter(|v| in_range(*v)) else { continue };
+            let new = move_value(p, map, value, || format!("an {INTERPOLATION_WEIGHT_Y} value"))?;
+            if let Some(new) = glyphcraft_model::axes::number_value(new) {
+                param.value = new;
+            }
+        }
+    }
+    Ok((out != *params).then_some(out))
+}
+
+/// Moves what the font's cross-axis mappings say of axis `tag`, on both sides.
+fn move_cross_axis_mappings(p: &Params, map: &CoordinateMap, font: &mut Font, tag: &str) -> Result<()> {
+    let Some(before) = font.info.user_data.get(fc_keys::CROSS_AXIS_MAPPINGS).and_then(PValue::as_dict) else { return Ok(()) };
+    let mut root = before.clone();
+    let Some(PValue::Array(list)) = root.get_mut("mappings") else { return Ok(()) };
+    for (n, item) in list.items.iter_mut().enumerate() {
+        let PValue::Dict(mapping) = item else { continue };
+        for side in ["input", "output"] {
+            let Some(PValue::Dict(at)) = mapping.get_mut(side) else { continue };
+            let Some(value) = at.get(tag).and_then(PValue::as_num).map(Num::as_f64).filter(|v| in_range(*v)) else { continue };
+            let new = move_value(p, map, value, || format!("the {side} of cross-axis mapping {}", n + 1))?;
+            if let Some(new) = glyphcraft_model::axes::number_value(new) {
+                at.insert(tag, new);
+            }
+        }
+    }
+    Arc::make_mut(&mut font.info).user_data.0.insert(fc_keys::CROSS_AXIS_MAPPINGS, PValue::Dict(root));
+    Ok(())
+}
+
 fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.setMasterLocations", v)?;
     let font = s.font()?;
@@ -312,21 +401,29 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
             Arc::make_mut(&mut font.info).params = params;
         }
 
-        let mappings = iparams::axis_mappings(font).map_err(|e| p.bad(e.to_string()))?;
-        if let Some((_, points)) = mappings.iter().find(|(t, _)| *t == tag) {
-            let points = points
-                .iter()
-                .map(|&(external, internal)| -> Result<(f64, f64)> {
-                    Ok((external, move_value(&p, &map, internal, || format!("the Axis Mappings point at {external}"))?))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let params = iparams::set_axis_mappings(&font.info.params, &tag, &points).map_err(|e| p.bad(e.to_string()))?;
+        if let Some(params) = moved_axis_mappings(&p, &map, font, &font.info.params, &tag)? {
             Arc::make_mut(&mut font.info).params = params;
             mapped = true;
         }
+        if let Some(params) = moved_interpolation_values(&p, &map, &font.info.params, axis, &tag)? {
+            Arc::make_mut(&mut font.info).params = params;
+        }
+        for i in 0..font.instances.len() {
+            let Some(own) = font.instances.get(i).map(|inst| &inst.params) else { continue };
+            let with_mappings = moved_axis_mappings(&p, &map, font, own, &tag)?;
+            mapped |= with_mappings.is_some();
+            let with_values = moved_interpolation_values(&p, &map, with_mappings.as_ref().unwrap_or(own), axis, &tag)?;
+            if let Some(params) = with_values.or(with_mappings)
+                && let Some(inst) = Arc::make_mut(&mut font.instances).get_mut(i)
+            {
+                inst.params = params;
+            }
+        }
+        move_cross_axis_mappings(&p, &map, font, &tag)?;
 
         for gi in 0..font.glyphs.len() {
-            let touched = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| layer_on_axis(l, axis)));
+            let touched =
+                font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| layer_on_axis(l, axis) || component_on_axis(l, &tag)));
             if !touched {
                 continue;
             }
@@ -344,6 +441,13 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
                     (rule.min, rule.max) = if reverses { (max, min) } else { (min, max) };
                 }
                 layers += 1;
+            }
+            let moved = |v: f64| move_value(&p, &map, v, || format!("a component of glyph `{glyph}`"));
+            for layer in g.layers.iter_mut().filter(|l| component_on_axis(l, &tag)) {
+                move_component_locations(&mut layer.shapes, &tag, moved)?;
+                if let Some(background) = &mut layer.info.background {
+                    move_component_locations(&mut background.shapes, &tag, moved)?;
+                }
             }
         }
         Ok((master_ids, virtual_masters, layers, mapped))
@@ -899,6 +1003,9 @@ fn assemble(
         inst.location = m.location.clone();
         inst.interpolation.clear();
         inst.manual_interpolation = false;
+        // Both read as coordinates on the font's axes, which a font with one master does not use.
+        inst.params.remove(LOCAL_INTERPOLATION);
+        inst.params.remove(INTERPOLATION_WEIGHT_Y);
         if glyphcraft_model::axes::instance_class_value(&inst, "wght") != src.weight {
             inst.params.remove("weightClass");
             inst.weight_class = Some(StyleClass::Number(src.weight));
@@ -928,6 +1035,14 @@ fn assemble(
     let info = Arc::make_mut(&mut out.info);
     info.params.remove("weightClass");
     info.params.remove("widthClass");
+    // What the first font says of its own axes does not hold on the new ones.
+    for name in [AXIS_MAPPINGS, VIRTUAL_MASTER, LOCAL_INTERPOLATION] {
+        info.params.remove(name);
+    }
+    let data = &mut info.user_data.0;
+    if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == fc_keys::CROSS_AXIS_MAPPINGS) {
+        data.remove_at(i);
+    }
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     out.kerning = Arc::new(kerning);
     Ok(out)

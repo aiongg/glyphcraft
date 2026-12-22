@@ -356,3 +356,27 @@ fn a_variable_font_needs_a_request_per_master_for_its_contextual_anchors() {
     let one = [ContextualRequest { marks: &origin, contexts: &contexts, values: None, classes: None }];
     assert!(variable_contextual_marks(&one, &layout).is_err());
 }
+
+/// Grouped mark classes reach the written code too: one statement gives a glyph every class of
+/// the lookup.
+#[test]
+fn grouped_mark_classes_write_one_statement_for_each_base() {
+    let (mut input, contexts) = probe();
+    let mark = ("Mark", Some("Nonspacing"));
+    let gravecomb = input.glyphs.iter_mut().find(|g| g.name == "gravecomb").unwrap();
+    gravecomb.anchors[0].anchors.retain(|a| a.name == "_top");
+    input.glyphs.push(glyph("dotbelowcomb", &[0x323], mark.0, mark.1, &[("_bottom", 90.0, 0.0)]));
+    let mut marks = request(&input);
+    marks.tags = MarkTags { group_classes: true, ..MarkTags::default() };
+    let found = contextual_marks(&ContextualRequest { marks: &marks, contexts: &contexts, values: None, classes: None }).unwrap().unwrap();
+    let lookup = find(&found.code, "lookup gen_mark_mark2base_bottom {");
+    assert_eq!(
+        found.code.lines().nth(lookup + 1).unwrap().trim(),
+        "pos base \\n <anchor 250 0> mark @gen_mark_bottom <anchor 250 500> mark @gen_mark_top;"
+    );
+    assert!(!found.code.contains("lookup gen_mark_mark2base_top {"), "{}", found.code);
+    let empty = VirtualFiles::new("features.fea", "languagesystem DFLT dflt;\n").unwrap();
+    let files = with_code(&empty, &found.code).unwrap();
+    let order = GlyphOrder::new(input.glyphs.iter().map(|g| g.name.clone()).collect()).unwrap();
+    glyphcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{}\n{d:?}", found.code));
+}

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
 use glyphcraft_audit::services::{
-    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_BATCH_GLYPHS, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph,
+    Attachment, CompiledInstance, DesignspaceProblem, GlyphSetFile, LayerAlignment, MAX_BATCH_GLYPHS, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph,
     ShapingTestFile, UndefinedFeatureGlyph,
 };
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
@@ -108,6 +108,20 @@ impl AuditServices for EngineServices {
             .into_iter()
             .map(|u| UndefinedFeatureGlyph { glyph: u.name, kind: u.kind, entry: u.entry, line: u.line, not_exported: u.not_exported })
             .collect())
+    }
+
+    fn glyph_set_file(&self, path: &str) -> std::result::Result<GlyphSetFile, Unavailable> {
+        let bytes = glyph_set_bytes(self.base.as_deref(), path)?;
+        let listed = super::encodings::parse_glyph_set(&bytes).map_err(Unavailable::new)?;
+        let data = self.glyph_data()?;
+        let mut set = GlyphSetFile { code_points: listed.code_points, names: Vec::new() };
+        for name in listed.names {
+            match data.lookup(&name, &[]).unicode {
+                Some(u) => set.code_points.push(u.value),
+                None => set.names.push(name),
+            }
+        }
+        Ok(set)
     }
 
     fn alignment(&self, font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<LayerAlignment, Unavailable> {
@@ -219,6 +233,36 @@ fn direction_of(request: &ShapeRequest) -> std::result::Result<glyphcraft_shapin
             .map_or(Direction::LeftToRight, |r| r.direction),
         Some(other) => return Err(Unavailable::new(format!("`{other}` is not a direction (ltr, rtl, ttb, btt)"))),
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn glyph_set_bytes(_: Option<&std::path::Path>, _: &str) -> std::result::Result<Vec<u8>, Unavailable> {
+    Err(Unavailable::new("glyph set files cannot be read in the browser"))
+}
+
+/// The bytes of the glyph set file at `path`, relative to `base`: a regular file inside the read
+/// root, no longer than the list readers accept.
+#[cfg(not(target_arch = "wasm32"))]
+fn glyph_set_bytes(base: Option<&std::path::Path>, path: &str) -> std::result::Result<Vec<u8>, Unavailable> {
+    use std::io::Read;
+
+    let limit = super::encodings::MAX_FILE_BYTES;
+    let given = std::path::Path::new(path);
+    let full = match base {
+        _ if given.is_absolute() => given.to_path_buf(),
+        Some(base) => base.join(given),
+        None => return Err(Unavailable::new("save the source first: the glyph set path is relative to it")),
+    };
+    crate::file_access::check_read(&full).map_err(Unavailable::new)?;
+    if !std::fs::metadata(&full).map_err(unavailable)?.is_file() {
+        return Err(Unavailable::new("it is not a file"));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&full).map_err(unavailable)?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(unavailable)?;
+    if bytes.len() > limit {
+        return Err(Unavailable::new(format!("it is longer than {limit} bytes")));
+    }
+    Ok(bytes)
 }
 
 #[cfg(target_arch = "wasm32")]

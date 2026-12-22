@@ -13,7 +13,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Map, Value, json};
 
-use super::pair_list::{PairListRow, builtin, parse_pair_list, read_pair_list_file};
+use super::pair_list::{PairListRow, builtin, char_map, parse_pair_list, read_pair_list_file};
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
@@ -97,11 +97,23 @@ enum Order {
     Stored,
 }
 
-/// The glyph a side is drawn by at `position`: itself, or its group's first member.
-fn drawn(font: &Font, side: &Side, position: Position) -> String {
+/// The first member of each group on the side facing a pair at `position`.
+fn first_members(font: &Font, position: Position) -> HashMap<&str, &str> {
+    let side = facing(Direction::Ltr, position);
+    let mut out = HashMap::new();
+    for g in font.glyphs.iter() {
+        if let Some(group) = side.of(&g.kern_groups) {
+            out.entry(group).or_insert(g.name.as_str());
+        }
+    }
+    out
+}
+
+/// The glyph a side is drawn by: itself, or its group's first member among `firsts` ([`first_members`]).
+fn drawn(firsts: &HashMap<&str, &str>, side: &Side) -> String {
     match side {
         Side::Glyph(name) => name.clone(),
-        Side::Group(group) => members(font, facing(Direction::Ltr, position), group).first().map_or(String::new(), |s| s.to_string()),
+        Side::Group(group) => firsts.get(group.as_str()).map_or(String::new(), |s| s.to_string()),
     }
 }
 
@@ -128,6 +140,7 @@ fn preview_rows(font: &Font, source: &str, glyph: Option<&str>, order: Order) ->
     let keep = |p: &ListedPair<'_>| {
         glyph.is_none_or(|g| names_glyph(font, &p.left(), Position::First, g) || names_glyph(font, &p.right(), Position::Second, g))
     };
+    let (lefts, rights) = (first_members(font, Position::First), first_members(font, Position::Second));
     let mut rows: Vec<PreviewRow> = stored_pairs(font, Direction::Ltr, source)
         .into_iter()
         .filter(keep)
@@ -136,8 +149,8 @@ fn preview_rows(font: &Font, source: &str, glyph: Option<&str>, order: Order) ->
             let (left, right) = (p.left(), p.right());
             PreviewRow {
                 index: p.index,
-                first: drawn(font, &left, Position::First),
-                second: drawn(font, &right, Position::Second),
+                first: drawn(&lefts, &left),
+                second: drawn(&rights, &right),
                 left: left.command(),
                 right: right.command(),
                 value: p.value,
@@ -335,27 +348,27 @@ fn groups_editor(s: &mut Session, p: &Value) -> Result<Value> {
 // ---------- kerning.reviewRows ----------
 
 /// A pair row's word as a command side: `@group` as written, a glyph name the font has, or a single character a glyph
-/// encodes.
-fn side_text(font: &Font, word: &str) -> std::result::Result<String, String> {
+/// encodes (`chars`, from [`char_map`]).
+fn side_text(font: &Font, chars: &HashMap<u32, &str>, word: &str) -> std::result::Result<String, String> {
     if word.starts_with('@') {
         return Side::parse(word).map(|s| s.command()).map_err(|e| format!("`{}`: {e}", clip(word)));
     }
     if font.glyph(word).is_some() {
         return Ok(word.to_string());
     }
-    let mut chars = word.chars();
-    if let (Some(c), None) = (chars.next(), chars.next())
-        && let Some(g) = font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(c)))
+    let mut letters = word.chars();
+    if let (Some(c), None) = (letters.next(), letters.next())
+        && let Some(name) = chars.get(&u32::from(c))
     {
-        return Ok(g.name.clone());
+        return Ok(name.to_string());
     }
     Err(format!("the font has no glyph `{}`", clip(word)))
 }
 
 /// The sides of a pair row, or why its words name nothing.
-fn row_sides(font: &Font, row: &PairListRow) -> Option<std::result::Result<(String, String), String>> {
+fn row_sides(font: &Font, chars: &HashMap<u32, &str>, row: &PairListRow) -> Option<std::result::Result<(String, String), String>> {
     let [left, right] = row.lines.first().map(Vec::as_slice).filter(|_| row.is_pair())? else { return None };
-    Some(side_text(font, left).and_then(|l| side_text(font, right).map(|r| (l, r))))
+    Some(side_text(font, chars, left).and_then(|l| side_text(font, chars, right).map(|r| (l, r))))
 }
 
 fn review_rows(s: &mut Session, p: &Value) -> Result<Value> {
@@ -374,11 +387,13 @@ fn review_rows(s: &mut Session, p: &Value) -> Result<Value> {
     let font = s.font()?;
     let master = super::shared::master(&p, font)?;
     let source_master = source_of(font, &master);
-    let stored: HashMap<(String, String), f64> = stored_pairs(font, Direction::Ltr, &source_master)
-        .into_iter()
-        .map(|pair| ((pair.left().command(), pair.right().command()), pair.value))
-        .collect();
-    let sides: Vec<Option<std::result::Result<(String, String), String>>> = rows.iter().map(|r| row_sides(font, r)).collect();
+    // Of two spellings of one pair the first stored applies, as in lookup.
+    let mut stored: HashMap<(String, String), f64> = HashMap::new();
+    for pair in stored_pairs(font, Direction::Ltr, &source_master) {
+        stored.entry((pair.left().command(), pair.right().command())).or_insert(pair.value);
+    }
+    let chars = char_map(font);
+    let sides: Vec<Option<std::result::Result<(String, String), String>>> = rows.iter().map(|r| row_sides(font, &chars, r)).collect();
 
     let propose = match p.get("propose") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => None,

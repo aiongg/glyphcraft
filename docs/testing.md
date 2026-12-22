@@ -288,7 +288,7 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 | Corpus | Use |
 |---|---|
 | `fontc` (`resources/testdata`) | 353 small sources (`.glyphs`, packages, designspace, UFO), each isolating one compiler behaviour: with Oswald, the oracle harness's comparison set. `fea-rs/test-data`: valid and invalid feature files with their expected tables and errors (`crates/engine/tests/engine/fea_expected.rs`) |
-| `fonttools` (`Tests/`) | feature files with expected output (compared by the same test), designspace and variation-model cases, subset and merge fixtures |
+| `fonttools` (`Tests/`) | feature files with expected output (compared by the same test), designspaces with expected tables (`crates/oracle/tests/varlib_expected.rs`), variation-model cases, subset and merge fixtures |
 | `oswald` | one real variable family in `.glyphs`: the first whole-family comparison |
 | `inter` | a large real family in package form: performance budgets and round-trip stress |
 | `glyphssdk` | the format documents' own sample files for versions 2 and 3, single file and package |
@@ -296,7 +296,7 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 | `ufo2ft` (`tests/`) | ported tests of static instances, kerning, mark, cursive and `GDEF` writers, filters |
 | `glyphslib` (`tests/`) | ported tests of `.glyphs` reading, smart and corner components |
 | `fontmake` (`tests/`) | ported tests of designspace 5 builds |
-| `afdko` (`tests/`, the folders of the tools we have) | ported tests of feature files, `makeotf`, `tx`, and the outline, instance and font tools |
+| `afdko` (`tests/`, the folders of the tools we have) | ported tests of feature files (`crates/fea/src/hotconv_tests.rs`), `makeotf`, `tx`, and the outline, instance and font tools |
 | `skia-pathops`, `booleanoperations` (`tests/`) | ported tests of the boolean operations |
 
 The last five rows are other projects' test suites. Many of their files are damaged or edited by

@@ -27,6 +27,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{Point, Vec2, round_point, round_to_grid};
 use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
@@ -405,18 +406,21 @@ impl Held {
 /// applies to the foreground only; a background component is held only by its lock.
 fn held_components(font: &Font, t: &Targets, r: &ResolvedTargets<'_>) -> BTreeMap<usize, Held> {
     let mut out = BTreeMap::new();
+    // Read once: each look at the alignment reads the whole layer.
+    let aligned: BTreeMap<usize, AlignMode> = if t.side == LayerSide::Foreground && !t.shapes.is_empty() {
+        aligned_components(font, r.layer).into_iter().collect()
+    } else {
+        BTreeMap::new()
+    };
     for &s in &t.shapes {
         let Some(Shape::Component(c)) = r.parts.shapes.get(s) else { continue };
         let held = if c.info.locked {
             Some(Held::Locked)
-        } else if t.side == LayerSide::Foreground {
-            match crate::cmd::component::free_axes(font, r.layer, s) {
-                (true, true) => None,
-                (false, true) => Some(Held::AlignedHorizontally),
-                _ => Some(Held::Aligned),
-            }
         } else {
-            None
+            aligned.get(&s).map(|mode| match mode {
+                AlignMode::Horizontal => Held::AlignedHorizontally,
+                AlignMode::Full => Held::Aligned,
+            })
         };
         if let Some(h) = held {
             out.insert(s, h);

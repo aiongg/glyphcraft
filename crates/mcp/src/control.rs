@@ -101,7 +101,7 @@ const METHOD_DOCS: &[MethodDoc] = &[
     ),
     doc("engine.commands", "{}", "{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}"),
     doc("document.inspect", "{}", "{documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo}], active}"),
-    doc("events.list", "{since?}", "{events: [{seq, kind, …}], last, dropped}"),
+    doc("events.list", "{since?, kinds?: [kind] (at most 32), document?: id, limit?: 1..1000}", "{events: [{seq, kind, …}], last, dropped}"),
     doc("events.clear", "{}", "{cleared}"),
     doc("events.subscribe", "{since?, kinds?: [kind] (at most 32)}", "{subscribed: true, last}, then a line {event} for each new event"),
     doc("events.unsubscribe", "{}", "{unsubscribed}"),
@@ -766,7 +766,7 @@ mod tests {
         let events = list.iter().find(|m| m["name"] == "events.list").unwrap();
         assert_eq!(
             events,
-            &json!({"name": "events.list", "params": "{since?}", "result": "{events: [{seq, kind, …}], last, dropped}", "headless": true})
+            &json!({"name": "events.list", "params": "{since?, kinds?: [kind] (at most 32), document?: id, limit?: 1..1000}", "result": "{events: [{seq, kind, …}], last, dropped}", "headless": true})
         );
         assert!(list.iter().all(|m| m["params"].is_string() && m["result"].is_string()), "{methods}");
     }

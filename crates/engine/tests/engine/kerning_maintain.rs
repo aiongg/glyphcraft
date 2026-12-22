@@ -280,6 +280,18 @@ fn rename_group_for_the_whole_font_or_one_pair_keeps_sides_apart() {
     refused(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "Tee", "to": "U", "scope": "pair"}));
 }
 
+/// A file can hold a group name the commands refuse to give; renaming it is the way out.
+#[test]
+fn rename_group_takes_a_group_away_from_a_name_that_is_not_allowed() {
+    let mut s = font_with(&[("T", None, Some("Té one")), ("n", Some("n"), None)]);
+    set(&mut s, Direction::Ltr, "m01", &[("@MMK_L_Té one", "@MMK_R_n", -40.0)]);
+    let out = undoable(&mut s, "kerning.renameGroup", json!({"side": "left", "from": "Té one", "to": "T", "scope": "font"}));
+    assert_eq!(out["glyphs"], json!(["T"]), "{out}");
+    let font = s.font().unwrap().clone();
+    assert_eq!(font.glyph("T").unwrap().kern_groups.right.as_deref(), Some("T"));
+    assert_eq!(stored(&font, Direction::Ltr, "m01"), owned(&[("@MMK_L_T", "@MMK_R_n", -40.0)]));
+}
+
 /// A file can hold two kerning entries for one master; loading merges them into one, and edits
 /// see the pairs of both.
 #[test]

@@ -42,6 +42,8 @@
 //!   feature of each lookup, which [`LookupDebug::to_debg`] writes as fontTools feaLib's `Debg`
 //!   table (`debug.rs`).
 //!
+//! - Rules that lose their effect because another rule of the same lookup takes their place are
+//!   reported as warnings (`conflicts.rs`).
 //! - Statements fea-rs does not read are taken out of the code before it runs and applied to what
 //!   it builds (`lift.rs`, `base.rs`).
 //! - fea-rs includes files at the top level and in feature blocks only, and knows a glyph by one
@@ -66,15 +68,19 @@ mod advice;
 mod alias;
 mod base;
 mod check;
+mod conflicts;
 mod debug;
 mod diagnostic;
 mod feature_variations;
 mod files;
 mod generated;
 mod glyphs;
+#[cfg(test)]
+mod hotconv_tests;
 mod lift;
 mod limits;
 mod output;
+mod overflow;
 mod provider;
 mod resolve;
 #[cfg(test)]

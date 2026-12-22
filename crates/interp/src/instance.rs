@@ -52,11 +52,13 @@
 //!   and groups. An instance on a source other than the origin takes that source's OpenType
 //!   class map ([`source_categories`]).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::param_names::catalogue_name;
+use glyphcraft_model::param_names::{by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
@@ -231,6 +233,14 @@ pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, 
     Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
 }
 
+/// What one glyph of an instance came to.
+struct Built {
+    /// `None`: the instance leaves it out.
+    glyph: Option<Arc<Glyph>>,
+    notes: Vec<String>,
+    issues: stroke::Issues,
+}
+
 /// `font` reduced to one master at the location of the instance at `instance` (an index into
 /// `Font::instances`), everything master-bound interpolated.
 pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> Result<Font, InterpError> {
@@ -280,37 +290,33 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
 
     // Glyphs.
     let local = local_interpolation(font, &designspace, inst, &location)?;
-    let mut glyphs = Vec::with_capacity(font.glyphs.len());
-    // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
-    let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
-    for g in font.glyphs.iter() {
+    let build = |cache: &mut ModelCache, _: usize, g: &Arc<Glyph>| -> Result<Built, InterpError> {
+        let mut notes = Vec::new();
         let mut out = Glyph::clone(g);
         let sources = match GlyphSources::of(font, &designspace, &g.name) {
             Ok(sources) => sources,
             Err(e) if !g.export && !matches!(e, InterpError::LimitExceeded { .. }) => {
                 let Some(layer) = g.layer(&origin.id) else {
                     notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-                    continue;
+                    return Ok(Built { glyph: None, notes, issues: stroke::Issues::default() });
                 };
                 notes.push(format!(
                     "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
                     g.name
                 ));
                 out.layers = vec![as_master_layer(layer.clone(), &origin.id)];
-                glyphs.push(Arc::new(out));
-                continue;
+                return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default() });
             }
             Err(e) => return Err(e),
         };
         if sources.main.is_empty() {
             out.layers = g.layers.iter().filter(|l| l.master == origin.id && l.is_master_layer()).cloned().collect();
-            glyphs.push(Arc::new(out));
-            continue;
+            return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default() });
         }
         // As fontmake's instancer: the origin master's glyphs make the instance.
         if !sources.main.iter().any(|s| s.is_master && s.master == origin.id) {
             notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-            continue;
+            return Ok(Built { glyph: None, notes, issues: stroke::Issues::default() });
         }
         let at = match &local {
             Some((names, local_at)) if names.contains(g.name.as_str()) => {
@@ -319,7 +325,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             _ => at.clone(),
         };
         let mut issues = stroke::Issues::default();
-        let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, &mut cache).and_then(|(layers, locations, w)| {
+        let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
             let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
@@ -349,18 +355,34 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
                 notes.push(format!("glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its first layer", g.name));
                 match sources.main.first().and_then(|s| g.layers.iter().find(|l| l.id == s.layer_id)) {
                     Some(l) => l.clone(),
-                    None => continue,
+                    None => return Ok(Built { glyph: None, notes, issues }),
                 }
             }
             Err(e) => return Err(e),
         };
-        for (found, names) in [(issues.differ, &mut differ), (issues.expression, &mut expressions), (issues.vanished, &mut vanished)] {
+        out.layers = vec![as_master_layer(layer, &origin.id)];
+        Ok(Built { glyph: Some(Arc::new(out)), notes, issues })
+    };
+    // Each glyph on its own, then what they made and noted in glyph order.
+    let all: &[Arc<Glyph>] = &font.glyphs;
+    let built = parallel::map(all, ModelCache::new, build).map_err(|failure| match failure {
+        parallel::Failure::Cancelled => InterpError::Cancelled,
+        parallel::Failure::Failed(e) => e,
+        parallel::Failure::Panicked { index, message } => {
+            InterpError::Internal(format!("glyph `{}`: {message}", all.get(index).map_or("", |g| g.name.as_str())))
+        }
+    })?;
+    let mut glyphs = Vec::with_capacity(built.len());
+    // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
+    let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
+    for (g, mut made) in all.iter().zip(built) {
+        notes.append(&mut made.notes);
+        for (found, names) in [(made.issues.differ, &mut differ), (made.issues.expression, &mut expressions), (made.issues.vanished, &mut vanished)] {
             if found {
                 names.push(g.name.as_str());
             }
         }
-        out.layers = vec![as_master_layer(layer, &origin.id)];
-        glyphs.push(Arc::new(out));
+        glyphs.extend(made.glyph);
     }
     for (names, what) in [
         (
@@ -1463,17 +1485,22 @@ const NOT_INTERPOLATED: [&str; 6] =
 /// source has one master and the instance sits at it, the names of one style go
 /// ([`glyphcraft_model::strip_instance_info`]).
 fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], out: &mut Font, master: &mut Master) {
-    let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
+    let weighted_masters = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| m.id == *id));
+    let lists: HashMap<&str, HashMap<Cow<'_, str>, &Param>> = weighted_masters.map(|m| (m.id.as_str(), by_name(&m.params))).collect();
+    let of = |id: &str, name: &str| lists.get(id).and_then(|l| l.get(name)).and_then(|p| p.value.as_num());
+    let own_names = by_name(&font.info.params);
+    // What the master states, by catalogue name.
+    let mut stated: HashSet<String> = by_name(&master.params).into_keys().map(Cow::into_owned).collect();
     for p in font.info.params.0.iter().filter(|p| !p.disabled && !NOT_INTERPOLATED.contains(&p.name.as_str())) {
         let Value::Number(own) = &p.value else { continue };
         let name = catalogue_name(&p.name);
         // The font's short name wins over another spelling beside it.
-        if master.params.get_spelled(&name).is_some() || (p.name != name && font.info.params.get(&name).is_some()) {
+        if stated.contains(&*name) || (p.name != name && own_names.get(&name).is_some_and(|q| q.name == name)) {
             continue;
         }
         let mut whole = true;
         let sum = weighted(weights, |id| {
-            let n = masters.get(id).and_then(|m| m.params.get_spelled(&name)).and_then(Value::as_num).unwrap_or_else(|| own.value());
+            let n = of(id, &name).unwrap_or_else(|| own.value());
             whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
             Some(n.as_f64())
         });
@@ -1482,28 +1509,31 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let number = if whole { Some(Number::int(ot_round(sum) as i64)) } else { Number::float(sum) };
         if let Some(n) = number.filter(|n| n.value().as_f64() != own.value().as_f64()) {
             master.params.0.push(Param::new(p.name.clone(), Value::Number(n)));
+            stated.insert(name.into_owned());
         }
     }
     // A number the font does not set and only some masters do: fontMath counts it as 0 where
     // a master lacks it, so the instance has it wherever a weighted master sets it.
-    let mut names: Vec<String> = Vec::new();
+    let mut names: Vec<Cow<'_, str>> = Vec::new();
+    let mut listed: HashSet<Cow<'_, str>> = HashSet::new();
     for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
-        let Some(m) = masters.get(id.as_str()) else { continue };
+        let Some(m) = font.masters.iter().find(|m| m.id == *id) else { continue };
         for p in m.params.0.iter().filter(|p| !p.disabled && matches!(p.value, Value::Number(_))) {
             let name = catalogue_name(&p.name);
-            if !names.iter().any(|n| *n == name) {
-                names.push(name.into_owned());
+            if listed.insert(name.clone()) {
+                names.push(name);
             }
         }
     }
-    for name in names.iter().map(String::as_str) {
-        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || font.info.params.get_spelled(name).is_some() {
+    let mut replaced: HashSet<&str> = HashSet::new();
+    let mut interpolated: Vec<Param> = Vec::new();
+    for name in names.iter().map(|n| &**n) {
+        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || own_names.contains_key(name) {
             continue;
         }
-        let of = |id: &str| masters.get(id).and_then(|m| m.params.get_spelled(name)).and_then(Value::as_num);
         let mut whole = true;
         let sum = weighted(weights, |id| {
-            Some(of(id).map_or(0.0, |n| {
+            Some(of(id, name).map_or(0.0, |n| {
                 whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
                 n.as_f64()
             }))
@@ -1511,13 +1541,15 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let Some(sum) = sum else { continue };
         #[allow(clippy::cast_possible_truncation)]
         let number = if whole { Some(Number::int(ot_round(sum) as i64)) } else { Number::float(sum) };
-        master.params.0.retain(|p| catalogue_name(&p.name) != name);
+        replaced.insert(name);
         // A class of 0 is not a class: the instance has none, as ufoLib2 refuses it.
         let class = matches!(name, "weightClass" | "widthClass" | "openTypeOS2WeightClass" | "openTypeOS2WidthClass");
         if let Some(n) = number.filter(|n| !(class && n.value().as_f64() < 1.0)) {
-            master.params.0.push(Param::new(name.to_string(), Value::Number(n)));
+            interpolated.push(Param::new(name.to_string(), Value::Number(n)));
         }
     }
+    master.params.0.retain(|p| !replaced.contains(&*catalogue_name(&p.name)));
+    master.params.0.append(&mut interpolated);
     if font.masters.len() == 1 && font.master_at(location).is_some() {
         return;
     }
@@ -1537,7 +1569,9 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
 /// weighted master interpolated; the rest as they are. Parameters linking to another master are
 /// dropped.
 fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl Fn(&str) -> Option<&'a Params>) -> Params {
-    let find = |id: &str, name: &str| of(id).and_then(|p| p.get_spelled(&catalogue_name(name)));
+    let lists: HashMap<&str, HashMap<Cow<'_, str>, &Param>> =
+        weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| Some((id.as_str(), by_name(of(id)?)))).collect();
+    let find = |id: &str, name: &str| lists.get(id).and_then(|l| l.get(&*catalogue_name(name))).map(|p| &p.value);
     let mut out = params.clone();
     out.0.retain(|p| !MASTER_LINKS.contains(&p.name.as_str()));
     for p in out.0.iter_mut().filter(|p| !p.disabled) {

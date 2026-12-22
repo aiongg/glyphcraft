@@ -230,6 +230,8 @@ fn read_file(s: &mut Session, p: &Params, name: &str, in_run: bool) -> Result<Lo
         return Err(p.bad(format!("there is no macro named {name:?} in the Macros folder")));
     }
     let path = Path::new(name);
+    // `macro` is a name or a path, so no file declaration covers it.
+    crate::file_access::check_read(path).map_err(|e| p.bad(e))?;
     let bytes = macros::read_macro_file(path).map_err(|e| p.bad(format!("{name}: {e}")))?;
     if in_run {
         let run = &mut s.extensions_mut().macro_run;

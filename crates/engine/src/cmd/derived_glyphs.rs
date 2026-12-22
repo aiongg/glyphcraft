@@ -563,7 +563,51 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
             }
         }
     }
+    drop_baseless(font, plans, &planned, made);
     Ok(())
+}
+
+/// Takes out of `made` the glyphs with a component of a planned glyph that neither was made nor is in
+/// the font, then those with a component of one of these, and lists them as skipped.
+fn drop_baseless(font: &Font, plans: &[Plan], planned: &HashSet<&str>, made: &mut Made) {
+    let layers = made.new_glyphs.iter().map(|g| (&g.name, &g.layers)).chain(made.replaced.iter().map(|(n, l)| (n, l)));
+    let mut built: HashSet<String> = HashSet::new();
+    let mut users: HashMap<String, Vec<String>> = HashMap::new();
+    for (name, layers) in layers {
+        built.insert(name.clone());
+        for shape in layers.iter().flat_map(|l| &l.shapes) {
+            if let Shape::Component(c) = shape
+                && planned.contains(c.glyph.as_str())
+                && font.glyph(&c.glyph).is_none()
+            {
+                users.entry(c.glyph.clone()).or_default().push(name.clone());
+            }
+        }
+    }
+    let mut missing: Vec<String> = users.keys().filter(|base| !built.contains(*base)).cloned().collect();
+    missing.sort();
+    let mut dropped: HashMap<String, String> = HashMap::new();
+    while let Some(base) = missing.pop() {
+        for user in users.remove(&base).unwrap_or_default() {
+            if let std::collections::hash_map::Entry::Vacant(slot) = dropped.entry(user.clone()) {
+                slot.insert(base.clone());
+                // An existing glyph keeps the layers it has, so what refers to it still shows an outline.
+                if font.glyph(&user).is_none() {
+                    missing.push(user);
+                }
+            }
+        }
+    }
+    if dropped.is_empty() {
+        return;
+    }
+    made.new_glyphs.retain(|g| !dropped.contains_key(&g.name));
+    made.replaced.retain(|(name, _)| !dropped.contains_key(name));
+    for plan in plans {
+        if let Some(base) = dropped.get(&plan.name) {
+            skip(&mut made.skipped, &plan.source, None, format!("its component glyph `{base}` could not be made"));
+        }
+    }
 }
 
 // ── Writing ─────────────────────────────────────────────────────────────────────────────────────
@@ -585,8 +629,12 @@ fn write_features(font: &mut Font, data: &GlyphData, command: &str, lines: &[(St
             }
         }
         let entries = &font.features.features;
-        let automatic = entries.iter().position(|e| e.name == tag && e.automatic);
-        let manual = entries.iter().position(|e| e.name == tag && !e.automatic);
+        // An entry that is switched on comes first; one that is off takes the lines when there is no other.
+        let find = |automatic: bool, disabled: bool| entries.iter().position(|e| e.name == tag && e.automatic == automatic && e.disabled == disabled);
+        let on = find(true, false);
+        let manual = find(false, false).or_else(|| if on.is_none() { find(false, true) } else { None });
+        let automatic = on.or_else(|| find(true, true));
+        let disabled = manual.or(automatic).and_then(|i| entries.get(i)).is_some_and(|e| e.disabled);
         let action = match (manual, automatic) {
             (Some(i), _) => {
                 let code = entries.get(i).map(|e| e.code.clone()).unwrap_or_default();
@@ -644,7 +692,14 @@ fn write_features(font: &mut Font, data: &GlyphData, command: &str, lines: &[(St
                 "added"
             }
         };
-        report.push(json!({"tag": tag, "action": action, "lines": wanted.len()}));
+        let mut entry = json!({"tag": tag, "action": action, "lines": wanted.len()});
+        if disabled {
+            warnings.push(format!("the feature `{tag}` is disabled, so its substitutions do nothing until it is enabled"));
+            if let Some(entry) = entry.as_object_mut() {
+                entry.insert("disabled".into(), json!(true));
+            }
+        }
+        report.push(entry);
     }
     Ok(report)
 }

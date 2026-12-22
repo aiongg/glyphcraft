@@ -19,7 +19,7 @@
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
-//! | a numeric glyph range (`[g01-g03]`) | its members: fea-rs 1.0.0 leaves the last one out |
+//! | a numeric glyph range (`[g01-g03]`) | its members: fea-rs 1.0.0 leaves the last one out (`fea.glyphRange.numeric`) |
 //! | `ignore sub a, x b';` | `ignore sub a', x b';`: beside a marked pattern fea-rs gives one without a mark no input glyph, and panics on it |
 //! | in a variable font, a named anchor with a variable value (`anchorDef (120 wght=900:130) 0 TOP;`) | written as spaces; `<anchor TOP>` is written as `<anchor (120 wght=900:130) 0>` |
 //! | a comment or string right behind a name (`sub a by b# c`), a byte order mark | a space between the two; spaces |
@@ -102,6 +102,9 @@ const MAX_RANGE_MEMBERS: usize = 65_536;
 const TOO_MANY_MEMBERS: &str = "the glyph ranges of the feature code stand for too many glyphs";
 /// Most bytes of a word that holds a hyphen: every hyphen of it may be a range's.
 const MAX_HYPHENATED: usize = 256;
+/// Most digits in which the two ends of a glyph range differ, as the feature file specification
+/// has it.
+const MAX_RANGE_DIGITS: usize = 3;
 /// Most lookups in-line contextual attachment rules make, one each.
 const MAX_INLINE_LOOKUPS: usize = 16_384;
 /// The name of such a lookup, a number behind it.
@@ -475,7 +478,7 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
     let place = |d: &mut Diagnostic| (d.file, d.span) = map.locate(&d.file, d.span.clone());
-    let mut out = lift_spliced(&files, order, limits, scope).map_err(|mut errors| {
+    let mut out = lift_spliced(root, &files, order, limits, scope).map_err(|mut errors| {
         errors.iter_mut().for_each(place);
         errors
     })?;
@@ -488,7 +491,7 @@ pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limi
     Ok(out)
 }
 
-fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
+fn lift_spliced(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let marked = files.values().any(|text| MARKERS.iter().any(|m| text.contains(m)));
     let mut lifter = Lifter::new(files, order, limits, HashMap::new());
     let mut values: HashMap<String, Vec<Placed>> = HashMap::new();
@@ -512,6 +515,7 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
     let files = &with_texts(files, texts, limits)?;
 
     let mut lifter = Lifter::new(files, order, limits, locations);
+    lifter.places = include_places(root, files);
     if marked {
         for (path, text) in files.iter().filter(|(_, text)| text.contains("anchorDef")) {
             lifter.definitions(path, text, Lifter::anchor_def);
@@ -527,7 +531,8 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
             *span = start..source_of(edits, span.end).max(start);
         }
     };
-    let Lifter { texts, mut errors, mut out, .. } = lifter;
+    let Lifter { texts, mut errors, mut out, vmtx_places, anonymous_places, .. } = lifter;
+    out.in_code_order(&vmtx_places, &anonymous_places);
     for d in errors.iter_mut().chain(&mut out.warnings).chain(&mut out.anonymous_warnings) {
         place(&d.file, &mut d.span);
     }
@@ -541,10 +546,59 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
     out.values = values;
     // fea-rs takes a NUL for the end of the file and leaves out what follows it.
     if let Some((path, at)) = out.files.iter().find_map(|(path, text)| Some((path, text.find('\0')?))) {
-        let at = out.source(path, at);
+        let at = out.unrewritten(path, at);
         return Err(vec![Diagnostic::at(path.clone(), at..at.saturating_add(1), Severity::Error, "the code holds a NUL character; remove it")]);
     }
     Ok(out)
+}
+
+/// Where a statement stands in the code with its includes put in place: the position of the include
+/// statement in each file on the way from the root, then its own. These compare in code order.
+type Place = Vec<usize>;
+
+/// The place each file's text goes to: of the last include statement that names it, for a value stated
+/// twice is the later one's. The includes were followed once by the reader, so there is no circle.
+fn include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+    let mut places: HashMap<String, Place> = HashMap::from([(root.to_string(), Place::new())]);
+    if files.len() < 2 {
+        return places;
+    }
+    let root_dir = crate::resolve::parent(root);
+    let includes: HashMap<&str, Vec<(String, usize)>> = files
+        .iter()
+        .map(|(path, text)| {
+            let statements = crate::resolve::include_statements(text, crate::resolve::View::Written).into_iter();
+            let targets =
+                statements.filter_map(|(raw, span)| Some((crate::resolve::resolve(root_dir, path, raw, |p| files.contains_key(p))?, span.start)));
+            (path.as_str(), targets.collect())
+        })
+        .collect();
+    // A file is placed once every file that includes it is.
+    let mut waiting: HashMap<&str, usize> = HashMap::new();
+    for (target, _) in includes.values().flatten() {
+        *waiting.entry(target.as_str()).or_default() += 1;
+    }
+    let mut ready: Vec<&str> = files.keys().map(String::as_str).filter(|p| !waiting.contains_key(p)).collect();
+    while let Some(path) = ready.pop() {
+        let from = places.get(path).cloned();
+        for (target, at) in includes.get(path).into_iter().flatten() {
+            if let Some(from) = &from {
+                let mut place = from.clone();
+                place.push(*at);
+                let known = places.entry(target.clone()).or_default();
+                if *known < place {
+                    *known = place;
+                }
+            }
+            if let Some(left) = waiting.get_mut(target.as_str()) {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    ready.push(target.as_str());
+                }
+            }
+        }
+    }
+    places
 }
 
 /// `files` with `texts` in place of the files of the same path.
@@ -615,13 +669,16 @@ pub(crate) struct RangeNames {
     pub(crate) names: Vec<String>,
     /// The range counts up a number of the same width at both ends, and has more than one name.
     counts: bool,
+    /// How many digits in a row the two ends of a range that counts differ in.
+    digits: usize,
 }
 
 /// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or one run of
 /// digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
 pub(crate) fn expand(from: &str, to: &str) -> Option<RangeNames> {
     let ends = RangeEnds::new(from, to)?;
-    Some(RangeNames { counts: ends.first < ends.last && ends.width.is_some_and(|width| width > 0), names: ends.names().collect() })
+    let counts = ends.first < ends.last && ends.width.is_some_and(|width| width > 0);
+    Some(RangeNames { counts, digits: if counts { ends.differ } else { 0 }, names: ends.names().collect() })
 }
 
 /// The names of the glyph range from `from` to `to`, as the compiler reads it; `None` when the
@@ -641,6 +698,8 @@ struct RangeEnds<'a> {
     last: usize,
     /// The width numbers are kept at, 0 for as they come; `None` when a letter counts.
     width: Option<usize>,
+    /// The length of the part of the first end that the last one does not share.
+    differ: usize,
 }
 
 impl<'a> RangeEnds<'a> {
@@ -656,7 +715,7 @@ impl<'a> RangeEnds<'a> {
             && a <= b
         {
             let (head, tail) = (from.get(..prefix)?, f.get(f.len() - suffix..)?);
-            return Some(Self { head, tail, first: usize::from(*a), last: usize::from(*b), width: None });
+            return Some(Self { head, tail, first: usize::from(*a), last: usize::from(*b), width: None, differ: 1 });
         }
         // Numbers: the part that differs, with the digits next to it on both sides.
         let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
@@ -673,11 +732,11 @@ impl<'a> RangeEnds<'a> {
             return None;
         }
         let width = Some(if nf.len() == nt.len() { nf.len() } else { 0 });
-        Some(Self { head: from.get(..start)?, tail: from.get(from.len().checked_sub(tail)?..)?, first, last, width })
+        Some(Self { head: from.get(..start)?, tail: from.get(from.len().checked_sub(tail)?..)?, first, last, width, differ: fm.len() })
     }
 
     fn names(self) -> impl ExactSizeIterator<Item = String> + use<'a> {
-        let Self { head, tail, first, last, width } = self;
+        let Self { head, tail, first, last, width, .. } = self;
         (first..last + 1).map(move |n| match width {
             Some(width) => format!("{head}{n:0width$}{tail}"),
             None => format!("{head}{}{tail}", u8::try_from(n).map_or('?', char::from)),
@@ -783,6 +842,14 @@ struct Lifter<'a> {
     table_blocks: HashSet<&'static str>,
     /// The table fields given a variable value so far.
     variable_fields: HashSet<(Table, &'static str)>,
+    /// Where each file stands among the includes ([`include_places`]).
+    places: HashMap<String, Place>,
+    /// Where the statement stands whose value each lifted table field has.
+    field_places: HashMap<(Table, String), Place>,
+    /// Where each `vmtx` statement stands, in the order they were read.
+    vmtx_places: Vec<Place>,
+    /// Where each anonymous block stands, in the order they were read.
+    anonymous_places: Vec<Place>,
     max_messages: usize,
     /// How many more names glyph ranges may be expanded to.
     range_members: usize,
@@ -794,6 +861,8 @@ struct Lifter<'a> {
     inline_lookups: usize,
     /// The numbers behind `inline_attachment_` in the code as written, once looked for.
     inline_names: Option<HashSet<usize>>,
+    /// The glyphs that have a `VertOriginY` (`true`) or `VertAdvanceY` statement already.
+    vmtx_seen: HashSet<(GlyphId16, bool)>,
     out: Lifted,
 }
 
@@ -828,12 +897,17 @@ impl<'a> Lifter<'a> {
             anchors: HashMap::new(),
             table_blocks: HashSet::new(),
             variable_fields: HashSet::new(),
+            places: HashMap::new(),
+            field_places: HashMap::new(),
+            vmtx_places: Vec::new(),
+            anonymous_places: Vec::new(),
             max_messages: limits.diagnostics.max(1),
             range_members: limits.class_members,
             room: limits.text_bytes,
             errors: Vec::new(),
             inline_lookups: 0,
             inline_names: None,
+            vmtx_seen: HashSet::new(),
             out: Lifted {
                 files: files.clone(),
                 spliced: SpliceMap::default(),
@@ -855,7 +929,56 @@ impl<'a> Lifter<'a> {
     }
 }
 
+impl Lifted {
+    /// Numbers the `vmtx` statements and lists the anonymous blocks in code order, from where each
+    /// stands, both lists in the order the statements were read.
+    fn in_code_order(&mut self, vmtx: &[Place], anonymous: &[Place]) {
+        let mut order: Vec<usize> = (0..vmtx.len()).collect();
+        order.sort_by_key(|i| vmtx.get(*i));
+        let mut number = vec![0u32; vmtx.len()];
+        for (n, i) in order.into_iter().enumerate() {
+            if let (Some(slot), Ok(n)) = (number.get_mut(i), u32::try_from(n)) {
+                *slot = n;
+            }
+        }
+        let renumber = |place: &mut u32| {
+            if let Some(n) = usize::try_from(*place).ok().and_then(|i| number.get(i)) {
+                *place = *n;
+            }
+        };
+        self.vmtx.iter_mut().for_each(|(_, _, place, _)| renumber(place));
+        for variable in &mut self.variables {
+            if let Slot::Vmtx(_, _, place) = &mut variable.slot {
+                renumber(place);
+            }
+        }
+        let mut blocks: Vec<(Option<&Place>, AnonymousBlock)> =
+            std::mem::take(&mut self.anonymous).into_iter().enumerate().map(|(i, block)| (anonymous.get(i), block)).collect();
+        blocks.sort_by(|a, b| a.0.cmp(&b.0));
+        self.anonymous = blocks.into_iter().map(|(_, block)| block).collect();
+    }
+}
+
 impl Lifter<'_> {
+    /// Where byte `at` of the file `path` stands in the code.
+    fn place(&self, path: &str, at: usize) -> Place {
+        let mut place = self.places.get(path).cloned().unwrap_or_default();
+        place.push(at);
+        place
+    }
+
+    /// Whether the statement at `at` states `keyword` of `table` later in the code than those read
+    /// before it; the files are not read in the order their includes put them.
+    fn is_latest(&mut self, path: &str, table: Table, keyword: &str, at: usize) -> bool {
+        let place = self.place(path, at);
+        let key = (table, keyword.to_string());
+        if self.field_places.get(&key).is_some_and(|known| *known > place) {
+            return false;
+        }
+        self.field_places.insert(key, place);
+        true
+    }
+
     fn error(&mut self, path: &str, span: Range<usize>, message: impl Into<String>) {
         if self.errors.len() < self.max_messages {
             self.errors.push(Diagnostic::at(path, span, Severity::Error, message));
@@ -941,7 +1064,7 @@ impl Lifter<'_> {
                     };
                     if let (true, false, [keyword, tag]) = (blocks.is_empty(), label, statement.as_slice())
                         && word(text, *keyword) == "table"
-                        && let Some(name) = ["BASE", "GDEF", "OS/2", "STAT"].into_iter().find(|name| *name == word(text, *tag))
+                        && let Some(name) = ["BASE", "GDEF", "OS/2", "STAT", "head"].into_iter().find(|name| *name == word(text, *tag))
                         && !self.table_blocks.insert(name)
                     {
                         let message = format!("the code has more than one `table {name}` block; only the last one counts");
@@ -1051,6 +1174,8 @@ impl Lifter<'_> {
             let message = format!("the anonymous block `{tag}` is not compiled; its text is{cut}:\n{quoted}");
             self.out.anonymous_warnings.push(Diagnostic::at(file.path, start..span.end, Severity::Warning, message));
         }
+        let place = self.place(file.path, start);
+        self.anonymous_places.push(place);
         self.out.anonymous.push(AnonymousBlock { tag, text: content.to_string() });
     }
 
@@ -1099,6 +1224,7 @@ impl Lifter<'_> {
         }
         if let Some(t) = table.filter(|_| !rest.first().is_some_and(|t| t.is(b'(')))
             && let Some(&(_, name, _)) = VARIABLE_FIELDS.iter().find(|(f, k, _)| *f == t && *k == keyword)
+            && self.is_latest(file.path, t, name, span.start)
             && self.variable_fields.remove(&(t, name))
         {
             // The later of two statements for a field counts.
@@ -1116,6 +1242,9 @@ impl Lifter<'_> {
         match (keyword, table) {
             ("CaretSlopeRise" | "CaretSlopeRun", Some(Table::Hhea | Table::Vhea)) | ("CaretOffset", Some(Table::Vhea)) => {
                 let Some(value) = self.metric(file, rest, keyword, span.clone()) else { return };
+                if !table.is_some_and(|t| self.is_latest(file.path, t, keyword, span.start)) {
+                    return self.remove(file, span);
+                }
                 let values = if table == Some(Table::Hhea) { &mut self.out.hhea } else { &mut self.out.vhea };
                 match keyword {
                     "CaretSlopeRise" => values.caret_slope_rise = Some(value),
@@ -1126,7 +1255,9 @@ impl Lifter<'_> {
             }
             (_, Some(Table::Os2)) if OS2_FIELDS.iter().any(|(name, _)| *name == keyword) => {
                 let Some(value) = self.metric(file, rest, keyword, span.clone()) else { return };
-                if let Some(field) = os2_field(&mut self.out.os2, keyword) {
+                if self.is_latest(file.path, Table::Os2, keyword, span.start)
+                    && let Some(field) = os2_field(&mut self.out.os2, keyword)
+                {
                     *field = Some(value);
                 }
                 self.remove(file, span);
@@ -1238,7 +1369,7 @@ impl Lifter<'_> {
     /// The glyph ranges in the classes of `tokens` that are written out, in order: those with
     /// members missing from the font (`[a.sc-c.sc]`), as the members that exist, and those that
     /// count up (`[g01 - g03]`), of which fea-rs leaves out the last member. With `warn`, a
-    /// message about each that lacks members.
+    /// message about each that lacks members or whose ends differ in too many digits.
     fn ranges(&mut self, path: &str, text: &str, tokens: &[Tok], warn: bool) -> Vec<FoundRange> {
         let mut out = Vec::new();
         let mut depth = 0usize;
@@ -1263,7 +1394,7 @@ impl Lifter<'_> {
                     let next = |at: usize| tokens.get(at).map_or("", |t| word(text, *t));
                     let (range, last) = match next(i) {
                         "-" => (expand(bare, next(i + 1).trim_start_matches('\\')), i + 1),
-                        to if to.len() > 1 && to.starts_with('-') => (expand(bare, to.trim_start_matches('-')), i),
+                        to if to.len() > 1 && to.starts_with('-') && !self.order.has_name(to) => (expand(bare, to.trim_start_matches('-')), i),
                         _ if bare.contains('-') && !self.order.has_name(bare) => (self.split_range(bare), first),
                         _ => continue,
                     };
@@ -1279,6 +1410,13 @@ impl Lifter<'_> {
                     let kept: Vec<&str> = range.names.iter().map(String::as_str).filter(|n| self.order.has_name(n)).collect();
                     let missing = range.names.len() - kept.len();
                     if missing == 0 && !range.counts {
+                        continue;
+                    }
+                    if range.digits > MAX_RANGE_DIGITS {
+                        if warn {
+                            let written = text.get(span.clone()).unwrap_or(name);
+                            self.error(path, span, format!("the ends of the range {written} may differ in at most {MAX_RANGE_DIGITS} digits"));
+                        }
                         continue;
                     }
                     let with = kept.join(" ");
@@ -1317,7 +1455,11 @@ impl Lifter<'_> {
             return self.error(file.path, span, format!("{keyword} takes one number, or one variable value in parentheses"));
         }
         let Some(scalar) = self.scalar(file, inner, span.clone()) else { return };
+        if !self.is_latest(file.path, table, keyword, span.start) {
+            return self.remove(file, span);
+        }
         if self.room_for_variable(file.path, span.clone()) {
+            self.out.variables.retain(|v| v.slot != Slot::Field(table, keyword));
             self.variable_fields.insert((table, keyword));
             self.out.variables.push(Variable { slot: Slot::Field(table, keyword), scalar, file: file.path.to_string(), span: span.clone() });
             self.remove(file, span);
@@ -1370,8 +1512,13 @@ impl Lifter<'_> {
         if usize::try_from(self.out.vmtx_count).map_or(true, |n| n >= MAX_VMTX_VALUES) {
             return self.error(file.path, span, format!("the vmtx block has more than {MAX_VMTX_VALUES} statements"));
         }
+        if !self.vmtx_seen.insert((id, field == VmtxField::Origin)) {
+            self.warn(file.path, span.clone(), format!("`{name}` has a {keyword} already; this one counts"));
+        }
         let place = self.out.vmtx_count;
         self.out.vmtx_count = place.saturating_add(1);
+        let stands = self.place(file.path, span.start);
+        self.vmtx_places.push(stands);
         if let [open, inner @ .., close] = value
             && open.is(b'(')
         {

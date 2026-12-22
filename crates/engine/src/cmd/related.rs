@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Dependencies",
             ["Glyph"],
             None,
-            "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. `attachments`, listed with them, names the glyphs that use the glyph as a corner, cap, segment component or brush, in font order, once for each `kind` (corner, cap, segment or brush). `substitutions` compiles the font's feature code in memory and lists the glyphs the glyph's substitutions lead to: through a single, multiple, alternate or ligature rule that has the glyph among its inputs (depth 1), or through the glyphs those lead to (depth 2 and more), `via` naming the glyph a substitution starts from and `feature` its feature tag; contextual lookups are counted in `skippedLookups`. At most 1000 glyphs are listed. When the feature code does not compile, `substitutions` is null and `note` says why (`kind: \"substitutions\"` alone answers the same way) → {glyph, kind, components?: [{glyph, depth, via}], attachments?: [{glyph, kind}], substitutions?: [{glyph, depth, via, feature}] | null, skippedLookups?, truncated?, note?}",
+            "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. `attachments`, listed with them, names the glyphs that use the glyph as a corner, cap, segment component or brush, in font order, once for each `kind` (corner, cap, segment or brush). `substitutions` compiles the font's feature code in memory and lists the glyphs the glyph's substitutions lead to: through a single, multiple, alternate or ligature rule that has the glyph among its inputs (depth 1), or through the glyphs those lead to (depth 2 and more), `via` naming the glyph a substitution starts from and `feature` its feature tag; contextual lookups are counted in `skippedLookups`. At most 1000 of these are listed; `truncated` says there are more. When the feature code does not compile, `substitutions` is null and `note` says why (`kind: \"substitutions\"` alone answers the same way) → {glyph, kind, components?: [{glyph, depth, via}], attachments?: [{glyph, kind}], substitutions?: [{glyph, depth, via, feature}] | null, skippedLookups?, truncated?, note?}",
             has_doc,
             list_dependencies
         )
@@ -148,9 +148,9 @@ pub fn substitution_dependents(font: &Font, glyph: &str) -> std::result::Result<
     )
     .map_err(|e| e.to_string())?;
     let sfnt = glyphcraft_tables::sfnt::read(&compiled.bytes, 0).map_err(|e| e.to_string())?;
-    // Input glyph → (output glyph, feature) in rule order.
+    // Input glyph → (output glyph, feature) in rule order. The font itself holds production names.
     let mut edges: HashMap<String, Vec<(String, String)>> = HashMap::new();
-    let skipped = glyphcraft_tables::layout_rules::gsub_substitutions(&sfnt, |rule| {
+    let skipped = glyphcraft_tables::layout_rules::gsub_substitutions_named(&sfnt, &compiled.glyph_order, |rule| {
         for input in &rule.input {
             let list = edges.entry(input.clone()).or_default();
             for output in rule.output.iter().filter(|o| *o != input) {
@@ -445,6 +445,9 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut total = 0usize;
     let mut plan: Vec<Target> = Vec::with_capacity(to.len());
+    // What each layer's alignment holds, read once however many entries name the layer.
+    let mut aligned: HashMap<(String, String), HashMap<usize, AlignMode>> = HashMap::new();
+    let mut written: HashSet<(String, String, usize)> = HashSet::new();
     for (n, entry) in to.iter().enumerate() {
         let Value::Object(entry) = entry else {
             return Err(p.bad(format!("`to[{n}]` must be an object, got {}", kind(entry))));
@@ -465,11 +468,13 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("`to` names more than {MAX_TARGETS} components")));
         }
         let key = format!("to[{n}].components");
+        let place = (targets.glyph.clone(), rt.layer.id.clone());
+        let modes = aligned.entry(place.clone()).or_insert_with(|| align::aligned_components(&font, rt.layer).into_iter().collect());
         let mut components: Vec<usize> = Vec::with_capacity(list.len());
         let mut writes = Vec::with_capacity(list.len());
         for item in list {
             let t = index_value(&p, &key, item)?;
-            if components.contains(&t) {
+            if written.contains(&(place.0.clone(), place.1.clone(), t)) {
                 continue;
             }
             let c =
@@ -477,7 +482,7 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
             if c.info.locked {
                 return Err(p.bad(format!("component {t} of `{glyph}` is locked: unlock it to change its transform")));
             }
-            let (free_x, free_y) = match align::component_alignment(&font, rt.layer, t) {
+            let (free_x, free_y) = match modes.get(&t) {
                 Some(AlignMode::Full) => (false, false),
                 Some(AlignMode::Horizontal) => (false, true),
                 None => (true, true),
@@ -489,18 +494,15 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
             if !new.numbers().iter().all(|v| in_range(*v)) || !new.affine().as_coeffs().iter().all(|v| in_range(*v)) {
                 return Err(p.bad(format!("the transform copied onto component {t} of `{glyph}` is out of range")));
             }
+            written.insert((place.0.clone(), place.1.clone(), t));
             components.push(t);
             writes.push((t, new, !(free_x && free_y)));
         }
         let layer = rt.layer.id.clone();
         match plan.iter_mut().find(|e| e.targets.glyph == targets.glyph && e.layer == layer) {
             Some(e) => {
-                for w in writes {
-                    if !e.components.contains(&w.0) {
-                        e.components.push(w.0);
-                        e.writes.push(w);
-                    }
-                }
+                e.components.extend(components);
+                e.writes.extend(writes);
             }
             None => plan.push(Target { targets, layer, components, writes }),
         }

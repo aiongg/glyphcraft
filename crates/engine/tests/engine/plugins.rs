@@ -127,6 +127,22 @@ fn plugin_no_manual_move_a_copied_module_is_new_and_off_until_install_from_file_
 }
 
 #[test]
+fn turning_on_a_folder_file_replaces_an_installed_module_only_with_replace() {
+    let (mut s, data) = with_folders("plugins-second-copy", false);
+    run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1")), "name": "square.wasm"}));
+    std::fs::write(modules(&data).join("copy.wasm"), square_filter(ID, "2")).unwrap();
+
+    let e = err(&mut s, "plugin.installFromFile", json!({"name": "copy.wasm"}));
+    assert!(e.contains("installed already") && e.contains("replace"), "{e}");
+    let info = run(&mut s, "plugin.info", json!({"id": ID}));
+    assert_eq!((info["version"].as_str(), info["file"].as_str()), (Some("1"), Some("square.wasm")));
+    assert!(modules(&data).join("square.wasm").is_file(), "the installed file stays");
+
+    let out = run(&mut s, "plugin.installFromFile", json!({"name": "copy.wasm", "replace": true}));
+    assert_eq!((out["version"].as_str(), out["file"].as_str(), out["replaced"].as_bool()), (Some("2"), Some("copy.wasm"), Some(true)));
+}
+
+#[test]
 fn plugin_run_filter_on_two_glyphs_is_one_undo_step() {
     let mut s = Session::with_document();
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1"))}));

@@ -37,13 +37,10 @@ fn open_font(p: &Params, path: &str) -> Result<(SfntFont, Vec<String>)> {
     Ok((font, order))
 }
 
-fn read_sources(p: &Params, inputs: &[String], output: Option<&Path>) -> Result<Source> {
+fn read_sources(p: &Params, inputs: &[String]) -> Result<Source> {
     let mut volt_sources: Vec<(String, Option<Vec<String>>)> = Vec::new();
     let mut fontdame_texts = Vec::new();
     for path in inputs {
-        if output == Some(Path::new(path)) {
-            return Err(p.bad(format!("`output` is the input {path}: give another path")));
-        }
         let input = read_input(Path::new(path))?;
         if input.kind.is_font() {
             let font = glyphcraft_tables::read(&input.bytes, 0)?;
@@ -122,12 +119,17 @@ pub(super) fn convert_syntax(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let output = p.opt_str("output")?.map(PathBuf::from);
     let no_clobber = p.bool_or("noClobber", false)?;
-    let font = p.opt_str("font")?.map(|path| open_font(&p, path)).transpose()?;
+    let font_path = p.opt_str("font")?;
+    if let Some(out) = &output {
+        let read: Vec<&Path> = inputs.iter().map(Path::new).chain(font_path.map(Path::new)).collect();
+        super::refuse_input(&p, "output", out, &read)?;
+    }
+    let font = font_path.map(|path| open_font(&p, path)).transpose()?;
     if to == "ttx" && font.is_none() {
         return Err(p.bad("`to: \"ttx\"` needs `font`: the tables are compiled against its glyph names"));
     }
 
-    let (syntax, fea, warnings) = match read_sources(&p, &inputs, output.as_deref())? {
+    let (syntax, fea, warnings) = match read_sources(&p, &inputs)? {
         Source::Volt(text, order) => {
             let (fea, warnings) = volt::convert(&text, &VoltOptions { tables: tables.clone(), glyph_order: order })?;
             ("volt", fea, warnings)

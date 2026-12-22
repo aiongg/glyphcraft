@@ -200,7 +200,7 @@ impl<'a> MarkSources<'a> {
 
         let attaches = |name: &str| match anchor_kind(name) {
             Ok(AnchorKind::Base(g) | AnchorKind::Mark(g) | AnchorKind::Ligature { group: g, .. }) => groups.contains(&g),
-            Ok(AnchorKind::CursiveEntry | AnchorKind::CursiveExit) => cursive,
+            Ok(AnchorKind::CursiveEntry(_) | AnchorKind::CursiveExit(_)) => cursive,
             Ok(AnchorKind::Caret(_) | AnchorKind::VCaret(_)) => carets,
             Ok(AnchorKind::ComponentMarker(_)) | Err(_) => false,
         };

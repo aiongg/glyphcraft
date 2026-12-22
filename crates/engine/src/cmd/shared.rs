@@ -336,6 +336,22 @@ pub(crate) fn editable_master(p: &Params, font: &Font) -> Result<String> {
 /// Most bytes in a referenced file path.
 const MAX_PATH_BYTES: usize = 4096;
 
+/// Refuses a layer id of `layer` or `layers` that no glyph has: a search of it would find nothing
+/// and not say why.
+pub(crate) fn check_layer_ids(p: &Params, font: &Font, ids: &[&str]) -> Result<()> {
+    let mut left: std::collections::HashSet<&str> = ids.iter().copied().collect();
+    for layer in font.glyphs.iter().flat_map(|g| &g.layers) {
+        if left.is_empty() {
+            return Ok(());
+        }
+        left.remove(layer.id.as_str());
+    }
+    match ids.iter().find(|id| left.contains(*id)) {
+        Some(id) => Err(p.bad(format!("no glyph has a layer with the id `{id}`"))),
+        None => Ok(()),
+    }
+}
+
 /// Refuses a file path parameter `key` that is too long or holds a control character.
 pub(crate) fn check_path_text(p: &Params, key: &str, path: &str) -> Result<()> {
     if path.len() > MAX_PATH_BYTES {

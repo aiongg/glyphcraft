@@ -265,3 +265,19 @@ fn axis_mappings_of_a_variable_font_setting_leave_the_font_alone() {
             .contains("static instance")
     );
 }
+
+#[test]
+fn a_setting_whose_last_mapping_point_goes_does_not_take_the_fonts_mapping_again() {
+    let mut s = session();
+    run(&mut s, "axisMappings.addPoint", json!({"axis": "wght", "internal": 500, "external": 400}));
+    assert_eq!(convert(&mut s, 400.0, "external", Some("VF")), 500.0, "the setting takes the font's mapping");
+    let mut left = Vec::new();
+    for _ in 0..3 {
+        left = points(&run(&mut s, "axisMappings.removePoint", json!({"axis": "wght", "index": 0, "variableFontSetting": "VF"})));
+    }
+    assert!(left.is_empty(), "{left:?}");
+    let now = run(&mut s, "axisMappings.points", json!({"axis": "wght", "variableFontSetting": "VF"}));
+    assert_eq!(now["source"], "implied", "{now}");
+    assert_eq!(convert(&mut s, 400.0, "external", Some("VF")), 400.0);
+    assert_eq!(convert(&mut s, 400.0, "external", None), 500.0, "the font keeps its own");
+}

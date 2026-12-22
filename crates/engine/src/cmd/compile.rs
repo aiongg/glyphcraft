@@ -322,6 +322,12 @@ pub(super) fn jobs_noting(font: &Font, pick: &Pick, masters: bool, p: &Params, s
                     return Err(p.bad(format!("`{name}` is a variable font setting, not a static instance")));
                 }
                 if !jobs.iter().any(|j: &Job| j.target == Target::Instance(i)) {
+                    let same =
+                        font.instances.iter().enumerate().filter(|(i, inst)| inst.kind.is_none() && instance_label(*i, &inst.name) == *name).count();
+                    if same > 1 {
+                        let why = format!("{same} instances have this name; the first is built, the others are not");
+                        skipped.push(json!({ "instance": name, "source": "instance", "reason": why }));
+                    }
                     jobs.push(Job { label: name.clone(), source: "instance", target: Target::Instance(i) });
                 }
             }
@@ -784,7 +790,8 @@ fn build_with(
 ) -> Result<()> {
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &mut report.warnings)?;
-    let font: &Font = &linked;
+    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut report.warnings)?;
+    let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     let mut options = Options { glyph_data: DataRef(Some(data.clone())), ..req.options.clone() };
     // A project compile has set its include folder already (its feature file's folder), and a
@@ -2138,7 +2145,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let font = shaped.as_ref().unwrap_or(font);
     font.check()?;
     let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut warnings)?;
-    let font: &Font = &linked;
+    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
+    let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     let (mut outputs, mut instances, mut skipped) = (Vec::new(), Vec::new(), sel.skipped.clone());
     let prepared = glyphcraft_compile::prepare_source(font, &mut warnings);

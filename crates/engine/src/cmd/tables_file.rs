@@ -337,14 +337,16 @@ fn write_extracted(
     let no_clobber = p.bool_or("noClobber", false)?;
     let mut planned = Vec::new();
     let mut places = std::collections::BTreeSet::new();
+    let font = file_io::resolved(&loaded.path);
     for (tag, file) in items {
         let Some(data) = loaded.font.get(*tag) else {
             warnings.push(format!("the font has no '{}' table", tag_text(*tag)));
             continue;
         };
         let path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
+        // Resolved: another spelling of the font's path, or a link to it, is the font too.
         let place = file_io::resolved(&path);
-        if place == file_io::resolved(&loaded.path) {
+        if place == font {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
         }
         if output.is_some_and(|o| file_io::resolved(o) == place) {

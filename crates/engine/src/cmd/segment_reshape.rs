@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reshape Segment",
             [],
             None,
-            "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y]} changes the lengths of the first and last handle of the curve segment that ends at `node`, keeping both end nodes and the two directions, so that the segment's point at `t` (0.01 to 0.99, from the start node) lands on `to`, or as near as the directions allow. Each handle stays between 1 unit (or the grid step, if larger) and 10 times the larger of the end nodes' distance and the current handle lengths, and within the coordinate limit; a handle already shorter may stay so. With nearly parallel handles the point moves only as far as moderate length changes take it. The handles between them in a quadratic segment move by the smallest change that does it, and a quadratic segment's only handle moves freely, the handles beyond its smooth ends following. A straight segment is left as it is and returns `changed: false`. The selection afterwards is the segment's two end nodes → {changed, selection}",
+            "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y]} changes the lengths of the first and last handle of the curve segment that ends at `node`, keeping both end nodes and the two directions, so that the segment's point at `t` (0.01 to 0.99, from the start node) lands on `to`, or as near as the directions allow. Each handle stays between 1 unit (or the grid step, if larger) and 10 times the larger of the end nodes' distance and the current handle lengths, and within the coordinate limit; a handle already shorter may stay so. With nearly parallel handles the point moves only as far as moderate length changes take it. The handles between them in a quadratic segment move by the smallest change that does it, and a quadratic segment's only handle moves freely, the handles beyond its smooth ends following. A straight segment is left as it is; `changed` is false for it, and when no handle moved. The selection afterwards is the segment's two end nodes → {changed, selection}",
             has_doc,
             reshape_segment
         )
@@ -88,20 +88,23 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
         Curve::Straight => return Ok(json!({"changed": false, "selection": selection.to_json()})),
         Curve::Cubic(h1, h2) => (h1, h2),
         Curve::Quadratic(handles) => {
-            s.edit("Reshape Segment", |font| {
+            let changed = s.edit("Reshape Segment", |font| {
                 t.edit_layer(font, |layer| {
                     let mut parts = layer.parts_mut(t.side);
                     let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
-                    reshape_quadratic(path, start, &handles, end, at, to, step).map_err(|m| p.bad(m))
+                    let before = path.nodes.clone();
+                    reshape_quadratic(path, start, &handles, end, at, to, step).map_err(|m| p.bad(m))?;
+                    Ok(path.nodes != before)
                 })
             })?;
-            return Ok(json!({"changed": true, "selection": selection.to_json()}));
+            return Ok(json!({"changed": changed, "selection": selection.to_json()}));
         }
     };
-    s.edit("Reshape Segment", |font| {
+    let changed = s.edit("Reshape Segment", |font| {
         t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
+            let mut changed = false;
             let point = |i: usize| path.nodes.get(i).map(|n| n.point());
             let (Some(p0), Some(p1), Some(p2), Some(p3)) = (point(start), point(h1), point(h2), point(end)) else {
                 return Err(p.bad("the segment's points do not resolve"));
@@ -113,13 +116,14 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
             }
             for (i, q) in [(h1, n1), (h2, n2)] {
                 if let Some(node) = path.nodes.get_mut(i) {
+                    changed |= node.point() != q;
                     (node.x, node.y) = (q.x, q.y);
                 }
             }
-            Ok(())
+            Ok(changed)
         })
     })?;
-    Ok(json!({"changed": true, "selection": selection.to_json()}))
+    Ok(json!({"changed": changed, "selection": selection.to_json()}))
 }
 
 /// `to` as `[x, y]` within the coordinate limit.
@@ -455,8 +459,12 @@ mod tests {
         assert_eq!(out["changed"], json!(false));
         assert_eq!(undo(&s), steps, "no undo step for a line");
 
+        // The point is at (112.5, 187.5) already: no handle moves.
         let mut s = session(bend());
-        let before = points(&s);
+        let (before, steps) = (points(&s), undo(&s));
+        let out = run(&mut s, "path.reshapeSegment", json!({"glyph": "A", "segment": [0, 3], "t": 0.5, "to": [112.5, 187.5]}));
+        assert_eq!((&out["changed"], undo(&s)), (&json!(false), steps));
+
         let bad = [
             (json!({"glyph": "A", "segment": [0, 3], "t": 1.5, "to": [100, 200]}), "`t`"),
             (json!({"glyph": "A", "segment": [0, 3], "t": 0.5, "to": [100]}), "`to`"),

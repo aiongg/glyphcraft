@@ -162,7 +162,7 @@ fn install_from_file(s: &mut Session, v: &Value) -> Result<Value> {
         (None, Some(data)) => Source { bytes: decode_base64(&p, data)?, file_name: None },
         (None, None) => {
             let name = name.ok_or_else(|| p.bad("give `path`, `dataBase64`, or the `name` of a module file in the Modules folder"))?;
-            return turn_on_folder_file(s, &p, name);
+            return turn_on_folder_file(s, &p, name, replace);
         }
     };
     install(s, &p, source, name, replace)
@@ -307,8 +307,9 @@ fn install_module(
 }
 
 /// Turns on the module file `name` of the Modules folder, installing it from there when the
-/// folder has not been read since it arrived.
-fn turn_on_folder_file(s: &mut Session, p: &Params, name: &str) -> Result<Value> {
+/// folder has not been read since it arrived. A file holding a module that is installed from elsewhere takes its
+/// place only with `replace`.
+fn turn_on_folder_file(s: &mut Session, p: &Params, name: &str, replace: bool) -> Result<Value> {
     let dir = s.extensions().modules_dir.clone().ok_or_else(|| p.bad("this session has no Modules folder"))?;
     if macros::is_macro_file(name) {
         return Err(p.bad("macros in the Macros folder need no turning on: they are listed in the Script menu"));
@@ -322,6 +323,13 @@ fn turn_on_folder_file(s: &mut Session, p: &Params, name: &str) -> Result<Value>
         return Ok(installed_json(&manifest, Some(&file), Some(&dir.join(&file)), true, false, warning));
     }
     let bytes = read_capped(p, &dir.join(&file))?;
+    if !replace {
+        let plugin = Plugin::load(&bytes, Limits::default()).map_err(|e| p.bad(e.to_string()))?;
+        if let Some(m) = s.extensions().registry.get(plugin.id()) {
+            let (id, version) = (plugin.id(), &m.plugin.manifest().version);
+            return Err(p.bad(format!("module {id:?} (version {version:?}) is installed already: pass replace: true to replace it with {file}")));
+        }
+    }
     install_module(s, p, &bytes, Some(&file), None, true, false)
 }
 
