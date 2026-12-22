@@ -793,7 +793,7 @@ fn shaped_kerning(ctx: &BinaryCtx<'_>, pairs: &[(char, char)], locations: &[Vec<
                     });
                 }
             }
-            let shaped = ctx.services.shape_all(ctx.bytes, &requests)?;
+            let shaped = ctx.services.shape_all(ctx.shaper_bytes(), &requests)?;
             for both in shaped.chunks(2) {
                 let [off, on] = both else { continue };
                 // Two glyphs in, two out: a ligature of the two has no spacing between them.
@@ -914,6 +914,9 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
     if fitting == 0 {
         sink.skip("the font maps too many characters to shape every pair with a figure");
         return;
+    }
+    if fitting < locations.len() {
+        sink.skip(format!("only the first {fitting} of the font's {} locations were shaped: it maps too many characters", locations.len()));
     }
     let locations = locations.get(..fitting.min(locations.len())).unwrap_or(&locations);
     // Without a shaper every pair is read from the lookups.

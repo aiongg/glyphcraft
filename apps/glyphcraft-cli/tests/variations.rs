@@ -183,6 +183,9 @@ fn variations_read_standard_input_and_refuse_what_they_do_not_read() {
     assert_eq!(cli(&["variations", "model", "--locations", "0", "1", "-o", "x.txt"]).0, 2, "model writes no file");
     assert_eq!(cli(&["variations", "map", font_s, "wght=500", "--replace"]).0, 2);
     assert_eq!(cli(&["variations", "map", dir.join("missing.ttf").to_str().unwrap(), "wght=500"]).0, 3);
+    for unread in [&["--samples", "5"][..], &["--face", "0"], &["--avar", "--axes", "wght", "--locations"]] {
+        assert_eq!(cli(&[&["variations", "plot", font_s][..], unread].concat()).0, 2, "{unread:?} does nothing here");
+    }
     let before = std::fs::read(&font).unwrap();
     assert_eq!(cli(&["variations", "plot", font_s, "-o", font_s]).0, 2);
     assert_eq!(std::fs::read(&font).unwrap(), before);

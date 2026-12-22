@@ -314,7 +314,7 @@ the name fontmake gives it.
 - `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
   `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
 - `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
-  `<designspace>-VF.ttf`.
+  `<designspace>-VF.ttf`, or `.otf` for CFF masters.
 - Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
   the default location, TrueType mixed with CFF masters, CID-keyed CFF or `CFF2` masters, `seac` glyphs, `GPOS` or
   `GDEF` tables that cannot be merged, and `GSUB`, `BASE` or version 1 `COLR` tables that differ between full

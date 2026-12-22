@@ -255,3 +255,13 @@ fn source_and_family_modules_read_their_targets_or_are_skipped() {
     assert!(check_entry(&doc, "check.plugin.org.test.fam").is_none());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_selected_module_check_that_no_module_has_is_warned_about() {
+    let (mut s, _) = square_doc();
+    install_scoped(&mut s, "org.test.license", "binary", &["license"], json!({"findings": []}));
+    let warned = |s: &mut Session, id: &str| run(s, "audit.run", json!({"checks": [id]}))["warnings"].to_string();
+    assert!(!warned(&mut s, LICENSE).contains(LICENSE));
+    assert!(warned(&mut s, LICENSE_URL).contains(LICENSE_URL), "the module lists no such check");
+    assert!(warned(&mut s, "check.plugin.no.such").contains("check.plugin.no.such"));
+}
