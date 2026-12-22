@@ -29,6 +29,7 @@ mod audit_queries;
 mod audit_reports;
 mod audit_runner;
 mod author_docs;
+mod auto_shaping;
 mod autohint_filter;
 mod autohint_font;
 mod autohint_ps;

@@ -327,7 +327,7 @@ against the reference's output.
 | `subs` | Subscript | Names with `inferior` appended, or ending in `.sinf` or `.subs`. A single `.subs` set is enough: it feeds both subs and sinf. | Single substitutions from the default glyph to the inferior form †. | yes |
 | `sinf` | Scientific Inferiors | Same glyphs as subs: `inferior` names, `.sinf` or `.subs`. | Single substitutions from the default glyph to the inferior form †. | yes |
 | `afrc` | Alternative Fractions | The font has figures, slash and at least one nut-fraction glyph, named as numerator word, `over`, denominator word, from the fixed list (oneovertwo, zerooverthree, oneoverthree ... tenovereleven, elevenovertwelve, oneoveronehundred). | One ligature-style rule per nut fraction, replacing the figure-slash-figure sequence with the fraction glyph †. | yes |
-| `frac` | Fractions | `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. | With numerators and denominators: contextual rules that turn figures before the fraction slash into numerators and figures after it into denominators, and slash into fraction; in the fallback case: ligature rules onto the precomposed fractions †. | yes |
+| `frac` | Fractions | `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. | With numerators and denominators: contextual rules that turn slash between figures into fraction, the figures after it into denominators and the figures before it into numerators (at most 10); other figures stay, so `2024 1/2` keeps its year. In the fallback case: ligature rules onto the precomposed fractions †. | yes |
 | `dnom` | Denominators | Glyphs ending in `.dnom`. | Single substitutions from the default glyph to the `.dnom` form †. | yes |
 | `numr` | Numerators | Glyphs ending in `.numr`. | Single substitutions from the default glyph to the `.numr` form †. | yes |
 | `onum` | Oldstyle Figures | Glyphs ending in `.osf` (proportional oldstyle) or `.tosf` (tabular oldstyle); works for non-figures such as currency signs too. | Single substitutions from lining forms to the matching oldstyle forms, keeping the current width class †. | yes |
@@ -398,6 +398,14 @@ with glyphs of an Indic script the Indic generators serve also gets that script'
 `dflt` line (`deva`…). Without them a shaper falls back to `DFLT` and skips its Indic engine, so
 none of the Indic features apply. The tag order is that of fontTools' `ot_tags_from_script`; the
 reference's own output for Indic fonts is unconfirmed (a guess in the row).
+
+A joining script needs its tag for the same reason: under `DFLT` alone a shaper gives only Arabic
+its positional forms. So a font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form
+of a letter gets the group of the letter's script, with its `locl` languages: `syrc`, `nko`,
+`mong`, `mand`, `adlm`, `chrs`, `mani`, `ougr`, `phag`, `phlp`, `rohg` or `sogd`. The script is that
+of the letter's code point, else the glyph's effective script, else the one its name spells. These
+groups and the Indic ones stand in the order of the first glyph that calls for each. Arabic gets no
+line. This too is a guess in the row.
 
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated
 code, or is removed when its glyphs are gone; a missing entry is added in the reference's feature
