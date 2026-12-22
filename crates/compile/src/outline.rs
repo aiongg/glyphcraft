@@ -127,7 +127,9 @@ pub enum Prepared {
 
 /// Erases the invisible open corners ([`glyphcraft_pathops::erase_invisible_corners`]) of the
 /// contours of the glyphs `erased` names.
-pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&str) -> bool) -> Result<(), crate::CompileError> {
+/// With `loops`, loops of any size go ([`glyphcraft_pathops::erase_unfilled_loops_within`]).
+pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], loops: bool, erased: impl Fn(&str) -> bool) -> Result<(), crate::CompileError> {
+    let erase = if loops { glyphcraft_pathops::erase_unfilled_loops_within } else { glyphcraft_pathops::erase_invisible_corners_within };
     for g in glyphs {
         if g.contours.is_empty() || !erased(&g.name) {
             continue;
@@ -135,7 +137,7 @@ pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&
         crate::check_stop()?;
         let mut work = glyphcraft_pathops::MAX_CORNER_WORK;
         for contour in &mut g.contours {
-            if let Some(closed) = glyphcraft_pathops::erase_invisible_corners_within(contour, &mut work) {
+            if let Some(closed) = erase(contour, &mut work) {
                 *contour = closed;
             }
         }

@@ -281,6 +281,29 @@ fn ears(f: &Font, options: ComponentOptions) -> (bool, bool) {
 }
 
 #[test]
+fn unfilled_loops_erases_outward_loops_of_any_size() {
+    let mut f = font();
+    // The sides of this loop are longer than what stays visible next to it.
+    f.glyph_mut("A").unwrap().layers[0].shapes = vec![eared(150.0)];
+    let tip = (250.0, 100.0);
+    assert!(drawn(&build(&f, ComponentOptions::default()), "A").contains(&tip), "kept without the parameter");
+    font_param(&mut f, "unfilledLoops", number(1));
+    // A UFO, which keeps its open corners, and the option that keeps them: the parameter erases loops all the same.
+    f.source.format = glyphcraft_model::SourceFormat::Ufo;
+    for options in [ComponentOptions::default(), ComponentOptions { erase_open_corners: Some(false), ..Default::default() }] {
+        let out = build(&f, options);
+        let (a, b) = (drawn(&out, "A"), drawn(&out, "B"));
+        assert!(!a.contains(&tip) && a.contains(&(100.0, 100.0)), "{a:?}");
+        assert!(!b.contains(&(260.0, 100.0)), "a composite draws the erased outline: {b:?}");
+    }
+    // The same path run the other way has its loop on the inside, and keeps it.
+    let n = |x, y| Node::new(x, y, NodeKind::Line);
+    let inward = vec![n(0.0, 100.0), n(250.0, 100.0), n(100.0, 250.0), n(100.0, 0.0), n(0.0, 0.0)];
+    f.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Path::new(true, inward))];
+    assert!(drawn(&build(&f, ComponentOptions::default()), "A").contains(&tip));
+}
+
+#[test]
 fn invisible_open_corners_are_erased_where_the_source_asks() {
     let mut f = font();
     f.glyph_mut("A").unwrap().layers[0].shapes = vec![eared(40.0)];

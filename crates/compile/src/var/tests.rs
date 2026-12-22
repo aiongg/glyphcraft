@@ -1007,6 +1007,31 @@ fn cff2_exports_are_subroutinised_and_draw_as_without_subroutines() {
 }
 
 #[test]
+fn unfilled_loops_are_kept_where_a_master_lacks_the_loop() {
+    let eared = |ear: f64| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        Shape::Path(Path::new(true, vec![n(0.0, 0.0), n(100.0, 0.0), n(100.0, 100.0 + ear), n(100.0 + ear, 100.0), n(0.0, 100.0)]))
+    };
+    let with_black = |ear: f64| {
+        let mut f = two_masters();
+        Arc::make_mut(&mut f.info).params.0.push(glyphcraft_model::Param::new("unfilledLoops", glyphcraft_model::plist::Value::Bool(true)));
+        let mut glyphs: Vec<Arc<Glyph>> = f.glyphs.as_arcs().to_vec();
+        glyphs[0] = Arc::new(glyph("a", 0x61, vec![layer("thin", 300.0, vec![eared(40.0)]), layer("black", 500.0, vec![eared(ear)])]));
+        f.glyphs = GlyphTable::from_glyphs(glyphs);
+        build(&f, None)
+    };
+    // A loop too large to be an open corner goes too.
+    let both = with_black(150.0);
+    for w in [100.0, 500.0, 900.0] {
+        assert_eq!(at(&both, "a", &[("wght", w)]).0, (0.0, 0.0, 100.0, 100.0));
+    }
+    // A negative ear is a chamfer: the black master has no loop.
+    let one = with_black(-20.0);
+    assert_eq!(at(&one, "a", &[("wght", 100.0)]).0, (0.0, 0.0, 140.0, 140.0));
+    assert!(one.compiled.warnings.iter().any(|w| w.contains("open corners were kept") && w.contains(": a")), "{:?}", one.compiled.warnings);
+}
+
+#[test]
 fn open_corners_go_only_when_every_master_has_them() {
     let eared = |ear: f64| {
         let n = |x, y| Node::new(x, y, NodeKind::Line);
