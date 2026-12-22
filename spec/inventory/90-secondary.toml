@@ -5468,7 +5468,7 @@ summary = "Holds compiled fonts to draw against. The glyph for the character bei
 ref = "Fontra reference › Editor › Panels › Reference font; Glyph editor appearance (Reference font)"
 status = "docs"
 origin = "fontra"
-notes = "Documented, not yet observed. GlyphCraft's Palette section has a path field with Add, the list of reference fonts (click selects, a button removes), a Show switch, and the character and language fields; every control runs view.setReferenceFont."
+notes = "Documented, not yet observed. GlyphCraft's Palette section has a path field with Add, the list of reference fonts (click selects, a button removes), a Show switch, and the character and language fields; every control runs view.setReferenceFont. Headless, `font.referenceGlyph` gives the glyph to draw."
 guesses = [
   "Fonts are added by typing or pasting a path; dropping files onto the section is not built. The reference app's drop behaviour would settle whether anything else happens on drop.",
   "The list keeps at most 16 fonts and loads only the selected one; the reference app does not document a limit.",
@@ -5487,7 +5487,7 @@ summary = "Adds a compiled font file as a reference and toggles the background d
 ref = "Fontra reference › Editor › Panels › Reference font"
 status = "docs"
 origin = "fontra"
-notes = "Documented, not yet observed. The window runs it from the Reference Font panel (Fontra has it as a panel, not a menu item); it always takes parameters, so it has no menu row. The font is read through the same reading code and limits as File › Open, read-only and never part of the document. The glyph is found by the custom character when one is set, else by the edited glyph's first code point, else by the edited glyph's name; it is drawn as an outline at the edited glyph's origin, scaled from the reference font's units per em to the edited font's."
+notes = "Documented, not yet observed. The window runs it from the Reference Font panel (Fontra has it as a panel, not a menu item); it always takes parameters, so it has no menu row. The font is read through the same reading code and limits as File › Open, read-only and never part of the document. The glyph is found by the custom character when one is set, else by the edited glyph's first code point, else by the edited glyph's name; it is drawn as an outline at the edited glyph's origin, scaled from the reference font's units per em to the edited font's. Headless, `font.referenceGlyph` finds and scales the same glyph."
 guesses = [
   "The language code picks a glyph named like the found one plus .locl and the code in capitals (A.loclTRK for TRK); applying the reference font's own locl substitutions through the shaper would settle what the reference app does.",
   "Adding a path selects that font and turns the display on; the reference app's panel would settle whether adding also shows it.",
@@ -5496,6 +5496,26 @@ guesses = [
 ]
 observe = [
   "In Fontra, drop a compiled font on the Reference font panel, type a character in the custom character field and a language code such as 'tr', and note which glyph is drawn behind the edited one and in what colour.",
+]
+
+[[command]]
+id = "font.referenceGlyph"
+label = "Describe Reference Glyph"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: path, glyph: name, character?: string, language?: string} → {found: name | null, outline, width, unitsPerEm}"
+area = "drawing"
+milestone = "M13"
+summary = "Query returning the glyph of a reference font to draw behind a glyph of the edited font: its outline as SVG path data and its advance width, both scaled to the edited font's units per em, with the reference font's own units per em. Our own command."
+ref = "Fontra reference › Editor › Panels › Reference font"
+status = "inferred"
+origin = "fontra"
+own = true
+notes = "`crates/engine/src/cmd/reference_font.rs`. The glyph is chosen as for `view.setReferenceFont`, from the reference font's default master with components resolved. The path is a read parameter, so automation roots apply."
+guesses = [
+  "The last 8 fonts read are kept for the session, and a font is read again when its file's size or modification time changes (for a folder source, those of the files in it; for a designspace, those of the designspace file alone).",
+  "A character, or an edited glyph's code point, that the reference font does not map finds nothing, even when the reference font has a glyph of the same name.",
 ]
 
 [[panel]]

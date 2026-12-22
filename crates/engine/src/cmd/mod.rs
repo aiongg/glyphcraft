@@ -147,6 +147,7 @@ pub mod preview_line;
 mod project;
 mod recent;
 mod recovery;
+mod reference_font;
 mod result_notice;
 mod sample_strings;
 mod scale_upm;
@@ -602,6 +603,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     autohint_report::specs,
     autohint_font::specs,
     autohint_reference::specs,
+    reference_font::specs,
     palette::specs,
     palette_dark::specs,
     color_layer::specs,
