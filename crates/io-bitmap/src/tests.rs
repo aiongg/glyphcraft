@@ -59,6 +59,21 @@ fn sample() -> BitmapFont {
 }
 
 #[test]
+fn glyphs_a_format_cannot_code_are_named() {
+    let mut font = sample();
+    assert_eq!(pcf_losses(&font), Vec::<String>::new(), "PCF keeps a glyph without a code by its name");
+    assert_eq!(pk_losses(&font), ["1 glyphs have no code and were left out: odd"]);
+    font.glyphs[1].encoding = Some(0x1_F600);
+    font.glyphs[2].encoding = Some(65);
+    let pcf = pcf_losses(&font);
+    assert!(matches!(pcf.as_slice(), [a, b] if a.contains("above U+FFFF") && a.ends_with(": wide") && b.ends_with(": odd")), "{pcf:?}");
+    assert_eq!(pk_losses(&font), ["1 glyphs have a code an earlier glyph has and were left out: odd"]);
+    // What is reported is what the file holds.
+    let back = read_pcf(&write_pcf(&font, PcfLayout::default()).unwrap()).unwrap().font;
+    assert_eq!(back.glyphs.iter().map(|g| g.encoding).collect::<Vec<_>>(), [Some(65), None, None]);
+}
+
+#[test]
 fn bdf_reads_the_strike_its_glyphs_and_properties() {
     let import = read_bdf(SAMPLE.as_bytes()).unwrap();
     assert!(import.warnings.is_empty(), "{:?}", import.warnings);
@@ -96,6 +111,64 @@ fn bdf_writer_output_reads_back_unchanged() {
     let back = read_bdf(text.as_bytes()).unwrap();
     assert!(back.warnings.is_empty(), "{:?}", back.warnings);
     assert_eq!(back.font, font);
+}
+
+/// A strike whose size and resolution round to another pixel size (17.28 points at 600 dpi are
+/// 144 pixels at 72 points per inch, 143 at TeX's 72.27) keeps its own, and glyphs drawn further
+/// apart than one bitmap is wide give a font box the reader takes.
+#[test]
+fn bdf_keeps_the_pixel_size_and_a_font_box_wider_than_a_bitmap() {
+    let mut font = sample();
+    font.properties.retain(|p| p.name != "PIXEL_SIZE");
+    (font.pixel_size, font.point_size, font.resolution) = (143, 17.28, (600, 600));
+    font.glyphs[1].bitmap.left = 1_500;
+    let text = write_bdf(&font).unwrap();
+    assert!(text.contains("STARTPROPERTIES 5\n") && text.contains("\nPIXEL_SIZE 143\n"), "{text}");
+    assert!(text.contains("\nFONTBOUNDINGBOX 1512 7 0 -2\n"), "{text}");
+    let back = read_bdf(text.as_bytes()).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!((back.font.pixel_size, back.font.glyphs), (143, font.glyphs));
+}
+
+#[test]
+fn bdf_property_names_that_are_keywords_do_not_break_the_list() {
+    let mut font = sample();
+    font.properties.push(Property { name: "COMMENT".into(), value: PropertyValue::Text("kept as a comment".into()) });
+    let back = read_bdf(write_bdf(&font).unwrap().as_bytes()).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.font, sample());
+    font.properties.push(Property { name: "ENDPROPERTIES".into(), value: PropertyValue::Integer(1) });
+    assert!(matches!(write_bdf(&font), Err(BitmapError::Write(_))));
+}
+
+/// The rows of a 0-pixel-wide bitmap, as blank lines, as `00` and left out.
+#[test]
+fn bdf_reads_bitmaps_without_width() {
+    for rows in ["\n\n", "00\n00\n", ""] {
+        let text = format!(
+            "STARTFONT 2.1\nFONT x\nSIZE 10 72 72\nFONTBOUNDINGBOX 1 2 0 0\nCHARS 1\nSTARTCHAR space\nENCODING 32\nDWIDTH 4 0\nBBX 0 2 0 0\nBITMAP\n{rows}ENDCHAR\nENDFONT\n"
+        );
+        let font = read_bdf(text.as_bytes()).unwrap_or_else(|e| panic!("{rows:?}: {e}")).font;
+        let g = &font.glyphs[0];
+        assert_eq!((g.advance, g.bitmap.width, g.bitmap.height, g.bitmap.data.len()), (4, 0, 2, 0), "{rows:?}");
+    }
+}
+
+/// A 100-pixel advance at 1 point is 100,000 thousandths, more than a strike keeps: the files
+/// still read, without that width.
+#[test]
+fn scalable_widths_beyond_the_limit_are_left_out() {
+    let mut font = sample();
+    (font.point_size, font.resolution) = (1.0, (72, 72));
+    font.glyphs[0].advance = 100;
+    font.glyphs[0].scalable_width = None;
+    let bdf = read_bdf(write_bdf(&font).unwrap().as_bytes()).unwrap();
+    let pcf = read_pcf(&write_pcf(&font, PcfLayout::default()).unwrap()).unwrap();
+    for import in [bdf, pcf] {
+        assert_eq!(import.font.glyphs, font.glyphs);
+        assert_eq!(import.warnings.len(), 1, "{:?}", import.warnings);
+        assert!(import.warnings[0].contains("1 scalable widths"), "{:?}", import.warnings);
+    }
 }
 
 #[test]
@@ -285,6 +358,19 @@ fn pcf_refuses_hostile_tables() {
     properties.extend(b"a\0");
     let file = pcf_file(&[(1, 0, properties), (4, 0, one_glyph), (8, 0, bitmaps)]);
     assert!(matches!(read_pcf(&file), Err(BitmapError::Pcf { table: "properties", .. })));
+}
+
+/// 300 names all pointing at one string of 64 KiB. With as many names as a file may hold, a few
+/// hundred kilobytes would have become 4 GiB of names.
+#[test]
+fn pcf_refuses_names_that_repeat_one_long_string() {
+    let bitmaps = le(&[1, 0, 1, 2, 4, 8], 4).into_iter().chain([0xff]).collect::<Vec<u8>>();
+    let mut names = le(&[300], 4);
+    names.extend(le(&[0; 300], 4));
+    names.extend(le(&[MAX_STRING_BYTES as i64], 4));
+    names.resize(names.len() + MAX_STRING_BYTES, b'n');
+    let file = pcf_file(&[(4, 0, metrics_body(&[[0, 8, 8, 1, 0]])), (8, 0, bitmaps), (128, 0, names)]);
+    assert_eq!(limit(read_pcf(&file)), "bytes of names and strings");
 }
 
 #[test]

@@ -32,6 +32,8 @@ pub const MAX_SIDE: u32 = 16_384;
 pub const MAX_PIXELS: u64 = 1 << 24;
 /// Most glyphs one line may hold.
 pub const MAX_LINE_GLYPHS: usize = 10_000;
+/// Most path elements the outlines of one line may hold together.
+pub const MAX_LINE_ELEMENTS: usize = 4_000_000;
 /// Largest scale, in pixels per font unit.
 pub const MAX_SCALE: f64 = 64.0;
 /// Em size used when neither a size nor a scale is given, in pixels.
@@ -277,6 +279,15 @@ fn pick_master<'a>(font: &'a Font, master: Option<&str>) -> Result<&'a glyphcraf
     }
 }
 
+/// Adds `path` to the path elements a line holds; an error past [`MAX_LINE_ELEMENTS`].
+pub(crate) fn count_elements(total: &mut usize, path: &BezPath) -> Result<(), RenderError> {
+    *total = total.saturating_add(path.elements().len());
+    if *total > MAX_LINE_ELEMENTS {
+        return Err(RenderError::Model(format!("the outlines of the line have more than {MAX_LINE_ELEMENTS} segments; draw fewer glyphs")));
+    }
+    Ok(())
+}
+
 /// Draws `glyphs` side by side on one line, each by its advance width, with components resolved.
 /// The image spans the master's descender to its ascender, plus the padding.
 pub fn render_line(font: &Font, glyphs: &[&str], options: &LineOptions) -> Result<Image, RenderError> {
@@ -288,9 +299,11 @@ pub fn render_line(font: &Font, glyphs: &[&str], options: &LineOptions) -> Resul
     }
     let master = pick_master(font, options.master.as_deref())?;
     let mut items = Vec::with_capacity(glyphs.len());
+    let mut elements = 0;
     for name in glyphs {
         let glyph = font.glyph(name).ok_or_else(|| RenderError::Model(format!("no glyph named `{name}`")))?;
         let outline = font.outline_of(glyph, &master.id).map_err(|e| RenderError::Model(e.to_string()))?;
+        count_elements(&mut elements, &outline)?;
         items.push((outline, glyph.layer(&master.id).map_or(0.0, |l| l.width)));
     }
     render_outlines(font, master, &items, options)

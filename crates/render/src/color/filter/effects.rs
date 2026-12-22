@@ -94,11 +94,12 @@ pub(super) fn convolve(px: &[u8], w: usize, h: usize, c: &Convolution) -> Vec<u8
                 }
             }
             let i = y * w + x;
+            // The Filter Effects formula: each colour gains the bias times the result's alpha, which
+            // is the input's when alpha is kept, else the convolved one plus the bias.
             let v = if c.preserve_alpha {
-                sum.map(|s| s / divisor + bias)
+                let k = bias * values.get(i).map_or(0.0, |v| v[3]);
+                sum.map(|s| s / divisor + k)
             } else {
-                // The Filter Effects formula: the alpha gains the bias, each premultiplied colour
-                // the bias times that alpha.
                 let a = sum[3] / divisor + bias;
                 let k = bias * if a.is_nan() { 0.0 } else { a.clamp(0.0, 1.0) };
                 [sum[0] / divisor + k, sum[1] / divisor + k, sum[2] / divisor + k, a]
@@ -279,6 +280,14 @@ mod tests {
         let c = Convolution { edge: EdgeMode::Wrap, ..c };
         let out = convolve(&last, w, h, &c);
         assert_eq!(&out[4..8], &[255, 0, 0, 255], "{out:?}");
+    }
+
+    #[test]
+    fn a_convolution_that_keeps_alpha_scales_its_bias_by_that_alpha() {
+        // Half transparent red; green and blue gain 0.5 × 128/255 before they are premultiplied.
+        let c =
+            Convolution { columns: 1, rows: 1, kernel: &[1.0], target: (0, 0), divisor: 1.0, bias: 0.5, edge: EdgeMode::None, preserve_alpha: true };
+        assert_eq!(convolve(&[128, 0, 0, 128], 1, 1, &c), [128, 32, 32, 128]);
     }
 
     #[test]

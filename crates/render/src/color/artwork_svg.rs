@@ -357,10 +357,10 @@ fn unit_stops(stops: &Stops) -> Option<Vec<(f64, [f32; 4])>> {
     }
     let mut out: Vec<(f64, [f32; 4])> = stops.at.iter().filter(|(o, _)| (0.0..=1.0).contains(o)).copied().collect();
     if out.first().is_none_or(|(o, _)| *o > 0.0) {
-        out.insert(0, (0.0, artwork::sample(stops, 0.0)));
+        out.insert(0, (0.0, artwork::color_at(stops, 0.0)));
     }
     if out.last().is_none_or(|(o, _)| *o < 1.0) {
-        out.push((1.0, artwork::sample(stops, 1.0)));
+        out.push((1.0, artwork::color_at(stops, 1.0)));
     }
     Some(out)
 }
@@ -483,6 +483,13 @@ mod tests {
         assert!(svg.contains(r#"<feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dx="20" dy="-20""#), "{svg}");
         assert!(svg.contains(r#"operator="out"/><feOffset dx="5" dy="-5"/>"#), "{svg}");
         assert_eq!(svg.matches("<filter ").count(), 2);
+    }
+
+    #[test]
+    fn a_repeating_gradient_keeps_its_last_colour_up_to_the_end() {
+        let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        let stops = Stops { at: vec![(0.0, red), (0.8, blue)], extend: Extend::Repeat };
+        assert_eq!(unit_stops(&stops), Some(vec![(0.0, red), (0.8, blue), (1.0, blue)]));
     }
 
     #[test]

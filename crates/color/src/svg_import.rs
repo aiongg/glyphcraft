@@ -6,7 +6,10 @@
 //! Contract (`docs/plans/M11.md` § 3 › Limits):
 //! - Files over [`crate::MAX_SVG_FILE_BYTES`], nested deeper than [`crate::MAX_SVG_DEPTH`], or
 //!   with external references are refused with [`crate::ColorError::BadSvg`].
-//! - usvg runs without text and without system fonts; embedded bitmaps are kept.
+//! - Files whose references (`use`, markers, clip paths, masks, filters, patterns) copy more than
+//!   [`crate::MAX_SVG_EXPANDED_BYTES`] into place are refused ([`crate::svg_expand`]).
+//! - usvg runs without text and without system fonts; embedded bitmaps are kept. Text and embedded
+//!   images that cannot be used are left out, and [`ImportedSvg::notes`] says so.
 //!
 //! Placement: the file's user space (y down, its top left at the origin) is placed like a
 //! bitmap's pixel grid, with its bottom left at the image's origin on the layer and one user
@@ -17,28 +20,39 @@
 //! The file is checked before usvg sees it: the XML is parsed once with a node limit, its
 //! element depth measured without recursion, and every link checked to be local (`#id`) or
 //! embedded (`data:`). usvg then reads the parsed tree with a resolver that never opens a file
-//! and drops compressed embedded SVG images, whose unpacked size has no bound.
+//! and drops compressed embedded SVG images, whose unpacked size has no bound. Any other embedded
+//! SVG image meets the same checks as the file, and all of them together expand to at most
+//! [`crate::MAX_SVG_EXPANDED_BYTES`].
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glyphcraft_geom::Affine;
 use usvg::roxmltree;
 
 use crate::svg::matrix;
-use crate::{ColorError, MAX_SVG_DEPTH, MAX_SVG_DOCUMENT_BYTES, MAX_SVG_FILE_BYTES};
+use crate::{ColorError, MAX_SVG_DEPTH, MAX_SVG_DOCUMENT_BYTES, MAX_SVG_EXPANDED_BYTES, MAX_SVG_FILE_BYTES};
 
 /// Most XML nodes read from one SVG file (usvg's own limit for its tree).
 const MAX_SVG_NODES: u32 = 1_000_000;
 
+/// An SVG file as a glyph document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportedSvg {
+    pub text: String,
+    /// What of the file the document leaves out, one line for each reason.
+    pub notes: Vec<String>,
+}
+
 /// The document of glyph `gid` drawing the SVG file `svg`, placed by `transform` (the layer's
 /// image transform, font units, y up).
-pub fn import(svg: &[u8], transform: Affine, gid: u16) -> Result<String, ColorError> {
+pub fn import(svg: &[u8], transform: Affine, gid: u16) -> Result<ImportedSvg, ColorError> {
     import_placed(svg, |_, _| transform, gid)
 }
 
 /// [`import`] with the transform chosen by `place` from the width and height usvg gives the
 /// file's viewport (its `width` and `height`, else its `viewBox`'s, else 100).
-pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, gid: u16) -> Result<String, ColorError> {
+pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, gid: u16) -> Result<ImportedSvg, ColorError> {
     if svg.len() > MAX_SVG_FILE_BYTES {
         return Err(ColorError::BadSvg(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", svg.len())));
     }
@@ -46,19 +60,33 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
         return Err(ColorError::BadSvg("compressed SVG files are not read; save it uncompressed".to_string()));
     }
     let text = std::str::from_utf8(svg).map_err(|_| ColorError::BadSvg("it is not UTF-8 text".to_string()))?;
-    check_text_depth(text)?;
-    let xml_options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
-    let xml = roxmltree::Document::parse_with_options(text, xml_options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
-    check_depth(&xml)?;
+    let xml = parse(text)?;
     check_references(&xml)?;
-    crate::svg_filter::check_orders(&xml)?;
+    crate::svg_expand::check(&xml)?;
+    let mut notes = Vec::new();
+    if xml.descendants().any(|n| n.is_text() && n.text().is_some_and(|t| !t.trim().is_empty()) && in_text(n)) {
+        notes.push("its text is left out: only shapes and images are read, so convert the text to outlines".to_string());
+    }
 
+    // What the embedded SVG images may still expand to, and how many images were left out.
+    let room = AtomicUsize::new(MAX_SVG_EXPANDED_BYTES);
+    let refused = AtomicUsize::new(0);
+    let embedded: usvg::ImageHrefDataResolverFn<'_> = Box::new(|mime: &str, data: Arc<Vec<u8>>, options: &usvg::Options| {
+        let kind = if embedded_fits(&data, &room) { (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options) } else { None };
+        if kind.is_none() {
+            refused.fetch_add(1, Ordering::Relaxed);
+        }
+        kind
+    });
     let options = usvg::Options {
         resources_dir: None,
-        image_href_resolver: usvg::ImageHrefResolver { resolve_data: Box::new(embedded_data), resolve_string: Box::new(no_file) },
+        image_href_resolver: usvg::ImageHrefResolver { resolve_data: embedded, resolve_string: Box::new(no_file) },
         ..usvg::Options::default()
     };
     let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
+    if refused.load(Ordering::Relaxed) > 0 {
+        notes.push("an embedded image is left out: it is damaged, compressed SVG, or an SVG image past the limits".to_string());
+    }
     let height = f64::from(tree.size().height());
     let transform = place(f64::from(tree.size().width()), height);
 
@@ -89,15 +117,36 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
     if out.len() > MAX_SVG_DOCUMENT_BYTES {
         return Err(ColorError::LimitExceeded { what: "bytes in one SVG document", limit: MAX_SVG_DOCUMENT_BYTES });
     }
-    Ok(out)
+    Ok(ImportedSvg { text: out, notes })
 }
 
-/// Embedded images as usvg reads them, except compressed SVG images.
-fn embedded_data(mime: &str, data: Arc<Vec<u8>>, options: &usvg::Options) -> Option<usvg::ImageKind> {
+/// `text` as XML within the limits on size and nesting, with every number usvg cannot take
+/// refused.
+fn parse(text: &str) -> Result<roxmltree::Document<'_>, ColorError> {
+    check_text_depth(text)?;
+    let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
+    let xml = roxmltree::Document::parse_with_options(text, options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
+    check_depth(&xml)?;
+    crate::svg_filter::check_orders(&xml)?;
+    Ok(xml)
+}
+
+/// Whether `node` lies in a `text` element.
+fn in_text(node: roxmltree::Node) -> bool {
+    node.ancestors().any(|a| a.is_element() && a.tag_name().name() == "text")
+}
+
+/// Whether usvg may read the embedded image `data`: anything but compressed data, and an SVG
+/// image (text that starts a tag) only when it meets the checks a file does and expands to no
+/// more than `room` has left.
+fn embedded_fits(data: &[u8], room: &AtomicUsize) -> bool {
     if data.starts_with(&[0x1f, 0x8b]) {
-        return None;
+        return false;
     }
-    (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options)
+    let starts_a_tag = |t: &&str| t.trim_start_matches('\u{feff}').trim_start().starts_with('<');
+    let Some(text) = std::str::from_utf8(data).ok().filter(starts_a_tag) else { return true };
+    let Ok(size) = parse(text).and_then(|xml| crate::svg_expand::check(&xml)) else { return false };
+    room.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(size)).is_ok()
 }
 
 /// A link to a file is never followed.
@@ -273,7 +322,7 @@ mod tests {
     fn svg_layer_moved_and_scaled_is_written_with_its_placement() {
         // Moved by (200, -100) and scaled by 2: the file's bottom left (0, 50) lands on (200, -100).
         let placement = Affine::translate((200.0, -100.0)) * Affine::scale(2.0);
-        let doc = import(SQUARE.as_bytes(), placement, 5).unwrap();
+        let doc = import(SQUARE.as_bytes(), placement, 5).unwrap().text;
         assert!(doc.starts_with(r#"<svg xmlns="http://www.w3.org/2000/svg""#), "{doc}");
         assert!(doc.contains(r#"<g id="glyph5" transform="matrix(1 0 0 -1 0 0)"><g transform="matrix(2 0 0 -2 200 0)">"#), "{doc}");
         // The file's own id is prefixed, so the document has one element with the glyph's id.
@@ -293,7 +342,7 @@ mod tests {
         let svg = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10"><image width="10" height="10" xlink:href="data:image/png;base64,{png}"/></svg>"#
         );
-        let doc = import(svg.as_bytes(), Affine::IDENTITY, 2).unwrap();
+        let doc = import(svg.as_bytes(), Affine::IDENTITY, 2).unwrap().text;
         assert!(doc.contains("<image") && doc.contains("data:image/png;base64,"), "{doc}");
         assert!(usvg::Tree::from_str(&doc, &usvg::Options::default()).is_ok(), "{doc}");
     }
@@ -337,6 +386,36 @@ mod tests {
         assert!(bad(b"<svg"));
         // A placement that is not a number.
         assert!(bad_placement());
+    }
+
+    #[test]
+    fn what_a_file_loses_is_noted() {
+        let wrap = |body: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="5" height="5"/>{body}</svg>"#);
+        let notes = |body: &str| import(wrap(body).as_bytes(), Affine::IDENTITY, 1).unwrap().notes;
+        assert_eq!(notes(""), Vec::<String>::new());
+        assert_eq!(notes("<title>A</title><text>  </text>"), Vec::<String>::new(), "nothing drawn is lost");
+        let text = notes("<text x=\"1\"><tspan>Hi</tspan></text>");
+        assert!(matches!(text.as_slice(), [n] if n.contains("text")), "{text:?}");
+
+        // An embedded SVG image is read as the file is: one past the limits is left out.
+        let image = |svg: &str| {
+            let escaped: String = svg.bytes().map(|b| format!("%{b:02X}")).collect();
+            format!(r#"<image width="5" height="5" href="data:image/svg+xml,{escaped}"/>"#)
+        };
+        assert_eq!(notes(&image(SQUARE)), Vec::<String>::new());
+        let order = r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><filter id="f"><feConvolveMatrix order="65536" kernelMatrix=""/></filter><rect width="9" height="9" filter="url(#f)"/></svg>"#;
+        let mut copies =
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"><defs><path id="g0" d="M0 0{}"/>"#, "L1 100".repeat(1_000));
+        for i in 1..=6 {
+            copies.push_str(&format!(r##"<g id="g{i}">{}</g>"##, format!(r##"<use href="#g{}"/>"##, i - 1).repeat(10)));
+        }
+        copies.push_str(r##"</defs><use href="#g6"/></svg>"##);
+        for hostile in [order, copies.as_str()] {
+            let lost = notes(&image(hostile));
+            assert!(matches!(lost.as_slice(), [n] if n.contains("embedded image")), "{lost:?}");
+        }
+        // The same copies in the file itself refuse it.
+        assert!(bad(copies.as_bytes()));
     }
 
     #[test]

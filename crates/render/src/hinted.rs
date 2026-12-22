@@ -277,8 +277,10 @@ impl HintedRenderer {
         let mut path = BezPath::new();
         let mut outlines = Vec::with_capacity(glyphs.len());
         let mut x = 0.0_f64;
+        let mut elements = 0;
         for &glyph in glyphs {
             let outline = self.outline(glyph, ppem)?;
+            crate::count_elements(&mut elements, &outline.path)?;
             let placed = Affine::translate((x, 0.0)) * &outline.path;
             path.extend(placed.elements().iter().copied());
             x += outline.advance.max(0.0);
