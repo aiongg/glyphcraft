@@ -204,6 +204,28 @@ fn rename_glyphs_swaps_names_and_flags_while_code_points_stay_and_composites_and
 }
 
 #[test]
+fn hints_follow_a_renamed_glyphs_drawing() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
+    let mut f = g_font();
+    {
+        let node = |n| Edge::Node(NodeRef::new(0, n));
+        let mut g = f.glyph_mut("g").unwrap();
+        set_ps_hints(&mut g.layers[0], &[PsHint::stem(false, node(0), node(1))]).unwrap();
+    }
+    f.glyph_mut("g.single").unwrap().export = true;
+    let charstring = |f: &Font, name: &str| {
+        let out = compile_with(f, Flavour::Cff, &Options { subroutinize: Some(false), ..Options::default() });
+        let font = FontRef::new(&out.bytes).unwrap();
+        let table = font.table_data(Tag::new(b"CFF ")).unwrap();
+        let all = glyphcraft_cff::subr::charstrings_of_table(table.as_bytes(), false).unwrap().charstrings;
+        all[gid(&out, name).to_u32() as usize].clone()
+    };
+    let (hinted, plain) = (charstring(&f, "g"), charstring(&f, "g.single"));
+    set(&mut f, "Rename Glyphs", list(&["g.single=g"]));
+    assert!(charstring(&f, "g.single") == hinted && charstring(&f, "g") == plain);
+}
+
+#[test]
 fn rename_glyphs_to_a_missing_name_renames_alone_and_skips_a_missing_old_name() {
     let mut f = font();
     set(&mut f, "Rename Glyphs", list(&["a=nonexistent", "zzz=b"]));
@@ -535,4 +557,20 @@ fn disable_all_automatic_behaviour_keeps_mark_widths_stored_code_and_own_anchors
     let code = out.feature_code.as_deref().unwrap();
     assert!(!code.contains("Aacute") && code.contains("A B"), "{code}");
     assert!(attached(&out, "A") && !attached(&out, "Abreveacute"));
+}
+
+/// 200 components in each of five levels over an empty glyph: 320 billion visits, not one point.
+#[test]
+fn a_deep_tree_of_composites_of_an_empty_glyph_is_refused_in_time() {
+    let mut f = Font::new("Tree");
+    f.add_glyph("t0", vec![], 100.0).unwrap();
+    for level in 1..=5 {
+        let name = format!("t{level}");
+        f.add_glyph(&name, vec![], 100.0).unwrap();
+        for _ in 0..200 {
+            component(&mut f, &name, &format!("t{}", level - 1), 0.0);
+        }
+    }
+    let error = compile_ttf(&f, &Options { skip_features: true, ..Options::default() }).unwrap_err().to_string();
+    assert!(error.contains("`t3`"), "the first glyph past the limit: {error}");
 }

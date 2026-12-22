@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::plist::{Dict, Value};
+use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::ufo_instance::PUBLIC_FONT_INFO;
 use glyphcraft_model::{
-    Axis, AxisLabel, Family, Font, Glyph, GlyphTable, Instance, LangName, Layer, Localized, Master, Path, Property, PropertyValue, Shape, Target,
-    UserData,
+    Axis, AxisLabel, Family, Font, Glyph, GlyphTable, Instance, LangName, Layer, Localized, Master, Param, Path, Property, PropertyValue, Shape,
+    SourceFormat, Target, UserData,
 };
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -186,4 +186,87 @@ fn public_font_info_of_the_designspace_then_the_instance_overrides_the_font_s() 
     assert_eq!(text_of(&variable, 0x409, 9), Some("Setting Designer"));
     assert_eq!(text_of(&variable, 0x409, 8), Some("Root Foundry"));
     assert_eq!(text_of(&variable, 0x409, 1), Some("Setting Family"));
+}
+
+/// ufo2ft lays the overrides over the merged font: the metrics keep varying by what the masters
+/// differ, and do not start to where the masters agree.
+#[test]
+fn public_font_info_of_a_variable_font_leaves_its_variations_alone() {
+    let mut f = font();
+    let number = |v: i64| Value::Number(Number::int(v));
+    for (m, (ascender, descender)) in Arc::make_mut(&mut f.masters).iter_mut().zip([(800, -200), (820, -200)]) {
+        m.params.set("typoAscender", number(ascender));
+        m.params.set("typoDescender", number(descender));
+    }
+    let mut info = Dict::new();
+    info.insert("openTypeOS2TypoAscender", number(900));
+    info.insert("openTypeOS2TypoDescender", number(-300));
+    info.insert("unitsPerEm", number(2000));
+    Arc::make_mut(&mut f.info).user_data.0.insert(PUBLIC_FONT_INFO, Value::Dict(info));
+
+    let out = build(&f);
+    let read = FontRef::new(&out.compiled.bytes).unwrap();
+    let os2 = read.os2().unwrap();
+    assert_eq!((os2.s_typo_ascender(), os2.s_typo_descender()), (900, -300));
+    let black = [skrifa::raw::types::F2Dot14::from_f32(1.0)];
+    let delta = |tag: &[u8; 4]| read.mvar().unwrap().metric_delta(skrifa::raw::types::Tag::new(tag), &black).map_or(0, |d| d.to_i32());
+    assert_eq!((delta(b"hasc"), delta(b"hdsc")), (20, 0));
+    let skipped = out.compiled.warnings.iter().find(|w| w.starts_with("public.fontInfo keys")).unwrap();
+    assert!(skipped.ends_with(": unitsPerEm"), "{skipped}");
+}
+
+#[test]
+fn an_axis_name_does_not_take_the_id_of_a_name_table_entry() {
+    let mut f = font();
+    Arc::make_mut(&mut f.info).params.0.push(Param::new("Name Table Entry", Value::String("256; Mine".into())));
+    let out = build(&f);
+    let names = records(&out.compiled.bytes);
+    assert_eq!(names.iter().filter(|r| r.1 == 256).map(|r| r.2.as_str()).collect::<Vec<_>>(), ["Mine"]);
+    let axis = FontRef::new(&out.compiled.bytes).unwrap().fvar().unwrap().axes().unwrap()[0].axis_name_id().to_u16();
+    assert_eq!(text_of(&names, 0x409, axis), Some("Weight"));
+}
+
+/// The variable font's classes are its axes' defaults, and its unique identifier has its PostScript name.
+#[test]
+fn a_setting_s_axis_map_and_postscript_name_reach_the_classes_and_the_unique_identifier() {
+    let mut f = font();
+    let setting = &mut Arc::make_mut(&mut f.instances)[3];
+    setting.params = glyphcraft_interp::params::set_axis_mappings(&setting.params, "wght", &[(250.0, 100.0), (800.0, 900.0)]).unwrap();
+    setting.properties.set("variablePostscriptFontName", "LangVF", false);
+    let mut ufo = f.clone();
+    ufo.source.format = SourceFormat::Designspace;
+    Arc::make_mut(&mut ufo.info).params.set("weightClass", Value::Number(Number::int(500)));
+    for f in [f, ufo] {
+        let out = build(&f);
+        let built = FontRef::new(&out.compiled.bytes).unwrap();
+        assert_eq!(built.fvar().unwrap().axes().unwrap()[0].default_value().to_f64(), 250.0);
+        assert_eq!(built.os2().unwrap().us_weight_class(), 250, "{:?}", f.source.format);
+        let names = records(&out.compiled.bytes);
+        assert_eq!(text_of(&names, 0x409, 6), Some("LangVF"));
+        let unique = text_of(&names, 0x409, 3).unwrap();
+        assert!(unique.ends_with(";LangVF"), "{unique}");
+        let exported = ExportedNames::new(&f).variable_setting(3, &Options::default()).unwrap();
+        assert_eq!((exported.info.weight_class, exported.info.name(3).as_deref()), (250, Some(unique)));
+    }
+}
+
+/// A master read from its own UFO names a stylistic set in its own feature file.
+#[test]
+fn names_in_a_master_s_own_feature_file_are_listed() {
+    use glyphcraft_model::feature_text::UFO_FEATURES;
+    let (shared, own) = ("languagesystem DFLT dflt;\n", "feature ss01 { featureNames { name \"Black Alternate\"; }; sub a by b; } ss01;\n");
+    let mut f = font();
+    let a = f.glyph("a").unwrap().clone();
+    let mut b = (*a).clone();
+    b.name = "b".into();
+    b.unicodes = vec![0x62];
+    f.glyphs = GlyphTable::from_glyphs(vec![a, Arc::new(b)]);
+    f.features = Arc::new(glyphcraft_features::per_master::features_of(shared));
+    let files = Value::Array(Array { items: vec![Value::String(shared.into()), Value::String(own.into())], ..Default::default() });
+    Arc::make_mut(&mut f.masters)[1].extra.push(Family::Ufo, UFO_FEATURES, files);
+    // The instance at the Black master.
+    let built = records(&compile(&f, &Target::Instance(2), Flavour::TrueType, &Options::default()).unwrap().bytes);
+    let id = built.iter().find(|r| r.2 == "Black Alternate").unwrap().1;
+    let listed = ExportedNames::new(&f).static_instance(2, &Options::default()).unwrap();
+    assert_eq!(listed.info.name(id).as_deref(), Some("Black Alternate"), "{:?}", listed.warnings);
 }

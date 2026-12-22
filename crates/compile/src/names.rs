@@ -20,6 +20,8 @@ use glyphcraft_model::{Resolved, ResolvedGlyph, is_ufo_family};
 
 /// Longest name the `post` table can store (a Pascal string).
 const MAX_STORED_NAME: usize = 255;
+/// Room for the `.N` that makes a name unique: at most 65,535 glyphs.
+const MAX_SUFFIX: usize = 6;
 /// Longest name the Adobe Glyph List rules allow.
 const MAX_AGL_NAME: usize = 63;
 /// Most renamed glyphs a warning lists by name.
@@ -72,6 +74,9 @@ fn production_names(order: &[ResolvedGlyph], warnings: &mut Vec<String>) -> Vec<
         if name.is_empty() || name.len() > MAX_STORED_NAME {
             name = format!("glyph{gid:05}");
         }
+        if name.len() > MAX_STORED_NAME - MAX_SUFFIX && seen.contains_key(&name) {
+            name = format!("glyph{gid:05}");
+        }
         if let Some(&first) = seen.get(&name) {
             let mut n = first;
             while seen.contains_key(&format!("{name}.{n}")) {
@@ -108,4 +113,23 @@ fn production_names(order: &[ResolvedGlyph], warnings: &mut Vec<String>) -> Vec<
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_too_long_for_a_number_are_still_unique_and_fit_the_table() {
+        let long = "n".repeat(MAX_STORED_NAME);
+        let order: Vec<ResolvedGlyph> = [".notdef", "a", "b", "c"].iter().map(|n| ResolvedGlyph::new(*n, 0.0)).collect();
+        let named = |mut g: ResolvedGlyph| {
+            if g.name != ".notdef" {
+                g.production_name = Some(long.clone());
+            }
+            g
+        };
+        let order: Vec<ResolvedGlyph> = order.into_iter().map(named).collect();
+        assert_eq!(production_names(&order, &mut Vec::new()), [".notdef", long.as_str(), "glyph00002", "glyph00003"]);
+    }
 }
