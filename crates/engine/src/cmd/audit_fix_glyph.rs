@@ -73,7 +73,7 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
             for shape in shapes {
                 let Some(path) = parts.path_mut(shape) else { continue };
                 let asked = wanted.remove(&shape);
-                let (new, count, left) = erase_in_path(path, asked.as_deref(), step);
+                let (new, count, left) = erase_in_path(path, asked.as_deref(), step)?;
                 *path = new;
                 erased += count;
                 skipped.extend(left.into_iter().map(|n| json!([shape, n])));
@@ -89,13 +89,15 @@ fn erase_open_corners(s: &mut Session, v: &Value) -> Result<Value> {
 /// Erases the open corners of `path`: those at the nodes in `asked` (by index and position in the
 /// unchanged path), or every one. Returns the new path, how many corners went, and the asked
 /// nodes that had none.
-fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> (Path, usize, Vec<usize>) {
+fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> Result<(Path, usize, Vec<usize>)> {
     let mut out = path.clone();
     let mut left: Vec<(usize, Point)> = asked.map(<[_]>::to_vec).unwrap_or_default();
     let mut count = 0usize;
     // Each erase removes a segment, so the loop ends.
     let rounds = path.segments().len();
     for _ in 0..rounds {
+        // Each round reads the whole path again.
+        crate::work::check()?;
         let segs = out.segments();
         let corner = find_open_corners(out.closed, &segs).into_iter().find(|c| match asked {
             None => true,
@@ -108,7 +110,7 @@ fn erase_in_path(path: &Path, asked: Option<&[(usize, Point)]>, step: f64) -> (P
         out = next;
         count += 1;
     }
-    (out, count, left.into_iter().map(|(n, _)| n).collect())
+    Ok((out, count, left.into_iter().map(|(n, _)| n).collect()))
 }
 
 /// The two nodes of a corner: where the first segment ends and where the second starts.
