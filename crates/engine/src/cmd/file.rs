@@ -8,6 +8,8 @@
 use std::sync::Arc;
 
 use glyphcraft_io_ufo::ufo::FilesFrom;
+#[cfg(not(target_arch = "wasm32"))]
+use glyphcraft_model::SourceFormat;
 use glyphcraft_model::{Font, Shape};
 use serde_json::{Value, json};
 
@@ -67,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Recovered Document",
             [],
             None,
-            "{path: string, original?: string, title?: string, module?: id, params?: object, moduleSha256?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. module, params and moduleSha256: the format module original was opened through, its parameters and the SHA-256 of its file; original is read through it again, now and by file.reviewExternalChanges, and the document is view-only as it was. A warning says when original cannot be read, as when the module is gone or turned off or refuses the parameters (the work opens all the same, and the file is compared with nothing), and when the module is not the same file any more. A copy of work on a file of a newer format version, or left by a newer version of the app, is view-only, as in file.open. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
+            "{path: string, original?: string, title?: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\"|\"binary\", module?: id, params?: object, moduleSha256?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. format: the format original has, which Save writes whatever the copy's font was first read from (binary: view-only); without it the format comes from the file when that is a .glyphcraft file or of the font's own format, else from the extension of original. module, params and moduleSha256: the format module original was opened through, its parameters and the SHA-256 of its file; original is read through it again, now and by file.reviewExternalChanges, and the document is view-only as it was. A warning says when original cannot be read, as when the module is gone or turned off or refuses the parameters (the work opens all the same, and the file is compared with nothing), and when the module is not the same file any more. A copy of work on a file of a newer format version, or left by a newer version of the app, is view-only, as in file.open. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
             always,
             open_recovered
         ).files(const { &[FileParam::read("path"), FileParam::write("original")] }),
@@ -1105,6 +1107,20 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "files": files, "losses": exported.losses }))
 }
 
+/// The format of the file at `path` that the recovered `font` came from, for a copy that does not say: native when the
+/// file, as `read`, is a native one; the font's own when the file has it too, whatever its name; else the one its
+/// extension names. The file of a format module (`through`) has the font's own.
+#[cfg(not(target_arch = "wasm32"))]
+fn unrecorded_format(path: &std::path::Path, font: &Font, through: bool, read: Option<(&Font, bool)>) -> SourceFormat {
+    let own = font.source.format;
+    match read {
+        Some((_, true)) => SourceFormat::Native,
+        Some((read, false)) if read.source.format == own => own,
+        _ if through => own,
+        _ => crate::io::SaveFormat::of_path(path).map_or(own, crate::io::SaveFormat::source),
+    }
+}
+
 /// Longest title a recovered document takes, in characters.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_RECOVERED_TITLE: usize = 256;
@@ -1115,6 +1131,10 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     let copy = std::path::PathBuf::from(p.str("path")?);
     let original = p.opt_str("original")?.filter(|text| !text.is_empty()).map(std::path::PathBuf::from);
     let title = p.opt_str("title")?.map(|t| t.chars().filter(|c| !c.is_control()).take(MAX_RECOVERED_TITLE).collect::<String>());
+    let recorded = match p.opt_str("format")? {
+        None => None,
+        Some(name) => Some(crate::format_named(name).ok_or_else(|| p.bad(format!("`format`: unknown format `{name}`")))?),
+    };
     let through = match p.opt_str("module")? {
         Some(module) => Some(crate::OpenedThrough {
             module: module.to_string(),
@@ -1138,9 +1158,18 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.
     let mut unread = None;
     let base = free.as_deref().and_then(|path| {
-        let stamp = crate::io::document_stamp(path, &font, font.source.format)?;
+        let ufos = crate::io::named_ufo_files(path);
+        let all = if ufos.is_empty() { font.source.format } else { SourceFormat::Designspace };
+        let stamp_all = || crate::io::stamp_with(path, &font, all, &ufos);
+        let stamp = stamp_all()?;
         match super::external_changes::read_original(s, path, through.as_ref()) {
-            Ok((read, native)) => Some((read, native, stamp)),
+            Ok((read, native)) => {
+                let format = recorded.unwrap_or_else(|| unrecorded_format(path, &font, through.is_some(), Some((&read, native))));
+                // The document looks at the files of the font that was read, which can name other UFOs than the copy.
+                let unchanged = stamp_all().as_ref() == Some(&stamp);
+                let stamp = crate::io::document_stamp(path, &read, format).filter(|_| unchanged).unwrap_or(stamp);
+                Some((read, format, stamp))
+            }
             Err(e) => {
                 unread = Some(format!("{e}; the recovered work is not compared with that file"));
                 None
@@ -1158,10 +1187,13 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
             through.sha256 = installed;
         }
     }
-    // Save writes the original's format: the copy is native whatever it was.
-    let named_native =
-        || through.is_none() && free.as_deref().is_some_and(|path| crate::io::SaveFormat::of_path(path) == Some(crate::io::SaveFormat::Native));
-    let native = base.as_ref().map_or_else(named_native, |(_, native, _)| *native);
+    // Save writes the original's format: the copy is native whatever it was, and its font may be older than the file.
+    let format = match (&base, recorded, &free) {
+        (Some((_, format, _)), ..) => *format,
+        (None, Some(recorded), _) => recorded,
+        (None, None, Some(path)) => unrecorded_format(path, &font, through.is_some(), None),
+        (None, None, None) => font.source.format,
+    };
     let base = base.map(|(read, _, stamp)| (read, stamp));
     let glyph_data = match &free {
         Some(path) if crate::file_access::check_read(path).is_ok() => crate::glyph_data::source_files(path, &mut warnings),
@@ -1171,7 +1203,7 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     // The copy of work on a newer file holds that file's keys: it stays view-only, as it was. So does
     // a copy that is itself of a newer version.
     let newer = beside.as_deref().and_then(|p| glyphcraft_format::newer_version(&crate::io::read_file(p).ok()?));
-    s.push_recovered(font, free, native, base, title.filter(|t| !t.trim().is_empty()));
+    s.push_recovered(font, free, format, base, title.filter(|t| !t.trim().is_empty()));
     if let Some(through) = through {
         s.doc_mut()?.set_ext(through);
     }

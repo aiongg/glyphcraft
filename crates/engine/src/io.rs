@@ -1169,12 +1169,17 @@ fn occupied(path: &Path) -> bool {
     }
 }
 
-/// The UFOs the designspace at `path` names; none when there is no designspace that can be read.
+/// The UFOs the designspace at `path` names, as it spells them; none when there is no designspace
+/// that can be read.
+pub(crate) fn named_ufo_files(path: &Path) -> Vec<String> {
+    let text = read_file(path).ok().and_then(|bytes| String::from_utf8(bytes).ok());
+    text.and_then(|t| glyphcraft_io_ufo::designspace::ufo_paths(&t).ok()).unwrap_or_default()
+}
+
+/// [`named_ufo_files`], where they are.
 fn named_ufos(path: &Path) -> Vec<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new("."));
-    let text = read_file(path).ok().and_then(|bytes| String::from_utf8(bytes).ok());
-    let names = text.and_then(|t| glyphcraft_io_ufo::designspace::ufo_paths(&t).ok()).unwrap_or_default();
-    names.iter().map(|name| dir.join(name)).collect()
+    named_ufo_files(path).iter().map(|name| dir.join(name)).collect()
 }
 
 /// Writes a `.glyphspackage`'s files into `path`: only files whose bytes differ; then removes the
