@@ -31,7 +31,7 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
 use glyphcraft_interp::GlyphSources;
 use glyphcraft_interp::designspace::{Designspace, Location};
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
-use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS};
+use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, VIRTUAL_MASTER};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
     Axis, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef, NumberDef,
@@ -1003,6 +1003,9 @@ fn assemble(
         inst.location = m.location.clone();
         inst.interpolation.clear();
         inst.manual_interpolation = false;
+        // Both read as coordinates on the font's axes, which a font with one master does not use.
+        inst.params.remove(LOCAL_INTERPOLATION);
+        inst.params.remove(INTERPOLATION_WEIGHT_Y);
         if glyphcraft_model::axes::instance_class_value(&inst, "wght") != src.weight {
             inst.params.remove("weightClass");
             inst.weight_class = Some(StyleClass::Number(src.weight));
@@ -1032,6 +1035,14 @@ fn assemble(
     let info = Arc::make_mut(&mut out.info);
     info.params.remove("weightClass");
     info.params.remove("widthClass");
+    // What the first font says of its own axes does not hold on the new ones.
+    for name in [AXIS_MAPPINGS, VIRTUAL_MASTER, LOCAL_INTERPOLATION] {
+        info.params.remove(name);
+    }
+    let data = &mut info.user_data.0;
+    if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == fc_keys::CROSS_AXIS_MAPPINGS) {
+        data.remove_at(i);
+    }
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     out.kerning = Arc::new(kerning);
     Ok(out)
