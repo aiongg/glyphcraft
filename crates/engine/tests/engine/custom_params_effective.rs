@@ -89,7 +89,7 @@ fn named<'v>(out: &'v Value, name: &str) -> Vec<&'v Value> {
 
 fn only<'v>(out: &'v Value, name: &str) -> &'v Value {
     match named(out, name).as_slice() {
-        [one] => *one,
+        [one] => one,
         many => panic!("{} entries of {name}: {many:?}", many.len()),
     }
 }
