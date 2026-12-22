@@ -1367,6 +1367,15 @@ outlines varies. Two differences from varLib.instancer change no outline: the ch
 as they were (the instancer respecialises them), and a downgraded font has its `head` and `hhea` bounds and
 the CFF FontBBox recomputed (the instancer keeps the input's `head` and `hhea` values when it downgrades).
 
+**Feature variations.** A static instance takes the substitutions of the first record whose conditions hold,
+of every condition format (axis range, variable value, and, or, not). A partial instance renormalises
+axis-range conditions and refuses the other formats. A record whose conditions the limits settle holds
+everywhere, so it ends the list and stands in for the catch-all record that restores the old features.
+
+**Names.** A name only `fvar` and the dropped `STAT` values used goes from the `name` table. One that a
+stylistic set, a character variant, the `size` feature or a colour palette uses too stays; the instancer
+removes it.
+
 **`avar` version 2.** A partial instance keeps the variation tables in the coordinates the input's
 `avar` table gives, as varLib.instancer does. The `avar` segment maps are rebased (a pinned axis's map
 becomes the identity map), its item variation store is rebased by the limits, and each limited axis gets
