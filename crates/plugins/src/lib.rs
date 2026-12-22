@@ -1,9 +1,9 @@
-//! GlyphCraft modules (L2): sandboxed WebAssembly extensions of three kinds, run under resource
+//! GlyphCraft modules (L2): sandboxed WebAssembly extensions of four kinds, run under resource
 //! limits. Plan: `docs/plans/M13.md` § 3 (the extension model, ABI v1, limits) and § 4 (M13.2
 //! to M13.6). Decision: `docs/decisions/0005-*.md` (extensions are wasm modules and commands).
 //!
-//! A module is a WebAssembly binary that exports the GlyphCraft module ABI v1:
-//! `memory`, `fc_abi_version() -> i32` (returns [`ABI_VERSION`]), `fc_manifest() -> i64`,
+//! A module is a WebAssembly binary that exports the GlyphCraft module ABI:
+//! `memory`, `fc_abi_version() -> i32` (1 to [`ABI_VERSION`]), `fc_manifest() -> i64`,
 //! `fc_alloc(size) -> ptr` and `fc_run(input, len, params, len) -> i64`. A returned `i64` packs a
 //! length (high 32 bits) and a pointer (low 32 bits) of UTF-8 JSON in the module's memory; a
 //! negative `fc_run` result is an error code. It runs
@@ -16,6 +16,7 @@
 //! | filter | one layer as [`layer_json::LayerInput`], parameters | [`layer_json::FilterOutput`]: the layer's new paths, components, anchors, log lines | `plugin.runFilter`, the `Filter` and `PreFilter` export parameters, Palette forms |
 //! | reporter | one layer, view scale, active flag | [`reporter::Drawing`]: background and foreground primitives | `view.showReporter`, the canvas |
 //! | check | one layer, the source, a compiled font or a family ([`Scope`]) | [`check::Finding`]s | `audit.run` |
+//! | script | a font summary and the layers it asks for, parameters | [`script::ScriptStep`]s: commands to run | `script.run` |
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|
@@ -25,6 +26,7 @@
 //! | [`layer_json`] | M13.2 | the layer JSON handed to modules; a filter's output checked and applied to a layer |
 //! | [`reporter`] | M13.2 | reporter drawings, capped, and their cache |
 //! | [`check`] | M13.2 | check findings, capped |
+//! | [`script`] | M13.72 | the rounds of a script run and its steps, capped |
 //! | [`registry`] | M13.2, M13.3 | the installed modules of a session, folder scans from bytes |
 //! | [`wat`] | M13.2 | modules in WebAssembly text for tests and the authoring guide |
 //! | [`export_filter`] | M13.4 | the `Filter` / `PreFilter` parameter string: name, arguments, `include:` and `exclude:` |
@@ -45,6 +47,7 @@ pub mod manifest;
 pub mod registry;
 pub mod reporter;
 pub mod runtime;
+pub mod script;
 pub mod sha256;
 pub mod wat;
 

@@ -275,6 +275,7 @@ mod result_notice;
 mod rules_schema;
 mod sample_strings;
 mod script_metrics;
+mod script_modules;
 mod selection_describe;
 mod selection_edits;
 mod selections;

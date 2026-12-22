@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(script name)",
             [],
             None,
-            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value]}",
+            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value]}. Or {module: id, args?, glyphs?, layers?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
             always,
             run
         ),
@@ -146,7 +146,12 @@ struct Loaded {
 
 fn run(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("script.run", value)?;
-    let spec = p.get("macro").ok_or_else(|| p.bad("give `macro`: a macro's name, a path to a macro file or a macro object"))?;
+    if p.get("module").is_some() {
+        return super::script_module::run(s, &p);
+    }
+    let spec = p
+        .get("macro")
+        .ok_or_else(|| p.bad("give `macro` (a macro's name, a path to a macro file or a macro object) or `module` (a script module's id)"))?;
     let loaded = load(s, &p, spec)?;
     let args = call_args(&p)?;
     run_loaded(s, loaded, args, p.bool_or("dryRun", false)?, None)
@@ -319,7 +324,7 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines
 }
 
 /// Runs resolved steps in order.
-fn run_steps(s: &mut Session, steps: &[Step], lines: Option<&[usize]>) -> Result<Vec<Value>> {
+pub(super) fn run_steps(s: &mut Session, steps: &[Step], lines: Option<&[usize]>) -> Result<Vec<Value>> {
     let mut results = Vec::with_capacity(steps.len());
     let mut ran = Ok(());
     for (i, step) in steps.iter().enumerate() {
