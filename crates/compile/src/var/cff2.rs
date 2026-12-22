@@ -252,6 +252,7 @@ fn autohinted_together(
     dicts: &[&FdDict],
     options: &glyphcraft_autohint::Options,
     warnings: &mut Vec<String>,
+    info: &mut Vec<String>,
 ) -> Together {
     let rounded: Vec<Vec<PathOp>> = paths.iter().map(|p| p.iter().map(round_op).collect()).collect();
     let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = rounded.iter().map(|p| crate::cff_hints::contours(p)).collect();
@@ -264,6 +265,9 @@ fn autohinted_together(
         Ok(r) => r,
         Err(e) => return Together::Incompatible(e.to_string()),
     };
+    if let Some(origin) = results.first() {
+        info.extend(origin.info.iter().cloned());
+    }
     if results.first().is_none_or(GlyphHints::is_empty) {
         return Together::Unhinted;
     }
@@ -287,16 +291,18 @@ fn autohinted_together(
 /// The masters of glyph `name` of a compiled `CFF2` font hinted together as the export hints a
 /// glyph's sources (row `autohint.ps.runFont`): `paths` and `dicts` hold one entry per master,
 /// the origin first; flex is left out, whatever `options` says. Returns one set of hints per
-/// master, `None` when the autohinter finds no stems, or why the glyph cannot be hinted.
+/// master, `None` when the autohinter finds no stems, or why the glyph cannot be hinted. The
+/// autohinter's near-miss reports for the origin go to `info`.
 pub fn autohint_masters(
     name: &str,
     paths: &[Vec<PathOp>],
     dicts: &[&FdDict],
     options: &glyphcraft_autohint::Options,
+    info: &mut Vec<String>,
 ) -> Result<Option<Vec<CharstringHints>>, String> {
     let options = glyphcraft_autohint::Options { no_flex: true, ..options.clone() };
     let mut notes = Vec::new();
-    match autohinted_together(name, paths, dicts, &options, &mut notes) {
+    match autohinted_together(name, paths, dicts, &options, &mut notes, info) {
         Together::Hinted(list) => Ok(Some(list)),
         Together::Unhinted => match notes.into_iter().next() {
             Some(why) => Err(why),
@@ -352,7 +358,7 @@ fn glyph_hints(
     // Autohinted sources are hinted together, so that they share one structure.
     let mut together = None;
     if plans.len() > 1 && dicts.len() == plans.len() {
-        match autohinted_together(name, ops, &dicts, &cff2_autohint_options(), &mut notes) {
+        match autohinted_together(name, ops, &dicts, &cff2_autohint_options(), &mut notes, &mut Vec::new()) {
             Together::Hinted(list) => together = Some(list),
             Together::Unhinted => {
                 push_unique(warnings, notes);

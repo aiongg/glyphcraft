@@ -410,6 +410,8 @@ fn hint_params(parsed: &Parsed, hinter: Hinter) -> Result<Map<String, Value>, Fa
             params.insert("keepConflicts".into(), json!(parsed.switch("keep-conflicts")));
             params.insert("decimal".into(), json!(parsed.switch("decimal")));
             params.insert("looseOverlapMapping".into(), json!(parsed.switch("loose-overlap-mapping")));
+            // -v prints the autohinter's near misses, as the reference's verbose log does.
+            params.insert("verbose".into(), json!(parsed.switch("verbose")));
             let overlap = if parsed.switch("force-overlap") {
                 "all"
             } else if parsed.switch("force-no-overlap") {
@@ -585,7 +587,7 @@ fn hint_one(
 /// none is).
 fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<String, Value>, extra: &Extra, write: bool) -> Result<Done, Failure> {
     let mut params = Map::new();
-    for key in ["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping"] {
+    for key in ["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"] {
         if let Some(v) = shared.get(key) {
             params.insert(key.into(), v.clone());
         }
@@ -664,6 +666,9 @@ fn print_done(done: &Done, list_glyphs: bool) -> Outcome {
     }
     for s in &skipped {
         detail(&format!("{}: {} skipped: {}", done.input, entry_name(s), s.get("reason").and_then(Value::as_str).unwrap_or("no reason given")));
+    }
+    for n in entries("nearMisses") {
+        detail(&format!("{}: {}: {}", done.input, entry_name(&n), n.get("message").and_then(Value::as_str).unwrap_or_default()));
     }
     if list_glyphs {
         for h in &hinted {

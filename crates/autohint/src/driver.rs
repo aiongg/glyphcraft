@@ -695,6 +695,8 @@ impl GlyphHinter {
     pub fn result(&self, glidx: usize) -> Option<GlyphHints> {
         let mut hints = self.glyphs.get(glidx).map(GlyphData::to_hints)?;
         hints.warnings.extend(self.h.warnings.iter().chain(&self.v.warnings).cloned());
+        // Each dimension keeps a report once, so a glyph hinted again does not repeat it.
+        hints.info.extend(self.h.info.iter().chain(&self.v.info).take(crate::MAX_INFO).cloned());
         Some(hints)
     }
 }
@@ -786,6 +788,27 @@ pub(crate) mod tests {
         assert_eq!(hints.start_mask, None);
         assert!(hints.masks.is_empty());
         assert_eq!(hints.counters, vec![mask(&[false, false], &[true, true, true])]);
+    }
+
+    fn info_of(name: &str, contours: &[BezPath]) -> Vec<String> {
+        let dict = test_dict();
+        let options = Options::default();
+        let input = HintInput { name, contours, without_overlap: None, dict: &dict, options: &options };
+        hint_glyph(&input).unwrap().info
+    }
+
+    #[test]
+    fn near_misses_are_reported_as_info() {
+        // A stem one unit wider than StdVW 80.
+        let info = info_of("wide", &[rect(100.0, 0.0, 181.0, 500.0)]);
+        assert!(info.iter().any(|m| m.starts_with("vertical linear stem near miss: 81 instead of 80 at 100 to 181")), "{info:?}");
+        // A top edge one unit short of the zone at 500.
+        let info = info_of("short", &[rect(100.0, 0.0, 180.0, 499.0)]);
+        assert!(info.contains(&"Near miss above horizontal zone at 499.000000 instead of 500.000000.".to_string()), "{info:?}");
+        assert!(!info.iter().any(|m| m.contains("stem near miss")), "{info:?}");
+        // On the stem width and inside the zones: nothing to report.
+        let info = info_of("exact", &[rect(100.0, 0.0, 180.0, 500.0)]);
+        assert!(info.is_empty(), "{info:?}");
     }
 
     /// Three horizontal stems (0 overlaps 1, 2 is a ghost that 1 can stand for) and two vertical
