@@ -16,6 +16,9 @@
 //! identifier that the format does not allow, or an identifier an earlier guideline has, is no part
 //! of the guide; it is written back with the guideline while the guide stays as it was read. The
 //! two blue keys are typed or kept together, since one list of zones makes both.
+//!
+//! The format allows 14 blue values, 10 other blues and 12 stem snaps a direction. A master with more
+//! writes the first ones, those a CFF export uses; the rest are in our own keys ([`crate::ownkeys`]).
 
 use std::collections::HashSet;
 
@@ -64,6 +67,11 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
 
 fn number_list(v: &[f64]) -> Value {
     Value::Array(Array { items: v.iter().map(|f| number(*f)).collect(), ..Default::default() })
+}
+
+/// The values of `list` a key that holds `most` gets: the first ones, which a compile uses too.
+fn first(list: &[f64], most: usize) -> &[f64] {
+    list.get(..most).unwrap_or(list)
 }
 
 /// Reads the keys of [`KEYS`] that are not in `raw`. A key that cannot be read is left out, so
@@ -187,11 +195,13 @@ fn write_typed(d: &Design, skip: &[String], out: &mut Vec<(String, Value)>, lost
     if !skipped(BLUES) && !skipped(OTHER_BLUES) {
         if d.zones.iter().all(|z| z.pos.is_finite() && z.size.is_finite()) {
             let (blues, other) = blue_values(&d.zones);
-            if !blues.is_empty() {
-                out.push((BLUES.into(), number_list(&blues)));
-            }
-            if !other.is_empty() {
-                out.push((OTHER_BLUES.into(), number_list(&other)));
+            for (key, list, most) in [(BLUES, blues, valid::MAX_BLUES), (OTHER_BLUES, other, valid::MAX_OTHER_BLUES)] {
+                if !list.is_empty() {
+                    out.push((key.into(), number_list(first(&list, most))));
+                }
+                if list.len() > most {
+                    lost.push(format!("alignment zones beyond the {} `{key}` holds ({})", most / 2, (list.len() - most) / 2));
+                }
             }
         } else {
             lost.push("alignment zones: a value is not a finite number".into());
@@ -202,7 +212,10 @@ fn write_typed(d: &Design, skip: &[String], out: &mut Vec<(String, Value)>, lost
             continue;
         }
         if stems.iter().all(|s| s.is_finite()) {
-            out.push((key.into(), number_list(stems)));
+            out.push((key.into(), number_list(first(stems, valid::MAX_STEM_SNAPS))));
+            if let Some(more) = stems.len().checked_sub(valid::MAX_STEM_SNAPS).filter(|n| *n > 0) {
+                lost.push(format!("stems beyond the {} `{key}` holds ({more})", valid::MAX_STEM_SNAPS));
+            }
         } else {
             lost.push("stems: a value is not a finite number".into());
         }

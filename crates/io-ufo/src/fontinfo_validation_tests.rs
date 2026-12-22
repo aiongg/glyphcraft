@@ -424,20 +424,32 @@ fn a_ufo_2_allows_fractions_and_a_descent_below_zero() {
     assert_eq!(write(&read, 1000.0, Some(&info)).0.get("openTypeOS2WinDescent").and_then(int_of), Some(-250));
 }
 
-/// A value set in the model takes the place of the unusable one, and the loss report names it.
+/// A value set in the model takes the place of the unusable one in `fontinfo.plist`, which the writer
+/// names; our lib key keeps the unusable one, so saving loses nothing.
 #[test]
 fn a_value_set_since_replaces_the_unusable_one() {
-    let (files, _) = ufo("<key>openTypeOS2TypoAscender</key><string>tall</string><key>openTypeOS2Type</key><array><integer>4</integer></array>");
+    let entries = "<key>openTypeOS2TypoAscender</key><string>tall</string><key>openTypeOS2Type</key><array><integer>4</integer></array>";
+    let (files, _) = ufo(entries);
     let (mut font, _) = read_reporting(&files).unwrap();
-    assert!(!info_losses(&font).iter().any(|l| l.contains("as the file had it")), "{:?}", info_losses(&font));
-    let info = Arc::make_mut(&mut font.info);
-    info.params.set("typoAscender", Value::Number(Number::int(810)));
-    info.params.set("fsType", int_list(&[1]));
+    let set = |params: &mut Params| {
+        params.set("typoAscender", Value::Number(Number::int(810)));
+        params.set("fsType", int_list(&[1]));
+    };
+    set(&mut Arc::make_mut(&mut font.info).params);
     let out = info_of(&font);
     assert!(out.contains("<key>openTypeOS2TypoAscender</key>\n    <integer>810</integer>"), "{out}");
     assert!(out.contains("<key>openTypeOS2Type</key>\n    <array>\n      <integer>1</integer>\n    </array>"), "{out}");
-    for key in ["openTypeOS2TypoAscender", "openTypeOS2Type"] {
-        assert!(info_losses(&font).iter().any(|l| l.contains(&format!("`{key}` as the file had it"))), "{key}: {:?}", info_losses(&font));
+    assert_eq!(info_losses(&font), Vec::<String>::new());
+    let (back, _) = read_reporting(&write_ufo(&font).unwrap()).unwrap();
+    assert_eq!(back.info.params, font.info.params);
+    let file = dict(entries);
+    let mut info = read(&file, 1000.0);
+    let named = |info: &Info, key: &str| write(info, 1000.0, Some(&file)).1.iter().any(|l| l.contains(&format!("`{key}` as the file had it")));
+    for (replaced, set) in [(false, None), (true, Some(set))] {
+        set.into_iter().for_each(|set| set(&mut info.params));
+        for key in ["openTypeOS2TypoAscender", "openTypeOS2Type"] {
+            assert_eq!(named(&info, key), replaced, "{key}");
+        }
     }
 }
 
