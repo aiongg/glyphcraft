@@ -12,6 +12,12 @@ program, run as a black box. Row ids are given in `code`.
 - Glyph-level instructions live on the main master only: the first master, or the one named by the
   font parameter "Get Hints From Master" (`hinting.tt.mainMasterOnly`,
   `hinting.tt.param.getHintsFromMaster`).
+- A font with a discrete axis (roman and italic) has one hint master for each value of that axis: the
+  main master for its own value, and for another the master at the main master's place on the other
+  axes, else the first with that value. A glyph without instructions on that master takes the main
+  master's when both outlines have the same paths and nodes, and is otherwise exported without any,
+  with a warning. Zones and stems stay one list for the font, the main master's. PostScript hints
+  come from the main master at every value.
 - Every master has TT zones and TT stems. They are what allows the main master's instructions to be
   applied in the other masters and in instances (`hinting.tt.replicateToOtherMasters`).
 
@@ -254,7 +260,8 @@ starts from the target.
 Rows: `hint.tt.addDelta`, `hint.tt.setDeltas`, `hinting.tt.delta.restrictions`.
 
 One pixel up or down for one point at one PPM in one static instance. Configured with the same
-table as zone deltas. Vertical only. Ignored in variable fonts. Add last.
+table as zone deltas. Vertical only. Ignored in variable fonts. Add last. Accepted on the hint
+masters only (§ 1).
 
 ### Autohint and Remove Hints
 
@@ -285,7 +292,7 @@ Rows: `hinting.tt.export.*`, `hinting.tt.variable.*`, `hinting.tt.import.glyphPr
   intersection point that the removal creates.
 - Variable export: overlaps stay; instructions on extra (intersection) nodes are dropped; Delta
   instructions are dropped, and so are the instructions of an intermediate layer that differ from
-  the main master's. `hint.tt.listInstructions` and `hint.displayItems` mark each dropped one.
+  the hint master's. `hint.tt.listInstructions` and `hint.displayItems` mark each dropped one.
 - Instance values: zones, stems and master-level TTFBlueFuzz interpolate; instance parameters
   override font parameters.
 - Imported fonts: `cvt`, `prep`, `fpgm` are kept as master parameters and written back.
@@ -352,7 +359,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
     **Answer (guess):** composites get no program of their own, their components' programs apply;
     special layers that replace the main master's layer carry their own instructions.
     An intermediate (brace) layer's instructions are used by a static instance exactly at its
-    location; between layers the main master's apply; a variable export keeps the default
+    location; between layers the hint master's apply; a variable export keeps the hint
     master's program and warns once for the glyphs whose intermediate layers differ.
 16. Whether horizontal-direction Snap honours any zones (the text defines Auto for vertical mode
     only).
@@ -394,7 +401,7 @@ recorded in the row's `guesses`, to be checked in the reference app (§ 8 of the
 - TTFBlueFuzz, TTZoneRoundingThreshold, TTMinimumDistance (default 0.25), gasp thresholds:
   overrides of the font values.
 
-**Per layer** (main-master layer; also special layers that replace it)
+**Per layer** (hint-master layer, § 1; also special layers that replace it)
 
 - Ordered list of TrueType instructions; list order = execution order. Each instruction:
   - `type`: snap | stem | shift | interpolate | delta
@@ -444,7 +451,7 @@ move a point at one size, round a point by a mode, keep a point at a rounded dis
 zone, and keep a pixel between the stems of a triple hint. The module documentation lists the
 function numbers and arguments.
 
-Glyph programs (M10.18, `crates/hinting/src/tt_glyph.rs`) run the main master's instructions in
+Glyph programs (M10.18, `crates/hinting/src/tt_glyph.rs`) run the hint master's instructions in
 list order against the exported point numbers: Snap through the zone functions or point
 rounding, Stem through the stem function (an untouched origin zone-snapped or rounded first),
 Shift and Interpolate through `SHP` and `IP` followed by point rounding, Delta through the point
@@ -462,9 +469,9 @@ The export (M10.19, `crates/compile/src/tt_hints.rs` and `points.rs`):
 |---|---|
 | when | a TrueType build, hints not stripped, Export TrueType Hints on, Autohint off; Autohint on writes no TrueType hints until the autohinter exists (M10.21) |
 | imported tables | any of cvt Table, prep Table Assembly, fpgm Table Assembly on the build: those tables as they are; manual instructions are not compiled, with a warning (they call our `fpgm`) |
-| glyphs | each glyph whose main-master layer has instructions and that exports as a simple outline; composites get none |
+| glyphs | each glyph whose hint-master layer has instructions, or whose main-master layer has some that fit (§ 1), and that exports as a simple outline; composites get none |
 | point map | by position on the prepared outline: on-curve nodes at their place (never left out as implied points), off-curve nodes to the nearest off-curve point of their segment, nodes removed by overlap removal and intersection extra nodes to the nearest created on-curve point |
-| static instance between masters | built from its interpolated font: glyphs take their main-master layer's hints, TTFZones and TTFStems values are interpolated by name |
+| static instance between masters | built from its interpolated font: glyphs take their hint-master layer's instructions, or the main master's that fit (§ 1), and the main master's PostScript hints; TTFZones and TTFStems values are interpolated by name |
 | errors | a glyph program that cannot be compiled leaves that glyph unhinted, with a warning naming it; font programs that cannot be built leave the font unhinted, with a warning |
 | `maxp` | the largest needs `ttasm::analyse` finds in `fpgm`, `prep` and every glyph program; the longest glyph program |
 | `head` | bits 2 and 3 set when the font has programs (guess) |
@@ -475,5 +482,5 @@ The export (M10.19, `crates/compile/src/tt_hints.rs` and `points.rs`):
 Unhinted export (no instructions, autohint off): no `cvt `, `fpgm`, glyph programs; a minimal `prep`
 and a `gasp` suited to unhinted rendering are a separate export decision (see the compile spec).
 
-Variable fonts: glyph programs come once from the main master; Delta instructions and instructions
+Variable fonts: glyph programs come once from the hint master of the font's discrete axis value, the main master without such an axis; Delta instructions and instructions
 on extra nodes are omitted; `cvt` holds default-master values and `cvar` the master deltas.

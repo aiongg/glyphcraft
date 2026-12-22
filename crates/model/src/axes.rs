@@ -15,7 +15,7 @@
 
 use glyphcraft_plist::{Num, Value};
 
-use crate::{Font, Instance, Master, Params, StyleClass};
+use crate::{Axis, Font, Instance, Master, Params, StyleClass};
 
 /// The font parameter that holds the user-to-design map of every axis.
 pub const AXIS_MAPPINGS: &str = "Axis Mappings";
@@ -117,6 +117,31 @@ fn style_value(tag: &str, class: &StyleClass) -> Option<f64> {
 /// reference's defaults (100 on the first two axes, 0 on the others).
 pub fn design_value(location: &[f64], i: usize) -> f64 {
     location.get(i).copied().filter(|v| v.is_finite()).unwrap_or(if i < 2 { 100.0 } else { 0.0 })
+}
+
+/// Whether two coordinates are the same, to the rounding of a computed location.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * (1.0 + a.abs().max(b.abs()))
+}
+
+/// The default of a discrete axis (one with `values`), in user coordinates.
+pub fn discrete_default(axis: &Axis) -> f64 {
+    axis.range.map(|r| r.default).or_else(|| axis.values.first().copied()).unwrap_or(0.0)
+}
+
+/// Whether two design locations (parallel to [`Font::axes`]) are at the same value of every
+/// discrete axis; a location that does not reach one is at its default.
+pub fn same_discrete_values(font: &Font, a: &[f64], b: &[f64]) -> bool {
+    font.axes.iter().enumerate().filter(|(_, axis)| !axis.values.is_empty()).all(|(i, axis)| {
+        let value = |l: &[f64]| l.get(i).copied().unwrap_or_else(|| mapping(font, i).to_design(discrete_default(axis)));
+        same(value(a), value(b))
+    })
+}
+
+/// Whether two design locations (parallel to [`Font::axes`]) are at the same place on every axis
+/// that is not discrete.
+pub fn same_continuous_values(font: &Font, a: &[f64], b: &[f64]) -> bool {
+    font.axes.iter().enumerate().filter(|(_, axis)| axis.values.is_empty()).all(|(i, _)| same(design_value(a, i), design_value(b, i)))
 }
 
 /// The `Location` an `Axis Location` parameter gives for the axis called `name`.
