@@ -117,8 +117,12 @@ pub struct OptSpec {
     /// The list's items are hexadecimal code points or ranges (`41`, `U+0041`, `41-5A`).
     pub hex: bool,
     /// A list option that may be given several times: each plain value after the first adds its
-    /// items instead of replacing the list ([`OptSpec::repeat`]).
+    /// items instead of replacing the list ([`OptSpec::repeat`]). For a value option, which the
+    /// subcommand collects itself, an options file holds the values as an array.
     pub repeat: bool,
+    /// A switch that also takes a value the subcommand reads itself, as `--opt=v` only
+    /// ([`OptSpec::or_value`]).
+    pub or_value: bool,
 }
 
 impl OptSpec {
@@ -132,17 +136,18 @@ impl OptSpec {
             help,
             hex: false,
             repeat: false,
+            or_value: false,
         }
     }
     pub const fn value(name: &'static str, value_name: &'static str, default: &'static str, help: &'static str) -> Self {
-        OptSpec { name, short: None, kind: Kind::Value, value_name, default, help, hex: false, repeat: false }
+        OptSpec { name, short: None, kind: Kind::Value, value_name, default, help, hex: false, repeat: false, or_value: false }
     }
     pub const fn list(name: &'static str, value_name: &'static str, default: &'static str, help: &'static str) -> Self {
-        OptSpec { name, short: None, kind: Kind::List, value_name, default, help, hex: false, repeat: false }
+        OptSpec { name, short: None, kind: Kind::List, value_name, default, help, hex: false, repeat: false, or_value: false }
     }
     /// A value option whose value may be left out; given bare, its value is empty.
     pub const fn optional_value(name: &'static str, value_name: &'static str, help: &'static str) -> Self {
-        OptSpec { name, short: None, kind: Kind::OptionalValue, value_name, default: "", help, hex: false, repeat: false }
+        OptSpec { name, short: None, kind: Kind::OptionalValue, value_name, default: "", help, hex: false, repeat: false, or_value: false }
     }
     pub const fn short(mut self, c: char) -> Self {
         self.short = Some(c);
@@ -152,9 +157,16 @@ impl OptSpec {
         self.hex = true;
         self
     }
-    /// Marks a list option as repeatable (`--check a --check b` keeps both).
+    /// Marks a list option as repeatable (`--check a --check b` keeps both), or a value option the
+    /// subcommand collects itself.
     pub const fn repeat(mut self) -> Self {
         self.repeat = true;
+        self
+    }
+    /// Marks a switch that also takes a value (`--varstore=2`), which the subcommand reads before
+    /// [`parse_aside`].
+    pub const fn or_value(mut self) -> Self {
+        self.or_value = true;
         self
     }
 }
@@ -242,23 +254,37 @@ fn current() -> Option<Current> {
     CURRENT.lock().ok().and_then(|c| *c)
 }
 
+/// The options a subcommand took off its line before [`parse_aside`], for `--save-options`.
+#[derive(Clone, Debug, Default)]
+pub struct Aside {
+    /// By long name, what the saved file holds for each.
+    pub saved: toml::Table,
+    /// The options given that a file of option names cannot hold, for a warning.
+    pub left_out: Option<&'static str>,
+}
+
 /// Reads `args` against `specs`.
 pub fn parse(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, false, false)
+    parse_inner(specs, args, false, false, &Aside::default())
+}
+
+/// [`parse`] for a subcommand that read the options `aside` itself.
+pub fn parse_aside(specs: &[OptSpec], args: &[String], aside: &Aside) -> Result<Parsed, Failure> {
+    parse_inner(specs, args, false, false, aside)
 }
 
 /// [`parse`] for a subcommand whose second argument is its output: `-` there is standard output.
 pub fn parse_in_out(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, false, true)
+    parse_inner(specs, args, false, true, &Aside::default())
 }
 
 /// Reads `args` against `specs`, also accepting `--opt?` (and `--no-opt?`), which records the
 /// option's value at that point of the line in [`Parsed::queries`].
 pub fn parse_with_queries(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, true, false)
+    parse_inner(specs, args, true, false, &Aside::default())
 }
 
-fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_output: bool) -> Result<Parsed, Failure> {
+fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_output: bool, aside: &Aside) -> Result<Parsed, Failure> {
     let globals = globals_for(specs);
     let tiers: [&[OptSpec]; 2] = [specs, &globals];
     let mut expanded = Vec::with_capacity(args.len());
@@ -397,7 +423,12 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_outp
         if !specs.is_empty()
             && let Some(file) = io::take_save_options()
         {
-            options_file::save(&file, &options_table(&parsed, specs))?;
+            let mut table = options_table(&parsed, specs);
+            table.extend(aside.saved.clone());
+            options_file::save(&file, &table)?;
+            if let Some(options) = aside.left_out {
+                io::warn(&format!("{file} does not hold {options}"));
+            }
         }
     }
     Ok(parsed)
@@ -518,8 +549,8 @@ fn shape_of(tiers: &[&[OptSpec]], key: &str) -> Option<Shape> {
     let spec = tiers.iter().flat_map(|t| t.iter()).find(|s| s.name == key).filter(|s| !matches!(s.name, "options" | "save-options"))?;
     let name = format!("--{}", spec.name);
     Some(match spec.kind {
-        Kind::Switch => Shape::Switch { on: name, off: Some(format!("--no-{}", spec.name)) },
-        _ => Shape::Value { name, path: options_file::is_path(spec.value_name), each: false },
+        Kind::Switch => Shape::Switch { on: name, off: Some(format!("--no-{}", spec.name)), or_value: spec.or_value },
+        kind => Shape::Value { name, path: options_file::is_path(spec.value_name), each: spec.repeat && kind == Kind::Value },
     })
 }
 

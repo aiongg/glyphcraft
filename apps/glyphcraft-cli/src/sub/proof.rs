@@ -5,7 +5,7 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::args::{self, OptSpec};
+use crate::args::{self, Aside, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
@@ -72,7 +72,7 @@ const OPTIONS: &[OptSpec] = &[
     ),
     OptSpec::list("hide", "LIST", "", "drawing elements to turn off, as --show"),
     OptSpec::switch("no-header", false, "leave out the title line with the font name and page number"),
-    OptSpec::value("set", "NAME=VALUE", "", "set a drawing parameter; repeatable; --list-settings lists them"),
+    OptSpec::value("set", "NAME=VALUE", "", "set a drawing parameter; repeatable; --list-settings lists them").repeat(),
     OptSpec::value("panel", "N", "", "with the digi layout, the copy (0 left, 1 right) the --set, --show and --hide options after it change"),
     OptSpec::switch("list-settings", false, "print every drawing parameter with its default and meaning, and exit"),
     OptSpec::value("face", "N|NAME", "", "the font of a collection to proof, by number or full or PostScript name"),
@@ -84,7 +84,14 @@ const OPTIONS: &[OptSpec] = &[
 
 fn run(args: &[String]) -> Outcome {
     let Taken { rest, settings, show, hide, panels } = take_settings(&args::spell_out(OPTIONS, args)?)?;
-    let parsed = args::parse(OPTIONS, &rest)?;
+    let mut aside = Aside { left_out: (!panels.is_empty()).then_some("the --set, --show and --hide options after --panel"), ..Aside::default() };
+    let sets: Vec<String> = settings.iter().map(|(name, value)| format!("{name}={}", value.as_str().unwrap_or_default())).collect();
+    for (option, values) in [("set", &sets), ("show", &show), ("hide", &hide)] {
+        if !values.is_empty() {
+            aside.saved.insert(option.into(), values.clone().into());
+        }
+    }
+    let parsed = args::parse_aside(OPTIONS, &rest, &aside)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }

@@ -16,8 +16,9 @@ const MAX_KEYS: usize = 1_000;
 /// What an option takes, for [`words`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// `--name` and, when there is one, the spelling that turns it off.
-    Switch { on: String, off: Option<String> },
+    /// `--name` and, when there is one, the spelling that turns it off. With `or_value` the
+    /// option also takes a value, as `--name=value`.
+    Switch { on: String, off: Option<String>, or_value: bool },
     /// `--name=value`; `path` when the value names a file or folder. An array is one
     /// comma-separated value, or with `each` the option once per item.
     Value { name: String, path: bool, each: bool },
@@ -59,10 +60,12 @@ pub fn words(file: &str, shape: &dyn Fn(&str) -> Option<Shape>) -> Result<Vec<St
         let shape = shape(key).ok_or_else(|| usage(format!("{file}: `{key}` is not an option of this subcommand")))?;
         let bad = |what: &str| usage(format!("{file}: `{key}` needs {what}"));
         match shape {
-            Shape::Switch { on, off } => match value {
+            Shape::Switch { on, off, or_value } => match value {
                 toml::Value::Boolean(true) => out.push(on),
                 toml::Value::Boolean(false) => out.push(off.ok_or_else(|| bad("to be true or left out"))?),
-                _ => return Err(bad("true or false")),
+                toml::Value::String(v) if or_value => out.push(format!("{on}={v}")),
+                toml::Value::Integer(v) if or_value => out.push(format!("{on}={v}")),
+                _ => return Err(bad(if or_value { "true, false or a value" } else { "true or false" })),
             },
             Shape::Value { name, path, each } => {
                 let one = |v: &toml::Value| -> Option<String> {
@@ -212,7 +215,7 @@ mod tests {
         std::fs::write(&file, "output = \"a.ttf\"\nhinting = false\nglyphs = [\"A\", \"B\"]\nunits = 4\n").unwrap();
         let file = file.to_str().unwrap().to_string();
         let shape = |key: &str| match key {
-            "hinting" => Some(Shape::Switch { on: "--hinting".into(), off: Some("--no-hinting".into()) }),
+            "hinting" => Some(Shape::Switch { on: "--hinting".into(), off: Some("--no-hinting".into()), or_value: false }),
             "output" => Some(Shape::Value { name: "--output".into(), path: true, each: false }),
             "glyphs" | "units" => Some(Shape::Value { name: format!("--{key}"), path: false, each: false }),
             "filter" => Some(Shape::Value { name: "--filter".into(), path: false, each: true }),
