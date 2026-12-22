@@ -847,8 +847,8 @@ fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<St
     }
 }
 
-/// Remove Overlap, Round Coordinates (and the widths and kerning, as the instantiator rounds
-/// them) and Autohint PostScript, run on `font` as a document of a session of its own.
+/// Remove Overlap, Round Coordinates (and the widths, heights and kerning, as the instantiator
+/// rounds them) and Autohint PostScript, run on `font` as a document of a session of its own.
 fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>) -> Result<Font> {
     let mut font = font;
     if steps.round {
@@ -856,6 +856,12 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
             if let Some(mut g) = font.glyphs.get_mut_at(i) {
                 for l in g.layers.iter_mut() {
                     l.width = glyphcraft_compile::ot_round(l.width);
+                    if let Some(height) = l.info.vert_width {
+                        l.info.vert_width = Some(glyphcraft_compile::ot_round(height));
+                    }
+                    if let Some(origin) = l.info.vert_origin {
+                        l.info.vert_origin = Some(glyphcraft_compile::ot_round(origin));
+                    }
                 }
             }
         }
@@ -877,6 +883,10 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
     // alignment is off while the steps run and the source's setting is put back after.
     let alignment = font.info.settings.disables_automatic_alignment;
     std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
+    // A lock guards the source's glyph against edits; the instance is a font of its own.
+    if let Some(master) = font.masters.first().map(|m| m.id.clone()) {
+        crate::export_steps::unlock(&mut font, &master);
+    }
     let mut s = Session::new();
     s.push_document(font, None);
     let mut report = |what: &str, r: &Value| {
@@ -1929,6 +1939,42 @@ mod tests {
             text.contains("<glyph name=\"A\"") && (text.contains("com.adobe.type.autohint.v2") || text.contains("com.schriftgestaltung.hints"))
         });
         assert!(hinted, "glyph A carries PostScript hints");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A glyph locked in the source is rounded and hinted in its instances like any other, and
+    /// its advance height is rounded as its width is.
+    #[test]
+    fn instantiate_source_rounds_and_hints_a_locked_glyph() {
+        let (dir, ds) = source("locked");
+        let mut s = Session::new();
+        s.execute("file.open", &json!({ "path": ds })).unwrap();
+        s.edit("Lock", |font| {
+            let mut g = font.glyph_mut("A")?;
+            for (layer, height) in g.layers.iter_mut().zip([900.0, 901.0]) {
+                layer.info.vert_width = Some(height);
+            }
+            g.info.locked = true;
+            Ok(())
+        })
+        .unwrap();
+        let native = dir.join("Locked.glyphcraft");
+        s.execute("file.saveAs", &json!({ "path": native })).unwrap();
+
+        let r = s
+            .execute(
+                "font.instantiate",
+                &json!({ "input": native, "location": { "wght": 500 }, "removeOverlaps": true, "outputDir": dir.join("out") }),
+            )
+            .unwrap();
+        let out = PathBuf::from(r["results"][0]["output"].as_str().unwrap());
+        assert!(!r["warnings"].to_string().contains("is locked"), "{r}");
+        let hinted = std::fs::read_dir(out.join("glyphs")).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).any(|text| {
+            text.contains("<glyph name=\"A\"") && (text.contains("com.adobe.type.autohint.v2") || text.contains("com.schriftgestaltung.hints"))
+        });
+        assert!(hinted, "glyph A carries PostScript hints");
+        let (font, _) = crate::io::open(&out, None).unwrap();
+        assert_eq!(font.glyph("A").unwrap().layers[0].info.vert_width, Some(901.0), "900.5 rounded half up");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

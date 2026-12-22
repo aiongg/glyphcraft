@@ -232,6 +232,9 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
             .filter(|n| n.subfamily_name.as_deref().is_some_and(|s| re.is_match(s)) || n.postscript_name.as_deref().is_some_and(|s| re.is_match(s)))
             .collect()
     } else if let Some(indices) = indices {
+        if indices.len() > glyphcraft_tables::limits::MAX_NAMED_INSTANCES {
+            return Err(p.bad(format!("one run builds at most {} instances", glyphcraft_tables::limits::MAX_NAMED_INSTANCES)));
+        }
         let mut out = Vec::with_capacity(indices.len());
         for v in indices {
             let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`indices` holds zero-based whole numbers"))?;
