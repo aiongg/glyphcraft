@@ -191,7 +191,8 @@ normally add.
 - The corners and caps on a path that is mirrored whole flip with it (ours; `mirror_attached`), so the
   drawing is mirrored: a corner's scale is negated on one axis, its left and right alignment trade
   places and its path is reversed, since a mirrored corner starts on the outgoing stroke (spec 09
-  § 7.4); a cap's scale is negated across the stem end. A negative scale does the same. Segment
+  § 7.4). The layer's other paths that are mirrored whole are reversed with it, so that a counter stays
+  opposite to the path around it. A cap's scale is negated across the stem end. A negative scale does the same. Segment
   components and brushes store no scale; the reply lists them, with the corners and caps whose
   alignment gives another drawing.
 - A component mirrored upside down exchanges the meaning of the base glyph's top and bottom

@@ -6,13 +6,14 @@
 //! |---|---|
 //! | corner | its path is reversed, its scale negated on one axis, left and right alignment trade places |
 //! | cap | its scale is negated across the stem end (on the mirrored axis when it is not aligned) |
-//! | cap on a path that is reversed for a corner | left and right alignment trade places |
+//! | cap on a path that is reversed, for a corner on the layer | left and right alignment trade places |
 //! | segment component, brush | none: they store no scale |
 //!
 //! A corner starts on the stroke that comes in at its node and ends on the one that goes out. A
 //! mirrored corner has these the other way round (`glyphcraft_model::corner`), so its mirror image
-//! needs a path that runs the other way. Hints, attachments and power-guide links follow the nodes
-//! and segments of a reversed path.
+//! needs a path that runs the other way. The layer's other mirrored paths are reversed with it: a
+//! mirror turns the direction of every path, and a counter has to stay opposite to the path around
+//! it. Hints, attachments and power-guide links follow the nodes and segments of a reversed path.
 //!
 //! What this leaves other than the mirror image is listed by [`Mirrored::inexact`].
 
@@ -113,21 +114,14 @@ fn corners(l: &Layer, whole: &BTreeSet<usize>) -> Vec<(usize, CornerHint)> {
     l.info.hints.iter().enumerate().filter_map(|(i, h)| Some((i, corner_hint(h).ok()??))).filter(|(_, c)| on(c)).collect()
 }
 
-/// The paths [`mirror`] reverses in `l` when the paths `whole` are mirrored: those with corners.
+/// The paths [`mirror`] reverses in `l` when the paths `whole` are mirrored: all of them when one
+/// has a corner, else none.
 pub(super) fn turns(l: &Layer, whole: &BTreeSet<usize>) -> Turns {
-    let mut out = Turns::new();
-    for (_, c) in corners(l, whole) {
-        let shapes = match c.target {
-            CornerTarget::Node { shape, .. } => [shape, shape],
-            CornerTarget::Intersection { shape, other_shape, .. } => [shape, other_shape],
-        };
-        for shape in shapes {
-            if let Some(Shape::Path(path)) = l.shapes.get(shape) {
-                out.entry(shape).or_insert_with(|| Turn::of(path));
-            }
-        }
+    if corners(l, whole).is_empty() {
+        return Turns::new();
     }
-    out
+    let path = |&i: &usize| if let Some(Shape::Path(path)) = l.shapes.get(i) { Some((i, Turn::of(path))) } else { None };
+    whole.iter().filter_map(path).collect()
 }
 
 /// Flips the corners and caps on the paths `whole` (shape indices) of the foreground of `l`, a
