@@ -174,6 +174,7 @@ fn build_avar(_: &mut Session, params: &Value) -> Result<Value> {
     let built = variations::build_avar(&font, &options)?;
     let bytes = glyphcraft_tables::write(&built, &WriteOptions { order: TableOrder::Recommended })?;
     let out = file_io::output_path(&input.path, &req, ".avar", None)?;
+    check_not_input(&p, &out, "designspace")?;
     file_io::write_output(&out, &bytes, &req)?;
     let version = variations::avar_version(&built)?;
     let mut segments = Map::new();
@@ -185,6 +186,16 @@ fn build_avar(_: &mut Session, params: &Value) -> Result<Value> {
         obj.insert("version".into(), json!(v));
     }
     Ok(result)
+}
+
+/// Refuses to write `out` over the file parameter `key` names, which the command only reads.
+fn check_not_input(p: &Params<'_>, out: &Path, key: &str) -> Result<()> {
+    match p.opt_str(key)? {
+        Some(input) if same_place(out, Path::new(input)) => {
+            Err(p.bad(format!("the output {} is the `{key}` file: give the output a file of its own", out.display())))
+        }
+        _ => Ok(()),
+    }
 }
 
 fn tag_text(tag: Tag) -> String {
@@ -299,21 +310,33 @@ fn plot(_: &mut Session, params: &Value) -> Result<Value> {
         None => None,
     };
     let font = p.opt_str("font")?;
-    let svg = match (model_input(&p)?, font) {
+    let output = p.opt_str("output")?;
+    if let Some(out) = output {
+        check_not_input(&p, Path::new(out), "font")?;
+        check_not_input(&p, Path::new(out), "designspace")?;
+    }
+    // The drawing, and the axes there are: those drawn when `axes` picks none.
+    let (svg, found) = match (model_input(&p)?, font) {
         (Some(_), Some(_)) => return Err(p.bad("give one of `designspace`, `font` and `locations`")),
-        (Some((locations, names)), None) => variations_model::plot_with(&locations, &names, axes.as_deref())?,
+        (Some((locations, names)), None) => {
+            let mut found: Vec<Tag> = Vec::new();
+            for (tag, _) in locations.iter().flatten() {
+                if !found.contains(tag) {
+                    found.push(*tag);
+                }
+            }
+            (variations_model::plot_with(&locations, &names, axes.as_deref())?, found)
+        }
         (None, Some(path)) => {
             let (_, font) = read_font(&p, path, 0)?;
-            variations_model::plot_font(&font, axes.as_deref())?
+            let svg = variations_model::plot_font(&font, axes.as_deref())?;
+            (svg, variations::fvar_axes(&font)?.iter().map(|a| a.tag).collect())
         }
         (None, None) => return Err(p.bad("give `designspace`, `font` or `locations`")),
     };
     let panels = svg.matches("class=\"panel\"").count();
-    let shown: Vec<String> = match &axes {
-        Some(a) => a.iter().map(|t| tag_text(*t)).collect(),
-        None => Vec::new(),
-    };
-    match p.opt_str("output")? {
+    let shown: Vec<String> = axes.unwrap_or(found).into_iter().map(tag_text).collect();
+    match output {
         Some(out) => {
             let req = OutputRequest { output: Some(out.into()), output_dir: None, in_place: false, no_clobber: p.bool_or("noClobber", false)? };
             file_io::write_output(Path::new(out), svg.as_bytes(), &req)?;
@@ -568,6 +591,8 @@ mod tests {
         let expected = 400.0 + 0.5 * (9557.0 / 16384.0) / (9830.0 / 16384.0) * 500.0;
         assert!((m["location"]["wght"].as_f64().unwrap() - expected).abs() < 1e-9, "user space is the mapped value denormalised");
 
+        assert!(s.execute("variations.buildAvar", &json!({ "font": font, "designspace": ds, "output": ds })).is_err());
+        assert_eq!(std::fs::read_to_string(&ds).unwrap(), DESIGNSPACE, "the designspace is not replaced by the font");
         let refused = s.execute("variations.buildAvar", &json!({ "font": font, "designspace": ds, "noClobber": true }));
         assert!(refused.is_err(), "the output exists and noClobber is set");
         assert!(s.execute("variations.mapCoordinates", &json!({ "font": out, "location": { "opsz": 12 } })).is_err());
@@ -721,7 +746,7 @@ versionMinor = 0;
         assert_eq!(temps, 0, "no temporary file is left");
 
         let r = s.execute("variations.plot", &json!({ "font": out })).unwrap();
-        assert_eq!(r["panels"], json!(1), "one region: {r}");
+        assert_eq!((r["panels"].clone(), r["axes"].clone()), (json!(1), json!(["wght"])), "one region: {r}");
         assert!(r["svg"].as_str().unwrap().contains("<polyline"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -748,7 +773,10 @@ versionMinor = 0;
         assert_eq!(r["supports"][1], json!({ "wght": [0.0, 1.0, 1.0] }));
         let out = dir.join("plot.svg");
         let r = s.execute("variations.plot", &json!({ "designspace": ds, "output": out })).unwrap();
-        assert_eq!(r["panels"], json!(2));
+        assert_eq!((r["panels"].clone(), r["axes"].clone()), (json!(2), json!(["wght", "wdth"])), "the reply names the axes drawn");
+        let before = std::fs::read(&ds).unwrap();
+        assert!(s.execute("variations.plot", &json!({ "designspace": ds, "output": ds })).is_err(), "the drawing would replace its input");
+        assert_eq!(std::fs::read(&ds).unwrap(), before);
         assert!(std::fs::read_to_string(&out).unwrap().contains(">Black<"));
         assert!(s.execute("variations.plot", &json!({ "designspace": ds, "output": out, "noClobber": true })).is_err());
         assert!(
