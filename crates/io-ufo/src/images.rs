@@ -59,7 +59,7 @@ fn among(s: &Shape) -> Option<&Image> {
 }
 
 /// The images of a layer and its background: their own and those among their shapes.
-fn images(l: &glyphcraft_model::Layer) -> impl Iterator<Item = &Image> {
+pub(crate) fn images(l: &glyphcraft_model::Layer) -> impl Iterator<Item = &Image> {
     let background = l.info.background.iter().flat_map(|b| b.image.iter().chain(b.shapes.iter().filter_map(among)));
     l.info.image.iter().chain(l.shapes.iter().filter_map(among)).chain(background)
 }

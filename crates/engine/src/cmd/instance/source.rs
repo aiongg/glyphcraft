@@ -27,15 +27,18 @@
 // Nothing reads a source by path in the browser, so most of this is unused there.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_format::output;
 use glyphcraft_interp::compat::{self, MasterPairs};
-use glyphcraft_interp::{Designspace, GlyphSources, UserLocation};
+use glyphcraft_interp::{Designspace, GlyphSources, UserLocation, doc_rules};
+use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::plist::xml;
 use glyphcraft_model::plist::{Number, Value as PValue};
-use glyphcraft_model::{Family, Font, Instance, SourceFormat};
+use glyphcraft_model::{Family, Font, Instance, Shape, SourceFormat};
 use serde_json::{Map, Value, json};
 
 use super::super::file_io::{self, OutputRequest};
@@ -130,10 +133,12 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     if jobs.len() > 1 && req.output.is_some() {
         return Err(p.bad("`output` names one file, and this run builds several instances: give `outputDir`"));
     }
-    let skipped = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace)? };
-    for name in &skipped {
-        warnings.push(format!("glyph `{name}` cannot be interpolated: its layers are not compatible, so the instances leave it out"));
-    }
+    let left_out = if strict { Vec::new() } else { set_aside_incompatible(p, &mut font, &designspace, kind)? };
+    warnings.extend(left_out.iter().map(|g| match &g.draws {
+        None => format!("glyph `{}` cannot be interpolated: its layers are not compatible, so the instances leave it out", g.name),
+        Some(base) => format!("glyph `{}` draws `{base}`, whose layers are not compatible, so the instances leave it out", g.name),
+    }));
+    let skipped: Vec<String> = left_out.into_iter().map(|g| g.name).collect();
     let results = match kind {
         Kind::Ufo => {
             let steps = Steps { round: p.bool_or("round", true)?, autohint: autohint.unwrap_or(true), remove_overlaps, ufo_version };
@@ -370,9 +375,19 @@ fn user_json(ds: &Designspace, location: &UserLocation) -> Value {
     Value::Object(ds.axes().iter().zip(&location.0).map(|(a, v)| (a.tag.clone(), json!(v))).collect::<Map<String, Value>>())
 }
 
-/// Marks every exporting glyph whose master layers are not compatible as not exporting, so the
-/// interpolation keeps going without it; answers their names.
-fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace) -> Result<Vec<String>> {
+/// A glyph the instances leave out.
+struct LeftOut {
+    name: String,
+    /// The glyph that cannot be interpolated and that this one draws, at any depth; `None` when it is
+    /// this glyph that cannot be.
+    draws: Option<String>,
+}
+
+/// Marks every exporting glyph whose master layers are not compatible as not exporting, and with it
+/// the glyphs drawn from it at any depth, so the interpolation keeps going without them and no
+/// instance names a glyph it lacks; answers them. For a compiled instance only the exporting ones
+/// are listed, as the others are not in it anyway.
+fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace, kind: Kind) -> Result<Vec<LeftOut>> {
     let scope = MasterPairs { masters: ds.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
     let mut names = Vec::new();
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
@@ -381,12 +396,52 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace) -> 
             names.push(g.name.clone());
         }
     }
-    for name in &names {
-        if let Some(mut g) = font.glyphs.get_mut(name) {
+    let out = if names.is_empty() { Vec::new() } else { with_users(font, names, kind) };
+    for left in &out {
+        if let Some(mut g) = font.glyphs.get_mut(&left.name) {
             g.export = false;
         }
     }
-    Ok(names)
+    Ok(out)
+}
+
+/// The glyphs `names`, then the glyphs that use one of them, directly or through another.
+///
+/// A compiled instance reads the font with its corners, caps, segments, brushes, smart and pinned
+/// components already drawn into each master, so there only the remaining components count. A UFO
+/// instance keeps them all, so a glyph whose corner is left out goes too.
+fn with_users(font: &Font, names: Vec<String>, kind: Kind) -> Vec<LeftOut> {
+    let read = match kind {
+        Kind::Font(_) => glyphcraft_compile::prepare_source(font, &mut Vec::new()),
+        Kind::Ufo => Cow::Borrowed(font),
+    };
+    let mut users: HashMap<&str, Vec<&str>> = HashMap::new();
+    for g in read.glyphs.iter().filter(|g| g.export || kind == Kind::Ufo) {
+        // Backup layers are in no instance.
+        for l in g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.is_empty()) {
+            let components = l.shapes.iter().filter_map(|s| match s {
+                Shape::Component(c) => Some(c.glyph.as_str()),
+                _ => None,
+            });
+            let attached = l.info.hints.iter().filter(|_| kind == Kind::Ufo).filter_map(|h| used_glyph(h).map(|(_, name)| name));
+            for used in components.chain(attached) {
+                users.entry(used).or_default().push(&g.name);
+            }
+        }
+    }
+    let mut seen: HashSet<String> = names.iter().cloned().collect();
+    let mut out: Vec<LeftOut> = names.into_iter().map(|name| LeftOut { name, draws: None }).collect();
+    let mut next = 0;
+    while let Some(left) = out.get(next) {
+        next += 1;
+        let root = left.draws.clone().unwrap_or_else(|| left.name.clone());
+        for user in users.get(left.name.as_str()).cloned().unwrap_or_default() {
+            if seen.insert(user.to_string()) {
+                out.push(LeftOut { name: user.to_string(), draws: Some(root.clone()) });
+            }
+        }
+    }
+    out
 }
 
 // ---------- UFO instances ----------
@@ -469,7 +524,7 @@ fn build_ufos(
             ));
             continue;
         }
-        let (made, notes) = generated_font(p, font, job.index).map_err(|e| match e {
+        let (made, notes) = generated_font(p, font, job.index, steps.round).map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{label}`: {message}")),
             other => other,
         })?;
@@ -606,9 +661,7 @@ fn finish(
     warnings: &mut Vec<String>,
 ) -> Result<Font> {
     let mut made = made;
-    for name in skipped {
-        made.glyphs.remove(name);
-    }
+    remove_glyphs(&mut made, &names_in_instance(font, inst, skipped));
     let mut made = run_steps(made, steps, label, warnings)?;
     made.source.ufo_version = Some(steps.ufo_version);
     let lone = font.masters.len() == 1 && font.master_at(&inst.location).is_some();
@@ -672,6 +725,53 @@ fn finish(
     }
     custom_params(&mut made, inst, label, warnings);
     Ok(made)
+}
+
+/// The names the drawings of the glyphs `skipped` have in the instance `inst`: where a designspace
+/// rule swaps a glyph with another, its drawing is under the other's name.
+fn names_in_instance(font: &Font, inst: &Instance, skipped: &[String]) -> HashSet<String> {
+    let rules = glyphcraft_model::is_ufo_family(font.source.format).then(|| doc_rules::document_rules(font)).flatten();
+    let renamed = match rules {
+        Some(rules) if !skipped.is_empty() => {
+            // As the interpolation swapped them, among the glyphs of the default source.
+            let origin =
+                Designspace::for_static(font, &inst.location).ok().and_then(|(ds, declared)| declared.or_else(|| Some(ds.origin()?.id.clone())));
+            let mut glyphs: Vec<std::sync::Arc<glyphcraft_model::Glyph>> =
+                font.glyphs.iter().filter(|g| origin.as_deref().is_none_or(|id| g.layer(id).is_some())).cloned().collect();
+            let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+            let swaps = doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
+            doc_rules::apply_swaps(&mut glyphs, &swaps).renamed
+        }
+        _ => HashMap::new(),
+    };
+    skipped.iter().map(|name| renamed.get(name).unwrap_or(name).clone()).collect()
+}
+
+/// Takes the glyphs `gone` out of an instance, with the kerning pairs and the group entries that
+/// name them. Their kerning groups lose them with the glyphs.
+fn remove_glyphs(made: &mut Font, gone: &HashSet<String>) {
+    if gone.is_empty() {
+        return;
+    }
+    for name in gone {
+        // The instance may already lack it: a glyph without a layer in the default source.
+        let _ = made.remove_glyph(name);
+    }
+    let kerning = std::sync::Arc::make_mut(&mut made.kerning);
+    for table in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical] {
+        for m in &mut table.0 {
+            for f in &mut m.firsts {
+                f.seconds.retain(|(second, _)| !gone.contains(second));
+            }
+            m.firsts.retain(|f| !gone.contains(&f.first) && !f.seconds.is_empty());
+        }
+        table.0.retain(|m| !m.firsts.is_empty());
+    }
+    if made.groups.iter().any(|g| g.members.iter().any(|m| gone.contains(m))) {
+        for g in std::sync::Arc::make_mut(&mut made.groups) {
+            g.members.retain(|m| !gone.contains(m));
+        }
+    }
 }
 
 /// The PostScript weight name fontMath gives an interpolated OS/2 weight class: the class rounded
@@ -845,7 +945,9 @@ fn entries(v: &PValue) -> Vec<String> {
 
 /// Reencode Glyphs (`name=hex` or `name=hex,hex`, or `name=` to clear), as glyphsLib applies it: a
 /// code point another glyph has as its first is taken from that glyph with all of its code points,
-/// and the entry's code points come first among the named glyph's.
+/// and the entry's code points come first among the named glyph's. Which glyph has a code point is
+/// read once, before the first entry, so of two entries that swap two code points the second takes
+/// away what the first gave, as in glyphsLib; a warning says so.
 fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<String>) {
     let mut cmap: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for g in made.glyphs.as_arcs().iter() {
@@ -853,6 +955,7 @@ fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<St
             cmap.insert(u, g.name.clone());
         }
     }
+    let mut given: HashSet<String> = HashSet::new();
     for entry in list {
         let Some((name, hex)) = entry.split_once('=').filter(|(_, hex)| !hex.contains('=')) else {
             warnings.push(format!("instance `{label}`: Reencode Glyphs entry `{entry}` is not `name=code`; it was skipped"));
@@ -878,9 +981,15 @@ fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<St
             if let Some(previous) = cmap.get(code)
                 && let Some(mut g) = made.glyphs.get_mut(previous)
             {
+                if previous != name && given.contains(previous) && !g.unicodes.is_empty() {
+                    warnings.push(format!(
+                        "instance `{label}`: Reencode Glyphs entry `{entry}` takes a code point `{previous}` had, and with it the ones an earlier entry gave `{previous}`"
+                    ));
+                }
                 g.unicodes.clear();
             }
         }
+        given.insert(name.to_string());
         if let Some(mut g) = made.glyphs.get_mut(name)
             && !g.unicodes.starts_with(&codes)
         {
@@ -1420,6 +1529,71 @@ mod tests {
         assert!(s.execute("font.instantiate", &json!({ "input": ds, "updateNameTable": true })).is_err(), "an option of compiled fonts");
         assert!(s.execute("font.instantiate", &json!({ "input": ds, "inPlace": true })).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Adds `C`, which draws `B`, and `D`, which draws `C`, to the UFO at `dir`, with a group of all
+    /// four letters and the kerning of `A` before each of `A`, `B` and `D`.
+    fn add_composites_and_kerning(dir: &Path, kern: i32) {
+        let write = |rel: &str, text: String| std::fs::write(dir.join(rel), text).unwrap();
+        let entry = |name: &str| format!("<key>{name}</key><string>{name}_.glif</string>");
+        write("glyphs/contents.plist", format!("{PLIST}<dict>{}</dict></plist>\n", ["A", "B", "C", "D"].map(entry).concat()));
+        write("glyphs/C_.glif", glif("C", "0043", 500, "<component base=\"B\"/>"));
+        write("glyphs/D_.glif", glif("D", "0044", 500, "<component base=\"C\"/>"));
+        let members = ["A", "B", "C", "D"].map(|n| format!("<string>{n}</string>")).concat();
+        write("groups.plist", format!("{PLIST}<dict><key>letters</key><array>{members}</array></dict></plist>\n"));
+        let pairs = ["A", "B", "D"].map(|n| format!("<key>{n}</key><integer>{kern}</integer>")).concat();
+        write(
+            "kerning.plist",
+            format!("{PLIST}<dict><key>A</key><dict>{pairs}</dict><key>B</key><dict><key>A</key><integer>{kern}</integer></dict></dict></plist>\n"),
+        );
+    }
+
+    /// The glyphs drawn from one that cannot be interpolated go with it, and so do its kerning and
+    /// its group entries; kerning is rounded only with `round`.
+    #[test]
+    fn instantiate_source_names_no_glyph_it_left_out_and_rounds_kerning_as_asked() {
+        let (dir, ds) = source("left-out");
+        add_composites_and_kerning(&dir.join("Light.ufo"), -10);
+        add_composites_and_kerning(&dir.join("Bold.ufo"), -15);
+        let mut s = Session::new();
+        for (round, kern) in [(true, -12.0), (false, -12.5)] {
+            let r = s.execute("font.instantiate", &json!({ "input": ds, "autohint": false, "round": round })).unwrap();
+            let (font, _) = crate::io::open(&dir.join("instances/Test-Regular.ufo"), None).unwrap();
+            let names: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).filter(|n| n.len() == 1).collect();
+            assert_eq!(names, ["A"], "C and D are drawn from B");
+            let warnings = r["warnings"].to_string();
+            assert!(warnings.contains("`C` draws `B`") && warnings.contains("`D` draws `B`"), "{warnings}");
+            let pairs: Vec<(&str, &str, f64)> = font
+                .kerning
+                .ltr
+                .0
+                .iter()
+                .flat_map(|m| &m.firsts)
+                .flat_map(|f| f.seconds.iter().map(|(second, v)| (f.first.as_str(), second.as_str(), *v)))
+                .collect();
+            assert_eq!(pairs, [("A", "A", kern)], "round: {round}");
+            assert_eq!(font.groups.iter().map(|g| g.members.clone()).collect::<Vec<_>>(), [["A"]]);
+        }
+        // A compiled instance is built without them too.
+        let r =
+            s.execute("font.instantiate", &json!({ "input": ds, "all": true, "to": "ttf", "outputDir": dir.join("ttf"), "timestamp": 0 })).unwrap();
+        assert_eq!(r["results"].as_array().unwrap().len(), 1, "{r}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Where a designspace rule swaps two glyphs, the drawing left out is under the other name.
+    #[test]
+    fn a_glyph_left_out_is_found_under_the_name_a_rule_gave_it() {
+        let mut font = Font::new("Rules");
+        font.source.format = SourceFormat::Designspace;
+        let axis = glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() };
+        std::sync::Arc::make_mut(&mut font.axes).push(axis);
+        let document = r#"<designspace format="5.0"><rules><rule name="r"><conditionset><condition name="Weight" minimum="600" maximum="700"/></conditionset><sub name="A" with="B"/></rule></rules></designspace>"#;
+        std::sync::Arc::make_mut(&mut font.extra).push(Family::Designspace, "document", PValue::String(document.into()));
+        for (at, want) in [(500.0, "A"), (650.0, "B")] {
+            let inst = Instance { location: vec![at], ..Default::default() };
+            assert_eq!(names_in_instance(&font, &inst, &["A".to_string()]), HashSet::from([want.to_string()]), "at {at}");
+        }
     }
 
     #[test]
@@ -2090,5 +2264,12 @@ mod tests {
         assert!(font.glyph("space").unwrap().unicodes.is_empty());
         assert_eq!(font.glyph("b").unwrap().unicodes, [0x62], "an entry with a wrong code point is skipped");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
+
+        // Two code points swapped: glyphsLib's result, with a warning.
+        warnings.clear();
+        reencode(&mut font, &["c=0064".to_string(), "d=0063".to_string()], "Regular", &mut warnings);
+        assert!(font.glyph("c").unwrap().unicodes.is_empty());
+        assert_eq!(font.glyph("d").unwrap().unicodes, [0x63]);
+        assert!(warnings.len() == 1 && warnings[0].contains("`c`"), "{warnings:?}");
     }
 }

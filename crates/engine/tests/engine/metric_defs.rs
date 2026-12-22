@@ -281,3 +281,78 @@ fn truetype_instructions_follow_the_definitions_they_name() {
         assert_eq!(kinds(&s), start, "{id}");
     }
 }
+
+/// The instructions name the main master's zones and stems, so they stay on theirs when another master becomes the main one.
+#[test]
+fn truetype_instructions_follow_a_change_of_the_main_master() {
+    let mut s = Session::with_document();
+    let copy = run(&mut s, "font.master.duplicate", json!({"masters": ["m01"]}))["masters"][0]["id"].as_str().unwrap().to_string();
+    // The second master has no ascender zone; its list is one shorter.
+    run(&mut s, "font.master.setMetric", json!({"masters": [copy], "metric": "ascender", "zone": 0}));
+    let at = |s: &Session, master: &str, name: &str| {
+        let zones = HintSettings::for_master(s.font().unwrap(), master).unwrap().tt_zones;
+        zones.iter().position(|z| z.name == name)
+    };
+    let (ascender, x) = (at(&s, "m01", "ascender").unwrap(), at(&s, "m01", "xHeight").unwrap());
+    s.edit("instructions", |font| {
+        let mut g = font.glyph_mut("I")?;
+        let layer = g.layer_mut(&copy).unwrap();
+        layer.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0))];
+        let snap = |zone: usize, n: usize| {
+            TtInstruction::new(TtKind::Snap { zone: ZoneRef::Index(zone) }, Direction::Vertical, TtPoint::Node(NodeRef::new(0, n)))
+        };
+        set_tt_instructions(layer, &[snap(ascender, 2), snap(x, 3)]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let zones = |s: &Session| -> Vec<TtKind> {
+        let layer = s.font().unwrap().glyph("I").unwrap().layer(&copy).unwrap().clone();
+        tt_instructions(&layer).unwrap().into_iter().map(|(_, t)| t.kind).collect()
+    };
+    let snap = |zone: ZoneRef| TtKind::Snap { zone };
+    let start = zones(&s);
+    let edits = [
+        ("font.master.remove", json!({"masters": ["m01"]})),
+        ("font.master.reorder", json!({"master": copy, "toIndex": 0})),
+        ("font.customParameters.add", json!({"scope": "font", "name": "Get Hints From Master", "value": copy})),
+    ];
+    for (id, p) in &edits {
+        run(&mut s, id, p.clone());
+        let now = at(&s, &copy, "xHeight").unwrap();
+        assert_ne!(now, x, "{id}: the fixture's lists differ");
+        assert_eq!(zones(&s), [snap(ZoneRef::Auto), snap(ZoneRef::Index(now))], "{id}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(zones(&s), start, "{id}");
+    }
+
+    // A master that lists its own zones: matched by name.
+    s.edit("zones", |font| {
+        let list = glyphcraft_engine::model::plist::openstep::parse_value(
+            "({name = xHeight; position = 510; size = 12;}, {name = other; position = 0; size = -10;})",
+        );
+        let master = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == copy).unwrap();
+        master.params.set("TTFZones", list.unwrap());
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.master.remove", json!({"masters": ["m01"]}));
+    assert_eq!(zones(&s), [snap(ZoneRef::Auto), snap(ZoneRef::Index(0))]);
+    run(&mut s, "edit.undo", json!({}));
+
+    // And back, where the master that lists its own goes.
+    run(&mut s, "font.master.reorder", json!({"master": copy, "toIndex": 0}));
+    let kept = "m01";
+    s.edit("instructions", |font| {
+        let mut g = font.glyph_mut("I")?;
+        let from = g.layer(&copy).unwrap().clone();
+        let layer = g.layer_mut(kept).unwrap();
+        layer.shapes = from.shapes;
+        layer.info.hints = from.info.hints.clone();
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.master.remove", json!({"masters": [copy]}));
+    let layer = s.font().unwrap().glyph("I").unwrap().layer(kept).unwrap().clone();
+    let now: Vec<TtKind> = tt_instructions(&layer).unwrap().into_iter().map(|(_, t)| t.kind).collect();
+    assert_eq!(now, [snap(ZoneRef::Auto), snap(ZoneRef::Index(x))]);
+}

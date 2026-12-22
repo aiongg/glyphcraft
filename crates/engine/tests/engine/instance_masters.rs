@@ -276,6 +276,37 @@ fn fonts_open_as_masters_through_add_other_font() {
 }
 
 #[test]
+fn a_master_from_a_font_with_other_kerning_groups_keeps_its_values() {
+    let mut s = two_fonts();
+    let group = |s: &mut Session, document: usize, groups: [(&str, &str); 3]| {
+        run(s, "document.activate", json!({"index": document}));
+        s.edit("groups", |f| {
+            for (glyph, group) in groups {
+                f.glyph_mut(glyph)?.kern_groups.right = Some(group.into());
+            }
+            Ok(())
+        })
+        .unwrap();
+    };
+    group(&mut s, 0, [("T", "T"), ("A", "A"), ("V", "V")]);
+    group(&mut s, 1, [("T", "Top"), ("A", "Top"), ("V", "Vee")]);
+    s.edit("kerning", |f| {
+        let ltr = &mut Arc::make_mut(&mut f.kerning).ltr;
+        ltr.set("m01", "@MMK_L_Top", "o", -60.0);
+        ltr.set("m01", "@MMK_L_Vee", "o", -40.0);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let out = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 1, "master": "Black"}]}));
+    let id = out["masters"][0]["id"].as_str().unwrap();
+    let value = |first: &str| font(&s).kerning.ltr.get(id, first, "o");
+    assert_eq!([value("T"), value("A")], [Some(-80.0), Some(-60.0)], "T has a pair of its own");
+    assert_eq!([value("@MMK_L_V"), value("@MMK_L_Vee"), value("@MMK_L_Top")], [Some(-40.0), None, None]);
+    assert!(out["warnings"].to_string().contains("other kerning groups"), "{out}");
+}
+
+#[test]
 fn generate_instances_opens_a_one_master_document_per_instance() {
     let mut s = thin_bold();
     s.edit("parameters", |f| {

@@ -26,6 +26,8 @@ use glyphcraft_model::axes::{design_value, whole};
 use glyphcraft_model::plist::{Dict, Num, Str, Value as Plist};
 use glyphcraft_model::{Family, Font, Param, Shape, fc_keys};
 
+use crate::Result;
+
 const LOCAL_INTERPOLATION: &str = "Local Interpolation";
 
 /// The parameters whose value holds feature code that can name an axis.
@@ -441,7 +443,7 @@ fn edit_shape(shape: &mut Shape, edit: TagEdit) {
 
 /// The curves and component locations in every layer and background. Glyphs that name the axis
 /// nowhere stay shared.
-fn edit_glyphs(font: &mut Font, edit: TagEdit) {
+pub(super) fn edit_glyphs(font: &mut Font, edit: TagEdit) {
     let tag = edit.tag();
     let named = |shapes: &[Shape]| shapes.iter().any(|s| shape_names(s, tag));
     for gi in 0..font.glyphs.len() {
@@ -480,6 +482,17 @@ pub(super) fn edit_document(font: &mut Font, name: &str, to: Option<&str>) {
     if let Some(next) = next {
         Arc::make_mut(&mut font.extra).insert(Family::Designspace, "document", Plist::String(Str::new(next)));
     }
+}
+
+/// Puts the design coordinates that the rules of the kept designspace document state for the axis
+/// `name` through `moved`, minimum and maximum changing places when `reverses`. A document that does
+/// not parse stays as it is; an error of `moved` changes nothing.
+pub(super) fn move_document_rules(font: &mut Font, name: &str, reverses: bool, moved: impl FnMut(f64) -> Result<f64>) -> Result<()> {
+    let Some(text) = font.extra.get(Family::Designspace, "document").and_then(Plist::as_str) else { return Ok(()) };
+    if let Some(next) = glyphcraft_io_ufo::designspace::move_rules(text, name, reverses, moved)? {
+        Arc::make_mut(&mut font.extra).insert(Family::Designspace, "document", Plist::String(Str::new(next)));
+    }
+    Ok(())
 }
 
 // ── Feature code ────────────────────────────────────────────────────────────────────────────────

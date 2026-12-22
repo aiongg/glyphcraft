@@ -93,6 +93,8 @@
 //! pairs::plan_paste(font: &Font, Direction, master: &str, pairs: &[NewPair]) -> PastePlan
 //! pairs::apply_paste(table: &mut KernTable, Direction, master: &str, pairs: &[NewPair], &PastePlan, overwrite: bool)
 //! pairs::delete_pairs(table: &mut KernTable, master: &str, pairs: &[(Side, Side)]) -> Vec<bool>
+//! SideGroups { first, second: HashMap<&str, &str> }: of(glyphs: &[Arc<Glyph>], Direction) -> SideGroups
+//! regrouped(kerning: &MasterKerning, from: &SideGroups, to: &SideGroups, glyphs: &[&str]) -> Option<Regrouped { kerning, flattened: bool }>
 //! ```
 
 pub mod groups;
@@ -100,6 +102,7 @@ pub mod locks;
 pub mod lookup;
 pub mod maintain;
 pub mod pairs;
+pub mod regroup;
 pub mod sides;
 
 #[cfg(test)]
@@ -112,6 +115,7 @@ pub use maintain::{
     Absorbed, CompressReport, Kept, KeptWhy, Lift, MAX_COMPRESS_RUNS, MaintainError, Obsolete, Pair, Removed, RenameReport, RenameScope, Shadowed,
     check_editable, clean_up, compress, compress_while, obsolete_pairs, rename_group,
 };
+pub use regroup::{MAX_REGROUPED_PAIRS, Regrouped, SideGroups, regrouped};
 pub use sides::{GroupSide, Side, SideError, facing, prefix};
 
 use std::collections::HashSet;

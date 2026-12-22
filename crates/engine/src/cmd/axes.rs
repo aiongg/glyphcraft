@@ -381,7 +381,7 @@ fn shared_location_warnings(font: &Font) -> Vec<String> {
 // ── Rewriting locations and parameters ──────────────────────────────────────────────────────────
 
 /// Where each axis of the edited list comes from: `Some(old index)`, or `None` for a new axis.
-struct Remap(Vec<Option<usize>>);
+pub(super) struct Remap(pub(super) Vec<Option<usize>>);
 
 impl Remap {
     fn location(&self, old: &[f64]) -> Vec<f64> {
@@ -391,7 +391,7 @@ impl Remap {
     /// An intermediate layer's coordinates; a missing entry inherits the master's value, so
     /// trailing ones are left out. A layer that had coordinates keeps at least one entry and so
     /// stays an intermediate layer.
-    fn coordinates(&self, old: &[Option<f64>]) -> Vec<Option<f64>> {
+    pub(super) fn coordinates(&self, old: &[Option<f64>]) -> Vec<Option<f64>> {
         if old.is_empty() {
             return Vec::new();
         }
@@ -407,7 +407,7 @@ impl Remap {
 
     /// An alternate layer's ranges; a missing entry is open. A layer that had ranges keeps at
     /// least one, so it stays an alternate layer (`[]` when every bound is gone).
-    fn rules(&self, old: &[AxisRule]) -> Vec<AxisRule> {
+    pub(super) fn rules(&self, old: &[AxisRule]) -> Vec<AxisRule> {
         if old.is_empty() {
             return Vec::new();
         }

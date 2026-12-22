@@ -380,18 +380,39 @@ fn rebase(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: 
     })
 }
 
-/// Keeps the images of `font`, copied out of the document at `from` (`None`: never saved), naming the same files in the
-/// document at `to`: relative to its folder, or absolute when it was never saved. Not for the UFO family, whose images are
-/// named inside the UFO.
-pub(crate) fn carry_image_paths(font: &mut glyphcraft_model::Font, from: Option<&Path>, to: Option<&Path>) {
-    if let Some(to) = to {
-        rebase_image_paths(font, from, to);
-        return;
+/// A document's file and whether bare image names in it are files of its UFO's `images/` folder.
+#[derive(Clone, Copy)]
+pub(crate) struct ImageBase<'a> {
+    /// `None`: never saved.
+    pub path: Option<&'a Path>,
+    pub in_ufo: bool,
+}
+
+impl<'a> ImageBase<'a> {
+    pub fn of(doc: &'a crate::DocState) -> Self {
+        let ufo = glyphcraft_model::is_ufo_family;
+        ImageBase { path: doc.path.as_deref(), in_ufo: ufo(doc.file_format()) && ufo(doc.font.source.format) }
     }
-    let Some(base) = from.and_then(|p| std::path::absolute(p).ok()).and_then(|p| p.parent().map(Path::to_path_buf)) else { return };
+}
+
+/// Keeps the images of `font`, copied out of the document `from`, naming the same files on disk in the document `to`:
+/// relative to its folder, or absolute when it was never saved. The names of files inside a UFO stay
+/// ([`crate::image_carry::keyed`] takes those along).
+pub(crate) fn carry_image_paths(font: &mut glyphcraft_model::Font, from: ImageBase<'_>, to: ImageBase<'_>) {
+    let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let (old, new) = (from.path.and_then(folder), to.path.and_then(folder));
     rewrite_image_paths(font, |stored| {
-        let usable = !stored.is_empty() && !stored.contains('\0');
-        usable.then(|| normalize(&base.join(stored))).flatten()?.to_str().map(str::to_string)
+        if stored.is_empty() || stored.contains('\0') || (from.in_ufo && !crate::image_carry::on_disk(stored)) {
+            return None;
+        }
+        let moved = match (&old, &new) {
+            (Some(old), Some(new)) if old == new => None,
+            (old, Some(new)) => relative_to(stored, old.as_deref(), new),
+            (Some(old), None) => normalize(&old.join(stored)).and_then(|p| p.to_str().map(str::to_string)),
+            (None, None) => None,
+        };
+        let moved = moved.unwrap_or_else(|| stored.to_string());
+        Some(if to.in_ufo { crate::image_carry::disk_path(moved) } else { moved })
     });
 }
 
