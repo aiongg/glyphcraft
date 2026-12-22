@@ -97,6 +97,7 @@ mod glyph_set;
 pub mod glyph_sources;
 mod glyph_sources_query;
 pub mod guide;
+mod help;
 mod hint_describe;
 mod hint_display;
 mod hint_import;
@@ -360,6 +361,10 @@ pub struct CommandInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
     /// `[{name, optional, type, alternative?, choices?, default?}]` from the params doc; only in detailed listings.
+    /// The command's text in `spec/help.toml`; only in detailed listings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<&'static str>,
+    /// `[{name, optional, type, choices?, default?}]` from the params doc; only in detailed listings.
     #[serde(rename = "paramKeys", skip_serializing_if = "Option::is_none")]
     pub param_keys: Option<Vec<serde_json::Value>>,
     /// `[{name, optional}]`, the top-level keys of the result; only in detailed listings.
@@ -417,15 +422,17 @@ impl CommandSpec {
             writes_files: self.writes_files,
             enabled: e.is_ok(),
             disabled_reason: e.err(),
+            help: None,
             param_keys: None,
             result_keys: None,
             input_schema: None,
         }
     }
 
-    /// [`CommandSpec::info`] with the parameter keys, result keys and JSON Schema read from the params doc.
+    /// [`CommandSpec::info`] with the help text, and the parameter keys, result keys and JSON Schema read from the params doc.
     pub fn info_detailed(&self, s: &Session) -> CommandInfo {
         let mut info = self.info(s);
+        info.help = crate::help::text(self.id);
         let doc = crate::params_doc::parse(self.params);
         info.param_keys = Some(doc.param_keys_json());
         info.result_keys = Some(doc.result_keys_json());
@@ -509,6 +516,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile::specs,
     meta::specs,
     command_search::specs,
+    help::specs,
     session::specs,
     inspect::specs,
     layer::specs,

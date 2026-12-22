@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Search Commands",
         [],
         None,
-        "{text?: string (at most 1024 bytes; empty lists the commands run last), limit?: integer 1–1000 (default 50), includeDisabled?: bool (default true)} → {results: [{id, label, menu, shortcut, enabled, reason?, score, host?: true}]}: the engine commands, and the window's (those commands.list {host: true} gives, marked `host`, which the window runs) while no window has handed its own list over, in which every word of `text` starts a word of the label, the menu path or the id (split at dots and capital letters), ignoring case, best first. A label word counts 3, a menu word 2, an id word 1, a label that starts with the text 5, and each of the last 20 distinct commands run 2; ties go to the command run last, then the shorter label. With no text the score is 20 for the command run last, down to 1 for the twentieth. `enabled` and `reason` are the command's own enabled rule, as `commands.list` gives them, without any selection; a window command is always enabled",
+        "{text?: string (at most 1024 bytes; empty lists the commands run last), limit?: integer 1–1000 (default 50), includeDisabled?: bool (default true)} → {results: [{id, label, menu, shortcut, enabled, reason?, help?, score, host?: true}]}: the engine commands, and the window's (those commands.list {host: true} gives, marked `host`, which the window runs) while no window has handed its own list over, in which every word of `text` starts a word of the label, the menu path or the id (split at dots and capital letters), ignoring case, best first. A label word counts 3, a menu word 2, an id word 1, a label that starts with the text 5, and each of the last 20 distinct commands run 2; ties go to the command run last, then the shorter label. With no text the score is 20 for the command run last, down to 1 for the twentieth. `help` is the command's text for a person, where one is written. `enabled` and `reason` are the command's own enabled rule, as `commands.list` gives them, without any selection; a window command is always enabled",
         always,
         search
     )]
@@ -135,6 +135,9 @@ fn search(s: &mut Session, v: &Value) -> Result<Value> {
             "score": score,
         });
         if let Value::Object(m) = &mut entry {
+            if let Some(help) = crate::help::text(hit.id()) {
+                m.insert("help".into(), json!(help));
+            }
             if let Some(reason) = refused {
                 m.insert("reason".into(), json!(reason));
             }
