@@ -177,33 +177,66 @@ pub fn prepare(glyphs: &[ResolvedGlyph], s: &Settings, warnings: &mut Vec<String
     let decompose: Vec<bool> = glyphs.iter().map(|g| must_decompose(g, s.flavour)).collect();
     let mut memo: HashMap<usize, Vec<BezPath>> = HashMap::new();
     let mut expansion = Expansion::new(s.max_expanded);
-    let mut out = Vec::with_capacity(glyphs.len());
+    // Decomposition shares one budget over the glyphs, so it runs first, in glyph order, up to the
+    // first glyph it refuses; a glyph before that one may still fail below, and is then the first.
+    let mut drawn = Vec::with_capacity(glyphs.len());
+    let mut refused = None;
     for (i, g) in glyphs.iter().enumerate() {
         crate::check_stop()?;
-        let contours = if decompose.get(i) == Some(&true) && s.single_precision {
-            let mut out = Vec::new();
-            let mut budget = MAX_OUTLINE_ELEMENTS;
-            decomposed_single(
-                glyphs,
-                &index,
-                i,
-                None,
-                0,
-                &mut Walk { out: &mut out, budget: &mut budget, expansion: &mut expansion, name: &g.name },
-            )?;
-            out
-        } else if decompose.get(i) == Some(&true) {
-            decomposed(glyphs, &index, &decompose, i, 0, &mut memo, &mut expansion)?
-        } else if !g.components.is_empty() {
-            out.push(composite(g)?);
-            continue;
-        } else {
-            g.contours.clone()
+        let mut draw = || -> Result<Drawn, CompileError> {
+            Ok(if decompose.get(i) == Some(&true) && s.single_precision {
+                let mut out = Vec::new();
+                let mut budget = MAX_OUTLINE_ELEMENTS;
+                decomposed_single(
+                    glyphs,
+                    &index,
+                    i,
+                    None,
+                    0,
+                    &mut Walk { out: &mut out, budget: &mut budget, expansion: &mut expansion, name: &g.name },
+                )?;
+                Drawn::Contours(out)
+            } else if decompose.get(i) == Some(&true) {
+                Drawn::Contours(decomposed(glyphs, &index, &decompose, i, 0, &mut memo, &mut expansion)?)
+            } else if !g.components.is_empty() {
+                Drawn::Done(composite(g)?)
+            } else {
+                Drawn::Contours(g.contours.clone())
+            })
         };
-        let contours = if s.remove_overlap { without_overlaps(g, contours, s.overlap_time_limit, warnings) } else { contours };
-        out.push(simple(g, contours, s, warnings)?);
+        match draw() {
+            Ok(d) => drawn.push((g, d)),
+            Err(e) => {
+                refused = Some(e);
+                break;
+            }
+        }
     }
-    Ok(out)
+    let out = crate::parallel::per_glyph(
+        &drawn,
+        |(g, _)| g.name.as_str(),
+        || (),
+        |(), (g, drawn), warnings| match drawn {
+            Drawn::Done(done) => Ok(done.clone()),
+            Drawn::Contours(contours) => {
+                let contours = contours.clone();
+                let contours = if s.remove_overlap { without_overlaps(g, contours, s.overlap_time_limit, warnings) } else { contours };
+                simple(g, contours, s, warnings)
+            }
+        },
+        warnings,
+    )?;
+    match refused {
+        Some(e) => Err(e),
+        None => Ok(out),
+    }
+}
+
+/// A glyph after decomposition.
+enum Drawn {
+    Done(Prepared),
+    /// Contours still to have their overlaps removed and their curves converted.
+    Contours(Vec<BezPath>),
 }
 
 /// A composite as it is written, after the checks `glyf` needs.

@@ -27,6 +27,16 @@ no binary output of any reference was inspected.
 Each stage consumes only earlier stages' results. Stages 3 and 5 are per-glyph and run in parallel
 (fontc's work graph does the same); stage 8 is the only one that sees every table.
 
+**Threads** (`compile.pipelineStages`, `compile.reproducibleOutput`). Outline overlap removal and
+curve conversion, static `CFF ` charstrings and their hints, the variable fonts' point conversion,
+`gvar` deltas, `CFF2` deltas and hints, the planning of interpolation curves and the glyph loop of a
+static instance run one job per glyph on up to every core (`Options::threads`, the CLI's `--jobs`;
+one thread in the browser). The font, the warnings (in glyph order) and the error (that of the first
+glyph in order) do not depend on the number of threads. Budgets that glyphs share are charged in
+glyph order: decomposition runs before the jobs, and a glyph whose curve planning does not fit what
+is left is planned again in its turn. A cancel reaches every thread, and a panic in a job is an
+error naming the glyph.
+
 ### 1.1 Preflight
 
 Input: the source model plus export options. Output: a list of errors and warnings, or a go.

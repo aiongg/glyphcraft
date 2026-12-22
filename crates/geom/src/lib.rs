@@ -12,6 +12,7 @@ pub mod cu2qu_multi;
 pub mod curvature;
 pub mod expr;
 pub mod fit;
+pub mod parallel;
 pub mod qu2cu;
 pub mod segment;
 pub mod spiro;
