@@ -127,8 +127,8 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
             let Some(a) = doc.art.get(*art) else { return };
             let use_el = format!(
                 "<use xlink:href=\"#a{art}\" href=\"#a{art}\" transform=\"matrix({s} 0 0 {ns} {x} {y})\"/>",
-                s = num(*scale),
-                ns = num(-scale),
+                s = factor(*scale),
+                ns = factor(-scale),
                 x = num(*x),
                 y = num(*y),
             );
