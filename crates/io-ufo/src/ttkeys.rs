@@ -36,8 +36,10 @@ use std::fmt::Write as _;
 use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
 use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY, PREP_TABLE_ASSEMBLY};
 use glyphcraft_hinting::{MAX_CONTROL_TEXT, MAX_CVT_ENTRIES};
-use glyphcraft_model::{Font, Layer, Master, NodeKind, Params, Shape};
+use glyphcraft_model::{Family, Font, Layer, Master, NodeKind, Params, Shape};
 use glyphcraft_plist::{Dict, Num, Number, Str, Value};
+
+use crate::glyphkeys::ORIGINAL_WIDTH;
 
 /// The key, in a GLIF lib and in `lib.plist`.
 pub(crate) const INSTRUCTIONS: &str = "public.truetype.instructions";
@@ -127,10 +129,10 @@ pub(crate) fn glyph_to_model(v: &Value) -> Result<String, String> {
 
 /// The `public.truetype.instructions` of a GLIF: the layer's imported program while it belongs
 /// to the outline and the layer has an id. `kept` is the value read from disk, written as it was
-/// while it says the same.
-pub(crate) fn glyph_to_ufo(font: &Font, layer: &Layer, kept: Option<&Value>) -> Option<Value> {
+/// while it says the same. `width` is the advance the file states, which the id names.
+pub(crate) fn glyph_to_ufo(font: &Font, layer: &Layer, width: f64, kept: Option<&Value>) -> Option<Value> {
     let ImportedProgram::Current(assembly) = imported_program(layer) else { return None };
-    let id = outline_id(font, layer)?;
+    let id = outline_id_at(font, layer, width)?;
     if let Some(k) = kept
         && glyph_program(k).is_ok_and(|p| p.assembly == assembly && p.id == id)
     {
@@ -157,7 +159,7 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
             let Some(v) = l.info.user_data.get(INSTRUCTIONS) else { continue };
             let reason = match glyph_program(v) {
                 Err(e) => e,
-                Ok(p) if outline_id(font, l).as_deref() != Some(p.id) => "its id does not match the outline".to_string(),
+                Ok(p) if outline_id_at(font, l, file_width(l)).as_deref() != Some(p.id) => "its id does not match the outline".to_string(),
                 Ok(_) => "the outline cannot be written as a TrueType glyph point for point".to_string(),
             };
             found.push(format!("`{}` ({reason})", g.name));
@@ -180,10 +182,23 @@ pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
     vec![format!("this TrueType hinting was kept as it is but will not be compiled: {list}")]
 }
 
+/// The advance the GLIF a layer was read from states: 0 for a non-spacing mark whose width is in
+/// the lib ([`crate::glyphkeys`]).
+fn file_width(l: &Layer) -> f64 {
+    let kept = l.extra.get(Family::Ufo, "lib").and_then(Value::as_dict);
+    let typed = kept.is_some_and(|d| d.get(ORIGINAL_WIDTH).is_some()) && l.info.user_data.get(ORIGINAL_WIDTH).is_none();
+    if typed { 0.0 } else { l.width }
+}
+
 /// The `HashPointPen` id of the TrueType glyph the layer makes, or `None` when the layer is not
 /// one a TrueType glyph is made of point for point.
 pub fn outline_id(font: &Font, layer: &Layer) -> Option<String> {
-    let mut text = format!("w{}", round(layer.width)?);
+    outline_id_at(font, layer, layer.width)
+}
+
+/// [`outline_id`] for a file that states the advance `width`.
+fn outline_id_at(font: &Font, layer: &Layer, width: f64) -> Option<String> {
+    let mut text = format!("w{}", round(width)?);
     draw(font, layer, &mut text, 0)?;
     if text.len() < HASH_FROM {
         return Some(text);
@@ -392,9 +407,12 @@ fn master_programs(m: &Master) -> Option<FontPrograms> {
 
 /// Whether the master's TrueType parameters and `maxp` values go to `public.truetype.instructions`
 /// of a UFO whose `lib.plist` as read is `kept`: they do unless that file held them as
-/// glyphsLib's master parameters.
+/// glyphsLib's master parameters, the user data has a dictionary the reader could not use (which
+/// is written as it is), or the reader could not use the one they make.
 pub(crate) fn writes_font_key(m: &Master, kept: &Dict, master_param_prefix: &str) -> bool {
-    master_programs(m).is_some() && !PARAMS.iter().any(|n| kept.get(&format!("{master_param_prefix}{n}")).is_some())
+    m.user_data.get(INSTRUCTIONS).is_none_or(|v| font_programs(v).is_ok())
+        && font_to_ufo(m, None).is_some_and(|v| font_programs(&v).is_ok())
+        && !PARAMS.iter().any(|n| kept.get(&format!("{master_param_prefix}{n}")).is_some())
 }
 
 /// The master's parameters without those [`font_to_ufo`] writes.

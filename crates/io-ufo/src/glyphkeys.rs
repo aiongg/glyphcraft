@@ -33,7 +33,7 @@
 //! **Reading is checked by writing**, as in [`crate::libkeys`]: [`read`] types a key only when
 //! the writer gives back the same value for it; the others stay user data, written as they are.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::{
     Annotation, Family, Font, Glyph, Hint, Layer, MAX_ANNOTATIONS, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, Master, PaletteEntry,
@@ -49,7 +49,7 @@ const SUB_CATEGORY: &str = "com.schriftgestaltung.Glyphs.subCategory";
 const SCRIPT: &str = "com.schriftgestaltung.Glyphs.script";
 pub(crate) const EXPORT: &str = "com.schriftgestaltung.Glyphs.Export";
 const LAST_CHANGE: &str = "com.schriftgestaltung.Glyphs.lastChange";
-const ORIGINAL_WIDTH: &str = "com.schriftgestaltung.Glyphs.originalWidth";
+pub(crate) const ORIGINAL_WIDTH: &str = "com.schriftgestaltung.Glyphs.originalWidth";
 const GLYPH_METRICS: [&str; 3] = [
     "com.schriftgestaltung.Glyphs.glyph.leftMetricsKey",
     "com.schriftgestaltung.Glyphs.glyph.rightMetricsKey",
@@ -357,9 +357,13 @@ fn annotation_from_ufo(v: &Value) -> Option<Annotation> {
     .filter(|a| a.angle.is_finite() && a.width.is_finite())
 }
 
+/// The UFO layer the writer puts each layer in, for the layers that share a name with another of
+/// their glyph and so go to one of a name of their own.
+pub(crate) type LayerNames<'a> = HashMap<*const Layer, &'a str>;
+
 /// The colour layer mapping of a master layer: each colour palette layer of its master, in the
 /// glyph's order, with the UFO layer it goes to and its palette index (65535 for the text colour).
-fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer) -> Option<Value> {
+fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer, names: Option<&LayerNames<'_>>) -> Option<Value> {
     if !layer.is_master_layer() {
         return None;
     }
@@ -372,7 +376,10 @@ fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer) -> Option<Value> {
                 PaletteEntry::Index(i) => i,
                 PaletteEntry::Foreground => u16::MAX,
             };
-            let name = crate::ufo::ufo_layer_name(font, l)?;
+            let name = match names.and_then(|n| n.get(&std::ptr::from_ref(l))) {
+                Some(n) => (*n).to_string(),
+                None => crate::ufo::ufo_layer_name(font, l)?,
+            };
             Some(Value::Array(Array { items: vec![string(&name), int(i64::from(index))], ..Default::default() }))
         })
         .collect();
@@ -407,6 +414,9 @@ pub(crate) struct Glif<'a> {
     pub new: bool,
     /// The GLIF format (identifiers need 2).
     pub format: u32,
+    /// The UFO layers the layers go to, where the writer has placed them; else each goes to the
+    /// one its name gives.
+    pub names: Option<&'a LayerNames<'a>>,
 }
 
 /// The lib entries glyphsLib's keys give one GLIF, and how its outline is written.
@@ -470,7 +480,7 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
             w.put(EXPORT, Value::Bool(g.export));
         }
         if let Some(t) = i.last_change.as_deref().and_then(last_change_to_ufo)
-            && !last_change_disabled(c.font)
+            && (!last_change_disabled(c.font) || c.had(LAST_CHANGE))
             && c.glyph_level(LAST_CHANGE)
         {
             w.put(LAST_CHANGE, string(&t));
@@ -500,14 +510,15 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
         if !li.annotations.is_empty() {
             w.put(ANNOTATIONS, array(li.annotations.iter().map(annotation_to_ufo).collect()));
         }
-        if l.width > 0.0 && !c.user(ORIGINAL_WIDTH) && (c.had(ORIGINAL_WIDTH) || c.new && is_nonspacing_mark(g)) {
+        if l.width > 0.0 && !c.user(ORIGINAL_WIDTH) && (c.had(ORIGINAL_WIDTH) && may_be_nonspacing_mark(&g.info) || c.new && is_nonspacing_mark(g)) {
             w.zero_width = true;
             w.put(ORIGINAL_WIDTH, number(l.width));
         }
-        if let Some(m) = color_mapping(c.font, g, l) {
+        if let Some(m) = color_mapping(c.font, g, l, c.names) {
             w.put(COLOR_LAYER_MAPPING, m);
         }
-        if let Some(v) = crate::ttkeys::glyph_to_ufo(c.font, l, c.kept().and_then(|d| d.get(crate::ttkeys::INSTRUCTIONS))) {
+        let width = if w.zero_width { 0.0 } else { l.width };
+        if let Some(v) = crate::ttkeys::glyph_to_ufo(c.font, l, width, c.kept().and_then(|d| d.get(crate::ttkeys::INSTRUCTIONS))) {
             w.put(crate::ttkeys::INSTRUCTIONS, v);
         }
     }
@@ -602,10 +613,100 @@ pub(crate) struct UfoLayer<'a> {
     pub parts: &'a [(&'a Glyph, &'a Layer)],
 }
 
+/// The `layerOrderInGlyph` numbers of the `layerinfo.plist`s `infos` (by UFO layer): UFO layer →
+/// glyph → number.
+fn order_numbers(infos: &Dict) -> HashMap<&str, HashMap<&str, i64>> {
+    let mut out: HashMap<&str, HashMap<&str, i64>> = HashMap::new();
+    for (layer, info) in &infos.entries {
+        let lib = info.as_dict().and_then(|d| d.get("lib")).and_then(Value::as_dict);
+        for (k, v) in lib.into_iter().flat_map(|d| &d.entries) {
+            if let (Some(glyph), Some(Num::Int(n))) = (k.as_str().strip_prefix(LAYER_ORDER), v.as_num())
+                && n >= 0
+            {
+                out.entry(layer.as_str()).or_default().entry(glyph).or_insert(n);
+            }
+        }
+    }
+    out
+}
+
+/// The order the reader gives the glyphs' layers from the UFOs as they were read, for telling
+/// whether a glyph's own order needs `layerOrderInGlyph` keys.
+pub(crate) struct LayerOrders<'a> {
+    masters: HashMap<&'a str, MasterOrder<'a>>,
+}
+
+struct MasterOrder<'a> {
+    /// The master's place among those whose layers the reader puts together: the default first.
+    rank: usize,
+    default_layer: String,
+    /// The UFO layers' places in `layercontents.plist`.
+    places: HashMap<&'a str, usize>,
+    numbers: HashMap<&'a str, HashMap<&'a str, i64>>,
+}
+
+impl<'a> LayerOrders<'a> {
+    pub(crate) fn new(font: &'a Font, default_id: &str) -> Self {
+        let own_ufo = |m: &&Master| m.extra.get(Family::Designspace, "layer").is_none();
+        let masters = font.masters.iter().filter(own_ufo).enumerate().map(|(i, m)| {
+            let list = m.extra.get(Family::Ufo, "layercontents.plist").and_then(Value::as_array);
+            let names = list.into_iter().flat_map(|a| &a.items).filter_map(|p| p.as_array()?.items.first()?.as_str());
+            let order = MasterOrder {
+                rank: if m.id == default_id { 0 } else { i + 1 },
+                default_layer: crate::ufo::kept_default_layer(m),
+                places: names.enumerate().map(|(i, n)| (n, i)).collect(),
+                numbers: m.extra.get(Family::Ufo, "layerinfo").and_then(Value::as_dict).map(order_numbers).unwrap_or_default(),
+            };
+            (m.id.as_str(), order)
+        });
+        Self { masters: masters.collect() }
+    }
+
+    /// Whether the files as read give the glyph's layers back in the model's order. Layers no UFO
+    /// layer holds do not count, nor does the order of master layers, which is the masters', or
+    /// that of two layers whose places the files do not tell.
+    fn hold(&self, font: &Font, g: &Glyph) -> bool {
+        struct Found {
+            master: bool,
+            number: Option<i64>,
+            unnumbered: i64,
+            place: Option<(usize, usize)>,
+        }
+        let mut found: Vec<Found> = Vec::with_capacity(g.layers.len());
+        for l in &g.layers {
+            let own = self.masters.get(l.master.as_str());
+            let master = l.is_master_layer();
+            let (name, unnumbered) = if master {
+                (own.map(|o| o.default_layer.clone()).unwrap_or_default(), 0)
+            } else {
+                let Some(name) = crate::ufo::ufo_layer_name(font, l) else { continue };
+                (name, i64::MAX - 1)
+            };
+            let number = own.and_then(|o| o.numbers.get(name.as_str())).and_then(|n| n.get(g.name.as_str())).copied();
+            let place = own.and_then(|o| if master { Some((o.rank, 0)) } else { o.places.get(name.as_str()).map(|p| (o.rank, p + 1)) });
+            found.push(Found { master, number, unnumbered, place });
+        }
+        // With a number on any layer, those without come last ([`read_layer_infos`]).
+        let any = found.iter().any(|f| f.number.is_some());
+        let key = |f: &Found| f.number.unwrap_or(if any { i64::MAX } else { f.unnumbered });
+        let after = |a: &Found, b: &Found| {
+            let by_place = matches!((a.place, b.place), (Some(p), Some(q)) if p > q);
+            !(a.master && b.master) && (key(a) > key(b) || key(a) == key(b) && by_place)
+        };
+        !found.iter().enumerate().any(|(i, b)| found.iter().take(i).any(|a| after(a, b)))
+    }
+}
+
 /// What one UFO layer's `layerinfo.plist` holds, starting from the kept one: its lib gets the
-/// layer id, the glyphs' layer order and the master's user data for the layer. `new` says the
-/// UFO was not read from disk; `kept_lib_plist` is the master's `lib.plist` as read.
-pub(crate) fn layerinfo(font: &Font, master: &Master, layer: &UfoLayer<'_>, new: bool, kept_lib_plist: &Dict) -> Option<Value> {
+/// layer id, the glyphs' layer order and the master's user data for the layer. `orders` is `None`
+/// for a UFO that was not read from disk; `kept_lib_plist` is the master's `lib.plist` as read.
+pub(crate) fn layerinfo(
+    font: &Font,
+    master: &Master,
+    layer: &UfoLayer<'_>,
+    orders: Option<&LayerOrders<'_>>,
+    kept_lib_plist: &Dict,
+) -> Option<Value> {
     let UfoLayer { name, is_default, kept, parts } = *layer;
     let mut info = kept.and_then(Value::as_dict).cloned().unwrap_or_default();
     let mut lib = info.get("lib").and_then(Value::as_dict).cloned().unwrap_or_default();
@@ -619,10 +720,11 @@ pub(crate) fn layerinfo(font: &Font, master: &Master, layer: &UfoLayer<'_>, new:
         }
     }
     for (g, l) in parts {
-        let key = format!("{LAYER_ORDER}{}", g.name);
-        let needed = if new { needs_order(font, g) } else { lib.get(&key).is_some() };
+        // The kept numbers stay while they still give the model's order: they may count layers of
+        // other files, as glyphsLib numbers them.
+        let needed = orders.map_or_else(|| needs_order(font, g), |o| !o.hold(font, g));
         if needed && let Some(i) = g.layers.iter().position(|x| std::ptr::eq(x, *l)) {
-            want.insert(key, int(i64::try_from(i).unwrap_or(i64::MAX)));
+            want.insert(format!("{LAYER_ORDER}{}", g.name), int(i64::try_from(i).unwrap_or(i64::MAX)));
         }
     }
     // A layer lib read from `lib.plist` stays there, and this one stays as read.
@@ -634,18 +736,17 @@ pub(crate) fn layerinfo(font: &Font, master: &Master, layer: &UfoLayer<'_>, new:
             want.insert(k.as_str().to_string(), v.without_spellings());
         }
     }
-    let stale: Vec<String> = lib
-        .entries
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .filter(|k| (*k == LAYER_ID || k.starts_with(LAYER_ORDER) || !reserved(k) && typed_user) && !want.contains_key(*k))
-        .map(str::to_string)
-        .collect();
+    let stale: Vec<String> =
+        lib.entries.iter().map(|(k, _)| k.as_str()).filter(|k| !reserved(k) && typed_user && !want.contains_key(*k)).map(str::to_string).collect();
     for k in stale {
         crate::ufo::patch(&mut lib, &k, None);
     }
-    for (k, v) in want {
-        crate::ufo::patch(&mut lib, &k, Some(v));
+    if lib.is_empty() {
+        lib.entries.extend(want.into_iter().map(|(k, v)| (k.into(), v)));
+    } else {
+        for (k, v) in want {
+            crate::ufo::patch(&mut lib, &k, Some(v));
+        }
     }
     if !lib.is_empty() || had_lib {
         crate::ufo::patch(&mut info, "lib", Some(Value::Dict(lib)));
@@ -725,10 +826,19 @@ fn type_glyph(font: &Font, g: &Glyph, default_id: &str) -> Option<Glyph> {
             .iter()
             .map(|l| {
                 let format = glif_format(l);
-                let w = entries(&Glif { font, glyph: &t, layer: l, background: false, primary: is_primary(l, default_id), new: false, format });
+                let w = entries(&Glif {
+                    font,
+                    glyph: &t,
+                    layer: l,
+                    background: false,
+                    primary: is_primary(l, default_id),
+                    new: false,
+                    format,
+                    names: None,
+                });
                 let bw = l.info.background.as_ref().map(|b| {
                     let stand_in = crate::ufo::background_layer(b, &l.master, l.width);
-                    entries(&Glif { font, glyph: &t, layer: &stand_in, background: true, primary: false, new: false, format })
+                    entries(&Glif { font, glyph: &t, layer: &stand_in, background: true, primary: false, new: false, format, names: None })
                 });
                 (w, bw)
             })
@@ -986,11 +1096,12 @@ fn read_layer_infos(font: &mut Font) {
             }
         }
     }
+    let numbers: Vec<HashMap<&str, HashMap<&str, i64>>> = masters.iter().map(|(_, infos, ..)| order_numbers(infos)).collect();
     for i in 0..font.glyphs.len() {
         let Some(g) = font.glyphs.as_arcs().get(i) else { continue };
         let mut ids: Vec<(usize, String)> = Vec::new();
         let mut order: Vec<(usize, i64)> = Vec::new();
-        for (id, infos, default, _) in &masters {
+        for ((id, infos, default, _), numbers) in masters.iter().zip(&numbers) {
             for (name, info) in &infos.entries {
                 let Some(lib) = info.as_dict().and_then(|d| d.get("lib")).and_then(Value::as_dict) else { continue };
                 let is_default = name.as_str() == default;
@@ -1007,11 +1118,8 @@ fn read_layer_infos(font: &mut Font) {
                 {
                     ids.push((at, new_id.to_string()));
                 }
-                if let Some(n) = lib.get(&format!("{LAYER_ORDER}{}", g.name)).and_then(Value::as_num).and_then(|n| match n {
-                    Num::Int(i) if i >= 0 => Some(i),
-                    _ => None,
-                }) {
-                    order.push((at, n));
+                if let Some(n) = numbers.get(name.as_str()).and_then(|n| n.get(g.name.as_str())) {
+                    order.push((at, *n));
                 }
             }
         }
@@ -1249,6 +1357,15 @@ mod tests {
         assert!(!a.contains("annotations"), "{a}");
         // The other layer's file had the key, so it follows.
         assert!(text(&again, "glyphs.B_ackup/A_.glif").contains("<string>Number</string>"));
+    }
+
+    #[test]
+    fn a_mark_that_becomes_a_letter_gets_its_width_back() {
+        let mut font = ufo::read(&ufo::write(&glyphs_font()).unwrap()).unwrap();
+        font.glyph_mut("B").unwrap().info.category = Some("Letter".into());
+        let files = ufo::write(&font).unwrap();
+        let b = text(&files, "glyphs/B_.glif");
+        assert!(b.contains("<advance width=\"600\"/>") && !b.contains("originalWidth"), "{b}");
     }
 
     #[test]

@@ -40,7 +40,7 @@ impl Renames {
 }
 
 /// `name`, or `name` with the smallest number after it that no group has.
-fn unique(name: String, taken: &HashSet<&str>) -> String {
+fn unique(name: String, taken: &HashSet<String>) -> String {
     if !taken.contains(name.as_str()) {
         return name;
     }
@@ -81,7 +81,14 @@ pub(crate) fn ufo2_renames(groups: &Dict, kerning: Option<&Dict>, glyphs: &HashS
             }
         }
     }
-    let rename = |old: &str, prefix: &str, marker: &str| (old.to_string(), unique(format!("{prefix}{}", old.replace(marker, "")), &names));
+    // A new name is taken for the groups after it too: ufoLib gives `@MMK_L_round` and a `round`
+    // used as a first side one name, which would merge them in the file written back.
+    let mut taken: HashSet<String> = names.iter().map(|n| (*n).to_string()).collect();
+    let mut rename = |old: &str, prefix: &str, marker: &str| {
+        let new = unique(format!("{prefix}{}", old.replace(marker, "")), &taken);
+        taken.insert(new.clone());
+        (old.to_string(), new)
+    };
     Renames {
         first: first.into_iter().map(|g| rename(g, "public.kern1.", "@MMK_L_")).collect(),
         second: second.into_iter().map(|g| rename(g, "public.kern2.", "@MMK_R_")).collect(),

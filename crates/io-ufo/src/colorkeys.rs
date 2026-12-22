@@ -48,7 +48,7 @@
 //! ([`losses`]).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{
@@ -461,8 +461,9 @@ fn layers_of(font: &Font, master: &str, base: &str, entry: &Value) -> Option<Vec
     if leaves.is_empty() || leaves.len() > MAX_LIST_LAYERS {
         return None;
     }
+    let mut seen = HashSet::new();
     for (k, v) in leaves.into_iter().enumerate() {
-        let c = read_leaf(font, master, base, v, k == 0)?;
+        let c = read_leaf(font, master, base, v, k == 0, &mut seen)?;
         let mut l = new_layer(k, &out, form.clone());
         l.shapes = vec![Shape::Component(c)];
         l.info.name = Some(FULL_COLOR_NAME.to_string());
@@ -555,9 +556,9 @@ fn has_full_color(g: &Glyph, master: &str) -> bool {
 }
 
 /// Whether the `PaintColrGlyph` chain from `from` in `master` reaches `target` or goes deeper than
-/// [`MAX_COLR_DEPTH`]: a cycle, or a graph too deep to compile.
-fn colr_reaches(font: &Font, master: &str, from: &str, target: &str) -> bool {
-    let mut seen = std::collections::HashSet::new();
+/// [`MAX_COLR_DEPTH`]: a cycle, or a graph too deep to compile. `seen` holds the glyphs found not to
+/// lead there before.
+fn colr_reaches(font: &Font, master: &str, from: &str, target: &str, seen: &mut HashSet<String>) -> bool {
     let mut todo = vec![(from.to_string(), 0usize)];
     while let Some((name, depth)) = todo.pop() {
         if name == target || depth > MAX_COLR_DEPTH {
@@ -836,7 +837,8 @@ fn apply(m: &[f64; 6], x: f64, y: f64) -> (f64, f64) {
 /// `PaintGlyph` of `base` itself only where `first` (the first paint of the entry), unmoved
 /// and static, over a master layer that has shapes and no paint of its own: the reader then paints
 /// that master layer ([`crate::colorglyphs::fold`]).
-fn read_leaf(font: &Font, master: &str, base: &str, v: &Value, first: bool) -> Option<Component> {
+/// `seen` is [`colr_reaches`]'s, for one entry.
+fn read_leaf(font: &Font, master: &str, base: &str, v: &Value, first: bool, seen: &mut HashSet<String>) -> Option<Component> {
     let mut m = IDENTITY;
     let mut wrappers = Vec::new();
     let mut v = v;
@@ -862,7 +864,7 @@ fn read_leaf(font: &Font, master: &str, base: &str, v: &Value, first: bool) -> O
     font.glyph(name)?;
     let mut c = Component::new(name, 0.0, 0.0);
     if f == format::COLR_GLYPH {
-        if name == base || colr_reaches(font, master, name, base) {
+        if name == base || colr_reaches(font, master, name, base, seen) {
             return None;
         }
     } else {
