@@ -85,10 +85,18 @@ impl AuditServices for EngineServices {
     fn shape_all(&self, bytes: &[u8], requests: &[ShapeRequest]) -> std::result::Result<Vec<Vec<ShapedGlyph>>, Unavailable> {
         let font = shaping_font(bytes)?;
         let mut total = 0usize;
+        // Requests for one location follow each other and share the font placed there, which
+        // keeps its shaping plans.
+        let mut placed: Option<(&[(String, f64)], glyphcraft_shaping::ShapingFont)> = None;
         requests
             .iter()
             .map(|request| {
-                let glyphs = shape_with(&font, request)?;
+                let at = request.location.as_slice();
+                if !at.is_empty() && placed.as_ref().is_none_or(|(kept, _)| *kept != at) {
+                    placed = Some((at, place(&font, at)?));
+                }
+                let font = placed.as_ref().filter(|_| !at.is_empty()).map_or(&font, |(_, placed)| placed);
+                let glyphs = shape_at(font, request)?;
                 total = total.saturating_add(glyphs.len());
                 if total > MAX_BATCH_GLYPHS {
                     return Err(Unavailable::new(format!("shaping gives more than {MAX_BATCH_GLYPHS} glyphs")));
@@ -116,9 +124,10 @@ impl AuditServices for EngineServices {
         let data = self.glyph_data()?;
         let mut set = GlyphSetFile { code_points: listed.code_points, names: Vec::new() };
         for name in listed.names {
-            match data.lookup(&name, &[]).unicode {
+            let known = data.lookup(&name, &[]);
+            match known.unicode {
                 Some(u) => set.code_points.push(u.value),
-                None => set.names.push(name),
+                None => set.names.push((name, known.production_name.value)),
             }
         }
         Ok(set)
@@ -168,28 +177,31 @@ fn tag_of(text: &str) -> Option<glyphcraft_shaping::Tag> {
 /// encoded), at its location when it is variable. Bad tags are refused with the reason; more
 /// than [`MAX_SHAPED_GLYPHS`] output glyphs are cut there.
 fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
-    shape_with(&shaping_font(bytes)?, request)
+    let font = shaping_font(bytes)?;
+    if request.location.is_empty() {
+        return shape_at(&font, request);
+    }
+    shape_at(&place(&font, &request.location)?, request)
 }
 
 fn shaping_font(bytes: &[u8]) -> std::result::Result<glyphcraft_shaping::ShapingFont, Unavailable> {
     glyphcraft_shaping::ShapingFont::new(std::sync::Arc::from(bytes), &[]).map_err(|e| Unavailable::new(e.to_string()))
 }
 
-fn shape_with(font: &glyphcraft_shaping::ShapingFont, request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
+/// `font` at `location` (axis tags and user values).
+fn place(font: &glyphcraft_shaping::ShapingFont, location: &[(String, f64)]) -> std::result::Result<glyphcraft_shaping::ShapingFont, Unavailable> {
+    let mut at = Vec::new();
+    for (axis, value) in location.iter().take(glyphcraft_shaping::MAX_LOCATION_AXES) {
+        let tag = tag_of(axis).ok_or_else(|| Unavailable::new(format!("`{axis}` is not an axis tag")))?;
+        at.push((tag, *value as f32));
+    }
+    Ok(font.at_location(&at))
+}
+
+/// Shapes `request` with `font`, which is at the request's location already.
+fn shape_at(font: &glyphcraft_shaping::ShapingFont, request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
     use glyphcraft_shaping::FeatureSetting;
     let unavailable = |e: glyphcraft_shaping::ShapeError| Unavailable::new(e.to_string());
-    let placed;
-    let font = if request.location.is_empty() {
-        font
-    } else {
-        let mut location = Vec::new();
-        for (axis, value) in request.location.iter().take(glyphcraft_shaping::MAX_LOCATION_AXES) {
-            let tag = tag_of(axis).ok_or_else(|| Unavailable::new(format!("`{axis}` is not an axis tag")))?;
-            location.push((tag, *value as f32));
-        }
-        placed = font.at_location(&location);
-        &placed
-    };
     let script = match request.script.as_deref() {
         None => None,
         Some(s) => Some(tag_of(s).ok_or_else(|| Unavailable::new(format!("`{s}` is not a script code")))?),

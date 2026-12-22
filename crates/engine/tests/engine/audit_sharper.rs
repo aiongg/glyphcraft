@@ -65,3 +65,23 @@ fn a_glyph_set_file_beside_the_source_is_read() {
     assert!(found.iter().any(|f| f.1.contains("not.drawn")), "{found:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A compiled font carries production names: a set file with the source's names still finds them.
+#[test]
+fn a_glyph_set_file_finds_glyphs_under_their_production_names() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-glyphset-names-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("set.txt"), "alef-ar.init\nbeh-ar.init\n").unwrap();
+    let mut s = Session::with_document();
+    glyph(&mut s, "alef-ar.init", None, 500);
+    let ttf = dir.join("Font.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
+    let check = "check.glyphset.minimumCoverage";
+    let r = run(&mut s, "audit.run", json!({"target": ttf, "profile": "strict", "checks": [check], "values": {"glyphSet": dir.join("set.txt")}}));
+    let found = r["results"].as_array().unwrap();
+    assert_eq!(found.len(), 1, "{r}");
+    let message = found[0]["message"].as_str().unwrap();
+    assert!(message.contains("beh-ar.init") && !message.contains("alef-ar.init"), "{message}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
