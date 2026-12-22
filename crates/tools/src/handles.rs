@@ -245,9 +245,9 @@ impl Handles {
         &self.instructions
     }
 
-    /// An image or gradient knob drag is in progress.
+    /// A press on a handle, a compatibility line end or a badge waits for its release.
     pub fn busy(&self) -> bool {
-        self.pressed.is_some()
+        self.pressed.is_some() || self.compat.is_some() || self.badge.is_some()
     }
 
     /// Forgets the image and instruction selections and every drag, without actions: another glyph, layer or side is
@@ -265,11 +265,14 @@ impl Handles {
         self.pressed = None;
     }
 
-    /// Ends a drag in progress: `Cancel` when its interaction began.
+    /// Ends a drag in progress: `Cancel` when its interaction began. A line end's or a badge's drag, which has no
+    /// interaction, ends without a swap or a move.
     pub fn cancel(&mut self) -> Output {
+        let quiet = self.compat.take().is_some() | self.badge.take().is_some();
         match self.pressed.take() {
             Some(p) if p.began => Output::with(Action::Cancel),
             Some(_) => Output::handled(),
+            None if quiet => Output::handled(),
             None => Output::default(),
         }
     }

@@ -237,6 +237,14 @@ fn an_instructor_badge_selects_on_a_click_moves_on_a_drop_and_delete_removes_it(
     assert_eq!(runs[0].params["instruction"], 0);
     assert_eq!(runs[0].params["point"][0], 0, "the square is path 0");
     assert!(runs[0].params["point"][1].is_u64());
+    // A drag another tool's choice ends moves nothing at the release.
+    shell.pointer(tool, Down, 84.0, 0.0, NONE);
+    shell.pointer(tool, Drag, 0.0, 0.0, NONE);
+    assert!(shell.handles.busy());
+    assert!(shell.with(|h, _| h.cancel()).handled);
+    assert!(!shell.handles.busy());
+    assert!(shell.pointer("select", Up, 0.0, 0.0, NONE).is_none());
+    assert_eq!(runs_of(&shell).len(), 1);
     // Dropped on no node: nothing.
     shell.drag(tool, (84.0, 0.0), (50.0, 50.0), NONE);
     assert_eq!(runs_of(&shell).len(), 1);
