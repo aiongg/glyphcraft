@@ -102,6 +102,9 @@ pub struct OutlineOptions {
     pub ignore_errors: bool,
     /// Remove overlaps: drop result contours whose bounding box is smaller (square units).
     pub min_area: f64,
+    /// Remove overlaps (`glyf`, CFF and static CFF2): put the merged contours back in the earlier order with
+    /// their earlier start points ([`po::OrderRule::Unchanged`]), as `path.removeOverlap` does.
+    pub keep_contour_order: bool,
     /// Correct direction: the convention.
     pub winding: Winding,
     /// Add extremes: [`po::MIN_EXTREME_SEGMENT`] (the editor's) or 0 (every extreme).
@@ -127,6 +130,7 @@ impl OutlineOptions {
             keep_unused_subroutines: false,
             ignore_errors: false,
             min_area: DEFAULT_MIN_AREA,
+            keep_contour_order: true,
             winding: Winding::Auto,
             min_segment: po::MIN_EXTREME_SEGMENT,
             grid: 1.0,
@@ -682,6 +686,28 @@ fn same_unordered(a: &[Vec<Pt>], b: &[Vec<Pt>]) -> bool {
     a.iter().map(|c| key(c)).collect::<BTreeSet<_>>() == b.iter().map(|c| key(c)).collect::<BTreeSet<_>>()
 }
 
+fn order_view(c: &[Pt]) -> po::OrderContour {
+    po::OrderContour { closed: true, points: c.iter().map(|p| (p.x, p.y, p.on)).collect() }
+}
+
+/// The merged contours in the order of the drawn ones, each starting where its match started.
+fn in_drawn_order(merged: Outline, drawn: &[Vec<Pt>]) -> Outline {
+    let new: Vec<po::OrderContour> = merged.iter().map(|c| order_view(c)).collect();
+    let old: Vec<po::OrderContour> = drawn.iter().map(|c| order_view(c)).collect();
+    let order = po::contour_order(&new, &old, po::OrderRule::Unchanged);
+    let mut slots: Vec<Option<Vec<Pt>>> = merged.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .filter_map(|(i, k)| {
+            let mut c = slots.get_mut(i).and_then(Option::take)?;
+            if k > 0 && k < c.len() {
+                c.rotate_left(k);
+            }
+            Some(c)
+        })
+        .collect()
+}
+
 fn area_of_bounds(c: &[Pt]) -> f64 {
     let xs = c.iter().map(|p| p.x);
     let ys = c.iter().map(|p| p.y);
@@ -998,7 +1024,7 @@ impl Work {
                 _ => false,
             };
             if take_part {
-                match self.merged(gid, options.min_area) {
+                match self.merged(gid, options.min_area, options.keep_contour_order) {
                     Ok(Some(outline)) => {
                         if let Err(why) = self.set_simple(gid, outline, Vec::new()) {
                             self.fail(gid, why, options, report)?;
@@ -1044,8 +1070,9 @@ impl Work {
         })
     }
 
-    /// The glyph drawn and merged; `None` when merging changes nothing.
-    fn merged(&self, gid: usize, min_area: f64) -> std::result::Result<Option<Outline>, String> {
+    /// The glyph drawn and merged; `None` when merging changes nothing. With `keep_order` the
+    /// contours come back in the drawn order with their drawn start points.
+    fn merged(&self, gid: usize, min_area: f64, keep_order: bool) -> std::result::Result<Option<Outline>, String> {
         let drawn = self.draw(gid)?;
         let contours: Vec<po::Contour> = drawn.iter().map(|c| to_po(c)).collect();
         let options = po::OverlapOptions { grid: 1.0, open_paths: po::OpenPaths::Remove };
@@ -1058,6 +1085,12 @@ impl Work {
             return Ok(None);
         }
         merged.retain(|c| area_of_bounds(c) >= min_area);
+        if keep_order {
+            merged = in_drawn_order(merged, &drawn);
+            if same_ordered(&drawn, &merged) {
+                return Ok(None);
+            }
+        }
         Ok(Some(merged))
     }
 

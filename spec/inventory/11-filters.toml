@@ -882,22 +882,24 @@ label = "Remove Overlap"
 menu = ["Path"]
 shortcut = "Cmd+Shift+O"
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, keepOpenPaths?: bool = false, keepContourOrder?: bool = true → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Unions overlapping closed paths into non-overlapping outlines. Works on the selected paths, or on all paths of the layer when nothing is selected or when several glyphs are targeted. Filter-registry entry for the Path menu command; the shortcut is given in the Font View and Reusing Shapes chapters."
 ref = "Filters › Built-in Filters › Remove Overlap; Font View chapter (shortcut)"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:24–11:30: the Path menu lists Remove Overlap with Cmd+Shift+O. 15:06–15:10 and 30:18–30:19: overlapping shapes are merged into one after Select All (partly visible; the command is not seen). GlyphCraft: nonzero union by the pathops crate; new points are rounded to the grid; components stay. With `glyphs`, a locked glyph or a layer the operation cannot finish is listed in `skipped` and left as it was; with one `glyph` it is an error."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 11:24–11:30: the Path menu lists Remove Overlap with Cmd+Shift+O. 15:06–15:10 and 30:18–30:19: overlapping shapes are merged into one after Select All (partly visible; the command is not seen). GlyphCraft: nonzero union by the pathops crate; new points are rounded to the grid; components stay. With keepContourOrder (the default) the closed result paths take the order and start points of the closed paths they come from (pathops `contour_order`, rule Unchanged): a path that comes back unchanged, maybe from another start node, takes its old place and start node; a merged path takes the place and start node of the first earlier path with an on-curve node on its top point (the auditor's reference rule); the rest follow. Open paths kept and components keep their slots. Filters, Font View batches and the instance build run the command with the default. With `glyphs`, a locked glyph or a layer the operation cannot finish is listed in `skipped` and left as it was; with one `glyph` it is an error."
 guesses = [
   "Every path operation runs each glyph layer under a 5 s time limit, single-glyph commands included; a layer that runs out of time is skipped with `glyphs` and an error with one `glyph` (docs/plans/M3.md › M3.6, rule 8).",
   "A point the merge leaves on a straight line is dropped; a node that already lay on a straight line of its path stays, and so does a path's start point. The booleans follow the same rule.",
   "A corner node that a coincident edge of another path leaves on a straight line counts as a point the merge left there and is dropped.",
   "A piece of the result narrower than one grid unit is rounded away rather than kept as a sliver.",
+  "The result keeps the earlier contour order and start points by default (keepContourOrder): unchanged paths keep their place exactly, merged ones are placed by their top point as AFDKO's checkoutlinesufo places them.",
 ]
 observe = [
   "Draw an H of three overlapping rectangles, one of them with an extra node on a straight side, and run Remove Overlap: which points on straight sides are left, and where does the result start?",
   "Draw a stem and a bar whose bottom edges lie on the same line, the bar reaching past the stem, and run Remove Overlap: does the stem's corner stay as a node on the bottom edge?",
+  "Draw an o (outer contour, then counter) and a bar over its right side drawn last, run Remove Overlap, and check in the palette or with the contour start markers whether the counter is still the second path and starts at the same node.",
 ]
 
 [[behavior]]
