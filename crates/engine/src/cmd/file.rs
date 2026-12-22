@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save",
             ["File"],
             Some("Cmd+S"),
-            "{path?: string, force?: bool, document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents as in file.saveAs. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path?: string, force?: bool, document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, dropNewer?: bool} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents and dropNewer as in file.saveAs; a document read from a newer format version is view-only, so it needs a path. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened; a document that has no .glyphcraft file of its own is compressed when it is larger than the setting files.compressNativeAbove, in bytes). dropNewer: a document read from a .glyphcraft file of a newer format version is view-only; writing it as .glyphcraft again drops the keys this build does not know and is refused until this is true. No save writes over a file of a newer version. smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -129,9 +129,10 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let mut native = false;
     let mut metrics_from = None;
+    let mut newer = None;
     let (font, mut warnings) = match &faces {
         Some(list) => super::collection_masters::open(&path, list)?,
-        None => crate::io::open_source_reporting(&path, face, &mut native, &mut metrics_from)?,
+        None => crate::io::open_source_reporting(&path, face, &mut native, &mut metrics_from, Some(&mut newer))?,
     };
     let font = match p.opt_str("layer")? {
         Some(name) => with_layer(&p, font, name)?,
@@ -146,6 +147,9 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     s.push_document(font, Some(path.clone()));
     if native {
         s.doc_mut()?.set_file_format(glyphcraft_model::SourceFormat::Native);
+    }
+    if let Some(version) = newer {
+        mark_newer(s.doc_mut()?, version);
     }
     if !glyph_data.is_empty() {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
@@ -174,6 +178,10 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         "version": version, "glyphs": doc.font.glyphs.len(), "masters": doc.font.masters.len(), "viewOnly": save_format.is_none(), "warnings": warnings,
         "aligned": aligned, "renamed": renamed,
     });
+    if let (Some(version), Some(map)) = (newer, reply.as_object_mut()) {
+        map.insert("format".into(), json!(crate::io::SaveFormat::Native.name()));
+        map.insert("newerVersion".into(), json!(version));
+    }
     if let (Some(face), Some(map)) = (member, reply.as_object_mut()) {
         map.insert("face".into(), json!(face));
     }
@@ -186,6 +194,9 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     remember(s, &path);
     Ok(reply)
 }
+
+/// The setting: the size in bytes over which a new native file is written compressed; 0 is off.
+const COMPRESS_ABOVE: &str = "files.compressNativeAbove";
 
 /// Longest title taken from a collection member's names, in characters.
 const MAX_MEMBER_TITLE: usize = 100;
@@ -207,6 +218,29 @@ fn remember(s: &mut Session, path: &std::path::Path) {
     if let Err(e) = s.settings_mut().remember_document(path) {
         log::warn!("recent documents: {e}");
     }
+}
+
+/// Makes `doc`, read from a native file of the newer format `version`, view-only as a compiled
+/// font's is: Save has no format until Save As gives the document a file.
+fn mark_newer(doc: &mut crate::DocState, version: u32) {
+    doc.set_ext(crate::NewerFile { version, drop_accepted: false });
+    doc.set_file_format(glyphcraft_model::SourceFormat::Binary);
+}
+
+/// The font a native save of a document from a newer file writes: without the keys only that
+/// version knows, which may not mean in this one what they meant there, and the loss entry for
+/// them. Refused until `dropNewer` says so, once per document.
+fn without_newer(p: &Params, newer: crate::NewerFile, font: &Font) -> Result<(Font, Option<Value>)> {
+    let (bare, dropped) = glyphcraft_format::without_unknown_keys(font)?;
+    if dropped > 0 && !newer.drop_accepted && !p.bool_or("dropNewer", false)? {
+        return Err(p.bad(format!(
+            "{}. Saving writes version {} and drops {dropped} keys this build does not know; pass dropNewer: true to save without them",
+            crate::io::newer_than_this(newer.version),
+            glyphcraft_format::VERSION
+        )));
+    }
+    let loss = (dropped > 0).then(|| json!({ "family": "native", "entries": dropped, "what": "keys only a newer format version knows" }));
+    Ok((bare, loss))
 }
 
 /// The UFO layer the AFDKO tools write corrected outlines to.
@@ -275,7 +309,15 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         return Err(p.bad("`smartComponents` applies to UFO, UFOZ and designspace files"));
     }
     let assets = s.assets();
+    let compress_above = s.settings().get(COMPRESS_ABOVE).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let doc = s.doc()?;
+    let newer = doc.ext::<crate::NewerFile>().copied();
+    // Whatever name it is reached by, a file of a newer version is not written over.
+    if newer.is_some()
+        && let Some(version) = io::read_file(&path).ok().and_then(|b| glyphcraft_format::newer_version(&b))
+    {
+        return Err(p.bad(format!("{}: {}; save to another file", path.display(), io::newer_than_this(version))));
+    }
     // Another program may have changed the file since it was read or last written here.
     if !p.bool_or("force", false)? && changed_since_read(doc, &path) {
         let why = if doc.recovered { " or holds something else than this recovered document" } else { "" };
@@ -298,6 +340,20 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     }
     let images = Images { to: Some(&path), assets: assets.as_ref() };
     let Prepared { version, losses: left_out, parked, writes } = prepare(p, doc, &mut font, format, version, &images)?;
+    let mut left_out = left_out;
+    if format == io::SaveFormat::Native {
+        if let Some(newer) = newer {
+            let (bare, loss) = without_newer(p, newer, &font)?;
+            font = bare;
+            left_out.extend(loss);
+        }
+        // A file keeps the state it had: only a document that has none of its own is measured.
+        // `compress` decides over the setting.
+        let has_file = doc.path.is_some() && doc.file_format() == glyphcraft_model::SourceFormat::Native;
+        if compress_above > 0.0 && !has_file && !font.source.compressed && p.get("compress").is_none() {
+            font.source.compressed = glyphcraft_format::save(&font)?.len() as f64 > compress_above;
+        }
+    }
     let smart = smart_choice(&font, outlines);
     let written = smart.drawn.as_ref().unwrap_or(&font);
     if p.bool_or("strict", false)? {
@@ -320,6 +376,9 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     doc.font = font.clone();
     doc.saved = font;
     doc.set_file_format(format.source());
+    if let Some(newer) = newer {
+        doc.set_ext(crate::NewerFile { drop_accepted: newer.drop_accepted || format == io::SaveFormat::Native, ..newer });
+    }
     if let Some(parked) = parked {
         doc.set_ext(parked);
     }
@@ -731,8 +790,10 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         None => {
             let doc = s.doc()?;
             let path = doc.path.clone().ok_or_else(|| p.bad("the document has never been saved: give a `path`"))?;
-            let format = SaveFormat::of_source(doc.file_format())
-                .ok_or_else(|| EngineError::Unsupported("saving in the format this document was opened from; use Save As".into()))?;
+            let format = SaveFormat::of_source(doc.file_format()).ok_or_else(|| match doc.ext::<crate::NewerFile>() {
+                Some(newer) => p.bad(format!("{}; use Save As", crate::io::newer_than_this(newer.version))),
+                None => EngineError::Unsupported("saving in the format this document was opened from; use Save As".into()),
+            })?;
             (path, format)
         }
     };
@@ -863,7 +924,12 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
         _ => Vec::new(),
     };
     let beside = free.clone().filter(|p| crate::file_access::check_read(p).is_ok());
+    // The copy of work on a newer file holds that file's keys: it stays view-only, as it was.
+    let newer = beside.as_deref().and_then(|p| glyphcraft_format::newer_version(&crate::io::read_file(p).ok()?));
     s.push_recovered(font, free, native, base, title.filter(|t| !t.trim().is_empty()));
+    if let Some(version) = newer {
+        mark_newer(s.doc_mut()?, version);
+    }
     if !glyph_data.is_empty() {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         warnings.extend(s.set_source_glyph_data(&files)?);
