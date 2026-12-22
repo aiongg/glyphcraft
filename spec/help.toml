@@ -846,7 +846,7 @@
 "selection.selectInRegion" = "Selects what lies inside a rectangle or a lasso shape."
 "path.focusOnSelectedPath" = "Shows and selects nodes only on the selected paths until you clear the focus or edit another glyph."
 "path.clearFocusOnPaths" = "Shows the nodes of all paths again and lets you select them."
-"layers.select" = "Shows glyphs in a chosen layer, or changes which rows are selected in the Layers panel."
+"layers.select" = "Shows glyphs in a chosen layer."
 "view.selectMaster" = "Switches the view to another master."
 "layers.onlyShowLayersFromCurrentMaster" = "Limits the Layers panel to the layers of the current master."
 "layers.hideBackupLayers" = "Hides backup layers from the Layers panel, or shows them again."

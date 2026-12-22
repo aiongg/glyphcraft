@@ -29,6 +29,7 @@ pub mod cmd;
 pub mod color_drawing;
 pub mod crash_reports;
 pub mod dialog;
+pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
 pub use export_steps::filtered_master;
@@ -62,6 +63,10 @@ pub mod settings_text;
 pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
+pub mod tabs;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+mod tabs_tests;
 pub mod text_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
@@ -1345,7 +1350,7 @@ impl Session {
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
-        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::switch_key(id).is_some() {
+        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::switch_key(id).is_some() || edit_tabs::TAB_COMMANDS.contains(&id) {
             return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: only editing commands can")));
         }
         let i = self.interaction_doc(doc_id)?;

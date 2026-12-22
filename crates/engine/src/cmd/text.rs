@@ -12,7 +12,7 @@ use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::{Item, KerningMode, Options, Shaping, tag};
 use serde_json::{Value, json};
 
-use super::edit_view_layout::{apply_layers, chosen_master, line_width};
+use super::edit_view_layout::{apply_layers, chosen_master, line_width, tab_layers};
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Insert Text",
             [],
             None,
-            "{tab?: id (default \"1\"), text?: string, chars?: string, glyphs?: [names], at?: index, replace?: [start, end]} insert into the tab's text: `text` reads `/name` as the glyph name and `/Placeholder` as a placeholder, `chars` takes every character as typed, `glyphs` names glyphs; they go in place of the selection, at `at`, or in place of the items from start to end, and the cursor ends after them. `chars: \"\"` with `replace` deletes → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), text?: string, chars?: string, glyphs?: [names], at?: index, replace?: [start, end]} insert into the tab's text: `text` reads `/name` as the glyph name and `/Placeholder` as a placeholder, `chars` takes every character as typed, `glyphs` names glyphs; they go in place of the selection, at `at`, or in place of the items from start to end, and the cursor ends after them. `chars: \"\"` with `replace` deletes → the text as editView.getText reports it",
             has_doc,
             insert_text
         ),
@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), text?: string, chars?: string, glyphs?: [names]} replace the whole text of the tab (`text`, `chars` and `glyphs` as Insert Text reads them); the cursor ends after it → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), text?: string, chars?: string, glyphs?: [names]} replace the whole text of the tab (`text`, `chars` and `glyphs` as Insert Text reads them); the cursor ends after it → the text as editView.getText reports it",
             has_doc,
             set_text
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items laid out in another layer of their glyph for this call), bidi?: bool (default false), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped at `width` as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features (editView.setFeature), or with those `features` names (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
+            "{tab?: id (default: the showing tab's, else \"1\"), layout?: bool (default false), master?: id (default: the one the tab draws in, else the first), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items laid out in another layer of their glyph for this call), bidi?: bool (default false), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped at `width` as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features (editView.setFeature), or with those `features` names (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
             has_doc,
             get_text
         ),
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Text Cursor",
             [],
             None,
-            "{tab?: id (default \"1\"), index: integer, selectionLength?: integer, anchor?: integer, glyph?: string} put the text cursor before item `index` and select the `selectionLength` items after it, or the items between `anchor` and the cursor; the glyph after the cursor becomes the current glyph, or `glyph` when given → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), index: integer, selectionLength?: integer, anchor?: integer, glyph?: string} put the text cursor before item `index` and select the `selectionLength` items after it, or the items between `anchor` and the cursor; the glyph after the cursor becomes the current glyph, or `glyph` when given → the text as editView.getText reports it",
             has_doc,
             set_cursor
         ),
@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Text Cursor",
             [],
             None,
-            "{tab?: id (default \"1\"), by: \"item\" | \"word\" | \"text\", forward?: bool (default true), extend?: bool (default false)} move the text cursor one item, to the end of the next word (backward: the start of the word before), or to the end (start) of the text, in text order. A word ends at a space, other white space or a line break. Without `extend` a selection collapses (an item step goes to its edge on that side, a word step starts from there); with it the selection follows the cursor → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), by: \"item\" | \"word\" | \"text\", forward?: bool (default true), extend?: bool (default false)} move the text cursor one item, to the end of the next word (backward: the start of the word before), or to the end (start) of the text, in text order. A word ends at a space, other white space or a line break. Without `extend` a selection collapses (an item step goes to its edge on that side, a word step starts from there); with it the selection follows the cursor → the text as editView.getText reports it",
             has_doc,
             move_cursor
         ),
@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete Text",
             [],
             None,
-            "{tab?: id (default \"1\"), forward?: bool (default false)} remove the selected items, else the item before the cursor (forward: the item after it), as Backspace and Delete do; at the start (end) of the text nothing changes → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), forward?: bool (default false)} remove the selected items, else the item before the cursor (forward: the item after it), as Backspace and Delete do; at the start (end) of the text nothing changes → the text as editView.getText reports it",
             has_doc,
             delete
         ),
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Placeholder",
             ["Edit"],
             Some("Cmd+Alt+Shift+P"),
-            "{tab?: id (default \"1\"), at?: index} insert a placeholder, which shows the current glyph, in place of the selection or at `at` → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), at?: index} insert a placeholder, which shows the current glyph, in place of the selection or at `at` → the text as editView.getText reports it",
             has_doc,
             add_placeholder
         ),
@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Previous Glyph",
             [],
             Some("Home"),
-            "{tab?: id (default \"1\")} replace the current glyph in the text with the glyph before it in the font's glyph order (at the first: nothing changes) → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\")} replace the current glyph in the text with the glyph before it in the font's glyph order (at the first: nothing changes) → the text as editView.getText reports it",
             has_doc,
             previous_glyph
         )
@@ -99,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Next Glyph",
             [],
             Some("End"),
-            "{tab?: id (default \"1\")} replace the current glyph in the text with the glyph after it in the font's glyph order (at the last: nothing changes) → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\")} replace the current glyph in the text with the glyph after it in the font's glyph order (at the last: nothing changes) → the text as editView.getText reports it",
             has_doc,
             next_glyph
         )
@@ -109,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Previous Glyph in Font View",
             [],
             Some("Shift+Home"),
-            "{tab?: id (default \"1\"), listed?: [names] (default: the glyph order)} replace the current glyph with the glyph before it as Font View lists the glyphs now, which `listed` gives (a glyph not listed: the last one listed) → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), listed?: [names] (default: the glyph order)} replace the current glyph with the glyph before it as Font View lists the glyphs now, which `listed` gives (a glyph not listed: the last one listed) → the text as editView.getText reports it",
             has_doc,
             previous_visible_glyph
         )
@@ -119,7 +119,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Next Glyph in Font View",
             [],
             Some("Shift+End"),
-            "{tab?: id (default \"1\"), listed?: [names] (default: the glyph order)} replace the current glyph with the glyph after it as Font View lists the glyphs now, which `listed` gives (a glyph not listed: the first one listed) → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), listed?: [names] (default: the glyph order)} replace the current glyph with the glyph after it as Font View lists the glyphs now, which `listed` gives (a glyph not listed: the first one listed) → the text as editView.getText reports it",
             has_doc,
             next_visible_glyph
         )
@@ -129,7 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Writing Direction",
             [],
             None,
-            "{tab?: id (default \"1\"), direction: \"ltr\" | \"rtl\" | \"ttb\"} lay the tab's text out left to right, right to left or top to bottom → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), direction: \"ltr\" | \"rtl\" | \"ttb\"} lay the tab's text out left to right, right to left or top to bottom → the text as editView.getText reports it",
             has_doc,
             set_direction
         ),
@@ -138,16 +138,20 @@ pub fn specs() -> Vec<CommandSpec> {
             "Kerning Mode",
             [],
             None,
-            "{tab?: id (default \"1\"), mode?: \"none\" | \"kerning\" | \"locked\"} set the tab's kerning mode (omitted: the next of the three) → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), mode?: \"none\" | \"kerning\" | \"locked\"} set the tab's kerning mode (omitted: the next of the three) → the text as editView.getText reports it",
             has_doc,
             set_mode
         ),
     ]
 }
 
-/// The tab the parameters name: a string or a whole number.
-pub(super) fn tab(p: &Params) -> Result<String> {
-    p.get("tab").map_or_else(|| Ok(DEFAULT_TAB.to_string()), |v| tab_id(p, "tab", v))
+/// The tab the parameters name, a string or a whole number: when they name none, the showing Edit View tab, else
+/// [`DEFAULT_TAB`].
+pub(super) fn tab(s: &Session, p: &Params) -> Result<String> {
+    match p.get("tab") {
+        Some(v) => tab_id(p, "tab", v),
+        None => Ok(s.showing_tab().map_or_else(|| DEFAULT_TAB.to_string(), |id| id.to_string())),
+    }
 }
 
 /// The tab id `value`, given at parameter `key`: a string or a whole number.
@@ -189,7 +193,7 @@ pub(super) fn edit(
     edit: impl FnOnce(&Params, &glyphcraft_model::Font, &mut TextSession) -> Result<()>,
 ) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let mut session = s.text_session(&tab).cloned().unwrap_or_default();
     let font = s.font()?;
     edit(&p, font, &mut session)?;
@@ -305,7 +309,7 @@ fn set_mode(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.getText", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let session = s.text_session(&tab).cloned().unwrap_or_default();
     let with_layout = p.bool_or("layout", false)?;
     let shaped = p.bool_or("shaped", false)?;
@@ -322,9 +326,10 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     if !with_layout {
         return Ok(reply);
     }
-    let master = chosen_master(&p, &font)?;
+    let master = chosen_master(s, &p, &font, &tab)?;
     let line_width = line_width(s, &p, font.units_per_em)?;
     let mut text = session.text.clone();
+    tab_layers(s, &tab, &font, &mut text);
     apply_layers(&p, &font, &mut text)?;
     // Edit View shapes only while a feature is on; the shaper is the master's GSUB-only preview font.
     let made = if features.any() { Some(shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
