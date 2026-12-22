@@ -25,19 +25,26 @@
 //! Paths are scaled node by node; components are scaled with them, and a component whose base
 //! glyph has a derived glyph (made in the same run or already in the font) points at that glyph
 //! instead. Images and shapes the model keeps unread are left out.
+//!
+//! What sits beside the changed outline follows it: anchors and components move with the stems
+//! next to them. A layer built on derived glyphs has the width they give it: each of its bases
+//! takes its own derived advance, the bases after it move along, and accents, paths and anchors
+//! keep their place relative to the base they are over, so a centred accent stays centred.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::ComponentIndex;
 use glyphcraft_features::auto::{self, AutoContext};
 use glyphcraft_features::{EntryKind, EntryRef, MAX_ENTRIES, MAX_ENTRY_BYTES};
-use glyphcraft_geom::{Affine, Point};
+use glyphcraft_geom::{Affine, Point, Shape as _};
 use glyphcraft_model::glyphdata::{Category, GlyphData, validate};
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::{
-    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, NodeKind, Shape, Snippet, Transform, insert_by_sort_key,
+    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_NAME_LEN, Master, Metrics, ModelError, NodeKind, Shape, Snippet, Transform,
+    insert_by_sort_key,
 };
-use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, StemRule, WeightMethod};
+use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, CounterMode, PositionMap, StemRule, WeightMethod};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::json;
@@ -54,6 +61,8 @@ const MAX_SUFFIX_BYTES: usize = 64;
 const MAX_FACTOR: f64 = 10.0;
 /// Most master ids one `masters` list may hold.
 const MAX_MASTER_IDS: usize = 1024;
+/// Most derived bases side by side on one composite; a layer with more keeps its scaled width.
+const MAX_BASES: usize = 1024;
 /// A stem change smaller than this, in font units, is not made.
 const MIN_STEM_CHANGE: f64 = 0.5;
 /// The reference's default size of subscripts and superscripts.
@@ -72,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Small Caps…",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\", lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: every glyph with a character; letters without a capital and lowercase pair, and other characters without `includeSymbols`, are left out quietly), masters?: [ids] (default: all), suffix?: string (default \".sc\", \".pc\" with `petite`; a dot is added in front when it has none), height?: units (the small-cap height; default: the master's smallCapHeight parameter, else its x-height), stemScale?: {h?: number, v?: number} (new stem width ÷ the capital's: `v` for vertical stems, `h` for horizontal ones; default `v`: the lowercase n's stem ÷ the capital H's, `h`: the same as `v`), petite?: bool (petite capitals: suffix .pc, features pcap and c2pc), includeSymbols?: bool (figures, punctuation and symbols get a scaled copy too, under their own name plus the suffix, mapped in both features)} makes, for each letter, the small capital named after the lowercase letter plus the suffix (A and a both give a.sc) from the capital's outlines: scaled from the cap height to the small-cap height, its stems thickened toward the lowercase weight. A letter built from components takes the width of its base's small capital, with its accents centred on it again. The originals stay as they are. The substitutions go into the features smcp (lowercase → small cap) and c2sc (capital → small cap), or pcap and c2pc: appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action: \"added\" | \"appended\" | \"unchanged\" | \"automatic\", lines}], warnings: [text]}",
             has_doc,
             add_small_caps
         )
@@ -82,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Subscripts / Superscripts…",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf and dnom; 150 per 1000 down for subs and sinf; 0 for dnom)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action, lines}], warnings: [text]}",
+            "{glyphs?: [names] (default: the figures zero to nine), masters?: [ids] (default: all), suffix: string (a dot is added in front when it has none), feature: tag (four letters, digits or underscores, such as sups, subs, sinf, numr, dnom), scale?: number (default 2/3), stemScale?: number (new stem width ÷ the source's; default 0.75, so the copies look darker than plain scaling makes them), shiftY?: units (default: 450 units per 1000 of the em up for every feature but subs, sinf and dnom; 150 per 1000 down for subs and sinf; 0 for dnom)} makes a scaled and shifted copy of each glyph under the suffixed name and maps each original to its copy in the feature. A glyph built from components takes the width of its base's copy, with its accents centred on it again. The originals stay as they are. The substitutions are appended to a hand-written feature with the tag, added as a new feature, or regenerated when that feature is automatic. One undo step → {glyphs: [made or remade], created: [names], replaced: [names], skipped: [{glyph, master?, reason}], features: [{tag, action, lines}], warnings: [text]}",
             has_doc,
             add_sub_superscripts
         )
@@ -115,12 +124,21 @@ struct MasterCx {
     lower: (f64, f64),
 }
 
+impl MasterCx {
+    /// Where a point of a source layer goes before the stems change.
+    fn map(&self) -> Affine {
+        Affine::translate((0.0, self.shift)) * Affine::scale(self.scale)
+    }
+}
+
 /// What the run made, before it is written.
 #[derive(Default)]
 struct Made {
     new_glyphs: Vec<Glyph>,
     /// Existing glyph → its new master layers.
     replaced: Vec<(String, Vec<Layer>)>,
+    /// The (glyph, master) layers made. A new glyph's other master layers are empty.
+    layers: HashSet<(String, String)>,
     skipped: Vec<Value>,
     warnings: Vec<String>,
 }
@@ -396,8 +414,63 @@ fn write_back(layer: &mut Layer, slots: &[usize], moved: &[Contour]) -> std::res
     Ok(())
 }
 
+fn components(layer: &Layer) -> impl Iterator<Item = &Component> {
+    layer.shapes.iter().filter_map(|s| if let Shape::Component(c) = s { Some(c) } else { None })
+}
+
+fn components_mut(layer: &mut Layer) -> impl Iterator<Item = &mut Component> {
+    layer.shapes.iter_mut().filter_map(|s| if let Shape::Component(c) = s { Some(c) } else { None })
+}
+
+/// Puts the offset of `t` at the horizontal position `x`.
+fn set_x(t: &mut Transform, x: f64) {
+    match t {
+        Transform::Matrix([.., dx, _]) => *dx = x,
+        Transform::Decomposed { pos, .. } => pos.0 = x,
+    }
+}
+
+/// The middle of what the component `c` draws on `master`, moved by `map`; where its origin goes when it
+/// draws nothing.
+fn middle(font: &Font, c: &Component, master: &str, map: Affine) -> Point {
+    match font.component_outline(c, master) {
+        Ok(outline) if !outline.elements().is_empty() => (map * outline).bounding_box().center(),
+        _ => map * c.affine() * Point::ZERO,
+    }
+}
+
+/// Whether the glyph's outline on `master` is over the size limit, so that measuring its components
+/// one by one could take without bound.
+fn too_large(font: &Font, glyph: &Glyph, master: &str) -> bool {
+    matches!(font.outline_of(glyph, master), Err(ModelError::OutlineTooLarge(_)))
+}
+
+/// The middle of the box around the nodes of the layer's paths.
+fn paths_middle(layer: &Layer) -> Option<Point> {
+    let mut nodes = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).flat_map(|p| &p.nodes);
+    let first = nodes.next()?;
+    let (mut lo, mut hi) = ((first.x, first.y), (first.x, first.y));
+    for n in nodes {
+        lo = (lo.0.min(n.x), lo.1.min(n.y));
+        hi = (hi.0.max(n.x), hi.1.max(n.y));
+    }
+    Some(Point::new((lo.0 + hi.0) / 2.0, (lo.1 + hi.1) / 2.0))
+}
+
+/// Whether every number of the layer lies in the coordinate range, and its width is not negative.
+fn fits(layer: &Layer) -> bool {
+    let shapes = layer.shapes.iter().all(|s| match s {
+        Shape::Path(p) => p.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)),
+        Shape::Component(c) => c.transform.numbers().into_iter().all(in_range),
+        _ => true,
+    });
+    shapes && layer.anchors.iter().all(|a| in_range(a.x) && in_range(a.y)) && in_range(layer.width) && layer.width >= 0.0
+}
+
 /// The new layer made from `src` for one master, or why it cannot be made.
+#[allow(clippy::too_many_arguments)]
 fn derive_layer(
+    font: &Font,
     src: &Layer,
     m: &MasterCx,
     lowercase: bool,
@@ -406,7 +479,7 @@ fn derive_layer(
     work: &mut usize,
     warnings: &mut Vec<String>,
 ) -> std::result::Result<Layer, String> {
-    let map = Affine::translate((0.0, m.shift)) * Affine::scale(m.scale);
+    let map = m.map();
     let at = |x: f64, y: f64| {
         let p = map * Point::new(x, y);
         (snap(p.x, step), snap(p.y, step))
@@ -459,6 +532,15 @@ fn derive_layer(
         }
         write_back(&mut layer, &slots, &out.contours)?;
         layer.width = snap(layer.width + out.width_change, step);
+        for a in &mut layer.anchors {
+            a.x = snap(out.map.apply(Point::new(a.x, a.y)).x, step);
+        }
+        for (new, old) in components_mut(&mut layer).zip(components(src)) {
+            let from = middle(font, old, &m.id, map);
+            let by = out.map.apply(from).x - from.x;
+            let [.., x, _] = new.affine().as_coeffs();
+            set_x(&mut new.transform, snap(x + by, step));
+        }
         done = cv;
     }
     let rest = ch - done;
@@ -476,16 +558,7 @@ fn derive_layer(
         }
     }
 
-    let numbers = layer
-        .shapes
-        .iter()
-        .flat_map(|s| match s {
-            Shape::Path(p) => p.nodes.iter().flat_map(|n| [n.x, n.y]).collect(),
-            Shape::Component(c) => c.transform.numbers(),
-            _ => Vec::new(),
-        })
-        .chain(layer.anchors.iter().flat_map(|a| [a.x, a.y]));
-    if !numbers.into_iter().all(in_range) || !(in_range(layer.width) && layer.width >= 0.0) {
+    if !fits(&layer) {
         return Err(format!("the result would lie outside ±{MAX_COORDINATE} units"));
     }
     Ok(layer)
@@ -532,8 +605,15 @@ fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_
                 skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), "the glyph has no layer for this master");
                 continue;
             };
-            match derive_layer(src, m, plan.lowercase, &bases, step, &mut work, &mut made.warnings) {
-                Ok(l) => layers.push(l),
+            if too_large(font, source, &m.id) {
+                skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), "its outline with the components resolved is too large");
+                continue;
+            }
+            match derive_layer(font, src, m, plan.lowercase, &bases, step, &mut work, &mut made.warnings) {
+                Ok(l) => {
+                    made.layers.insert((plan.name.clone(), m.id.clone()));
+                    layers.push(l);
+                }
                 Err(reason) => skip(&mut made.skipped, &plan.source, Some(m.id.as_str()), reason),
             }
             if work == 0 {
@@ -608,6 +688,167 @@ fn drop_baseless(font: &Font, plans: &[Plan], planned: &HashSet<&str>, made: &mu
             skip(&mut made.skipped, &plan.source, None, format!("its component glyph `{base}` could not be made"));
         }
     }
+}
+
+// ── Composites on derived bases ─────────────────────────────────────────────────────────────────
+
+/// One base of a composite whose glyph is a derived one.
+struct Base {
+    /// Its place among the layer's components.
+    index: usize,
+    /// Its advance box as the scaling alone leaves it.
+    lo: f64,
+    hi: f64,
+    /// The advance of its derived glyph.
+    width: f64,
+    /// It is flipped horizontally, so its origin is at the right of the box.
+    flipped: bool,
+}
+
+/// The advance width of the glyph `c` draws, on the layer it reads.
+fn advance(font: &Font, c: &Component, master: &str) -> Option<f64> {
+    let g = font.glyph(&c.glyph)?;
+    c.pinned_layer(g).or_else(|| g.layer(master)).map(|l| l.width)
+}
+
+/// What [`settle_composites`] reads: the font before the run and with the new glyphs in it, and
+/// the layers the run made.
+struct Settle<'a> {
+    before: &'a Font,
+    after: &'a Font,
+    data: &'a GlyphData,
+    made: &'a HashSet<(String, String)>,
+    step: f64,
+}
+
+impl Settle<'_> {
+    /// The bases of `built` (made from `src`) that are derived glyphs, from left to right. A component
+    /// that shares more than half of its box, or of the other's, with a base already found is an
+    /// accent; letters are looked at first. None for a layer with more than [`MAX_BASES`].
+    fn bases(&self, src: &Layer, built: &Layer, m: &MasterCx) -> Vec<Base> {
+        let mut found: Vec<(bool, Base)> = Vec::new();
+        for (index, (new, old)) in components(built).zip(components(src)).enumerate() {
+            // A new glyph has an empty layer for a master that could not be made.
+            let drawn = self.before.glyph(&new.glyph).is_some() || self.made.contains(&(new.glyph.clone(), m.id.clone()));
+            if new.glyph == old.glyph || !drawn {
+                continue;
+            }
+            let (Some(old_width), Some(new_width)) = (advance(self.before, old, &m.id), advance(self.after, new, &m.id)) else { continue };
+            let [xx, yx, _, _, x, _] = (m.map() * old.affine()).as_coeffs();
+            let end = x + xx * old_width;
+            let [new_xx, ..] = new.affine().as_coeffs();
+            let (lo, hi, width) = (x.min(end), x.max(end), new_xx.abs() * new_width);
+            // A base turned on its side, or a mark without an advance, gives the layer no width.
+            if yx.abs() > 1e-9 || hi <= lo || width <= 0.0 {
+                continue;
+            }
+            let letter = code_point(self.before, self.data, &old.glyph).and_then(char::from_u32).is_some_and(char::is_alphabetic);
+            found.push((letter, Base { index, lo, hi, width, flipped: xx < 0.0 }));
+        }
+        found.sort_by_key(|(letter, _)| !letter);
+        let mut bases: Vec<Base> = Vec::new();
+        for (_, b) in found {
+            let over = |o: &Base| b.hi.min(o.hi) - b.lo.max(o.lo) > (b.hi - b.lo).min(o.hi - o.lo) / 2.0;
+            if !bases.iter().any(over) {
+                if bases.len() == MAX_BASES {
+                    return Vec::new();
+                }
+                bases.push(b);
+            }
+        }
+        bases.sort_by(|a, b| a.lo.total_cmp(&b.lo));
+        bases
+    }
+
+    /// `built` with the width its derived bases give it and everything over them moved along; `None`
+    /// when it has no such base.
+    fn layer(&self, src: &Layer, built: &Layer, m: &MasterCx) -> Option<Layer> {
+        let bases = self.bases(src, built, m);
+        if bases.is_empty() {
+            return None;
+        }
+        let (map, step) = (m.map(), self.step);
+        let mut points: Vec<(f64, f64)> = Vec::with_capacity(bases.len() * 2);
+        let mut origins: HashMap<usize, f64> = HashMap::new();
+        let mut grown = 0.0;
+        for b in &bases {
+            let start = b.lo + grown;
+            // A base that overlaps the one before it a little shares that one's end of the map.
+            if points.last().is_none_or(|p| b.lo > p.0) {
+                points.push((b.lo, start));
+            }
+            points.push((b.hi, start + b.width));
+            origins.insert(b.index, if b.flipped { start + b.width } else { start });
+            grown += b.width - (b.hi - b.lo);
+        }
+        // Accents of a slanted design stand to the right of the middle by their height.
+        let along = PositionMap::Columns { points, slope: 1.0, slant: m.metrics.italic_angle.to_radians().tan() };
+
+        let mut out = built.clone();
+        out.width = snap(m.scale * src.width + grown, step);
+        for (i, (new, old)) in components_mut(&mut out).zip(components(src)).enumerate() {
+            let x = match origins.get(&i) {
+                Some(x) => *x,
+                None => {
+                    let wanted = along.apply(middle(self.before, old, &m.id, map));
+                    let [.., x, _] = new.affine().as_coeffs();
+                    x + wanted.x - middle(self.after, new, &m.id, Affine::IDENTITY).x
+                }
+            };
+            set_x(&mut new.transform, snap(x, step));
+        }
+        // The paths move as one, so counters stay in their contours.
+        if let (Some(old), Some(new)) = (paths_middle(src), paths_middle(built)) {
+            let by = snap(along.apply(map * old).x - new.x, step);
+            for shape in &mut out.shapes {
+                if let Shape::Path(path) = shape {
+                    path.nodes.iter_mut().for_each(|n| n.x += by);
+                }
+            }
+        }
+        for (new, old) in out.anchors.iter_mut().zip(&src.anchors) {
+            new.x = snap(along.apply(map * Point::new(old.x, old.y)).x, step);
+        }
+        Some(out)
+    }
+}
+
+/// Gives the composites among the glyphs made (new name → source) the widths of their derived
+/// bases, each after its bases. `before` is the font the glyphs were made from. Automatic alignment
+/// runs after the command and has the last word on the components it places.
+fn settle_composites(
+    before: &Font,
+    font: &mut Font,
+    data: &GlyphData,
+    sources: &HashMap<String, String>,
+    made: &HashSet<(String, String)>,
+    masters: &[MasterCx],
+    warnings: &mut Vec<String>,
+) -> Result<()> {
+    let step = grid(font);
+    let order: Vec<String> = ComponentIndex::new(font).dependency_order().iter().filter(|n| sources.contains_key(*n)).cloned().collect();
+    for name in order {
+        let Some(source) = sources.get(&name).and_then(|s| before.glyph(s)) else { continue };
+        for m in masters.iter().filter(|m| made.contains(&(name.clone(), m.id.clone()))) {
+            let settle = Settle { before, after: font, data, made, step };
+            if font.glyph(&name).is_none_or(|g| too_large(font, g, &m.id)) {
+                continue;
+            }
+            let layers = source.layer(&m.id).zip(font.glyph(&name).and_then(|g| g.layer(&m.id)));
+            let Some(new) = layers.and_then(|(src, built)| settle.layer(src, built, m)) else { continue };
+            if !fits(&new) {
+                warnings.push(format!(
+                    "layer `{}` of `{name}` keeps its scaled width: with its base's it would lie outside ±{MAX_COORDINATE} units",
+                    m.id
+                ));
+                continue;
+            }
+            if let Some(layer) = font.glyph_mut(&name)?.layer_mut(&m.id) {
+                *layer = new;
+            }
+        }
+    }
+    Ok(())
 }
 
 // ── Writing ─────────────────────────────────────────────────────────────────────────────────────
@@ -727,7 +968,10 @@ fn run_plans(
     let created: Vec<String> = made.new_glyphs.iter().map(|g| g.name.clone()).collect();
     let replaced: Vec<String> = made.replaced.iter().map(|(n, _)| n.clone()).collect();
     let glyphs: Vec<&String> = plans.iter().map(|pl| &pl.name).filter(|n| built.contains(*n)).collect();
-    let Made { new_glyphs, replaced: new_layers, skipped, mut warnings } = made;
+    let sources: HashMap<String, String> =
+        plans.iter().filter(|pl| built.contains(&pl.name)).map(|pl| (pl.name.clone(), pl.source.clone())).collect();
+    let Made { new_glyphs, replaced: new_layers, layers: made_layers, skipped, mut warnings } = made;
+    let before = Arc::clone(&s.doc()?.font);
     let features = s.edit(label, |font| {
         insert_by_sort_key(font, &data, new_glyphs)?;
         for (name, layers) in new_layers {
@@ -743,6 +987,7 @@ fn run_plans(
                 }
             }
         }
+        settle_composites(&before, font, &data, &sources, &made_layers, &masters, &mut warnings)?;
         write_features(font, &data, p.command(), &lines, &mut warnings)
     })?;
     Ok(json!({
