@@ -7,7 +7,7 @@
 //! `transform.setSettings`, `transform.getSettings`. The Fit Curve range is `fitCurve.setRange`.
 
 use glyphcraft_model::MAX_COORDINATE;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::transform::{BoxPoint, MetricPoint};
 use super::*;

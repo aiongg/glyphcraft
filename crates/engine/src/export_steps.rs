@@ -360,7 +360,7 @@ fn take_compatible(mut font: Font, again: &Font, setting: Option<usize>, broken:
     let mut taken = Vec::new();
     for name in broken.into_iter().filter(|name| !still.contains(name)) {
         let (Some(new), Ok(mut glyph)) = (again.glyph(&name), font.glyph_mut(&name)) else { continue };
-        *glyph = new.clone();
+        *glyph = (**new).clone();
         taken.push(name);
     }
     if !taken.is_empty() {
