@@ -364,10 +364,16 @@ fn variable_source() -> Font {
     f
 }
 
-/// Wght 500 is normalized 0.5 and no master; the value there is not halfway between the masters'.
+/// Wght 500 is normalized 0.5 and no master, as only `b` has an intermediate layer there; the value there is not halfway
+/// between the masters'.
 #[test]
 fn a_value_that_peaks_between_the_masters_keeps_its_value_there() {
     let mut f = variable_source();
+    let mut brace = Layer::new("thin", 380.0);
+    brace.id = "b-500".into();
+    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 190.0, 700.0))];
+    f.glyph_mut("b").unwrap().layers.push(brace);
     Arc::make_mut(&mut f.features).features.push(entry("ss01", "pos a <0 0 (50 wght=500:75 wght=900:80) 0>;"));
     let bytes = compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
     let d = crate::decompile(&bytes, None).unwrap();

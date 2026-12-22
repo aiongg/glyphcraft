@@ -531,11 +531,23 @@ fn two_kerned_masters(widen: f64) -> Font {
     f
 }
 
-/// The pair kerns −20 at wght 500, where the masters give −75: the document has no place for it.
+/// The pair kerns −20 at wght 500, where the masters give −75. Only `H` has an intermediate layer there, so the location is
+/// no master and the document has no place for the value.
 #[test]
 fn kerning_that_peaks_between_the_masters_is_warned_about() {
     let mut f = two_kerned_masters(200.0);
     f.kerning = Arc::default();
+    let layer = |master: &str, id: &str, w: f64| {
+        let mut l = Layer::new(master, 600.0);
+        l.id = id.into();
+        l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, 700.0))];
+        l
+    };
+    let mut h = Glyph::new("H");
+    h.unicodes = vec![0x48];
+    h.layers = vec![layer("thin", "thin", 100.0), layer("black", "black", 300.0), layer("thin", "h-500", 280.0)];
+    h.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+    f.glyphs.push(h);
     let code = "pos A V (-50 wght=500:-20 wght=900:-100);";
     Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
     let d = decompile(&compiled(&f), None).unwrap();
