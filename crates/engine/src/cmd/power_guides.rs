@@ -653,7 +653,7 @@ fn add_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// Removes from `g` the links `drop` picks; how many went.
-fn drop_links(g: &mut Guide, p: &Params, drop: impl Fn(&Link) -> bool) -> Result<usize> {
+fn drop_links(g: &mut Guide, p: &Params, mut drop: impl FnMut(&Link) -> bool) -> Result<usize> {
     let all = guide_data::links(g);
     let keep: Vec<Link> = all.iter().filter(|l| !drop(l)).cloned().collect();
     let gone = all.len() - keep.len();
@@ -734,6 +734,9 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
             Some(text) => LayerSide::parse(text).ok_or_else(|| p.bad(format!("`side` must be \"foreground\" or \"background\", got \"{text}\"")))?,
         };
         s.edit("Unlink Power Guides", |font| {
+            // Links removed per glyph, and per master the glyphs whose links go from its guides and lines.
+            let mut counts: HashMap<&str, usize> = HashMap::new();
+            let mut by_master: BTreeMap<String, HashSet<&str>> = BTreeMap::new();
             for name in &sc.glyphs {
                 let Some(glyph) = font.glyph(name) else { return Err(p.bad(format!("there is no glyph `{name}`"))) };
                 if glyph.info.locked {
@@ -743,12 +746,9 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                     skipped.push(json!({"glyph": name, "reason": "the glyph is locked"}));
                     continue;
                 }
-                let masters: Vec<String> = glyph
-                    .layers
-                    .iter()
-                    .filter(|l| sc.layers.contains(&l.id) && l.is_master_layer() && side == LayerSide::Foreground)
-                    .map(|l| l.master.clone())
-                    .collect();
+                for l in glyph.layers.iter().filter(|l| sc.layers.contains(&l.id) && l.is_master_layer() && side == LayerSide::Foreground) {
+                    by_master.entry(l.master.clone()).or_default().insert(name.as_str());
+                }
                 let mut count = 0usize;
                 {
                     let mut g = font.glyph_mut(name)?;
@@ -758,15 +758,25 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                         }
                     }
                 }
-                if !masters.is_empty() {
-                    for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| masters.contains(&m.id)) {
-                        for guide in m.guides.iter_mut().filter(|g| !g.locked) {
-                            count += drop_links(guide, &p, |l| l.glyph.as_deref() == Some(name.as_str()))?;
-                        }
-                        count += drop_line_links(m, &p, |_, l| l.glyph.as_deref() == Some(name.as_str()))?;
+                *counts.entry(name.as_str()).or_default() += count;
+            }
+            // A master's links are read once, however many glyphs are named.
+            if !by_master.is_empty() {
+                for m in Arc::make_mut(&mut font.masters).iter_mut() {
+                    let Some(names) = by_master.get(&m.id) else { continue };
+                    let mut named = |l: &Link| {
+                        let Some(name) = l.glyph.as_deref().and_then(|n| names.get(n)) else { return false };
+                        *counts.entry(*name).or_default() += 1;
+                        true
+                    };
+                    for guide in m.guides.iter_mut().filter(|g| !g.locked) {
+                        drop_links(guide, &p, &mut named)?;
                     }
+                    drop_line_links(m, &p, |_, l| named(l))?;
                 }
-                if count > 0 {
+            }
+            for name in &sc.glyphs {
+                if let Some(count) = counts.remove(name.as_str()).filter(|n| *n > 0) {
                     glyphs.push(name.clone());
                     unlinked += count;
                 }
@@ -781,7 +791,7 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// Removes from the master's metric lines and zones the links `drop` picks; how many went.
-fn drop_line_links(m: &mut Master, p: &Params, drop: impl Fn(MetricLine, &Link) -> bool) -> Result<usize> {
+fn drop_line_links(m: &mut Master, p: &Params, mut drop: impl FnMut(MetricLine, &Link) -> bool) -> Result<usize> {
     let mut links = guide_data::line_links(m);
     let before = links.len();
     links.retain(|(line, link)| !drop(*line, link));
@@ -1305,6 +1315,35 @@ mod tests {
         assert!(!guide_data::is_power_guide(&local_guide(&s, "A", 1)));
         assert_eq!(xs(&s, "A"), BAR.iter().map(|p| p.0).collect::<Vec<_>>());
         assert!(s.execute("guide.unlinkPowerGuides", &json!({"glyph": "A"})).is_err(), "nothing left to unlink");
+    }
+
+    /// Reading the 100,000 links again for each glyph would take minutes.
+    #[test]
+    fn unlinking_many_glyphs_reads_the_links_of_a_master_once() {
+        const GLYPHS: usize = 2_000;
+        let mut s = Session::with_document();
+        let guide = run(&mut s, "guide.addGlobal", json!({"x": 300, "angle": 90}))["guide"].clone();
+        assert_eq!(guide["index"], json!(0));
+        let names: Vec<String> = (0..GLYPHS).map(|i| format!("g{i}")).collect();
+        s.edit("setup", |font| {
+            for name in &names {
+                font.add_glyph(name, Vec::new(), 500.0)?;
+            }
+            // Every glyph has 48 links, and "A" the rest.
+            let of = |i: usize| names.get(i % (GLYPHS + 100)).cloned().unwrap_or_else(|| "A".into());
+            let links: Vec<Link> = (0..guide_data::MAX_POWER_LINKS).map(|i| Link::global(of(i), 0, i)).collect();
+            guide_data::set_links(&mut Arc::make_mut(&mut font.masters)[0].guides[0], &links).map_err(EngineError::Internal)?;
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "glyph.toggleLocked", json!({"glyph": "g7", "locked": true}));
+        let of = |s: &Session, name: &str| guide_data::links(&global_guide(s, 0)).iter().filter(|l| l.glyph.as_deref() == Some(name)).count();
+        let (kept, locked) = (of(&s, "A"), of(&s, "g7"));
+        let r = run(&mut s, "guide.unlinkPowerGuides", json!({"glyphs": names}));
+        assert_eq!(r["unlinked"], json!(guide_data::MAX_POWER_LINKS - kept - locked));
+        assert_eq!(r["glyphs"].as_array().map(Vec::len), Some(GLYPHS - 1));
+        assert_eq!(r["skipped"].as_array().map(Vec::len), Some(1));
+        assert_eq!(guide_data::links(&global_guide(&s, 0)).len(), kept + locked);
     }
 
     #[test]
