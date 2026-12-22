@@ -281,7 +281,7 @@ fn convert(raw: &[String]) -> Outcome {
     let mut result = match extension.as_str() {
         "ttf" | "otf" | "woff" | "woff2" => execute(&mut session, "file.exportStatic", &json!({"destination": output}))?,
         "glyphcraft" | "glyphs" | "glyphspackage" | "ufo" | "ufoz" | "designspace" => {
-            let mut params = json!({"path": output});
+            let mut params = json!({"path": output, "force": "path"});
             if let (Some(v), Value::Object(m)) = (smart, &mut params) {
                 m.insert("smartComponents".into(), json!(v));
             }

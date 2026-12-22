@@ -252,6 +252,10 @@ impl Picks {
                             _ => serde_json::Map::new(),
                         };
                         params.insert((*param).into(), value);
+                        // The save chooser asked before it answered with a file that is there.
+                        if matches!(command.id.as_str(), "file.save" | "file.saveAs") {
+                            params.entry("force").or_insert_with(|| json!("path"));
+                        }
                         CommandRef::with_params(command.id.clone(), Value::Object(params))
                     };
                     let paths: Vec<String> = paths.iter().take(MAX_OPENED).map(|p| p.to_string_lossy().into_owned()).collect();

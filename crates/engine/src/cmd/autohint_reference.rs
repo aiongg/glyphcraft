@@ -411,6 +411,7 @@ fn write_member(member: &mut Member, layer: Option<&str>) -> Result<()> {
         member.session.execute("file.save", &Value::Object(params))?;
     } else {
         params.insert("path".into(), json!(member.output));
+        params.insert("force".into(), json!("path"));
         member.session.execute("file.saveAs", &Value::Object(params))?;
     }
     Ok(())

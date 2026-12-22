@@ -1143,7 +1143,7 @@ status = "handbook"
 id = "roundtrip.externalChangeDetected"
 area = "import-export"
 milestone = "M1"
-summary = "Before overwriting, the saver compares the size, modification time and hash recorded at load with the file on disk; if they differ it stops and returns a conflict (reload, overwrite or save elsewhere) instead of writing. For packages and UFOs the check is per file, so an untouched glyph edited by another tool is reloaded rather than clobbered."
+summary = "Before overwriting, the saver compares the size, modification time and hash recorded at load with the file on disk; if they differ it stops and returns a conflict (reload, overwrite or save elsewhere) instead of writing. For packages and UFOs the check is per file, so an untouched glyph edited by another tool is reloaded rather than clobbered. A designspace save and a UFO export also stop at a file or UFO in their way that the document neither read nor wrote, before anything is written."
 ref = "our design"
 status = "inferred"
 

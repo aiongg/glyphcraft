@@ -104,13 +104,16 @@ label = "Export UFO"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{destination: path, masters?: [ids], productionNames?: bool, decomposeSmartStuff?: bool (default true), strict?: bool}"
+params = "{destination: path, masters?: [ids], productionNames?: bool, decomposeSmartStuff?: bool (default true), strict?: bool, force?: bool}"
 area = "import-export"
 milestone = "M1"
 summary = "Writes each chosen master as its own UFO 3 package into the destination folder. Options rename glyphs to production names and decide whether editor-only constructs are turned into plain paths or dropped. Headless form of the dialog's UFO tab. Corners, caps, segments, brushes, smart and pinned components are drawn into the paths unless decomposeSmartStuff is false, as in the reference's export dialog; file.saveAs keeps them as data unless smartComponents is outlines."
 ref = "Import & Export › Exporting Font Files › Exporting UFO"
 status = "handbook"
-notes = "productionNames renames a copy of the font before writing it (export.ufoProductionNames, M1.9)."
+notes = "productionNames renames a copy of the font before writing it (export.ufoProductionNames, M1.9). A UFO already in the folder is replaced when this document exported it and it has not changed since; any other stops the export before anything is written, unless `force` is true."
+guesses = [
+  "The export stops at a UFO of the same name that this document did not export; whether the reference asks, replaces or renames is not observed.",
+]
 
 [[command]]
 id = "file.exportCheck"
