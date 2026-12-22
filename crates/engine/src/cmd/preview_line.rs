@@ -409,7 +409,7 @@ pub(super) fn view_at(s: &mut Session, p: &Params, place: &Place, names: &[Strin
         Place::Location(at) if color => s.location_color_view(at, names),
         Place::Location(at) => s.location_view(at, names),
     }
-    .map_err(|e| p.bad(e))?;
+    .map_err(|e| e.refusing(|why| p.bad(why)))?;
     let master = view.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("the font has no master"))?;
     Ok((view, master))
 }

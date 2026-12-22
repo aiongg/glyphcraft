@@ -219,11 +219,12 @@ mod tests {
 
     use crate::testing::TestApp;
 
+    /// Presses `key` and lets it go: the next press of a key still down is a repeat, which runs no shortcut.
     fn press(t: &mut TestApp, key: Key, mods: Modifiers) {
         t.frames.hold(mods);
         t.frame_with(vec![key_press(key, mods)]);
         t.frames.hold(Modifiers::NONE);
-        t.frame();
+        t.frame_with(vec![egui::Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: Modifiers::NONE }]);
     }
 
     fn menu_shortcut(t: &mut TestApp, id: &str) -> Value {

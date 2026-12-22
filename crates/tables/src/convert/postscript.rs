@@ -240,6 +240,8 @@ pub(crate) fn hints(ops: &[PsOp]) -> Option<CharstringHints> {
     let mut counters: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
     let mut flex = Vec::new();
     let mut n = 0usize;
+    // How many of `h`, `v` and the two lists of `stem3` there were before the current set.
+    let mut before = [0usize; 4];
     for op in ops {
         match *op {
             PsOp::HStem { y, dy, kind } | PsOp::VStem { x: y, dx: dy, kind } => {
@@ -268,8 +270,16 @@ pub(crate) fn hints(ops: &[PsOp]) -> Option<CharstringHints> {
             }
             PsOp::NewHints => {
                 if groups.last().is_some_and(|g| g.op == n) {
+                    // Nothing was drawn with the set: its own stems go too. Without a mask, which
+                    // a single set does not get, they would act on the whole glyph.
                     groups.pop();
+                    let [h_count, v_count, h3_count, v3_count] = before;
+                    h.truncate(h_count);
+                    v.truncate(v_count);
+                    stem3.0.truncate(h3_count);
+                    stem3.1.truncate(v3_count);
                 }
+                before = [h.len(), v.len(), stem3.0.len(), stem3.1.len()];
                 groups.push(Group { op: n, h: Vec::new(), v: Vec::new() });
             }
             PsOp::NewGroup => counters.push((Vec::new(), Vec::new())),

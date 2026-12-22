@@ -667,8 +667,8 @@ impl<'a> Lexer<'a> {
     }
 
     /// [`Lexer::array_value`] of a multiple-master font: an array inside the array holds a value
-    /// per master design and stands for their sum weighted by `weights`. With an inner array of
-    /// another length the result is empty.
+    /// per master design and stands for their sum weighted by `weights`, added up in single
+    /// precision as `tx` does. With an inner array of another length the result is empty.
     fn blended_value(&mut self, weights: &[f64]) -> Vec<f64> {
         if weights.is_empty() || self.peek() != Some(Tok::Open) {
             return self.array_value();
@@ -683,7 +683,8 @@ impl<'a> Lexer<'a> {
                     if designs.len() != weights.len() {
                         return Vec::new();
                     }
-                    designs.iter().zip(weights).map(|(v, w)| v * w).sum()
+                    let sum = designs.iter().zip(weights).fold(0.0f32, |sum, (v, w)| sum + *v as f32 * *w as f32);
+                    if sum.is_finite() { f64::from(sum) } else { 0.0 }
                 }
                 _ => break,
             };
@@ -1143,6 +1144,17 @@ impl Hints {
         }
     }
 
+    /// A Type 1 hint replacement: the stems that follow are a set of their own. The set before it
+    /// stays, also when nothing is drawn with it, as `tx` lists it.
+    pub fn replace(&mut self) {
+        if self.emitted {
+            self.replacing = true;
+        }
+        if self.pending.len() < MAX_GLYPH_OPS && self.pending.last().is_some_and(|op| *op != PsOp::NewHints) {
+            self.pending.push(PsOp::NewHints);
+        }
+    }
+
     /// Before a path operation. Fails, writing nothing, when the glyph would pass
     /// [`MAX_GLYPH_OPS`].
     pub fn flush(&mut self, ops: &mut Vec<PsOp>) -> Result<(), String> {
@@ -1575,10 +1587,7 @@ impl<'a> T1Run<'a> {
                 self.ps = args.iter().rev().copied().collect();
             }
             (3, &[subr]) => {
-                if self.hints.emitted {
-                    self.hints.replacing = true;
-                }
-                self.hints.pending.clear();
+                self.hints.replace();
                 self.ps = vec![subr];
             }
             (n @ 14..=18, _) => {
@@ -2292,6 +2301,23 @@ mod tests {
         // A blend in a font without masters is reported, not drawn wrong.
         let (_, warnings) = read_text(&text_font("", private, &[("A", a)]));
         assert!(warnings.iter().any(|w| w.contains("blend")), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_hint_set_replaced_before_anything_is_drawn_is_kept() {
+        let ops = |program: &str| {
+            let glyph = format!("0 500 hsbw {program} endchar");
+            read_text(&text_font("", "", &[("A", glyph.as_str())])).0.glyphs[0].ops.clone()
+        };
+        let stem = |x: f64| PsOp::VStem { x, dx: 20.0, kind: StemKind::Stem };
+        let replace = "4 1 3 callothersubr pop";
+        let (first, second, start) = ("10 20 vstem", "30 20 vstem", "5 6 rmoveto");
+        let both = [stem(10.0), PsOp::NewHints, stem(30.0)];
+        assert_eq!(ops(&format!("{first} {replace} {second} {start}")), [&both[..], &[PsOp::Move(5.0, 6.0)]].concat());
+        let later = [&[PsOp::Move(5.0, 6.0), PsOp::NewHints][..], &both[..], &[PsOp::Line(6.0, 6.0)]].concat();
+        assert_eq!(ops(&format!("{start} {replace} {first} {replace} {second} 1 hlineto")), later);
+        // A replacement with no stems before it opens no set.
+        assert_eq!(ops(&format!("{replace} {second} {start}")), [stem(30.0), PsOp::Move(5.0, 6.0)]);
     }
 
     #[test]

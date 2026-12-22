@@ -13,7 +13,8 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::{
-    Annotation, AxisRule, Background, ColorLabel, Extra, Family, Font, Glyph, Guide, Hint, Image, Layer, MetricsKeys, PartProperty, SmartPole,
+    Annotation, AxisRule, Background, ColorLabel, Extra, Family, Font, Glyph, Guide, Hint, Image, Layer, MetricsKeys, PaletteEntry, PartProperty,
+    SmartPole,
     guide_follow::{self, Holder},
 };
 use glyphcraft_plist::Value;
@@ -421,8 +422,9 @@ fn set_background(b: Option<&mut Background>, v: &Value, width: f64) -> bool {
     rest.is_none()
 }
 
-/// The layer's data that its GLIF and glyphsLib's keys do not give back.
-fn layer_fields(font: &Font, l: &Layer, seen: &Seen<'_>, designspace: bool) -> Fields {
+/// The layer's data that its GLIF and glyphsLib's keys do not give back. `written` is the layer as the
+/// files hold it.
+fn layer_fields(font: &Font, l: &Layer, written: &Layer, seen: &Seen<'_>, designspace: bool) -> Fields {
     let i = &*l.info;
     let a = &i.attrs;
     let mut f = Fields::default();
@@ -435,6 +437,8 @@ fn layer_fields(font: &Font, l: &Layer, seen: &Seen<'_>, designspace: bool) -> F
     }
     f.opt("background", i.background.as_ref().and_then(background_value));
     f.opt("color", i.color.as_ref().map(color_value));
+    // Else the glyph's layer mapping or the colour layer list says it.
+    f.opt("colorPalette", a.color_palette.filter(|_| written.info.attrs.color_palette.is_none()).map(palette_value));
     if !a.coordinates.is_empty() && !(designspace && designspace::intermediate_comes_back(font, l)) {
         f.put("coordinates", gaps(a.coordinates.iter().copied()));
     }
@@ -476,7 +480,20 @@ fn layer_fields(font: &Font, l: &Layer, seen: &Seen<'_>, designspace: bool) -> F
     f
 }
 
-fn sbix_of(v: &Value) -> Option<u16> {
+/// A palette entry as the names of UFO layers have it: its index, 65535 for the text colour.
+fn palette_value(p: PaletteEntry) -> Value {
+    number(f64::from(match p {
+        PaletteEntry::Index(i) => i,
+        PaletteEntry::Foreground => u16::MAX,
+    }))
+}
+
+fn palette_of(v: &Value) -> Option<PaletteEntry> {
+    let index = word_of(v)?;
+    Some(if index == u16::MAX { PaletteEntry::Foreground } else { PaletteEntry::Index(index) })
+}
+
+fn word_of(v: &Value) -> Option<u16> {
     let n = num(v).filter(|n| n.fract() == 0.0 && (0.0..=65535.0).contains(n))?;
     // In range and whole, so the conversion is exact.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -510,6 +527,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
             }
             "background" => set_background(i.background.as_mut(), v, width),
             "color" => color_of(v).map(|c| i.color = Some(c)).is_some(),
+            "colorPalette" if !master => palette_of(v).map(|p| i.attrs.color_palette = i.attrs.color_palette.or(Some(p))).is_some(),
             "coordinates" if !master => items_of(v, gap).map(|c| i.attrs.coordinates = c).is_some(),
             "extra" => add_extra(&mut l.extra, v),
             "fullColor" if !master => v.as_bool().map(|b| i.attrs.full_color = b).is_some(),
@@ -548,7 +566,7 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 true
             }
             "nameInFile" => v.as_str().is_some(),
-            "sbixSize" => sbix_of(v).map(|s| i.attrs.sbix_size = Some(s)).is_some(),
+            "sbixSize" => word_of(v).map(|s| i.attrs.sbix_size = Some(s)).is_some(),
             "smartPoles" => {
                 let pole = |v: &Value| {
                     let d = dict_of(v, &["property", "top"])?;
@@ -582,9 +600,12 @@ fn without_rules(l: &mut Layer) {
 /// back is written without its rules, and a layer without a name gets one.
 fn make_room(font: &mut Font, doc: Doc<'_>, masters: &[String]) {
     let mut found: Vec<(usize, usize, bool, bool)> = Vec::new();
-    for (gi, g) in font.glyphs.iter().enumerate() {
+    // A colour layer the list cannot hold needs a UFO layer too.
+    let settled = crate::colorsettle::settle(font).font;
+    let view = settled.as_ref().unwrap_or(font);
+    for (gi, g) in view.glyphs.iter().enumerate() {
         for (li, l) in g.layers.iter().enumerate().filter(|(_, l)| !l.is_master_layer() && masters.contains(&l.master)) {
-            if doc == Doc::Designspace && designspace::alternate_comes_back(font, l) {
+            if doc == Doc::Designspace && designspace::alternate_comes_back(view, l) {
                 continue;
             }
             let rules = !l.info.attrs.axis_rules.is_empty();
@@ -596,7 +617,7 @@ fn make_room(font: &mut Font, doc: Doc<'_>, masters: &[String]) {
                 None
             };
             let l = plain.as_ref().unwrap_or(l);
-            let nameless = ufo::ufo_layer_name(font, l).is_none() && !ufo::in_color_list(font, l);
+            let nameless = ufo::ufo_layer_name(view, l).is_none() && !ufo::in_color_list(view, l);
             if rules || nameless {
                 found.push((gi, li, rules, nameless));
             }
@@ -630,15 +651,18 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
     // The entries, by glyph, layer and key.
     let mut found: Vec<(usize, usize, &'static str, Fields)> = Vec::new();
     {
+        // The layers as the writer takes them: which go to the colour layer list is settled first.
+        let settled = crate::colorsettle::settle(out).font;
+        let made = settled.as_ref().unwrap_or(out);
         let mut names: HashMap<*const Layer, String> = HashMap::new();
         if plain {
-            for m in libs(out, doc).into_iter().filter_map(|i| out.masters.get(i)) {
-                names.extend(ufo::layer_names(out, m));
+            for m in libs(made, doc).into_iter().filter_map(|i| made.masters.get(i)) {
+                names.extend(ufo::layer_names(made, m));
             }
         }
         // The id every layer of a UFO layer has, which its lib then holds.
         let mut shared: HashMap<(&str, &str), Option<&str>> = HashMap::new();
-        for l in out.glyphs.iter().flat_map(|g| &g.layers).filter(|l| !l.is_master_layer()) {
+        for l in made.glyphs.iter().flat_map(|g| &g.layers).filter(|l| !l.is_master_layer()) {
             if let Some(n) = names.get(&std::ptr::from_ref(l)) {
                 let slot = shared.entry((l.master.as_str(), n.as_str())).or_insert(Some(l.id.as_str()));
                 if *slot != Some(l.id.as_str()) {
@@ -647,13 +671,13 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
             }
         }
         let alternates = if designspace { designspace::alternate_ids(font) } else { Vec::new() };
-        for (gi, (g, made)) in font.glyphs.iter().zip(out.glyphs.iter()).enumerate() {
+        for (gi, (g, new)) in font.glyphs.iter().zip(made.glyphs.iter()).enumerate() {
             if let Some(li) = data_layer(g, &ids)
                 && let Some(l) = g.layers.get(li)
             {
                 found.push((gi, li, GLYPH, glyph_fields(font, g, l)));
             }
-            for (li, (l, written)) in g.layers.iter().zip(&made.layers).enumerate() {
+            for (li, (l, written)) in g.layers.iter().zip(&new.layers).enumerate() {
                 let alternate = !l.is_master_layer() && designspace && designspace::alternate_comes_back(font, l);
                 let name = names.get(&std::ptr::from_ref(written)).map(String::as_str);
                 let has_file =
@@ -670,7 +694,7 @@ pub(super) fn stow(font: &Font, out: &mut Font, doc: Doc<'_>) {
                     })
                 };
                 let seen = Seen { name: name.filter(|_| !l.is_master_layer()), id, alternate };
-                found.push((gi, li, LAYER, layer_fields(font, l, &seen, designspace)));
+                found.push((gi, li, LAYER, layer_fields(font, l, written, &seen, designspace)));
             }
         }
     }

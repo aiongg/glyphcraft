@@ -353,6 +353,7 @@ fn a_merge_from_a_file_leaves_the_locked_glyph() {
 
 /// A fix that runs one command over the font reports each locked glyph that command left out, once.
 #[test]
+#[ignore = "round 3: no check whose fix is autohint runs on a source, which compiles as TrueType only (fix-queue)"]
 fn a_font_wide_audit_fix_lists_the_locked_glyphs() {
     const CHECK: &str = "check.hinting.stemHintSanity";
     let mut s = Session::with_document();

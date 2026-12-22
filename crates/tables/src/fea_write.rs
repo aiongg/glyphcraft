@@ -168,16 +168,18 @@ pub fn decompile_report(font: &SfntFont, options: &DecompileOptions) -> Result<D
             for ((_, script), langs) in scripts {
                 body.push(Line::text(1, format!("script {};", fea_tag(script))));
                 let dflt: Vec<(Tag, u16)> = langs.iter().find(|(l, _, _)| *l == DFLT_LANG).map(|(_, _, ids)| (*ids).clone()).unwrap_or_default();
+                let dflt_set: HashSet<(Tag, u16)> = dflt.iter().copied().collect();
                 for (lang, required, ids) in &langs {
                     let req = if *required { " required" } else { "" };
+                    let own: HashSet<(Tag, u16)> = ids.iter().copied().collect();
                     let list: Vec<(Tag, u16)> = if *lang == DFLT_LANG {
                         if *required {
                             body.push(Line::text(2, "language dflt required;".into()));
                         }
                         (*ids).clone()
-                    } else if !dflt.is_empty() && dflt.iter().all(|d| ids.contains(d)) {
+                    } else if !dflt.is_empty() && dflt_set.is_subset(&own) {
                         body.push(Line::text(2, format!("language {}{req};", fea_tag(*lang))));
-                        ids.iter().filter(|i| !dflt.contains(*i)).copied().collect()
+                        ids.iter().filter(|i| !dflt_set.contains(*i)).copied().collect()
                     } else {
                         let ex = if dflt.is_empty() { "" } else { " exclude_dflt" };
                         body.push(Line::text(2, format!("language {}{ex}{req};", fea_tag(*lang))));

@@ -72,7 +72,7 @@ pub(super) fn order_for(plan: &Plan, font: usize) -> Result<Order> {
         )));
     }
     let old_to_new = plan.maps.get(font).map(|m| m.iter().map(|g| g.unwrap_or(0)).collect()).unwrap_or_default();
-    Ok(Order { new_to_old: vec![0; plan.slots.len()], old_to_new })
+    Ok(Order { new_to_old: vec![0; plan.slots.len()], old_to_new, keep_past: false })
 }
 
 /// The first font's layout tables, moved to the merged glyph ids. A variable font's tables in a

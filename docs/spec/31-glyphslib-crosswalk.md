@@ -554,7 +554,7 @@ Then:
 |---|---|
 | Conflicting user locations log a warning; the later one wins. | `builder/axes.py:147-153,215-221` |
 | If the mapping is still identity, each enabled `Virtual Master` coordinate for this axis name is added as user = design. | `builder/axes.py:268-282` |
-| `minimum` = min user, `maximum` = max user, `default` = regular user clamped to [min, max]. | `builder/axes.py:284-286` |
+| `minimum` = min user, `maximum` = max user, `default` = regular user clamped to [min, max]. GlyphCraft widens the range to a default source beyond the points of the `Axis Mappings` instead, so that the source is at the default. | `builder/axes.py:284-286` |
 | Axis written only if min < max, or min ≠ default user location, or the mapping is not identity, or the tag is listed in `Axes`. `map` = sorted (user, design) pairs, only when not identity. `tag`, `name`, `hidden` copied. Localized label names: missing. | `builder/axes.py:176-179,288-299` |
 | No axis survives → one Weight axis `wght` with min = default = max = 400. | `builder/axes.py:307-314` |
 | Variable instances never contribute. | `builder/axes.py:134-135` |

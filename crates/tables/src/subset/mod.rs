@@ -69,7 +69,7 @@ pub struct SubsetOptions {
     pub text: String,
     /// Code points to keep (at most [`crate::limits::MAX_CODE_POINTS`]).
     pub unicodes: Vec<u32>,
-    /// Keep every code point the `cmap` maps.
+    /// Keep every code point the `cmap` maps and every variation selector it has.
     pub all_unicodes: bool,
     /// Glyph names to keep. A font that stores no names takes `glyphNNNNN` and the names of the
     /// code points `cmap` maps.

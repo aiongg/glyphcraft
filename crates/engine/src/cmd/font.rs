@@ -315,12 +315,11 @@ fn cid_data(p: &Params, font: &glyphcraft_model::Font, path: Option<&str>, face:
     })
 }
 
-/// The face `face` of the compiled font at `path`; `None` when the file is a source.
+/// The face `face` of the compiled font at `path`; `None` when the file or folder is a source.
 fn compiled_font(path: &str, face: Option<u32>) -> Result<Option<glyphcraft_tables::sfnt::SfntFont>> {
-    let input = super::file_io::read_input(std::path::Path::new(path))?;
-    if !input.kind.is_font() {
+    let Some(input) = super::file_io::read_unless_folder(std::path::Path::new(path))?.filter(|i| i.kind.is_font()) else {
         return Ok(None);
-    }
+    };
     Ok(Some(glyphcraft_tables::sfnt::read(&input.bytes, face.unwrap_or(0))?))
 }
 

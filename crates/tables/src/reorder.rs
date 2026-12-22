@@ -224,6 +224,7 @@ pub(crate) fn apply_order(font: SfntFont, new_to_old: &[u16]) -> Result<SfntFont
         return Err(TablesError::Unsupported(format!("reordering the glyphs of a font with a '{}' table", tag_str(tag))));
     }
     let order = Order::new(new_to_old.to_vec());
+    let keeping_past = Order::keeping_past(new_to_old.to_vec());
     let mut out = font.clone();
 
     if let (Some(glyf), Some(loca)) = (font.get(*b"glyf"), font.get(*b"loca")) {
@@ -276,7 +277,8 @@ pub(crate) fn apply_order(font: SfntFont, new_to_old: &[u16]) -> Result<SfntFont
     ];
     for (tag, rewrite) in rewrites {
         if let Some(bytes) = font.get(tag) {
-            out.insert(tag, rewrite(bytes, &order)?);
+            let order = if matches!(&tag, b"cmap" | b"GDEF" | b"GSUB" | b"GPOS") { &keeping_past } else { &order };
+            out.insert(tag, rewrite(bytes, order)?);
         }
     }
     for (loc_tag, data_tag) in [(*b"CBLC", *b"CBDT"), (*b"EBLC", *b"EBDT")] {

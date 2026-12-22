@@ -22,6 +22,10 @@ use crate::design;
 use crate::fontinfo::{Kind, kind_of};
 
 const MAX_IDENTIFIER: usize = 100;
+/// The most values of a `postscriptBlueValues` list, of an `…OtherBlues` list and of a stem snap list.
+pub(crate) const MAX_BLUES: usize = 14;
+pub(crate) const MAX_OTHER_BLUES: usize = 10;
+pub(crate) const MAX_STEM_SNAPS: usize = 12;
 
 /// Whether `v` can be an object's identifier: 1 to 100 characters from space to `~`.
 pub(crate) fn identifier(v: &str) -> bool {
@@ -177,9 +181,9 @@ pub(crate) fn font_info(key: &str, v: &Value, version: u32) -> bool {
         "openTypeOS2FamilyClass" => {
             count(2) && bits(v, |b| b < 16) && items(v).and_then(|i| i.first()).and_then(num).is_some_and(|class| class <= 14.0)
         }
-        "postscriptBlueValues" | "postscriptFamilyBlues" => zones(v, 14),
-        "postscriptOtherBlues" | "postscriptFamilyOtherBlues" => zones(v, 10),
-        "postscriptStemSnapH" | "postscriptStemSnapV" => all(v, |n| num(n).is_some()) && items(v).is_some_and(|i| i.len() <= 12),
+        "postscriptBlueValues" | "postscriptFamilyBlues" => zones(v, MAX_BLUES),
+        "postscriptOtherBlues" | "postscriptFamilyOtherBlues" => zones(v, MAX_OTHER_BLUES),
+        "postscriptStemSnapH" | "postscriptStemSnapV" => all(v, |n| num(n).is_some()) && items(v).is_some_and(|i| i.len() <= MAX_STEM_SNAPS),
         "openTypeGaspRangeRecords" => gasp(v),
         "openTypeNameRecords" => name_records(v),
         design::GUIDELINES => all(v, |g| design::guide_of(g).is_some()),

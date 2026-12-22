@@ -1050,7 +1050,7 @@ status = "docs"
 id = "autohint.ps.maxSegments"
 area = "hinting-ps"
 milestone = "M10"
-summary = "A glyph that yields more than --max-segments candidate segments (default 100) in one direction is not hinted in that direction, which keeps very complex glyphs from taking excessive time. The limit is not applied to glyphs the user named explicitly."
+summary = "A glyph that yields more than --max-segments candidate segments (default 100) in one direction gets one stem in that direction, its bounding box, which keeps very complex glyphs from taking excessive time. The limit is not applied to glyphs the user named explicitly."
 ref = "AFDKO otfautohint --help; autohint.py"
 status = "docs"
 

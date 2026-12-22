@@ -31,6 +31,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
+use glyphcraft_compile::makeotf::MAX_REVISION;
 use glyphcraft_compile::{DataRef, Options};
 use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
 use glyphcraft_container::sfnt;
@@ -540,9 +541,6 @@ fn bumped(major: u16, minor: u16, bump: Bump) -> (u16, u16) {
     }
 }
 
-/// Largest major version a `head` table's FontRevision holds.
-const MAX_REVISION: u16 = 32_767;
-
 /// Changes each `FontRevision` statement of the feature code by `bump`, as the reference's `-rev`
 /// option does; `false` when the code has none. A version past [`MAX_REVISION`] is not written,
 /// with a warning.
@@ -568,26 +566,17 @@ fn bump_font_revision(font: &mut Font, bump: Bump, warnings: &mut Vec<String>) -
     true
 }
 
-/// The first `FontRevision` number of `code` at or after byte `from` that is not in a comment:
-/// where it stands, its major part and its decimals in thousandths.
+/// The first `FontRevision` number of `code` at or after byte `from` that is not in a comment and
+/// not above what [`u16`] holds: where it stands, its major part and its decimals in thousandths.
 fn font_revision(code: &str, from: usize) -> Option<(std::ops::Range<usize>, u16, u16)> {
-    const KEYWORD: &str = "FontRevision";
     let mut at = from;
     loop {
-        let found = at + code.get(at..)?.find(KEYWORD)?;
-        at = found + KEYWORD.len();
-        let line = code.get(..found)?.rsplit(['\n', '\r']).next().unwrap_or_default();
-        let rest = code.get(at..)?;
-        let number = rest.trim_start();
-        if line.contains('#') || number.len() == rest.len() {
-            continue;
-        }
-        let start = at + (rest.len() - number.len());
-        let length = number.bytes().take_while(|b| b.is_ascii_digit() || *b == b'.').count();
-        let Some((major, minor)) = number.get(..length)?.split_once('.') else { continue };
-        let thousandths = minor.get(..3).map_or_else(|| format!("{minor:0<3}"), str::to_string);
-        if let (Ok(major), Ok(minor)) = (major.parse(), thousandths.parse()) {
-            return Some((start..start + length, major, minor));
+        let (major, minor) = glyphcraft_compile::makeotf::font_revision(code, at)?;
+        at = minor.end;
+        let decimals = code.get(minor.clone())?;
+        let thousandths = decimals.get(..3).map_or_else(|| format!("{decimals:0<3}"), str::to_string);
+        if let (Ok(whole), Ok(thousandths)) = (code.get(major.clone())?.parse(), thousandths.parse()) {
+            return Some((major.start..minor.end, whole, thousandths));
         }
     }
 }

@@ -11,6 +11,7 @@
 //! the text is capped by the caller ([`super::MAX_TEXT`] on open), and lookup nesting is
 //! followed at most [`super::MAX_NESTING`] deep.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 
@@ -27,6 +28,7 @@ use skrifa::raw::types::{BigEndian, F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use super::MAX_NESTING;
+use crate::peaks::DeltaWork;
 
 /// Most units of work (records, glyphs, rules) spent reading one font's layout tables.
 pub const MAX_LAYOUT_WORK: usize = 50_000_000;
@@ -86,11 +88,13 @@ fn sanitize(s: &str) -> String {
 /// The work left for one run; every record, glyph and rule read is charged before it is used.
 struct Budget {
     left: usize,
+    /// A charge was refused: what was read is not all there is.
+    exceeded: bool,
 }
 
 impl Budget {
     fn new() -> Self {
-        Self { left: MAX_LAYOUT_WORK }
+        Self { left: MAX_LAYOUT_WORK, exceeded: false }
     }
 
     fn charge(&mut self, units: usize) -> R<()> {
@@ -101,8 +105,25 @@ impl Budget {
             }
             None => {
                 self.left = 0;
+                self.exceeded = true;
                 Err(FeaError::TooMuchWork)
             }
+        }
+    }
+}
+
+/// Sentences, each once, in the order they first came.
+#[derive(Default)]
+struct Notes {
+    list: Vec<String>,
+    seen: HashSet<String>,
+}
+
+impl Notes {
+    fn push(&mut self, note: String) {
+        if !self.seen.contains(&note) {
+            self.seen.insert(note.clone());
+            self.list.push(note);
         }
     }
 }
@@ -280,11 +301,28 @@ struct Classes {
     by: BTreeMap<u16, Vec<u16>>,
     /// Every glyph of the font no class holds (class 0).
     zero: Vec<u16>,
+    /// The class of each glyph that has one other than 0.
+    of: HashMap<u16, u16>,
 }
 
 impl Classes {
     fn glyphs(&self, class: u16) -> Vec<u16> {
         if class == 0 { self.zero.clone() } else { self.by.get(&class).cloned().unwrap_or_default() }
+    }
+
+    /// Whether `class` holds a glyph.
+    fn has(&self, class: u16) -> bool {
+        if class == 0 { !self.zero.is_empty() } else { self.by.contains_key(&class) }
+    }
+
+    /// `glyphs` by class, each class in the order given; glyph ids past the font's `count` glyphs
+    /// are in none.
+    fn split(&self, glyphs: &[u16], count: usize) -> HashMap<u16, Vec<u16>> {
+        let mut out: HashMap<u16, Vec<u16>> = HashMap::new();
+        for g in glyphs.iter().filter(|g| usize::from(**g) < count) {
+            out.entry(self.of.get(g).copied().unwrap_or(0)).or_default().push(*g);
+        }
+        out
     }
 }
 
@@ -337,13 +375,20 @@ pub struct Writer<'a> {
     count: usize,
     sets: Vec<Vec<u16>>,
     set_ids: HashMap<Vec<u16>, usize>,
-    unsupported: Vec<String>,
+    unsupported: Notes,
     gdef: Option<Gdef<'a>>,
+    /// The glyphs of each mark attachment class of `GDEF`, read when a lookup flag first names one.
+    mark_attachment: Option<BTreeMap<u16, Vec<u16>>>,
+    /// The glyph set of each mark filtering set a lookup uses (an index into `sets`); `None` for
+    /// one `GDEF` does not have.
+    filter_sets: HashMap<u16, Option<usize>>,
     lookup_names: HashMap<T4, Vec<String>>,
     used_lookup_names: Taken,
     mark_class_names: HashSet<String>,
     /// The `GDEF` item variation store the variation indices of `GPOS` and `GDEF` point into.
     store: Option<ItemVariationStore<'a>>,
+    /// The work left for the deltas of variable values.
+    deltas: DeltaWork,
     /// The masters of a variable font: each non-default location as feature code (`wght=1n`) and
     /// as normalized coordinates, in `fvar` order.
     masters: Vec<(String, Vec<F2Dot14>)>,
@@ -369,12 +414,15 @@ impl<'a> Writer<'a> {
             count: names.len(),
             sets: Vec::new(),
             set_ids: HashMap::new(),
-            unsupported: Vec::new(),
+            unsupported: Notes::default(),
             gdef: None,
+            mark_attachment: None,
+            filter_sets: HashMap::new(),
             lookup_names: HashMap::new(),
             used_lookup_names: Taken::new(HashSet::new()),
             mark_class_names: HashSet::new(),
             store: None,
+            deltas: DeltaWork::default(),
             masters: Vec::new(),
             axis_tags: Vec::new(),
             variation_lookups: BTreeSet::new(),
@@ -567,7 +615,8 @@ impl<'a> Writer<'a> {
         {
             out.base = self.base_block(&base)?;
         }
-        Ok(out)
+        // Lookup flags and variable values are read on past the limit.
+        if self.budget.exceeded { Err(FeaError::TooMuchWork) } else { Ok(out) }
     }
 
     fn set(&mut self, mut glyphs: Vec<u16>) -> usize {
@@ -594,6 +643,7 @@ impl<'a> Writer<'a> {
     }
 
     fn coverage(&mut self, cov: Result<CoverageTable, ReadError>, what: &str) -> R<Vec<u16>> {
+        self.budget.charge(1)?;
         let cov = cov.map_err(|e| read_err(what, e))?;
         let mut out = Vec::new();
         for g in cov.iter() {
@@ -605,19 +655,23 @@ impl<'a> Writer<'a> {
 
     fn classes(&mut self, cd: Result<ClassDef, ReadError>, what: &str) -> R<Classes> {
         let cd = cd.map_err(|e| read_err(what, e))?;
-        let mut seen: HashSet<u16> = HashSet::new();
+        let mut of: HashMap<u16, u16> = HashMap::new();
         let mut by: BTreeMap<u16, Vec<u16>> = BTreeMap::new();
         for (g, class) in cd.iter() {
             self.budget.charge(1)?;
             let g = g.to_u16();
             // A class can list glyph ids past the font's glyphs; no glyph run holds them.
-            if class != 0 && usize::from(g) < self.count && seen.insert(g) {
+            if class != 0
+                && usize::from(g) < self.count
+                && let Entry::Vacant(slot) = of.entry(g)
+            {
+                slot.insert(class);
                 by.entry(class).or_default().push(g);
             }
         }
         self.budget.charge(self.count)?;
-        let zero = (0..self.count).filter_map(|g| u16::try_from(g).ok()).filter(|g| !seen.contains(g)).collect();
-        Ok(Classes { by, zero })
+        let zero = (0..self.count).filter_map(|g| u16::try_from(g).ok()).filter(|g| !of.contains_key(g)).collect();
+        Ok(Classes { by, zero, of })
     }
 
     // ── lookups ──────────────────────────────────────────────────────────────────────────────
@@ -650,6 +704,43 @@ impl<'a> Writer<'a> {
         Ok(out)
     }
 
+    /// The glyphs of mark attachment class `class` in `GDEF`; `None` when it has none. Every lookup
+    /// of the font can name a class, so the classes are read once.
+    fn mark_attachment_class(&mut self, class: u16) -> Option<Vec<u16>> {
+        if self.mark_attachment.is_none() {
+            let mut classes: BTreeMap<u16, Vec<u16>> = BTreeMap::new();
+            if let Some(Ok(cd)) = self.gdef.as_ref().and_then(|g| g.mark_attach_class_def()) {
+                for (g, class) in cd.iter() {
+                    if self.budget.charge(1).is_err() {
+                        break;
+                    }
+                    classes.entry(class).or_default().push(g.to_u16());
+                }
+            }
+            self.mark_attachment = Some(classes);
+        }
+        let glyphs = self.mark_attachment.as_ref()?.get(&class)?.clone();
+        self.budget.charge(glyphs.len()).is_ok().then_some(glyphs)
+    }
+
+    /// The glyph set of mark filtering set `index` in `GDEF`; `None` when it has none or an empty
+    /// one. Every lookup of the font can use one set, so each is read once.
+    fn mark_filter_set(&mut self, index: u16) -> Option<usize> {
+        if let Some(set) = self.filter_sets.get(&index) {
+            return *set;
+        }
+        let cov = self
+            .gdef
+            .as_ref()
+            .and_then(|g| g.mark_glyph_sets_def())
+            .and_then(Result::ok)
+            .and_then(|sets| sets.coverages().get(usize::from(index)).ok());
+        let glyphs = cov.and_then(|cov| self.coverage(Ok(cov), "mark filtering set").ok()).filter(|g| !g.is_empty());
+        let set = glyphs.map(|glyphs| self.set(glyphs));
+        self.filter_sets.insert(index, set);
+        set
+    }
+
     fn flag_line(&mut self, flag: u16, filter: Option<u16>) -> Option<Line> {
         if flag == 0 {
             return None;
@@ -662,13 +753,7 @@ impl<'a> Writer<'a> {
         }
         let attach = flag >> 8;
         if attach != 0 {
-            let glyphs = self
-                .gdef
-                .as_ref()
-                .and_then(|g| g.mark_attach_class_def())
-                .and_then(Result::ok)
-                .map(|cd| cd.iter().filter(|(_, c)| *c == attach).map(|(g, _)| g.to_u16()).collect::<Vec<u16>>());
-            match glyphs.filter(|g| !g.is_empty() && self.budget.charge(g.len()).is_ok()) {
+            match self.mark_attachment_class(attach) {
                 Some(glyphs) => {
                     pieces.push(Piece::Text(" MarkAttachmentType ".into()));
                     let piece = self.set_piece(glyphs, true);
@@ -678,16 +763,10 @@ impl<'a> Writer<'a> {
             }
         }
         if flag & 0x10 != 0 {
-            let set = filter.and_then(|i| {
-                let sets = self.gdef.as_ref()?.mark_glyph_sets_def()?.ok()?;
-                let cov = sets.coverages().get(usize::from(i)).ok()?;
-                Some(cov.iter().map(|g| g.to_u16()).collect::<Vec<u16>>())
-            });
-            match set.filter(|g| !g.is_empty() && self.budget.charge(g.len()).is_ok()) {
-                Some(glyphs) => {
+            match filter.and_then(|index| self.mark_filter_set(index)) {
+                Some(set) => {
                     pieces.push(Piece::Text(" UseMarkFilteringSet ".into()));
-                    let piece = self.set_piece(glyphs, true);
-                    pieces.push(piece);
+                    pieces.push(Piece::Set(set, true));
                 }
                 None => self.unsupported.push("a mark filtering set the GDEF table does not define".into()),
             }
@@ -702,10 +781,14 @@ impl<'a> Writer<'a> {
         Some(Line::new(1, pieces))
     }
 
-    fn subtable_break(out: &mut LookupOut, i: usize) {
+    /// Starts subtable `i` of a lookup. Subtables may share one place in the font, so each is
+    /// charged, also one that covers nothing.
+    fn next_subtable(&mut self, out: &mut LookupOut, i: usize) -> R<()> {
+        self.budget.charge(1)?;
         if i > 0 {
             out.body.push(Line::text(1, "subtable;".into()));
         }
+        Ok(())
     }
 
     fn gsub_body(&mut self, subtables: &SubstitutionSubtables<'a>, out: &mut LookupOut) -> R<()> {
@@ -713,7 +796,7 @@ impl<'a> Writer<'a> {
         match subtables {
             SubstitutionSubtables::Single(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let pairs: Vec<(u16, u16)> = match st.map_err(|e| read_err(&what, e))? {
                         SingleSubst::Format1(f) => {
                             let delta = i32::from(f.delta_glyph_id());
@@ -741,7 +824,7 @@ impl<'a> Writer<'a> {
             }
             SubstitutionSubtables::Multiple(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let cov = self.coverage(st.coverage(), &what)?;
                     for (g, seq) in cov.into_iter().zip(st.sequences().iter()) {
@@ -763,7 +846,7 @@ impl<'a> Writer<'a> {
             }
             SubstitutionSubtables::Alternate(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let cov = self.coverage(st.coverage(), &what)?;
                     for (g, set) in cov.into_iter().zip(st.alternate_sets().iter()) {
@@ -788,7 +871,7 @@ impl<'a> Writer<'a> {
             }
             SubstitutionSubtables::Ligature(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let cov = self.coverage(st.coverage(), &what)?;
                     for (g, set) in cov.into_iter().zip(st.ligature_sets().iter()) {
@@ -816,7 +899,7 @@ impl<'a> Writer<'a> {
             }
             SubstitutionSubtables::Contextual(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let rules = self.sequence_rules(&st, &what)?;
                     self.ctx_lines("sub", rules, out)?;
@@ -824,7 +907,7 @@ impl<'a> Writer<'a> {
             }
             SubstitutionSubtables::ChainContextual(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let rules = self.chain_rules(&st, &what)?;
                     self.ctx_lines("sub", rules, out)?;
@@ -832,7 +915,7 @@ impl<'a> Writer<'a> {
             }
             SubstitutionSubtables::Reverse(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let cov = self.coverage(st.coverage(), &what)?;
                     let subs: Vec<u16> = st.substitute_glyph_ids().iter().map(|g| g.get().to_u16()).collect();
@@ -892,6 +975,7 @@ impl<'a> Writer<'a> {
         match subtables {
             PositionSubtables::Single(s) => {
                 for st in s.iter() {
+                    self.budget.charge(1)?;
                     match st.map_err(|e| read_err(&what, e))? {
                         SinglePos::Format1(f) => {
                             let cov = self.coverage(f.coverage(), &what)?;
@@ -916,7 +1000,7 @@ impl<'a> Writer<'a> {
             PositionSubtables::Pair(s) => {
                 let many = s.len() > 1;
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     match st.map_err(|e| read_err(&what, e))? {
                         PairPos::Format1(f) => {
                             let cov = self.coverage(f.coverage(), &what)?;
@@ -941,42 +1025,43 @@ impl<'a> Writer<'a> {
                             let cd2 = self.classes(f.class_def2(), &what)?;
                             let n1 = usize::from(f.class1_count());
                             let n2 = usize::from(f.class2_count());
-                            self.budget.charge(n1.saturating_mul(n2))?;
-                            let covered: HashSet<u16> = cov.iter().copied().collect();
+                            self.budget.charge(n1.saturating_mul(n2.max(1)))?;
+                            let firsts = cd1.split(&cov, self.count);
+                            // The glyph set of each second class, made where the first pair needs it:
+                            // a class of many glyphs may be in as many pairs as there are first classes.
+                            let mut seconds: HashMap<u16, usize> = HashMap::new();
+                            // The first class of `cd2` other than 0 that has glyphs.
+                            let filled = cd2.by.keys().next().copied().filter(|c| usize::from(*c) < n2);
                             for (c1, rec1) in f.class1_records().iter().enumerate().take(n1) {
                                 let rec1 = rec1.map_err(|e| read_err(&what, e))?;
-                                let first: Vec<u16> =
-                                    cd1.glyphs(u16::try_from(c1).unwrap_or(u16::MAX)).into_iter().filter(|g| covered.contains(g)).collect();
-                                if first.is_empty() {
-                                    continue;
-                                }
-                                let mut wrote = false;
+                                let Some(first) = u16::try_from(c1).ok().and_then(|c| firsts.get(&c)) else { continue };
+                                let mut first_set: Option<usize> = None;
                                 for (c2, rec2) in rec1.class2_records().iter().enumerate().take(n2) {
                                     let rec2 = rec2.map_err(|e| read_err(&what, e))?;
                                     if is_zero(rec2.value_record1()) && is_zero(rec2.value_record2()) {
                                         continue;
                                     }
-                                    let second = cd2.glyphs(u16::try_from(c2).unwrap_or(u16::MAX));
-                                    if second.is_empty() {
-                                        continue;
-                                    }
-                                    let a = self.set_piece(first.clone(), true);
-                                    let b = self.set_piece(second, true);
-                                    let line = self.pair_line(a, b, rec2.value_record1(), rec2.value_record2());
+                                    let Some(c2) = u16::try_from(c2).ok().filter(|c| cd2.has(*c)) else { continue };
+                                    let a = *first_set.get_or_insert_with(|| self.set(first.clone()));
+                                    let b = *seconds.entry(c2).or_insert_with(|| self.set(cd2.glyphs(c2)));
+                                    let line = self.pair_line(Piece::Set(a, true), Piece::Set(b, true), rec2.value_record1(), rec2.value_record2());
                                     out.body.push(line);
-                                    wrote = true;
                                 }
                                 // A covered first glyph stops later subtables even with a zero value.
-                                if !wrote
+                                if first_set.is_none()
                                     && many
-                                    && let Some(second) = (1..n2).filter_map(|c| u16::try_from(c).ok()).map(|c| cd2.glyphs(c)).find(|g| !g.is_empty())
+                                    && let Some(c2) = filled
                                 {
-                                    let a = self.set_piece(first.clone(), true);
-                                    let b = self.set_piece(second, true);
-                                    out.body.push(Line::new(
-                                        1,
-                                        vec![Piece::Text("pos ".into()), a, Piece::Text(" ".into()), b, Piece::Text(" 0;".into())],
-                                    ));
+                                    let a = self.set(first.clone());
+                                    let b = *seconds.entry(c2).or_insert_with(|| self.set(cd2.glyphs(c2)));
+                                    let pieces = vec![
+                                        Piece::Text("pos ".into()),
+                                        Piece::Set(a, true),
+                                        Piece::Text(" ".into()),
+                                        Piece::Set(b, true),
+                                        Piece::Text(" 0;".into()),
+                                    ];
+                                    out.body.push(Line::new(1, pieces));
                                 }
                             }
                         }
@@ -985,7 +1070,7 @@ impl<'a> Writer<'a> {
             }
             PositionSubtables::Cursive(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let cov = self.coverage(st.coverage(), &what)?;
                     let data = st.offset_data();
@@ -999,9 +1084,9 @@ impl<'a> Writer<'a> {
             }
             PositionSubtables::MarkToBase(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
-                    let classes = self.mark_classes(out, i, st.mark_coverage(), st.mark_array(), &what)?;
+                    let classes = self.mark_classes(out, i, st.mark_coverage(), st.mark_array(), st.mark_class_count(), &what)?;
                     let bases = self.coverage(st.base_coverage(), &what)?;
                     let array = st.base_array().map_err(|e| read_err(&what, e))?;
                     let data = array.offset_data();
@@ -1019,9 +1104,9 @@ impl<'a> Writer<'a> {
             }
             PositionSubtables::MarkToMark(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
-                    let classes = self.mark_classes(out, i, st.mark1_coverage(), st.mark1_array(), &what)?;
+                    let classes = self.mark_classes(out, i, st.mark1_coverage(), st.mark1_array(), st.mark_class_count(), &what)?;
                     let bases = self.coverage(st.mark2_coverage(), &what)?;
                     let array = st.mark2_array().map_err(|e| read_err(&what, e))?;
                     let data = array.offset_data();
@@ -1039,9 +1124,9 @@ impl<'a> Writer<'a> {
             }
             PositionSubtables::MarkToLig(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
-                    let classes = self.mark_classes(out, i, st.mark_coverage(), st.mark_array(), &what)?;
+                    let classes = self.mark_classes(out, i, st.mark_coverage(), st.mark_array(), st.mark_class_count(), &what)?;
                     let ligs = self.coverage(st.ligature_coverage(), &what)?;
                     let array = st.ligature_array().map_err(|e| read_err(&what, e))?;
                     for (g, attach) in ligs.into_iter().zip(array.ligature_attaches().iter()) {
@@ -1066,7 +1151,7 @@ impl<'a> Writer<'a> {
             }
             PositionSubtables::Contextual(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let rules = self.sequence_rules(&st, &what)?;
                     self.ctx_lines("pos", rules, out)?;
@@ -1074,7 +1159,7 @@ impl<'a> Writer<'a> {
             }
             PositionSubtables::ChainContextual(s) => {
                 for (i, st) in s.iter().enumerate() {
-                    Self::subtable_break(out, i);
+                    self.next_subtable(out, i)?;
                     let st = st.map_err(|e| read_err(&what, e))?;
                     let rules = self.chain_rules(&st, &what)?;
                     self.ctx_lines("pos", rules, out)?;
@@ -1154,13 +1239,19 @@ impl<'a> Writer<'a> {
         let mut out = format!("({base}");
         let mut varies = false;
         for (location, coords) in &self.masters {
-            let delta = store.compute_delta(index, coords)?.to_f64().round();
+            let Some(delta) = self.deltas.delta(store, index, coords).map(f64::round) else {
+                self.budget.exceeded |= self.deltas.cut;
+                return None;
+            };
             varies |= delta != 0.0;
             out.push_str(&format!(" {location}:{}", i64::from(base) + delta as i64));
         }
         self.budget.charge(crate::peaks::work(store, index)).ok()?;
         for coords in crate::peaks::between(store, index, self.masters.iter().map(|(_, c)| c.as_slice())) {
-            let delta = store.compute_delta(index, &coords)?.to_f64().round();
+            let Some(delta) = self.deltas.delta(store, index, &coords).map(f64::round) else {
+                self.budget.exceeded |= self.deltas.cut;
+                return None;
+            };
             varies = true;
             let location: Vec<String> = self
                 .axis_tags
@@ -1188,6 +1279,10 @@ impl<'a> Writer<'a> {
             }
             Some(Ok(DeviceOrVariationIndex::Device(dev))) => {
                 let start = dev.start_size();
+                // Any number of values may share one device table.
+                if self.budget.charge(usize::from(dev.end_size().saturating_sub(start))).is_err() {
+                    return "<device NULL>".into();
+                }
                 let deltas: Vec<String> =
                     (start..=dev.end_size()).zip(dev.iter()).filter(|(_, d)| *d != 0).map(|(size, d)| format!("{size} {d}")).collect();
                 if deltas.is_empty() { "<device NULL>".into() } else { format!("<device {}>", deltas.join(", ")) }
@@ -1218,13 +1313,15 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Writes the `markClass` statements of one subtable and returns the class names by class.
+    /// Writes the `markClass` statements of one subtable and returns the class names by class. A mark
+    /// of a class past the subtable's `count` attaches to nothing, so it is left out.
     fn mark_classes(
         &mut self,
         out: &mut LookupOut,
         subtable: usize,
         cov: Result<CoverageTable, ReadError>,
         array: Result<MarkArray, ReadError>,
+        count: u16,
         what: &str,
     ) -> R<Vec<String>> {
         let marks = self.coverage(cov, what)?;
@@ -1232,19 +1329,33 @@ impl<'a> Writer<'a> {
         let data = array.offset_data();
         // (class, anchor) → glyphs, in first-seen order.
         let mut groups: Vec<((u16, String), Vec<u16>)> = Vec::new();
+        let mut index: HashMap<(u16, String), usize> = HashMap::new();
         let mut max_class = 0u16;
+        let mut left_out = false;
         for (g, rec) in marks.into_iter().zip(array.mark_records().iter()) {
             self.budget.charge(1)?;
             let class = rec.mark_class();
+            if class >= count {
+                left_out = true;
+                continue;
+            }
             max_class = max_class.max(class);
-            let anchor = self.anchor(Some(rec.mark_anchor(data)));
-            match groups.iter_mut().find(|(k, _)| k.0 == class && k.1 == anchor) {
+            let key = (class, self.anchor(Some(rec.mark_anchor(data))));
+            match index.get(&key).and_then(|&i| groups.get_mut(i)) {
                 Some((_, glyphs)) => glyphs.push(g),
-                None => groups.push(((class, anchor), vec![g])),
+                None => {
+                    index.insert(key.clone(), groups.len());
+                    groups.push((key, vec![g]));
+                }
             }
         }
         self.budget.charge(usize::from(max_class).saturating_add(1))?;
-        let names: Vec<String> = (0..=max_class).map(|c| format!("@MC_{}_{subtable}_{c}", out.name)).collect();
+        if left_out {
+            let mut line = self.note(&format!("the marks of lookup {} in classes past the {count} its subtable {subtable} has", out.name));
+            line.indent = 1;
+            out.body.push(line);
+        }
+        let names: Vec<String> = (0..count.min(max_class.saturating_add(1))).map(|c| format!("@MC_{}_{subtable}_{c}", out.name)).collect();
         for n in &names {
             self.mark_class_names.insert(n.trim_start_matches('@').to_string());
         }
@@ -1315,10 +1426,11 @@ impl<'a> Writer<'a> {
             SequenceContext::Format2(f) => {
                 let cov = self.coverage(f.coverage(), what)?;
                 let cd = self.classes(f.class_def(), what)?;
+                let mut firsts = cd.split(&cov, self.count);
+                self.budget.charge(f.class_seq_rule_sets().len())?;
                 for (c, set) in f.class_seq_rule_sets().iter().enumerate() {
                     let Some(set) = set else { continue };
-                    let firsts: HashSet<u16> = cd.glyphs(u16::try_from(c).unwrap_or(u16::MAX)).into_iter().collect();
-                    let first: Vec<u16> = cov.iter().copied().filter(|g| firsts.contains(g)).collect();
+                    let first = u16::try_from(c).ok().and_then(|c| firsts.remove(&c)).unwrap_or_default();
                     for rule in set.map_err(|e| read_err(what, e))?.class_seq_rules().iter() {
                         let rule = rule.map_err(|e| read_err(what, e))?;
                         self.budget.charge(first.len().max(1))?;
@@ -1370,10 +1482,11 @@ impl<'a> Writer<'a> {
                 let bcd = self.classes(f.backtrack_class_def(), what)?;
                 let icd = self.classes(f.input_class_def(), what)?;
                 let lcd = self.classes(f.lookahead_class_def(), what)?;
+                let mut firsts = icd.split(&cov, self.count);
+                self.budget.charge(f.chained_class_seq_rule_sets().len())?;
                 for (c, set) in f.chained_class_seq_rule_sets().iter().enumerate() {
                     let Some(set) = set else { continue };
-                    let firsts: HashSet<u16> = icd.glyphs(u16::try_from(c).unwrap_or(u16::MAX)).into_iter().collect();
-                    let first: Vec<u16> = cov.iter().copied().filter(|g| firsts.contains(g)).collect();
+                    let first = u16::try_from(c).ok().and_then(|c| firsts.remove(&c)).unwrap_or_default();
                     for rule in set.map_err(|e| read_err(what, e))?.chained_class_seq_rules().iter() {
                         let rule = rule.map_err(|e| read_err(what, e))?;
                         let n = rule.backtrack_sequence().len() + rule.input_sequence().len() + rule.lookahead_sequence().len();
@@ -1562,7 +1675,8 @@ impl<'a> Writer<'a> {
             let mut records = Vec::new();
             let mut minmax = Vec::new();
             for rec in scripts.base_script_records() {
-                self.budget.charge(1)?;
+                // Each record is written with a value for every tag.
+                self.budget.charge(tags.len().saturating_add(1))?;
                 let script = rec.base_script_tag().into_bytes();
                 let bs = rec.base_script(data).map_err(|e| read_err("BASE script", e))?;
                 match bs.base_values() {
@@ -1747,13 +1861,7 @@ impl<'a> Writer<'a> {
                 bad_names.push(raw.clone());
             }
         }
-        let mut unsupported = Vec::new();
-        for u in self.unsupported {
-            if !unsupported.contains(&u) {
-                unsupported.push(u);
-            }
-        }
-        Ok(Rendered { classes, texts, unsupported, bad_names, beyond })
+        Ok(Rendered { classes, texts, unsupported: self.unsupported.list, bad_names, beyond })
     }
 }
 

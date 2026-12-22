@@ -703,7 +703,7 @@ fn vertical_lines_that_do_not_fit_are_reported_or_refused() {
     let mut s = session_of(locked);
     let text = "kerning-text\t2\nvmetrics\to\t\t\t800\t\t\t\t\t\nvmetrics\tn\t\t\t700\t\t\t\t\t\n";
     let r = run(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": true}));
-    assert_eq!(r["skipped"], json!([{"glyph": "o", "reason": "the glyph is locked"}]), "{r}");
+    assert_eq!(r["metrics"]["skipped"], json!([{"glyph": "o", "reason": "the glyph is locked"}]), "{r}");
     let stored = |s: &Session, glyph: &str| s.font().unwrap().glyph(glyph).unwrap().layers[0].info.vert_width;
     assert_eq!((stored(&s, "o"), stored(&s, "n")), (None, Some(700.0)));
     run(&mut s, "edit.undo", json!({}));

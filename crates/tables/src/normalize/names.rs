@@ -15,6 +15,7 @@ use read_fonts::tables::post::Post;
 use read_fonts::types::{GlyphId16, Version16Dot16};
 
 use crate::limits::{MAX_CODE_POINTS, MAX_TTX_CMAP_ENTRIES};
+use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
 
 /// The names of the standard Macintosh glyph set that `post` version 2 indices below this refer
@@ -24,9 +25,20 @@ const STANDARD_NAMES: usize = 258;
 /// A name for every glyph of the font.
 pub(super) struct NameMap {
     names: Vec<String>,
+    /// Glyph sets print sorted by name; otherwise by glyph id, as the oracle prints them.
+    pub(super) by_name: bool,
 }
 
 impl NameMap {
+    /// Names that do not depend on the glyph order where the font stores any: the charset of a
+    /// `CFF ` table, which the oracle does not read, else as [`NameMap::from_font`].
+    pub(super) fn for_comparison(font: &SfntFont) -> Result<Self> {
+        if font.get(*b"CFF ").is_some() {
+            return Ok(NameMap { names: crate::reorder::names::glyph_names(font)?, by_name: true });
+        }
+        Ok(NameMap { by_name: true, ..Self::from_font(&super::Provider { font })? })
+    }
+
     pub(super) fn from_font<'a>(font: &impl TableProvider<'a>) -> Result<Self> {
         let num_glyphs = font.maxp().map_err(|_| TablesError::MissingTable("maxp".into()))?.num_glyphs();
         let reverse = reverse_cmap(font)?;
@@ -49,7 +61,7 @@ impl NameMap {
             };
             names.push(name);
         }
-        Ok(NameMap { names })
+        Ok(NameMap { names, by_name: false })
     }
 
     /// The name of `gid`; a glyph past the end of the font gets its number, where the oracle

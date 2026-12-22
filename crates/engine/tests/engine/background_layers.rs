@@ -352,10 +352,13 @@ fn layer_commands_leave_a_locked_glyph_alone() {
         assert_eq!((&r["glyphs"], &r["skipped"]), (&json!([]), &json!([{"glyph": "A", "reason": "the glyph is locked"}])), "{r}");
     }
     assert_eq!(added["layer"], Value::Null, "no layer was added");
+    // The runs over glyph lists succeeded, so the journal records them; the fonts and the history stay as they were.
+    let skipped = snapshot(&s);
+    assert_eq!((&skipped["inspect"], &skipped["fonts"]), (&before["inspect"], &before["fonts"]));
     for (id, p) in [("path.selectionToBackground", json!({"glyph": "A"})), ("path.swapWithBackground", json!({"glyph": "A"}))] {
         assert!(s.execute(id, &p).is_err(), "{id}");
     }
-    assert_eq!(snapshot(&s), before);
+    assert_eq!(snapshot(&s), skipped);
 }
 
 /// A source glyph without outlines gives a layer that had no background none, and no undo step.

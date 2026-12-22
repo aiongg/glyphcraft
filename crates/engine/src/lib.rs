@@ -534,6 +534,9 @@ pub struct Session {
     /// The layer sides the running command renumbered the hints of itself
     /// ([`Session::hints_renumbered`]); the hint upkeep leaves them alone.
     renumbered: glyphcraft_hinting::Renumbered,
+    /// The glyphs the running command renamed so far, by document id; the hint upkeep compares each with the one
+    /// it was.
+    renamed: HashMap<u64, GlyphRenames>,
     untitled: u32,
     next_id: u64,
     /// While `command.batch` runs: the font of each document it changed, as it was before.
@@ -816,6 +819,10 @@ impl Session {
         doc.bump_revision();
         if !previewing {
             text_session::follow_glyphs(doc, &before, &renames);
+        }
+        if !renames.is_empty() {
+            self.renumbered.rename_sides(&renames);
+            self.renamed.entry(doc.id).or_default().add(&renames);
         }
         match &mut self.batch {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
@@ -1284,6 +1291,7 @@ impl Session {
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
+        self.renamed.clear();
         self.dropped_steps.clear();
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
@@ -1351,7 +1359,8 @@ impl Session {
     /// Then the hint node references of every layer whose nodes the command changed are kept on
     /// the same nodes ([`hint_upkeep`]); what that removed or unlinked is returned.
     fn realign_after(&mut self, id: &str, before: Option<&[DocState]>) -> Result<glyphcraft_hinting::RemapReport> {
-        let skip = std::mem::take(&mut self.renumbered);
+        let mut skip = std::mem::take(&mut self.renumbered);
+        let renamed = std::mem::take(&mut self.renamed);
         let mut upkeep = skip.report.clone();
         let Some(before) = before else { return Ok(upkeep) };
         if matches!(id, "edit.undo" | "edit.redo") {
@@ -1363,6 +1372,7 @@ impl Session {
             if let Some(font) = realigned(id, &old.font, &doc.font, stamp.as_deref())? {
                 doc.font = font;
             }
+            skip.set_renames(&renamed.get(&doc.id).map(GlyphRenames::pairs).unwrap_or_default());
             if let Some(font) = hint_upkeep(id, &old.font, &doc.font, &skip, &mut upkeep)? {
                 doc.font = font;
             }

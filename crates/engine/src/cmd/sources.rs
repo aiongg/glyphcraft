@@ -337,11 +337,8 @@ fn merge_from_file(_: &mut Session, _: &Value) -> Result<Value> {
 /// memory at its default master.
 fn layout_font(r: &str, font: &Font, open_document: bool) -> Result<glyphcraft_tables::sfnt::SfntFont> {
     #[cfg(not(target_arch = "wasm32"))]
-    if !open_document {
-        let input = super::file_io::read_input(std::path::Path::new(r))?;
-        if input.kind.is_font() {
-            return super::file_io::input_font(&input.bytes, 0);
-        }
+    if !open_document && let Some(input) = super::file_io::read_unless_folder(std::path::Path::new(r))?.filter(|i| i.kind.is_font()) {
+        return super::file_io::input_font(&input.bytes, 0);
     }
     #[cfg(target_arch = "wasm32")]
     let _ = (r, open_document);

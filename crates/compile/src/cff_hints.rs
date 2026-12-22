@@ -924,9 +924,10 @@ mod tests {
         // Without autohinting the hand hints stay.
         assert_eq!(run(&all, false).unwrap().h_stems, by_hand.h_stems);
 
-        // Each direction of the two boxes has more than one segment.
+        // Each direction of the two boxes has more than one segment: only the bounding box is left to hint, as in otfautohint.
         let limited = HintSettings { ps_autohint_max_segments: Some(1), ..all };
-        assert!(run(&limited, true).is_none_or(|h| h.h_stems.is_empty() && h.v_stems.is_empty()));
+        let boxed = run(&limited, true).unwrap();
+        assert_eq!((boxed.h_stems, boxed.v_stems), (vec![StemHint::between(0.0, 120.0)], vec![StemHint::between(0.0, 600.0)]));
 
         let no_flex = HintSettings { ps_autohint_no_flex: true, ..settings };
         assert!(export_options(&no_flex).no_flex);

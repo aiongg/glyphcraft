@@ -8,6 +8,7 @@
 //!
 //! | Step | Finds the node when |
 //! |---|---|
+//! | 0 | the edit only added paths: every path of the layer is still there with the same nodes, in the same order, and the node keeps its index in it |
 //! | 1 | the node at the same (path, node) index has the same place and class (on or off curve) |
 //! | 2 | its path was permuted: every path of the layer reappears with the same node places and classes (paths reordered, reversed or given a new start node), or its own path at the same index does: the node of its class at its place |
 //! | 3 | its path at the same index has the same number of nodes, of the same classes, in the same order: the node moved, and keeps its index |
@@ -61,7 +62,7 @@ use std::sync::Arc;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Background, Font, Glyph, Hint, Layer, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Background, Font, Glyph, Hint, Layer, LayerSide, Node, NodeKind, Path, Renamed, Shape};
 
 use crate::noderef::{Syntax, put};
 use crate::{Edge, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
@@ -89,12 +90,15 @@ impl RemapReport {
     }
 }
 
-/// The layer sides whose hint references a command renumbered itself, with what that did;
-/// [`remap_after_edit`] leaves them alone.
+/// What a command says of its own edit: the layer sides whose hint references it renumbered itself,
+/// which [`remap_after_edit`] leaves alone, with what that did, and the glyphs it renamed.
 #[derive(Clone, Debug, Default)]
 pub struct Renumbered {
     /// (glyph, layer id, background).
     sides: HashSet<(String, String, bool)>,
+    /// By name after the edit, the name a renamed glyph had before it; `None` for a glyph made under a
+    /// name that a renamed one gave up.
+    before: HashMap<String, Option<String>>,
     /// What renumbering removed or unlinked, reported with the upkeep's own.
     pub report: RemapReport,
 }
@@ -111,6 +115,37 @@ impl Renumbered {
 
     pub fn is_empty(&self) -> bool {
         self.sides.is_empty() && self.report.is_empty()
+    }
+
+    /// Lists the sides of the glyphs in `renames`, all renamed at once, under their new names.
+    pub fn rename_sides(&mut self, renames: &[Renamed]) {
+        if self.sides.is_empty() || renames.is_empty() {
+            return;
+        }
+        let to: HashMap<&str, &str> = renames.iter().map(|r| (r.from.as_str(), r.to.as_str())).collect();
+        self.sides = std::mem::take(&mut self.sides)
+            .into_iter()
+            .map(|(glyph, layer, back)| match to.get(glyph.as_str()) {
+                Some(new) => ((*new).to_string(), layer, back),
+                None => (glyph, layer, back),
+            })
+            .collect();
+    }
+
+    /// Sets the glyphs the whole edit renamed, from their names before it to their names after it.
+    pub fn set_renames(&mut self, renames: &[Renamed]) {
+        self.before = renames.iter().map(|r| (r.to.clone(), Some(r.from.clone()))).collect();
+        for r in renames {
+            self.before.entry(r.from.clone()).or_insert(None);
+        }
+    }
+
+    /// The glyph of `old`, the font before the edit, that the glyph named `name` after it was.
+    pub(crate) fn glyph_before<'a>(&self, old: &'a Font, name: &str) -> Option<&'a Arc<Glyph>> {
+        match self.before.get(name) {
+            Some(was) => old.glyph(was.as_deref()?),
+            None => old.glyph(name),
+        }
     }
 
     /// Adds `other`'s sides and report to these.
@@ -134,8 +169,8 @@ pub enum RemapMode {
 }
 
 /// `new` with the hint references of every changed layer remapped against `old`, apart from the
-/// sides in `skip`. Returns `new` unchanged (the same `Arc`s) when no layer with hints changed its
-/// node structure.
+/// sides in `skip`; a glyph `skip` calls renamed is compared with the one it was. Returns `new`
+/// unchanged (the same `Arc`s) when no layer with hints changed its node structure.
 pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
     let mut report = RemapReport::default();
     // Before the glyphs are compared: removing or reordering metrics changes no glyph.
@@ -145,11 +180,11 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
         return Ok((new, report));
     }
     // Before the hints: guide links are followed on every changed side, those in `skip` included.
-    crate::remap_guides::remap_guide_links(old, &mut new, &mut report);
+    crate::remap_guides::remap_guide_links(old, &mut new, skip, &mut report);
     let now = new.glyphs.as_arcs();
     let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
     for (i, g) in now.iter().enumerate() {
-        let Some(prev) = changed_from(old, i, g) else { continue };
+        let Some(prev) = changed_from(old, i, g, skip) else { continue };
         let mut layers = Vec::new();
         for (li, layer) in g.layers.iter().enumerate() {
             let own = !layer.info.hints.is_empty() && !skip.contains(&g.name, &layer.id, LayerSide::Foreground);
@@ -181,33 +216,15 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
     Ok((new, report))
 }
 
-/// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit; `None`
-/// for a glyph the edit added or left as it was. Glyphs renamed in a chain (`A` to `A.alt`, `A.alt`
-/// to `A.alt.alt`) keep their index and paths, which tells them from the glyphs that had their new
-/// names.
-pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>) -> Option<&'a Arc<Glyph>> {
+/// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit that renamed
+/// what `done` says; `None` for a glyph the edit added or left as it was.
+pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>, done: &Renumbered) -> Option<&'a Arc<Glyph>> {
+    // Most edits rename nothing and leave the glyph where it was: skip the lookup by name.
     let prev = match old.glyphs.as_arcs().get(i) {
-        Some(b) if b.name == new.name => b,
-        at => {
-            let named = old.glyph(&new.name)?;
-            if Arc::ptr_eq(named, new) {
-                return None;
-            }
-            at.filter(|b| same_paths(b, new)).unwrap_or(named)
-        }
+        Some(b) if b.name == new.name && done.before.is_empty() => b,
+        _ => done.glyph_before(old, &new.name)?,
     };
     (!Arc::ptr_eq(prev, new)).then_some(prev)
-}
-
-/// Whether two glyphs have the same layers with the same nodes on them.
-fn same_paths(a: &Glyph, b: &Glyph) -> bool {
-    let same = |x: &Shape, y: &Shape| match (x, y) {
-        (Shape::Path(p), Shape::Path(q)) => same_nodes(p, q),
-        (Shape::Path(_), _) | (_, Shape::Path(_)) => false,
-        _ => true,
-    };
-    let equal = |x: &Layer, y: &Layer| x.id == y.id && x.shapes.len() == y.shapes.len() && x.shapes.iter().zip(&y.shapes).all(|(s, t)| same(s, t));
-    a.layers.len() == b.layers.len() && a.layers.iter().zip(&b.layers).all(|(x, y)| equal(x, y))
 }
 
 /// A node as a guide link names it: the index of its shape and of the node in it.
@@ -222,7 +239,8 @@ pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNo
     if old_slots == new_slots && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
         return BTreeMap::new();
     }
-    let mut m = Matcher { old: old_paths, new: new_paths, known: None, grid: None, created: None, keys: None, path_match: HashMap::new() };
+    let kept = kept_paths(&old_paths, &new_paths);
+    let mut m = Matcher { old: old_paths, new: new_paths, known: None, kept, grid: None, created: None, keys: None, path_match: HashMap::new() };
     wanted
         .iter()
         .filter_map(|&(shape, node)| {
@@ -356,7 +374,8 @@ fn remap_hints(
     if refs.is_empty() {
         return None;
     }
-    let mut m = Matcher { old: old_paths, new: new_paths, known, grid: None, created: None, keys: None, path_match: HashMap::new() };
+    let kept = kept_paths(&old_paths, &new_paths);
+    let mut m = Matcher { old: old_paths, new: new_paths, known, kept, grid: None, created: None, keys: None, path_match: HashMap::new() };
     // `None`: the node is gone. References that dangled before the edit are not in the map.
     let map: BTreeMap<NodeRef, Option<NodeRef>> = refs.iter().filter_map(|r| m.locate(*r).map(|found| (*r, found))).collect();
     let overlap = mode == RemapMode::OverlapRemoval;
@@ -623,6 +642,16 @@ fn same_nodes(a: &Path, b: &Path) -> bool {
     std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
 }
 
+/// The new index of each path of `old` where `new` has more paths, those of `old` with the same nodes
+/// and in the same order among them.
+fn kept_paths(old: &[&Path], new: &[&Path]) -> Option<Vec<usize>> {
+    if new.len() <= old.len() {
+        return None;
+    }
+    let mut rest = new.iter().enumerate();
+    old.iter().map(|path| rest.find(|(_, now)| same_nodes(path, now)).map(|(i, _)| i)).collect()
+}
+
 /// The grid cell of a place; coordinates are finite and bounded by the model's check, and the
 /// casts saturate in any case.
 fn cell(x: f64, y: f64) -> (i64, i64) {
@@ -662,8 +691,10 @@ impl Place {
 struct Matcher<'a> {
     old: Vec<&'a Path>,
     new: Vec<&'a Path>,
-    /// The new index of each old path, when the command gives it: it replaces steps 1 to 5.
+    /// The new index of each old path, when the command gives it: it replaces the steps.
     known: Option<&'a [Option<usize>]>,
+    /// The new index of each old path, when paths were only added (step 0).
+    kept: Option<Vec<usize>>,
     /// The new layer's nodes by grid cell, built on first use.
     grid: Option<HashMap<(i64, i64), Vec<NodeRef>>>,
     /// On-curve nodes of the new layer at places no old node had, built on first use.
@@ -737,6 +768,9 @@ impl Matcher<'_> {
         let o = self.old_node(r).map(Place::of)?;
         if let Some(paths) = self.known {
             return Some(paths.get(r.path).copied().flatten().map(|path| NodeRef::new(path, r.node)).filter(|n| self.new_node(*n).is_some()));
+        }
+        if let Some(path) = self.kept.as_ref().and_then(|paths| paths.get(r.path)) {
+            return Some(Some(NodeRef::new(*path, r.node)));
         }
         if self.new_node(r).is_some_and(|n| on_curve(n) == o.on && (n.x - o.x).abs() <= SAME && (n.y - o.y).abs() <= SAME) {
             return Some(Some(r));

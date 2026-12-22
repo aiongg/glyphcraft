@@ -20,12 +20,12 @@ fn temp(name: &str) -> PathBuf {
     dir
 }
 
-/// Glyphs `A` (coded), `acute` (uncoded) and `Aacute`, with a black-and-white strike whose
+/// A new font (which has `A`, coded) with `acute` (uncoded) and `Aacute` added, and with a black-and-white strike whose
 /// `Aacute` is composite and states nothing BDF needs, and a grey one with everything stated.
 fn font() -> Font {
     let mut font = Font::new("Strikes");
     let master = font.default_master().unwrap().id.clone();
-    for (name, code) in [("A", Some(0x41)), ("acute", None), ("Aacute", Some(0xC1))] {
+    for (name, code) in [("acute", None), ("Aacute", Some(0xC1))] {
         let mut g = Glyph::new(name);
         g.unicodes.extend(code);
         g.layers.push(Layer::new(&master, 500.0));

@@ -460,17 +460,14 @@ fn rebuild_once(
 
     let callers: HashSet<Id> = layout.lookups.iter().flat_map(|l| l.refs.iter().map(move |r| (l.table, *r))).collect();
     // Mark attachment the anchors give back, when only mark features use it.
-    let mark_dropped: HashSet<Id> = anchored
+    let elsewhere: HashSet<Id> = layout
+        .features
         .iter()
-        .map(|i| (GPOS, *i))
-        .filter(|id| kinds.contains_key(id) && !callers.contains(id))
-        .filter(|id| {
-            layout
-                .features
-                .iter()
-                .all(|(tag, systems)| crate::anchors::MARK_FEATURES.contains(tag) || !systems.values().any(|(_, ids)| ids.contains(id)))
-        })
+        .filter(|(tag, _)| !crate::anchors::MARK_FEATURES.contains(tag))
+        .flat_map(|(_, systems)| systems.values().flat_map(|(_, ids)| ids.iter().copied()))
         .collect();
+    let mark_dropped: HashSet<Id> =
+        anchored.iter().map(|i| (GPOS, *i)).filter(|id| kinds.contains_key(id) && !callers.contains(id) && !elsewhere.contains(id)).collect();
     let drops = |tag: T4, id: &Id| (tag == KERN && dropped.contains(id)) || mark_dropped.contains(id);
 
     // Who uses each lookup.
@@ -617,10 +614,15 @@ fn rebuild_once(
     let min_dropped = dropped.iter().map(|id| id.1).min();
     let gpos_seq = plan.seqs.get(1).cloned().unwrap_or_default();
     let kern_entry_needed = min_dropped.is_some_and(|m| gpos_seq.iter().any(|id| id.1 > m));
+    let mut starts: HashMap<T4, (usize, usize)> = HashMap::new();
+    for (id, tag) in &plan.inline {
+        let Some(p) = positions.get(id) else { continue };
+        let at = (usize::from(id.0 == GPOS), *p);
+        starts.entry(*tag).and_modify(|first| *first = at.min(*first)).or_insert(at);
+    }
     let mut order: Vec<((usize, usize, u8), T4)> = Vec::new();
     for tag in layout.features.keys() {
-        let first = plan.inline.iter().filter(|(_, t)| *t == tag).filter_map(|(id, _)| Some((usize::from(id.0 == GPOS), *positions.get(id)?))).min();
-        let key = match first {
+        let key = match starts.get(tag).copied() {
             Some((t, p)) => (t, p, 1),
             None if *tag == KERN && kern_entry_needed => {
                 let p = min_dropped.and_then(|m| gpos_seq.iter().position(|id| id.1 > m)).unwrap_or(gpos_seq.len());

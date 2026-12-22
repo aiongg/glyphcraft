@@ -120,6 +120,8 @@ fn a_drawn_font_follows_the_image_files_it_embeds() {
     let image = |pixel: fn(usize) -> [u8; 4]| to_png(&Rgba8 { width: 64, height: 64, pixels: (0..64 * 64).flat_map(pixel).collect() }).unwrap();
     std::fs::write(dir.join("A 64.png"), image(|_| [255, 0, 0, 255])).unwrap();
     let mut s = icolor_font();
+    // A document never saved takes a relative path from the working directory.
+    run(&mut s, "layer.setIColorImage", json!({"glyph": "A", "layer": "x1", "path": dir.join("A 64.png")}));
     run(&mut s, "file.saveAs", json!({"path": dir.join("Icon.glyphcraft")}));
     let place = PreviewPlace::Master("m01".into());
     let red = drawn_font(&mut s, &place).unwrap().unwrap();

@@ -457,7 +457,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     let sfnt: &FontRef = font;
     let mut font = Font {
-        source: Source { format: SourceFormat::Binary, ..Default::default() },
+        source: Source { format: SourceFormat::Binary, truetype_outlines: glyf.is_some(), ..Default::default() },
         family_name,
         units_per_em,
         version_major,
