@@ -67,6 +67,7 @@ use crate::InterpError;
 use crate::compat::{self, MasterPairs};
 use crate::designspace::{Designspace, Location, NormLocation, Placement};
 use crate::hoi;
+use crate::kern_groups::KernGroups;
 use crate::sources::{GlyphSources, Source};
 use crate::stroke;
 use crate::{MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GLYPHS, MAX_KERN_PAIRS, MAX_LAYER_NUMBERS};
@@ -111,7 +112,7 @@ const WEIGHT_Y: &str = "InterpolationWeightY";
 const LOCAL_INTERPOLATION: &str = "Local Interpolation";
 /// Master parameters that name another master; the instance font has one master.
 const MASTER_LINKS: [&str; 2] = ["Link Metrics With Master", "Link Metrics With First Master"];
-const UFO_GROUPS: &str = "groups.plist";
+pub(crate) const UFO_GROUPS: &str = "groups.plist";
 const UFO_LIB: &str = "lib.plist";
 
 /// A parameter value read as a number: a number, or text that is one.
@@ -1600,14 +1601,14 @@ enum PairDirection {
     Vertical,
 }
 
-fn groups_of(font: &Font, master: Option<&Master>, direction: PairDirection) -> Groups {
+fn side_groups(font: &Font, master: Option<&Master>, direction: PairDirection) -> Groups {
     if direction == PairDirection::Vertical {
         let side = |prefix: &str, group: fn(&Glyph) -> Option<&String>| -> HashMap<String, String> {
             font.glyphs.iter().filter_map(|g| Some((g.name.clone(), format!("{prefix}{}", group(g)?)))).collect()
         };
         return Groups { first: side("@MMK_T_", |g| g.kern_groups.bottom.as_ref()), second: side("@MMK_B_", |g| g.kern_groups.top.as_ref()) };
     }
-    let Groups { first, second } = horizontal_groups(font, master);
+    let KernGroups { first, second } = groups_of(font, master);
     let stored = |map: HashMap<String, String>, prefix: &str| -> HashMap<String, String> {
         map.into_iter().map(|(glyph, group)| (glyph, format!("{prefix}{group}"))).collect()
     };
@@ -1618,9 +1619,10 @@ fn groups_of(font: &Font, master: Option<&Master>, direction: PairDirection) -> 
     }
 }
 
-/// Glyph → group name: the right groups as `first`, the left groups as `second`.
-fn horizontal_groups(font: &Font, master: Option<&Master>) -> Groups {
-    let mut out = Groups { first: HashMap::new(), second: HashMap::new() };
+/// The groups a master's pairs are read with when an instance is interpolated: the file's of a
+/// master read from its own UFO, the glyphs' for the others. The right groups are `first`.
+pub(crate) fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
+    let mut out = KernGroups { first: HashMap::new(), second: HashMap::new() };
     if let Some(dict) = master.and_then(|m| m.extra.get(Family::Ufo, UFO_GROUPS)).and_then(Value::as_dict) {
         for (name, members) in &dict.entries {
             let name = name.as_str();
@@ -1661,7 +1663,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
         if t.0.is_empty() {
             return Ok(KernTable::default());
         }
-        let instance_groups = groups_of(font, None, direction);
+        let instance_groups = side_groups(font, None, direction);
         // Per master: (first, second) in the reference's spelling → value.
         let mut values: Vec<(PairValues, Groups, f64)> = Vec::new();
         let mut keys: Vec<(String, String)> = Vec::new();
@@ -1682,7 +1684,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
                     }
                 }
             }
-            let groups = groups_of(font, font.masters.iter().find(|m| m.id == id), direction);
+            let groups = side_groups(font, font.masters.iter().find(|m| m.id == id), direction);
             values.push((map, groups, w));
         }
         let mut firsts: Vec<KernFirst> = Vec::new();

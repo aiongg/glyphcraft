@@ -400,7 +400,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
             (Some(font), Some(index)) => {
                 let has_kerning = [Direction::Ltr, Direction::Rtl, Direction::Vertical]
                     .into_iter()
-                    .any(|d| index.table(d, &resolved.master).is_ok_and(|t| t.pairs().next().is_some()));
+                    .any(|d| index.table(d, &resolved.master).is_ok_and(|t| t.pairs().next().is_some()))
+                    // The index holds no pair of a group only this master has.
+                    || glyphcraft_interp::kern_groups::own_kern_groups(font, &resolved.master).is_some();
                 has_kerning.then(|| KernRequest {
                     font,
                     index,

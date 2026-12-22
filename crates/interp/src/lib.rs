@@ -17,6 +17,7 @@
 //! | [`compat_view`] | H3.q.2 | the Master Compatibility view as data: placed layers, segment states, joining lines |
 //! | [`rules`] | M9.3, M9.4 | alternate range sets, inclusive bounds |
 //! | [`instance`] | M9.4 | interpolated layers, static instance fonts, master weights, a model cache |
+//! | [`kern_groups`] | P12.tests.3 | the kerning groups of a UFO master that differ from the glyphs' |
 //! | [`hoi`] | M9.29 | higher-order interpolation curves: positions, timing, the handles of a Point curve |
 //! | [`overlay`] | M9.8 | non-overlapping feature-variation records from alternate boxes |
 //! | [`labels`] | M9.16 | the brace and bracket labels of special layers |
@@ -37,6 +38,7 @@ pub mod doc_rules;
 pub mod error;
 pub mod hoi;
 pub mod instance;
+pub mod kern_groups;
 pub mod labels;
 pub mod mapping;
 pub mod overlay;
