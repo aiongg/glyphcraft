@@ -677,6 +677,15 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, req: &OutputRequest) -> Result<Va
             return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
         }
     }
+    // The list of missing glyphs is written last: what would refuse it is found before the proofs.
+    if let Some(log) = p.opt_str("errorLog")? {
+        if seen.contains(Path::new(log)) {
+            return Err(p.bad(format!("`errorLog` {log} is a proof's file: give the list a file of its own")));
+        }
+        if req.no_clobber && glyphcraft_format::output::exists(Path::new(log)) {
+            return Err(EngineError::Io(format!("{log} exists and noClobber is set")));
+        }
+    }
     let mut proofs = Vec::with_capacity(made.len());
     for m in made {
         let mut written = Vec::with_capacity(m.files.len());
