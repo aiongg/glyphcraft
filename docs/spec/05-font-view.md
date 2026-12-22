@@ -498,7 +498,8 @@ nice name can be exported as is, and the AGL mapping for the category fallback i
 with *Add to Font* (`glyphInfo.addToFont`). It is also the documented place to look up script
 suffixes. `glyphData.search` is the headless equivalent; its records carry the composition, anchors
 and marks, and `glyphData.characterInfo` describes one character (name, block, category, script,
-decompositions, the font's glyphs). The tutorial "Adding glyphs to your font"
+decompositions, the font's glyphs, whether the code point is assigned, a link to the Unicode web
+site). The tutorial "Adding glyphs to your font"
 gives the columns (name, Unicode value, category, subcategory, script, composition) and says the
 search matches names, Unicode values and characters, so typing `-deva` lists Devanagari.
 

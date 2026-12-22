@@ -573,7 +573,13 @@ fn glyph_data_character_info_describes_one_character() {
     assert_eq!(a["decompositions"], json!({"canonical": ["0041", "0301"], "full": ["0041", "0301"]}));
     assert_eq!(a["glyphs"], json!([]));
 
+    assert_eq!((&a["assigned"], &a["link"]), (&json!(true), &json!("https://util.unicode.org/UnicodeJsps/character.jsp?a=00C1")));
+    let g_acute = run(&mut s, "glyphData.characterInfo", json!({"unicode": "01F4"}));
+    assert_eq!(g_acute["decompositions"]["canonical"], json!(["0047", "0301"]));
+    let beyond_the_bmp = run(&mut s, "glyphData.characterInfo", json!({"unicode": "1F600"}));
+    assert_eq!(beyond_the_bmp["link"], json!("https://util.unicode.org/UnicodeJsps/character.jsp?a=1F600"));
     let unassigned = run(&mut s, "glyphData.characterInfo", json!({"unicode": "0378"}));
+    assert_eq!(unassigned["assigned"], json!(false));
     assert_eq!((&unassigned["name"], &unassigned["generalCategory"]), (&Value::Null, &json!("Cn")));
     assert_eq!(unassigned["decompositions"], json!({"canonical": null, "full": null}));
     let private = run(&mut s, "glyphData.characterInfo", json!({"unicode": "E000"}));
