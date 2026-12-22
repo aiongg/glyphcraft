@@ -336,6 +336,18 @@ pub(super) fn flip_caps(p: &Params, l: &mut glyphcraft_model::Layer, caps: &[usi
     change_caps(p, l, caps, |c, d| rescale(p, c, d, None, None, Some(horizontal)))
 }
 
+/// Makes the dictionary `d` of the cap `c` its mirror image's, on a path that is mirrored and runs
+/// as before: the scale is negated on one axis. An aligned cap turns with its stem end, so whatever
+/// the mirror's axis that is the one across the stem end (`along` false).
+pub(super) fn mirror(p: &Params, c: &CapHint, d: &mut Dict, along: bool) -> Result<()> {
+    rescale(p, c, d, None, None, Some(along))
+}
+
+/// The dictionary `d` of the cap `c` on a path that was reversed: its two sides trade places.
+pub(super) fn swap_sides(c: &CapHint, d: &mut Dict) {
+    set_options(d, super::corner::swapped(c.alignment), c.fit);
+}
+
 /// Writes `options` for `alignment` and `fit`; 0 (left, Fit off) is written without the key.
 fn set_options(d: &mut Dict, alignment: CornerAlignment, fit: bool) {
     let options = alignment.option() + if fit { CAP_FIT_BIT } else { 0 };
