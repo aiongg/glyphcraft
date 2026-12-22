@@ -362,13 +362,17 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
     Some(Exported { glyph, outline, contour_ends, map })
 }
 
-/// The on-curve node positions of `glyph`'s layer for `master` when its main-master layer has
-/// TrueType instructions: the points a variable build keeps even where they could be implied.
+/// The on-curve node positions of `glyph`'s layer for `master` when the export has TrueType
+/// instructions for it ([`glyphcraft_hinting::tt::tt_source`]): the points a variable build keeps
+/// even where they could be implied.
 pub(crate) fn kept_nodes(font: &Font, glyph: &str, master: &str) -> Vec<Point> {
     let Some(g) = font.glyph(glyph) else { return Vec::new() };
-    let main = glyphcraft_hinting::settings::main_master(font);
-    let instructed = g.layer(&main).and_then(|l| glyphcraft_hinting::tt_instructions(l).ok()).is_some_and(|t| !t.is_empty());
-    let Some(layer) = g.layer(master).filter(|_| instructed) else { return Vec::new() };
+    let Some(layer) = g.layer(master) else { return Vec::new() };
+    let (main, hint_master) = (glyphcraft_hinting::settings::main_master(font), glyphcraft_hinting::settings::hint_master(font, master));
+    let source = glyphcraft_hinting::tt::tt_source(g, &hint_master, &main, layer).layer();
+    if source.and_then(|l| glyphcraft_hinting::tt_instructions(l).ok()).is_none_or(|t| t.is_empty()) {
+        return Vec::new();
+    }
     source_nodes(layer).into_iter().flatten().filter(|n| n.1).map(|n| n.0).collect()
 }
 
@@ -655,7 +659,7 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
     let Some(layer) = g.layer(built) else { return Ok(None) };
     let instructions = hint_settings
         .as_ref()
-        .and_then(|s| g.layer(&s.main_master))
+        .and_then(|s| glyphcraft_hinting::tt::tt_source(g, &s.tt_master, &s.main_master, layer).layer())
         .and_then(|l| glyphcraft_hinting::tt_instructions(l).ok())
         .map(|v| v.into_iter().map(|(_, t)| t).collect::<Vec<_>>())
         .unwrap_or_default();

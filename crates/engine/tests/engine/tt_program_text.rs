@@ -123,3 +123,25 @@ fn a_delta_belongs_to_the_main_master() {
     let got = s.execute("hint.tt.getProgramText", &json!({"glyph": "I", "master": "m02"})).unwrap();
     assert_eq!(got["program"], json!("Snap 0.0\n"));
 }
+
+#[test]
+fn a_delta_is_taken_on_the_hint_master_of_a_discrete_axis_value() {
+    let mut s = session();
+    s.edit("italic", |font| {
+        // The second master is the italic of the first.
+        font.axes = Arc::new(vec![glyphcraft_engine::model::Axis {
+            name: "Italic".into(),
+            tag: "ital".into(),
+            values: vec![0.0, 1.0],
+            ..Default::default()
+        }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![0.0];
+        masters[1].location = vec![1.0];
+        Ok(())
+    })
+    .unwrap();
+    let program = "Delta 0.0 \"Black\" 12 up\n";
+    let r = s.execute("hint.tt.setProgramText", &json!({"glyph": "I", "master": "m02", "program": program})).unwrap();
+    assert_eq!((&r["layer"], &r["instructions"]), (&json!("m02"), &json!(1)), "{r}");
+}

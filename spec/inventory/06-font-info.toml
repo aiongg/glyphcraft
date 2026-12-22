@@ -1550,6 +1550,7 @@ milestone = "M10"
 summary = "Glyph-level hinting information is taken from the first master in the list unless the Get Hints From Master parameter points to another one, so reordering masters can change hinting output."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
+notes = "With a discrete axis, TrueType instructions have a hint master for each of its values (hinting.tt.mainMasterOnly); PostScript hints come from this master alone."
 
 [[behavior]]
 id = "fontInfo.masters.nameIsInternal"

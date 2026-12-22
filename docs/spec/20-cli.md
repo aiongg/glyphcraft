@@ -2384,8 +2384,8 @@ For rehinting, run `dehint` and then `autohint`, or simply `autohint --all`, whi
 hints glyph by glyph.
 
 Engine command: `hints.remove`, for compiled fonts and sources. From a source it removes the
-PostScript hints of every layer and the TrueType instructions of the main master; zones, stems and
-font-wide TrueType data stay.
+PostScript hints of every layer and the TrueType instructions of the main master and, with a discrete
+axis, of the hint master of each other value; zones, stems and font-wide TrueType data stay.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|

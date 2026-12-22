@@ -968,7 +968,7 @@ effect = "hinting"
 summary = "Chooses the master that supplies manual PostScript and TrueType hints; hints in other masters are ignored. Defaults to the first master. Only that master's TTFStems and TTFZones editors offer the delta and scope controls."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "A value matching no master id or name gives a warning when added or set; the value is kept (M7.21)."
+notes = "A value matching no master id or name gives a warning when added or set; the value is kept (M7.21). With a discrete axis, the TrueType instructions at another value of it than the named master's come from the hint master of that value, and from the named master for a glyph without any there (hinting.tt.mainMasterOnly); PostScript hints come from the named master alone."
 
 [[parameter]]
 name = "glyphOrder"

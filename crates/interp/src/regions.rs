@@ -15,7 +15,7 @@
 //! are no sources; a limit with sources beyond it and none on it would need a master that is
 //! interpolated first, which is refused.
 
-use glyphcraft_model::axes::{self, design_value};
+use glyphcraft_model::axes::{self, design_value, discrete_default};
 use glyphcraft_model::plist::{Value, xml};
 use glyphcraft_model::{Axis, AxisRule, Family, Font};
 
@@ -47,11 +47,6 @@ fn refused(message: String) -> InterpError {
 /// Whether any axis of `font` is discrete.
 pub fn has_discrete_axes(font: &Font) -> bool {
     font.axes.iter().any(|a| !a.values.is_empty())
-}
-
-/// The default of a discrete axis, in user coordinates.
-fn discrete_default(axis: &Axis) -> f64 {
-    axis.range.map(|r| r.default).or_else(|| axis.values.first().copied()).unwrap_or(0.0)
 }
 
 /// The value of discrete axis `i` at the design `location`; its default where the location does
@@ -123,10 +118,7 @@ pub fn sub_space_locations(font: &Font) -> Result<Vec<Vec<f64>>, InterpError> {
 /// Whether two design locations (parallel to [`Font::axes`]) are at the same value of every
 /// discrete axis, so what stands at them interpolates.
 pub fn same_sub_space(font: &Font, a: &[f64], b: &[f64]) -> bool {
-    font.axes.iter().enumerate().filter(|(_, axis)| !axis.values.is_empty()).all(|(i, axis)| {
-        let value = |l: &[f64]| l.get(i).copied().unwrap_or_else(|| axes::mapping(font, i).to_design(discrete_default(axis)));
-        same(value(a), value(b))
-    })
+    axes::same_discrete_values(font, a, b)
 }
 
 /// `sources` and `location`, in the axes of the whole font, as the sub-space the location is in

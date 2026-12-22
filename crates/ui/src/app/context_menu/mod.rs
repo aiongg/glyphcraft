@@ -54,7 +54,7 @@ pub mod item_state;
 mod tests;
 
 use craft::ui::runtime::commands::CommandRef;
-use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::settings::is_hint_master;
 use glyphcraft_engine::hinting::{Direction, NodeRef, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef, tt_instructions};
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::params::TargetKind;
@@ -825,7 +825,7 @@ fn instruction_ready(app: &GlyphCraftApp, id: &str) -> Result<(), String> {
 
 /// The point items need selected points that the command would take: Snap Point untouched ones, Stem pairs that
 /// are not both touched, Shift Points one touched origin and untouched targets, Interpolate two touched references
-/// and an untouched target, Delta a point of the main master's layer in the vertical direction. Touched means touched
+/// and an untouched target, Delta a point of a hint master's layer in the vertical direction. Touched means touched
 /// in the Instructor's direction by the layer's instructions, as the commands check it
 /// (`glyphcraft_hinting::TouchedState`), and the reason is the commands' own where they give one.
 fn point_ready(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, id: &str) -> Result<(), String> {
@@ -897,9 +897,8 @@ fn point_ready(app: &GlyphCraftApp, at: Option<&(Scene<'_>, &Selection)>, id: &s
             if direction != Direction::Vertical {
                 return Err("Delta instructions are vertical; switch the Instructor to the vertical direction first".into());
             }
-            let main = app.session.font().map(main_master).unwrap_or_default();
-            if scene.layer.master != main {
-                return Err("Delta instructions belong to the main master; edit its layer first".into());
+            if !app.session.font().is_ok_and(|f| is_hint_master(f, &scene.layer.master)) {
+                return Err("Delta instructions belong to the main master, or the hint master of a discrete axis value; edit its layer first".into());
             }
             Ok(())
         }

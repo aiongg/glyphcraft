@@ -321,7 +321,7 @@ All parameters of the two hinting areas, including those that write a table fiel
 
 | Name | Scope | What it does | Table field |
 |---|---|---|---|
-| `Get Hints From Master` | ? | Names the master whose manual hints are used. | - |
+| `Get Hints From Master` | ? | Names the master whose manual hints are used. With a discrete axis, TrueType instructions at its other values come from the hint master of that value first. | - |
 
 ### TrueType hinting tables
 
