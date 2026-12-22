@@ -81,7 +81,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
     let report = prune(&mut font, &all, &removed);
 
     file_io::check_write(&output)?;
-    if request.no_clobber && !request.in_place && output.exists() {
+    if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
     let created = file_io::create_output_dir(request)?;

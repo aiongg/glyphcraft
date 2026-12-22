@@ -180,7 +180,7 @@ fn build_all(
             return Err(p.bad(format!("two instances would both be written to {}", out.display())));
         }
         file_io::check_write(&out)?;
-        if req.no_clobber && !req.in_place && out.exists() {
+        if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         staged.push(stage(&out, &bytes, staged.len())?);

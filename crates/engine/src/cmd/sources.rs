@@ -256,7 +256,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     )?;
     let merged = apply::apply(&base, &other, &d, &chosen)?;
     merged.check().map_err(|e| EngineError::Interaction(format!("the merged source would not be a consistent font ({e}): nothing was written")))?;
-    if req.no_clobber && !req.in_place && out_path.exists() {
+    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out_path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out_path.display())));
     }
     let saved = crate::io::save(&merged, &out_path, format)?;

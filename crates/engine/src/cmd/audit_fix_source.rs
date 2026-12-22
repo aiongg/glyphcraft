@@ -78,7 +78,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     if changed {
         crate::work::check()?;
         file_io::check_write(&output)?;
-        if req.no_clobber && !req.in_place && output.exists() {
+        if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&output) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
         }
         if req.in_place && crate::io::document_stamp(input, &doc.saved, file_format) != read {

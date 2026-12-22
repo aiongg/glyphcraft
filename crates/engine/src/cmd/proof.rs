@@ -522,7 +522,7 @@ fn write_made(p: &Params<'_>, made: Vec<Made>, req: &OutputRequest) -> Result<Va
         if !seen.insert(path.clone()) {
             return Err(p.bad(format!("two proofs would both be written to {}: give `outputDir` or distinct file names", path.display())));
         }
-        if req.no_clobber && path.exists() {
+        if req.no_clobber && glyphcraft_format::output::exists(path) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
         }
     }
