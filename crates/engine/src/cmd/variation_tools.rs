@@ -31,7 +31,8 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target};
 use glyphcraft_interp::GlyphSources;
 use glyphcraft_interp::designspace::{Designspace, Location};
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
-use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, VIRTUAL_MASTER};
+use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER};
+use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
     Axis, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef, NumberDef,
@@ -88,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Variation…",
             ["Font"],
             None,
-            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at 0 on it. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value]}",
+            "{axis: tag | {tag: string, name?: string}, location: number, from?: id|name|index, name?: string, commands?: [{command: id, params?: object}] (at most 1000)} copy a master (the first one by default) with its layers and kerning, and place the copy at `location` on the axis. An axis the font lacks is added first, with every other master, instance and virtual master at 0 on it. A copy of a master with an Axis Location gets the external coordinate of `location` in it, read off the axis's map and beyond its ends along the nearest segment; on a new axis every Axis Location gets the design coordinate. The copy is called `name`, else the original's name, the axis name and the location. Then each command runs, in order, with every text \"$master\" in its params replaced by the copy's id. One undo step; when a command fails, nothing changes → {master: {id, name, index}, axis: {tag, name, added}, results: [value]}",
             has_doc,
             add_variation
         ),
@@ -569,6 +570,41 @@ fn put_master(value: &mut Value, id: &str, depth: usize) {
     }
 }
 
+/// The external coordinate at the design coordinate `design` of an axis with the map `map`: beyond
+/// its ends, along the segment there, so that the coordinates keep their order whether they rise or
+/// fall. A map without such a segment is shifted.
+fn external_at(map: &Mapping, design: f64) -> f64 {
+    let mut points: Vec<(f64, f64)> = map.pairs().iter().map(|(user, design)| (*design, *user)).collect();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.dedup_by(|a, b| a.0 == b.0);
+    let (low, high) = match points.as_slice() {
+        [low0, low1, ..] if design < low0.0 => (*low0, *low1),
+        [.., high0, high1] if design > high1.0 => (*high0, *high1),
+        _ => return map.to_user(design),
+    };
+    if low.1 == high.1 {
+        return map.to_user(design);
+    }
+    low.1 + (design - low.0) * (high.1 - low.1) / (high.0 - low.0)
+}
+
+/// The master's Axis Location, when it states a coordinate.
+fn stated_location(m: &Master) -> Option<Vec<AxisLocationEntry>> {
+    iparams::axis_location(&m.params).ok().flatten().filter(|entries| !entries.is_empty())
+}
+
+/// Sets the coordinate on the axis called `axis` in the Axis Location of `m`. A master without one
+/// stays without.
+fn state_location(p: &Params, m: &mut Master, axis: &str, location: f64) -> Result<()> {
+    let Some(mut entries) = stated_location(m) else { return Ok(()) };
+    match entries.iter_mut().find(|e| e.axis == axis) {
+        Some(e) => e.location = location,
+        None => entries.push(AxisLocationEntry { axis: axis.to_string(), location }),
+    }
+    m.params = iparams::set_axis_location(&m.params, &entries).map_err(|e| p.bad(e.to_string()))?;
+    Ok(())
+}
+
 fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.addVariation", v)?;
     let font = s.font()?;
@@ -623,6 +659,8 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("master `{}` is already at {location} on `{tag}`: give another location", original.name)));
     }
     let (from_id, from_name) = (original.id.clone(), original.name.clone());
+    // A new axis has no map yet: its external coordinates are the design coordinates.
+    let external = existing.map_or(location, |i| external_at(&axes::mapping(font, i), location));
 
     let run = |s: &mut Session| -> Result<Value> {
         if existing.is_none() {
@@ -645,6 +683,20 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
         at.insert(tag.clone(), json!(location));
         s.execute("font.master.setAxisLocation", &json!({"masters": [{"id": id}], "location": at}))?;
         s.execute("font.master.set", &json!({"masters": [{"id": id}], "name": new_name}))?;
+        // The copy came with the external coordinates of the original. On a new axis every master
+        // states its own: a master that states none there has the one of its weight or width class.
+        s.edit("Add Variation", |font| {
+            let at = font.axes.iter().position(|a| a.tag == tag).unwrap_or(font.axes.len());
+            for m in Arc::make_mut(&mut font.masters).iter_mut() {
+                if m.id == id {
+                    state_location(&p, m, &axis_label, external)?;
+                } else if existing.is_none() {
+                    let own = axes::design_value(&m.location, at);
+                    state_location(&p, m, &axis_label, own)?;
+                }
+            }
+            Ok(())
+        })?;
         let mut results = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
             let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
