@@ -242,6 +242,12 @@ sub yen by yen.heavynarrow;
 - Lowering (`featureCode.conditionLowering`): one `conditionset` per distinct condition and a
   `variation <feature tag> <set> { rules } <feature tag>;` block. Both are fea-rs / feaLib syntax,
   not part of AFDKO spec 1.27 (`fea.var.conditionset`, `fea.var.variation`).
+- Within one feature block the variable font differs from the static font in two cases, as
+  glyphsLib's conversion does: where one condition ends at the limit at which another begins
+  (`500 < wght < 600`, `600 < wght`), it has the first one's rules exactly at that limit, the
+  static font the second one's; and the rules of two conditions that hold together are two
+  lookups, applied one after the other, where the static font has them in one: `sub a by b;` under
+  `500 < wght` and `sub b by c;` under `600 < wght` make `a` into `c`, in the static font into `b`.
 - Scope and coordinate scale are not in the handbook. GlyphCraft follows glyphsLib's converter
   (`featureCode.conditionScope`): a condition covers the rules after it up to the next
   `condition`, a bare `condition;` or the end of the feature block; it must stand in a feature
