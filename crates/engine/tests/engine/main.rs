@@ -323,6 +323,7 @@ mod tt_assembly;
 mod tt_debug;
 mod tt_program_text;
 mod tt_variable;
+mod tx_ufo_cases;
 mod ufo_color_layers;
 mod ufo_images;
 mod ufo_tt_hints;

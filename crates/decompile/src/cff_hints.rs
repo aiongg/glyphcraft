@@ -98,7 +98,7 @@ pub(crate) fn usable(v: f64) -> bool {
     v.is_finite() && v.abs() <= MAX_COORDINATE
 }
 
-pub(crate) /// The stem widths of one direction, the standard width first: that is the stem an export writes
+/// The stem widths of one direction, the standard width first: that is the stem an export writes
 /// as StdHW or StdVW, beside the sorted list.
 pub(crate) fn stem_widths(snaps: &[f64], standard: Option<f64>) -> Vec<f64> {
     let mut widths: Vec<f64> = snaps.iter().copied().filter(|w| usable(*w)).collect();
@@ -141,7 +141,7 @@ pub(crate) fn pairs(v: &[f64]) -> Vec<(f64, f64)> {
     v.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b)).filter(|(a, b)| usable(*a) && usable(*b)).collect()
 }
 
-fn number(v: f64) -> Value {
+pub(crate) fn number(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         Value::Number(Number::int(v as i64))
     } else {

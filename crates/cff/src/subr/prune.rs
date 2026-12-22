@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::{CharstringSet, MAX_CALL_DEPTH, MAX_CHARSTRING, MAX_OPS_PER_GLYPH, MAX_OPS_PER_SET, SubrError, bias, push_int};
+use super::{CharstringSet, MAX_CALL_DEPTH, MAX_OPS_PER_GLYPH, MAX_OPS_PER_SET, SubrError, bias, max_charstring, push_int};
 
 /// A charstring body: a glyph's own, a local subroutine (Font DICT, index) or a global one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -128,8 +128,8 @@ pub fn prune_unused(set: &CharstringSet) -> Result<CharstringSet, SubrError> {
             copied = at + site.len;
         }
         out.extend_from_slice(code.get(copied..).unwrap_or_default());
-        if out.len() > MAX_CHARSTRING {
-            return Err(SubrError::TooLarge { what: "bytes in one charstring", limit: MAX_CHARSTRING });
+        if out.len() > max_charstring(set.cff2) {
+            return Err(SubrError::TooLarge { what: "bytes in one charstring", limit: max_charstring(set.cff2) });
         }
         Ok(out)
     };

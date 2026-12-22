@@ -674,7 +674,10 @@ The graphical spot views (`CFF_=6/7/8`, `glyf=6/7/8`, `cmap=9/10`, `GPOS=8`, `GS
 em, the hint dictionaries (zones, stems, blue scale), and for CID fonts the registry-ordering-supplement
 and font-dict array. `@glyphs` lists each selected glyph: index, name or CID, encoding, advance, bounding
 box, and with `medium`/`long` detail the path in absolute coordinates with hints. Both work for CFF, CFF2,
-TrueType and Type 1 alike, as `tx -dump` does through its abstract font.
+TrueType and Type 1 alike, as `tx -dump` does through its abstract font. A CFF2 table stores no names or
+metrics, so `@font` takes them from `head`, `post` and `name`, and blended hint values print at the default
+location. A charset that names more glyphs than the font has is cut at the last glyph, and a CFF or CFF2 font
+without `maxp` has as many glyphs as charstrings.
 
 **Normalised dump.** `--normalize` is the `ttxn` idea: remove everything that can differ between two
 functionally equal fonts. Charstrings are written without subroutines; GSUB/GPOS are written as feature
