@@ -457,6 +457,62 @@ mod tests {
         assert!(matches!(err, InterpError::LimitExceeded { .. }), "{err:?}");
     }
 
+    /// The replacements the first record that holds at `v` gives, for rules `(min, max, name)` on
+    /// one axis whose substitution is named by `name`.
+    fn names_at(rules: &[(f64, f64, char)], v: f64) -> String {
+        let rules: Vec<_> = rules.iter().map(|&(min, max, name)| OverlayRule { boxes: vec![bx(&[(WGHT, min, max)])], payload: name }).collect();
+        let holds = |r: &RegionBox| r.0.iter().all(|s| s.min <= v && v <= s.max);
+        let mut names: Vec<char> =
+            overlay(&rules, MAX_OVERLAY_WORK).unwrap().into_iter().find(|r| holds(&r.region)).map(|r| r.payloads).unwrap_or_default();
+        names.sort_unstable();
+        names.into_iter().collect()
+    }
+
+    // The next four tests take the cases of fontTools' `Tests/varLib/featureVars_test.py` (MIT):
+    // `test_linear`, `test_quadratic`, `test_overlaps_1`, `test_overlaps_2` and `test_overlayBox`.
+
+    /// Ten ranges of one length, each a tenth further on, cut one axis into nineteen pieces.
+    #[test]
+    fn a_row_of_overlapping_ranges_grows_linearly() {
+        let rules: Vec<_> = (0..10)
+            .map(|i| {
+                let end = f64::from(i) / 10.0;
+                OverlayRule { boxes: vec![bx(&[(WGHT, end - 1.0, end)])], payload: i }
+            })
+            .collect();
+        assert_eq!(overlay(&rules, MAX_OVERLAY_WORK).unwrap().len(), 19);
+    }
+
+    /// Ten boxes from the origin, each wider and lower than the one before.
+    #[test]
+    fn stairs_of_boxes_grow_quadratically() {
+        let rules: Vec<_> = (1..=10)
+            .map(|i| OverlayRule { boxes: vec![bx(&[(WGHT, 0.0, f64::from(i) / 10.0), (WDTH, 0.0, f64::from(11 - i) / 10.0)])], payload: i })
+            .collect();
+        assert_eq!(overlay(&rules, MAX_OVERLAY_WORK).unwrap().len(), 55);
+    }
+
+    #[test]
+    fn every_rule_that_covers_a_place_applies_there() {
+        let nested = [(4.0, 9.0, 'a'), (5.0, 10.0, 'b'), (0.0, 8.0, 'c'), (3.0, 7.0, 'd')];
+        let expected = [(0.0, "c"), (1.0, "c"), (3.0, "cd"), (4.0, "acd"), (5.0, "abcd"), (7.0, "abcd"), (8.0, "abc"), (9.0, "ab"), (10.0, "b")];
+        for (v, names) in expected {
+            assert_eq!(names_at(&nested, v), names, "at {v}");
+        }
+        let apart = [(1.0, 9.0, 'a'), (8.0, 10.0, 'b'), (3.0, 4.0, 'c'), (1.0, 10.0, 'd')];
+        for (v, names) in [(0.0, ""), (1.0, "ad"), (2.0, "ad"), (3.0, "acd"), (5.0, "ad"), (10.0, "bd")] {
+            assert_eq!(names_at(&apart, v), names, "at {v}");
+        }
+    }
+
+    /// A box that narrows one axis and adds another leaves all of the lower box beside it.
+    #[test]
+    fn a_remainder_that_is_no_box_stays_whole() {
+        let top = bx(&[(WGHT, 0.5, 1.0), (WDTH, 0.75, 1.0)]);
+        let below = bx(&[(WGHT, 0.25, 1.0)]);
+        assert_eq!(overlay_box(&top, &below), (Some(top.clone()), Some(below.clone())));
+    }
+
     #[test]
     fn unusable_bounds_are_refused() {
         let rules = vec![OverlayRule { boxes: vec![bx(&[(WGHT, f64::NAN, 1.0)])], payload: () }];
