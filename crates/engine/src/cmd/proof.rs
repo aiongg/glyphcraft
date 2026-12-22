@@ -276,9 +276,22 @@ fn proof(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         p
     };
+    keeps_documents(s, p)?;
     let run_fonts = run_fonts_of(s, p)?;
     let env = Env::of(s);
     proof_with(p, &run_fonts, Some(&env), &mut |p, shaped| build_document(s, p, shaped))
+}
+
+/// Refuses an `output` or `errorLog` that is the file of an open document.
+fn keeps_documents(s: &Session, p: &Value) -> Result<()> {
+    for path in ["output", "errorLog"].iter().filter_map(|key| p.get(key)).filter_map(Value::as_str).map(Path::new) {
+        let place = file_io::resolved(path);
+        if s.documents().iter().filter_map(|d| d.path.as_deref()).any(|open| file_io::resolved(open) == place) {
+            let message = format!("{} is the file of an open document: choose another output", path.display());
+            return Err(EngineError::BadParams { command: "font.proof".into(), message });
+        }
+    }
+    Ok(())
 }
 
 /// A font a text run names: an open document, compiled when the proof is made, or a font file read.
@@ -872,6 +885,7 @@ pub fn document_proof(s: &mut Session, params: Value) -> Result<DocumentProof> {
         return Err(p.bad("only a proof of the document without an output is made apart"));
     }
     document_target(&source.font, &p)?;
+    keeps_documents(s, &params)?;
     let kept = s.slot_mut::<KeptBuild>().clone();
     let run_fonts = run_fonts_of(s, &params)?;
     Ok(DocumentProof { source, kept, params, run_fonts, roots: crate::file_access::current() })
