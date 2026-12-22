@@ -269,7 +269,8 @@ gesture. Without parameters it reads the state.
 `options` sets the view switches the tools read, which a window keeps in its view state; the ones not named stay.
 `lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
 Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
-`horizontal`, the TrueType Instructor's direction. `showHints` (false at the start) puts the layer's PostScript hint
+`horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
+off, a placed image takes presses only on a side with no paths and no components. `showHints` (false at the start) puts the layer's PostScript hint
 marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
 unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
 `distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
@@ -286,8 +287,14 @@ the Zoom tool's rectangle needs it, and without it that zoom does nothing) and `
 on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`), as
 the window's Palette does.
 
-The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks, view,
-status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
+Before the tool, the pointer reaches the edited side's placed image and the gradient knobs of selected full-colour
+paths, as in the window: a Select-tool press on a knob drags it (`attributes.setGradientPosition`); a press on the
+image where no other object lies selects it alone and a drag moves it; with Show Bounding Box on, its knobs scale it
+and `Ctrl+Alt` on a knob crops it; the Rotate and Scale tools turn and scale a selected image; arrows and `Delete`
+move and remove it (`image: true`). `imageSelected` in the state says the image is selected.
+
+The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
+imageSelected, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
 bar after the request (Lock Outline refusing an edit), else null. `dialog` is a dialog a tool asked for, else null:
 a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
 `command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for

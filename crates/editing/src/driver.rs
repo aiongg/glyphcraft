@@ -24,6 +24,7 @@ use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::shortcuts::{self, Chord, Custom, Place};
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::handles::Handles;
 use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{
@@ -33,7 +34,7 @@ use glyphcraft_tools::{
 use serde_json::{Value, json};
 
 use crate::lock::{LOCKED, without_outline_edits};
-use crate::marks::{hoi_marks, ps_marks};
+use crate::marks::{ImageSizes, hoi_marks, ps_marks, scene_image};
 use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
@@ -78,6 +79,8 @@ pub struct Report {
     pub options: Options,
     /// The interpolation knobs the Higher-Order Interpolation tool has picked.
     pub hoi_picks: Vec<glyphcraft_tools::hoi::Knob>,
+    /// The edited side's placed image is selected, and nothing else is.
+    pub image_selected: bool,
     /// The camera the tools measured with, and the canvas size in screen points when the caller gave one.
     pub view: View,
     pub size: Option<(f64, f64)>,
@@ -100,6 +103,7 @@ impl Report {
             "overlays": serde_json::to_value(&self.overlays).unwrap_or(Value::Null),
             "options": self.options.to_json(),
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
+            "imageSelected": self.image_selected,
             "view": {
                 "scale": self.view.scale(),
                 "origin": [self.view.origin.x, self.view.origin.y],
@@ -129,6 +133,9 @@ pub struct ToolSession {
     /// The status message and the dialog of the request in progress; [`ToolSession::report`] takes them.
     status: Option<String>,
     dialog: Option<Value>,
+    /// The placed image and the gradient knobs, which take presses before the tool.
+    handles: Handles,
+    image_sizes: ImageSizes,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -161,6 +168,8 @@ impl ToolSession {
             size: None,
             status: None,
             dialog: None,
+            handles: Handles::default(),
+            image_sizes: ImageSizes::default(),
         }
     }
 
@@ -189,12 +198,15 @@ impl ToolSession {
         if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();
+            self.handles.reset();
+            self.image_sizes.clear();
             if self.before.take().is_some() && session.interaction().is_some() {
                 let _ = session.cancel();
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
             let _ = self.toolbox.cancel();
+            self.handles.drop_drag();
             if let Some(before) = self.before.take() {
                 self.kept.selection = before;
             }
@@ -227,6 +239,7 @@ impl ToolSession {
             overlays: self.toolbox.overlays(),
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
+            image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
             view: self.view,
             size: self.size,
             status: self.status.take(),
@@ -246,7 +259,10 @@ impl ToolSession {
         self.sync(session);
         let before = self.seen();
         let switch = self.toolbox.select(id)?;
-        let errors = self.apply(session, switch.output);
+        // A drag on the image or a gradient knob ends with the tool.
+        let stale = self.handles.cancel();
+        let mut errors = self.apply(session, stale);
+        errors.extend(self.apply(session, switch.output));
         let report = self.report(session, errors);
         self.record_changes(session, before);
         Ok(report)
@@ -264,7 +280,19 @@ impl ToolSession {
         let before = self.seen();
         let mut errors = Vec::new();
         for ev in events {
-            match self.run_tool(session, |toolbox, cx| toolbox.pointer(cx, ev)) {
+            let out = self.run_tool(session, |toolbox, handles, cx| {
+                handles.sync(cx);
+                match handles.pointer(cx, toolbox.active_id(), ev) {
+                    Some(out) if out.handled => out,
+                    // A stale handle drag was cancelled; the press goes on to the tool.
+                    Some(mut out) => {
+                        out.extend(toolbox.pointer(cx, ev));
+                        out
+                    }
+                    None => toolbox.pointer(cx, ev),
+                }
+            });
+            match out {
                 Ok(out) => errors.extend(self.apply(session, out)),
                 Err(e) => errors.push(e),
             }
@@ -281,7 +309,13 @@ impl ToolSession {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
         let before = self.seen();
-        let out = self.run_tool(session, |toolbox, cx| toolbox.key(cx, &ev))?;
+        let out = self.run_tool(session, |toolbox, handles, cx| {
+            handles.sync(cx);
+            if handles.busy() && ev.pressed && ev.key == Key::Escape {
+                return handles.cancel();
+            }
+            handles.key(cx, &ev, toolbox.busy()).unwrap_or_else(|| toolbox.key(cx, &ev))
+        })?;
         let handled = out.handled;
         let errors = self.apply(session, out);
         let report = self.report(session, errors);
@@ -379,7 +413,7 @@ impl ToolSession {
     }
 
     /// Runs `f` with the toolbox and the context of the edited glyph.
-    fn run_tool(&mut self, session: &mut Session, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> Output) -> Result<Output, String> {
+    fn run_tool(&mut self, session: &mut Session, f: impl FnOnce(&mut Toolbox, &mut Handles, &Context<'_>) -> Output) -> Result<Output, String> {
         let marks = ps_marks(session, &self.edit, self.options.show_hints, HintLayout::default());
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
@@ -391,9 +425,10 @@ impl ToolSession {
         if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
             scene.hoi = hoi_marks(font, &self.edit, self.options.hoi_axis.as_deref());
         }
+        scene.image = scene_image(session, &self.edit, !self.options.hide_image, &mut self.image_sizes);
         let settings = self.settings(session, font);
         let cx = Context { scene: &scene, view: self.view, selection: &self.kept.selection, settings };
-        Ok(f(&mut self.toolbox, &cx))
+        Ok(f(&mut self.toolbox, &mut self.handles, &cx))
     }
 
     /// Carries out a tool's actions in order. Returns the errors.
@@ -416,6 +451,7 @@ impl ToolSession {
                         errors.push(e);
                         // The tool cannot drag without an interaction: end its gesture and skip the previews after.
                         let _ = self.toolbox.cancel();
+                        self.handles.drop_drag();
                         break;
                     }
                 }

@@ -29,6 +29,9 @@ pub struct Options {
     /// The snapping suggestions that are on (`view.suggestHandles`, `view.suggestLines`, `view.suggestDistance`,
     /// `view.suggestStems`); all off at the start.
     pub suggest: Switches,
+    /// View › Show Image is off (`view.showImage`; on at the start, as in the window): a placed image takes presses
+    /// only on a side with no paths and no components.
+    pub hide_image: bool,
 }
 
 impl Options {
@@ -36,7 +39,8 @@ impl Options {
     /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. Nothing changes when one is invalid.
     pub fn set_from(&mut self, value: &Value) -> Result<(), String> {
         let Some(object) = value.as_object() else { return Err("`options` must be an object".into()) };
-        const KNOWN: [&str; 8] = ["lockOutline", "tunniLines", "boundingBox", "reference", "ttDirection", "showHints", "hoiAxis", "suggest"];
+        const KNOWN: [&str; 9] =
+            ["lockOutline", "tunniLines", "boundingBox", "reference", "ttDirection", "showHints", "hoiAxis", "suggest", "showImage"];
         if let Some(key) = object.keys().find(|k| !KNOWN.contains(&k.as_str())) {
             return Err(format!("`options.{key}` is not an option; the options are {}", KNOWN.join(", ")));
         }
@@ -53,6 +57,9 @@ impl Options {
         flag("tunniLines", &mut next.tunni_lines)?;
         flag("boundingBox", &mut next.bounding_box)?;
         flag("showHints", &mut next.show_hints)?;
+        let mut show_image = !next.hide_image;
+        flag("showImage", &mut show_image)?;
+        next.hide_image = !show_image;
         match object.get("reference") {
             None => {}
             Some(Value::Null) => next.reference = None,
@@ -113,6 +120,7 @@ impl Options {
             "showHints": self.show_hints,
             "hoiAxis": self.hoi_axis,
             "suggest": {"handles": self.suggest.handles, "lines": self.suggest.lines, "distance": self.suggest.distance, "stems": self.suggest.stems},
+            "showImage": !self.hide_image,
         })
     }
 
