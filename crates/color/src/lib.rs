@@ -39,6 +39,7 @@ pub mod palette;
 pub mod strike;
 pub mod svg;
 pub mod svg_draw;
+mod svg_entities;
 pub mod svg_expand;
 pub mod svg_filter;
 pub mod svg_import;

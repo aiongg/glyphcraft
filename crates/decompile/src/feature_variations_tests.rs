@@ -30,7 +30,7 @@ fn glyph(name: &str, unicode: u32, layers: Vec<Layer>) -> Glyph {
 /// Thin (wght 100) and Black (900): `a` a rectangle 100 or 300 wide, with an alternate layer in
 /// each master from wght 600 on (150 or 350 wide); `d` is `a` moved by 0 or 50, so it switches
 /// with `a` (as in the variable compile's own tests).
-fn with_alternates() -> Font {
+pub(crate) fn with_alternates() -> Font {
     let mut f = Font::new("Var Test");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     f.masters = Arc::new(vec![
@@ -57,7 +57,7 @@ fn with_alternates() -> Font {
     f
 }
 
-fn build(font: &Font) -> VariableFont {
+pub(crate) fn build(font: &Font) -> VariableFont {
     compile_variable(font, None, &Options::default(), &VariableOptions::default()).unwrap()
 }
 

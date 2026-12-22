@@ -11,7 +11,7 @@
 //!   [`MAX_BITMAP_BYTES`] of image data over the table. A strike or glyph record that cannot be
 //!   read is left out with a warning; nothing else changes.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use skrifa::raw::tables::sbix::{Sbix, Strike};
@@ -156,10 +156,14 @@ fn read_strike(strike: &Strike<'_>, glyphs: usize, budget: &mut usize) -> (Vec<B
             Err(why) => problems.note(gid, why),
         }
     }
+    let mut images: HashMap<u16, Arc<[u8]>> = bitmaps.iter().map(|b| (b.gid, Arc::clone(&b.data))).collect();
     for (gid, of, x, y) in dupes {
-        let source = bitmaps.iter().find(|b| b.gid == of).map(|b| Arc::clone(&b.data));
+        let source = images.get(&of).cloned();
         match source.map(|data| Bitmap::new(gid, x, y, data)) {
-            Some(Ok(b)) => bitmaps.push(b),
+            Some(Ok(b)) => {
+                images.insert(gid, Arc::clone(&b.data));
+                bitmaps.push(b);
+            }
             Some(Err(why)) => problems.note(usize::from(gid), why),
             None => problems.note(usize::from(gid), format!("its `dupe` record names glyph {of}, which has no image in the strike")),
         }
