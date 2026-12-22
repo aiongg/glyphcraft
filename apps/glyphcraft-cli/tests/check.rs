@@ -210,3 +210,87 @@ fn check_family_compares_the_expected_url_and_vendor() {
     assert_eq!(cli(&["check", "family", &ttf, "--expect-vendor", "TOOLONG"]).0, 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The overlapping fixtures as a static CFF font that keeps its overlaps.
+fn overlapping_otf(dir: &std::path::Path, source: &str) -> String {
+    let otf = dir.join("Test.otf");
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source})).unwrap();
+    s.execute("file.exportStatic", &json!({"destination": otf, "outlines": "cff", "removeOverlap": false, "timestamp": 0})).unwrap();
+    otf.to_string_lossy().into_owned()
+}
+
+#[test]
+fn check_outlines_repairs_a_font_file_to_a_new_file() {
+    let dir = scratch("fix-otf");
+    let (source, _) = fixtures(&dir);
+    let otf = overlapping_otf(&dir, &source);
+    let input = std::fs::read(&otf).unwrap();
+    let out = dir.join("Out.otf");
+    let out_s = out.to_string_lossy().into_owned();
+    let overlapped = ["check", "outlines", otf.as_str(), "-g", "A", "--fail-on", "warn"];
+    assert_eq!(cli(&overlapped).0, 1, "the export kept the overlap");
+
+    // Nowhere to write: a usage error, and the input stays.
+    let (code, _, stderr) = cli(&[&overlapped[..], &["--fix"]].concat());
+    assert_eq!(code, 2, "{stderr}");
+
+    let (code, stdout, stderr) = cli(&[&overlapped[..], &["--fix", "-o", out_s.as_str(), "--dry-run"]].concat());
+    assert!(stdout.contains("PLAN outlines A"), "{code} {stdout} {stderr}");
+    assert!(!out.exists(), "a dry run writes nothing");
+
+    let (code, stdout, stderr) = cli(&[&overlapped[..], &["--fix", "-o", out_s.as_str()]].concat());
+    assert_eq!(code, 0, "the status describes the repaired font: {stdout} {stderr}");
+    assert_eq!(std::fs::read(&otf).unwrap(), input, "the input is not changed");
+    assert_eq!(cli(&["check", "outlines", out_s.as_str(), "-g", "A", "--fail-on", "warn"]).0, 0);
+
+    // An empty glyph has no repair: it is still reported, and nothing is written.
+    let none = dir.join("None.otf");
+    let (code, stdout, stderr) = cli(&["check", "outlines", otf.as_str(), "-g", "C", "--fail-on", "info", "--fix", "-o", none.to_str().unwrap()]);
+    assert_eq!(code, 1, "{stdout} {stderr}");
+    assert!(!none.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_fix_takes_font_files_and_judges_what_is_left() {
+    let dir = scratch("fix-files");
+    let (source, _) = fixtures(&dir);
+    let otf = overlapping_otf(&dir, &source);
+    let input = std::fs::read(&otf).unwrap();
+    let overlap = ["--check", "check.outlines.overlap", "--fail-on", "warn", "--fix-unsafe"];
+
+    let out = dir.join("Fixed.otf");
+    let out_s = out.to_string_lossy().into_owned();
+    let (code, _, stderr) = cli(&[&["check", otf.as_str()][..], &overlap, &["-o", out_s.as_str()]].concat());
+    assert_eq!(code, 0, "{stderr}");
+    assert!(out.exists());
+    assert_eq!(std::fs::read(&otf).unwrap(), input);
+
+    // A source is judged after its repair too.
+    let fixed = dir.join("Fixed.glyphcraft");
+    let (code, stdout, stderr) = cli(&[&["check", source.as_str()][..], &overlap, &["-o", fixed.to_str().unwrap()]].concat());
+    assert_eq!(code, 0, "{stdout} {stderr}");
+
+    // Options that only suit font files, and a mix of the two kinds.
+    assert_eq!(cli(&["check", source.as_str(), "--fix", "--output-dir", dir.to_str().unwrap()]).0, 2);
+    assert_eq!(cli(&["check", source.as_str(), otf.as_str(), "--fix"]).0, 2);
+    assert_eq!(cli(&["check", otf.as_str(), "--in-place"]).0, 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn set_gives_project_values() {
+    let dir = scratch("values");
+    let (_, ttf) = fixtures(&dir);
+    let fs_type = ["check", ttf.as_str(), "--check", "check.tables.fsType", "--fail-on", "warn"];
+    let (code, stdout, stderr) = cli(&fs_type);
+    assert_eq!(code, 0, "skipped while the value is unset: {stdout} {stderr}");
+    // 2 is "restricted licence", which no export of ours sets.
+    let (code, stdout, stderr) = cli(&[&fs_type[..], &["--set", "fsType=2"]].concat());
+    assert_eq!(code, 1, "{stdout} {stderr}");
+    assert!(stdout.contains("check.tables.fsType"), "{stdout}");
+    assert_eq!(cli(&[&fs_type[..], &["--set", "noSuchValue=1"]].concat()).0, 2);
+    assert_eq!(cli(&[&fs_type[..], &["--set", "allowedTables=cmap,glyf"]].concat()).0, 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

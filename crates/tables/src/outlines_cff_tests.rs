@@ -220,3 +220,13 @@ fn removing_overlaps_on_static_cff2() {
         assert_eq!(input.get(tag), r.result.font.get(tag));
     }
 }
+
+#[test]
+fn the_outline_check_repairs_reach_cff_glyphs() {
+    let input = font();
+    let action = OutlineAction::Clean { overlaps: true, basic: true, keep_order: true };
+    let report = repair(&input, &with(action, &["A", "B", "D"]));
+    assert_eq!(report.result.changed, vec!["A"]);
+    assert_eq!(drawn(&report.result.font, 1).len(), 1, "the squares are merged");
+    assert_eq!(charstrings(&input)[2], charstrings(&report.result.font)[2], "a clean glyph keeps its hints");
+}
