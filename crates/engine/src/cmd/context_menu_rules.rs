@@ -123,8 +123,9 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
 }
 
 /// The selected components the component section's item `id` acts on, by shape index: for the alignment and lock items
-/// those whose state it changes, so that an item without any hides. `None` for an item of another section. Component
-/// commands act on the foreground, so there are none while the background is edited.
+/// those whose state it changes, so that an item without any hides (Enable Automatic Alignment refuses a locked component,
+/// and every one in a font that turns alignment off). `None` for an item of another section. Component commands act on
+/// the foreground, so there are none while the background is edited.
 pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selection, id: &str) -> Option<Vec<usize>> {
     let state = id.strip_prefix("component.")?;
     if !matches!(state, "setBaseGlyph" | "enableAutomaticAlignment" | "disableAutomaticAlignment" | "lock" | "unlock") {
@@ -135,8 +136,9 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     }
     let aligned: BTreeSet<usize> = font.map(|f| aligned_components(f, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
+    let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {
-        "enableAutomaticAlignment" => !aligned.contains(i),
+        "enableAutomaticAlignment" => !alignment_off && !locked(*i) && !aligned.contains(i),
         "disableAutomaticAlignment" => aligned.contains(i),
         "lock" => !locked(*i) && !aligned.contains(i),
         "unlock" => locked(*i),
