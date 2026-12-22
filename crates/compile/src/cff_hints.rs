@@ -29,7 +29,8 @@
 //! `hinting.ps.export.autohintOption`, `hinting.ps.export.autohintParameter`.
 
 use glyphcraft_autohint::{ElementPos, FdDict, GlyphHints, HintInput, HintMask, Options, StemSet, Zone, ZoneSet, hint_glyph};
-use glyphcraft_cff::{CharstringHints, MAX_STEM_HINTS, Mask, Number, PathOp, PrivateDict, StemHint, writable_stems};
+use glyphcraft_cff::{CharstringHints, MAX_STEM_HINTS, Number, PrivateDict, writable_stems};
+pub use glyphcraft_cff::{Mask, PathOp, StemHint};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_hinting::ps::ps_hint_layer;
@@ -349,7 +350,7 @@ pub fn contours(path: &[PathOp]) -> (Vec<BezPath>, Vec<usize>) {
 /// contour's implicit closing line goes before that contour's own moveto (the hinter walks each
 /// contour from its closing line), after the start mask for the first contour. The mask on the
 /// second curve of a flex is dropped, as the reference does.
-pub(crate) fn charstring_hints(hints: &GlyphHints, starts: &[usize], ops: usize) -> CharstringHints {
+pub fn charstring_hints(hints: &GlyphHints, starts: &[usize], ops: usize) -> CharstringHints {
     let stem = |s: &glyphcraft_autohint::Stem| StemHint { edge: s.lb, width: s.rt - s.lb };
     let mask = |m: &HintMask| Mask { h: m.h.clone(), v: m.v.clone() };
     let op_of = |pos: &ElementPos| -> Option<usize> {

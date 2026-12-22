@@ -474,17 +474,18 @@ fn read_image(el: &Element, style: &Style) -> Option<Image> {
 /// one goes in sorted position, and a kept value that means the same stays as written. The keys
 /// of [`TYPED_LIB`] are left to their fields.
 fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Value>) {
+    let folded = |k: &str| k == crate::pskeys::RECORD_KEY || crate::ttkeys::folded_glyph_key(k, keys);
     let stale: Vec<String> = lib
         .entries
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| !TYPED_LIB.contains(k) && (user.get(k).is_none() || crate::ttkeys::folded_glyph_key(k, keys)) && !keys.contains_key(*k))
+        .filter(|k| !TYPED_LIB.contains(k) && (user.get(k).is_none() || folded(k)) && !keys.contains_key(*k))
         .map(str::to_string)
         .collect();
     for k in stale {
         crate::ufo::patch(lib, &k, None);
     }
-    for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()) && !crate::ttkeys::folded_glyph_key(k.as_str(), keys)) {
+    for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()) && !folded(k.as_str())) {
         crate::ufo::patch(lib, k.as_str(), Some(v.without_spellings()));
     }
     // glyphsLib's keys, where the user data does not say otherwise.

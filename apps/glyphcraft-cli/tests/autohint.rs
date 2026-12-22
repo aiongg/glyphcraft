@@ -189,6 +189,25 @@ fn autohint_hints_with_the_override_sets_beside_each_input() {
     assert!(!dir.join("T.autohinted.ufo").exists());
 }
 
+#[test]
+fn a_second_run_on_the_processed_layer_hints_nothing_unless_all() {
+    let dir = scratch("write-layer");
+    let font = ufo(&dir);
+    let hinted = |more: &[&str]| {
+        let mut args = vec!["autohint", font.as_str(), "--in-place", "--json", "--write-layer", "processed"];
+        args.extend_from_slice(more);
+        let (code, stdout, stderr) = cli(&args);
+        assert_eq!(code, 0, "{stderr}");
+        let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+        line["result"]["hinted"].as_array().unwrap().len()
+    };
+    let before = std::fs::read_to_string(Path::new(&font).join("glyphs/l.glif")).unwrap();
+    assert_eq!(hinted(&[]), 2);
+    assert_eq!(hinted(&[]), 0);
+    assert_eq!(hinted(&["--all"]), 2);
+    assert_eq!(std::fs::read_to_string(Path::new(&font).join("glyphs/l.glif")).unwrap(), before, "the default layer is as it was");
+}
+
 /// A source with two masters whose `t` is a cross of two overlapping bars and whose `l` is a
 /// stem, saved in `dir`.
 fn two_master_source(dir: &Path) -> String {

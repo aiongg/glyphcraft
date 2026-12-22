@@ -16,6 +16,7 @@ mod attributes;
 pub(crate) mod audit;
 mod autohint;
 mod autohint_font;
+mod autohint_marks;
 mod autohint_reference;
 mod autohint_report;
 mod autohint_tt;
