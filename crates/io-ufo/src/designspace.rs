@@ -335,7 +335,13 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         });
     }
     let defaults: Vec<f64> = axes.iter().map(AxisInfo::design_default).collect();
-    let default_index = sources.iter().position(|s| s.layer.is_none() && s.location == defaults).unwrap_or(0);
+    // The source at the default, else the one so near to it that only the rounding of the user value lies between.
+    let near = |s: &SourceInfo| s.location.iter().zip(&defaults).all(|(a, b)| (a - b).abs() <= axes::SAME_PLACE);
+    let default_index = sources
+        .iter()
+        .position(|s| s.layer.is_none() && s.location == defaults)
+        .or_else(|| sources.iter().position(|s| s.layer.is_none() && near(s)))
+        .unwrap_or(0);
 
     // Read each source's UFO as its master; a UFO two sources share is read for each.
     let mut warnings: Vec<String> = Vec::new();
@@ -705,13 +711,14 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 }
 
 /// Whether the `Axis Mappings` parameter comes back from the designspace written for `font`: the
-/// maps and ranges the writer gives the axes make the same parameter when read.
+/// maps and ranges the writer gives the axes make the same parameter when read. The point it may
+/// add for the default source lies on the map and loses nothing.
 fn mappings_come_back(font: &Font) -> bool {
     let Some(model) = axes::model_mappings(font) else { return true };
     let written: Vec<(glyphcraft_model::Axis, Vec<(f64, f64)>)> = (0..font.axes.len())
         .filter_map(|i| {
             let a = font.axes.get(i)?;
-            let (map, range) = axes::map_and_range(font, i);
+            let (map, range) = axes::model_map_and_range(font, i);
             Some((glyphcraft_model::Axis { range: Some(range), ..a.clone() }, map))
         })
         .collect();
@@ -1528,7 +1535,8 @@ fn patch_axis(
         }
     }
     let range = glyphcraft_model::axes::range(font, i);
-    if was.range != axis.range.map(|_| range) || was.values != axis.values {
+    let range_changed = was.range != axis.range.map(|_| range) || was.values != axis.values;
+    if range_changed {
         axes::set_range(el, axis, range);
     }
     if was.label_names != axis.label_names {
@@ -1537,9 +1545,18 @@ fn patch_axis(
     if (&was.labels, was.ordering) != (&axis.labels, axis.ordering) {
         replace_children(el, "labels", axes::labels_element(axis).into_iter().collect(), &["labelname", "map"], unit, 2);
     }
-    if maps_changed {
-        let desired = glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default();
-        if axes::read_map(el)? != desired {
+    if maps_changed || range_changed {
+        let kept = axes::read_map(el)?;
+        let map = if maps_changed {
+            glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default()
+        } else {
+            kept.clone()
+        };
+        let desired = match number(el, "default")? {
+            Some(default) => axes::with_default_point(font, i, map, default),
+            None => map,
+        };
+        if kept != desired {
             replace_children(el, "map", axes::map_elements(&desired), &["labelname"], unit, 2);
         }
     }
@@ -2953,6 +2970,77 @@ mod tests {
         assert_eq!(axis.to_design(100.0), -200.0);
         assert_eq!(axis.to_design(900.0), 1200.0);
         assert_eq!(axis.design_default(), -200.0);
+    }
+
+    /// The user default of a source between two map points, written with six decimals, need not lead back to the
+    /// source: the map then gets a point there, and only then.
+    #[test]
+    fn a_default_source_between_map_points_is_found_again() {
+        let font = |map: &[(&str, f64)], at: f64| {
+            let mut f = duo();
+            let masters = Arc::make_mut(&mut f.masters);
+            masters[0].location = vec![80.0];
+            masters[1].location = vec![at];
+            let mut pairs = Dict::new();
+            for (user, design) in map {
+                pairs.insert(*user, glyphcraft_model::axes::number_value(*design).unwrap());
+            }
+            let mut tags = Dict::new();
+            tags.insert("wght", Value::Dict(pairs));
+            let params = &mut Arc::make_mut(&mut f.info).params.0;
+            params.push(Param::new(AXIS_MAPPINGS, Value::Dict(tags)));
+            params.push(Param::new(ORIGIN, Value::String("m02".into())));
+            f
+        };
+        let rising: &[(&str, f64)] = &[("400", 80.0), ("700", 150.0)];
+        let cases: [(&str, &[(&str, f64)], f64, Option<f64>); 5] = [
+            ("between points, rounded", rising, 100.0, Some(485.714286)),
+            ("on a point", rising, 150.0, None),
+            ("between points, exact", &[("400", 80.0), ("700", 110.0)], 100.0, None),
+            ("a falling map", &[("400", 150.0), ("700", 80.0)], 100.0, Some(614.285714)),
+            ("beyond the points", rising, 60.0, None),
+        ];
+        let map_of = |text: &str| read_axes(&xml::parse(text).unwrap().root).unwrap().remove(0);
+        for (what, map, at, point) in cases {
+            let f = font(map, at);
+            let out = write(&f).unwrap();
+            let axis = map_of(&out.document);
+            let mut wanted: Vec<(f64, f64)> = map.iter().map(|(u, d)| (u.parse().unwrap(), *d)).collect();
+            wanted.extend(point.map(|user| (user, at)));
+            wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(axis.map, wanted, "{what}");
+            assert_eq!(axis.design_default(), at, "{what}: other tools compare exactly");
+            let back = read(&out.document, &out.ufos).unwrap();
+            assert_eq!(default_source(&back).unwrap().name, "Bold", "{what}");
+            assert_eq!(map_of(&write(&back).unwrap().document).map, wanted, "{what}: saved again");
+            assert!(mappings_come_back(&f), "{what}: the point loses nothing");
+        }
+
+        // A document without the point, as other tools and older saves leave it: the source is found all the same, and
+        // an unedited save adds nothing.
+        let out = write(&font(rising, 100.0)).unwrap();
+        let bare: String = out.document.lines().filter(|l| !l.contains("input=\"485.714286\"")).map(|l| format!("{l}\n")).collect();
+        assert_eq!(map_of(&bare).map.len(), 2);
+        let mut back = read(&bare, &out.ufos).unwrap();
+        assert_eq!(default_source(&back).unwrap().name, "Bold");
+        assert_eq!(map_of(&write(&back).unwrap().document).map.len(), 2);
+
+        // In an opened document the default moves to Regular, on a point, and from there to Bold, between two.
+        let id = |f: &Font, name: &str| f.masters.iter().find(|m| m.name == name).unwrap().id.clone();
+        let move_to = |back: &mut Font, name: &str| {
+            let to = id(back, name);
+            let params = &mut Arc::make_mut(&mut back.info).params;
+            params.remove(ORIGIN);
+            params.0.push(Param::new(ORIGIN, Value::String(to.as_str().into())));
+            write(back).unwrap()
+        };
+        let regular = back.masters.iter().find(|m| m.name != "Bold").unwrap().name.clone();
+        let out = move_to(&mut back, &regular);
+        assert_eq!((map_of(&out.document).user_default, map_of(&out.document).map.len()), (400.0, 2));
+        let mut back = read(&out.document, &out.ufos).unwrap();
+        let out = move_to(&mut back, "Bold");
+        assert_eq!(map_of(&out.document).map, [(400.0, 80.0), (485.714286, 100.0), (700.0, 150.0)]);
+        assert_eq!(default_source(&read(&out.document, &out.ufos).unwrap()).unwrap().name, "Bold");
     }
 
     #[test]
