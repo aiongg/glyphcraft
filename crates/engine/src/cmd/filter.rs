@@ -222,6 +222,11 @@ fn filter_layer(p: &Params, layer: &mut Layer, f: &dyn Filter, args: &Args, cx: 
         return Ok(None);
     }
     let picked = selected.map(|t| selection(layer, t, &slots)).unwrap_or_default();
+    // Without a selection a filter changes the whole layer; one that names only handles, or nodes of
+    // locked paths, must not read as none.
+    if picked.is_empty() && selected.is_some_and(Targets::has_lists) {
+        return Ok(Some("the selection has no corner of an unlocked path".into()));
+    }
     let cx = Context { selection: &picked, ..cx };
     let out = f.apply(&contours, args, &cx).map_err(|e| p.bad(e.to_string()))?;
     if out != contours {
@@ -663,6 +668,17 @@ fn can_repeat(s: &Session) -> std::result::Result<(), String> {
     last_filter(s).map(|_| ()).ok_or_else(|| "no filter has run yet".into())
 }
 
+/// Whether the filter a `filter.apply` call with `params` names takes a node selection.
+fn applied_takes_selection(params: &Map<String, Value>) -> bool {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let name = text("filter").map(str::to_string).or_else(|| text("string").and_then(|t| FilterString::parse(t).ok()).map(|fs| fs.name));
+    match name.and_then(|name| find(&name)) {
+        Some(Entry::Contour(f)) => f.takes_selection(),
+        Some(Entry::Command(_, id)) => super::registry::find(id).is_some_and(|c| c.targets.contains(&TargetKind::Points)),
+        None => false,
+    }
+}
+
 fn repeat(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("filter.repeatLastFilter", v)?;
     if p.get("glyph").is_none() && p.get("glyphs").is_none() {
@@ -675,7 +691,11 @@ fn repeat(s: &mut Session, v: &Value) -> Result<Value> {
     };
     // The current targets replace the last run's; a node selection only reaches a filter that
     // takes one, and any other changes the whole layer.
-    let takes_selection = id == "filter.apply" || filters::registry().iter().find(|f| f.id() == id).is_some_and(|f| f.takes_selection());
+    let takes_selection = if id == "filter.apply" {
+        applied_takes_selection(&params)
+    } else {
+        filters::registry().iter().find(|f| f.id() == id).is_some_and(|f| f.takes_selection())
+    };
     for key in TARGET_KEYS {
         params.remove(key);
         let selection = matches!(key, "points" | "segments" | "segment");
