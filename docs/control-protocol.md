@@ -100,7 +100,7 @@ The session uses the app's settings folder, or the one `--settings-dir DIR` name
 its settings, glyph data, groups, snippets, extension modules and macros. A setting a request changes is on disk before
 the reply. The Modules and Macros folders are read again every 5 seconds. With `--recovery` the server copies unsaved
 documents every 30 seconds while they change, and `app.recoverDocuments` lists what an earlier run left. While
-`sharing.enableExternalPreview` is on, External Preview shows the text of tab `1` to trusted devices
+`sharing.enableExternalPreview` is on, External Preview shows the showing Edit View tab (else the text of tab `1`) to trusted devices
 (`sharing.status`, `sharing.answerDevice`); a server started with an automation root never serves it. These services
 are `crates/host`.
 
@@ -122,7 +122,7 @@ only the last value becomes an undo step.
 | Method | Params | Result |
 |---|---|---|
 | `interaction.begin` | `{label}` | starts an interaction on the active document; `label` names its undo step. One runs at a time |
-| `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents cannot be previewed |
+| `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents, write files or change the settings or the view cannot be previewed |
 | `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
 | `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
 | `interaction.state` | | `{running, label, document, revision, dialog}` |
