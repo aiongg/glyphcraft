@@ -227,6 +227,58 @@ fn what_differs_between_the_drawings_is_settled_for_all_of_them() {
     assert!(["thin", "black", "brace"].iter().all(|id| path(&s, id, 0).nodes.iter().filter(|n| n.smooth).count() == 1));
 }
 
+/// Each of these "in All Masters" commands leaves every matched layer as its one-layer command leaves that layer when
+/// run on it alone, and leaves Regular, which differs, as it was.
+#[test]
+fn an_all_masters_edit_gives_each_layer_what_the_one_layer_command_gives_it() {
+    let open = |w: f64| {
+        let line = |x, y| Node::new(x, y, NodeKind::Line);
+        Path::new(false, vec![line(0.0, 0.0), line(w, 0.0), line(w, 100.0), line(w - 100.0, 0.0)])
+    };
+    let cases: [(&str, &str, Value, bool); 4] = [
+        ("path.convertSegmentToCurveInAllMasters", "path.convertSegmentToCurve", json!({"segments": [[1, 1]]}), false),
+        ("path.makeNodeFirstInAllMasters", "path.makeNodeFirst", json!({"point": [0, 3]}), false),
+        ("path.closeOpenPathsInAllMasters", "path.closeOpenPaths", json!({"shapes": [1]}), true),
+        ("path.connectNodesInAllMasters", "path.connectNodes", json!({"points": [[1, 0], [1, 3]]}), true),
+    ];
+    for (all, one, params, opened) in cases {
+        let fresh = || {
+            let mut s = session();
+            if opened {
+                redraw(&mut s, 1, open);
+            }
+            s
+        };
+        let mut s = fresh();
+        let regular = path(&s, "regular", 0);
+        in_all_masters(&mut s, all, params.clone());
+        assert_eq!(path(&s, "regular", 0), regular, "{all}: Regular is left alone");
+        for id in ["thin", "black", "brace"] {
+            let mut alone = fresh();
+            let mut p = params.clone();
+            p["glyph"] = json!("a");
+            p["layer"] = json!(id);
+            run(&mut alone, one, p);
+            for shape in [0, 1] {
+                assert_eq!(path(&s, id, shape), path(&alone, id, shape), "{all} on {id}, shape {shape}");
+            }
+        }
+    }
+
+    // What each one did, on Black.
+    let mut s = session();
+    in_all_masters(&mut s, "path.convertSegmentToCurveInAllMasters", json!({"segments": [[1, 1]]}));
+    assert_eq!(all_kinds(&s, "black")[1].1.iter().filter(|k| **k == NodeKind::OffCurve).count(), 2, "the box side is a curve");
+    let mut s = session();
+    let start = path(&s, "black", 0).nodes[3].clone();
+    in_all_masters(&mut s, "path.makeNodeFirstInAllMasters", json!({"point": [0, 3]}));
+    assert_eq!((path(&s, "black", 0).nodes[0].x, path(&s, "black", 0).nodes[0].y), (start.x, start.y), "node 3 starts the arch");
+    let mut s = session();
+    redraw(&mut s, 1, open);
+    in_all_masters(&mut s, "path.closeOpenPathsInAllMasters", json!({"shapes": [1]}));
+    assert!(all_kinds(&s, "black")[1].0, "the open path is closed");
+}
+
 #[test]
 fn an_edit_one_master_cannot_take_is_refused_whole() {
     let mut s = session();

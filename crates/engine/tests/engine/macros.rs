@@ -272,3 +272,33 @@ fn script_run_text_names_a_bad_line_and_runs_nothing() {
     assert_eq!(s.font().unwrap(), &start);
     assert!(undo_labels(&s).is_empty());
 }
+
+/// Open Scripts Folder is refused while no Macros folder is set (headless by default); with one set it creates the
+/// folder and its missing parents, answers its path each time, and changes no font, undo step or recording.
+#[test]
+fn open_scripts_folder_creates_the_folder_or_is_refused_without_one() {
+    let mut s = Session::with_document();
+    let font = s.font().unwrap().clone();
+    assert!(s.execute("script.openScriptsFolder", &json!({})).is_err(), "no Macros folder is set");
+
+    let dir = temp_dir("open-scripts-folder").join("Deep").join("Macros");
+    assert!(!dir.exists());
+    s.extensions_mut().macros_dir = Some(dir.clone());
+    run(&mut s, "script.recordMacro", json!({"action": "start"}));
+    for _ in 0..2 {
+        let opened = run(&mut s, "script.openScriptsFolder", json!({}));
+        assert_eq!(opened, json!({"path": dir.display().to_string()}));
+        assert!(dir.is_dir());
+    }
+    let recorded = run(&mut s, "script.recordMacro", json!({"action": "stop"}));
+    assert_eq!(recorded["steps"], 0, "opening the folder is not recorded: {recorded}");
+    assert_eq!(s.font().unwrap(), &font);
+    assert!(undo_labels(&s).is_empty());
+
+    // A file where the folder should be: refused, and the file is left alone.
+    let file = temp_dir("open-scripts-folder-file").join("Macros");
+    std::fs::write(&file, "not a folder").unwrap();
+    s.extensions_mut().macros_dir = Some(file.clone());
+    assert!(s.execute("script.openScriptsFolder", &json!({})).is_err());
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "not a folder");
+}

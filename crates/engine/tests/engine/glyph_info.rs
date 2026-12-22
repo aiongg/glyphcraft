@@ -424,3 +424,36 @@ fn glyph_data_lookup_and_search() {
     let mut empty = Session::new();
     assert_eq!(run(&mut empty, "glyphData.lookup", json!({"name": "A"}))["unicode"]["value"], "0041");
 }
+
+/// Resolve Production Name names where each name comes from: a stored name, the glyph data's record, a name built by
+/// the suffix rule, or the glyph's own name; in glyph order, for the named glyphs or every glyph.
+#[test]
+fn production_name_query_resolves_each_glyph_and_says_from_where() {
+    let mut s = Session::with_document();
+    for name in ["A-cy", "A-cy.sc", "myGlyph"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    run(&mut s, "glyph.setProductionName", json!({"glyphs": ["A"], "productionName": "uniF000"}));
+    let before = s.doc().unwrap().font.clone();
+
+    let r = run(&mut s, "glyphData.productionName", json!({"glyphs": ["myGlyph", "A-cy.sc", "A-cy", "A"]}));
+    assert_eq!(
+        r["glyphs"],
+        json!([
+            {"glyph": "A", "productionName": "uniF000", "source": "stored"},
+            {"glyph": "A-cy", "productionName": "uni0410", "source": "database"},
+            {"glyph": "A-cy.sc", "productionName": "uni0410.sc", "source": "synthesised"},
+            {"glyph": "myGlyph", "productionName": "myGlyph", "source": "default"},
+        ]),
+        "glyph order, not the order asked"
+    );
+
+    let all = run(&mut s, "glyphData.productionName", json!({}));
+    let all = all["glyphs"].as_array().unwrap();
+    assert_eq!(all.len(), names(&s).len(), "every glyph");
+    assert_eq!(all.iter().map(|g| g["glyph"].as_str().unwrap().to_string()).collect::<Vec<_>>(), names(&s));
+    assert!(all.contains(&json!({"glyph": "A-cy.sc", "productionName": "uni0410.sc", "source": "synthesised"})));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "a query changes nothing");
+
+    assert!(s.query("glyphData.productionName", &json!({"glyphs": ["nosuchglyph"]})).is_err(), "an unknown glyph is refused");
+}
