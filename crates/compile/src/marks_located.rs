@@ -10,7 +10,7 @@
 //!   interpolated from its own sources. Its other anchors have no position of their own there:
 //!   they vary with its own sources only. So do all anchors of a composite that some master has
 //!   no layer for: without the masters around it, a position between them would hold at that place
-//!   alone.
+//!   alone. A component none of whose anchors moves there passes on none that does.
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
@@ -225,13 +225,19 @@ pub(crate) fn located<'a>(
             found.failed.len()
         ));
     }
-    for ((name, k, temporary), mut anchors) in asked.into_iter().zip(found.anchors) {
+    let at: HashMap<(&str, usize), &[EffectiveAnchor]> =
+        asked.iter().zip(&found.anchors).filter(|((_, _, temporary), _)| *temporary).map(|((name, k, _), a)| ((*name, *k), a.as_slice())).collect();
+    let mut memo = HashMap::new();
+    // Of a temporary layer only what moves with a component that has a layer here.
+    let kept: Vec<Vec<bool>> = asked
+        .iter()
+        .zip(&found.anchors)
+        .map(|((_, k, temporary), anchors)| anchors.iter().map(|a| !temporary || follows(a, *k, &reach, &at, &mut memo)).collect())
+        .collect();
+    for (((name, k, temporary), mut anchors), kept) in asked.into_iter().zip(found.anchors).zip(kept) {
         if temporary {
-            // Only what moves with a component that has a layer here.
-            anchors.retain(|a| match &a.source {
-                AnchorSource::Component { base, .. } => reach.memo.get(base.as_str()).is_some_and(|places| places.contains(&k)),
-                AnchorSource::Own => false,
-            });
+            let mut kept = kept.into_iter();
+            anchors.retain(|_| kept.next().unwrap_or(false));
             if anchors.is_empty() {
                 continue;
             }
@@ -239,6 +245,34 @@ pub(crate) fn located<'a>(
         out.entry(name.to_string()).or_default().push((k, anchors));
     }
     out
+}
+
+/// Whether `anchor` comes from a component with anchors that move at place `k`: one with a layer
+/// there, or a composite of which `at` has the anchors on its temporary layer and one follows such a
+/// component in turn. A composite `at` does not have counts when its components reach a layer there.
+fn follows<'a>(
+    anchor: &'a EffectiveAnchor,
+    k: usize,
+    reach: &Reach<'_>,
+    at: &HashMap<(&'a str, usize), &'a [EffectiveAnchor]>,
+    memo: &mut HashMap<(&'a str, usize), bool>,
+) -> bool {
+    let AnchorSource::Component { base, .. } = &anchor.source else { return false };
+    let base = base.as_str();
+    if reach.own(base).iter().any(|(own, _)| *own == k) {
+        return true;
+    }
+    if let Some(known) = memo.get(&(base, k)) {
+        return *known;
+    }
+    // A glyph that reaches itself adds nothing.
+    memo.insert((base, k), false);
+    let moves = match at.get(&(base, k)) {
+        Some(anchors) => anchors.iter().any(|a| follows(a, k, reach, at, memo)),
+        None => reach.memo.get(base).is_some_and(|places| places.contains(&k)),
+    };
+    memo.insert((base, k), moves);
+    moves
 }
 
 /// A layer's anchors as stored.

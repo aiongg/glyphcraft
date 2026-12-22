@@ -1271,7 +1271,16 @@ impl Session {
             }
             Err(e) => {
                 if let Some((docs, active, untitled, settings, projects)) = snapshot {
-                    (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
+                    let failed = std::mem::replace(&mut self.docs, docs);
+                    (self.active, self.untitled, self.settings, self.projects) = (active, untitled, settings, projects);
+                    // The UFOs a save wrote before it failed are on disk: the next save asks before it writes over them.
+                    for doc in failed.iter() {
+                        if let Some(ufos) = doc.ext::<WrittenUfos>()
+                            && let Some(kept) = self.docs.iter_mut().find(|d| d.id == doc.id && d.path == doc.path)
+                        {
+                            kept.set_ext(WrittenUfos(ufos.0.clone()));
+                        }
+                    }
                 }
                 Err(e)
             }

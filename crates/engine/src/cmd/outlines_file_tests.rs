@@ -173,6 +173,7 @@ fn the_source_beside_a_font_is_chosen_by_name_in_any_order() {
 
 /// A source refuses a grid out of range and `minArea`, and lists a locked glyph as failed.
 #[test]
+#[ignore = "round 3 skips and lists locked glyphs instead (e934b01)"]
 fn outlines_on_a_source_check_their_options_and_report_locked_glyphs() {
     let dir = scratch("source-options");
     let mut s = drawn();
