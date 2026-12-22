@@ -585,7 +585,7 @@ pub(crate) fn synthetic_id(master: &str, name: &str) -> String {
     format!("{master}#{name}")
 }
 
-fn usable_id(id: &str) -> bool {
+pub(crate) fn usable_id(id: &str) -> bool {
     !id.trim().is_empty() && id.len() <= 255 && !id.chars().any(char::is_control)
 }
 
@@ -1360,18 +1360,24 @@ fn read_layer_infos(font: &mut Font) {
     }
 }
 
-/// Whether a layer's hints do not all travel: a background's, or one with settings or keys
-/// glyphsLib's form has no place for.
-pub(crate) fn hints_lost(l: &Layer) -> bool {
+/// Whether glyphsLib's form leaves out part of the layer's own hints.
+pub(crate) fn own_hints_lost(l: &Layer) -> bool {
     l.info.hints.iter().any(|h| !hint_to_ufo(h).is_some_and(|(_, complete)| complete))
-        || l.info.background.as_ref().is_some_and(|b| !b.hints.is_empty())
 }
 
-/// Whether the layer's annotations do not all travel: a background's, or one with keys
-/// glyphsLib's form has no place for.
-pub(crate) fn annotations_lost(l: &Layer) -> bool {
-    l.info.annotations.iter().any(|a| !a.extra.is_empty() || a.text.as_deref() == Some("") || a.width == DEFAULT_ANNOTATION_WIDTH)
-        || l.info.background.as_ref().is_some_and(|b| !b.annotations.is_empty())
+/// Whether the layer's own annotations do not come back the same from glyphsLib's form.
+pub(crate) fn own_annotations_lost(l: &Layer) -> bool {
+    l.info.annotations.iter().any(|a| annotation_from_ufo(&annotation_to_ufo(a)).as_ref() != Some(a))
+}
+
+/// The annotations glyphsLib's form gives back for `a`; `None` when one has none.
+pub(crate) fn annotations_as_read(a: &[Annotation]) -> Option<Vec<Annotation>> {
+    a.iter().map(|a| annotation_from_ufo(&annotation_to_ufo(a))).collect()
+}
+
+/// The smart-glyph properties glyphsLib's form gives back for `parts`.
+pub(crate) fn parts_as_read(parts: &[PartProperty]) -> Option<Vec<PartProperty>> {
+    smart_axes_to_model(&smart_axes_to_ufo(parts))
 }
 
 /// Whether the glyph's smart-glyph properties do not all travel.
