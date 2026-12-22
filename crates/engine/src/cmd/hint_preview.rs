@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Render Hinted Preview",
             [],
             None,
-            "{instance?: name (a static instance by name, `#n` for an unnamed one, or a master id; default: the first master), variable?: bool (default false; true builds the TrueType variable font of the first variable font setting and hints it at `location`, else at the place of `instance`, else at the origin master), location?: {axis tag: design coordinate} (with `variable`, not with `instance`; an axis left out stands where the origin master does), glyphs?: [names], text?: string (the glyphs of its characters, after `glyphs`; one of the two is required), ppem: number or [numbers] (whole pixel sizes 1 to 400, at most 80), intent?: 'grayscale'|'cleartype'|'directwrite' (default 'grayscale'), output?: 'outline'|'bitmap' (default 'outline'), autohint?: bool (default false)} builds the instance as TrueType in memory, runs its instructions at each size in the rendering intent and returns the grid-fitted outlines (pixels, y up) or the pixels; a glyph whose program fails is drawn unhinted with a message → {instance (with `variable`, the variable font setting's name, else 'variable'), variable?: true, location?: {tag: design coordinate}, format: 'ttf', intent, sizes: [{ppem, glyphs: [{glyph, gid, instructed, hinted, message?, advance, contours?: [[[x, y, onCurve]]], bitmap?: {width, height, left, top, png (base64; black ink, alpha = coverage)}}]}], warnings}",
+            "{instance?: name (a static instance by name, `#n` for an unnamed one, or a master id; default: the first master), variable?: bool (default false; true builds the TrueType variable font of the first variable font setting and hints it at `location`, else at the place of `instance`, else at the origin master), location?: {axis tag: design coordinate} (with `variable`, not with `instance`; an axis left out stands where the origin master does), glyphs?: [names], text?: string (the glyphs of its characters, after `glyphs`; one of the two is required), ppem: number or [numbers] (whole pixel sizes 1 to 400, at most 80), intent?: 'grayscale'|'cleartype'|'directwrite' (default the Instructor's, 'grayscale' in a new session), output?: 'outline'|'bitmap' (default 'outline'), autohint?: bool (default false)} builds the instance as TrueType in memory, runs its instructions at each size in the rendering intent and returns the grid-fitted outlines (pixels, y up) or the pixels; a glyph whose program fails is drawn unhinted with a message → {instance (with `variable`, the variable font setting's name, else 'variable'), variable?: true, location?: {tag: design coordinate}, format: 'ttf', intent, sizes: [{ppem, glyphs: [{glyph, gid, instructed, hinted, message?, advance, contours?: [[[x, y, onCurve]]], bitmap?: {width, height, left, top, png (base64; black ink, alpha = coverage)}}]}], warnings}",
             has_doc,
             tt_render_preview
         ),
@@ -245,6 +245,15 @@ pub(super) fn intent(p: &Params) -> Result<Intent> {
     }
 }
 
+/// The Instructor's rendering intent, which a TrueType preview takes when it is given none.
+fn instructor_intent(s: &Session) -> Intent {
+    match s.tool_state().instructor.intent {
+        "cleartype" => Intent::GdiClearType,
+        "directwrite" => Intent::DirectWrite,
+        _ => Intent::Grayscale,
+    }
+}
+
 pub(super) fn intent_name(intent: Intent) -> &'static str {
     match intent {
         Intent::Grayscale => "grayscale",
@@ -309,7 +318,10 @@ fn check_renderings(p: &Params, glyphs: usize, sizes: usize) -> Result<()> {
 fn tt_render_preview(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.renderPreview", p)?;
     let sizes = sizes(&p)?;
-    let intent = intent(&p)?;
+    let intent = match p.get("intent") {
+        None | Some(Value::Null) => instructor_intent(s),
+        Some(_) => intent(&p)?,
+    };
     let bitmaps = match p.opt_str("output")? {
         None | Some("outline") => false,
         Some("bitmap") => true,

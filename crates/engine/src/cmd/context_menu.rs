@@ -233,7 +233,9 @@ fn step(command: &str, params: Value) -> Value {
 /// `steps` with the engine commands they start with as one `command.batch` labelled `label`, so that they are one undo
 /// step and all or none take effect. One engine command stays as it is.
 fn one_transaction(mut steps: Vec<Value>, label: &str) -> Vec<Value> {
-    let runs = steps.iter().take_while(|s| s.get("shell").is_none()).count();
+    // A command that changes view state alone is no part of the undo step, so the batch ends before it.
+    let edits = |s: &Value| s.get("shell").is_none() && !s.get("command").and_then(Value::as_str).is_some_and(crate::view_state::is_view_command);
+    let runs = steps.iter().take_while(|s| edits(s)).count();
     if runs < 2 {
         return steps;
     }
