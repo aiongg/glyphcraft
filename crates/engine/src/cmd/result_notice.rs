@@ -1,0 +1,387 @@
+//! `commands.describeResult`: what the window says and selects after a command ran, from the command's id, its
+//! parameters and its reply. A front end shows `notice.text` in its status line, or translates `notice.key` with
+//! `notice.args`, and selects `selectGlyphs` in Font View.
+//!
+//! | Command | Reply | Notice / selection |
+//! |---|---|---|
+//! | Tidy up Paths, Round Coordinates (and their All Masters forms), also as steps of `command.batch`: `incompatible` | `glyphcraftNotice.incompatible`: the glyphs no longer compatible across masters |
+//! | the commands that add glyphs (Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special) | `glyphcraftNotice.addedGlyphs`: how many glyphs were added, replaced, renamed, already there and skipped, then the first format warning |
+//! | Match Masters, Relocate Start Points, the two glyph Autohints, Set Component Transform and Anchor, the edits that take `matchLayers`, the commands "in All Masters": `skipped` | `glyphcraftNotice.skipped`: each skipped glyph or component base, with its reason |
+//! | `font.info.pasteRows`: `skipped` | `glyphcraftNotice.skipped`: each skipped row key once, with its first reason |
+//! | `font.features.compile`: `errors`, `warnings`, `targetErrors`, `targetWarnings` | `glyphcraftNotice.compiled`: how many errors and warnings |
+//! | `font.features.update`: `added`, `updated`, `removed` | `glyphcraftNotice.updated`: how many entries it added, changed and removed |
+//! | `color.generateDarkPalette`: `palette`, `name` | `glyphcraftNotice.darkPalette`: the new palette's number and name |
+//! | any command: `formatWarnings`, else `warnings` | `glyphcraftNotice.firstWarning`: the first warning and how many follow |
+//! | any command, last: `skipped` (also in batch `results`) naming locked glyphs of the active font | `glyphcraftNotice.locked` |
+//! | New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special | `selectGlyphs`: the glyphs it added or made |
+//!
+//! The reply is untrusted: every list is read up to a named limit and every quoted string is cut.
+
+use std::collections::HashSet;
+
+use glyphcraft_model::{Font, MAX_NAME_LEN};
+use serde_json::{Map, Value, json};
+
+use super::*;
+use crate::params::Params;
+
+/// Most names or items a notice spells out; more are shown as `…`.
+pub const MAX_NOTICE_NAMES: usize = 20;
+/// Most glyphs `selectGlyphs` lists.
+pub const MAX_SELECT_GLYPHS: usize = 100_000;
+/// Most entries read from one list of a reply.
+pub const MAX_REPLY_ENTRIES: usize = 100_000;
+/// Longest reason or warning a notice quotes, in characters.
+pub const MAX_NOTICE_TEXT: usize = 500;
+/// Longest command id the query takes, in bytes.
+pub const MAX_COMMAND_ID_BYTES: usize = 256;
+
+/// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone. The last
+/// four report it only when they ran with `matchLayers`.
+const REPORTS_SKIPPED: [&str; 10] = [
+    "glyph.matchMasters",
+    "glyph.relocateStartPoints",
+    "hint.tt.autohintGlyph",
+    "hint.ps.autohintGlyph",
+    "component.setTransform",
+    "component.setAnchor",
+    "path.insertNode",
+    "edit.delete",
+    "path.makeNodeFirst",
+    "path.reverseContours",
+];
+
+/// The commands whose reply lists, under `incompatible`, the glyphs the run left incompatible across masters.
+const REPORTS_INCOMPATIBLE: [&str; 4] =
+    ["path.tidyUpPaths", "path.tidyUpPathsForAllMasters", "path.roundCoordinates", "path.roundCoordinatesForAllMasters"];
+
+/// The commands that add glyphs and say how many.
+const ADDS_GLYPHS: [&str; 6] =
+    ["glyph.addGlyphs", "fontView.generateMissingGlyphs", "glyphInfo.addToFont", "glyph.duplicateGlyph", "edit.paste", "edit.pasteSpecial"];
+
+const BATCH: &str = "command.batch";
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![cmd!(
+        query "commands.describeResult",
+        "Describe Command Result",
+        [],
+        None,
+        "{command: id, params?: object (the parameters it ran with; read for the steps of command.batch), reply: value (what it returned)} what the window says and selects after the command ran: a status notice for the glyphs it skipped or left locked or incompatible, the glyphs it added, the errors and warnings of Compile, the entries Update changed, a new dark palette and the first format warning; and the glyphs to select in Font View (New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs, Paste Special). The reply is read leniently: what it lacks is left out. → {notice?: {key: catalogue key, args: object, text: English sentence}, selectGlyphs?: [names]}",
+        always,
+        describe_result
+    )]
+}
+
+fn describe_result(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("commands.describeResult", v)?;
+    let id = p.str("command")?;
+    if id.len() > MAX_COMMAND_ID_BYTES {
+        return Err(p.bad(format!("`command` is longer than {MAX_COMMAND_ID_BYTES} bytes")));
+    }
+    let reply = p.get("reply").ok_or_else(|| p.bad("`reply` is required: the value the command returned"))?;
+    let null = Value::Null;
+    let params = p.get("params").unwrap_or(&null);
+    let select = results(id, reply);
+    let font = s.font().ok();
+    let notice = incompatible_after(id, params, reply)
+        .or_else(|| added_with_warning(id, reply))
+        .or_else(|| notice(id, reply))
+        .or_else(|| font.and_then(|f| locked(f, reply)));
+    let mut out = Map::new();
+    if let Some(notice) = notice {
+        out.insert("notice".into(), notice.to_json());
+    }
+    if !select.is_empty() {
+        out.insert("selectGlyphs".into(), json!(select));
+    }
+    Ok(Value::Object(out))
+}
+
+/// A status notice: its catalogue key, the values it is built from and its English sentence.
+struct Notice {
+    key: &'static str,
+    args: Value,
+    text: String,
+}
+
+impl Notice {
+    fn to_json(&self) -> Value {
+        json!({"key": self.key, "args": self.args, "text": self.text})
+    }
+}
+
+fn cut(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+fn label(id: &str) -> &str {
+    find_command(id).map_or(id, |spec| spec.label)
+}
+
+fn list<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
+    v.get(key).and_then(Value::as_array).into_iter().flatten().take(MAX_REPLY_ENTRIES)
+}
+
+fn count(v: &Value, key: &str) -> usize {
+    v.get(key).and_then(Value::as_array).map_or(0, Vec::len)
+}
+
+/// A glyph name as a reply gives it: a string no longer than a glyph name can be.
+fn glyph_name(v: &Value) -> Option<&str> {
+    v.as_str().filter(|n| !n.is_empty() && n.len() <= MAX_NAME_LEN)
+}
+
+/// `what: A, B, …` with at most [`MAX_NOTICE_NAMES`] names.
+fn names_notice(key: &'static str, what: &str, names: &[&str]) -> Notice {
+    let shown: Vec<&str> = names.iter().take(MAX_NOTICE_NAMES).copied().collect();
+    let more = names.len() > MAX_NOTICE_NAMES;
+    let mut text = format!("{what}: {}", shown.join(", "));
+    if more {
+        text.push_str(", …");
+    }
+    Notice { key, args: json!({"names": shown, "more": more}), text }
+}
+
+/// The glyphs a run of Tidy up Paths or Round Coordinates left incompatible across masters; for `command.batch`, those
+/// of its steps that are one of them, each glyph once.
+fn incompatible_after(id: &str, params: &Value, reply: &Value) -> Option<Notice> {
+    let mut seen = HashSet::new();
+    let names: Vec<&str> = if id == BATCH {
+        let steps = params.get("steps").and_then(Value::as_array)?;
+        let results = reply.get("results").and_then(Value::as_array)?;
+        steps
+            .iter()
+            .zip(results)
+            .take(MAX_REPLY_ENTRIES)
+            .filter(|(step, _)| step.get("command").and_then(Value::as_str).is_some_and(|c| REPORTS_INCOMPATIBLE.contains(&c)))
+            .flat_map(|(_, result)| list(result, "incompatible"))
+            .take(MAX_REPLY_ENTRIES)
+            .filter_map(glyph_name)
+            .filter(|name| seen.insert(*name))
+            .collect()
+    } else if REPORTS_INCOMPATIBLE.contains(&id) {
+        list(reply, "incompatible").filter_map(glyph_name).filter(|name| seen.insert(*name)).collect()
+    } else {
+        return None;
+    };
+    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.incompatible", "No longer compatible across masters", &names))
+}
+
+/// The glyphs `id` added or made, from its reply.
+fn results(id: &str, reply: &Value) -> Vec<String> {
+    let names = |key: &str| -> Vec<String> { list(reply, key).filter_map(glyph_name).map(str::to_string).collect() };
+    let mut out: Vec<String> = match id {
+        "glyph.newGlyph" => reply.get("name").and_then(glyph_name).map(str::to_string).into_iter().collect(),
+        "glyph.addGlyphs" => [names("added"), names("replaced")].concat(),
+        "fontView.generateMissingGlyphs" => names("added"),
+        "glyphInfo.addToFont" => {
+            let added = names("added");
+            // Nothing new: the glyphs asked for are shown where they are.
+            if added.is_empty() { names("existing") } else { added }
+        }
+        "glyph.duplicateGlyph" => names("glyphs"),
+        "edit.paste" if is_glyph_paste(reply) => names("glyphs"),
+        "edit.pasteSpecial" => [names("glyphs"), names("added")].concat(),
+        _ => Vec::new(),
+    };
+    let mut seen = HashSet::new();
+    out.retain(|n| seen.insert(n.clone()));
+    out.truncate(MAX_SELECT_GLYPHS);
+    out
+}
+
+fn is_glyph_paste(reply: &Value) -> bool {
+    reply.get("flavour").and_then(Value::as_str) == Some("glyphs")
+}
+
+/// `Add Glyphs: 3 added, 1 renamed, 2 skipped (reason)` for a command that adds glyphs, followed by what a save in the
+/// document's format would lose; `None` for another command and when nothing happened.
+fn added_with_warning(id: &str, reply: &Value) -> Option<Notice> {
+    if !ADDS_GLYPHS.contains(&id) || (id == "edit.paste" && !is_glyph_paste(reply)) {
+        return None;
+    }
+    let added = match id {
+        "glyph.duplicateGlyph" | "edit.paste" => count(reply, "glyphs"),
+        _ => count(reply, "added"),
+    };
+    let replaced = if id == "edit.pasteSpecial" { count(reply, "glyphs") } else { count(reply, "replaced") };
+    let (renamed, existing, skipped) = (count(reply, "renamed"), count(reply, "existing"), count(reply, "skipped"));
+    let parts = [(added, "added"), (replaced, "replaced"), (renamed, "renamed"), (existing, "already in the font"), (skipped, "skipped")];
+    let mut said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, word)| format!("{n} {word}")).collect();
+    let reason = list(reply, "skipped").next().and_then(|s| s.get("reason")).and_then(Value::as_str).map(|r| cut(r, MAX_NOTICE_TEXT));
+    if let (Some(last), Some(reason)) = (said.last_mut(), reason.as_deref()) {
+        last.push_str(&format!(" ({reason})"));
+    }
+    if said.is_empty() {
+        return None;
+    }
+    let command = label(id);
+    let mut text = format!("{command}: {}", said.join(", "));
+    let warning = notice(id, reply);
+    if let Some(warning) = &warning {
+        text.push_str(" · ");
+        text.push_str(&warning.text);
+    }
+    let args = json!({
+        "command": command,
+        "added": added,
+        "replaced": replaced,
+        "renamed": renamed,
+        "existing": existing,
+        "skipped": skipped,
+        "reason": reason,
+        "warning": warning.as_ref().map(Notice::to_json),
+    });
+    Some(Notice { key: "glyphcraftNotice.addedGlyphs", args, text })
+}
+
+/// The notice the window takes from the reply of `id` alone.
+fn notice(id: &str, reply: &Value) -> Option<Notice> {
+    if REPORTS_SKIPPED.contains(&id) || id.ends_with("InAllMasters") {
+        return skipped(id, reply).or_else(|| format_warning(reply));
+    }
+    match id {
+        "font.features.compile" => Some(compiled(reply)),
+        "font.features.update" => Some(updated(reply)),
+        "font.info.pasteRows" => skipped_rows(id, reply),
+        "color.generateDarkPalette" => dark_palette(reply),
+        _ => format_warning(reply),
+    }
+}
+
+/// `Match Masters: skipped B (reason), C, …`.
+fn skipped_notice(id: &str, items: &[(String, Option<String>)], more: bool) -> Option<Notice> {
+    if items.is_empty() {
+        return None;
+    }
+    let mut shown: Vec<String> = items
+        .iter()
+        .map(|(name, reason)| match reason {
+            Some(reason) => format!("{name} ({reason})"),
+            None => name.clone(),
+        })
+        .collect();
+    if more {
+        shown.push("…".into());
+    }
+    let command = label(id);
+    let args = json!({
+        "command": command,
+        "items": items.iter().map(|(name, reason)| json!({"name": name, "reason": reason})).collect::<Vec<_>>(),
+        "more": more,
+    });
+    Some(Notice { key: "glyphcraftNotice.skipped", args, text: format!("{command}: skipped {}", shown.join(", ")) })
+}
+
+/// The glyphs (or component bases) a command left alone, each with its reason.
+fn skipped(id: &str, reply: &Value) -> Option<Notice> {
+    let entries = reply.get("skipped")?.as_array()?;
+    let items: Vec<(String, Option<String>)> = entries
+        .iter()
+        .take(MAX_NOTICE_NAMES)
+        .filter_map(|e| {
+            let glyph = e.get("glyph").or_else(|| e.get("base"))?.as_str()?;
+            Some((cut(glyph, MAX_NAME_LEN), e.get("reason").and_then(Value::as_str).map(|r| cut(r, MAX_NOTICE_TEXT))))
+        })
+        .collect();
+    skipped_notice(id, &items, entries.len() > MAX_NOTICE_NAMES)
+}
+
+/// The rows Paste Rows left alone: each key once, with its first reason.
+fn skipped_rows(id: &str, reply: &Value) -> Option<Notice> {
+    let mut items: Vec<(String, Option<String>)> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut more = false;
+    for entry in list(reply, "skipped") {
+        let (Some(key), Some(reason)) = (entry.get("key").and_then(Value::as_str), entry.get("reason").and_then(Value::as_str)) else { continue };
+        if seen.contains(key) {
+            continue;
+        }
+        if items.len() < MAX_NOTICE_NAMES {
+            seen.insert(key);
+            items.push((cut(key, MAX_NOTICE_TEXT), Some(cut(reason, MAX_NOTICE_TEXT))));
+        } else {
+            more = true;
+            break;
+        }
+    }
+    skipped_notice(id, &items, more)
+}
+
+/// `Compile: 2 errors, 1 warning`, over the compiled master and the other targets.
+fn compiled(reply: &Value) -> Notice {
+    let sum = |a: &str, b: &str| [a, b].iter().filter_map(|key| reply.get(key)?.as_u64()).fold(0u64, u64::saturating_add);
+    let (errors, warnings) = (sum("errors", "targetErrors"), sum("warnings", "targetWarnings"));
+    let counted = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut parts = Vec::new();
+    if errors > 0 {
+        parts.push(counted(errors, "error", "errors"));
+    }
+    if warnings > 0 {
+        parts.push(counted(warnings, "warning", "warnings"));
+    }
+    if parts.is_empty() {
+        parts.push("no errors".to_string());
+    }
+    let command = label("font.features.compile");
+    Notice {
+        key: "glyphcraftNotice.compiled",
+        args: json!({"command": command, "errors": errors, "warnings": warnings}),
+        text: format!("{command}: {}", parts.join(", ")),
+    }
+}
+
+/// `Update: 2 added, 3 changed, 1 removed`.
+fn updated(reply: &Value) -> Notice {
+    let (added, changed, removed) = (count(reply, "added"), count(reply, "updated"), count(reply, "removed"));
+    let parts: Vec<String> = [(added, "added"), (changed, "changed"), (removed, "removed")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, word)| format!("{n} {word}"))
+        .collect();
+    let said = if parts.is_empty() { "every automatic entry is up to date".to_string() } else { parts.join(", ") };
+    let command = label("font.features.update");
+    Notice {
+        key: "glyphcraftNotice.updated",
+        args: json!({"command": command, "added": added, "changed": changed, "removed": removed}),
+        text: format!("{command}: {said}"),
+    }
+}
+
+/// `Added dark palette 2: Dark`.
+fn dark_palette(reply: &Value) -> Option<Notice> {
+    let index = reply.get("palette")?.as_u64()?;
+    let name = reply.get("name").and_then(Value::as_str).filter(|n| !n.is_empty()).map(|n| cut(n, MAX_NOTICE_TEXT));
+    let text = match &name {
+        Some(name) => format!("Added dark palette {index}: {name}"),
+        None => format!("Added dark palette {index}"),
+    };
+    Some(Notice { key: "glyphcraftNotice.darkPalette", args: json!({"palette": index, "name": name}), text })
+}
+
+/// The first warning of a reply, from `formatWarnings` when the reply has it, else from the command's own `warnings`,
+/// and how many follow.
+fn format_warning(reply: &Value) -> Option<Notice> {
+    let entries = reply.get("formatWarnings").or_else(|| reply.get("warnings"))?.as_array()?;
+    let mut texts = entries.iter().take(MAX_REPLY_ENTRIES).filter_map(Value::as_str);
+    let first = cut(texts.next()?, MAX_NOTICE_TEXT);
+    let more = texts.count();
+    let text = if more == 0 { first.clone() } else { format!("{first} (+{more} more warnings)") };
+    Some(Notice { key: "glyphcraftNotice.firstWarning", args: json!({"first": first, "more": more}), text })
+}
+
+/// The locked glyphs of `font` among those the reply (or a batch's results) lists under `skipped`, as names or as
+/// objects with a `glyph`.
+fn locked(font: &Font, reply: &Value) -> Option<Notice> {
+    let batched = list(reply, "results");
+    let mut seen = HashSet::new();
+    let names: Vec<&str> = std::iter::once(reply)
+        .chain(batched)
+        .flat_map(|r| list(r, "skipped"))
+        .take(MAX_REPLY_ENTRIES)
+        .filter_map(|entry| entry.as_str().or_else(|| entry.get("glyph").and_then(Value::as_str)))
+        .filter(|name| font.glyph(name).is_some_and(|g| g.info.locked) && seen.insert(*name))
+        .collect();
+    (!names.is_empty()).then(|| names_notice("glyphcraftNotice.locked", "Locked, left as they were", &names))
+}
