@@ -378,7 +378,7 @@ status = "docs"
 id = "fea.include.contexts"
 area = "features"
 milestone = "M8"
-summary = "An include may appear wherever semicolon-terminated statements are allowed: top level, feature, lookup and table blocks, cvParameters and AxisValue blocks and name groups. It is never recognised inside an anonymous block. fea-rs: top level and feature blocks only; GlyphCraft puts the code of any other include in the statement's place before fea-rs runs (`splice.rs`), and messages name the included file."
+summary = "An include may appear wherever semicolon-terminated statements are allowed: top level, feature, lookup and table blocks, cvParameters and AxisValue blocks and name groups. It is never recognised inside an anonymous block. fea-rs: top level and feature blocks only; GlyphCraft puts the code of every include inside a block in the statement's place before fea-rs runs (`splice.rs`), so the script, language and lookup flags in force hold in it and what it sets holds behind it; messages name the included file."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §3, §10"
 status = "docs"
 
@@ -735,7 +735,7 @@ milestone = "M8"
 summary = "`sub [a e n] d' by d.alt;` with exactly one marked glyph or class creates the single substitution lookup implicitly. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §5.f.i examples 2-3"
 status = "docs"
-notes = "A rule for a class or several ligatures of which an earlier in-line rule of the lookup makes something else gets an in-line lookup of its own, as in feaLib; fea-rs 1.0.0 would apply one that does not fit (crates/fea/src/dialect.rs). Rules in a file included in the block are not compared with those around the include statement. `sub x a' from [b c];`, for one glyph, makes an in-line alternate lookup, as in feaLib; `aalt` does not collect its glyphs."
+notes = "A rule for a class or several ligatures of which an earlier in-line rule of the lookup makes something else gets an in-line lookup of its own, as in feaLib; fea-rs 1.0.0 would apply one that does not fit (crates/fea/src/dialect.rs). Rules in a file included in the block and rules of a `variation` block are treated alike. `sub x a' from [b c];`, for one glyph, makes an in-line alternate lookup, as in feaLib; `aalt` does not collect its glyphs."
 
 [[behavior]]
 id = "fea.gsub6.inlineLigature"
@@ -1527,7 +1527,7 @@ milestone = "M9"
 summary = "`variation TAG CONDSET { ... } TAG;` gives the lookups that replace the feature's normal lookups while the condition set matches, producing a FeatureVariations record. The lookups of the ordinary feature block of the same tag are included as well. fea-rs: yes (variation_block, variable_feature_include_base tests)."
 ref = "fea-rs (fontc/fea-rs) parse grammar and tests; afdko PR 1350"
 status = "docs"
-notes = "GlyphCraft (M9.12): compiled by fea-rs in the variable font export, with the variation info of `glyphcraft_features::var_info`. A static export (P12.layout.1, `crates/fea/src/feature_variations.rs`) gets what a shaper takes from the variable font at that location: the first record whose conditions hold, in the order the code first uses the condition sets, gives its features their ordinary lookups and the block's; the other blocks change nothing. A feature left without lookups is taken out; the lookups of blocks that do not apply stay in the lookup list, unused."
+notes = "GlyphCraft (M9.12): compiled by fea-rs in the variable font export, with the variation info of `glyphcraft_features::var_info`. A static export (P12.layout.1, `crates/fea/src/feature_variations.rs`) gets what a shaper takes from the variable font at that location: the first record whose conditions hold, in the order the code first uses the condition sets, gives its features their ordinary lookups and the block's; the other blocks change nothing. The block's rules, `script` statements and lookup flags are read as in a feature block (`crates/fea/src/dialect.rs`), but a `language` statement in it names one language, and one that is named again or not declared takes no more default lookups than fea-rs gives it. A feature left without lookups is taken out; the lookups of blocks that do not apply stay in the lookup list, unused."
 guesses = ["A static font whose location is in several condition sets takes the blocks of the one the code uses first, as the variable font's first matching record does, and not the blocks of every set that holds."]
 
 [[behavior]]
