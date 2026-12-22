@@ -86,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit with SVG y = 0 at the master's ascender (a PDF: one unit per point with the top of its page at the ascender); em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}]}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit with SVG y = 0 at the master's ascender (a PDF: one unit per point with the top of its page at the ascender); em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -877,6 +877,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     let mut jobs: Vec<ImportJob> = Vec::new();
     let mut unmatched: Vec<String> = Vec::new();
     let mut failed: Vec<(String, String)> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
     let mut total_nodes = 0usize;
     for (i, &file) in files.iter().enumerate() {
         let name = match &names {
@@ -885,7 +886,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let (master_id, new) = match font.glyph(name) {
             Some(g) if g.info.locked => {
-                failed.push((file.into(), format!("glyph `{name}` is locked")));
+                skipped.push(json!({"file": file, "glyph": name, "reason": super::common::LOCKED}));
                 continue;
             }
             Some(g) => match g.layers.iter().find(|l| l.id == layer_id) {
@@ -960,7 +961,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
             let more = if failed.len() > 1 { format!(" ({} more files failed)", failed.len() - 1) } else { String::new() };
             return Err(p.bad(format!("nothing was imported: {file}: {error}{more}")));
         }
-        return Ok(json!({"imported": [], "added": [], "unmatched": unmatched, "failed": failed_json}));
+        return Ok(json!({"imported": [], "added": [], "unmatched": unmatched, "failed": failed_json, "skipped": skipped}));
     }
 
     let mut added: Vec<String> = Vec::new();
@@ -988,5 +989,5 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(out)
     })?;
-    Ok(json!({"imported": imported, "added": added, "unmatched": unmatched, "failed": failed_json}))
+    Ok(json!({"imported": imported, "added": added, "unmatched": unmatched, "failed": failed_json, "skipped": skipped}))
 }

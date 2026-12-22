@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, metric};
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, Shape, metric};
 use serde_json::{Value, json};
 
 use crate::EngineError;
@@ -64,6 +64,76 @@ impl Outcome {
 
     pub(crate) fn to_json(&self) -> Value {
         json!({"glyphs": self.glyphs, "skipped": self.skipped})
+    }
+}
+
+/// Why a run over several glyphs left one of them as it was.
+pub(crate) const LOCKED: &str = "the glyph is locked";
+
+/// The entry of a locked glyph in a command's `skipped` list.
+pub(crate) fn locked_entry(glyph: &str) -> Value {
+    json!({"glyph": glyph, "reason": LOCKED})
+}
+
+/// Takes the locked glyphs out of `names`, the glyphs a run acts on, and returns their `skipped` entries. A command
+/// calls it for a `glyphs` list, one of a single name included, and for the glyphs it picks itself; a glyph named on
+/// its own, in `glyph`, is refused instead ([`crate::check_unlocked`]).
+pub(crate) fn skip_locked(font: &Font, names: &mut Vec<String>) -> Vec<Value> {
+    let mut skipped = Vec::new();
+    names.retain(|name| {
+        let locked = font.glyph(name).is_some_and(|g| g.info.locked);
+        if locked {
+            skipped.push(locked_entry(name));
+        }
+        !locked
+    });
+    skipped
+}
+
+/// Why a decompose left a component as it was.
+pub(crate) const COMPONENT_LOCKED: &str = "the component is locked";
+
+/// The entry of a locked component in a command's `skipped` list. `component` is its index on the layer once the
+/// command is done, the one `component.unlock` takes.
+pub(crate) fn locked_component(glyph: &str, layer: &str, component: usize) -> Value {
+    json!({"glyph": glyph, "layer": layer, "component": component, "reason": COMPONENT_LOCKED})
+}
+
+/// The components of `layer` by index: the free ones, then the locked ones.
+pub(crate) fn components_by_lock(layer: &Layer) -> (Vec<usize>, Vec<usize>) {
+    let (mut free, mut held) = (Vec::new(), Vec::new());
+    for (i, shape) in layer.shapes.iter().enumerate() {
+        if let Shape::Component(c) = shape {
+            if c.info.locked { held.push(i) } else { free.push(i) }
+        }
+    }
+    (free, held)
+}
+
+/// Whether a run left out glyphs, every one of them for being locked. Such a run changes nothing and succeeds, where
+/// one that found nothing to do for another reason may be refused.
+pub(crate) fn only_locked(skipped: &[Value]) -> bool {
+    !skipped.is_empty() && skipped.iter().all(|v| v.get("reason").and_then(Value::as_str) == Some(LOCKED))
+}
+
+/// The glyphs a command's reply lists under `skipped` for being locked.
+pub(crate) fn locked_glyphs(reply: &Value) -> Vec<&str> {
+    let of = |v: &'_ Value| v.get("reason").and_then(Value::as_str) == Some(LOCKED);
+    let list = reply.get("skipped").and_then(Value::as_array).into_iter().flatten();
+    list.filter(|v| of(v)).filter_map(|v| v.get("glyph").and_then(Value::as_str)).collect()
+}
+
+/// Adds the entries of `locked` to the `skipped` list of `reply`, which gets one only when there are entries.
+pub(crate) fn report_locked(reply: &mut Value, locked: Vec<Value>) {
+    if locked.is_empty() {
+        return;
+    }
+    let Some(o) = reply.as_object_mut() else { return };
+    match o.get_mut("skipped") {
+        Some(Value::Array(list)) => list.extend(locked),
+        _ => {
+            o.insert("skipped".into(), Value::Array(locked));
+        }
     }
 }
 
@@ -128,7 +198,7 @@ pub(crate) fn each_layer(
             if scope.single {
                 return Err(EngineError::Locked(name.clone()));
             }
-            out.skip(name, None, "the glyph is locked");
+            out.skip(name, None, LOCKED);
             continue;
         }
         let missing: Vec<&String> = scope.layers.iter().filter(|id| !glyph.layers.iter().any(|l| l.id == **id)).collect();

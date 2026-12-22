@@ -12,6 +12,11 @@
 //! attribute on. Decomposed shapes take the component's place in the layer's shape order, and the
 //! layer's hints are renumbered so they keep pointing at the same nodes.
 //!
+//! A locked component named by its index is refused; a command given a whole layer or many glyphs
+//! leaves it in place and lists it in `skipped`. The lock covers a component on its own layer only:
+//! locked components inside a base glyph are decomposed with it, and one that decomposing brings
+//! onto the layer is unlocked there.
+//!
 //! Limits: one layer holds at most [`MAX_LAYER_SHAPES`] shapes and [`MAX_OUTLINE_ELEMENTS`] nodes,
 //! and decomposing it visits at most [`MAX_LAYER_SHAPES`] components, nested ones included, so a
 //! fan-out of components that draw nothing is refused too. One command holds at most
@@ -31,7 +36,7 @@ use glyphcraft_model::{
 };
 use serde_json::{Value, json};
 
-use super::common::{Outcome, Scope, in_range, scope};
+use super::common::{LOCKED, Outcome, Scope, components_by_lock, in_range, locked_component, report_locked, scope};
 use super::shared::{MAX_LAYER_SHAPES, hint_shapes_on, renumber_hints};
 use super::*;
 use crate::EngineError;
@@ -53,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Glyph",
             ["Glyph"],
             Some("Cmd+Shift+D"),
-            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error → {glyphs: [names], skipped: [{glyph, layer?, reason}], anchorsAdded: number, warnings: [string]}",
+            "{glyph: name} or {glyphs: [names]}, with {layer?: id} or {layers?: [ids]} (default: the first master's layer) replace every component of the layer by the paths of its base glyph, descending through nested components until none remain. A smart component becomes its outline at its values; corner components of the base glyphs are fitted in first; the paths of a component with the Reverse Paths attribute are reversed. The anchors the components passed on that the layer lacks are added, so marks attach as before. Hints on the layer's paths keep pointing at the same nodes. A layer without components, a locked glyph or a missing layer is skipped and listed; with one `glyph` each is an error. A locked component stays as it is and is listed, with one `glyph` too; `component` in its entry is its index after the command → {glyphs: [names], skipped: [{glyph, layer?, component?: index, reason}], anchorsAdded: number, warnings: [string]}",
             has_doc,
             decompose_glyph
         )
@@ -72,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Components for All Masters",
             ["Glyph"],
             Some("Cmd+Alt+Shift+D"),
-            "{glyph: name} or {glyphs: [names]} glyph.decomposeGlyph on the master layer of every master. Other layers keep their components. A master layer without components is skipped and listed; with one `glyph` it is an error when no master layer has components → {glyphs: [names], skipped: [{glyph, layer?, reason}], anchorsAdded: number, warnings: [string]}",
+            "{glyph: name} or {glyphs: [names]} glyph.decomposeGlyph on the master layer of every master. Other layers keep their components. A master layer without components is skipped and listed; with one `glyph` it is an error when no master layer has components. A locked component stays as it is and is listed → {glyphs: [names], skipped: [{glyph, layer?, component?: index, reason}], anchorsAdded: number, warnings: [string]}",
             has_doc,
             decompose_glyph_all_masters
         )
@@ -82,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. No anchors are added. An index that is not a component is an error → {glyph, layer, decomposed: number, warnings: [string], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, components?: [indices]} (`shapes` is accepted in place of `components`) replace the chosen components (default: every component of the layer) by their contents, one level deep: components inside their base glyphs stay components, with the transforms combined. A smart component becomes its outline at its values; corner components of the base glyph are fitted in first; the paths of a component with the Reverse Paths attribute are reversed, and the components inside it take the attribute on. No anchors are added. An index that is not a component is an error, and so is one of a locked component; without indices the locked components stay as they are and are listed in `skipped`, each with its index after the command. A component that was locked inside the base glyph comes in unlocked → {glyph, layer, decomposed: number, warnings: [string], skipped?: [{glyph, layer, component: index, reason}], selection: {glyph, layer, shapes}}",
             has_doc,
             decompose_components
         )
@@ -276,6 +281,10 @@ impl<'f, 'b> Expander<'f, 'b> {
                 if self.nested {
                     self.component(&inner, context, depth + 1, out)?;
                 } else {
+                    // The lock held it in its own glyph; here it is part of what was decomposed.
+                    if inner.info.locked {
+                        inner.info.locked = false;
+                    }
                     // What a pinned component is made of keeps the pinned master.
                     if context.master != self.master && inner.info.master_id.is_none() {
                         inner.info.master_id = Some(context.master.clone());
@@ -381,17 +390,22 @@ fn with_shapes(layer: &Layer, d: Decomposed, glyph: &str, done: &mut Renumbered)
 /// What [`full_decomposition`] made of one layer.
 struct FullDecomposition {
     layer: Layer,
+    /// The locked components, by their index on the new layer.
+    held: Vec<usize>,
     anchors_added: usize,
     warnings: Vec<String>,
 }
 
-/// `layer` of `glyph` with every component decomposed down to paths, plus the anchors its
-/// components passed on that it lacks.
+/// `layer` of `glyph` with the components at `free` decomposed down to paths and those at `held`
+/// left in place, plus the anchors its components passed on that it lacks. The held components'
+/// anchors are added too: what a component passes on depends on the components before it and on the
+/// layer's own anchors, so alone it may pass on others.
 fn full_decomposition(
     font: &Font,
     data: &GlyphData,
     glyph: &str,
     layer: &Layer,
+    (free, held): (Vec<usize>, Vec<usize>),
     call: &mut CallBudget,
     done: &mut Renumbered,
 ) -> std::result::Result<FullDecomposition, String> {
@@ -407,12 +421,14 @@ fn full_decomposition(
             Vec::new()
         }
     };
-    let d = decompose_shapes(font, layer, None, true, call)?;
+    let free: BTreeSet<usize> = free.into_iter().collect();
+    let d = decompose_shapes(font, layer, Some(&free), true, call)?;
     warnings.extend(d.warnings.iter().map(|w| format!("glyph `{glyph}`: {w}")));
+    let held = held.into_iter().filter_map(|i| d.map.get(i).copied().flatten()).collect();
     let mut out = with_shapes(layer, d, glyph, done);
     let anchors_added = passed.len();
     out.anchors.extend(passed);
-    Ok(FullDecomposition { layer: out, anchors_added, warnings })
+    Ok(FullDecomposition { layer: out, held, anchors_added, warnings })
 }
 
 // ── Parameters ──────────────────────────────────────────────────────────────────────────────────
@@ -469,7 +485,8 @@ fn decompose_glyph_all_masters(s: &mut Session, value: &Value) -> Result<Value> 
 }
 
 /// Fully decomposes every layer of `sc`. With `strict`, a missing layer of a single glyph is an
-/// error; without it (all masters) it is skipped.
+/// error; without it (all masters) it is skipped. A locked component stays and is listed; a layer
+/// with no other components is left unchanged.
 fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, strict: bool) -> Result<Value> {
     let data = s.glyph_data()?;
     let (out, anchors_added, warnings, done) = s.edit(label, |font| {
@@ -480,13 +497,14 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
         let mut changes: Vec<(String, Layer)> = Vec::new();
         // One budget for every layer: the new layers are all held until the edit lands.
         let mut call = CallBudget::new();
+        let mut any_held = false;
         for name in &sc.glyphs {
             let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
             if glyph.info.locked {
                 if sc.single {
                     return Err(EngineError::Locked(name.clone()));
                 }
-                out.skip(name, None, "the glyph is locked");
+                out.skip(name, None, LOCKED);
                 continue;
             }
             let first_change = changes.len();
@@ -498,12 +516,18 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                     out.skip(name, Some(id.as_str()), "the glyph has no such layer");
                     continue;
                 };
-                if !layer.shapes.iter().any(|sh| matches!(sh, Shape::Component(_))) {
-                    out.skip(name, Some(id.as_str()), "the layer has no components");
+                let (free, held) = components_by_lock(layer);
+                any_held |= !held.is_empty();
+                if free.is_empty() {
+                    if held.is_empty() {
+                        out.skip(name, Some(id.as_str()), "the layer has no components");
+                    }
+                    out.skipped.extend(held.into_iter().map(|i| locked_component(name, id, i)));
                     continue;
                 }
-                match full_decomposition(font, &data, name, layer, &mut call, &mut done) {
+                match full_decomposition(font, &data, name, layer, (free, held), &mut call, &mut done) {
                     Ok(done) => {
+                        out.skipped.extend(done.held.into_iter().map(|i| locked_component(name, id, i)));
                         anchors_added += done.anchors_added;
                         warnings.extend(done.warnings);
                         changes.push((name.clone(), done.layer));
@@ -516,7 +540,7 @@ fn decompose_in_scope(s: &mut Session, p: &Params, sc: &Scope, label: &str, stri
                 out.glyphs.push(name.clone());
             }
         }
-        if sc.single && out.glyphs.is_empty() {
+        if sc.single && out.glyphs.is_empty() && !any_held {
             let name = sc.glyphs.first().map_or("", String::as_str);
             return Err(p.bad(format!("glyph `{name}` has no components on the layers given")));
         }
@@ -542,44 +566,56 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
         (Some(_), Some(_)) => return Err(p.bad("give `components` or `shapes`, not both")),
         (a, b) => a.or(b),
     };
-    let (added, count, warnings, done) = s.edit("Decompose", |font| {
+    let (added, count, warnings, held, done) = s.edit("Decompose", |font| {
         let mut done = Renumbered::default();
         let new = {
             let r = t.resolve(font)?;
             crate::check_unlocked(r.glyph)?;
             let layer = r.layer;
-            let which: BTreeSet<usize> = match &chosen {
+            let (free, held) = components_by_lock(layer);
+            let (which, held): (BTreeSet<usize>, Vec<usize>) = match &chosen {
                 Some(list) => {
                     for &i in list {
                         match layer.shapes.get(i) {
+                            Some(Shape::Component(c)) if c.info.locked => {
+                                return Err(p.bad(format!("component {i} is locked: unlock it to decompose it")));
+                            }
                             Some(Shape::Component(_)) => {}
                             Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
                             None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
                         }
                     }
-                    list.clone()
+                    (list.clone(), Vec::new())
                 }
-                None => layer.shapes.iter().enumerate().filter(|(_, sh)| matches!(sh, Shape::Component(_))).map(|(i, _)| i).collect(),
+                None => (free.into_iter().collect(), held),
             };
             if which.is_empty() {
-                return Err(p.bad("the layer has no components"));
+                if held.is_empty() {
+                    return Err(p.bad("the layer has no components"));
+                }
+                let held: Vec<Value> = held.into_iter().map(|i| locked_component(&t.glyph, &layer.id, i)).collect();
+                return Ok((Vec::new(), 0, Vec::new(), held, done));
             }
             let d = decompose_shapes(font, layer, Some(&which), false, &mut CallBudget::new()).map_err(|m| p.bad(m))?;
-            let summary = (d.added.clone(), d.components, d.warnings.clone());
+            let at = |i: usize| d.map.get(i).copied().flatten();
+            let held: Vec<Value> = held.into_iter().filter_map(at).map(|i| locked_component(&t.glyph, &layer.id, i)).collect();
+            let summary = (d.added.clone(), d.components, d.warnings.clone(), held);
             (with_shapes(layer, d, &t.glyph, &mut done), summary)
         };
-        let (layer, (added, count, warnings)) = new;
+        let (layer, (added, count, warnings, held)) = new;
         t.edit_layer(font, |l| {
             *l = layer;
             Ok(())
         })?;
-        Ok((added, count, warnings, done))
+        Ok((added, count, warnings, held, done))
     })?;
     s.hints_renumbered(done);
     t.layer = Some(t.layer_id(s.font()?)?);
     let layer = t.layer.clone();
     t.shapes = added;
-    Ok(json!({"glyph": t.glyph, "layer": layer, "decomposed": count, "warnings": warnings, "selection": t.to_json()}))
+    let mut reply = json!({"glyph": t.glyph, "layer": layer, "decomposed": count, "warnings": warnings, "selection": t.to_json()});
+    report_locked(&mut reply, held);
+    Ok(reply)
 }
 
 // ── Decompose Corner ────────────────────────────────────────────────────────────────────────────

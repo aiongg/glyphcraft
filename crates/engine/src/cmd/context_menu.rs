@@ -575,7 +575,7 @@ impl Menu<'_> {
 
     /// The refusals of `spec`'s command that depend on what `params` name: objects of the background for a command that
     /// edits the foreground only (it would change the foreground's objects at the same indices), a locked glyph, a
-    /// locked guide.
+    /// locked guide, a locked component that would be decomposed.
     fn targets_ready(&self, spec: &CommandSpec, params: &Value) -> std::result::Result<(), String> {
         let id = spec.id;
         if self.scene.side == LayerSide::Background && !takes_param(spec, "side?") && SIDE_OBJECTS.iter().any(|key| params.get(key).is_some()) {
@@ -597,13 +597,25 @@ impl Menu<'_> {
         {
             return Err(format!("{} guide {} is locked: unlock it first (guide.unlock)", g.scope.as_str(), g.index));
         }
+        if id == "component.decompose" {
+            let locked = |i: &usize| matches!(self.scene.layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
+            let named = ["components", "shapes"].iter().filter_map(|key| params.get(key)?.as_array()).flatten();
+            if let Some(i) = named.filter_map(Value::as_u64).filter_map(|i| usize::try_from(i).ok()).find(locked) {
+                return Err(format!("component {i} is locked: unlock it to decompose it"));
+            }
+        }
         Ok(())
     }
 
-    /// The refusal of a command that edits a locked glyph, when one of the glyphs the items act on is locked.
+    /// The refusal of a command that edits a locked glyph, when every glyph the items act on is locked. With an
+    /// unlocked one among them the command runs and leaves the locked ones out.
     fn glyphs_unlocked(&self) -> std::result::Result<(), String> {
         let Ok(font) = self.session.font() else { return Ok(()) };
-        match self.glyphs().into_iter().find(|n| font.glyph(n).is_some_and(|g| g.info.locked)) {
+        let glyphs = self.glyphs();
+        if !glyphs.iter().all(|n| font.glyph(n).is_some_and(|g| g.info.locked)) {
+            return Ok(());
+        }
+        match glyphs.into_iter().next() {
             Some(name) => Err(crate::EngineError::Locked(name).to_string()),
             None => Ok(()),
         }

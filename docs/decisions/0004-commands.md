@@ -46,8 +46,8 @@ tools; and undo in the reference is per glyph.
      active tool, then Edit View or Font View, then the global shortcuts.
 6. **Dialogs edit parameters.** A dialog is a form over a command's parameters with a live
    preview inside a rolled-back interaction. Agents skip the dialog and pass the parameters.
-7. **Locks are engine rules.** A locked glyph refuses every command that would change it,
-   whoever calls.
+7. **Locks are engine rules.** No command changes a locked glyph, whoever calls. A locked glyph
+   named on its own refuses the command; a run over several glyphs skips it and lists it.
 8. **Command ids, parameter names and result keys are an interface.** Saved actions, scripts and
    agents depend on them. Renames keep the old id as an alias (`brand-ok` style marker in code)
    for at least one major version.

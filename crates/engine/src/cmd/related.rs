@@ -15,7 +15,8 @@
 //!   Unicode's canonical decompositions. The reverse decomposition table is built once.
 //! - Copy Component Transformation writes one component's transform onto other components in
 //!   one undo step. An automatically aligned target keeps the position alignment gives it on the
-//!   aligned axes; a locked target refuses the whole command.
+//!   aligned axes; a locked component refuses the whole command, and so does a locked `glyph` an
+//!   entry falls back to, while a locked glyph an entry names is skipped and listed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -71,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Component Transformation",
             ["Edit"],
             None,
-            "{glyph: name, layer?: id (default the first master's layer), component: index, to: [{glyph?: name (default `glyph`), layer?: id (default the source layer's id), components: [indices]}]} copies the source component's transform (position, scale, rotation, slant) onto every listed component, in one undo step. An automatically aligned target keeps its position on the aligned axes; a locked component or glyph refuses the whole command → {glyph, layer, component, targets: [{glyph, layer, components: [index], positionKept: [index]}]}",
+            "{glyph: name, layer?: id (default the first master's layer), component: index, to: [{glyph?: name (default `glyph`), layer?: id (default the source layer's id), components: [indices]}]} copies the source component's transform (position, scale, rotation, slant) onto every listed component, in one undo step. An automatically aligned target keeps its position on the aligned axes; a locked glyph an entry names in its `glyph` is left as it is and listed under skipped; a locked component, or an entry without `glyph` when `glyph` itself is locked, refuses the whole command → {glyph, layer, component, targets: [{glyph, layer, components: [index], positionKept: [index]}], skipped: [{glyph, reason}]}",
             has_doc,
             copy_transformation
         )
@@ -445,6 +446,8 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let mut total = 0usize;
     let mut plan: Vec<Target> = Vec::with_capacity(to.len());
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut left_out: HashSet<String> = HashSet::new();
     // What each layer's alignment holds, read once however many entries name the layer.
     let mut aligned: HashMap<(String, String), HashMap<usize, AlignMode>> = HashMap::new();
     let mut written: HashSet<(String, String, usize)> = HashSet::new();
@@ -452,11 +455,14 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
         let Value::Object(entry) = entry else {
             return Err(p.bad(format!("`to[{n}]` must be an object, got {}", kind(entry))));
         };
-        let glyph = opt_entry_str(&p, n, entry, "glyph")?.unwrap_or(source.glyph.as_str());
+        let named = opt_entry_str(&p, n, entry, "glyph")?;
+        let glyph = named.unwrap_or(source.glyph.as_str());
         let layer = opt_entry_str(&p, n, entry, "layer")?.unwrap_or(source_layer.as_str());
         let targets = Targets::new(COPY, glyph, Some(layer.to_string()));
         let rt = targets.resolve(&font)?;
-        crate::check_unlocked(rt.glyph)?;
+        if named.is_none() {
+            crate::check_unlocked(rt.glyph)?;
+        }
         let Some(Value::Array(list)) = entry.get("components") else {
             return Err(p.bad(format!("`to[{n}].components` must be a list of shape indices")));
         };
@@ -466,6 +472,12 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
         total = total.saturating_add(list.len());
         if total > MAX_TARGETS {
             return Err(p.bad(format!("`to` names more than {MAX_TARGETS} components")));
+        }
+        if rt.glyph.info.locked {
+            if left_out.insert(targets.glyph.clone()) {
+                skipped.push(super::common::locked_entry(&targets.glyph));
+            }
+            continue;
         }
         let key = format!("to[{n}].components");
         let place = (targets.glyph.clone(), rt.layer.id.clone());
@@ -527,7 +539,7 @@ fn copy_transformation(s: &mut Session, v: &Value) -> Result<Value> {
             json!({"glyph": e.targets.glyph, "layer": e.layer, "components": e.components, "positionKept": kept})
         })
         .collect();
-    Ok(json!({"glyph": source.glyph, "layer": source_layer, "component": i, "targets": targets}))
+    Ok(json!({"glyph": source.glyph, "layer": source_layer, "component": i, "targets": targets, "skipped": skipped}))
 }
 
 #[cfg(test)]
@@ -702,6 +714,24 @@ mod tests {
             assert!(s.execute(COPY, &p).is_err(), "{p}");
             assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "a refused copy changes nothing: {p}");
         }
+    }
+
+    #[test]
+    fn copy_transformation_skips_a_locked_target_glyph_and_refuses_the_locked_source() {
+        let mut s = manual();
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
+        let (source, before) = (transform(&s, "B", 1), transform(&s, "C", 1));
+        let p =
+            json!({"glyph": "B", "component": 1, "to": [{"glyph": "C", "components": [1]}, {"glyph": "C", "components": [2]}, {"components": [2]}]});
+        let out = run(&mut s, COPY, p);
+        assert_eq!(out["skipped"], json!([{"glyph": "C", "reason": "the glyph is locked"}]), "listed once: {out}");
+        assert_eq!((transform(&s, "B", 2), transform(&s, "C", 1)), (source, before));
+
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+        let before = s.doc().unwrap().font.clone();
+        let e = s.execute(COPY, &json!({"glyph": "B", "component": 1, "to": [{"components": [2]}]})).unwrap_err().to_string();
+        assert!(e.contains("locked"), "{e}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
     }
 
     #[test]

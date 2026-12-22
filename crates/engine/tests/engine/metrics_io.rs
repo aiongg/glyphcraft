@@ -694,16 +694,19 @@ fn vertical_lines_that_do_not_fit_are_reported_or_refused() {
     let f = s.font().unwrap();
     assert_eq!(f.glyph("n").unwrap(), font().glyph("n").unwrap(), "a skipped glyph stays as it was");
     assert_eq!(f.glyph("o").unwrap().info.metrics_keys.vert_width.as_deref(), Some("=n"));
-    // A line that cannot be read stops the import and names itself; so does a locked glyph.
+    // A line that cannot be read stops the import and names itself; a locked glyph is skipped.
     let text = "kerning-text\t2\nvmetrics\to\t\t\t800\t\t\t\t\t\nvmetrics\tn\t\t\t1e999\t\t\t\t\t\n";
     let e = refused(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": true}));
     assert!(e.contains("line 3") && e.contains("too large"), "{e}");
     let mut locked = font();
     locked.glyph_mut("o").unwrap().info.locked = true;
     let mut s = session_of(locked);
-    let text = "kerning-text\t2\nvmetrics\to\t\t\t800\t\t\t\t\t\n";
-    let e = refused(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": true}));
-    assert!(e.contains("glyph `o` is locked"), "{e}");
+    let text = "kerning-text\t2\nvmetrics\to\t\t\t800\t\t\t\t\t\nvmetrics\tn\t\t\t700\t\t\t\t\t\n";
+    let r = run(&mut s, "file.importMetrics", json!({"text": text, "importMetrics": true}));
+    assert_eq!(r["skipped"], json!([{"glyph": "o", "reason": "the glyph is locked"}]), "{r}");
+    let stored = |s: &Session, glyph: &str| s.font().unwrap().glyph(glyph).unwrap().layers[0].info.vert_width;
+    assert_eq!((stored(&s, "o"), stored(&s, "n")), (None, Some(700.0)));
+    run(&mut s, "edit.undo", json!({}));
     // Without Import Metrics the vertical lines are left alone.
     run(&mut s, "file.importMetrics", json!({"text": text}));
     assert_eq!(s.font().unwrap().glyph("o").unwrap().layers[0].info.vert_width, None);

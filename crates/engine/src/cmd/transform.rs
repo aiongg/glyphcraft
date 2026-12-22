@@ -26,7 +26,7 @@ use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
 use super::attachment_match::{Attached, edit_matched};
-use super::common::{grid, in_range, master_metrics};
+use super::common::{grid, in_range, locked_entry, master_metrics, report_locked};
 use super::mirror_attached;
 use super::node::{Plan, undo_label, with_matched};
 use super::transform_metrics::{self as tm, Shift};
@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Horizontally",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?}. The corner and cap components on a foreground path that is mirrored whole flip with it, so the drawing is mirrored: when one of them has a corner, those paths are reversed as well, since a corner's mirror image needs it and a counter has to stay opposite to the path around it, and hints and power-guide links stay on their nodes. `inexact` lists the attachments that are not or may not be the mirror image: segment components, brushes, corners aligned to both sides or to none, caps on a path that was reversed, and a fitted cap without alignment → {glyphs: [names], layers: count, origin?: [x, y] (with one layer), inexact?: [{glyph, layer, hints: [hint indices]}]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A locked `glyph` is refused; a locked one in `glyphs` is left as it is and listed in `skipped`. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?}. The corner and cap components on a foreground path that is mirrored whole flip with it, so the drawing is mirrored: when one of them has a corner, those paths are reversed as well, since a corner's mirror image needs it and a counter has to stay opposite to the path around it, and hints and power-guide links stay on their nodes. `inexact` lists the attachments that are not or may not be the mirror image: segment components, brushes, corners aligned to both sides or to none, caps on a path that was reversed, and a fitted cap without alignment → {glyphs: [names], layers: count, origin?: [x, y] (with one layer), inexact?: [{glyph, layer, hints: [hint indices]}]}",
             has_doc,
             mirror_horizontal
         )
@@ -940,6 +940,26 @@ fn jobs(p: &Params, font: &Font, many_layers: bool, all_glyphs: bool) -> Result<
     Ok(out)
 }
 
+/// Takes the layers of locked glyphs out of the `jobs` of a run over `glyphs` and returns their `skipped` entries, one
+/// a glyph. The one `glyph` stays in: [`run_jobs`] refuses it when it is locked.
+fn skip_locked_jobs(p: &Params, font: &Font, jobs: &mut Vec<Targets>) -> Vec<Value> {
+    let mut skipped = Vec::new();
+    if p.get("glyph").is_some() {
+        return skipped;
+    }
+    // Jobs come glyph by glyph.
+    let mut last = None;
+    jobs.retain(|t| {
+        let held = font.glyph(&t.glyph).is_some_and(|g| g.info.locked);
+        if held && last.as_ref() != Some(&t.glyph) {
+            skipped.push(locked_entry(&t.glyph));
+            last = Some(t.glyph.clone());
+        }
+        !held
+    });
+    skipped
+}
+
 /// The paths of a side that `sel` moves whole.
 fn whole_paths(parts: LayerParts, sel: &Selection) -> BTreeSet<usize> {
     let named = |i: usize, nodes: usize| nodes > 0 && (0..nodes).all(|n| sel.points.contains(&(i, n)));
@@ -1088,7 +1108,7 @@ fn relink(font: &mut Font, p: &Params, t: &Targets, turns: &mirror_attached::Tur
     master.map_or(Ok(()), |id| mirror_attached::relink_master(font, &id, &t.glyph, turns).map_err(|m| p.bad(m)))
 }
 
-fn result(jobs: &[Targets], ran: &Ran) -> Value {
+fn result(jobs: &[Targets], ran: &Ran, locked: Vec<Value>) -> Value {
     let mut names: Vec<&str> = Vec::new();
     for t in jobs {
         if names.last() != Some(&t.glyph.as_str()) {
@@ -1104,6 +1124,7 @@ fn result(jobs: &[Targets], ran: &Ran) -> Value {
             map.insert("inexact".into(), json!(ran.inexact));
         }
     }
+    report_locked(&mut out, locked);
     out
 }
 
@@ -1128,12 +1149,17 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     let p = Params::new(id, v)?;
     let lin = lin(&p)?;
     let origin = parse_origin(&p, Origin::Box(BoxPoint::Center))?;
-    let jobs = jobs(&p, s.font()?, false, false)?;
+    let mut jobs = jobs(&p, s.font()?, false, false)?;
     let image = image_bounds(s, &p, &jobs)?;
+    let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
+    // Every glyph is locked: the last transformation stays the one the next may undo exactly.
+    if jobs.is_empty() {
+        return Ok(result(&jobs, &Ran { origins: Vec::new(), inexact: Vec::new() }, locked));
+    }
     // A drag with the Rotate or Scale tool previews from the interaction's start: no memory.
     if s.interaction().is_some() {
         s.slot_mut::<LastPalette>().0 = None;
-        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|ran| result(&jobs, &ran));
+        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|ran| result(&jobs, &ran, locked));
     }
     let (doc, before) = {
         let d = s.doc()?;
@@ -1147,7 +1173,7 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
         }
         None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
     };
-    let out = result(&step.jobs, &ran);
+    let out = result(&step.jobs, &ran, locked);
     let revision = s.doc()?.revision;
     s.slot_mut::<LastPalette>().0 = Some(PaletteStep { revision, origins: ran.origins, ..step });
     Ok(out)
@@ -1965,6 +1991,7 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
     };
     args.exact = export_string;
     jobs.retain(|t| args.includes(&t.glyph));
+    let locked = skip_locked_jobs(&p, s.font()?, &mut jobs);
     if args.metrics_mode().is_some() && jobs.iter().any(|t| t.has_lists() || t.side != LayerSide::Foreground) {
         return Err(p.bad("`LSB`, `RSB` and `Width` change whole layers: leave out the target lists and the background"));
     }
@@ -1977,7 +2004,7 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         (false, other) => (other, args.linear()),
     };
     let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args))?;
-    Ok(result(&jobs, &ran))
+    Ok(result(&jobs, &ran, locked))
 }
 
 fn copy_parameter(v: &Value, id: &'static str, parameter: &str) -> Result<Value> {

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::collection::resolved;
+use super::common::{COMPONENT_LOCKED, components_by_lock, locked_component, skip_locked};
 use super::file_io::{self, InputKind, OutputRequest};
 use super::glyph_selector::{Lists, Roster, Rules};
 use super::stamp::Stamp;
@@ -35,7 +36,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Remove Overlaps (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, layer?: string (UFO sources), timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs; `minArea` is refused → {input, output, kind, changed: [names], failed: [{glyph, reason}]}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, layer?: string (UFO sources), timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs; `minArea` is refused. In a source a locked glyph stays as it is and is listed in `skipped`, for every command of this kind → {input, output, kind, changed: [names], skipped?: [{glyph, reason}] (a source), failed: [{glyph, reason}]}",
             always,
             remove_overlaps
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -44,7 +45,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Correct Contour Direction (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, flavour?: \"postscript\" | \"truetype\" | \"reverse\" (default the input's convention: truetype for a TrueType font, postscript for a CFF font or a source), layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.correctPathDirection on every selected glyph, the TrueType convention reversing the result; reverse only reverses every contour; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, failed}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, flavour?: \"postscript\" | \"truetype\" | \"reverse\" (default the input's convention: truetype for a TrueType font, postscript for a CFF font or a source), layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.correctPathDirection on every selected glyph, the TrueType convention reversing the result; reverse only reverses every contour; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, skipped?, failed}",
             always,
             correct_direction
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -53,7 +54,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Add Extremes (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, minSegment?: units (skip an extreme closer than this to a point; 0: add every extreme; absent: the rule of path.addExtremes), layer?: string (UFO sources: the layer read, a name, default or processed), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.addExtremes on every selected glyph; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, failed, pointsAdded: {glyph: count}}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, minSegment?: units (skip an extreme closer than this to a point; 0: add every extreme; absent: the rule of path.addExtremes), layer?: string (UFO sources: the layer read, a name, default or processed), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.addExtremes on every selected glyph; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, skipped?, failed, pointsAdded: {glyph: count}}",
             always,
             add_extremes
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -62,7 +63,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Round Coordinates (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, grid?: units (default 1, at most 1000), tolerance?: units (round only values this close to the grid), layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: point coordinates, component offsets and advance widths to the grid. A CFF font: point coordinates; widths stay. A source: path.roundCoordinatesForAllMasters with the grid; with tolerance, the near values of every layer (points, offsets, anchors) → {input, output, kind, changed, failed, valuesChanged}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, grid?: units (default 1, at most 1000), tolerance?: units (round only values this close to the grid), layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: point coordinates, component offsets and advance widths to the grid. A CFF font: point coordinates; widths stay. A source: path.roundCoordinatesForAllMasters with the grid; with tolerance, the near values of every layer (points, offsets, anchors) → {input, output, kind, changed, skipped?, failed, valuesChanged}",
             always,
             round_coordinates
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -71,7 +72,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Decompose Components (Whole Font)",
             [],
             None,
-            "{inputs: [path] | input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, nestedOnly?: bool, transformedOnly?: bool, layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: every selected composite becomes contours without instructions; nestedOnly flattens components of components instead; transformedOnly decomposes only glyphs with a scaled, rotated or slanted component. A source: glyph.decomposeGlyphForAllMasters, with transformedOnly on the glyphs with a scaled, rotated or slanted component; nestedOnly: component.decompose on the components that are composites themselves. A folder that is not a source stands for the TrueType fonts in it → {results: [{input, output, kind, changed, failed}]}",
+            "{inputs: [path] | input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, nestedOnly?: bool, transformedOnly?: bool, layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: every selected composite becomes contours without instructions; nestedOnly flattens components of components instead; transformedOnly decomposes only glyphs with a scaled, rotated or slanted component. A source: glyph.decomposeGlyphForAllMasters, with transformedOnly on the glyphs with a scaled, rotated or slanted component; nestedOnly: component.decompose on the components that are composites themselves. In a source a locked component stays as it is and is listed in `skipped` with its layer and its index in the result. A folder that is not a source stands for the TrueType fonts in it → {results: [{input, output, kind, changed, skipped?: [{glyph, layer?, component?: index, reason}], failed}]}",
             always,
             decompose
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -86,7 +87,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Convert Curve Type",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (several `inputs` are single-master sources taken as the masters of one design, converted together and each written on its own; a glyph whose masters do not have the same contours and nodes fails the call. The masters of one source convert together without it too, and there such a glyph is converted master by master), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: selector, excludeGlyphs?: selector, ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph fails the call. With ignoreErrors glyphs that cannot be done stay as they are, in `failed`. A UFO converted whole says so in its lib, as cu2qu writes it, and is only copied the next time (`alreadyConverted`). Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units, alreadyConverted?: true}]}",
+            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (several `inputs` are single-master sources taken as the masters of one design, converted together and each written on its own; a glyph whose masters do not have the same contours and nodes fails the call. The masters of one source convert together without it too, and there such a glyph is converted master by master), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: selector, excludeGlyphs?: selector, ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph stays as it is and is listed in `skipped`, in every input when it is locked in one of several that are converted together. With ignoreErrors glyphs that cannot be done stay as they are, in `failed`. A UFO converted whole says so in its lib, as cu2qu writes it, and is only copied the next time (`alreadyConverted`). Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], skipped?: [{glyph, reason}] (a source), failed: [{glyph, reason}], segments, maxError: units, alreadyConverted?: true}]}",
             always,
             convert_curves
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -394,7 +395,7 @@ fn transformed(c: &glyphcraft_model::Component) -> bool {
 
 /// `tolerance` on a source: points, component offsets and anchors of every layer that are within
 /// it of the grid move onto it; the rest stay. Advance widths stay, as when every value rounds.
-fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, failed: &mut Vec<Value>) -> Result<()> {
+fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions) -> Result<()> {
     use glyphcraft_model::{Shape, Transform};
     let (grid, tolerance) = (o.grid, o.tolerance.unwrap_or(0.0));
     let r = |v: &mut f64| {
@@ -405,10 +406,6 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, fail
     };
     session.edit("Round Coordinates", |font| {
         for name in glyphs {
-            if font.glyph(name).is_some_and(|g| g.info.locked) {
-                failed.push(json!({"glyph": name, "reason": "the glyph is locked"}));
-                continue;
-            }
             let mut glyph = font.glyph_mut(name)?;
             for layer in &mut glyph.layers {
                 for shape in &mut layer.shapes {
@@ -444,8 +441,8 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, fail
 
 /// `nestedOnly` on a source: on every master layer, a component whose own layer is made only of
 /// components is replaced by them (`component.decompose`), until every composite refers to glyphs
-/// that draw something of their own.
-fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Value>) -> Result<()> {
+/// that draw something of their own. A locked component stays and is listed in `skipped`.
+fn flatten_nested(session: &mut Session, glyphs: &[String], skipped: &mut Vec<Value>, failed: &mut Vec<Value>) -> Result<()> {
     use glyphcraft_model::{Font, Shape};
     let composite = |font: &Font, name: &str, master: &str| {
         font.glyph(name)
@@ -459,14 +456,12 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Val
             loop {
                 let font = session.font()?;
                 let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { break };
-                let nested: Vec<usize> = layer
-                    .shapes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| matches!(s, Shape::Component(c) if composite(font, &c.glyph, master)))
-                    .map(|(i, _)| i)
-                    .collect();
+                let is_nested = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if composite(font, &c.glyph, master));
+                let (mut nested, mut held) = components_by_lock(layer);
+                nested.retain(is_nested);
                 if nested.is_empty() {
+                    held.retain(is_nested);
+                    skipped.extend(held.into_iter().map(|i| locked_component(name, master, i)));
                     break;
                 }
                 depth += 1;
@@ -484,12 +479,17 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Val
     Ok(())
 }
 
+/// Whether an entry of `skipped` is a locked component left in place, which is no failure.
+fn is_locked_component(entry: &Value) -> bool {
+    entry.get("reason").and_then(Value::as_str) == Some(COMPONENT_LOCKED)
+}
+
 /// Adds a document command's `skipped` entries to `failed`, each once: two commands on the same
-/// glyphs skip a locked one twice.
+/// glyphs may leave out the same one. Locked components are not among them ([`is_locked_component`]).
 fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
     let Some(skipped) = result.get("skipped").and_then(Value::as_array) else { return };
     let mut seen: std::collections::HashSet<String> = failed.iter().map(Value::to_string).collect();
-    for s in skipped {
+    for s in skipped.iter().filter(|s| !is_locked_component(s)) {
         let entry = json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)});
         if seen.insert(entry.to_string()) {
             failed.push(entry);
@@ -497,7 +497,8 @@ fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
     }
 }
 
-/// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given.
+/// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given. Locked glyphs are not
+/// among `failed`: they are left out before the commands run and listed under `skipped`, as locked components are.
 fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
     if failed.is_empty() || ignore {
         return Ok(());
@@ -525,7 +526,8 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
-    let glyphs = chosen_in_source(p, &font)?;
+    let mut glyphs = chosen_in_source(p, &font)?;
+    let mut skipped = skip_locked(&font, &mut glyphs);
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
     if o.action == OutlineAction::RemoveOverlaps && o.min_area != OutlineOptions::new(o.action).min_area {
@@ -600,20 +602,23 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         if names_empty {
             continue;
         }
-        add_skipped(&mut failed, &session.execute(id, params)?);
+        let result = session.execute(id, params)?;
+        add_skipped(&mut failed, &result);
+        let left = result.get("skipped").and_then(Value::as_array).into_iter().flatten();
+        skipped.extend(left.filter(|entry| is_locked_component(entry)).cloned());
     }
     if o.action == OutlineAction::Round && o.tolerance.is_some() {
-        round_near(&mut session, &glyphs, o, &mut failed)?;
+        round_near(&mut session, &glyphs, o)?;
     }
     if o.action == OutlineAction::Decompose && o.nested_only {
-        flatten_nested(&mut session, &glyphs, &mut failed)?;
+        flatten_nested(&mut session, &glyphs, &mut skipped, &mut failed)?;
     }
     refuse_failed(p, &failed, o.ignore_errors)?;
     let mut after = session.font()?.clone();
     std::sync::Arc::make_mut(&mut after.info).settings = settings;
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
-    let summary = json!({"kind": "source", "changed": changed, "failed": failed});
+    let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
 }
 
@@ -792,15 +797,16 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
         let output_source = Some((font, format.name()));
         return Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source, summary: unchanged(max_error) });
     }
+    let skipped = skip_locked(&font, &mut glyphs);
     let unmatched = if r.interpolatable { leave_unmatched(p, &font, &mut glyphs, r)? } else { Vec::new() };
     let before = font.clone();
     let (mut after, segments, mut failed) = convert_font(font, &glyphs, r)?;
     refuse_failed(p, &failed, r.ignore_errors)?;
     failed.extend(unmatched);
-    mark_curves(&mut after, format, r, &failed);
+    mark_curves(&mut after, format, r, failed.is_empty() && skipped.is_empty());
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
-    let summary = json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error});
+    let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed, "segments": segments, "maxError": max_error});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
 }
 
@@ -841,10 +847,10 @@ fn leave_unmatched(p: &Params, font: &glyphcraft_model::Font, glyphs: &mut Vec<S
 }
 
 /// Records in the masters of a converted font saved as UFO which curves it has now
-/// ([`CURVE_TYPE_KEY`]), when every glyph was converted. A conversion to cubic takes the record
-/// away in any format.
-fn mark_curves(font: &mut glyphcraft_model::Font, format: crate::io::SaveFormat, r: &CurveRequest, failed: &[Value]) {
-    let whole = r.whole && failed.is_empty();
+/// ([`CURVE_TYPE_KEY`]), when every glyph was converted: `complete` says none failed or was
+/// skipped. A conversion to cubic takes the record away in any format.
+fn mark_curves(font: &mut glyphcraft_model::Font, format: crate::io::SaveFormat, r: &CurveRequest, complete: bool) {
+    let whole = r.whole && complete;
     if r.to_cubic {
         if font.masters.iter().all(|m| m.user_data.get(CURVE_TYPE_KEY).is_none()) {
             return;
@@ -916,6 +922,17 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     let mut glyphs = chosen_in_source(p, &set.font)?;
     let max_error = r.max_error_em * f64::from(set.font.units_per_em);
     let skip = !r.to_cubic && converted_before(set.font.masters.iter());
+    // A glyph locked in one of the sources stays in all of them, so that they still match.
+    let mut skipped = Vec::new();
+    if !skip {
+        glyphs.retain(|name| {
+            let held = fonts.iter().any(|(_, font)| font.glyph(name).is_some_and(|g| g.info.locked));
+            if held {
+                skipped.push(super::common::locked_entry(name));
+            }
+            !held
+        });
+    }
     let unmatched = if skip { Vec::new() } else { leave_unmatched(p, &set.font, &mut glyphs, r)? };
     let (converted, segments, mut failed) = if skip { (set.font, 0, Vec::new()) } else { convert_font(set.font, &glyphs, r)? };
     refuse_failed(p, &failed, r.ignore_errors)?;
@@ -950,8 +967,8 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
         let summary = if skip {
             unchanged(max_error)
         } else {
-            mark_curves(&mut out, format, r, &failed);
-            json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error})
+            mark_curves(&mut out, format, r, failed.is_empty() && skipped.is_empty());
+            json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed, "segments": segments, "maxError": max_error})
         };
         done.push(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((out, format.name())), summary });
     }
