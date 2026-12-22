@@ -839,10 +839,8 @@ fn static_paint(d: &Dict, f: i64) -> Value {
 /// `paint`, or the paint `record` ([`PAINT_RANGE`]) holds while that one draws the same.
 fn with_range(paint: Value, record: Option<&Value>) -> Value {
     let Some(r) = record.and_then(Value::as_dict) else { return paint };
-    match paint_format(r).and_then(|f| over_unit_range(r, f)) {
-        Some(moved) if close(&Value::Dict(moved), &paint) => crate::libkeys::sorted_keys(Value::Dict(r.clone())),
-        _ => paint,
-    }
+    let moved = paint_format(r).and_then(|f| over_unit_range(r, f)).map(Value::Dict);
+    if moved.is_some_and(|m| close(&m, &paint)) { crate::libkeys::sorted_keys(Value::Dict(r.clone())) } else { paint }
 }
 
 /// `paint` as the variable paint `record` ([`PAINT_VAR`]) says it was, while it is still of the
