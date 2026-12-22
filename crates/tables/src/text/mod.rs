@@ -13,8 +13,9 @@
 //!
 //! [`unicode_data`] reads the character names the TTX dump writes after `cmap` mappings.
 //!
-//! Not built, and refused with [`TablesError::NotBuilt`]: `raw` for GPOS and the other tables
-//! spot reads that are not listed in [`spot`] (EBLC, feat, META…).
+//! Not built, and refused with [`TablesError::NotBuilt`]: `raw` for GPOS and for the obsolete
+//! Adobe tables spot reads that are not listed in [`spot`] (BBOX, BLND, ENCO, FNAM, GLOB, HFMX,
+//! MMFX, WDTH).
 //!
 //! Every function here reads untrusted bytes: counts are capped by the limits of
 //! [`crate::limits`], the text by [`MAX_TEXT_OUTPUT`], and nothing panics.
@@ -34,6 +35,7 @@ mod spot_os2;
 mod spot_raw;
 mod spot_raw_cff;
 mod spot_raw_lists;
+mod spot_raw_rare;
 mod spot_tto;
 pub mod ttxn;
 pub mod ttxn_otl;
@@ -51,6 +53,8 @@ mod spot_gsub_tests;
 mod spot_raw_cff_tests;
 #[cfg(test)]
 mod spot_raw_lists_tests;
+#[cfg(test)]
+mod spot_raw_rare_tests;
 #[cfg(test)]
 mod spot_raw_tests;
 #[cfg(test)]
