@@ -9,8 +9,9 @@ are design, not reference facts; that is why every inventory row of this chapter
 
 Our model in one paragraph: every action is a command in one registry, reachable from the UI, the
 CLI, the JSON control channel and the MCP server. Code that must run inside the app is a sandboxed
-WebAssembly module of one of three kinds: filter, reporter or check (decision 0005). A script is a
-macro: a data file of command steps, which is also FontLab's action set (open decision D8). There
+WebAssembly module: a filter, a reporter, a check or a script (decision 0005). A script is a
+macro, a data file of command steps, which is also FontLab's action set (open decision D8), or a
+script module, which reads the font and returns the steps. There
 is no embedded Python. The M13 plan (`docs/plans/M13.md`) gives the packages and § 3 there the
 decisions; the module ABI follows the sibling apps' WebAssembly plug-in ABI.
 
@@ -80,11 +81,16 @@ Reference:
 
 GlyphCraft:
 
-- A "script" splits into two things. A **macro** is a data file listing command invocations with
+- A "script" splits into three things. A **macro** is a data file listing command invocations with
   parameters; it has a title and a description, lives in a macros folder mirrored by the Script
   menu (subfolders become submenus), is itself a command, runs as one undo group and stops at the
-  first failing step. Anything needing logic is an **external program** in any language that calls
-  the CLI, the control channel or MCP.
+  first failing step. A **script module** is sandboxed WebAssembly (ABI version 2): it gets a
+  summary of the font (names, code points, categories, masters, metrics, the selection), asks for
+  layers over at most 16 rounds, and returns command steps that run as a macro's do
+  (`script.run {module}`). It is untrusted, so it runs only commands its manifest lists and the
+  user has allowed (`script.allowCommands`); commands that touch files, settings, extensions or
+  other documents, or run other commands, cannot be allowed. An **external program** in any
+  language calls the CLI, the control channel or MCP.
 - Existing Python scripts for the reference do not load. We provide a porting table from common API
   tasks to command ids and an optional Python client for the control channel
   (`script.importExistingPython`).
@@ -155,12 +161,12 @@ Reference:
 GlyphCraft:
 
 - The scripting API is the command registry; its reference is generated from command metadata.
-- The module ABI is small and versioned: data and parameters in, results out. Module templates for the
-  three kinds (filter, reporter, check), Rust first.
+- The module ABI is small and versioned: data and parameters in, results out. Module templates for
+  filters, reporters and checks, Rust first.
 - External interoperation is the main path (control channel, MCP), not an extra.
 - No OSA dictionary; the CLI and control channel cover it on all platforms.
 - Sandbox: a module imports nothing (no file, network, clock or interface access), with an
-  instruction budget, a memory cap and a time limit; ABI version 1 grants no capabilities
+  instruction budget, a memory cap and a time limit; no ABI version grants capabilities
   (`extensions.sandboxCapabilities`).
 
 ## Open questions

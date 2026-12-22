@@ -22,8 +22,9 @@ pub const MAX_MEMORY_BYTES: usize = 512 << 20;
 /// Cap on a module's linear memory, in bytes (the web build, which has less memory to spare).
 #[cfg(target_arch = "wasm32")]
 pub const MAX_MEMORY_BYTES: usize = 256 << 20;
-/// Wall-clock budget of one filter or check run, in milliseconds (native builds only: the web
-/// build has no monotonic clock in `std`, so fuel alone bounds it there).
+/// Wall-clock budget of one filter, check or script run (all rounds of a script together), in
+/// milliseconds (native builds only: the web build has no monotonic clock in `std`, so fuel alone
+/// bounds it there).
 pub const WALL_TIME_MS: u64 = 60_000;
 /// Wall-clock budget of one reporter run, in milliseconds (native builds only).
 pub const REPORTER_WALL_TIME_MS: u64 = 5_000;
@@ -49,6 +50,14 @@ pub const MAX_FINDINGS: usize = 10_000;
 pub const MAX_FILTER_STRING_BYTES: usize = 4_096;
 /// Most `;`-separated parts of one filter string.
 pub const MAX_FILTER_PARTS: usize = 256;
+/// Most calls of `fc_run` in one script run.
+pub const MAX_SCRIPT_ROUNDS: usize = 16;
+/// Most bytes of input JSON handed to a script over all rounds of a run.
+pub const MAX_SCRIPT_INPUT_BYTES: usize = 128 << 20;
+/// Most steps, or layer requests, in one output of a script.
+pub const MAX_SCRIPT_ITEMS: usize = 100_000;
+/// Most JSON values the steps of a script may hold, keys not counted.
+pub const MAX_SCRIPT_VALUES: usize = 2_000_000;
 
 /// Every limit above as `(name, value)`, for documentation, `app.info` and tests. Byte sizes and
 /// milliseconds are given as plain numbers.
@@ -74,6 +83,10 @@ pub const LIMITS_TABLE: &[(&str, u64)] = &[
     ("maxFindings", MAX_FINDINGS as u64),
     ("maxFilterStringBytes", MAX_FILTER_STRING_BYTES as u64),
     ("maxFilterParts", MAX_FILTER_PARTS as u64),
+    ("maxScriptRounds", MAX_SCRIPT_ROUNDS as u64),
+    ("maxScriptInputBytes", MAX_SCRIPT_INPUT_BYTES as u64),
+    ("maxScriptItems", MAX_SCRIPT_ITEMS as u64),
+    ("maxScriptValues", MAX_SCRIPT_VALUES as u64),
 ];
 
 /// A module error. The message names what went wrong in words a user can act on.
@@ -82,7 +95,8 @@ pub enum Error {
     /// The bytes are not a valid WebAssembly module, or it imports something.
     #[error("not a valid module: {0}")]
     Module(String),
-    /// A required export is missing or has the wrong type, or `fc_abi_version` is not 1.
+    /// A required export is missing or has the wrong type, or the host does not
+    /// implement its `fc_abi_version`.
     #[error("module ABI: {0}")]
     Abi(String),
     /// The manifest is too large, not JSON, or breaks a rule.

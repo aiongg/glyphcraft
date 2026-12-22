@@ -59,7 +59,7 @@ Nothing below L6 may depend on a UI toolkit. Everything from L0 to L6 builds for
 | L2 | `hinting` | M10 (skeleton M10.1) | typed PostScript hints and TrueType instructions over the stored layer hints, node references and their upkeep after edits, hint settings per master and instance, the font-hint checks, the TrueType execution model, the compiler from instructions to glyph programs with our own `fpgm`, `prep` and `cvt `, and the TrueType autohinter. Depends on `model`, `geom`, `autohint`, `ttasm` and `glyphquery` (a same-layer chain in `xtask/src/layers.rs`) |
 | L2 | `glyphquery` | today (M4.5) | which glyphs Font View shows: the search matcher, smart-filter rule trees compiled to the glyph predicate language (the Custom rule, global-guide filters and, in M8, the feature-code glyph tokens), list filters and folders, sidebar entries (categories, scripts and languages, `Groups*.plist` entries) and how a selection of them combines, and the glyphs an entry expects that the font lacks. Rule trees, predicates and patterns are read within depth, length and regex size limits |
 | L2 | `audit` | today (M3.17: 34 outline checks); the rest M12 | the checks of `spec/inventory/21-qa-checks.toml`: a registry with ids, severities, profiles, thresholds and fixes, and pure check functions from one layer to findings. The `audit.*` commands run them |
-| L2 | `plugins` | interface fixed (M13.1); the host M13.2 | sandboxed WebAssembly modules of three kinds (filter, reporter, check) on `wasmi`: the manifest and parameter schema (the sibling apps' format), loading and one call under fuel, memory, time and call-depth limits, the layer JSON modules read and the checked filter output, reporter drawings and their cache, check findings, the session's registry of installed modules, and the `Filter` export parameter string. Depends on `model` and `geom`; builds for wasm32. The engine keeps the registry, the macros (`macros.rs`), the command log (`log.rs`) and extension indexes (`extension_index.rs`) in `extensions.rs` |
+| L2 | `plugins` | interface fixed (M13.1); the host M13.2 | sandboxed WebAssembly modules of four kinds (filter, reporter, check, script) on `wasmi`: the manifest and parameter schema (the sibling apps' format), loading and one call under fuel, memory, time and call-depth limits, the layer JSON modules read and the checked filter output, reporter drawings and their cache, check findings, the rounds of a script run and its capped steps, the session's registry of installed modules, and the `Filter` export parameter string. Depends on `model` and `geom`; builds for wasm32. The engine keeps the registry, the macros (`macros.rs`), the command log (`log.rs`) and extension indexes (`extension_index.rs`) in `extensions.rs` |
 | L3 | `format` | today | the native `.glyphcraft` format, atomic writes |
 | L3 | `compile` | today (M2.1: staged pipeline) | model → OpenType binary |
 | L3 | `decompile` | M1 | OpenType binary → model, for opening compiled fonts. In M12: Type 1 (PFA, PFB) and bare CFF reading |
@@ -308,11 +308,12 @@ A macro is a `.fcmacro` JSON file of command steps with arguments, run as one tr
 undo step; the Script menu mirrors the macros folder, and recording writes a macro.
 
 Plug-ins are WebAssembly modules run in a sandbox (the `plugins` crate), with the manifest and
-parameter schema the sibling apps use. There are three kinds: filters (one layer and parameters
+parameter schema the sibling apps use. There are four kinds: filters (one layer and parameters
 in, the layer's new contents out), reporters (read-only layer data in, drawing primitives over Edit
-View out) and checks (one layer in, findings for the audit out). An export step is a filter named
+View out), checks (one layer in, findings for the audit out) and scripts (a font summary and the
+layers they ask for in, command steps out, limited to the commands the user allowed). An export step is a filter named
 in the `Filter` or `PreFilter` export parameter. Modules add no command ids: `plugin.runFilter`,
-`view.showReporter` and `audit.run` take a module id, so the registry stays static. Installed
+`view.showReporter`, `audit.run` and `script.run` take a module id, so the registry stays static. Installed
 modules belong to the session, not to documents.
 
 ## Never crash, concretely

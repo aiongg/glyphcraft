@@ -14,6 +14,11 @@ const MANIFEST_AT: u32 = 16;
 /// A module of ABI version 1 with the manifest `manifest` (JSON, under 64 KiB) whose `fc_run`
 /// always returns `output`.
 pub fn returning(manifest: &str, output: &str) -> Vec<u8> {
+    returning_abi(1, manifest, output)
+}
+
+/// [`returning`] for ABI version `version` (scripts need 2).
+pub fn returning_abi(version: i32, manifest: &str, output: &str) -> Vec<u8> {
     let out_len = u32::try_from(output.len()).unwrap_or(u32::MAX);
     let man_len = u32::try_from(manifest.len()).unwrap_or(u32::MAX);
     let pages = OUTPUT_AT.saturating_add(out_len) / 0x1_0000 + 1;
@@ -36,7 +41,7 @@ pub fn returning(manifest: &str, output: &str) -> Vec<u8> {
     section(&mut m, 7, &exports);
 
     let mut abi = vec![0x41];
-    sleb(&mut abi, 1);
+    sleb(&mut abi, i64::from(version));
     let mut man = vec![0x42];
     sleb(&mut man, packed(man_len, MANIFEST_AT));
     // memory.grow by ceil(n / 65536) pages; the old size in pages, shifted to an address.

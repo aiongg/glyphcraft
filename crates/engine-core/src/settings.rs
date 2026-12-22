@@ -556,10 +556,12 @@ pub enum Reserved {
     ExportSettings,
     /// The user's keyboard shortcuts, `[{command, shortcut}]` (`settings.setShortcut`).
     Shortcuts,
+    /// The commands each script module may run, `[{module, commands}]` (`script.allowCommands`).
+    ScriptCommands,
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 11] = [
+    pub const ALL: [Reserved; 12] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
@@ -571,6 +573,7 @@ impl Reserved {
         Reserved::ShownReporters,
         Reserved::ExportSettings,
         Reserved::Shortcuts,
+        Reserved::ScriptCommands,
     ];
 
     pub fn id(self) -> &'static str {
@@ -586,6 +589,7 @@ impl Reserved {
             Reserved::ShownReporters => "view.shownReporters",
             Reserved::ExportSettings => "export.keptSettings",
             Reserved::Shortcuts => "shortcuts.custom",
+            Reserved::ScriptCommands => "script.allowedCommands",
         }
     }
 
@@ -603,6 +607,7 @@ impl Reserved {
             Reserved::ShownReporters => "view.showReporter",
             Reserved::ExportSettings => "file.exportStatic and file.exportVariable when they succeed",
             Reserved::Shortcuts => "settings.setShortcut, settings.removeShortcut and settings.resetShortcut",
+            Reserved::ScriptCommands => "script.allowCommands",
         }
     }
 

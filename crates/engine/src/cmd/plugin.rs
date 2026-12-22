@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Install Plug-in from File",
             [],
             None,
-            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
+            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
             always,
             install_from_file
         )
@@ -111,7 +111,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Extension Info",
             [],
             None,
-            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
+            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], commands: [command id] (what a script module may run), params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
             always,
             info
         ),
@@ -288,8 +288,8 @@ fn install_module(
     extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
     let ext = s.extensions_mut();
     // The module the overwritten file held is gone with it.
-    if let Some(other) = other {
-        ext.forget_module(&other);
+    if let Some(other) = &other {
+        ext.forget_module(other);
     }
     ext.registry = registry;
     ext.module_switches.insert(file.clone(), on);
@@ -301,6 +301,9 @@ fn install_module(
         if let Err(e) = extensions::move_out_of_folder(&dir, &old) {
             warning = Some(format!("the replaced module's file stays in the Modules folder: {e}"));
         }
+    }
+    if let Some(other) = &other {
+        super::script_module::forget(s, other);
     }
     let warning = save_switches(s).or(warning);
     Ok(installed_json(&manifest, Some(&file), Some(&target), on, existing.is_some(), warning))
@@ -543,6 +546,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
             _ => None,
         };
         s.extensions_mut().forget_module(id);
+        super::script_module::forget(s, id);
         let mut out = json!({"id": id, "kind": kind, "movedTo": moved.map(|p| p.display().to_string())});
         if let (Some(w), Some(o)) = (save_switches(s), out.as_object_mut()) {
             o.insert("warning".into(), json!(w));
@@ -694,7 +698,7 @@ fn info(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({
         "id": man.id, "name": man.name, "version": man.version, "kind": man.kind.name(), "author": man.author,
         "description": man.description, "capabilities": man.capabilities, "params": params, "defaults": man.defaults(),
-        "scope": (man.kind == Kind::Check).then_some(man.scope), "checks": man.checks, "tables": man.tables,
+        "scope": (man.kind == Kind::Check).then_some(man.scope), "checks": man.checks, "tables": man.tables, "commands": man.commands,
         "paramsDoc": man.params_doc(), "size": m.plugin.size(), "sha256": m.sha256, "enabled": m.enabled, "new": m.new,
         "file": m.file, "runs": ext.runnable(id, man.kind).is_ok(), "lastError": ext.module_errors.get(id),
     }))
