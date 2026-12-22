@@ -83,7 +83,9 @@ Destinations:
   name and is listed in the losses.
 - Decompose Smart Stuff: on, editor-only constructs (smart components, corner components and
   similar) become plain paths; off, they are omitted from the UFO
-  (`export.ufoDecomposeSmartStuff`).
+  (`export.ufoDecomposeSmartStuff`). GlyphCraft draws corners, caps, segments, brushes, smart and
+  pinned components in the compile's order (`glyphcraft_model::smart_stuff`); off, they stay as
+  data in the glyphs and their lib.
 - Next… asks for the destination folder. Output is always UFO 3 (`export.ufoWritesVersion3`).
 
 ### 1.4 Metrics tab (`file.exportMetrics`, `dialog.exportMetrics`)
