@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::file_io::{InputKind, OutputRequest, output_path, read_input, write_output};
+use super::file_io::{self, InputKind, OutputRequest, output_path, read_input, write_output};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -90,9 +90,10 @@ fn map_pairs(p: &Params<'_>, reverse: bool) -> Result<Vec<(String, String)>> {
     Ok(pairs)
 }
 
-fn write_binary(p: &Params<'_>, path: &std::path::Path, font: &SfntFont) -> Result<String> {
+/// Writes `font` where the parameters say; `suffix` names the operation in a derived file name.
+fn write_binary(p: &Params<'_>, path: &std::path::Path, font: &SfntFont, suffix: &str) -> Result<String> {
     let req = OutputRequest::from_params(p)?;
-    let out = output_path(path, &req, ".renamed", None)?;
+    let out = output_path(path, &req, suffix, None)?;
     let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
     write_output(&out, &bytes, &req)?;
     Ok(out.display().to_string())
@@ -154,7 +155,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
             font = reorder::reorder_glyphs(font, &ReorderOptions { order: wanted })?;
         }
         let renamed: Vec<Value> = old.iter().zip(&new).filter(|(a, b)| a != b).map(|(a, b)| json!({"from": a, "to": b})).collect();
-        let output = write_binary(&p, &path, &font)?;
+        let output = write_binary(&p, &path, &font, ".renamed")?;
         return Ok(json!({ "output": output, "renamed": renamed, "missing": result.missing, "stillUsed": [] }));
     }
     rename_source(s, &p, &path, goadb, pairs, reverse, production, update_unicodes, reorder_too)
@@ -243,7 +244,7 @@ fn rename_source(
         let order: Vec<String> = std::iter::once(".notdef".to_string()).chain(listed).collect();
         reorder_source(&mut font, &order)?;
     }
-    let output = save_source(p, path, &font)?;
+    let output = save_source(p, path, &font, ".renamed")?;
     let still: Vec<Value> = code_still.iter().chain(&report.still_used).map(|r| json!({"name": r.name, "place": r.place})).collect();
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
     Ok(json!({ "output": output, "renamed": renamed, "missing": missing, "stillUsed": still }))
@@ -304,17 +305,27 @@ fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result
     Ok(new_to_old.iter().enumerate().map(|(new, old)| (*old, new)).collect())
 }
 
-fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font) -> Result<String> {
+/// [`write_binary`] for a source read from `path`, in the format the output's name says.
+fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font, suffix: &str) -> Result<String> {
     use crate::io::SaveFormat;
     let req = OutputRequest::from_params(p)?;
-    let out = output_path(path, &req, ".renamed", None)?;
+    let out = output_path(path, &req, suffix, None)?;
     if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
     }
     let format = SaveFormat::of_path(&out)
         .or_else(|| SaveFormat::of_path(path))
         .ok_or_else(|| p.bad(format!("{} is not a source format that can be saved", out.display())))?;
-    crate::io::save(font, &out, format)?;
+    if format == SaveFormat::Designspace && font.source.format == glyphcraft_model::SourceFormat::Designspace && !req.in_place {
+        file_io::refuse_shared_ufos(path, &out)?;
+    }
+    file_io::check_write(&out)?;
+    let created = file_io::create_output_dir(&req)?;
+    let saved = crate::io::save(font, &out, format);
+    if saved.is_err() {
+        file_io::remove_created(&created);
+    }
+    saved?;
     Ok(out.display().to_string())
 }
 
@@ -378,7 +389,7 @@ fn reorder_cmd(_: &mut Session, v: &Value) -> Result<Value> {
         };
         let new_to_old = reorder::new_order(&names, &wanted)?;
         let font = reorder::reorder_glyphs(font, &ReorderOptions { order: wanted })?;
-        let output = write_binary(&p, &path, &font)?;
+        let output = write_binary(&p, &path, &font, ".reordered")?;
         let pairs: Vec<Value> = new_to_old.iter().enumerate().map(|(new, old)| json!([old, new])).collect();
         return Ok(json!({ "output": output, "order": pairs }));
     }
@@ -410,7 +421,7 @@ fn reorder_source_file(p: &Params<'_>, path: &std::path::Path, order: Option<Vec
     }
     let notdef_first: Vec<String> = font.glyph(".notdef").map(|_| ".notdef".to_string()).into_iter().chain(wanted).collect();
     let pairs = reorder_source(&mut font, &notdef_first)?;
-    let output = save_source(p, path, &font)?;
+    let output = save_source(p, path, &font, ".reordered")?;
     Ok(json!({ "output": output, "order": pairs.iter().map(|(o, n)| json!([o, n])).collect::<Vec<_>>() }))
 }
 
