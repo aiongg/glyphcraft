@@ -2537,6 +2537,54 @@ fn in_line_substitutions_are_the_rules_own() {
     assert_eq!(ok("@B = [b]; feature ss01 { sub a by @B; sub c by [d]; } ss01;").gsub, ok("feature ss01 { sub a by b; sub c by d; } ss01;").gsub);
 }
 
+/// Rules that clash though something stands between them, each beside the code written for fea-rs by
+/// hand: `by [c c]`, of which it reads every pair, or `subtable;`, behind which it begins new lookups.
+#[test]
+fn in_line_rules_clash_across_statements_that_keep_the_lookup() {
+    // The rule before, the rule of a class (`{}`), and how the second is written; the class is `a` and
+    // another glyph, `d`, of which the earlier rule makes nothing.
+    let rules = [
+        ("sub x a' by b;", "sub y {}' by c;", "sub y {}' by [c c];"),
+        ("sub x h' a' by b;", "sub y h' {}' by c;", "subtable; sub y h' {}' by c;"),
+        ("sub x a' by e f;", "sub y {}' by f e;", "subtable; sub y {}' by f e;"),
+        ("sub x a' from [b c];", "sub y {}' by f e;", "subtable; sub y {}' by f e;"),
+    ];
+    let others = [("class.fea", "@U = [i j];"), ("rule.fea", "sub z i' by j;")];
+    let compiled = |code: &str| run_files(&with_files(code, &others)).unwrap_or_else(|d| panic!("{code}: {d:#?}")).gsub;
+    let feature = |body: &str| format!("lookup K {{ sub k by l; }} K; feature calt {{ {body} }} calt;");
+    for (first, second, by_hand) in rules {
+        for between in ["", "lookupflag 0;", "lookupflag IgnoreMarks;", "include(class.fea);", "include(rule.fea);", "lookup K;"] {
+            let code = |second: &str| feature(&format!("{first} {between} {}", second.replace("{}", "[d a]")));
+            assert_eq!(compiled(&code(second)), compiled(&code(by_hand)), "{}", code(second));
+        }
+        // The class is the one defined last before the rule, wherever others of its name are.
+        let elsewhere = |second: &str| {
+            let second = second.replace("{}", "@T");
+            format!("feature ss02 {{ @T = [e f]; sub @T a' by c; }} ss02; feature ss01 {{ @T = [d a]; {first} {second} }} ss01; @T = [g h];")
+        };
+        assert_eq!(compiled(&elsewhere(second)), compiled(&elsewhere(by_hand)), "{}", elsewhere(second));
+        let within = |second: &str| feature(&format!("@T = [e a]; @T = [d @T]; @T = [d a]; {first} {} @T = [g h];", second.replace("{}", "@T")));
+        assert_eq!(compiled(&within(second)), compiled(&within(by_hand)), "{}", within(second));
+    }
+    // Without the class, the lookups are as many as the rules need.
+    assert_eq!(gsub(&ok("feature calt { sub x a' by b; lookupflag 0; sub y [d a]' by c; } calt;")), [6, 1, 1]);
+}
+
+#[test]
+fn the_default_lookups_each_language_takes_are_counted() {
+    // 100 lookups for each of 100 languages: 10,000 entries of a list from 2 kB of code.
+    let lookups = "lookup A; ".repeat(100);
+    let languages: String = (0..100).map(|i| format!("language L{i:02}; ")).collect();
+    let code = format!("lookup A {{ sub a by b; }} A; feature ss01 {{ script latn; {lookups} {languages} }} ss01;");
+    let limited = |room: usize| {
+        let limits = Limits { text_bytes: code.len() + room, ..Limits::default() };
+        compile(&CompileRequest { limits, ..CompileRequest::new(&files(&code), &order()) })
+    };
+    let d = limited(100_000).expect_err("too many");
+    assert!(d.iter().any(|d| d.message.contains("grows too large")), "{d:#?}");
+    assert!(limited(200_000).is_ok());
+}
+
 #[test]
 fn rotating_alternates_of_large_classes_stay_one_rule_each() {
     // Eight rules that each turn a class of 500 glyphs into another, between four classes: 24,000
@@ -2568,7 +2616,7 @@ fn what_is_written_for_the_compiler_counts_against_the_size_of_the_code() {
         // A script statement, the flags in force, the parts of a lookup block, a declared system.
         ("languagesystem latn dflt; feature ss01 { lookupflag IgnoreMarks; language DEU; sub a by b; } ss01;", 20),
         ("feature ss01 { lookup L { sub a by b; script cyrl; sub c by d; } L; } ss01;", 60),
-        ("languagesystem latn dflt; feature ss01 { sub a by b; language DEU; sub c by d; } ss01;", 60),
+        ("languagesystem latn dflt; feature ss01 { sub a by b; language DEU; sub c by d; } ss01;", 150),
     ];
     for (code, room) in cases {
         let limited = |room: usize| {
