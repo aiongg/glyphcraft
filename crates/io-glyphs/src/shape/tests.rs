@@ -135,8 +135,8 @@ fn tangent_nodes_are_a_version_4_join() {
 
 #[test]
 fn attributes_that_would_change_stay_whole() {
-    // Keys out of order (the writer sorts them) and an empty attribute dictionary.
-    let text = with_shapes("{\nattr = {\nstrokeWidth = 20;\nfill = 1;\n};\nclosed = 1;\nnodes = (\n(0,0,l),\n(10,0,l),\n(5,9,l,{\n})\n);\n}");
+    // A key twice and an empty attribute dictionary.
+    let text = with_shapes("{\nattr = {\nfill = 1;\nfill = 1;\n};\nclosed = 1;\nnodes = (\n(0,0,l),\n(10,0,l),\n(5,9,l,{\n})\n);\n}");
     let l = round_trip(&text, 3);
     let p = path(&l, 0);
     assert!(p.info.attrs.is_empty() && p.extra.get(Family::Glyphs, "attr").is_some());
@@ -290,18 +290,18 @@ fn version_2_node_strings_and_components_are_fields() {
 }
 
 #[test]
-fn version_2_node_strings_written_otherwise_keep_the_path() {
+fn version_2_node_strings_written_otherwise_are_kept() {
     let escaped = "\"131 250 LINE {name = \\\"a\\\";\\nk = v;}\"";
-    for odd in [
-        "\"131 250 LINE  {name = hr00;}\"",
-        "\"131 250 LINE {name = hr00; }\"",
-        "\"131 250 LINE {name = hr00;} x\"",
-        "\"131 250 LINE name\"",
-        escaped,
+    for (odd, reads) in [
+        ("\"131 250 LINE  {name = hr00;}\"", true),
+        ("\"131 250 LINE {name = hr00; }\"", true),
+        (escaped, true),
+        ("\"131 250 LINE {name = hr00;} x\"", false),
+        ("\"131 250 LINE name\"", false),
     ] {
         let text = V2_LAYER.replace("\"131 250 LINE {name = hr00;}\"", odd);
         let l = round_trip(&text, 2);
-        assert!(matches!(l.shapes.first(), Some(Shape::Raw(_))), "{odd}");
+        assert_eq!(matches!(l.shapes.first(), Some(Shape::Path(_))), reads, "{odd}");
     }
 }
 

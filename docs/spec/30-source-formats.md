@@ -45,7 +45,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | Concept | `.glyphs` v3/v4 key | UFO 3 + DS 5 location | Mismatch |
 |---|---|---|---|
 | Family name | `familyName` `[≤3]`; `properties[]` entry `familyNames` with `values[] {language, value}` (the only place in v4) | `fontinfo.plist` `familyName` in every UFO; DS `<source familyname>`, `<instance familyname>` and localised `<familyname xml:lang>` children | UFO repeats it per master and the copies can disagree. Glyphs language tags are OpenType language-system style (`dflt`, `DEU`); DS uses `xml:lang` codes; UFO font info is not localisable except through `openTypeNameRecords` (numeric platform, encoding and language ids). |
-| Style name | master `name`; instance `name` `[≤3]`, in v4 an instance property | `fontinfo.plist` `styleName`; DS `stylename` attributes and localised elements | A UFO has one style name, which doubles as the master name. |
+| Style name | master `name`; instance `name` `[≤3]`, in v4 the default-language value of the instance property `styleNames` (files saved by builds 3874 to 4108) | `fontinfo.plist` `styleName`; DS `stylename` attributes and localised elements | A UFO has one style name, which doubles as the master name. |
 | Other name strings | `properties[]`, either `{key, value}` or `{key, values[]}`. Keys seen in `glyphs-reader`: `copyrights`, `designers`, `designerURL`, `manufacturers`, `manufacturerURL`, `licenses`, `licenseURL`, `trademarks`, `descriptions`, `sampleTexts`, `compatibleFullNames`, `versionString`, `uniqueID`, `vendorID`, `postscriptFontName`, `postscriptFullName`, `preferredFamilyNames`, `preferredSubfamilyNames`. `[2: top-level copyright, designer, designerURL, manufacturer, manufacturerURL]` | `copyright`, `trademark`, `openTypeNameDesigner`, `openTypeNameDesignerURL`, `openTypeNameManufacturer`, `openTypeNameManufacturerURL`, `openTypeNameLicense`, `openTypeNameLicenseURL`, `openTypeNameDescription`, `openTypeNameSampleText`, `openTypeNameCompatibleFullName`, `openTypeNameVersion`, `openTypeNameUniqueID`, `openTypeNamePreferredFamilyName`, `openTypeNamePreferredSubfamilyName`, `openTypeNameWWSFamilyName`, `openTypeNameWWSSubfamilyName`, `openTypeOS2VendorID`, `postscriptFontName`, `postscriptFullName`, `styleMapFamilyName`, `styleMapStyleName` | The Glyphs format document does not enumerate property keys; the list is open. Properties exist on font, master and instance, so a name can be overridden per export; UFO has one value per file and DS adds per-instance overrides only through `lib` → `public.fontInfo`. |
 | Arbitrary name records | font or instance custom parameter `Name Table Entry` | `openTypeNameRecords[] {nameID, platformID, encodingID, languageID, string}` | Glyphs encodes the ids inside a string; UFO has a structured record. |
 | Version | `versionMajor`, `versionMinor` | `versionMajor`, `versionMinor`; `openTypeNameVersion` | Same split. |
@@ -843,6 +843,9 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
 |---|---|---|---|
 | A `.glyphs` layer without `width` | 600 | 600 | 600, versions 2 to 4 |
 | Version 2's top-level `copyright`, `designer`, `designerURL`, `manufacturer`, `manufacturerURL` in a version 3 or 4 file | names | names, where the font has no such property | the property, where the font has none; the key stays and is written back where it was, and the property is left out while the key holds the same text |
+| A `.glyphs` class or prefix without `code`, an axis without `name` or `tag` | the empty text | the empty text | the empty text; the format documents give it as the default |
+| A version 2 flag as the string `"0"` or `"1"` (`GlyphsFileFormatv2.md` allows both) | | | the flag; the quotes stay where the model keeps spellings, else it is written bare |
+| A `.glyphs` path without `closed` (a required key) | closed | open | kept as written and not drawn: the two disagree |
 | A designspace source without a metric another source has | ufo2ft's default for that UFO (0.8, −0.2, 0.5, 0.7 em) | the same: it builds that UFO alone | absent when no later metric is stated, so the compiler uses the same default; 0 when the source states a later metric, since a master's value list has no gaps |
 | A GLIF without a height, in a UFO with the three `openTypeVheaVertTypo…` keys | 0 (glyphsLib's crosswalk reads it as `vertWidth` 0) | 0 | 0, written back as no height |
 | A GLIF whose height is the default (typographic ascender minus descender) | no `vertWidth` (glyphsLib) | the height | no height in the model; the compiler writes the default, the same number |
@@ -859,8 +862,7 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
    floats are trimmed or fixed to a number of decimals, how `.appVersion` affects reading, and how
    glyph names map to `.glyph` file names in a package (case clashes, reserved characters).
 3. **Version 4 semantics** that the schema names but does not explain: glyph `group`/`groupIdx`, the
-   key syntax of `kerningContext`, `settings.dependencies`, where the instance style name lives now
-   that `name` is gone, the meaning of master and layer `active`, shape-group nesting, node types `u`,
+   key syntax of `kerningContext`, `settings.dependencies`, the meaning of master and layer `active`, shape-group nesting, node types `u`,
    `h`, `r` (control-point counts) and the `hoi` records. The document is under three months old and
    may still change.
 4. **Property keys.** The full list of `properties[]` keys the reference writes and which are
