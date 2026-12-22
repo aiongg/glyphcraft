@@ -274,34 +274,44 @@ fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
         }
         let mut lists = Vec::new();
         for (holder, links) in &held {
-            let mut out = links.clone();
+            let mut out = Vec::with_capacity(links.len());
+            let mut seen = BTreeSet::new();
+            let mut gone: BTreeMap<&str, usize> = BTreeMap::new();
             let mut changed = false;
-            for (name, change) in &changes {
-                let mine = |l: &Link| l.glyph.as_deref() == Some(*name);
-                let (gone, why) = match change {
-                    None => {
-                        let had = out.len();
-                        out.retain(|l| !mine(l));
-                        (had - out.len(), "the glyph is gone")
-                    }
-                    Some(moves) => {
-                        let Some((next, gone)) = moved(&out, mine, moves) else { continue };
-                        out = next;
-                        changed = true;
-                        (gone, "the node is gone")
-                    }
+            // One pass over the links, however many glyphs changed.
+            for link in links {
+                let mut link = link.clone();
+                let change = link.glyph.as_deref().and_then(|name| changes.get_key_value(name));
+                let after = match change {
+                    None => None,
+                    Some((_, None)) => Some(None),
+                    Some((_, Some(moves))) => moves.get(&(link.shape, link.node)).copied(),
                 };
-                if gone > 0 {
-                    changed = true;
-                    report.removed.push(format!(
-                        "glyph `{name}`: {} of {} of master `{}` removed: {why}",
-                        count(gone),
-                        holder.describe(new),
-                        master.name
-                    ));
+                match (after, change) {
+                    (Some(None), Some((name, _))) => {
+                        *gone.entry(*name).or_default() += 1;
+                        continue;
+                    }
+                    (Some(Some((shape, node))), _) => {
+                        (link.shape, link.node) = (shape, node);
+                        changed = true;
+                    }
+                    _ => {}
+                }
+                if seen.insert(link.clone()) {
+                    out.push(link);
                 }
             }
-            if changed {
+            for (name, gone) in &gone {
+                let why = if changes.get(name).is_some_and(Option::is_some) { "the node is gone" } else { "the glyph is gone" };
+                report.removed.push(format!(
+                    "glyph `{name}`: {} of {} of master `{}` removed: {why}",
+                    count(*gone),
+                    holder.describe(new),
+                    master.name
+                ));
+            }
+            if changed || !gone.is_empty() {
                 lists.push((*holder, out));
             }
         }

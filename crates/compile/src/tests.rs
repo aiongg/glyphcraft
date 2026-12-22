@@ -621,6 +621,28 @@ fn a_reversed_component_is_written_as_turned_contours() {
     }
 }
 
+/// A glyph with a reversed path is written from its drawing: a mirrored component keeps the direction of its contours
+/// there too, and `reversePaths` turns them.
+#[test]
+fn a_mirrored_component_keeps_its_direction_beside_a_reversed_path() {
+    for reversed in [false, true] {
+        let mut f = sample();
+        let mut beside = Path::rect(1000.0, 0.0, 1100.0, 100.0);
+        beside.info.attrs.reverse_paths = true;
+        let mut c = Component::new("A", 0.0, 0.0);
+        c.transform = glyphcraft_model::Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 620.0, 0.0]);
+        c.info.attrs.reverse_paths = reversed;
+        f.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Path(beside), Shape::Component(c)];
+        let out = compile_ttf(&f, &Options { remove_overlap: false, ..Options::default() }).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let way = |name: &str| {
+            let contours = drawn(&font, gid_of(&out, name));
+            area(contours.iter().find(|c| c.iter().all(|p| p.0 < 900.0)).unwrap()) > 0.0
+        };
+        assert_eq!(way("B") != way("A"), reversed);
+    }
+}
+
 // --- Preflight -----------------------------------------------------------------------------
 
 fn rg(name: &str, contours: Vec<BezPath>, components: Vec<(&str, Affine)>) -> ResolvedGlyph {

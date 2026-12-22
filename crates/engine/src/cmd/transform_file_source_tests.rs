@@ -247,6 +247,12 @@ fn a_source_moves_guides_by_what_they_count_from() {
     assert_eq!(master.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(30.0, 50.0), (-55.0, 50.0), (-100.0, 50.0)]);
     let turned = 0.5f64.atan().to_degrees();
     assert!(guides.iter().all(|g| (g.angle - turned).abs() < 1e-6), "stretched sideways, a 45° line is flatter: {guides:?}");
+    // With the widths kept, neither the right edge nor the middle moves: every guide takes the whole shift.
+    let out = dir.join("kept.glyphcraft");
+    run(&input, &out, json!({"translate": [10, 30], "widths": "keep"})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    let master = &after.master("m01").unwrap().guides;
+    assert_eq!(master.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(20.0, 50.0), (-20.0, 50.0), (-40.0, 50.0)]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

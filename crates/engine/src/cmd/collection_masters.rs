@@ -135,6 +135,11 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
                 m.face
             ));
         }
+        let mut linked = own.clone();
+        glyphcraft_model::guide_data::renumber_lines(&mut linked, |i| {
+            let own = m.font.metrics.get(i)?;
+            base_defs.iter().position(|d| own.kind == d.kind && own.name == d.name)
+        });
         masters.push(Master {
             id: id.clone(),
             name,
@@ -142,7 +147,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
             metric_values: values,
             stem_values: if stems { own.stem_values.clone() } else { Vec::new() },
             number_values: if numbers { own.number_values.clone() } else { Vec::new() },
-            ..own.clone()
+            ..linked
         });
         for g in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
             let Some(layer) = m.font.glyph(&g).and_then(|o| o.layer(&own.id)).cloned() else { continue };

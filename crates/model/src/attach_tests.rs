@@ -536,3 +536,24 @@ fn an_attachment_that_fails_on_one_master_is_left_out_of_all() {
     assert!(nodes[0] > 4, "the round cap is on both: {nodes:?}");
     assert!(layers.iter().all(|l| l.info.hints.is_empty()));
 }
+
+/// The masters may use different cap glyphs on one stem end: where one of them fails, the other
+/// master's is left out too, and the caps at another place stay.
+#[test]
+fn an_attachment_that_fails_on_one_master_takes_its_counterpart_of_another_name_along() {
+    let mut f = stroke_font();
+    let mut g = (**f.glyph("l").unwrap()).clone();
+    // The second master's stem has no top.
+    g.layers[1].shapes = vec![lines(true, &[(100.0, 0.0), (220.0, 0.0), (100.0, 700.0), (100.0, 700.0)])];
+    for (l, top) in g.layers.iter_mut().zip(["_cap.round", "_cap.flag"]) {
+        l.info.hints.push(Attachment::Cap(cap(top, TOP, false)).to_hint());
+        l.info.hints.push(Attachment::Cap(cap("_cap.round", BOTTOM, false)).to_hint());
+    }
+    put(&mut f, g);
+    let (out, report) = insert_all(&f);
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    let layers = &out.glyph("l").unwrap().layers;
+    let nodes: Vec<usize> = layers.iter().map(|l| if let Shape::Path(p) = &l.shapes[0] { p.nodes.len() } else { 0 }).collect();
+    assert_eq!(nodes[0], nodes[1], "{nodes:?}");
+    assert!(nodes[0] > 4, "the round cap at the bottom is on both: {nodes:?}");
+}
