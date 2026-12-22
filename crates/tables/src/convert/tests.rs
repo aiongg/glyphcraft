@@ -464,6 +464,39 @@ fn twice(gid: u16) -> Vec<u8> {
     g
 }
 
+/// `B` as `A` moved right by 50 and a second `A`, placed by `flags` and `args`.
+fn font_with_two_parts(flags: u16, args: [i16; 2]) -> SfntFont {
+    let mut font = truetype_font();
+    let mut loca = font.get(*b"loca").unwrap().to_vec();
+    let mut glyf = font.get(*b"glyf").unwrap().to_vec();
+    glyf.truncate(u32::from_be_bytes(loca[8..12].try_into().unwrap()) as usize);
+    glyf.extend_from_slice(&(-1i16).to_be_bytes());
+    [50i16, 0, 1250, 900].iter().for_each(|v| glyf.extend_from_slice(&v.to_be_bytes()));
+    // ARG_1_AND_2_ARE_WORDS | ARGS_ARE_XY_VALUES | MORE_COMPONENTS
+    for (flags, [a, b]) in [(0x0023, [50, 0]), (flags, args)] {
+        glyf.extend_from_slice(&be16(flags));
+        glyf.extend_from_slice(&be16(1));
+        glyf.extend_from_slice(&a.to_be_bytes());
+        glyf.extend_from_slice(&b.to_be_bytes());
+    }
+    loca[12..16].copy_from_slice(&(glyf.len() as u32).to_be_bytes());
+    font.insert(*b"loca", loca);
+    font.insert(*b"glyf", glyf);
+    font
+}
+
+/// Point 4 of the first part lies at (650, 0), where point 0 of the second goes.
+#[test]
+fn a_component_placed_by_point_numbers_converts_as_its_offset_does() {
+    let cff = |font: &SfntFont| convert(font, ConvertTarget::BareCff);
+    let matched = cff(&font_with_two_parts(0x0001, [4, 0])).unwrap();
+    assert_eq!(matched, cff(&font_with_two_parts(0x0003, [650, 0])).unwrap());
+    assert_ne!(matched, cff(&font_with_two_parts(0x0003, [0, 0])).unwrap());
+    for missing in [[5, 0], [4, 5]] {
+        assert!(matches!(cff(&font_with_two_parts(0x0001, missing)), Err(TablesError::Invalid(_))), "{missing:?}");
+    }
+}
+
 #[test]
 fn a_doubling_component_chain_is_refused_before_it_is_decomposed() {
     // Glyph k (1 to 15) uses glyph k + 1 twice and glyph 16 is one contour of 65,535 points:
