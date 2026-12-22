@@ -422,3 +422,16 @@ fn mark_writer_quantization_rounds_anchor_positions_to_a_multiple_halves_up() {
     let gdef = out.gdef.as_ref().unwrap();
     assert!(gdef.lig_caret_list.is_some());
 }
+
+#[test]
+fn the_mark_writers_quantization_leaves_cursive_anchors_alone() {
+    let mut input = probe();
+    for (glyph, anchor, x) in [("beh-ar", "entry", 603.0), ("A", "top", 304.0)] {
+        let glyph = input.glyphs.iter_mut().find(|g| g.name == glyph).unwrap();
+        glyph.anchors[0].anchors.iter_mut().find(|a| a.name == anchor).unwrap().x = x;
+    }
+    let out = write(&input, MarkTags { quantization: 10, ..MarkTags::default() });
+    let lines = describe(out.gpos.as_ref().unwrap(), &names(&input)).join("\n");
+    assert!(lines.contains("beh-ar 603,100"), "{lines}");
+    assert!(lines.contains("A@300,700"), "{lines}");
+}

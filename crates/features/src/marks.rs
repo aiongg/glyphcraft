@@ -137,7 +137,7 @@ pub struct MarkTags {
     /// The `GDEF` glyph classes and ligature carets. Mark filtering sets are written whenever a
     /// lookup uses one.
     pub gdef: bool,
-    /// The mark writer's `quantization` option: anchor positions are rounded to a multiple of it
+    /// The mark writer's `quantization` option: mark and base anchor positions are rounded to a multiple of it
     /// (1 by default, which changes nothing).
     pub quantization: u32,
 }
@@ -525,7 +525,9 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
             }
             let q = f64::from(req.tags.quantization);
             let position = |v: f64| {
-                if req.tags.quantization > 1 && !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_)) { q * (v / q + 0.5).floor() } else { v }
+                // The option is the mark writer's: carets and cursive anchors are other writers'.
+                let marks = !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_) | AnchorKind::CursiveEntry | AnchorKind::CursiveExit);
+                if req.tags.quantization > 1 && marks { q * (v / q + 0.5).floor() } else { v }
             };
             let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
                 unplaced_count += 1;

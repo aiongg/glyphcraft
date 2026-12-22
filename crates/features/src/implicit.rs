@@ -10,8 +10,11 @@
 //! ([`crate::KernRequest::language_systems`], [`crate::KernRequest::gsub`]), ported from fontc's
 //! `properties.rs`; the mark writer registers its features for the code's language systems.
 
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 use glyphcraft_fea::{Anchor, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphClass, LookupFlags, Metric};
 use write_fonts::tables::gdef::GlyphClassDef;
+use write_fonts::types::{GlyphId16, Tag};
 
 use crate::marks::{GeneratedMarks, MarkRequest, MarkRules, Point16};
 use crate::var_layout::VarLayout;
@@ -95,8 +98,8 @@ pub fn from_marks(marks: &GeneratedMarks) -> GeneratedLookups {
 
 /// The origin's mark lookups (`origin`) with every position varying over the masters: the writer
 /// runs for each other master (`others`, in `layout`'s order), and each position's values become
-/// the origin's plus deltas. Refused when a master's lookups do not have the origin's rules and
-/// glyphs (anchors missing in a master).
+/// the origin's plus deltas. An anchor some masters do not have varies over the masters that have
+/// it, as in fontc; one the origin does not have is left out. Both give a warning.
 pub fn from_master_marks(
     layout: &VarLayout,
     origin: &GeneratedMarks,
@@ -107,29 +110,76 @@ pub fn from_master_marks(
     if out.lookups.is_empty() && out.carets.is_empty() {
         return Ok(out);
     }
-    let (origin_keys, origin_values) = positions(&mut out);
-    let mut values: Vec<Vec<f64>> = vec![origin_values.iter().map(|v| f64::from(**v)).collect()];
-    let mut others_carets = Vec::new();
+    let mut masters: Vec<GeneratedMarks> = Vec::with_capacity(others.len());
     for req in others {
-        let mut quiet = Vec::new();
-        let mut theirs = from_marks(&crate::marks::generate_marks(req, &mut quiet)?);
-        let (keys, list) = positions(&mut theirs);
-        if keys != origin_keys {
-            return Err(FeatureError::Unsupported(format!("master `{}` attaches other glyphs or anchors than the origin", req.master)));
+        masters.push(crate::marks::generate_marks(req, &mut Vec::new())?);
+    }
+    let ours = placed(origin);
+    let theirs: Vec<HashMap<Place, Point16>> = masters.iter().map(|m| placed(m).into_iter().collect()).collect();
+
+    // The anchors by the masters that have them: each group varies with a model of its own.
+    let mut groups: BTreeMap<Vec<usize>, Vec<usize>> = BTreeMap::new();
+    for (i, (place, _)) in ours.iter().enumerate() {
+        let having = std::iter::once(0).chain(theirs.iter().enumerate().filter(|(_, m)| m.contains_key(place)).map(|(m, _)| m.saturating_add(1)));
+        groups.entry(having.collect()).or_default().push(i);
+    }
+    if groups.len() > MAX_MASTER_SETS {
+        return Err(FeatureError::TooMany { what: "sets of masters that share anchors", limit: MAX_MASTER_SETS });
+    }
+    let count = others.len().saturating_add(1);
+    let sparse: usize = groups.iter().filter(|(having, _)| having.len() < count).map(|(_, list)| list.len()).sum();
+    if sparse > 0 {
+        warnings
+            .push(format!("{sparse} anchor positions of the mark lookups are missing in some masters, where they are interpolated from the others"));
+    }
+    let known: HashSet<Place> = ours.iter().map(|(place, _)| *place).collect();
+    let extra: HashSet<Place> = theirs.iter().flat_map(|m| m.keys().copied()).filter(|place| !known.contains(place)).collect();
+    if !extra.is_empty() {
+        warnings.push(format!(
+            "{} anchor positions of the mark lookups are missing in the origin master, so they were left out of the variable font",
+            extra.len()
+        ));
+    }
+
+    let mut slots = metrics(&mut out);
+    if slots.len() != ours.len() {
+        return Err(FeatureError::Unsupported("the mark lookups do not list their anchors in one order".into()));
+    }
+    for (having, list) in &groups {
+        let part;
+        let layout = if having.len() == count {
+            layout
+        } else {
+            part = layout.subset(having)?;
+            &part
+        };
+        let mut values: Vec<Vec<f64>> = Vec::with_capacity(having.len());
+        for master in having {
+            let there = master.checked_sub(1).and_then(|m| theirs.get(m));
+            let points = list.iter().filter_map(|i| ours.get(*i)).map(|(place, own)| there.and_then(|m| m.get(place)).unwrap_or(own));
+            values.push(points.flat_map(|(x, y)| [f64::from(*x), f64::from(*y)]).collect());
         }
-        values.push(list.iter().map(|v| f64::from(**v)).collect());
-        others_carets.push((req.master.to_string(), theirs.carets));
+        let resolved = layout.resolve(&values)?;
+        for (i, value) in list.iter().zip(resolved.chunks_exact(2)) {
+            if let (Some(slot), [x, y]) = (slots.get_mut(*i), value) {
+                slot.x = layout.metric(x);
+                slot.y = layout.metric(y);
+            }
+        }
     }
-    let resolved = layout.resolve(&values)?;
-    let (_, mut slots) = metrics(&mut out);
-    for (slot, value) in slots.iter_mut().zip(&resolved) {
-        **slot = layout.metric(value);
-    }
+    let others_carets: Vec<(String, CaretMap)> = others.iter().zip(&masters).map(|(req, m)| (req.master.to_string(), from_marks(m).carets)).collect();
     vary_carets(layout, &mut out, &others_carets, warnings)?;
     Ok(out)
 }
 
-type CaretMap = std::collections::BTreeMap<glyphcraft_fea::GlyphId16, Vec<Metric>>;
+/// Most distinct sets of masters the anchors of a variable font may be spread over.
+pub const MAX_MASTER_SETS: usize = 1_000;
+
+/// Where an anchor sits, the same for every master: the feature, the anchor name and the kind of
+/// its lookup, the glyph, the anchor's part in the rule and its ligature component.
+type Place<'a> = (Tag, &'a str, u8, u16, u8, usize);
+
+type CaretMap = BTreeMap<GlyphId16, Vec<Metric>>;
 
 /// Gives the ligature carets of `out` (the origin's) deltas from the other masters' carets. A
 /// glyph whose caret count differs between masters has no carets in the font.
@@ -150,7 +200,8 @@ fn vary_carets(
             None => kept.push(*gid),
         }
     }
-    out.carets.retain(|g, _| kept.contains(g));
+    // `kept` is in glyph order, as the map is.
+    out.carets.retain(|g, _| kept.binary_search(g).is_ok());
     if kept.is_empty() || others.is_empty() {
         return Ok(());
     }
@@ -172,55 +223,67 @@ fn vary_carets(
     Ok(())
 }
 
-/// Where each position of `lookups` sits (lookup, glyph and slot), and the positions' default
-/// values in the same order.
-fn positions(lookups: &mut GeneratedLookups) -> (Vec<(usize, u16, u8)>, Vec<&i16>) {
-    let (keys, metrics) = metrics(lookups);
-    (keys, metrics.into_iter().map(|m| &m.default).collect())
-}
-
-/// Every anchor coordinate of `lookups` in a fixed order, with keys that tell two masters' rules
-/// apart: an absent anchor (a ligature component or a cursive side) is a key without a metric.
-fn metrics(lookups: &mut GeneratedLookups) -> (Vec<(usize, u16, u8)>, Vec<&mut Metric>) {
-    let mut keys = Vec::new();
-    let mut out: Vec<&mut Metric> = Vec::new();
-    fn push<'m>(keys: &mut Vec<(usize, u16, u8)>, out: &mut Vec<&'m mut Metric>, key: (usize, u16, u8), a: Option<&'m mut Anchor>) {
-        keys.push(key);
-        if let Some(a) = a {
-            out.push(&mut a.x);
-            out.push(&mut a.y);
-        }
-    }
-    for (i, lookup) in lookups.lookups.iter_mut().enumerate() {
-        match &mut lookup.rules {
-            GeneratedRules::MarkToBase { marks, bases } | GeneratedRules::MarkToMark { marks, bases } => {
-                for (g, a) in marks.iter_mut() {
-                    push(&mut keys, &mut out, (i, g.to_u16(), 0), Some(a));
-                }
-                for (g, a) in bases.iter_mut() {
-                    push(&mut keys, &mut out, (i, g.to_u16(), 1), Some(a));
-                }
+/// Every anchor of `marks` with its place, in the order of [`metrics`].
+fn placed(marks: &GeneratedMarks) -> Vec<(Place<'_>, Point16)> {
+    let mut out = Vec::new();
+    for lookup in &marks.lookups {
+        let (feature, class) = (lookup.feature, lookup.class.as_str());
+        let mut push = |kind: u8, gid: GlyphId16, part: u8, component: usize, point: Point16| {
+            out.push(((feature, class, kind, gid.to_u16(), part, component), point));
+        };
+        match &lookup.rules {
+            MarkRules::MarkToBase { marks, bases } => {
+                marks.iter().for_each(|(g, p)| push(0, *g, 0, 0, *p));
+                bases.iter().for_each(|(g, p)| push(0, *g, 1, 0, *p));
             }
-            GeneratedRules::MarkToLigature { marks, ligatures } => {
-                for (g, a) in marks.iter_mut() {
-                    push(&mut keys, &mut out, (i, g.to_u16(), 0), Some(a));
-                }
-                for (g, components) in ligatures.iter_mut() {
-                    for a in components.iter_mut() {
-                        push(&mut keys, &mut out, (i, g.to_u16(), if a.is_some() { 2 } else { 3 }), a.as_mut());
+            MarkRules::MarkToMark { marks, bases } => {
+                marks.iter().for_each(|(g, p)| push(1, *g, 0, 0, *p));
+                bases.iter().for_each(|(g, p)| push(1, *g, 1, 0, *p));
+            }
+            MarkRules::MarkToLigature { marks, ligatures } => {
+                marks.iter().for_each(|(g, p)| push(2, *g, 0, 0, *p));
+                for (g, components) in ligatures {
+                    for (n, point) in components.iter().enumerate() {
+                        if let Some(p) = point {
+                            push(2, *g, 1, n, *p);
+                        }
                     }
                 }
             }
-            GeneratedRules::Cursive { glyphs } => {
-                for (g, entry, exit) in glyphs.iter_mut() {
-                    push(&mut keys, &mut out, (i, g.to_u16(), if entry.is_some() { 4 } else { 5 }), entry.as_mut());
-                    push(&mut keys, &mut out, (i, g.to_u16(), if exit.is_some() { 6 } else { 7 }), exit.as_mut());
+            MarkRules::Cursive { glyphs } => {
+                for (g, entry, exit) in glyphs {
+                    if let Some(p) = entry {
+                        push(3, *g, 0, 0, *p);
+                    }
+                    if let Some(p) = exit {
+                        push(3, *g, 1, 0, *p);
+                    }
                 }
+            }
+        }
+    }
+    out
+}
+
+/// Every anchor of `lookups`, in the order of [`placed`].
+fn metrics(lookups: &mut GeneratedLookups) -> Vec<&mut Anchor> {
+    let mut out: Vec<&mut Anchor> = Vec::new();
+    for lookup in lookups.lookups.iter_mut() {
+        match &mut lookup.rules {
+            GeneratedRules::MarkToBase { marks, bases } | GeneratedRules::MarkToMark { marks, bases } => {
+                out.extend(marks.iter_mut().chain(bases.iter_mut()).map(|(_, a)| a));
+            }
+            GeneratedRules::MarkToLigature { marks, ligatures } => {
+                out.extend(marks.iter_mut().map(|(_, a)| a));
+                out.extend(ligatures.iter_mut().flat_map(|(_, components)| components.iter_mut().flatten()));
+            }
+            GeneratedRules::Cursive { glyphs } => {
+                out.extend(glyphs.iter_mut().flat_map(|(_, entry, exit)| entry.iter_mut().chain(exit.iter_mut())));
             }
             GeneratedRules::Pair { .. } => {}
         }
     }
-    (keys, out)
+    out
 }
 
 fn glyph_class(class: GlyphClassDef) -> Option<GlyphClass> {
@@ -280,3 +343,7 @@ fn merge(kern: GeneratedLookups, marks: GeneratedLookups) -> GeneratedLookups {
     out.append.extend(marks.append);
     out
 }
+
+#[cfg(test)]
+#[path = "implicit_tests.rs"]
+mod tests;
