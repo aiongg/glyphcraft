@@ -27,10 +27,11 @@
 //! built master's user data, where a UFO's lib and a `.glyphs` master's user data are kept, and
 //! when the master has none, from the font's (a designspace's lib). An entry names its filter
 //! (`name`, spelled as ufo2ft looks it up: spaces dropped, the first letter in either case) and
-//! may limit it with an `include` or an `exclude` list of glyph names. Entries of other filters,
-//! or of another `namespace`, are skipped; `eraseOpenCorners` is read whatever its namespace
-//! (glyphsLib's own, in the sources it writes), and the overlap and anchor filters are read where
-//! those steps run.
+//! may limit it with an `include` or an `exclude` list of glyph names. Entries of another
+//! `namespace` are skipped; `eraseOpenCorners` is read whatever its namespace (glyphsLib's own, in
+//! the sources it writes). The other filters of the list are read by [`crate::source_filters`],
+//! which also reports the entries that cannot be used, and `propagateAnchors` where anchors are
+//! passed on. This step runs the contour filters that ask to run before decomposition.
 //!
 //! *Keep Overlapping Components* and *Keep Transformed Components* are not read: overlapping and
 //! transformed components stay components by default, as in both references
@@ -49,6 +50,7 @@ use glyphcraft_model::{
 };
 
 use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose, overflows};
+use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_FONT_GLYPHS};
 
 /// The user-data key of ufo2ft's filter list.
@@ -92,6 +94,10 @@ pub struct ComponentOptions {
     /// Glyphs [`Self::split_mixed`] leaves alone: in a variable font, those whose components do
     /// not agree in every source, which become contours.
     pub keep_mixed: HashSet<String>,
+    /// The contour order a `sortContours` filter with `pre` gives each glyph it reaches; in a
+    /// variable font, the default master's, so that every source is sorted alike. `None`: each
+    /// glyph is sorted by its own contours.
+    pub contour_orders: Option<HashMap<String, Vec<usize>>>,
 }
 
 /// The glyphs one filter entry applies to.
@@ -103,7 +109,7 @@ pub(crate) enum Scope {
 }
 
 impl Scope {
-    fn contains(&self, name: &str) -> bool {
+    pub(crate) fn contains(&self, name: &str) -> bool {
         match self {
             Scope::All => true,
             Scope::Only(names) => names.contains(name),
@@ -232,7 +238,7 @@ fn open_corner_scopes(font: &Font, master: &str) -> Vec<Scope> {
     match filter_setting(font, master) {
         Some(setting) => {
             let entries = filter_entries(setting, &|name, _| name == ERASE_OPEN_CORNERS, &mut Vec::new());
-            entries.into_iter().map(|(_, scope)| scope).collect()
+            entries.into_iter().map(|e| e.scope).collect()
         }
         None if is_ufo_family(font.source.format) || font.source.format == SourceFormat::Binary => Vec::new(),
         None => vec![Scope::All],
@@ -265,10 +271,11 @@ pub(crate) fn apply(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<ResolvedGlyph>, CompileError> {
     erase_corners(font, &resolved.master, &mut glyphs, options)?;
+    OutlineFilters::of(font, &resolved.master, true).run_on_glyphs(&mut glyphs, options.contour_orders.as_ref(), warnings);
     if flavour == Flavour::Cff || glyphs.iter().all(|g| g.components.is_empty()) {
         return Ok(glyphs);
     }
-    let filters = font.map(|f| source_filters(f, &resolved.master, warnings)).unwrap_or_default();
+    let filters = font.map(|f| source_filters(f, &resolved.master)).unwrap_or_default();
     let all = options.decompose_all || resolved.params.get(DECOMPOSE_COMPONENTS).and_then(param_flag).unwrap_or(false);
     let listed = listed_glyphs(resolved, warnings);
     let transformed = |name: &str| options.decompose_transformed.unwrap_or_else(|| reaches(&filters.decompose_transformed, name));
@@ -302,7 +309,7 @@ pub(crate) fn split_mixed(
     expansion: &mut Expansion,
 ) -> Result<(), CompileError> {
     split_glyphs(glyphs, &options.keep_mixed)?;
-    let filters = source_filters(font, master, &mut Vec::new());
+    let filters = source_filters(font, master);
     let flatten = |name: &str| options.flatten.unwrap_or_else(|| reaches(&filters.flatten, name));
     flatten_all(glyphs, flatten, Flavour::TrueType, expansion)
 }
@@ -379,25 +386,19 @@ fn is_transformed(c: &ResolvedComponent) -> bool {
 }
 
 /// The filter list of `master`, else of the font.
-fn filter_setting<'a>(font: &'a Font, master: &str) -> Option<&'a Value> {
+pub(crate) fn filter_setting<'a>(font: &'a Font, master: &str) -> Option<&'a Value> {
     font.master(master).ok().and_then(|m| m.user_data.get(FILTERS_KEY)).or_else(|| font.info.user_data.get(FILTERS_KEY))
 }
 
 /// The component filters of the filter list of `master`, else of the font.
-fn source_filters(font: &Font, master: &str, warnings: &mut Vec<String>) -> SourceFilters {
-    match filter_setting(font, master) {
-        Some(setting) => read_filters(setting, warnings),
-        None => SourceFilters::default(),
-    }
-}
-
-fn read_filters(setting: &Value, warnings: &mut Vec<String>) -> SourceFilters {
+fn source_filters(font: &Font, master: &str) -> SourceFilters {
     let mut out = SourceFilters::default();
-    for (key, scope) in filter_entries(setting, &in_ufo2ft, warnings) {
-        match key.as_str() {
-            "decomposeComponents" => out.decompose.push(scope),
-            "decomposeTransformedComponents" => out.decompose_transformed.push(scope),
-            "flattenComponents" => out.flatten.push(scope),
+    let Some(setting) = filter_setting(font, master) else { return out };
+    for entry in filter_entries(setting, &in_ufo2ft, &mut Vec::new()) {
+        match entry.key.as_str() {
+            "decomposeComponents" => out.decompose.push(entry.scope),
+            "decomposeTransformedComponents" => out.decompose_transformed.push(entry.scope),
+            "flattenComponents" => out.flatten.push(entry.scope),
             _ => {}
         }
     }
@@ -406,28 +407,42 @@ fn read_filters(setting: &Value, warnings: &mut Vec<String>) -> SourceFilters {
 
 /// The scopes of the entries of filter `key` (spelled as [`filter_key`] gives it) in the filter
 /// list of `master`, else of the font; empty when the filter is not listed. Problems with the
-/// list are left to [`apply`] to report.
+/// list are left to [`crate::source_filters::apply`] to report.
 pub(crate) fn listed_filter(font: &Font, master: &str, key: &str) -> Vec<Scope> {
     let Some(setting) = filter_setting(font, master) else { return Vec::new() };
-    filter_entries(setting, &in_ufo2ft, &mut Vec::new()).into_iter().filter(|(k, _)| k == key).map(|(_, scope)| scope).collect()
+    filter_entries(setting, &in_ufo2ft, &mut Vec::new()).into_iter().filter(|e| e.key == key).map(|e| e.scope).collect()
 }
 
 /// Entries of ufo2ft's own filters: its namespace, or none.
-fn in_ufo2ft(_: &str, namespace: Option<&Value>) -> bool {
+pub(crate) fn in_ufo2ft(_: &str, namespace: Option<&Value>) -> bool {
     namespace.is_none_or(|n| n.as_str() == Some("ufo2ft.filters"))
 }
 
+/// One entry of a filter list.
+pub(crate) struct FilterEntry<'a> {
+    /// The filter, spelled as [`filter_key`] gives it.
+    pub key: String,
+    /// The filter as the list names it.
+    pub name: &'a str,
+    /// The glyphs it reaches.
+    pub scope: Scope,
+    /// It runs before the built-in outline steps, not after them.
+    pub pre: bool,
+    /// Its options given by position (`args`) and by name (`kwargs`).
+    pub args: Option<&'a Value>,
+    pub options: Option<&'a Value>,
+}
+
 /// The entries of a filter list that `wanted` takes (by the filter's key and the entry's
-/// namespace), in list order: each filter's key and the glyphs it reaches.
-fn filter_entries(setting: &Value, wanted: &dyn Fn(&str, Option<&Value>) -> bool, warnings: &mut Vec<String>) -> Vec<(String, Scope)> {
+/// namespace), in list order; none when it is not a list. An entry whose glyph lists cannot be
+/// used is left out, with a warning.
+pub(crate) fn filter_entries<'a>(
+    setting: &'a Value,
+    wanted: &dyn Fn(&str, Option<&Value>) -> bool,
+    warnings: &mut Vec<String>,
+) -> Vec<FilterEntry<'a>> {
     let mut out = Vec::new();
-    let Some(entries) = setting.as_array() else {
-        warnings.push(format!("the filter list ({FILTERS_KEY}) is not a list, so its component filters were not applied"));
-        return out;
-    };
-    if entries.items.len() > MAX_FILTERS {
-        warnings.push(format!("the filter list ({FILTERS_KEY}) has {} entries; only the first {MAX_FILTERS} were read", entries.items.len()));
-    }
+    let Some(entries) = setting.as_array() else { return out };
     for entry in entries.items.iter().take(MAX_FILTERS) {
         let Some(dict) = entry.as_dict() else { continue };
         let Some(name) = dict.get("name").and_then(Value::as_str) else { continue };
@@ -436,7 +451,14 @@ fn filter_entries(setting: &Value, wanted: &dyn Fn(&str, Option<&Value>) -> bool
             continue;
         }
         match scope(dict.get("include"), dict.get("exclude")) {
-            Ok(s) => out.push((key, s)),
+            Ok(scope) => out.push(FilterEntry {
+                key,
+                name,
+                scope,
+                pre: dict.get("pre").and_then(param_flag).unwrap_or(false),
+                args: dict.get("args"),
+                options: dict.get("kwargs"),
+            }),
             Err(why) => warnings.push(format!("the {name} filter was not applied: {why}")),
         }
     }
@@ -444,7 +466,7 @@ fn filter_entries(setting: &Value, wanted: &dyn Fn(&str, Option<&Value>) -> bool
 }
 
 /// A filter name as ufo2ft looks up its module: spaces dropped, the first letter lowercase.
-fn filter_key(name: &str) -> String {
+pub(crate) fn filter_key(name: &str) -> String {
     let mut letters = name.chars().filter(|c| *c != ' ');
     match letters.next() {
         Some(first) => first.to_lowercase().chain(letters).collect(),

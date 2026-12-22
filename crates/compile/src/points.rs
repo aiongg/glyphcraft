@@ -28,6 +28,7 @@ use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
 use crate::outline::{self, Flavour, Prepared};
+use crate::source_filters::OutlineFilters;
 use crate::{CompileError, MAX_EXPANDED_ELEMENTS, MAX_TT_POINTS, Options};
 
 /// How far, in font units, an exported point may lie from a source node and still be that
@@ -544,6 +545,8 @@ fn chord_crossing(nodes: &[Vec<(Point, bool)>], a: NodeRef, b: NodeRef) -> Optio
 /// are not applied. `None` for a glyph that exports as a composite or without an outline.
 pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Options) -> Result<Option<GlyphPointMap>, CompileError> {
     let mut warnings = Vec::new();
+    let filtered = crate::source_filters::apply(font, &mut warnings)?;
+    let font: &Font = &filtered;
     let (source, prepared) = crate::sources_at(font, target, &mut warnings)?;
     let resolved = crate::drawing::resolve(&prepared, target)?;
     // The glyph and every glyph it uses, so decomposition finds them.
@@ -562,6 +565,8 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
     }
     let mut subset: Vec<ResolvedGlyph> = wanted.into_iter().cloned().collect();
     crate::components_opt::erase_corners(Some(&*source), &resolved.master, &mut subset, &options.components)?;
+    let filters = |pre: bool| OutlineFilters::of(Some(&*source), &resolved.master, pre);
+    filters(true).run_on_glyphs(&mut subset, None, &mut warnings);
     let settings = outline::Settings {
         flavour: Flavour::TrueType,
         tolerance: options.conversion_tolerance(&resolved),
@@ -573,7 +578,7 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
         overlap_time_limit: options.overlap_time_limit,
         single_precision: false,
     };
-    let outlines = outline::prepare(&subset, &settings, &mut warnings)?;
+    let outlines = outline::prepare_filtered(&subset, &settings, &filters(false), &mut warnings)?;
     let Some(prepared) = outlines.first() else { return Ok(None) };
     let hint_settings = crate::tt_hints::settings_for(&source, &resolved, &mut warnings);
     let Some(g) = source.glyph(glyph) else { return Ok(None) };

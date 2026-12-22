@@ -474,6 +474,11 @@ bundled, the file says so in its header and the project is listed here with its 
   (crates/io-ufo/src/public_info.rs), glyphsLib 6.15.0's builder/instances.py (Apache License 2.0)
   and fontTools' designspaceLib rule evaluation (MIT License).
 
+  The source filters (crates/compile/src/source_filters.rs, P12.tests.13) are ported from ufo2ft
+  3.9.1's filters/transformations.py, dottedCircle.py, sortContours.py, reverseContourDirection.py
+  and base.py and preProcessor.py (MIT License); their tests and those of
+  crates/compile/src/tests/ufo2ft.rs take cases from ufo2ft's tests/filters and
+  tests/{outlineCompiler,preProcessor,fontInfoData,instructionCompiler}_test.py (commit 541fd0e).
   The VORG and meta tables of crates/compile/src/extras.rs (M12.42) follow ufo2ft's
   outlineCompiler.py (setupTable_VORG, setupTable_meta) and glyphsLib's meta Table conversion
   (MIT License and Apache License 2.0).

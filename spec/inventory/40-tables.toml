@@ -677,6 +677,23 @@ ref = "fontmake USAGE.md (Included filters)"
 status = "docs"
 
 [[behavior]]
+id = "compile.sourceFilters"
+area = "compile"
+milestone = "M2"
+summary = "A source's ufo2ft filter list (com.github.googlei18n.ufo2ft.filters in a UFO's or designspace's lib, or in a master's or the font's user data) can also ask for outline filters: transformations (OffsetX, OffsetY, ScaleX, ScaleY, Slant and the height that stays in place), dottedCircle (draws U+25CC when the font has none and gives it an anchor for every mark), sortContours (by the box of each contour's points) and reverseContourDirection. Entries with pre run before the built-in outline steps, the others after them; include and exclude limit them to glyphs. A transformation reaches outlines, components, anchors and advances, and a component whose base glyph is transformed too is adjusted so that nothing is transformed twice."
+ref = "ufo2ft 3.9.1 filters/__init__.py (loadFilters), filters/base.py, filters/transformations.py, filters/dottedCircle.py, filters/sortContours.py, filters/reverseContourDirection.py, preProcessor.py; ufo2ft tests/filters at 541fd0e"
+status = "docs"
+notes = "Built in P12.tests.13 (`glyphcraft_compile::source_filters`) for static fonts, variable fonts, interpolatable masters and the compile plan. transformations and dottedCircle run on the source, on every layer of the master whose list has them, so marks, advances and an interpolated instance follow; the kerning is not scaled, as in ufo2ft. In a variable font sortContours gives every master the default master's contour order, where ufo2ft sorts each master by itself and the masters can stop being compatible. removeOverlaps, cubicToQuadratic, explodeColorLayerGlyphs, explicitClosingLine, skipExportGlyphs and filters of other packages are not applied from the list; each is named in a warning. The component filters are `compile.decomposeAllComponents`, `compile.decomposeTransformedComponents` and `compile.flattenNestedComponents`."
+guesses = [
+  "transformations runs before components are drawn in even without pre, so a glyph it leaves out moves with a component it reaches in both outline formats; ufo2ft moves it in a TrueType font and leaves it in a CFF font, where the component is contours by then.",
+  "An entry with an option the filter does not have, or a value it cannot use, is left out with a warning; ufo2ft stops the build.",
+  "A slant does not change the advance; ufo2ft adds the slanted advance height to it.",
+  "A stem hint stored as a position, and interpolation curves on nodes, are left out of transformed layers; the vertical origin is kept.",
+  "A dotted circle listed for one master of a font is drawn on all of them, so that they stay compatible.",
+  "sortContours without pre compares the contours before the curve conversion, so TrueType and CFF fonts get the same order; ufo2ft compares the converted contours of a TrueType font.",
+]
+
+[[behavior]]
 id = "compile.pruneMissingComponents"
 area = "compile"
 milestone = "M2"
@@ -826,12 +843,11 @@ notes = "Built in M6.16 (`glyphcraft_compile::components_opt`). fontc 1.0.0 deco
 id = "compile.componentFlags"
 area = "compile"
 milestone = "M2"
-summary = "Composite components are written with ROUND_XY_TO_GRID set (fontc, citing ufo2ft's default) unless the source's public.truetype.roundOffsetToGrid is false for the component. A component with public.truetype.useMyMetrics true gets USE_MY_METRICS and no other component gets it automatically; false keeps it off that component. A glyph marked with public.truetype.overlap gets OVERLAP_COMPOUND on its first component. Offsets are rounded half-up to integers and transform values are rounded in double precision before conversion to F2Dot14."
-ref = "fontc fontbe/src/glyphs.rs (create_component_ref_gid); runs of fontc 1.0.0 on the corpus (M2.1); UFO 3 GLIF lib public keys (public.objectLibs, public.truetype.*); ufo2ft outlineCompiler.py"
+summary = "Composite components are written with ROUND_XY_TO_GRID set (fontc, citing ufo2ft's default) unless the source's public.truetype.roundOffsetToGrid is false for the component. The first component with public.truetype.useMyMetrics true gets USE_MY_METRICS; once any component states the key, true or false, no component gets the flag automatically. A glyph marked with public.truetype.overlap gets OVERLAP_COMPOUND on its first component. Offsets are rounded half-up to integers and transform values are rounded in double precision before conversion to F2Dot14."
+ref = "fontc fontbe/src/glyphs.rs (create_component_ref_gid); runs of fontc 1.0.0 on the corpus (M2.1); UFO 3 GLIF lib public keys (public.objectLibs, public.truetype.*); ufo2ft instructionCompiler.py (_set_composite_flags) and its tests"
 status = "observed"
 notes = "H10.ufo.1: the keys are read from the source glyph's layer at the drawn master (the UFO reader keeps them as layer user data), each component's under its identifier in public.objectLibs (`glyphcraft_compile::ufo_flags`). They apply only while the written components are the source's, same bases in the same order; a composite whose components were decomposed or flattened on the way takes the defaults. A useMyMetrics component whose advance differs from the glyph's is written as stated, with a warning."
 guesses = [
-  "A component with useMyMetrics true stops the automatic choice for the whole glyph, so at most the stated components carry the flag.",
   "useMyMetrics true is honoured in variable fonts too, where the automatic choice is off.",
   "public.truetype.overlap in a component's entry marks the glyph as overlapping, so the flag goes on the first component as the glyph key puts it.",
 ]
@@ -1117,6 +1133,7 @@ milestone = "M2"
 summary = "fontc and fontmake write each name once, on the Windows platform with language 0x409 and encoding 1, or encoding 10 when the string contains a character outside the BMP. makeotf writes Windows and Macintosh records by default (-omitMacNames for Windows only). Our default is Windows only, with Mac records as an export option."
 ref = "fontc fontir/src/ir/static_metadata.rs (NameKey); AFDKO python/afdko/makeotf.py (-omitMacNames, -useMacNames), hotconv/name.cpp"
 status = "docs"
+notes = "ufo2ft after 3.9.1 writes encoding 1 for every string (its tests at 541fd0e); fontc 1.0.0 and ufo2ft 3.9.1 write 10 for a string with a character outside the BMP, and so does GlyphCraft."
 
 [[behavior]]
 id = "compile.nameFallbacks"
@@ -1359,9 +1376,10 @@ status = "observed"
 id = "compile.underlineDefaults"
 area = "compile"
 milestone = "M2"
-summary = "Default underline thickness 50 and position -100 for a .glyphs source (fixed values, as glyphsLib and fontc use); ufo2ft's are 0.05 em and -0.075 em, which the UFO reader stores as parameters when a UFO has no value, so the compiler applies the .glyphs defaults to every model."
-ref = "fontc fontir/src/ir.rs (populate_defaults); runs of fontc 1.0.0 on the corpus (M2.2)"
+summary = "Default underline thickness 50 and position -100 for a .glyphs source (fixed values, as glyphsLib and fontc use); ufo2ft's are 0.05 em and -0.075 em, which the UFO reader stores as parameters when a UFO has no value, so the compiler applies the .glyphs defaults to every model. The lib key public.openTypePostUnderlinePosition gives the position in post alone; the CFF position is then fontinfo.plist's, or half the line's thickness below the key's value when the UFO states none."
+ref = "fontc fontir/src/ir.rs (populate_defaults); runs of fontc 1.0.0 on the corpus (M2.2); ufo2ft 3.9.1 outlineCompiler.py (setupTable_post, setupTable_CFF)"
 status = "observed"
+notes = "P12.tests.13: the lib key is read from the drawn master's user data (`glyphcraft_compile::drawing::POST_UNDERLINE_POSITION`); a project compile does not read it, as AFDKO does not."
 
 [[behavior]]
 id = "compile.caretSlopeDefaults"

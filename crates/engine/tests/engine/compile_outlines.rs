@@ -64,6 +64,33 @@ fn glyphs_builds_the_named_glyphs_with_notdef_and_their_components() {
     assert!(e.contains("Nothing"), "{e}");
 }
 
+/// The source's `transformations` and `dottedCircle` filters run once on the way to the font and to the plan.
+#[test]
+fn the_filter_list_of_the_source_is_applied_once() {
+    let dir = temp("filters");
+    let mut s = composites();
+    let list = "({name = transformations; kwargs = {ScaleX = 50;};}, {name = dottedCircle; pre = 1;}, {name = removeOverlaps;})";
+    s.edit("fixture", |f| {
+        f.glyph_mut("A").unwrap().layers[0].width = 600.0;
+        let list = model::plist::openstep::parse_value(list).unwrap();
+        std::sync::Arc::make_mut(&mut f.info).user_data.0.insert("com.github.googlei18n.ufo2ft.filters", list);
+        Ok(())
+    })
+    .unwrap();
+    let out = dir.join("Filters.ttf");
+    let bytes = build(&mut s, &out, json!({}));
+    let font = skrifa::FontRef::new(&bytes).unwrap();
+    assert_eq!(font.maxp().unwrap().num_glyphs(), 6, ".notdef, the four glyphs and the dotted circle");
+    assert_eq!(font.hmtx().unwrap().advance(skrifa::raw::types::GlyphId::new(1)), Some(300));
+    let report = run(&mut s, "font.compile", json!({ "formats": ["ttf"] }));
+    let warnings = report["warnings"].to_string();
+    assert_eq!(warnings.matches("the removeOverlaps filter").count(), 1, "{report}");
+    let plan = run(&mut s, "font.compilePlan", json!({ "formats": ["ttf"], "sections": ["glyphOrder"] }));
+    assert_eq!(plan["glyphOrder"].as_array().unwrap().last(), Some(&json!("uni25CC")), "{plan}");
+    assert!(s.font().unwrap().glyph("uni25CC").is_none(), "the document is not changed");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn notdef_replace_draws_a_new_notdef() {
     let dir = temp("notdef");

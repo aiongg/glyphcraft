@@ -13,7 +13,7 @@
 //! | `Notice`, `Copyright` | the trademark and the copyright, `©` spelt `Copyright`, then reduced to printable ASCII ([`postscript_string`]); empty when the source has none |
 //! | `FullName`, `FamilyName` | the PostScript full name, else the typographic family and subfamily of the `name` table; the typographic family |
 //! | `Weight` | the PostScript weight name, only when the source sets it |
-//! | `isFixedPitch`, `ItalicAngle`, `UnderlinePosition`, `UnderlineThickness` | as `post` writes them; the angle always as a real number |
+//! | `isFixedPitch`, `ItalicAngle`, `UnderlinePosition`, `UnderlineThickness` | as `post` writes them, except the position of a source that states one for `post` alone ([`crate::drawing::POST_UNDERLINE_POSITION`]); the angle always as a real number |
 //! | `FontMatrix` | `1/upem` (left out at 1000 units per em, where it is the default) |
 //! | blue zones | the master's alignment zones as blue values, rounded; Family Alignment Zones (a UFO's family blues) as family blues by the same rule; with any of them, and only then, `BlueFuzz` (1 by default), `BlueShift` (7), `BlueScale` (0.037) and `ForceBold`. The two defaults are the handbook's; the reference compiler writes BlueFuzz 0 and `3 / (4 × tallest zone)` (`docs/spec/40-compile.md` § 4a) |
 //! | hints | each glyph's manual PostScript hints, else with Autohint on the autohinter's ([`cff_hints`]), unless Export PostScript Hints is off |
@@ -369,7 +369,7 @@ pub(crate) fn top_dict(font: &Resolved, info: &Info, project: Option<&crate::mak
         weight: weight.map(|w| ascii(&w, "the weight name", warnings)),
         is_fixed_pitch: Number::Int(i64::from(info.fixed_pitch)),
         italic_angle: Number::Real(info.italic_angle),
-        underline_position: Number::Int(ot_round(m.underline_position) as i64),
+        underline_position: Number::Int(ot_round(m.cff_underline_position) as i64),
         underline_thickness: Number::Int(ot_round(m.underline_thickness) as i64),
         font_matrix: [scale, Number::Int(0), Number::Int(0), scale, Number::Int(0), Number::Int(0)],
         ..TopDict::default()
