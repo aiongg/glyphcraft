@@ -330,3 +330,31 @@ fn build_groups_reports_progress_and_a_cancel_changes_nothing() {
     assert_eq!(seen.last(), Some(&(8, 8)), "{seen:?}");
     assert!(seen.windows(2).all(|w| w[0].0 < w[1].0));
 }
+
+/// A distance equal to the gap needs no kerning: the stored pair goes, unless a group pair would then apply.
+#[test]
+fn kern_to_distance_removes_a_pair_that_becomes_needless() {
+    let mut s = Session::with_document();
+    draw(&mut s, "l", &[rect(50.0, 0.0, 150.0, 700.0)], 200.0);
+    draw(&mut s, "i", &[rect(30.0, 0.0, 130.0, 500.0)], 160.0);
+    let to = |distance: i32, apply: bool| json!({"pairs": [["l", "i"]], "distance": distance, "apply": apply});
+    run(&mut s, "kerning.kernToDistance", to(20, true));
+    assert_eq!(kern(&s, "l", "i"), Some(-60.0));
+    let out = run(&mut s, "kerning.kernToDistance", to(80, false));
+    assert_eq!((&out["pairs"][0]["removed"], &out["rows"][0]["new"]), (&json!(true), &Value::Null), "{out}");
+    undo_restores(&mut s, "kerning.kernToDistance", to(80, true));
+    assert_eq!(kern(&s, "l", "i"), None);
+
+    // With a group pair on the same two glyphs, the 0 is an exception and stays.
+    run(&mut s, "kerning.kernToDistance", to(20, true));
+    s.edit("groups", |f| {
+        f.glyph_mut("l")?.kern_groups.right = Some("l".into());
+        f.glyph_mut("i")?.kern_groups.left = Some("i".into());
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "kerning.kernToDistance", json!({"pairs": [["@l", "@i"]], "distance": 50}));
+    let out = run(&mut s, "kerning.kernToDistance", to(80, true));
+    assert_eq!(out["pairs"][0].get("removed"), None, "{out}");
+    assert_eq!(kern(&s, "l", "i"), Some(0.0));
+}
