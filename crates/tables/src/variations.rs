@@ -548,7 +548,9 @@ fn cross_axis_store(
         .zip(&outputs)
         .map(|(vi, vo)| vi.iter().zip(vo).map(|(i, o)| o.map_or(0.0, |o| f64::from(f2dot14(o - i.unwrap_or(0.0)).to_bits()))).collect())
         .collect();
-    let deltas = model.deltas(&masters).map_err(model_error)?;
+    // Each delta is rounded, halves to even, before the later ones are taken from it, as fontTools'
+    // `storeMasters` does.
+    let deltas = model.deltas_with(&masters, f64::round_ties_even).map_err(model_error)?;
     let regions = model.regions();
     if regions.len() != deltas.len() {
         return Err(TablesError::Unsupported("cross-axis mappings (the variation model gives no regions)".into()));
@@ -563,7 +565,7 @@ fn cross_axis_store(
             .skip(1)
             .map(|(region, d)| {
                 let coords = region.0.iter().map(|r| RegionAxisCoordinates::new(f2dot14(r.start), f2dot14(r.peak), f2dot14(r.end))).collect();
-                let delta = ot_round(d.get(a).copied().unwrap_or(0.0)).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+                let delta = d.get(a).copied().unwrap_or(0.0).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
                 (VariationRegion::new(coords), delta)
             })
             .collect();
