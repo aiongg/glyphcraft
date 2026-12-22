@@ -1353,10 +1353,11 @@ the binary only; compilation never changes the source.
     report names each extrapolated instance, and variable fonts leave such instances out (§ 4a).
 16. **VORG, hdmx in write-fonts.** Both have generated code that is not compiled into 0.54.0.
     Check newer write-fonts releases before writing our own.
-17. **STAT format 4.** write-fonts can write it and fontc does not emit it; decide whether our
-    Font Info exposes multi-axis labels.
-    **For M9:** not written, as fontc; STAT comes from the derivation fontc and glyphsLib share
-    (`docs/plans/M9.md` § 3).
+17. **STAT format 4.** Answered: the font keeps names for combinations of axis values, read from
+    and written to a designspace's `<labels>`, edited with `font.statLabels.set` and compiled as
+    format 4, as fontTools' `varLib.stat` does. The other axis values come from the derivation fontc
+    and glyphsLib share (`docs/plans/M9.md` § 3). The reference app has no such list, so a `.glyphs`
+    file keeps them under the `org.glyphcraft.locationLabels` user data key.
 18. **GDEF class inference.** fontc infers base and ligature classes from anchors for Glyphs
     sources only. Our native sources carry Glyphs-style categories, so we need to state which rule
     applies to them and to UFO imports.
