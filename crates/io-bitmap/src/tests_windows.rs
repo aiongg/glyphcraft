@@ -262,7 +262,9 @@ fn fon_holds_every_strike_and_reads_back() {
 
 #[test]
 fn hostile_fon_files_are_refused_with_a_message() {
-    let good = write_fon(&[strike(9), strike(10)]).unwrap().bytes;
+    // The format holds no strike whose cell is shorter than its size.
+    let ten = BitmapFont { ascent: 8, ..strike(10) };
+    let good = write_fon(&[strike(9), ten]).unwrap().bytes;
     for len in 0..good.len() {
         let _ = read_fon(&good[..len]);
     }
