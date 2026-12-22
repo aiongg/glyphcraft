@@ -35,7 +35,7 @@ use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, VIRTUAL_MASTER};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
     Axis, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef, NumberDef,
-    Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys,
+    Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
 
@@ -923,6 +923,7 @@ fn assemble(
         }
         m.location = location(src);
         m.metric_values = values_for(metrics.as_slice(), src.font.metrics.as_slice(), src.master.metric_values.as_slice(), same_metric);
+        guide_data::renumber_lines(&mut m, |i| src.font.metrics.get(i).and_then(|d| metrics.iter().position(|o| same_metric(o, d))));
         m.stem_values = values_for(stems.as_slice(), src.font.stems.as_slice(), src.master.stem_values.as_slice(), same_stem);
         m.number_values = values_for(numbers.as_slice(), src.font.numbers.as_slice(), src.master.number_values.as_slice(), same_number);
         // The master belongs to the new document, not to the file it came from.

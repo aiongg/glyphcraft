@@ -10,9 +10,10 @@
 use std::sync::Arc;
 
 use glyphcraft_geom::round_to_grid;
+use glyphcraft_model::guide_data::{self, Link};
 use glyphcraft_model::guide_follow::{self, Reference};
 use glyphcraft_model::shown_metrics::{self, param_number, script_param};
-use glyphcraft_model::{Font, Guide, LayerParts, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, metric};
+use glyphcraft_model::{Font, Guide, LayerParts, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, metric};
 use serde_json::{Value, json};
 
 use super::common::grid;
@@ -62,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Global Guide",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\", index}…]} move local guides to the layer's master, keeping their position in this layer and their properties. A locked guide or a locked glyph refuses it → {selection: {glyph, layer, guides: [{scope: \"global\", index}…]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"local\", index}…]} move local guides to the layer's master, keeping their position in this layer and their properties; a power guide stays linked to its nodes when the layer is a master layer (foreground), else its links go. A locked guide or a locked glyph refuses it → {selection: {glyph, layer, guides: [{scope: \"global\", index}…]}}",
             has_doc,
             make_global
         )
@@ -73,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Local Guide",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"global\", index}…]} move global guides from the master to this layer, keeping their position in it and their properties. A locked guide or a locked glyph refuses it → {selection: {glyph, layer, guides: [{scope: \"local\", index}…]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guides: [{scope: \"global\", index}…]} move global guides from the master to this layer, keeping their position in it and their properties; a power guide keeps its links to this glyph when the layer is a master layer (foreground), the others go. A locked guide or a locked glyph refuses it → {selection: {glyph, layer, guides: [{scope: \"local\", index}…]}}",
             has_doc,
             make_local
         )
@@ -471,9 +472,10 @@ fn move_scope(s: &mut Session, p: &Value, id: &'static str, label: &str, from: G
     }
     t.layer = Some(t.layer_id(s.font()?)?);
     let (to, first, count) = s.edit(label, |font| {
-        let (master, width) = {
+        let (master, width, shared) = {
             let r = t.resolve(font)?;
-            (r.master.id.clone(), r.layer.width)
+            // A global guide's links name nodes of master layers' foregrounds.
+            (r.master.id.clone(), r.layer.width, r.layer.is_master_layer() && t.side == LayerSide::Foreground)
         };
         let mut moved = take(font, &t, &master, &p, from)?;
         let to = match from {
@@ -484,6 +486,7 @@ fn move_scope(s: &mut Session, p: &Value, id: &'static str, label: &str, from: G
             if !guide_follow::rehold(g, from.into(), to.into(), width) {
                 return Err(p.bad(format!("a guide would lie further than {MAX_COORDINATE} from the middle of the width, which it would count from")));
             }
+            relink(g, to, &t.glyph, shared).map_err(|m| p.bad(m))?;
         }
         let count = moved.len();
         match from {
@@ -493,6 +496,22 @@ fn move_scope(s: &mut Session, p: &Value, id: &'static str, label: &str, from: G
     })?;
     t.guides = (first..first.saturating_add(count)).map(|index| GuideRef { scope: to, index }).collect();
     Ok(json!({"selection": t.to_json()}))
+}
+
+/// Gives the power-guide links of a guide that `glyph`'s layer passes to the scope `to`, or takes over, the form they
+/// have there: a global guide's name the glyph. A local guide keeps the links to its own glyph. None are left when the
+/// layer side is not one a global guide's links reach (`shared`).
+fn relink(g: &mut Guide, to: GuideScope, glyph: &str, shared: bool) -> std::result::Result<(), String> {
+    let links = guide_data::links(g);
+    if links.is_empty() {
+        return Ok(());
+    }
+    let kept: Vec<Link> = links
+        .into_iter()
+        .filter(|l| shared && l.glyph.as_deref() == (to == GuideScope::Local).then_some(glyph))
+        .map(|l| Link { glyph: (to == GuideScope::Global).then(|| glyph.to_string()), ..l })
+        .collect();
+    guide_data::set_links(g, &kept)
 }
 
 // ── changing guides ─────────────────────────────────────────────────────────────────────────────
