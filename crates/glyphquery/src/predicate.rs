@@ -22,7 +22,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use glyphcraft_model::{Alignment, Font, Glyph, Layer, Shape};
+use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
 use regex::{Regex, RegexBuilder};
 
 use crate::hints::{self, HintFamily};
@@ -191,6 +191,15 @@ pub enum Attr {
     HasBackgroundImage,
     /// The glyph is not in the environment's incompatible set (`Env::with_incompatible`).
     MasterCompatible,
+    /// When the glyph was last changed, compared as a date.
+    LastChange,
+    /// The glyph is a corner component: its name begins with `_corner.`.
+    IsCornerGlyph,
+    /// The characters the glyph stands for: its code point, else those of the parts of its name
+    /// before the first dot.
+    BaseString,
+    /// The glyph's glyph data record written as the data file writes an entry.
+    GlyphDataEntryString,
     /// Any of the glyph's kerning groups is set.
     HasKerningGroups,
     /// A yes-or-no property read from the glyph's layers or metadata.
@@ -255,6 +264,9 @@ pub enum Flag {
     /// Smart-glyph properties or pole layers.
     IsSmartGlyph,
     Locked,
+    /// Every master layer takes its width from automatic alignment: it holds aligned components
+    /// and no paths.
+    HasAlignedWidth,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -298,20 +310,9 @@ pub const CASE_VALUES: &[&str] = &["noCase", "upper", "lower", "smallCaps", "min
 /// The direction values `direction` compares with.
 pub const DIRECTION_VALUES: &[&str] = &["LTR", "RTL", "BIDI", "VTR", "VTL"];
 
-/// Glyph properties of the reference's scripting interface that describe editor state or need
-/// work GlyphCraft does not do while filtering.
-const NOT_YET: &[&str] = &[
-    "mastersCompatible",
-    "changeCount",
-    "lastChange",
-    "justLocked",
-    "outlineHasChanges",
-    "hasAlignedWidth",
-    "isCornerGlyph",
-    "isHangulKeyGlyph",
-    "baseString",
-    "glyphDataEntryString",
-];
+/// Glyph properties of the reference's scripting interface that describe the state of an
+/// editing window, or a script GlyphCraft does not model.
+const NOT_YET: &[&str] = &["changeCount", "justLocked", "outlineHasChanges", "isHangulKeyGlyph"];
 
 /// The key paths with a fixed meaning, and the attribute each reads. Several spellings of the
 /// reference's scripting interface read the same attribute.
@@ -352,6 +353,12 @@ const PATHS: &[(&str, Attr)] = &[
     ("metricsKeysInvalid", Attr::MetricsKeysInvalid),
     ("hasBackgroundImage", Attr::HasBackgroundImage),
     ("masterCompatible", Attr::MasterCompatible),
+    ("mastersCompatible", Attr::MasterCompatible),
+    ("lastChange", Attr::LastChange),
+    ("isCornerGlyph", Attr::IsCornerGlyph),
+    ("baseString", Attr::BaseString),
+    ("glyphDataEntryString", Attr::GlyphDataEntryString),
+    ("hasAlignedWidth", Attr::Flag(Flag::HasAlignedWidth)),
     ("hasKerningGroups", Attr::HasKerningGroups),
     ("isAligned", Attr::Flag(Flag::IsAligned)),
     ("hasHints", Attr::Flag(Flag::HasHints)),
@@ -403,6 +410,8 @@ enum Kind {
     Choice(&'static [&'static str]),
     Number,
     Bool,
+    /// Compared in time order with a date written `YYYY-MM-DD`, optionally with a time.
+    Date,
 }
 
 impl Attr {
@@ -450,7 +459,10 @@ impl Attr {
             | Attr::SortName
             | Attr::Description
             | Attr::KerningGroup(_)
-            | Attr::MetricsKey(_) => Kind::Text,
+            | Attr::MetricsKey(_)
+            | Attr::BaseString
+            | Attr::GlyphDataEntryString => Kind::Text,
+            Attr::LastChange => Kind::Date,
             Attr::Tags => Kind::TextList,
             Attr::Case => Kind::Choice(CASE_VALUES),
             Attr::Direction => Kind::Choice(DIRECTION_VALUES),
@@ -462,6 +474,7 @@ impl Attr {
             | Attr::MetricsKeysInvalid
             | Attr::HasBackgroundImage
             | Attr::MasterCompatible
+            | Attr::IsCornerGlyph
             | Attr::HasKerningGroups
             | Attr::Flag(_)
             | Attr::Layer(
@@ -613,6 +626,24 @@ impl Expr {
         }
     }
 
+    /// Whether a test of the expression reads `attr`, so a caller can work out facts only a
+    /// predicate that asks for them needs (the compatibility check for `mastersCompatible`).
+    pub fn reads(&self, attr: &Attr) -> bool {
+        let mut stack = vec![self];
+        while let Some(e) = stack.pop() {
+            match e {
+                Expr::All(v) | Expr::Any(v) => stack.extend(v.iter()),
+                Expr::Not(inner) => stack.push(inner),
+                Expr::Test(t) => {
+                    if &t.attr == attr {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// The class names `name in class(…)` tests read, each once, in the order they appear.
     pub fn classes(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
@@ -636,6 +667,8 @@ impl Expr {
 /// An attribute's value for one glyph.
 enum Val<'s> {
     Text(Option<Cow<'s, str>>),
+    /// A date as [`date_key`] writes it.
+    Date(Option<String>),
     List(&'s [String]),
     Choice(&'s str),
     /// `None`: no value. A colour given as RGBA, not as a label number, reads as NaN, which equals
@@ -705,7 +738,80 @@ fn flag(f: Flag, g: &Glyph, font: &Font) -> bool {
         Flag::IsFullColorGlyph => any_layer(&|l| l.info.attrs.full_color),
         Flag::IsSmartGlyph => !g.info.parts.is_empty() || any_layer(&|l| !l.info.attrs.smart_poles.is_empty()),
         Flag::Locked => g.info.locked,
+        Flag::HasAlignedWidth => {
+            let mut masters = g.layers.iter().filter(|l| l.is_master_layer()).peekable();
+            masters.peek().is_some() && masters.all(|l| layer_aligned(font, l) && !layer_has_paths(l))
+        }
     }
+}
+
+fn layer_has_paths(layer: &Layer) -> bool {
+    layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)))
+}
+
+/// The characters `glyph` stands for: its first code point, else the code points the glyph data
+/// gives the `_`-separated parts of its name before the first dot (`f_i.alt` → `fi`); none when
+/// a part has no code point.
+fn base_string(glyph: &Glyph, env: &Env) -> Option<String> {
+    if let Some(c) = glyph.unicodes.first().and_then(|&u| char::from_u32(u)) {
+        return Some(c.to_string());
+    }
+    let base = glyph.name.split('.').next().unwrap_or_default();
+    let mut out = String::new();
+    for part in base.split('_').filter(|p| !p.is_empty()) {
+        out.push(env.data.lookup(part, &[]).unicode.and_then(|u| char::from_u32(u.value))?);
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// The glyph's record as a line of the glyph data file: code point, name, then the category,
+/// subcategory, case, script, production name and description that apply, each one present.
+fn glyph_data_entry(glyph: &Glyph, props: &GlyphProps) -> String {
+    let escape = |v: &str| v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let mut out = String::from("<glyph");
+    if let Some(u) = glyph.unicodes.first().copied().or(props.data_unicode) {
+        out.push_str(&format!(" unicode=\"{u:04X}\""));
+    }
+    out.push_str(&format!(" name=\"{}\"", escape(&glyph.name)));
+    let fields = [
+        ("category", props.category.as_deref()),
+        ("subCategory", props.sub_category.as_deref()),
+        ("case", props.case.as_deref()),
+        ("script", props.script.as_deref()),
+        ("production", props.production_name.as_deref()),
+        ("description", props.description.as_deref()),
+    ];
+    for (key, value) in fields {
+        if let Some(v) = value.filter(|v| !v.is_empty()) {
+            out.push_str(&format!(" {key}=\"{}\"", escape(v)));
+        }
+    }
+    out.push_str(" />");
+    out
+}
+
+/// A date as `lastChange` compares it, `YYYY-MM-DD HH:MM:SS`, from a date with an optional time
+/// (`2024-01-31`, `2024/01/31 12:00`, `2024-01-31 12:00:05 +0000`); a time zone is ignored.
+pub(crate) fn date_key(text: &str) -> Option<String> {
+    let text = text.trim();
+    let (date, rest) = text.split_once([' ', 'T']).unwrap_or((text, ""));
+    let num = |s: &str, len: usize, max: u32| -> Option<u32> {
+        if s.len() != len || !s.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        s.parse::<u32>().ok().filter(|v| *v <= max)
+    };
+    let mut d = date.split(['-', '/']);
+    let (y, m, day) = (num(d.next()?, 4, 9999)?, num(d.next()?, 2, 12)?, num(d.next()?, 2, 31)?);
+    let time = rest.split_whitespace().next().unwrap_or_default();
+    let mut t = time.split(':').filter(|p| !p.is_empty());
+    let h = t.next().map_or(Some(0), |p| num(p, 2, 23))?;
+    let min = t.next().map_or(Some(0), |p| num(p, 2, 59))?;
+    let sec = t.next().map_or(Some(0), |p| num(p, 2, 60))?;
+    if d.next().is_some() || t.next().is_some() || m == 0 || day == 0 {
+        return None;
+    }
+    Some(format!("{y:04}-{m:02}-{day:02} {h:02}:{min:02}:{sec:02}"))
 }
 
 /// The bounds (min x, min y, max x, max y) of `glyph`'s outline on `master`, components resolved
@@ -820,6 +926,10 @@ impl Test {
                 Val::Bool(g.layers.iter().any(|l| l.info.image.is_some() || l.info.background.as_ref().is_some_and(|b| b.image.is_some())))
             }
             Attr::MasterCompatible => Val::Bool(!env.is_incompatible(&g.name)),
+            Attr::LastChange => Val::Date(g.info.last_change.as_deref().and_then(date_key)),
+            Attr::IsCornerGlyph => Val::Bool(g.name.starts_with("_corner.")),
+            Attr::BaseString => owned(base_string(g, env)),
+            Attr::GlyphDataEntryString => owned(Some(glyph_data_entry(g, s.props(env)))),
             Attr::HasKerningGroups => Val::Bool(!g.kern_groups.is_empty()),
             Attr::Flag(f) => Val::Bool(flag(*f, g, env.font)),
             Attr::CountOfUnicodes => count(g.unicodes.len()),
@@ -875,6 +985,24 @@ impl Test {
                 (Op::Eq, Literal::Nil) => items.is_empty(),
                 (Op::InList, Literal::List(wanted)) => items.iter().any(|t| wanted.iter().any(|w| text_holds(Op::Eq, w, t))),
                 (op, value) => items.iter().any(|t| text_holds(op, value, t)),
+            },
+            Val::Date(v) => match (self.op, &self.value, v) {
+                (Op::Eq, Literal::Nil, v) => v.is_none(),
+                (Op::Ne, Literal::Nil, v) => v.is_some(),
+                (Op::Ne, Literal::Str(_), None) => true,
+                (op, Literal::Str(want), Some(have)) => {
+                    let order = have.as_str().cmp(want.as_str());
+                    match op {
+                        Op::Eq => order.is_eq(),
+                        Op::Ne => order.is_ne(),
+                        Op::Lt => order.is_lt(),
+                        Op::Le => order.is_le(),
+                        Op::Gt => order.is_gt(),
+                        Op::Ge => order.is_ge(),
+                        _ => false,
+                    }
+                }
+                _ => false,
             },
             Val::Choice(v) => match (self.op, &self.value) {
                 (Op::Eq, Literal::Str(want)) => v == want.as_str(),
@@ -978,6 +1106,12 @@ impl Test {
             (Kind::Number, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, v @ Literal::Num(_)) => v,
             (Kind::Number, Op::Eq | Op::Ne, v @ Literal::Nil) => v,
             (Kind::Number, _, _) => return refuse("number attributes take ==, !=, <, <=, > or >= and a number"),
+            (Kind::Date, Op::Eq | Op::Ne, v @ Literal::Nil) => v,
+            (Kind::Date, Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, Literal::Str(s)) => match date_key(&s) {
+                Some(key) => Literal::Str(key),
+                None => return refuse("a date is written \"YYYY-MM-DD\", optionally followed by a time \"HH:MM\" or \"HH:MM:SS\""),
+            },
+            (Kind::Date, _, _) => return refuse("dates take ==, !=, <, <=, > or >= and a date in quotes"),
             (Kind::Bool, Op::Eq | Op::Ne, v @ Literal::Bool(_)) => v,
             (Kind::Bool, _, _) => return refuse("yes-or-no attributes take == or != and true or false"),
         };
