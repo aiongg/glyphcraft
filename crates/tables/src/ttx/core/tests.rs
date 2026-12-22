@@ -528,3 +528,39 @@ fn split_dumps_write_parts_at_the_left_margin_and_glyphs_on_their_own() {
     let body = &a.1[a.1.find("    <TTGlyph").unwrap()..a.1.find("  </glyf>").unwrap()];
     assert!(whole.contains(body), "{whole}");
 }
+
+/// fontTools' `test_decompile_12_or_13_*` and `test_decompile_4_later_segment_wins`
+/// (`_c_m_a_p_test.py`, MIT License).
+#[test]
+fn cmap_segments_and_groups_that_overlap_or_pass_unicode_read_as_fonttools_reads_them() {
+    let mappings = |format: u16, body: &[u8]| {
+        let mut table = [0u16, 1, 3, 10, 0, 12].iter().flat_map(|w| w.to_be_bytes()).collect::<Vec<u8>>();
+        table.extend(format.to_be_bytes());
+        table.extend(body);
+        let (_, subtables) = super::cmap::parse(&table).unwrap();
+        subtables[0].map().to_vec()
+    };
+    let grouped = |format: u16, groups: &[[u32; 3]]| {
+        let mut body = 0u16.to_be_bytes().to_vec();
+        for word in [16 + 12 * groups.len() as u32, 0, groups.len() as u32] {
+            body.extend(word.to_be_bytes());
+        }
+        body.extend(groups.iter().flatten().flat_map(|w| w.to_be_bytes()));
+        mappings(format, &body)
+    };
+    assert_eq!(grouped(12, &[[0x10_FFFE, u32::MAX, 1]]), [(0x10_FFFE, 1), (0x10_FFFF, 2)]);
+    assert_eq!(grouped(13, &[[0x10_FFFE, u32::MAX, 1]]), [(0x10_FFFE, 1), (0x10_FFFF, 1)]);
+    assert_eq!(grouped(12, &vec![[0, u32::MAX, 1]; 1000]).len(), 0x11_0000);
+    assert_eq!(grouped(12, &[[0x41, 0x43, 1], [0x42, 0x44, 2]]), [(0x41, 1), (0x42, 2), (0x43, 3)]);
+    assert_eq!(grouped(12, &[[0x43, 0x43, 3], [0x41, 0x42, 1]]), [(0x43, 3)]);
+    assert_eq!(grouped(12, &[[0x42, 0x41, 1], [0x20_0000, 0x20_0001, 1]]), []);
+    assert_eq!(grouped(12, &[[0x41, 0x42, 2], [0x42, 0x43, 1]]), [(0x41, 2), (0x42, 1), (0x43, 2)]);
+    assert_eq!(grouped(12, &[[0x41, 0x42, 1], [0x42, 0x43, 0]]), [(0x41, 1), (0x42, 2), (0x43, 1)]);
+    // Format 4: length, language, three segments (0x41–0x43, then 0x42–0x43, both through the
+    // glyph array, then the end) and their glyph array.
+    let body: Vec<u8> = [50u16, 0, 6, 0, 0, 0, 0x43, 0x43, 0xFFFF, 0, 0x41, 0x42, 0xFFFF, 0, 0, 1, 6, 10, 0, 1, 2, 3, 4, 0]
+        .iter()
+        .flat_map(|w| w.to_be_bytes())
+        .collect();
+    assert_eq!(mappings(4, &body), [(0x41, 1), (0x42, 4), (0x43, 3)]);
+}

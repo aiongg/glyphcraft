@@ -445,7 +445,7 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
                 }
             }
             _ => {
-                for (u, gid) in sub.iter() {
+                for (u, gid) in sub.iter().take_while(crate::limits::in_unicode) {
                     budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CODE_POINTS })?;
                     let g = gid.to_u32();
                     if g == 0 {
@@ -654,7 +654,7 @@ fn unicode_code_points(bytes: &[u8]) -> Result<BTreeSet<u32>> {
             continue;
         }
         if let Ok(sub) = record.subtable(cmap.offset_data()) {
-            out.extend(sub.iter().take(MAX_CODE_POINTS).filter(|(_, g)| g.to_u32() != 0).map(|(u, _)| u));
+            out.extend(sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS).filter(|(_, g)| g.to_u32() != 0).map(|(u, _)| u));
         }
     }
     Ok(out)

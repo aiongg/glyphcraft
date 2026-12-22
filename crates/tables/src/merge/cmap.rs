@@ -118,7 +118,7 @@ pub(super) fn unite(fonts: &[SfntFont], plan: &Plan, which: &[usize], warnings: 
         let closing = matches!(sub, CmapSubtable::Format4(_));
         let mut kept = 0usize;
         let dups = united.duplicates.get_mut(font_index).ok_or_else(|| TablesError::invalid("font index out of range"))?;
-        for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
+        for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
             if closing && cp == 0xFFFF {
                 continue;
             }

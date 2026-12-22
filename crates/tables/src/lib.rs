@@ -87,6 +87,8 @@ pub mod variations_model;
 pub mod volt;
 
 #[cfg(test)]
+mod reference_cases_tests;
+#[cfg(test)]
 mod tests;
 
 pub use error::TablesError;
