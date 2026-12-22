@@ -248,26 +248,24 @@ fn a_misnamed_file_keeps_its_own_format() {
 fn a_loss_that_moves_to_another_glyph_is_new() {
     let dir = glyphcraft_testkit::temp_dir("loss-moves");
     let mut s = Session::with_document();
-    let unnamed = |s: &mut Session, on: &str, off: Option<&str>| {
+    // A key of another format on an anchor, which a UFO has no place for.
+    let keyed = |s: &mut Session, on: &str, off: Option<&str>| {
         s.edit("fixture", |f| {
-            let mut layer = glyphcraft_model::Layer::new("m01", 600.0);
-            layer.id = format!("extra-{on}");
-            if let Ok(mut g) = f.glyph_mut(on) {
-                g.layers.push(layer);
-            }
-            if let Some(off) = off
-                && let Ok(mut g) = f.glyph_mut(off)
-            {
-                g.layers.retain(|l| l.is_master_layer());
+            let mut anchor = glyphcraft_model::Anchor::new("top", 300.0, 700.0);
+            anchor.extra.push(glyphcraft_model::Family::Glyphs, "key", glyphcraft_model::plist::Value::String("value".into()));
+            f.glyph_mut(on).unwrap().layer_mut("m01").unwrap().anchors.push(anchor);
+            if let Some(off) = off {
+                f.glyph_mut(off).unwrap().layer_mut("m01").unwrap().anchors.clear();
             }
             Ok(())
         })
         .unwrap();
     };
-    unnamed(&mut s, "A", None);
-    run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.ufo") }));
+    keyed(&mut s, "A", None);
+    let saved = run(&mut s, "file.saveAs", json!({ "path": dir.join("Font.ufo") }));
+    assert!(saved["losses"].as_array().unwrap().iter().any(|l| l["glyphs"] == json!(["A"])), "{saved}");
     assert_eq!(run(&mut s, "file.lossReport", json!({}))["fresh"], json!([]));
-    unnamed(&mut s, "B", Some("A"));
+    keyed(&mut s, "B", Some("A"));
     let r = run(&mut s, "file.lossReport", json!({}));
     assert!(r["fresh"].as_array().unwrap().iter().any(|l| l["glyphs"] == json!(["B"])), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
