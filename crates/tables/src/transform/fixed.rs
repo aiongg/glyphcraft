@@ -92,7 +92,7 @@ pub(super) fn read_metrics(table: &[u8], long: usize, glyphs: usize) -> Result<M
         } else {
             (advances.last().copied(), i16_at(table, 4 * long + 2 * (g - long)))
         };
-        // fontTools reads a cut-short table with zeros for the missing side bearings.
+        // Missing side bearings read as zeros; fontTools refuses such a table.
         advances.push(adv.ok_or_else(|| TablesError::invalid("the metrics table is shorter than its header says"))?);
         bearings.push(bearing.unwrap_or(0));
     }

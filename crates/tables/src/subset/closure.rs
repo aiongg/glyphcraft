@@ -245,7 +245,7 @@ fn unicode_cmap(font: &SfntFont) -> Result<UnicodeCmap> {
                 }
             }
             _ => {
-                for (cp, gid) in sub.iter() {
+                for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode) {
                     budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CODE_POINTS })?;
                     if gid.to_u32() == 0 {
                         continue;
