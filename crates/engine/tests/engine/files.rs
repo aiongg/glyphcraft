@@ -603,12 +603,12 @@ fn a_ufo_of_its_own_for_a_master_that_shared_one_is_not_saved_over() {
     };
 
     // The copy's UFO is written before the save fails at Regular's.
-    let (regular, aside) = (dir.join("TestSans-Regular.ufo"), dir.join("aside"));
-    std::fs::rename(&regular, &aside).unwrap();
-    std::fs::write(&regular, "a file").unwrap();
+    let (glyphs, aside) = (dir.join("TestSans-Regular.ufo/glyphs"), dir.join("aside"));
+    std::fs::rename(&glyphs, &aside).unwrap();
+    std::fs::write(&glyphs, "a file").unwrap();
     assert!(s.execute("file.save", &json!({ "force": true })).is_err());
-    std::fs::remove_file(&regular).unwrap();
-    std::fs::rename(&aside, &regular).unwrap();
+    std::fs::remove_file(&glyphs).unwrap();
+    std::fs::rename(&aside, &glyphs).unwrap();
     assert!(own.join("glyphs/B_.glif").is_file());
     refused(&mut s, "after a save that failed halfway");
     run(&mut s, "file.save", json!({ "force": true }));
@@ -623,6 +623,142 @@ fn a_ufo_of_its_own_for_a_master_that_shared_one_is_not_saved_over() {
     refused(&mut s, "deleted by another program");
     run(&mut s, "file.save", json!({ "force": true }));
     assert!(info.is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A UFO of someone else's at `path`.
+fn foreign_ufo(path: &Path) {
+    std::fs::create_dir_all(path.join("glyphs")).unwrap();
+    std::fs::write(path.join("metainfo.plist"), "someone else's").unwrap();
+    std::fs::write(path.join("glyphs/A_.glif"), "someone else's A").unwrap();
+}
+
+/// `id` with `p` fails, names `path` and leaves the files under `dir` and the document as they were.
+fn refused_for(s: &mut Session, dir: &Path, id: &str, p: Value, path: &Path) {
+    let state = |s: &Session| {
+        let doc = s.doc().unwrap();
+        (doc.path.clone(), doc.title.clone(), doc.modified(), doc.revision, doc.file_format())
+    };
+    let (files, doc) = (tree(dir), state(s));
+    let e = s.execute(id, &p).expect_err(&format!("{id} {p}")).to_string();
+    assert!(e.contains(&*path.to_string_lossy()) && e.contains("already there"), "{id} {p}: {e}");
+    assert_eq!(tree(dir), files, "{id} {p}");
+    assert_eq!(state(s), doc, "{id} {p}");
+}
+
+/// The test document with two masters, opened from a `.glyphs` file in a folder of its own.
+fn duo(dir: &Path) -> Session {
+    let single = dir.join("source/Duo.glyphs");
+    std::fs::create_dir_all(dir.join("source")).unwrap();
+    std::fs::write(&single, two_masters()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    s
+}
+
+/// The first save after masters that shared a UFO came to differ, or after a master was added, gives a master a UFO
+/// of its own: one already there under that name is not replaced unless the save is forced.
+#[test]
+fn a_ufo_the_document_never_read_stops_the_save_that_would_replace_it() {
+    let dir = temp("foreign-ufo");
+    let (ds, versions) = (dir.join("Duo.designspace"), dir.join("versions"));
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+    for (what, taken) in [("diverged", "TestSans-Bold-2.ufo"), ("added", "TestSans-Black.ufo")] {
+        let mut s = Session::new();
+        s.set_versions_dir(Some(versions.clone()));
+        run(&mut s, "settings.set", json!({ "id": "user.useVersions", "value": true }));
+        run(&mut s, "file.open", json!({ "path": ds }));
+        if what == "diverged" {
+            let copied = run(&mut s, "font.master.duplicate", json!({ "masters": ["m02"] }));
+            run(&mut s, "spacing.setWidth", json!({ "glyphs": ["B"], "value": 555, "layer": copied["masters"][0]["id"] }));
+        } else {
+            run(&mut s, "font.master.add", json!({ "name": "Black" }));
+        }
+        let taken = dir.join(taken);
+        foreign_ufo(&taken);
+        for p in [json!({}), json!({ "force": false }), json!({ "force": "path" })] {
+            refused_for(&mut s, &dir, "file.save", p, &taken);
+        }
+        assert!(s.doc().unwrap().modified() && !versions.exists(), "{what}: no version is kept of a file that was not replaced");
+        // An empty folder holds nothing to lose.
+        std::fs::remove_dir_all(&taken).unwrap();
+        std::fs::create_dir_all(&taken).unwrap();
+        run(&mut s, "file.save", json!({}));
+        assert!(taken.join("glyphs/contents.plist").is_file(), "{what}");
+        // Now the UFO is the document's own.
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 612 }));
+        run(&mut s, "file.save", json!({}));
+        // Back to two masters for the next round.
+        std::fs::remove_dir_all(&dir).unwrap();
+        run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Save As to a designspace replaces what the caller says, and nothing else that is there.
+#[test]
+fn save_as_a_designspace_replaces_only_what_force_names() {
+    let dir = temp("save-as-foreign");
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let (ds, bold) = (out.join("Duo.designspace"), out.join("TestSans-Bold.ufo"));
+
+    // A UFO beside the new file.
+    foreign_ufo(&bold);
+    let mut s = duo(&dir);
+    for p in [json!({ "path": ds }), json!({ "path": ds, "force": "path" })] {
+        refused_for(&mut s, &dir, "file.saveAs", p, &bold);
+    }
+    refused_for(&mut s, &dir, "file.save", json!({ "path": ds }), &bold);
+    assert!(s.execute("file.saveAs", &json!({ "path": ds, "force": "all" })).is_err());
+    run(&mut s, "file.saveAs", json!({ "path": ds, "force": true }));
+    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"700\""));
+
+    // Another document over that .designspace: "path" replaces it with the UFOs it names.
+    let mut s = duo(&dir);
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 613, "layer": "m02" }));
+    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": ds }), &ds);
+    let other = out.join("Other.designspace");
+    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": other, "force": "path" }), &bold);
+    run(&mut s, "file.saveAs", json!({ "path": ds, "force": "path" }));
+    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"613\""));
+
+    // A copy beside the document's own UFOs, unless another program changed them.
+    run(&mut s, "file.saveAs", json!({ "path": out.join("Copy.designspace") }));
+    std::fs::write(bold.join("glyphs/A_.glif"), "changed elsewhere, and longer or shorter than it was").unwrap();
+    let again = out.join("Again.designspace");
+    refused_for(&mut s, &dir, "file.saveAs", json!({ "path": again }), &bold);
+
+    // A folder of that name stops the save before the UFOs are written.
+    let folder = dir.join("new/Folder.designspace");
+    std::fs::create_dir_all(&folder).unwrap();
+    let before = tree(&dir);
+    assert!(s.execute("file.saveAs", &json!({ "path": folder, "force": true })).is_err());
+    assert_eq!(tree(&dir), before);
+    assert!(!dir.join("new/TestSans-Bold.ufo").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A UFO export replaces what this document exported, while nothing else changed it.
+#[test]
+fn a_ufo_export_replaces_only_its_own_ufos() {
+    let dir = temp("export-foreign");
+    let out = dir.join("out");
+    let (regular, bold) = (out.join("TestSans-Regular.ufo"), out.join("TestSans-Bold.ufo"));
+    foreign_ufo(&bold);
+    let mut s = duo(&dir);
+    refused_for(&mut s, &dir, "file.exportUfo", json!({ "destination": out }), &bold);
+    assert!(!regular.exists());
+    run(&mut s, "file.exportUfo", json!({ "destination": out, "force": true }));
+    // The second export keeps the first one's Bold in mind.
+    run(&mut s, "file.exportUfo", json!({ "destination": out, "masters": ["m01"] }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 614 }));
+    run(&mut s, "file.exportUfo", json!({ "destination": out }));
+    assert!(std::fs::read_to_string(regular.join("glyphs/A_.glif")).unwrap().contains("width=\"614\""));
+    // Another document, and a UFO changed since.
+    refused_for(&mut duo(&dir), &dir, "file.exportUfo", json!({ "destination": out, "masters": ["m01"] }), &regular);
+    std::fs::write(regular.join("glyphs/A_.glif"), "changed elsewhere, and longer or shorter than it was").unwrap();
+    refused_for(&mut s, &dir, "file.exportUfo", json!({ "destination": out }), &regular);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
