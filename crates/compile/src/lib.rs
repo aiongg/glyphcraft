@@ -623,6 +623,24 @@ pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<Stri
     Ok(out)
 }
 
+/// The instance font of the static instance at `index` for a document or a master made from it,
+/// interpolated as `options` say, and what the user should be told: it has the TrueType
+/// instructions, TTFZones and TTFStems the instance exports with
+/// (`hinting.tt.export.instanceValues`), whichever master weighs most in it, and its other hints
+/// as they interpolate.
+pub fn hinted_instance_font(
+    font: &Font,
+    index: usize,
+    options: &glyphcraft_interp::InterpOptions,
+) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
+    let staged = tt_hints::with_tt_values(font);
+    let mut notes: Vec<String> = tt_hints::tt_count_note(font, index, options).into_iter().collect();
+    let (mut out, interpolated) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, options)?;
+    notes.extend(interpolated);
+    tt_hints::finish_instance_source(font, index, &mut out, &mut notes);
+    Ok((out, notes))
+}
+
 /// Compiles the first master of `font` to a static TrueType font.
 pub fn compile_ttf(font: &Font, options: &Options) -> Result<Compiled, CompileError> {
     compile(font, &font.default_target()?, Flavour::TrueType, options)
