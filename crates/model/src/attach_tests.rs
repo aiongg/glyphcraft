@@ -374,7 +374,7 @@ fn outline_resolution_draws_segments_and_brushes() {
         let mut g = (**f.glyph("stroke").unwrap()).clone();
         g.layers[0] = layer;
         put(&mut f, g);
-        insert_all_attachments(&f)
+        insert_all(&f)
     };
     assert_eq!(report.layers, 1, "{:?}", report.failed);
     let l = fitted.glyph("stroke").unwrap().layer("m01").unwrap();
@@ -390,8 +390,9 @@ fn hostile_segments_and_brushes_fail_with_a_message() {
     assert!(e.contains("zero length"), "{e}");
     let e = bent(&f, "stroke", "m01", &SegmentHint::new("_segment.wave", 0, 0), false).unwrap_err();
     assert!(e.contains("starts the open path"), "{e}");
-    let e = bent(&f, "stroke", "m01", &SegmentHint::new("_brush.pair", 0, 1), true).unwrap_err();
-    assert!(e.contains("2 closed paths"), "{e}");
+    put(&mut f, glyph("_brush.open", &[("m01", 100.0, vec![lines(false, &[(0.0, 0.0), (100.0, 0.0)])], vec![])]));
+    let e = bent(&f, "stroke", "m01", &SegmentHint::new("_brush.open", 0, 1), true).unwrap_err();
+    assert!(e.contains("no closed path"), "{e}");
     let e = bent(&f, "stroke", "m01", &SegmentHint::new("_brush.arrow", 0, 7), true).unwrap_err();
     assert!(e.contains("has 2 nodes"), "{e}");
     let huge: Vec<(f64, f64)> = (0..1_000_000).map(|i| (f64::from(i % 1000), f64::from(i / 1000))).collect();
@@ -449,4 +450,89 @@ fn a_cap_outline_without_width_is_placed_as_drawn() {
     put(&mut f, glyph("_cap.line", &[("m01", 100.0, vec![upright], vec![Anchor::new("origin", 0.0, 0.0)])]));
     let nodes = fitted(&f, "l", "m01", &cap("_cap.line", TOP, true));
     assert_eq!(nodes, [(100.0, 0.0), (180.0, 0.0), (180.0, 680.0), (180.0, 730.0), (180.0, 680.0)]);
+}
+
+/// A brush glyph with a second shape, as a counter would be: the first closed path alone is drawn,
+/// and the compile's pass says so once for the glyph.
+#[test]
+fn a_brush_draws_its_first_closed_path_and_is_noted_once() {
+    let mut f = stroke_font();
+    let pair = bent(&f, "stroke", "m01", &SegmentHint::new("_brush.pair", 0, 1), true).unwrap();
+    let arrow = bent(&f, "stroke", "m01", &SegmentHint::new("_brush.arrow", 0, 1), true).unwrap();
+    assert_eq!(pair, arrow);
+    for name in ["stroke", "box"] {
+        let mut g = (**f.glyph(name).unwrap()).clone();
+        for l in &mut g.layers {
+            l.info.hints.push(Attachment::Brush(SegmentHint::new("_brush.pair", 0, 1)).to_hint());
+        }
+        put(&mut f, g);
+    }
+    let (_, report) = insert_all(&f);
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
+    assert!(report.notes[0].contains("_brush.pair"), "{:?}", report.notes);
+}
+
+/// One attachment of each kind that cannot be fitted, each beside a good cap: the good one is
+/// drawn as if it were alone, the bad one is named with its place in the hints and stays.
+#[test]
+fn one_bad_attachment_leaves_the_others_fitted() {
+    let f = stroke_font();
+    let good = Attachment::Cap(cap("_cap.flag", TOP, false)).to_hint();
+    let host = f.glyph("l").unwrap().layer("m01").unwrap();
+    let mut alone = host.clone();
+    alone.info.hints.push(good.clone());
+    let expected = insert_attachments(&f, &alone).unwrap().unwrap();
+    let bad = [
+        ("cap", Attachment::Cap(cap("_cap.flag", 9, false))),
+        ("segment", Attachment::Segment(SegmentHint::new("_segment.dot", 0, BOTTOM))),
+        ("brush", Attachment::Brush(SegmentHint::new("_brush.arrow", 0, 7))),
+    ];
+    for (kind, item) in bad {
+        let mut layer = host.clone();
+        layer.info.hints.push(item.to_hint());
+        layer.info.hints.push(good.clone());
+        let fit = fit_layer(&f, &layer).unwrap().unwrap();
+        assert_eq!(fit.shapes, expected, "{kind}");
+        assert_eq!(fit.failed.iter().map(|x| (x.hint, x.kind)).collect::<Vec<_>>(), [(0, kind)]);
+        assert!(insert_attachments(&f, &layer).is_err(), "{kind}");
+        assert!(decompose_attachments(&f, &layer, &[0, 1]).is_err(), "{kind}");
+        assert_eq!(decompose_attachments(&f, &layer, &[1]).unwrap().shapes, expected, "{kind}");
+    }
+}
+
+/// A cap that emptied its path while being refused (a closed path with too few nodes for it)
+/// leaves the path as it was.
+#[test]
+fn a_refused_cap_leaves_its_path_whole() {
+    let mut f = cap_font();
+    let two = lines(true, &[(100.0, 0.0), (180.0, 0.0)]);
+    put(&mut f, glyph("two", &[("m01", 280.0, vec![two.clone()], vec![])]));
+    let mut layer = f.glyph("two").unwrap().layer("m01").unwrap().clone();
+    layer.info.hints.push(Attachment::Cap(cap("_cap.flag", 0, false)).to_hint());
+    let fit = fit_layer(&f, &layer).unwrap().unwrap();
+    assert_eq!(fit.failed.len(), 1);
+    assert_eq!(fit.shapes, [two]);
+}
+
+/// A cap that fails on one master only is left out of both, so they stay compatible.
+#[test]
+fn an_attachment_that_fails_on_one_master_is_left_out_of_all() {
+    let mut f = cap_font();
+    let mut g = (**f.glyph("l").unwrap()).clone();
+    // Bold's stem end has no length: the cap fails there.
+    g.layers[1].shapes = vec![lines(true, &[(100.0, 0.0), (220.0, 0.0), (100.0, 700.0), (100.0, 700.0)])];
+    for l in &mut g.layers {
+        l.info.hints.push(Attachment::Cap(cap("_cap.flag", TOP, false)).to_hint());
+        l.info.hints.push(Attachment::Cap(cap("_cap.round", BOTTOM, false)).to_hint());
+    }
+    put(&mut f, g);
+    let (out, report) = insert_all(&f);
+    assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+    assert!(report.failed[0].contains("_cap.flag") && report.failed[0].contains("interpolates"), "{:?}", report.failed);
+    let layers = &out.glyph("l").unwrap().layers;
+    let nodes: Vec<usize> = layers.iter().map(|l| if let Shape::Path(p) = &l.shapes[0] { p.nodes.len() } else { 0 }).collect();
+    assert_eq!(nodes[0], nodes[1], "{nodes:?}");
+    assert!(nodes[0] > 4, "the round cap is on both: {nodes:?}");
+    assert!(layers.iter().all(|l| l.info.hints.is_empty()));
 }

@@ -61,8 +61,10 @@ Input: the source model plus export options. Output: a list of errors and warnin
   another master or layer (`masterId`) as the paths they draw, on every layer of the glyph, since
   a composite refers to its base glyph at the same location; both references ignore the pin. The
   two paths of a corner on an extra node become one outline before the corner is fitted; fontc
-  reads the first two numbers of such a corner's origin and fits it on that node. A layer whose corners cannot be fitted, or a
-  smart component that cannot be interpolated, is written as it is, with a warning.
+  reads the first two numbers of such a corner's origin and fits it on that node. A corner, cap,
+  segment component or brush that cannot be fitted is left out on every layer that interpolates
+  with the one it fails on, with a warning, and a smart component that cannot be interpolated is
+  written as it is, with a warning.
 - Erasing open corners (`openCorner.invisibleWhenSmall`): a path that runs past a corner, turns on
   a straight segment and comes back across itself loses the loop beyond the crossing, when the
   loop is on the outside and small next to the segments it belongs to (the shares of the two

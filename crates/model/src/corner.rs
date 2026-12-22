@@ -29,9 +29,12 @@
 //!   the paths' own nodes go with the nodes; one on a node that lies inside the outline is left
 //!   out, and so is a corner on two segments that do not cross or whose outline cannot be told.
 
+use std::collections::BTreeSet;
+
 use glyphcraft_geom::{Affine, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveNearest, PathSeg, Point, QuadBez, Vec2};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
+use crate::attach::Unfitted;
 use crate::corner_join::Joined;
 use crate::{Family, Font, Glyph, Hint, Layer, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};
 
@@ -217,26 +220,60 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
 }
 
 /// The shapes of `layer` with every corner component fitted in; `Ok(None)` when the layer has
-/// no corner hint. A corner whose glyph does not exist is left out, and so is one on an extra node
-/// that is no longer a crossing.
+/// no corner hint, `Err` naming the first that cannot be fitted ([`fit_corners`] fits the
+/// others all the same). A corner whose glyph does not exist is left out, and so is one on an extra
+/// node that is no longer a crossing.
 pub fn insert_corners(font: &Font, layer: &Layer) -> Result<Option<Vec<Shape>>, CornerError> {
+    match fit_corners(font, layer)? {
+        None => Ok(None),
+        Some((shapes, failed)) => match failed.into_iter().next() {
+            Some(f) => Err(CornerError { corner: f.glyph, message: f.message }),
+            None => Ok(Some(shapes)),
+        },
+    }
+}
+
+/// As [`insert_corners`], each corner fitted on its own: one that cannot be fitted, or whose keys
+/// cannot be read, is left out, the nodes under it stay as they were, and it is listed with its
+/// position in the layer's hints. `Err` when the layer as a whole passes a work or node limit.
+pub(crate) fn fit_corners(font: &Font, layer: &Layer) -> Result<Option<(Vec<Shape>, Vec<Unfitted>)>, CornerError> {
     if !layer.info.hints.iter().any(is_corner) {
         return Ok(None);
     }
     let mut hints = Vec::new();
-    for h in layer.info.hints.iter() {
+    let mut positions = Vec::new();
+    let mut failed = Vec::new();
+    for (i, h) in layer.info.hints.iter().enumerate() {
         match corner_hint(h) {
-            Ok(Some(c)) => hints.push(c),
+            Ok(Some(c)) => {
+                hints.push(c);
+                positions.push(i);
+            }
             Ok(None) => {}
             Err(message) => {
-                let corner = h.value.as_dict().and_then(|d| d.get("name")).and_then(Value::as_str).unwrap_or("").to_string();
-                return Err(CornerError { corner, message });
+                let glyph = h.value.as_dict().and_then(|d| d.get("name")).and_then(Value::as_str).unwrap_or("").to_string();
+                failed.push(Unfitted { hint: i, kind: "corner", glyph, message });
             }
         }
     }
     let mut shapes = layer.shapes.clone();
-    apply(font, &layer.master, &mut shapes, &hints)?;
-    Ok(Some(shapes))
+    let applied = apply(font, &layer.master, &mut shapes, &hints)?;
+    for (k, message) in applied.failed {
+        if let (Some(&hint), Some(c)) = (positions.get(k), hints.get(k)) {
+            failed.push(Unfitted { hint, kind: "corner", glyph: c.name.clone(), message });
+        }
+    }
+    failed.sort_by_key(|f| f.hint);
+    Ok(Some((shapes, failed)))
+}
+
+/// [`apply`] that refuses when any corner cannot be fitted.
+fn apply_all(font: &Font, master: &str, shapes: &mut Vec<Shape>, hints: &[CornerHint]) -> Result<Vec<Inserted>, CornerError> {
+    let applied = apply(font, master, shapes, hints)?;
+    match applied.failed.into_iter().next() {
+        Some((k, message)) => Err(CornerError { corner: hints.get(k).map(|c| c.name.clone()).unwrap_or_default(), message }),
+        None => Ok(applied.inserted),
+    }
 }
 
 /// `layer` with the corner hints at `indices` (positions in the layer's hints) fitted into its
@@ -260,7 +297,7 @@ pub fn decompose_corners(font: &Font, layer: &Layer, indices: &[usize]) -> Resul
     let hints: Vec<CornerHint> = chosen.iter().map(|(_, c)| c.clone()).collect();
     let mut out = layer.clone();
     let lengths: Vec<usize> = layer.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).collect();
-    let inserted = apply(font, &layer.master, &mut out.shapes, &hints)?;
+    let inserted = apply_all(font, &layer.master, &mut out.shapes, &hints)?;
     let removed: Vec<usize> = chosen.iter().map(|(i, _)| *i).collect();
     let kept: Vec<Hint> = layer
         .info
@@ -320,7 +357,7 @@ pub fn decompose_joined_corners(font: &Font, layer: &Layer, indices: &[usize]) -
         }
     }
     let mut out = layer.clone();
-    apply(font, &layer.master, &mut out.shapes, &chosen)?;
+    apply_all(font, &layer.master, &mut out.shapes, &chosen)?;
     let kept = layer.info.hints.iter().enumerate().filter(|(i, _)| !removed.contains(i)).map(|(_, h)| h.clone());
     out.info.hints = kept.collect();
     Ok(out)
@@ -352,46 +389,6 @@ fn with_nodes(hint: &Hint, nodes: &[(usize, usize)]) -> Hint {
     out
 }
 
-/// What [`insert_all_corner_components`] did.
-#[derive(Debug, Default)]
-pub struct CornerOutlines {
-    /// Layers whose corners were fitted.
-    pub layers: usize,
-    /// Layers left as they were, each with the reason.
-    pub failed: Vec<String>,
-}
-
-/// `font` with the corner components of every layer (not the backgrounds) fitted into its paths
-/// and the corner hints removed, as both reference compilers do when they read a source. A layer
-/// whose corners cannot be fitted is left as it was and listed in [`CornerOutlines::failed`].
-pub fn insert_all_corner_components(font: &Font) -> (Font, CornerOutlines) {
-    let mut report = CornerOutlines::default();
-    let mut changes: Vec<(usize, usize, Vec<Shape>)> = Vec::new();
-    for (gi, glyph) in font.glyphs.iter().enumerate() {
-        for (li, layer) in glyph.layers.iter().enumerate() {
-            match insert_corners(font, layer) {
-                Ok(Some(shapes)) => changes.push((gi, li, shapes)),
-                Ok(None) => {}
-                Err(e) => report.failed.push(format!("glyph `{}` layer `{}`: {e}", glyph.name, layer.info.name.as_deref().unwrap_or(&layer.id))),
-            }
-        }
-    }
-    if changes.is_empty() {
-        return (font.clone(), report);
-    }
-    let mut out = font.clone();
-    for (gi, li, shapes) in changes {
-        if let Some(mut g) = out.glyphs.get_mut_at(gi)
-            && let Some(l) = g.layers.get_mut(li)
-        {
-            l.shapes = shapes;
-            l.info.hints.retain(|h| !is_corner(h));
-            report.layers += 1;
-        }
-    }
-    (out, report)
-}
-
 /// One corner spliced into a path, in the path's node numbering before any corner was added.
 struct Inserted {
     shape: usize,
@@ -399,34 +396,57 @@ struct Inserted {
     added: usize,
 }
 
+/// What [`apply`] did: where each corner went, and the positions in its `hints` of those it
+/// left out, with the reason.
+struct Applied {
+    inserted: Vec<Inserted>,
+    failed: Vec<(usize, String)>,
+}
+
+/// Most times the paths are joined again without the corners on extra nodes that could not be
+/// fitted, so that a corner left out leaves its two paths unjoined.
+const MAX_JOIN_ROUNDS: usize = 4;
+
 /// Fits `hints` into `shapes`, earlier paths and nodes first, and says where each went; the paths
 /// that cross at a corner's extra node are joined first. A hint counts a closed path's nodes as the reference's format
 /// stores them, with the start node last (glyphsLib keeps that numbering in a UFO's hints), while
 /// the model keeps the start node first; the paths are turned to the format's order for the
 /// fitting, as fontc fits them, and back afterwards.
-fn apply(font: &Font, master: &str, shapes: &mut Vec<Shape>, hints: &[CornerHint]) -> Result<Vec<Inserted>, CornerError> {
-    turn_closed_paths(shapes, true);
-    let extras: Vec<[usize; 4]> = hints
-        .iter()
-        .filter_map(|h| match h.target {
-            CornerTarget::Intersection { shape, node, other_shape, other_node } if font.glyph(&h.name).is_some() => {
-                Some([shape, node, other_shape, other_node])
+fn apply(font: &Font, master: &str, shapes: &mut Vec<Shape>, hints: &[CornerHint]) -> Result<Applied, CornerError> {
+    let original = shapes.clone();
+    let mut failed: Vec<(usize, String)> = Vec::new();
+    for _ in 0..MAX_JOIN_ROUNDS {
+        shapes.clone_from(&original);
+        turn_closed_paths(shapes, true);
+        let skip: BTreeSet<usize> = failed.iter().map(|f| f.0).collect();
+        let extras: Vec<[usize; 4]> = hints
+            .iter()
+            .enumerate()
+            .filter_map(|(k, h)| match h.target {
+                CornerTarget::Intersection { shape, node, other_shape, other_node } if !skip.contains(&k) && font.glyph(&h.name).is_some() => {
+                    Some([shape, node, other_shape, other_node])
+                }
+                _ => None,
+            })
+            .collect();
+        let joined = if extras.is_empty() { Joined::default() } else { crate::corner_join::join(shapes, &extras) };
+        let own = shapes.len();
+        let mut applied = apply_in_format_order(font, master, shapes, hints, &joined, &skip)?;
+        if let Some(own_shapes) = shapes.get_mut(..own) {
+            turn_closed_paths(own_shapes, false);
+        }
+        for &i in joined.emptied.iter().rev() {
+            if i < shapes.len() {
+                shapes.remove(i);
             }
-            _ => None,
-        })
-        .collect();
-    let joined = if extras.is_empty() { Joined::default() } else { crate::corner_join::join(shapes, &extras) };
-    let own = shapes.len();
-    let result = apply_in_format_order(font, master, shapes, hints, &joined);
-    if let Some(own_shapes) = shapes.get_mut(..own) {
-        turn_closed_paths(own_shapes, false);
-    }
-    for &i in joined.emptied.iter().rev() {
-        if i < shapes.len() {
-            shapes.remove(i);
+        }
+        let rejoin = applied.failed.iter().any(|(k, _)| matches!(hints.get(*k).map(|h| h.target), Some(CornerTarget::Intersection { .. })));
+        failed.append(&mut applied.failed);
+        if !rejoin {
+            return Ok(Applied { inserted: applied.inserted, failed });
         }
     }
-    result
+    Err(CornerError { corner: String::new(), message: "the corners on extra nodes keep failing as others are left out".into() })
 }
 
 /// For each of `corners`, the path it sits on before and after it is fitted on its own, when it sits on an extra node:
@@ -455,7 +475,10 @@ pub fn fit_extra_corners(font: &Font, master: &str, shapes: &[Shape], corners: &
         let (at, _) = joined.extra(extra_of(c)?)?;
         let before = path(&shapes, at)?;
         let mut fitted = shapes.clone();
-        apply_in_format_order(font, master, &mut fitted, std::slice::from_ref(c), &joined).ok()?;
+        let applied = apply_in_format_order(font, master, &mut fitted, std::slice::from_ref(c), &joined, &BTreeSet::new()).ok()?;
+        if !applied.failed.is_empty() {
+            return None;
+        }
         Some((before, path(&fitted, at)?))
     };
     corners.iter().map(one).collect()
@@ -483,40 +506,84 @@ fn apply_in_format_order(
     shapes: &mut Vec<Shape>,
     hints: &[CornerHint],
     joined: &Joined,
-) -> Result<Vec<Inserted>, CornerError> {
-    let mut targets: Vec<(usize, usize, &CornerHint)> = hints
+    skip: &BTreeSet<usize>,
+) -> Result<Applied, CornerError> {
+    let mut targets: Vec<(usize, usize, usize, &CornerHint)> = hints
         .iter()
-        .filter_map(|h| {
+        .enumerate()
+        .filter(|(k, _)| !skip.contains(k))
+        .filter_map(|(k, h)| {
             let (shape, node) = match h.target {
                 CornerTarget::Node { shape, node } => joined.node(shape, node)?,
                 CornerTarget::Intersection { shape, node, other_shape, other_node } => joined.extra([shape, node, other_shape, other_node])?,
             };
-            Some((shape, node, h))
+            Some((shape, node, k, h))
         })
         .collect();
-    targets.sort_by_key(|&(shape, node, _)| (shape, node));
+    targets.sort_by_key(|&(shape, node, ..)| (shape, node));
     // Each corner moves the nodes after it, so later corners on the same path add what the
     // earlier ones inserted to their node index (fontc's bookkeeping).
     let lengths: Vec<usize> = shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).collect();
     let mut inserted = Vec::new();
+    let mut failed = Vec::new();
     let mut delta = 0usize;
     let mut current = None;
     let mut work = 0usize;
-    for (shape, node, hint) in targets {
+    for (shape, node, k, hint) in targets {
         if current != Some(shape) {
             current = Some(shape);
             delta = 0;
         }
         let Some(glyph) = font.glyph(&hint.name) else { continue };
-        let err = |message: String| CornerError { corner: hint.name.clone(), message };
-        charge(&mut work, reading_cost(glyph)).map_err(err)?;
-        let component = CornerComponent::new(glyph, master, hint.scale).map_err(err)?;
-        let added = fit(shapes, component, hint, shape, node, delta, &mut work).map_err(err)?;
-        let vertex = lengths.get(shape).and_then(|&len| node.checked_rem(len)).unwrap_or(node);
-        inserted.push(Inserted { shape, vertex, added });
-        delta = delta.saturating_add(added);
+        let limit = |message: String| CornerError { corner: hint.name.clone(), message };
+        charge(&mut work, reading_cost(glyph)).map_err(limit)?;
+        // A fit changes its path as it goes: a copy puts it back when the corner is left out.
+        let before = match shapes.get(shape) {
+            Some(Shape::Path(p)) => {
+                charge(&mut work, p.nodes.len()).map_err(limit)?;
+                Some(p.clone())
+            }
+            _ => None,
+        };
+        let count = shapes.len();
+        let result = CornerComponent::new(glyph, master, hint.scale)
+            .map_err(Stop::Corner)
+            .and_then(|component| fit(shapes, component, hint, shape, node, delta, &mut work));
+        match result {
+            Ok(added) => {
+                let vertex = lengths.get(shape).and_then(|&len| node.checked_rem(len)).unwrap_or(node);
+                inserted.push(Inserted { shape, vertex, added });
+                delta = delta.saturating_add(added);
+            }
+            Err(Stop::Layer(message)) => return Err(limit(message)),
+            Err(Stop::Corner(message)) => {
+                shapes.truncate(count);
+                if let (Some(before), Some(Shape::Path(p))) = (before, shapes.get_mut(shape)) {
+                    *p = before;
+                }
+                failed.push((k, message));
+            }
+        }
     }
-    Ok(inserted)
+    Ok(Applied { inserted, failed })
+}
+
+/// Why [`fit`] stopped: this corner cannot be fitted, or the layer passes a limit.
+enum Stop {
+    Corner(String),
+    Layer(String),
+}
+
+impl From<String> for Stop {
+    fn from(message: String) -> Self {
+        Stop::Corner(message)
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(message: &str) -> Self {
+        Stop::Corner(message.to_string())
+    }
 }
 
 /// Adds `moves` to `work`; refuses past [`MAX_CORNER_WORK`].
@@ -537,14 +604,14 @@ fn fit(
     node: usize,
     delta: usize,
     work: &mut usize,
-) -> Result<usize, String> {
+) -> Result<usize, Stop> {
     let flipped = hint.is_flipped();
     let Some(Shape::Path(path)) = shapes.get_mut(shape) else {
-        return Err(format!("there is no path at shape index {shape}"));
+        return Err(format!("there is no path at shape index {shape}").into());
     };
     let len = path.nodes.len();
     if len < 2 {
-        return Err(format!("the path at shape index {shape} has fewer than two nodes"));
+        return Err(format!("the path at shape index {shape} has fewer than two nodes").into());
     }
     let point_idx = node.checked_add(delta).ok_or("the node index is too large")? % len;
     component.apply_transform(Affine::scale_non_uniform(component.scale.x, component.scale.y));
@@ -570,10 +637,10 @@ fn fit(
     let new_nodes: Vec<Node> = component.corner_path.nodes.iter().skip(1).cloned().map(round_node).collect();
     let added = new_nodes.len();
     if len.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
-        return Err(format!("the path with its corners has more than {MAX_OUTLINE_ELEMENTS} nodes"));
+        return Err(Stop::Layer(format!("the path with its corners has more than {MAX_OUTLINE_ELEMENTS} nodes")));
     }
     let others: usize = component.other_paths.iter().map(|p| p.nodes.len()).sum();
-    charge(work, len.saturating_add(added.saturating_add(others).saturating_mul(ADDED_NODE_COST)))?;
+    charge(work, len.saturating_add(added.saturating_add(others).saturating_mul(ADDED_NODE_COST))).map_err(Stop::Layer)?;
     let insert_pt = next_idx(len, point_idx);
     if insert_pt > path.nodes.len() {
         return Err("the node index is out of range".into());

@@ -2011,7 +2011,7 @@ fn cap_components_are_fitted_into_both_outline_flavours() {
     let ttf = compile_ttf(&f, &Options::default()).unwrap();
     let otf = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &Options::default()).unwrap();
     for out in [&ttf, &otf] {
-        assert!(!out.warnings.iter().any(|w| w.contains("brushes were not fitted")), "{:?}", out.warnings);
+        assert!(!out.warnings.iter().any(|w| w.contains("was not fitted")), "{:?}", out.warnings);
         let font = FontRef::new(&out.bytes).unwrap();
         let mut points: Vec<(f32, f32)> = drawn(&font, gid_of(out, "I")).concat();
         points.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -2330,4 +2330,37 @@ fn variable_pos_values_are_resolved_at_a_static_instance() {
         assert_eq!(eval.value(dflt, gid("A"), gid("V")), av, "{target:?}");
         assert_eq!(eval.value(dflt, gid("A"), gid("T")), at, "{target:?}");
     }
+}
+
+/// A corner that cannot be fitted is named in the export's warnings, and the cap beside it is
+/// still in the outline.
+#[test]
+fn one_bad_corner_leaves_the_cap_in_the_export() {
+    use glyphcraft_model::Anchor;
+    use glyphcraft_model::attach::CapHint;
+    use glyphcraft_model::corner::CornerHint;
+    let mut f = Font::new("Half Sans");
+    let n = |x, y| Node::new(x, y, NodeKind::Line);
+    for (name, anchors, nodes) in [
+        ("_cap.flag", vec![Anchor::new("origin", 0.0, 0.0)], vec![n(0.0, 20.0), n(-40.0, -30.0), n(100.0, -30.0), n(100.0, 20.0)]),
+        ("_corner.dot", vec![], vec![n(0.0, 50.0)]),
+    ] {
+        let mut g = Glyph::new(name);
+        let mut l = Layer::new("m01", 100.0);
+        l.shapes.push(path(false, nodes));
+        l.anchors = anchors;
+        g.layers.push(l);
+        f.glyphs.push(g);
+    }
+    {
+        let mut i = f.glyph_mut("I").unwrap();
+        i.layers[0].shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0))];
+        i.layers[0].info.hints =
+            vec![CornerHint::new("_corner.dot", 0, 3).to_hint(), CapHint { fit: true, ..CapHint::new("_cap.flag", 0, 1) }.to_hint()];
+    }
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert!(out.warnings.iter().any(|w| w.contains("was not fitted") && w.contains("_corner.dot")), "{:?}", out.warnings);
+    let font = FontRef::new(&out.bytes).unwrap();
+    let points: Vec<(f32, f32)> = drawn(&font, gid_of(&out, "I")).concat();
+    assert!(points.contains(&(212.0, 730.0)) && points.contains(&(100.0, 0.0)), "{points:?}");
 }

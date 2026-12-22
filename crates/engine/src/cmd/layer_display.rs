@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::{BezPath, NodeType};
+use glyphcraft_model::attach::fit_layer;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Path, Shape, metric};
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Layer Display",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool (default false), textMode?: bool (default false), fillPreview?: bool (Fill Preview is filling the outline; default false)} what the canvas draws of the layer, in font units; outlines are SVG path data → {glyph, layer, master, side, width, descender, ascender, lines: [{name, y}] (the metric lines the glyph shows), zones: [[bottom, top]], outline (strokes expanded, masks applied, components resolved; the plain outline on the background), fill (the outline as Fill Preview fills it when open corners differ, else null), source (the paths as drawn when strokes or masks make the composite differ, else null), components: [{shape, base, state: \"aligned\" | \"horizontal\" | \"manual\" | \"placeholder\", placeholder: null | \"empty\" | \"missing\" | \"circular\", outline, box: null | [[x, y] × 4] (a placeholder's corners), filled: bool (drawn over a light fill)}], fillComponents: bool (components get a light fill: not on the background, in text mode or under Fill Preview; components fill in order while they fit in 1,500 outline elements), extraNodes: [[x, y]], atLocation: null | outline of the glyph interpolated at `location`, nodeMarks: null | {startNodes: [{node: [shape, node], dir: [dx, dy] | null}] (first on-curve node of each closed path, with the unit direction the path runs), openEnds: [{node: [shape, node], dir: [dx, dy], start: bool}] (both ends of each open path, dir along the path), duplicates: [[shape, node]] (an on-curve node at the same place as the next one), onMetric: [{node: [shape, node], kind: \"line\" | \"zone\"}], handleLines: [[shape, from, to]] (the lines drawn from handles: a cubic handle to its own node, a quadratic segment's control polygon), impliedNodes: [[x, y]]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool (default false), textMode?: bool (default false), fillPreview?: bool (Fill Preview is filling the outline; default false)} what the canvas draws of the layer, in font units; outlines are SVG path data → {glyph, layer, master, side, width, descender, ascender, lines: [{name, y}] (the metric lines the glyph shows), zones: [[bottom, top]], outline (strokes expanded, masks applied, components resolved; the plain outline on the background), fill (the outline as Fill Preview fills it when open corners differ, else null), source (the paths as drawn when strokes or masks make the composite differ, else null), components: [{shape, base, state: \"aligned\" | \"horizontal\" | \"manual\" | \"placeholder\", placeholder: null | \"empty\" | \"missing\" | \"circular\", outline, box: null | [[x, y] × 4] (a placeholder's corners), filled: bool (drawn over a light fill)}], fillComponents: bool (components get a light fill: not on the background, in text mode or under Fill Preview; components fill in order while they fit in 1,500 outline elements), extraNodes: [[x, y]], atLocation: null | outline of the glyph interpolated at `location`, nodeMarks: null | {startNodes: [{node: [shape, node], dir: [dx, dy] | null}] (first on-curve node of each closed path, with the unit direction the path runs), openEnds: [{node: [shape, node], dir: [dx, dy], start: bool}] (both ends of each open path, dir along the path), duplicates: [[shape, node]] (an on-curve node at the same place as the next one), onMetric: [{node: [shape, node], kind: \"line\" | \"zone\"}], handleLines: [[shape, from, to]] (the lines drawn from handles: a cubic handle to its own node, a quadratic segment's control polygon), impliedNodes: [[x, y]]}, unfitted: [{hint: index | null, kind, glyph, message}] (the corners, caps, segment components and brushes the outline is drawn without; a null hint is a layer past a work or node limit, drawn with none; empty on the background)}",
             has_doc,
             layer_display
         )
@@ -328,6 +329,7 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
         let heights: Vec<f64> = d.lines.iter().map(|(_, y)| *y).collect();
         node_marks_json(&node_marks(&layer, &heights, &d.zones))
     });
+    let unfitted = if t.side == LayerSide::Background { Vec::new() } else { unfitted(font, &layer) };
     let at_location = match location {
         Some(loc) => {
             let there = s.location_view(&loc, std::slice::from_ref(&glyph)).map_err(|e| p.bad(format!("`location`: {e}")))?;
@@ -366,7 +368,19 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
         "extraNodes": d.extra_nodes.iter().map(pt).collect::<Vec<_>>(),
         "atLocation": at_location,
         "nodeMarks": marks,
+        "unfitted": unfitted,
     }))
+}
+
+/// The corners and attachments of `layer` that its outline is drawn without. A layer past a work
+/// or node limit has none of them, which is one entry without a hint.
+fn unfitted(font: &Font, layer: &Layer) -> Vec<Value> {
+    match fit_layer(font, layer) {
+        Ok(fit) => {
+            fit.into_iter().flat_map(|f| f.failed).map(|f| json!({"hint": f.hint, "kind": f.kind, "glyph": f.glyph, "message": f.message})).collect()
+        }
+        Err(e) => vec![json!({"hint": null, "kind": null, "glyph": e.glyph, "message": e.message})],
+    }
 }
 
 /// A node of the edited side: its path's shape index and its index in the path.

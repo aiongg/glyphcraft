@@ -35,7 +35,7 @@ fn lines(closed: bool, points: &[(f64, f64)]) -> Shape {
 }
 
 /// `box` (a closed 400 × 400 square) is the host. `_brush.bar` and `_brush.wide` are closed bars
-/// 100 and 200 units long, `_brush.two` has two closed paths, `_segment.wave` and `_segment.peak`
+/// 100 and 200 units long, `_brush.two` has two closed paths, `_brush.open` none, `_segment.wave` and `_segment.peak`
 /// are open paths 200 long, and `wave` is neither a segment nor a brush glyph. `lockme` is a
 /// copy of `box` that is locked.
 fn session() -> Session {
@@ -43,12 +43,13 @@ fn session() -> Session {
     let ends = |e: f64| vec![Anchor::new("start", 0.0, 0.0), Anchor::new("end", e, 0.0)];
     let bar = |len: f64| lines(true, &[(0.0, -10.0), (len, -10.0), (len, 10.0), (0.0, 10.0)]);
     let square = lines(true, &[(100.0, 0.0), (500.0, 0.0), (500.0, 400.0), (100.0, 400.0)]);
-    let glyphs: [(&str, Vec<Shape>, f64, Vec<Anchor>); 8] = [
+    let glyphs: [(&str, Vec<Shape>, f64, Vec<Anchor>); 9] = [
         ("box", vec![square.clone()], 600.0, vec![]),
         ("lockme", vec![square], 600.0, vec![]),
         ("_brush.bar", vec![bar(100.0)], 100.0, ends(100.0)),
         ("_brush.wide", vec![bar(200.0)], 200.0, ends(200.0)),
         ("_brush.two", vec![bar(100.0), lines(true, &[(0.0, 30.0), (100.0, 30.0), (100.0, 50.0), (0.0, 50.0)])], 100.0, ends(100.0)),
+        ("_brush.open", vec![lines(false, &[(0.0, 0.0), (100.0, 0.0)])], 100.0, ends(100.0)),
         ("_segment.wave", vec![lines(false, &[(0.0, 0.0), (100.0, 30.0), (200.0, 0.0)])], 200.0, ends(200.0)),
         ("_segment.peak", vec![lines(false, &[(0.0, 0.0), (100.0, 60.0), (200.0, 0.0)])], 200.0, ends(200.0)),
         ("wave", vec![lines(false, &[(0.0, 0.0), (100.0, 30.0), (200.0, 0.0)])], 200.0, vec![]),
@@ -173,9 +174,9 @@ fn brush_decompose_adds_the_drawn_outline_and_removes_the_brush() {
 fn brush_decompose_refuses_a_brush_it_cannot_fit_and_changes_nothing() {
     let mut s = session();
     run(&mut s, "brush.add", json!({"glyph": "box", "segments": [[0, 1], [0, 2]], "brush": "_brush.bar"}));
-    run(&mut s, "brush.setGlyph", json!({"glyph": "box", "brushes": [1], "brush": "_brush.two"}));
+    run(&mut s, "brush.setGlyph", json!({"glyph": "box", "brushes": [1], "brush": "_brush.open"}));
     let e = refused(&mut s, "brush.decompose", json!({"glyph": "box"}));
-    assert!(e.contains("one closed path") || e.contains("closed path"), "a brush glyph with two closed paths: {e}");
+    assert!(e.contains("closed path"), "a brush glyph without a closed path: {e}");
     assert_eq!(attachments(&s, "box").len(), 2);
     // The good brush alone can be decomposed.
     assert_eq!(run(&mut s, "brush.decompose", json!({"glyph": "box", "brushes": [0]}))["decomposed"], json!(1));

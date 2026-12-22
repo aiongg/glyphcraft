@@ -444,35 +444,31 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
     Ok(compiled)
 }
 
-/// `font` as the compile stages read it: the cap components of every layer fitted into its paths
-/// with the corners of those layers ([`glyphcraft_model::attach::insert_all_attachments`]), the
-/// corner components of the other layers ([`glyphcraft_model::corner::insert_all_corner_components`]), then every smart component
+/// `font` as the compile stages read it: the cap, segment and brush components and then the
+/// corner components of every layer fitted into its paths
+/// ([`glyphcraft_model::attach::insert_all`]), then every smart component
 /// drawn as outlines ([`glyphcraft_model::smart::draw_smart_components`]), the order in which
 /// both reference compilers apply them when they load a source. Corners go first because a
 /// smart glyph's pole layers can hold corners. Last, components pinned to another master or layer
-/// become the paths they draw ([`glyphcraft_model::pinned::draw_pinned_components`]). A layer whose corners cannot be fitted, and a
-/// smart component that cannot be drawn, stay as they are, with a warning. A corner, cap, segment or
+/// become the paths they draw ([`glyphcraft_model::pinned::draw_pinned_components`]). A corner, cap,
+/// segment or brush that cannot be fitted is left out on every master, and a
+/// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
 /// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
 /// pass the source as it is stored.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     missing_attachment_glyphs(font, warnings);
     let mut out = Cow::Borrowed(font);
-    let has_attachments = font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::attach::is_attachment)));
-    if has_attachments {
-        let (fitted, report) = glyphcraft_model::attach::insert_all_attachments(&out);
-        warnings.extend(
-            report
-                .failed
-                .into_iter()
-                .map(|e| format!("cap components, segment components and brushes were not fitted, so the paths were written without them: {e}")),
-        );
-        out = Cow::Owned(fitted);
-    }
-    let has_corners = out.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::corner::is_corner)));
-    if has_corners {
-        let (fitted, report) = glyphcraft_model::corner::insert_all_corner_components(&out);
-        warnings.extend(report.failed.into_iter().map(|e| format!("corner components were not fitted, so the paths were written without them: {e}")));
+    let hinted = |h: &glyphcraft_model::Hint| glyphcraft_model::attach::is_attachment(h) || glyphcraft_model::corner::is_corner(h);
+    if font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(hinted))) {
+        let (fitted, report) = glyphcraft_model::attach::insert_all(&out);
+        warnings.extend(report.failed.into_iter().map(|e| format!("a corner, cap, segment component or brush was not fitted: {e}")));
+        // One export prepares a source several times.
+        for note in report.notes {
+            if !warnings.contains(&note) {
+                warnings.push(note);
+            }
+        }
         out = Cow::Owned(fitted);
     }
     if out.glyphs.iter().any(|g| !g.info.parts.is_empty()) {
