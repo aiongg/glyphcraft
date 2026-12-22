@@ -14,7 +14,7 @@ use glyphcraft_glyphquery::Pattern;
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
 
-use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder};
+use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder, web_extras};
 use crate::params::Params;
 use crate::{EngineError, Result};
 
@@ -501,6 +501,7 @@ pub(super) fn build_variable(
         let ctx = crate::export_steps::StepContext { data: build.data };
         let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
         let font: &Font = &filtered;
+        let extras = web_extras(font, &glyphcraft_compile::woff_metadata::variable_params(font, pick.setting), &containers, &mut report.warnings);
         for &flavour in flavours {
             crate::work::check()?;
             let mut stem = String::new();
@@ -525,7 +526,7 @@ pub(super) fn build_variable(
                     }
                     Ok(v.compiled)
                 })?;
-                let data = container.wrap(&compiled.bytes)?;
+                let data = container.wrap(&compiled.bytes, &extras)?;
                 let name = req.placed(folder.as_deref(), variable_file_name(req, &stem, flavour, container));
                 let file = sink.put_placed(name, container, data, &mut report.warnings)?;
                 let mut v = json!({ "name": file.name, "container": container.name(), "bytes": file.bytes });

@@ -339,10 +339,22 @@ pub(crate) fn open_source_reporting(
     if let Some(kind) = glyphcraft_decompile::sniff(&bytes) {
         // A WOFF or WOFF2 is unwrapped once, for the decompiler and for the stored tables. One
         // that cannot be unwrapped goes to the decompiler as it is, which says why.
-        let sfnt = glyphcraft_decompile::to_sfnt(&bytes).ok();
+        let web = match glyphcraft_container::sniff(&bytes) {
+            Some(glyphcraft_container::Kind::Woff) => glyphcraft_container::woff::decode(&bytes).ok(),
+            Some(glyphcraft_container::Kind::Woff2) => glyphcraft_container::woff2::decode(&bytes).ok(),
+            _ => None,
+        };
+        let sfnt = match &web {
+            Some(web) => Some(std::borrow::Cow::Borrowed(web.sfnt.as_slice())),
+            None => glyphcraft_decompile::to_sfnt(&bytes).ok(),
+        };
         let mut d = glyphcraft_decompile::decompile(sfnt.as_deref().unwrap_or(&bytes), face)?;
         if let Some(sfnt) = &sfnt {
             keep_stored_tables(&mut d.font, sfnt, face);
+        }
+        if let Some(web) = &web {
+            let limit = glyphcraft_container::MAX_METADATA;
+            glyphcraft_compile::woff_metadata::keep(&mut d.font, web.metadata.as_deref(), web.private.as_deref(), limit, &mut d.warnings);
         }
         // A Type 1 font carries no kerning of its own: the AFM or PFM beside it does.
         if kind == "Type 1" {
