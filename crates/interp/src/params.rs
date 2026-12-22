@@ -268,6 +268,11 @@ pub fn enforce_compatibility(font: &Font) -> Option<bool> {
     font.info.params.get(ENFORCE_COMPATIBILITY_CHECK).and_then(glyphcraft_model::param_flag)
 }
 
+/// Whether the font's Ignore out of bounds instances parameter is on (off when absent).
+pub fn ignores_out_of_bounds(font: &Font) -> bool {
+    font.info.params.get(IGNORE_OUT_OF_BOUNDS).and_then(glyphcraft_model::param_flag).unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

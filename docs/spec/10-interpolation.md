@@ -691,6 +691,12 @@ the check in the reference app that would settle it.
     **Decided** (`docs/plans/M9.md` § 7, question 6 (a), decided by the orchestrator on the
     owner's behalf): GlyphCraft extrapolates, and the difference from fontmake is in
     `40-compile.md` § 4a. With more masters, the variation model's outermost regions extend.
+    The font parameter `Ignore out of bounds instances` turns extrapolation off for export: an
+    instance beyond the masters is left out of every static export that chooses instances itself
+    (exportable or pattern-matched instances in font.compile and file.export, Generate Instances,
+    instancing a source, the colour export, the feature check targets), listed as skipped or
+    warned about, and the `instance-extrapolated` problem is not reported. An instance the
+    request names is still built.
 19. Compare Fonts: whether identical rows are listed, how outline differences are shown, what
     Use Left/Right copies for a glyph row (outline only, or metrics and anchors too), undo scope
     across two documents.
