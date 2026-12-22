@@ -3508,6 +3508,7 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-pathops",
  "glyphcraft-plugins",
+ "glyphcraft-ttasm",
  "miniz_oxide 0.8.9",
  "read-fonts 0.45.0",
  "regex",

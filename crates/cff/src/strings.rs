@@ -10,6 +10,13 @@ use crate::Error;
 
 /// Number of standard strings: SIDs below this name a standard string.
 pub(crate) const STANDARD_COUNT: usize = 391;
+/// Number of standard strings, for readers: a font's String INDEX starts at this SID.
+pub const STANDARD_STRING_COUNT: usize = STANDARD_COUNT;
+
+/// The standard string `sid` names; `None` for a SID of the font's own String INDEX.
+pub fn standard_string(sid: u16) -> Option<&'static str> {
+    STANDARD_STRINGS.get(usize::from(sid)).copied()
+}
 /// Number of glyphs in the predefined ISOAdobe charset (SIDs 0 to 228, in order).
 pub(crate) const ISO_ADOBE_COUNT: usize = 229;
 /// Highest SID a font can use: SIDs are 16-bit.

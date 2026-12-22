@@ -954,8 +954,20 @@ glyphcraft-cli tables show FONT [TAG...] [--path PATH] [--depth N] [--offsets] [
   `tables extract`.
 
 Engine command: `tables.show`. Unlike `dump`, which reproduces the reference tools' formats,
-`tables show` has no oracle: its tree is read-fonts' traversal of the table, checked by tests on
-fonts built in code.
+`tables show` has no oracle: its tree follows each table's structure in the specification, checked
+by tests on hand-built tables and on fonts built in code.
+
+- Decoded: `head`, `hhea`, `maxp`, `OS/2`, `post`, `name`, `cmap`, `hmtx`, `loca`, `glyf`,
+  `fvar`, `avar` (1 and 2), `gasp`, `DSIG` (header); `GDEF`, `GSUB`, `GPOS`, `BASE`, `JSTF`,
+  `MATH`; `STAT`, `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR`; `COLR` (0 and 1), `CPAL`, `SVG `, `sbix`,
+  `CBLC`, `EBLC`; `CFF `, `CFF2`; `kern`, `vhea`, `vmtx`, `VORG`, `hdmx`, `LTSH`, `VDMX`,
+  `meta`; `cvt `, `fpgm`, `prep` (one instruction per node).
+- Glyph names come from `post`, else from the `CFF ` charset of a name-keyed font.
+- Outside the basic and layout tables, a part that cannot be read is an `error` node where it
+  lies, and the rest of the table is still shown.
+- `COLR` paint graphs are followed 32 paints deep.
+- Charstrings and local or global subroutines are listed by length (`dump` writes their code);
+  device tables are shown as their offsets.
 
 ### `glyphs`
 
