@@ -514,3 +514,48 @@ fn a_font_of_dense_glyphs_cannot_fill_memory() {
     let result = repair(&font_with(glyphs), &OutlineOptions { glyphs: vec!["g1".into()], ..OutlineOptions::new(OutlineAction::Round) });
     assert_eq!(result, Err(TablesError::TooLarge { what: "the number of points in the font's glyphs", limit: MAX_FONT_POINTS }));
 }
+
+#[test]
+fn the_outline_check_repairs_tidy_merge_and_drop() {
+    let p = |x: f64, y: f64| Pt { x, y, on: true };
+    // A square with a doubled corner and a point in the middle of its bottom edge, and a
+    // contour of 9 square units beside it.
+    let flawed = vec![p(0.0, 0.0), p(0.0, 100.0), p(100.0, 100.0), p(100.0, 100.0), p(100.0, 0.0), p(50.0, 0.0)];
+    let speck = vec![p(200.0, 200.0), p(200.0, 203.0), p(203.0, 203.0), p(203.0, 200.0)];
+    let bytes = encode_simple(&[flawed, speck], &[0xb0, 0x01]).unwrap();
+    let font = font_with(vec![
+        (".notdef", Vec::new()),
+        ("A", bytes.clone()),
+        ("B", bytes),
+        // C places a second A by a point number of the first.
+        ("C", composite(&[offset(2, 0.0, 0.0), Comp { anchor: Anchor::Points(0, 0), ..offset(2, 0.0, 0.0) }], [0, 0, 203, 203])),
+    ]);
+    let clean = |overlaps, basic, glyphs: &[&str]| {
+        let options = OutlineOptions {
+            glyphs: glyphs.iter().map(|g| g.to_string()).collect(),
+            tolerance: Some(0.0),
+            ..OutlineOptions::new(OutlineAction::Clean { overlaps, basic, keep_order: true })
+        };
+        repair_report(&font, &options).unwrap()
+    };
+    let square_set = as_set(&pts(&[(0, 0), (0, 100), (100, 100), (100, 0)]));
+
+    let report = clean(true, true, &["A"]);
+    assert_eq!(report.result.changed, ["A"]);
+    let w = read_back(&report.result.font);
+    assert_eq!(points(&w, 1).len(), 1, "the speck goes");
+    assert_eq!(points(&w, 1)[0].len(), 4);
+    assert_eq!(as_set(&points(&w, 1)[0]), square_set);
+    assert!(matches!(&w.glyphs[1].parsed, Parsed::Simple { instructions, .. } if instructions.is_empty()));
+
+    let w = read_back(&clean(false, true, &["A"]).result.font);
+    assert_eq!(points(&w, 1).len(), 2, "without the overlap tests the speck stays");
+    assert_eq!(points(&w, 1)[0].len(), 4);
+
+    // B's point numbers are in use: it stays and is reported.
+    let report = clean(true, true, &["B"]);
+    assert!(report.result.changed.is_empty());
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].glyph, "B");
+    assert_eq!(report.result.font, font);
+}
