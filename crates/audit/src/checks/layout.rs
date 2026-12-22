@@ -18,9 +18,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use glyphcraft_model::glyphdata::GeneralCategory;
-use read_fonts::tables::gpos::PositionSubtables;
-use read_fonts::tables::gsub::{SingleSubst, SubstitutionSubtables};
-use read_fonts::tables::layout::{ClassDef, FeatureList, FeatureParams, ScriptList};
+use read_fonts::tables::gpos::{MarkBasePosFormat1, PositionLookup, PositionSubtables};
+use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
+use read_fonts::tables::layout::{ClassDef, CoverageTable, FeatureList, FeatureParams, ScriptList};
 use read_fonts::types::{GlyphId, Tag};
 use read_fonts::{FontRef, TableProvider};
 use skrifa::MetadataProvider;
@@ -33,9 +33,10 @@ use crate::data::{chars, glyphs, tags};
 use crate::services::ShapeRequest;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, SourceCtx};
 
-/// Most coverage and substitution glyphs one check reads over all lookups. Format 2 coverage
-/// and class tables expand ranges, so a damaged font could otherwise ask for billions.
-const MAX_COVERAGE_VISITS: usize = 2_000_000;
+/// Most entries (language systems, lookup indices, subtables, coverage ranges and glyphs) one
+/// check reads from the layout tables. Offsets may make many records share one table and format 2
+/// coverage expands ranges, so a damaged font could otherwise ask for billions.
+const MAX_LAYOUT_VISITS: usize = 2_000_000;
 /// Most texts `check.layout.softDotted` shapes.
 const MAX_SOFT_DOTTED_SHAPES: usize = 10_000;
 /// Unchanged sequences outside an orthography the soft-dotted check collects (FontBakery's 20).
@@ -59,28 +60,58 @@ const COMPLEX_SCRIPT_TAGS: &[[u8; 4]] = &[
 /// GDEF glyph class of a mark.
 const MARK_CLASS: u16 = 3;
 
-/// A count of glyph visits left; once spent, the check stops and skips.
-struct Budget {
+/// The layout table entries a check may still read; once spent, the check stops and skips.
+pub(super) struct Budget {
     left: usize,
-    spent: bool,
+    pub(super) spent: bool,
 }
 
 impl Budget {
-    fn new() -> Self {
-        Self { left: MAX_COVERAGE_VISITS, spent: false }
+    pub(super) fn new() -> Self {
+        Self { left: MAX_LAYOUT_VISITS, spent: false }
     }
 
-    fn take(&mut self) -> bool {
-        if self.left == 0 {
-            self.spent = true;
-            return false;
+    /// Charges `n` entries before they are read; false when the budget does not cover them.
+    pub(super) fn take(&mut self, n: usize) -> bool {
+        match self.left.checked_sub(n) {
+            Some(left) if !self.spent => {
+                self.left = left;
+                true
+            }
+            _ => {
+                self.spent = true;
+                false
+            }
         }
-        self.left -= 1;
-        true
     }
 
-    fn reason() -> String {
-        format!("the layout tables list more than {MAX_COVERAGE_VISITS} glyphs")
+    /// Charges the ranges and glyphs an iteration over `coverage` visits.
+    pub(super) fn take_coverage(&mut self, coverage: &CoverageTable<'_>) -> bool {
+        let ranges = match coverage {
+            CoverageTable::Format1(_) => 0,
+            CoverageTable::Format2(t) => t.range_records().len(),
+        };
+        self.take(ranges.saturating_add(coverage.population()))
+    }
+
+    /// Charges a GPOS lookup. Finding the type behind an extension lookup can read every offset.
+    pub(super) fn take_gpos_lookup(&mut self, lookup: &PositionLookup<'_>) -> bool {
+        self.take(match lookup {
+            PositionLookup::Extension(l) => usize::from(l.sub_table_count()).saturating_add(1),
+            _ => 1,
+        })
+    }
+
+    /// Charges a GSUB lookup, as [`Budget::take_gpos_lookup`] does.
+    pub(super) fn take_gsub_lookup(&mut self, lookup: &SubstitutionLookup<'_>) -> bool {
+        self.take(match lookup {
+            SubstitutionLookup::Extension(l) => usize::from(l.sub_table_count()).saturating_add(1),
+            _ => 1,
+        })
+    }
+
+    pub(super) fn reason() -> String {
+        format!("the layout tables list more than {MAX_LAYOUT_VISITS} entries")
     }
 }
 
@@ -102,30 +133,28 @@ fn layouts<'a>(font: &FontRef<'a>) -> Vec<Layout<'a>> {
     out
 }
 
-/// The language systems of a script list: (script, language), `None` for the script's default
-/// language system.
-fn language_systems(scripts: &ScriptList<'_>) -> Vec<([u8; 4], Option<[u8; 4]>)> {
-    let mut out = Vec::new();
-    for rec in scripts.script_records() {
-        let script = rec.script_tag().to_be_bytes();
-        let Ok(s) = rec.script(scripts.offset_data()) else { continue };
-        if s.default_lang_sys().is_some_and(|l| l.is_ok()) {
-            out.push((script, None));
-        }
-        out.extend(s.lang_sys_records().iter().map(|l| (script, Some(l.lang_sys_tag().to_be_bytes()))));
-    }
-    out
+/// The scripts that have a default language system.
+fn scripts_with_default(scripts: &ScriptList<'_>) -> BTreeSet<[u8; 4]> {
+    scripts
+        .script_records()
+        .iter()
+        .filter(|rec| rec.script(scripts.offset_data()).is_ok_and(|s| s.default_lang_sys().is_some_and(|l| l.is_ok())))
+        .map(|rec| rec.script_tag().to_be_bytes())
+        .collect()
 }
 
 fn feature_tags(features: &FeatureList<'_>) -> BTreeSet<[u8; 4]> {
     features.feature_records().iter().map(|r| r.feature_tag().to_be_bytes()).collect()
 }
 
-/// The lookup-list indices of every feature record tagged `tag`.
-fn feature_lookups(features: &FeatureList<'_>, tag: &[u8; 4]) -> BTreeSet<u16> {
+/// The lookup-list indices of every feature record tagged `tag`, as far as `budget` lasts.
+pub(super) fn feature_lookups(features: &FeatureList<'_>, tag: &[u8; 4], budget: &mut Budget) -> BTreeSet<u16> {
     let mut out = BTreeSet::new();
     for rec in features.feature_records().iter().filter(|r| r.feature_tag() == Tag::new(tag)) {
         if let Ok(feature) = rec.feature(features.offset_data()) {
+            if !budget.take(feature.lookup_list_indices().len()) {
+                return out;
+            }
             out.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
         }
     }
@@ -206,14 +235,26 @@ pub(crate) fn valid_script_tags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
 /// `check.layout.validLanguageTags`: an unregistered language-system tag in GSUB or GPOS. A tag
 /// often written by mistake for another (TUR for Turkish's TRK) gets its own message and the fix.
 pub(crate) fn valid_language_tags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
+    let mut budget = Budget::new();
     for layout in layouts(&ctx.font) {
         let Some(scripts) = &layout.scripts else { continue };
+        // Each unregistered tag with the first script that uses it.
+        let mut unknown: Vec<([u8; 4], [u8; 4])> = Vec::new();
         let mut seen: BTreeSet<[u8; 4]> = BTreeSet::new();
-        for (script, language) in language_systems(scripts) {
-            let Some(tag) = language else { continue };
-            if tags::is_registered_language(tag) || !seen.insert(tag) {
-                continue;
+        for rec in scripts.script_records() {
+            let Ok(script) = rec.script(scripts.offset_data()) else { continue };
+            let languages = script.lang_sys_records();
+            if !budget.take(languages.len()) {
+                sink.skip(Budget::reason());
+                break;
             }
+            for tag in languages.iter().map(|l| l.lang_sys_tag().to_be_bytes()) {
+                if !tags::is_registered_language(tag) && seen.insert(tag) {
+                    unknown.push((rec.script_tag().to_be_bytes(), tag));
+                }
+            }
+        }
+        for (script, tag) in unknown {
             let place = Location { script: Some(tags::tag_text(script)), language: Some(tags::tag_text(tag)), ..table_place(layout.tag) };
             if let Some(meant) = tags::language_slip(tag) {
                 let name = tags::language_name(meant).unwrap_or("another language");
@@ -237,14 +278,13 @@ pub(crate) fn default_language_systems(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink
         if layout.features.as_ref().is_none_or(|f| f.feature_records().is_empty()) {
             continue;
         }
-        let systems = layout.scripts.as_ref().map(language_systems).unwrap_or_default();
-        let has = |script: &[u8; 4]| systems.iter().any(|(s, l)| s == script && l.is_none());
-        if !has(b"DFLT") {
+        let with_default = layout.scripts.as_ref().map(scripts_with_default).unwrap_or_default();
+        if !with_default.contains(b"DFLT") {
             let message = format!("{} has no default language system for script 'DFLT'.", layout.tag);
             let place = Location { script: Some("DFLT".into()), language: Some("dflt".into()), ..table_place(layout.tag) };
             sink.push(Hit::new("missing-dflt-dflt", message).place(place));
         }
-        if latin && !has(b"latn") {
+        if latin && !with_default.contains(b"latn") {
             let message = format!("{} has no default language system for script 'latn', and the font maps Latin letters.", layout.tag);
             let place = Location { script: Some("latn".into()), language: Some("dflt".into()), ..table_place(layout.tag) };
             sink.push(Hit::new("missing-latn-dflt", message).place(place));
@@ -348,7 +388,7 @@ pub(crate) fn gdef_mark_class(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
             let message = format!("{name} (U+{cp:04X}) is a non-spacing mark but is not in the GDEF mark class.");
             sink.push(Hit::new("mark-chars", message).place(glyph_place(name)));
         } else if !nonspacing && is_mark(g) {
-            let message = format!("{name} (U+{cp:04X}) is not a mark character but is in the GDEF mark class.");
+            let message = format!("{name} (U+{cp:04X}) is not a non-spacing mark but is in the GDEF mark class.");
             sink.push(Hit::new("non-mark-chars", message).place(glyph_place(name)));
         }
     }
@@ -400,79 +440,80 @@ struct Substitutions {
     outputs: BTreeSet<u32>,
 }
 
+/// Reads `lookups` as far as `budget` lasts.
 fn substitutions(font: &FontRef<'_>, lookups: &BTreeSet<u16>, budget: &mut Budget) -> Substitutions {
     let mut out = Substitutions::default();
     let Some(list) = font.gsub().ok().and_then(|g| g.lookup_list().ok()) else { return out };
     for i in lookups {
         let Ok(lookup) = list.lookups().get(usize::from(*i)) else { continue };
+        if !budget.take_gsub_lookup(&lookup) {
+            return out;
+        }
         match lookup.subtables() {
             Ok(SubstitutionSubtables::Single(subs)) => {
+                if !budget.take(subs.len()) {
+                    return out;
+                }
                 for sub in subs.iter().filter_map(Result::ok) {
                     match sub {
                         SingleSubst::Format1(t) => {
                             let Ok(coverage) = t.coverage() else { continue };
+                            if !budget.take_coverage(&coverage) {
+                                return out;
+                            }
                             let delta = i32::from(t.delta_glyph_id());
                             for g in coverage.iter() {
-                                if !budget.take() {
-                                    return out;
-                                }
                                 out.inputs.insert(g.to_u32());
                                 out.outputs.insert((i32::from(g.to_u16()) + delta).rem_euclid(65_536).unsigned_abs());
                             }
                         }
                         SingleSubst::Format2(t) => {
                             let Ok(coverage) = t.coverage() else { continue };
-                            for g in coverage.iter() {
-                                if !budget.take() {
-                                    return out;
-                                }
-                                out.inputs.insert(g.to_u32());
+                            let substitutes = t.substitute_glyph_ids();
+                            if !budget.take_coverage(&coverage) || !budget.take(substitutes.len()) {
+                                return out;
                             }
-                            for s in t.substitute_glyph_ids() {
-                                if !budget.take() {
-                                    return out;
-                                }
-                                out.outputs.insert(s.get().to_u32());
-                            }
+                            out.inputs.extend(coverage.iter().map(|g| g.to_u32()));
+                            out.outputs.extend(substitutes.iter().map(|s| s.get().to_u32()));
                         }
                     }
                 }
             }
             Ok(SubstitutionSubtables::Multiple(subs)) => {
+                if !budget.take(subs.len()) {
+                    return out;
+                }
                 for t in subs.iter().filter_map(Result::ok) {
                     let Ok(coverage) = t.coverage() else { continue };
-                    for g in coverage.iter() {
-                        if !budget.take() {
+                    if !budget.take_coverage(&coverage) || !budget.take(t.sequence_offsets().len()) {
+                        return out;
+                    }
+                    out.inputs.extend(coverage.iter().map(|g| g.to_u32()));
+                    for sequence in t.sequences().iter().filter_map(Result::ok) {
+                        let substitutes = sequence.substitute_glyph_ids();
+                        if !budget.take(substitutes.len()) {
                             return out;
                         }
-                        out.inputs.insert(g.to_u32());
-                    }
-                    for sequence in t.sequences().iter().filter_map(Result::ok) {
-                        for s in sequence.substitute_glyph_ids() {
-                            if !budget.take() {
-                                return out;
-                            }
-                            out.outputs.insert(s.get().to_u32());
-                        }
+                        out.outputs.extend(substitutes.iter().map(|s| s.get().to_u32()));
                     }
                 }
             }
             Ok(SubstitutionSubtables::Alternate(subs)) => {
+                if !budget.take(subs.len()) {
+                    return out;
+                }
                 for t in subs.iter().filter_map(Result::ok) {
                     let Ok(coverage) = t.coverage() else { continue };
-                    for g in coverage.iter() {
-                        if !budget.take() {
+                    if !budget.take_coverage(&coverage) || !budget.take(t.alternate_set_offsets().len()) {
+                        return out;
+                    }
+                    out.inputs.extend(coverage.iter().map(|g| g.to_u32()));
+                    for set in t.alternate_sets().iter().filter_map(Result::ok) {
+                        let alternates = set.alternate_glyph_ids();
+                        if !budget.take(alternates.len()) {
                             return out;
                         }
-                        out.inputs.insert(g.to_u32());
-                    }
-                    for set in t.alternate_sets().iter().filter_map(Result::ok) {
-                        for s in set.alternate_glyph_ids() {
-                            if !budget.take() {
-                                return out;
-                            }
-                            out.outputs.insert(s.get().to_u32());
-                        }
+                        out.outputs.extend(alternates.iter().map(|s| s.get().to_u32()));
                     }
                 }
             }
@@ -506,7 +547,8 @@ pub(crate) fn small_caps_glyphs(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
         if !present.contains(&tag) {
             continue;
         }
-        let subs = substitutions(font, &feature_lookups(&features, &tag), &mut budget);
+        let lookups = feature_lookups(&features, &tag, &mut budget);
+        let subs = substitutions(font, &lookups, &mut budget);
         if budget.spent {
             sink.skip(Budget::reason());
             return;
@@ -539,8 +581,14 @@ pub(crate) fn small_caps_before_ligatures(ctx: &BinaryCtx<'_>, _: &Params<'_>, s
         sink.skip("the font has no readable GSUB feature list");
         return;
     };
-    let (Some(smcp), Some(liga)) = (feature_lookups(&features, b"smcp").first().copied(), feature_lookups(&features, b"liga").first().copied())
-    else {
+    let mut budget = Budget::new();
+    let smcp = feature_lookups(&features, b"smcp", &mut budget).first().copied();
+    let liga = feature_lookups(&features, b"liga", &mut budget).first().copied();
+    if budget.spent {
+        sink.skip(Budget::reason());
+        return;
+    }
+    let (Some(smcp), Some(liga)) = (smcp, liga) else {
         sink.skip("the font has no 'smcp' or no 'liga' lookups");
         return;
     };
@@ -595,8 +643,13 @@ pub(crate) fn stylistic_set_names(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mu
 /// `check.layout.gpos7`: a GPOS contextual (type 7) lookup, directly or through an extension.
 pub(crate) fn gpos7(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(list) = ctx.font.gpos().ok().and_then(|g| g.lookup_list().ok()) else { return };
+    let mut budget = Budget::new();
     for (i, lookup) in list.lookups().iter().enumerate() {
         let Ok(lookup) = lookup else { continue };
+        if !budget.take_gpos_lookup(&lookup) {
+            sink.skip(Budget::reason());
+            return;
+        }
         if matches!(lookup.subtables(), Ok(PositionSubtables::Contextual(_))) {
             let message = format!(
                 "GPOS lookup {i} is a contextual positioning lookup (type 7), which some shapers do not apply; chaining contextual lookups (type 8) work everywhere."
@@ -631,9 +684,26 @@ fn uses_complex_shaper(font: &FontRef<'_>) -> bool {
         .any(|s| s.script_records().iter().any(|r| COMPLEX_SCRIPT_TAGS.binary_search(&r.script_tag().to_be_bytes()).is_ok()))
 }
 
+/// Whether each mark of a mark-to-base subtable, in coverage order, has an anchor to attach to on
+/// `base`. A subtable that covers the base but whose arrays cannot be read counts as attaching.
+fn attaches_to(sub: &MarkBasePosFormat1<'_>, base: u32) -> impl Fn(usize) -> bool {
+    let index = sub.base_coverage().ok().and_then(|b| b.get(GlyphId::new(base)));
+    let anchors = index.and_then(|i| sub.base_array().ok()?.base_records().get(usize::from(i)).ok()).map(|r| r.base_anchor_offsets());
+    let marks = sub.mark_array().ok().map(|a| a.mark_records());
+    move |mark| match (index, anchors, marks) {
+        (None, ..) => false,
+        (_, Some(anchors), Some(marks)) => {
+            marks.get(mark).and_then(|m| anchors.get(usize::from(m.mark_class()))).is_some_and(|offset| !offset.get().is_null())
+        }
+        _ => true,
+    }
+}
+
 /// `check.layout.dottedCircle`: the font has encoded non-spacing marks (mark class, no advance)
 /// but no U+25CC, or marks that attach to some base through a mark-to-base lookup do not attach
-/// to the dotted circle. FontBakery runs it on TrueType fonts only; here it runs on every font.
+/// to the dotted circle: no such lookup covers it, or its anchor for the mark's class is empty
+/// (FontBakery takes a covered base to carry every mark of the subtable). FontBakery runs it on
+/// TrueType fonts only; here it runs on every font.
 pub(crate) fn dotted_circle(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let font = &ctx.font;
     let mapped = cmap_mappings(font, true);
@@ -665,17 +735,25 @@ pub(crate) fn dotted_circle(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink
     let mut budget = Budget::new();
     if let Some(list) = font.gpos().ok().and_then(|g| g.lookup_list().ok()) {
         for lookup in list.lookups().iter().filter_map(Result::ok) {
+            if !budget.take_gpos_lookup(&lookup) {
+                sink.skip(Budget::reason());
+                return;
+            }
             let Ok(PositionSubtables::MarkToBase(subs)) = lookup.subtables() else { continue };
+            if !budget.take(subs.len()) {
+                sink.skip(Budget::reason());
+                return;
+            }
             for sub in subs.iter().filter_map(Result::ok) {
                 let Ok(coverage) = sub.mark_coverage() else { continue };
-                let circle_base = sub.base_coverage().is_ok_and(|b| b.get(GlyphId::new(circle)).is_some());
-                for g in coverage.iter() {
-                    if !budget.take() {
-                        sink.skip(Budget::reason());
-                        return;
-                    }
+                if !budget.take_coverage(&coverage) {
+                    sink.skip(Budget::reason());
+                    return;
+                }
+                let on_circle_here = attaches_to(&sub, circle);
+                for (i, g) in coverage.iter().enumerate() {
                     attaching.insert(g.to_u32());
-                    if circle_base {
+                    if on_circle_here(i) {
                         on_circle.insert(g.to_u32());
                     }
                 }
@@ -724,7 +802,8 @@ fn in_cyrillic_blocks(cp: u32) -> bool {
 /// `check.layout.softDotted`: shaping a soft-dotted letter, an optional mark below or
 /// overlaid, and a mark above leaves the letter's glyph unchanged, so the dot stays. Texts in
 /// [`chars::SOFT_DOTTED_SEQUENCES`] are reported apart from the rest; the rest stops at
-/// [`MAX_SOFT_DOTTED_EXAMPLES`]. Skipped when `i` draws as many contours as `I` or `ı`, which
+/// [`MAX_SOFT_DOTTED_EXAMPLES`]. The first are shaped first, so a font with too many combinations
+/// for [`MAX_SOFT_DOTTED_SHAPES`] still has them checked. Skipped when `i` draws as many contours as `I` or `ı`, which
 /// leaves unclear whether its glyph has a dot.
 pub(crate) fn soft_dotted(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let font = &ctx.font;
@@ -747,31 +826,35 @@ pub(crate) fn soft_dotted(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
     let mut orthography: Vec<String> = Vec::new();
     let mut others: Vec<String> = Vec::new();
     let mut shaped = 0usize;
-    for s in &soft {
-        for b in &below {
-            for a in &above {
-                let sequence: Vec<u32> = [*s, *b, *a].into_iter().filter(|cp| *cp != 0).collect();
-                let known = chars::SOFT_DOTTED_SEQUENCES.contains(&sequence.as_slice());
-                if !known && others.len() >= MAX_SOFT_DOTTED_EXAMPLES {
-                    continue;
-                }
-                if shaped >= MAX_SOFT_DOTTED_SHAPES {
-                    sink.skip(format!("the font needs more than {MAX_SOFT_DOTTED_SHAPES} texts shaped"));
-                    return;
-                }
-                shaped += 1;
-                let text: String = sequence.iter().filter_map(|cp| char::from_u32(*cp)).collect();
-                let request = ShapeRequest { text: text.clone(), ..ShapeRequest::default() };
-                let output = match ctx.services.shape(ctx.bytes, &request) {
-                    Ok(glyphs) => glyphs,
-                    Err(u) => {
-                        sink.skip(u.reason);
-                        return;
+    'texts: for in_orthography in [true, false] {
+        for s in &soft {
+            for b in &below {
+                for a in &above {
+                    let sequence: Vec<u32> = [*s, *b, *a].into_iter().filter(|cp| *cp != 0).collect();
+                    if chars::SOFT_DOTTED_SEQUENCES.contains(&sequence.as_slice()) != in_orthography {
+                        continue;
                     }
-                };
-                let unchanged: Vec<u32> = sequence.iter().filter_map(|cp| map.get(cp).copied()).collect();
-                if output.iter().map(|g| g.glyph_id).eq(unchanged.iter().copied()) {
-                    if known { orthography.push(text) } else { others.push(text) }
+                    if !in_orthography && others.len() >= MAX_SOFT_DOTTED_EXAMPLES {
+                        break 'texts;
+                    }
+                    if shaped >= MAX_SOFT_DOTTED_SHAPES {
+                        sink.skip(format!("the check stopped after shaping {MAX_SOFT_DOTTED_SHAPES} of the font's soft-dotted texts"));
+                        break 'texts;
+                    }
+                    shaped += 1;
+                    let text: String = sequence.iter().filter_map(|cp| char::from_u32(*cp)).collect();
+                    let request = ShapeRequest { text: text.clone(), ..ShapeRequest::default() };
+                    let output = match ctx.services.shape(ctx.bytes, &request) {
+                        Ok(glyphs) => glyphs,
+                        Err(u) => {
+                            sink.skip(u.reason);
+                            return;
+                        }
+                    };
+                    let unchanged: Vec<u32> = sequence.iter().filter_map(|cp| map.get(cp).copied()).collect();
+                    if output.iter().map(|g| g.glyph_id).eq(unchanged.iter().copied()) {
+                        if in_orthography { orthography.push(text) } else { others.push(text) }
+                    }
                 }
             }
         }

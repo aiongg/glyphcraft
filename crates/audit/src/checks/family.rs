@@ -39,6 +39,8 @@ const MAX_FAMILY_NAME_TEXT_BYTES: usize = 64 << 20;
 const MAX_LISTED: usize = 20;
 /// Most script, language and feature entries read from one layout table.
 const MAX_LAYOUT_ENTRIES: usize = 100_000;
+/// Most fvar axes read from one font.
+const MAX_AXES: usize = 64;
 /// Most operands kept for one DICT operator (the CFF2 argument stack limit).
 const MAX_DICT_OPERANDS: usize = 513;
 /// Most operators read from one DICT.
@@ -678,10 +680,11 @@ fn without_years(s: &str) -> String {
             i = k;
             continue;
         }
-        if let Some(c) = at(i) {
-            stripped.push(c);
-        }
-        i += 1;
+        // Spaces before anything but a year stay; stepping over the run at once keeps the work
+        // linear in the length.
+        let next = j.max(i + 1);
+        stripped.extend(chars.iter().skip(i).take(next - i));
+        i = next;
     }
     let mut out = String::with_capacity(stripped.len());
     let mut space = false;
@@ -1347,6 +1350,10 @@ pub(crate) fn tabular_figure_widths(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &
 pub(crate) fn axis_ranges(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let faces = faces(ctx, sink);
     for (name, group) in typographic(faces) {
+        if let Some(face) = group.iter().find(|f| f.font.fvar().is_ok_and(|t| t.axes().is_ok_and(|a| a.len() > MAX_AXES))) {
+            sink.skip(format!("{} has more than {MAX_AXES} axes", face.label));
+            continue;
+        }
         type AxisRanges = Vec<(Tag, [i32; 3])>;
         let axes: Vec<(&Face<'_>, AxisRanges)> = group
             .iter()
@@ -1853,6 +1860,12 @@ pub(crate) fn family_blues(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink)
     }
 }
 
+/// A BlueScale or BlueShift value with the decimals that tell two BlueScale values apart.
+fn blue_number(v: f64) -> String {
+    let text = format!("{v:.5}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
 /// comparefamily family tests 20 and 21.
 pub(crate) fn blue_scale_and_shift(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let faces = faces(ctx, sink);
@@ -1876,9 +1889,9 @@ pub(crate) fn blue_scale_and_shift(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &m
                             format!(
                                 "In group '{name}', {} has {field} {} but {} has {}.",
                                 face.label,
-                                crate::num(value),
+                                blue_number(value),
                                 first.label,
-                                crate::num(expected)
+                                blue_number(expected)
                             ),
                         )
                         .data("value", value)
@@ -2476,6 +2489,26 @@ mod tests {
         assert_ne!(without_years("Copyright 2020 Test"), without_years("Copyright 2020 Other"));
         assert_eq!(without_years("Font  2020  ok"), "Fontok");
         assert_eq!(without_years("Room 3000 A"), "Room 3000 A", "3000 is not a year of the pattern");
+        // Linear in the length: with quadratic work this takes minutes in a debug build.
+        assert_eq!(without_years(&format!("a{}b", " ".repeat(400_000))), "a b");
+    }
+
+    #[test]
+    fn close_blue_scales_read_differently() {
+        assert_eq!(blue_number(0.037), "0.037");
+        assert_ne!(blue_number(0.039625), blue_number(0.0375));
+        assert_eq!((blue_number(7.0), blue_number(10.0)), ("7".to_string(), "10".to_string()));
+    }
+
+    #[test]
+    fn fonts_with_too_many_axes_are_skipped() {
+        let mut specs = clean();
+        for s in specs.iter_mut().take(2) {
+            s.fvar = Some((0..=MAX_AXES as u8).map(|i| ([b'A', b'A', b'0' + i / 10, b'0' + i % 10], 0.0, 0.0, 1.0)).collect());
+        }
+        let r = run(&specs, "check.family.axisRanges", &Config::default());
+        assert!(r.findings.is_empty(), "{:#?}", r.findings);
+        assert!(r.skipped.first().is_some_and(|s| s.reason.contains("axes")), "{r:?}");
     }
 
     #[test]

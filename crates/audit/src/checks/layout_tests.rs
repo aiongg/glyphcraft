@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, Snippet};
 
-use crate::checks::kerning::test_font::{W, cmap, maxp, metrics, sfnt};
+use crate::checks::kerning::test_font::{W, cmap, gpos_pairs, maxp, metrics, sfnt};
 use crate::services::{AuditServices, ShapeRequest, ShapedGlyph, Unavailable};
 use crate::{AuditContext, BinaryCtx, Config, Finding, LayerReport, NoServices, Severity, SourceCtx, audit_binary, audit_source, find};
 
@@ -172,7 +172,7 @@ fn single_subst(pairs: &[(u16, u16)]) -> Vec<u8> {
     w.0
 }
 
-/// A mark-to-base subtable: only its two coverage tables are read by the checks.
+/// A mark-to-base subtable whose arrays cannot be read, so every base takes every mark.
 fn mark_to_base(marks: &[u16], bases: &[u16]) -> Vec<u8> {
     let m = coverage(marks);
     let mut w = W::default();
@@ -550,4 +550,124 @@ fn checks_without_their_data_skip_with_a_reason() {
     }
     let r = source_findings(&Font::new("Test"), "check.layout.undefinedGlyphInFeatures");
     assert_eq!(r.skipped.len(), 1);
+}
+
+/// A mark-to-base subtable of two mark classes: each mark with its class, each base with whether
+/// it has an anchor for class 0 and for class 1.
+fn mark_to_base_anchors(marks: &[(u16, u16)], bases: &[(u16, [bool; 2])]) -> Vec<u8> {
+    let mark_coverage = coverage(&marks.iter().map(|m| m.0).collect::<Vec<_>>());
+    let base_coverage = coverage(&bases.iter().map(|b| b.0).collect::<Vec<_>>());
+    let mut mark_array = W::default();
+    mark_array.u16(marks.len() as u16);
+    for (_, class) in marks {
+        mark_array.u16(*class).u16(2 + 4 * marks.len() as u16);
+    }
+    mark_array.u16(1).i16(0).i16(0);
+    let mut base_array = W::default();
+    base_array.u16(bases.len() as u16);
+    for (_, anchors) in bases {
+        for has in anchors {
+            base_array.u16(if *has { 2 + 4 * bases.len() as u16 } else { 0 });
+        }
+    }
+    base_array.u16(1).i16(0).i16(0);
+    let base_coverage_at = 12 + mark_coverage.len();
+    let mark_array_at = base_coverage_at + base_coverage.len();
+    let mut w = W::default();
+    w.u16(1).u16(12).u16(base_coverage_at as u16).u16(2).u16(mark_array_at as u16).u16((mark_array_at + mark_array.0.len()) as u16);
+    w.bytes(&mark_coverage).bytes(&base_coverage).bytes(&mark_array.0).bytes(&base_array.0);
+    w.0
+}
+
+#[test]
+fn a_dotted_circle_without_the_marks_anchor_is_reported() {
+    // 1 a (both anchors), 2 acute comb (class 0), 3 dotted circle (class 0 only), 4 dot below (class 1).
+    let sub = mark_to_base_anchors(&[(2, 0), (4, 1)], &[(1, [true, true]), (3, [true, false])]);
+    let gpos = layout(&[DFLT], &[Feature(b"mark", vec![0], None)], &[Lookup(4, vec![sub])]);
+    let map = [(0x61, 1), (0x301, 2), (0x25CC, 3), (0x323, 4)];
+    let bytes = font(&[0, 500, 0, 600, 0], &map, vec![(b"GDEF", gdef(&[0, 1, 3, 1, 3])), (b"GPOS", gpos)]);
+    let found = run(&bytes, "check.layout.dottedCircle").findings;
+    assert_eq!(codes(&found), ["unattached-dotted-circle-marks"]);
+    assert_eq!(found[0].location.glyph, "gid4");
+}
+
+/// A GSUB table of a raw script list and a raw feature list, without lookups.
+fn raw_gsub(scripts: &[u8], features: &[u8]) -> Vec<u8> {
+    let mut w = W::default();
+    w.u16(1).u16(0).u16(10).u16((10 + scripts.len()) as u16).u16((10 + scripts.len() + features.len()) as u16);
+    w.bytes(scripts).bytes(features).u16(0);
+    w.0
+}
+
+#[test]
+fn records_that_share_one_long_table_are_not_read_without_end() {
+    const N: u16 = 2_000;
+    // Every script record points at one script of as many language systems.
+    let mut scripts = W::default();
+    scripts.u16(N);
+    for _ in 0..N {
+        scripts.tag(b"latn").u16(2 + 6 * N);
+    }
+    scripts.u16(0).u16(N);
+    for _ in 0..N {
+        scripts.tag(b"TRK ").u16(0);
+    }
+    let bytes = font(&[0, 500], &[(0x61, 1)], vec![(b"GSUB", raw_gsub(&scripts.0, &[0, 0]))]);
+    let r = run(&bytes, "check.layout.validLanguageTags");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("the layout tables list more than")), "{r:?}");
+
+    // Every feature record points at one feature of as many lookups.
+    let mut features = W::default();
+    features.u16(N);
+    for i in 0..N {
+        features.tag(if i == 0 { b"liga" } else { b"smcp" }).u16(2 + 6 * N);
+    }
+    features.u16(0).u16(N);
+    for i in 0..N {
+        features.u16(i);
+    }
+    let bytes = font(&[0, 500], &[(0x61, 1)], vec![(b"GSUB", raw_gsub(&[0, 0], &features.0))]);
+    let r = run(&bytes, "check.layout.smallCapsBeforeLigatures");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("the layout tables list more than")), "{r:?}");
+}
+
+#[test]
+fn tabular_substitutions_over_the_whole_glyph_range_stop_at_the_budget() {
+    // A single substitution (format 1) whose coverage (format 2) is one range of every glyph.
+    let mut all = W::default();
+    all.u16(1).u16(6).i16(0).u16(2).u16(1).u16(0).u16(0xFFFF).u16(0);
+    let gsub = layout(&[DFLT], &[Feature(b"tnum", vec![0], None)], &[Lookup(1, vec![all.0; 40])]);
+    let map: Vec<(u32, u16)> = (0..10).map(|i| (0x30 + i, 1 + i as u16)).collect();
+    let bytes = font(&[500; 13], &map, vec![(b"GPOS", gpos_pairs(&[(11, 12, -30)])), (b"GSUB", gsub)]);
+    let r = run(&bytes, "check.kerning.tabularKerning");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("the layout tables list more than")), "{r:?}");
+}
+
+/// Replaces i by a dotless glyph in every text but i with a double acute.
+struct KeepsOneDot;
+
+impl AuditServices for KeepsOneDot {
+    fn shape(&self, _: &[u8], request: &ShapeRequest) -> Result<Vec<ShapedGlyph>, Unavailable> {
+        let first = if request.text == "i\u{30B}" { 1 } else { 9_999 };
+        let glyph = |glyph_id: u32| ShapedGlyph { glyph_id, cluster: 0, ..ShapedGlyph::default() };
+        // The marks' glyphs follow their order in the font below.
+        Ok(request.text.chars().map(|c| if c == 'i' { glyph(first) } else { glyph(combining_glyph(u32::from(c))) }).collect())
+    }
+}
+
+const COMBINING: [std::ops::RangeInclusive<u32>; 4] = [0x0300..=0x036F, 0x1AB0..=0x1AFF, 0x1DC0..=0x1DFF, 0x20D0..=0x20FF];
+
+/// The glyph of a combining mark: 2 for the first of [`COMBINING`], then counting up.
+fn combining_glyph(cp: u32) -> u32 {
+    COMBINING.iter().cloned().flatten().position(|c| c == cp).map_or(0, |i| i as u32 + 2)
+}
+
+#[test]
+fn known_soft_dotted_texts_are_checked_in_a_font_with_too_many_marks() {
+    let mut map: Vec<(u32, u16)> = COMBINING.iter().cloned().flatten().map(|c| (c, combining_glyph(c) as u16)).collect();
+    map.push((0x69, 1));
+    let bytes = font(&vec![0; map.len() + 1], &map, vec![]);
+    let r = run_with(&bytes, "check.layout.softDotted", &KeepsOneDot);
+    assert_eq!(codes(&r.findings), ["soft-dotted-orthography"]);
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("stopped after shaping")), "{:?}", r.skipped);
 }
