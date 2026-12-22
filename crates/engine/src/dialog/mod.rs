@@ -2,10 +2,11 @@
 //!
 //! A dialog over one command's parameters is a spec ([`spec::DialogSpec`]): a package lists its specs and adds one line
 //! to [`SPECS`]. Every filter of the Filter menu that takes parameters gets a dialog from its `filter.list` schema
-//! without a spec. The engine keeps no dialog state: `dialog.describe` gives the fields and the values a dialog opens
+//! without a spec. There are two ways to use them. `dialog.describe` gives the fields and the values a dialog opens
 //! with, `dialog.check` checks values and brings linked fields in step, and `dialog.params` turns values into the
-//! command run (`crate::cmd::dialog`). What a window supplies (the targets from its selection, the current master) is
-//! given to them as parameters.
+//! command run; they keep no state, and previewing is the caller's (`crate::cmd::dialog`). `dialog.open` opens a dialog
+//! the engine keeps, with its live preview, until `dialog.confirm` or `dialog.cancel` ([`session`]). What a window
+//! supplies (the targets from its selection, the current master) is given to both as parameters.
 
 mod add_pixel_glyph;
 mod cid;
@@ -31,6 +32,7 @@ mod overlay;
 mod path;
 pub mod primitive_measurements;
 pub mod rename_by_namelist;
+pub(crate) mod session;
 mod shape_order;
 mod sidebar_filters;
 pub(crate) use sidebar_filters::MISSING as MISSING_GLYPHS;
@@ -137,6 +139,37 @@ pub fn after(command: &str, request: &Value, result: &Value) -> Option<(DialogSp
         let after = d.after.filter(|a| a.command == command)?;
         (after.params)(request, result).map(|given| (*d, given))
     })
+}
+
+/// Every command a dialog opened with `params` (as `dialog.open` takes them) can run while it is open or when it is
+/// confirmed: its own, its tabs', and those of the questions their results ask, with the queries that plan a run. For a
+/// host that restricts commands: a dialog is checked once, when it opens. Empty when `params` name no dialog. A dialog
+/// that runs `command.batch` makes its steps from its values, so they are not known here.
+pub fn reachable_commands(params: &Value) -> Vec<&'static str> {
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let asked = params.get("after").filter(|a| !a.is_null()).map(|a| {
+        let command = a.get("command").and_then(Value::as_str).unwrap_or_default();
+        after(command, a.get("request").unwrap_or(&Value::Null), a.get("result").unwrap_or(&Value::Null)).map(|(spec, _)| spec)
+    });
+    let first = asked.unwrap_or_else(|| text("dialog").map_or_else(|| text("command").and_then(for_command), find));
+    let mut todo: Vec<DialogSpec> = first.into_iter().collect();
+    // A dialog with tabs can show any of them.
+    todo.extend(first.and_then(|d| tab_of(d.id)).into_iter().flat_map(|(list, _)| list.iter().map(|t| t.dialog)));
+    let mut out = Vec::new();
+    while let Some(d) = todo.pop() {
+        if let Fields::Tabs(list) = d.fields {
+            todo.extend(list.iter().map(|t| t.dialog));
+            continue;
+        }
+        if !d.through.is_empty() && !out.contains(&d.through) {
+            out.push(d.through);
+        }
+        if !out.contains(&d.command) {
+            out.push(d.command);
+            todo.extend(specs().filter(|next| next.after.is_some_and(|a| a.command == d.command)).copied());
+        }
+    }
+    out
 }
 
 /// The id a dialog answers to: its spec's, or for a generated filter dialog the one [`generated_id`] makes.

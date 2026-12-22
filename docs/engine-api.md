@@ -16,9 +16,10 @@ modules, macros), the event log and the running interaction.
 | `execute(id, &params) -> Result<Value>` | runs a command by id with JSON parameters and returns its JSON result. A command that fails leaves the session exactly as it was. Commands that change a font are journaled and make one undo step; top-level commands that are not read-only queries go into the event log |
 | `query(id, &params) -> Result<Value>` | runs a read-only command without journal or event; refuses a command that changes the document. For views that read state every frame |
 | `begin(label)`, `preview(id, &params)`, `commit() -> Result<bool>`, `cancel()` | one interaction: a drag or a dialog with a live preview (see below) |
+| `dialog_state() -> Option<Value>` | the open dialog, `{session, id, title, document}` (see Dialogs below) |
 | `interaction()`, `interaction_start()` | the running interaction's label, and the font it began from |
 | `events(since) -> EventPage`, `clear_events()`, `record_error(text)`, `record_host_event(kind, data)` | the event log (see below) |
-| `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction and the open projects. `document.inspect` on the wire |
+| `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction, the open dialog and the open projects. `document.inspect` on the wire |
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
 | `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
 | `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |
@@ -62,6 +63,25 @@ A drag or a dialog with a live preview is one interaction:
    (no change: no undo step). `cancel()` puts the snapshot back: the document's font is the same `Arc` as before.
 
 The interaction's document must stay the active one; closing it ends the interaction.
+
+### Dialogs
+
+A UI shows a command's dialog in one of two ways:
+
+- **It keeps the dialog.** `dialog.describe` gives the fields and opening values, `dialog.check` checks values, and
+  `dialog.params` gives the command OK runs. They keep no state; previewing is the UI's, with the interaction calls
+  above.
+- **The engine keeps it.** `dialog.open` returns the same description with a `session` number and shows the first
+  preview. `dialog.set {session, key, value}` changes one field and previews; its reply has every field's value, the
+  errors and what the preview changes. `dialog.tab {session, index}` shows another tab. `dialog.confirm {session,
+  button?}` makes one undo step of the last preview, or runs the command of a `runOnOk` dialog, and returns the
+  question the result asks as `next`, already open. `dialog.cancel {session}` puts the very font back.
+
+One dialog is open at a time. It owns its interaction: `begin`, `preview` and `commit` are refused while it is open,
+and `cancel` closes it. An error never closes it and leaves the last good preview on screen. The dialog commands are
+run with `execute` on their own; as steps of `command.batch` or a macro they are refused. A `runOnOk` dialog holds no
+interaction, so other commands run while it is open; when its document closes the dialog closes too, and while
+another document is active it can only be cancelled. Code: `crates/engine/src/dialog/session.rs`.
 
 ## Noticing change
 

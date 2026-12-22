@@ -685,13 +685,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{on?: bool (default: the opposite of now)} on: start recording every font-changing command that succeeds, as script.recordMacro does; off: stop and add the recorded steps to the end of the Macro Panel's editor, one per line",
     ),
     window(
-        "dialog.open",
-        "Open Dialog",
-        &[],
-        None,
-        "{dialog: id (e.g. \"dialog.filterRoundCorners\") | command: the id of the command it runs, params?: {…}} opens a command's dialog with a live preview. Parameters of its fields set their first values; the rest (glyph, glyphs, layer, points…) say what it acts on, else the selection does. Then ui.dialog.set, ui.dialog.confirm, ui.dialog.cancel → ui.dialog.inspect's reply",
-    ),
-    window(
         "file.export",
         "Export…",
         &["File"],

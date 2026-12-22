@@ -1083,7 +1083,23 @@ impl Session {
     /// interaction runs, only queries run; editing commands wait for its commit or cancel.
     /// A top-level command that is not a read-only query goes into the event log ([`Session::events`]), with
     /// the documents it opened, saved or closed.
+    ///
+    /// The commands on the open dialog (`dialog.open`, `dialog.set`, …) run while an interaction runs, and it is what
+    /// they preview, keep or run that is logged and journaled.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
+        if self.depth == 0
+            && let Some(run) = cmd::dialog::session_command(id)
+        {
+            return guard::catch_panic_in(id, || run(self, params)).unwrap_or_else(|panic| {
+                // Whatever was open is put away: the document has the font the dialog opened on.
+                self.depth = 0;
+                self.forget_dialog();
+                if self.interaction.is_some() {
+                    self.cancel_now()?;
+                }
+                Err(EngineError::Internal(format!("`{id}` failed unexpectedly: {panic}")))
+            });
+        }
         let spec = cmd::registry::find(id);
         let logged = self.depth == 0 && !spec.is_some_and(|c| !c.journal);
         // Each open document's font before the command, to say in its event what it changed.
@@ -1092,7 +1108,8 @@ impl Session {
             self.observe_events();
         }
         let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
-            Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
+            let why = self.dialog_in_the_way().unwrap_or_else(|| "an interaction is running: commit or cancel it first".into());
+            Err(EngineError::Disabled(id.to_string(), why))
         } else {
             self.run_command(id, params, true, |_| Ok(()))
         };
@@ -1302,8 +1319,20 @@ impl Session {
 
     /// Starts an interaction on the active document: a drag, or a dialog with a live preview.
     /// The font as it is now is the snapshot every [`Session::preview`] starts from. One
-    /// interaction runs at a time, outside commands and batches.
+    /// interaction runs at a time, outside commands and batches, and none begins while a dialog is open
+    /// (`dialog.open`), which holds its own.
     pub fn begin(&mut self, label: &str) -> Result<()> {
+        self.not_in_a_dialog()?;
+        self.begin_now(label)
+    }
+
+    /// Refuses while a dialog is open.
+    fn not_in_a_dialog(&self) -> Result<()> {
+        self.dialog_in_the_way().map_or(Ok(()), |why| Err(EngineError::Interaction(why)))
+    }
+
+    /// [`Session::begin`], for the open dialog too.
+    pub(crate) fn begin_now(&mut self, label: &str) -> Result<()> {
         if self.interaction.is_some() {
             return Err(EngineError::Interaction("an interaction is already running: commit or cancel it first".into()));
         }
@@ -1330,8 +1359,15 @@ impl Session {
 
     /// Runs an editing command on the interaction's snapshot, replacing the previous preview,
     /// without history or journal. A preview that fails changes nothing: the previous one stays
-    /// shown. Undo, redo and commands that open, close or switch documents cannot be previewed.
+    /// shown. Undo, redo and commands that open, close or switch documents cannot be previewed. An open dialog's
+    /// interaction takes its previews from `dialog.set` alone.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value> {
+        self.not_in_a_dialog()?;
+        self.preview_now(id, params)
+    }
+
+    /// [`Session::preview`], for the open dialog too.
+    pub(crate) fn preview_now(&mut self, id: &str, params: &Value) -> Result<Value> {
         let (doc_id, before, label) = match &self.interaction {
             Some(i) => (i.doc, i.before.clone(), i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
@@ -1380,8 +1416,15 @@ impl Session {
     /// interaction's label, and journals the last previewed command. Returns whether the font
     /// changed (an interaction that changed nothing leaves no undo step and no journal entry).
     ///
-    /// A commit that changed the font, or failed, goes into the event log as its last previewed command.
+    /// A commit that changed the font, or failed, goes into the event log as its last previewed command. An open
+    /// dialog's interaction is committed by `dialog.confirm` alone.
     pub fn commit(&mut self) -> Result<bool> {
+        self.not_in_a_dialog()?;
+        self.commit_now()
+    }
+
+    /// [`Session::commit`], for the open dialog too.
+    pub(crate) fn commit_now(&mut self) -> Result<bool> {
         let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
         let before: Vec<(u64, Arc<Font>)> = self.interaction.as_ref().map(|it| vec![(it.doc, it.before.clone())]).unwrap_or_default();
         let ending = self.interaction.as_ref().map(|it| (it.label.clone(), it.doc));
@@ -1450,8 +1493,17 @@ impl Session {
     }
 
     /// Ends the interaction and puts the snapshot back: the document's font is the very font it
-    /// was when the interaction began.
+    /// was when the interaction began. An open dialog closes with it, also one that runs its command on OK and so
+    /// holds no interaction.
     pub fn cancel(&mut self) -> Result<()> {
+        if self.forget_dialog() && self.interaction.is_none() {
+            return Ok(());
+        }
+        self.cancel_now()
+    }
+
+    /// Ends the interaction alone.
+    pub(crate) fn cancel_now(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
         if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
@@ -1478,8 +1530,8 @@ impl Session {
     }
 
     /// A summary of the session for agents and UIs: `document.inspect` on the control channel and MCP. A document's
-    /// `id` is the `document` its events carry; `interaction` is the running one (`Session::begin`), and `projects`
-    /// lists the open projects as `project.list` does.
+    /// `id` is the `document` its events carry; `interaction` is the running one (`Session::begin`), `dialog` the open
+    /// one ([`Session::dialog_state`]), and `projects` lists the open projects as `project.list` does.
     pub fn inspect(&self) -> Value {
         let docs: Vec<Value> = self
             .docs
@@ -1519,6 +1571,7 @@ impl Session {
             "documents": docs,
             "active": self.active,
             "interaction": interaction,
+            "dialog": self.dialog_state(),
             "projects": projects,
             "activeProject": self.active_project().map(|p| p.id),
         })
