@@ -153,7 +153,7 @@ pub(super) fn model(subs: &[Subcommand]) -> Vec<Entry> {
             for action in sub.actions {
                 push_word(&mut entry.words, action);
             }
-            for spec in sub.options {
+            for spec in sub.options.iter().chain(super::action_options(sub.name).iter().copied().flatten()) {
                 merge(&mut entry.opts, from_spec(spec));
             }
             // `compile` reads its arguments against a table of its own.
@@ -203,18 +203,32 @@ pub(super) fn from_spec(spec: &OptSpec) -> Opt {
     }
 }
 
-/// Adds `opt`, or folds it into the option with the same long or short name.
-fn merge(opts: &mut Vec<Opt>, opt: Opt) {
-    let same = opts.iter_mut().find(|o| (opt.long.is_some() && o.long == opt.long) || (opt.short.is_some() && o.short == opt.short));
-    let Some(existing) = same else {
+/// Adds `opt`, or folds it into the option with the same long name, or with the same short name
+/// when one of the two has no long one. Two actions may give one letter to different options: the
+/// first keeps it, and the other is offered by its long name.
+fn merge(opts: &mut Vec<Opt>, mut opt: Opt) {
+    let same_long = opts.iter().position(|o| opt.long.is_some() && o.long == opt.long);
+    let same_short = opts.iter().position(|o| opt.short.is_some() && o.short == opt.short);
+    let same = same_long.or(same_short.filter(|i| opt.long.is_none() || opts.get(*i).is_some_and(|o| o.long.is_none())));
+    if same_short.is_some() && same_short != same {
+        opt.short = None;
+    }
+    let Some(existing) = same.and_then(|i| opts.get_mut(i)) else {
         opts.push(opt);
         return;
     };
     if existing.long.is_none() {
         existing.long = opt.long;
     }
-    if existing.short.is_none() {
-        existing.short = opt.short;
+    // `features freeze --names` (`-n`) is a switch, `features decompile --names` takes a value: the
+    // letter stays on its own, so that nothing offers a value after it.
+    let mut letter = None;
+    if existing.short.is_none() && opt.short.is_some() {
+        if existing.takes_value == opt.takes_value {
+            existing.short = opt.short;
+        } else {
+            letter = Some(Opt { short: opt.short, takes_value: opt.takes_value, help: opt.help.clone(), ..Opt::default() });
+        }
     }
     existing.takes_value |= opt.takes_value;
     existing.negatable |= opt.negatable;
@@ -224,6 +238,7 @@ fn merge(opts: &mut Vec<Opt>, opt: Opt) {
     if existing.help.is_empty() {
         existing.help = opt.help;
     }
+    opts.extend(letter);
 }
 
 /// The options and positional value sets a usage text shows: `--name`, `-x`, a placeholder or
@@ -553,6 +568,24 @@ mod tests {
         assert_eq!(get("table").values, ["GSUB", "GPOS"]);
         let o = entry.opts.iter().find(|o| o.short == Some('o')).unwrap();
         assert!(o.takes_value);
+    }
+
+    /// `check outlines -d` and `check family -d` are different options.
+    #[test]
+    fn options_of_different_actions_stay_apart() {
+        let model = model(super::super::ALL);
+        let check = model.iter().find(|e| e.name == "check").unwrap();
+        let get = |name: &str| check.opts.iter().find(|o| o.long.as_deref() == Some(name)).unwrap();
+        assert!(!get("decimal").takes_value && get("decimal").short == Some('d'));
+        assert!(get("directory").takes_value && get("directory").short.is_none());
+        let features = model.iter().find(|e| e.name == "features").unwrap();
+        assert!(features.opts.iter().any(|o| o.short == Some('n') && !o.takes_value), "freeze -n is a switch");
+        for sub in super::super::ALL {
+            let entry = model.iter().find(|e| e.name == sub.name).unwrap();
+            for spec in super::super::action_options(sub.name).iter().copied().flatten() {
+                assert!(entry.opts.iter().any(|o| o.long.as_deref() == Some(spec.name)), "{}: --{}", sub.name, spec.name);
+            }
+        }
     }
 
     #[test]

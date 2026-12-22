@@ -373,6 +373,49 @@ fn rewritten_fonts_take_the_timestamp_asked_for() {
     assert_eq!(cli(&dir, &["transform", "Font.ttf", "--upem", "2048", "--timestamp", "soon", "-o", "x.ttf"]).code, 2);
 }
 
+/// Options a subcommand reads before the parser are saved like the others, and read back the same.
+#[test]
+fn saved_options_hold_what_a_subcommand_reads_itself() {
+    let dir = fixture("saved-own");
+    let saved = |file: &str| toml::from_str::<toml::Table>(&std::fs::read_to_string(dir.join(file)).unwrap()).unwrap();
+    for (options, wanted) in [
+        (&["--no-gvar-iup", "--varstore=3"][..], "gvar-iup = false\nvarstore = \"3\"\n"),
+        (&["--varstore=3", "--varstore", "--cff-widths=exhaustive"], "varstore = true\ncff-widths = \"exhaustive\"\n"),
+        (&["--varstore=3", "--no-varstore", "--subroutinize=false"], "varstore = false\nsubroutinize = false\n"),
+        (&["--no-varstore", "--varstore=4"], "varstore = \"4\"\n"),
+    ] {
+        ok(&dir, &[&["optimize", "Font.ttf", "--report", "--save-options", "o.toml"][..], options].concat());
+        let mut table = saved("o.toml");
+        assert_eq!(table.remove("report"), Some(true.into()));
+        assert_eq!(table, toml::from_str::<toml::Table>(wanted).unwrap(), "{options:?}");
+        ok(&dir, &["optimize", "Font.ttf", "--options", "o.toml", "--save-options", "again.toml"]);
+        assert_eq!(saved("again.toml"), saved("o.toml"), "{options:?}");
+    }
+    std::fs::write(dir.join("o.toml"), "report = 3\n").unwrap();
+    assert_eq!(cli(&dir, &["optimize", "Font.ttf", "--options", "o.toml"]).code, 2, "a plain switch takes no value");
+
+    // A repeated option comes back once per value, commas included.
+    let bench = ["bench", "--runs", "1", "--warmup", "0"];
+    let compare = ["--compare", "no-such-tool a,b", "--compare=no-such-tool c", "--save-options", "b.toml", "commands", "glyph."];
+    ok(&dir, &[&bench[..], &compare].concat());
+    let ran = ok(&dir, &["bench", "--options", "b.toml", "--json", "commands", "glyph."]);
+    let result: Value = serde_json::from_str(&ran.text()).unwrap();
+    let lines: Vec<&Value> = result["compare"].as_array().unwrap().iter().map(|c| &c["command"]).collect();
+    assert_eq!(lines, ["no-such-tool a,b", "no-such-tool c"]);
+
+    let show = ["--set", "a=1,2", "--set", "b=3", "--show", "bbox,zones", "--hide", "name"];
+    let ran = ok(&dir, &[&["proof", "--list-settings", "--save-options", "p.toml"][..], &show, &["--panel", "1", "--hide", "handles"]].concat());
+    assert!(ran.stderr.contains("--panel"), "what the file cannot hold is named: {}", ran.stderr);
+    let table = saved("p.toml");
+    let list = |key: &str| table[key].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect::<Vec<_>>();
+    assert_eq!((list("set"), list("show"), list("hide")), (vec!["a=1,2", "b=3"], vec!["bbox", "zones"], vec!["name"]));
+    ok(&dir, &["proof", "--options", "p.toml", "--save-options", "p2.toml"]);
+    assert_eq!(saved("p2.toml"), table);
+
+    let ran = ok(&dir, &["merge", "Font.ttf", "--glyphs", "space", "-o", "M.ttf", "--save-options", "m.toml"]);
+    assert!(ran.stderr.contains("does not hold") && !saved("m.toml").contains_key("glyphs"), "{}", ran.stderr);
+}
+
 #[test]
 fn a_switch_takes_true_or_false() {
     let dir = fixture("booleans");

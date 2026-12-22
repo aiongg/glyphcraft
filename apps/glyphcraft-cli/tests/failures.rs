@@ -164,3 +164,24 @@ fn one_bad_input_of_a_batch_is_status_5_and_the_others_are_done() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn an_extension_that_fails_has_its_json_line() {
+    let dir = scratch("extensions");
+    let settings = text(&dir);
+    for action in ["install", "update", "remove"] {
+        let index = text(&dir.join("index.json"));
+        std::fs::write(&index, r#"{"format": "glyphcraft.extensions", "version": 1, "entries": []}"#).unwrap();
+        let mut line = vec!["extensions", action, "org.test.one", "org.test.two", "--json", "--settings-dir", &settings];
+        if action != "remove" {
+            line.extend(["--index", &index]);
+        }
+        let (code, stdout, stderr) = cli(&line);
+        assert_ne!(code, 0, "{action}: {stderr}");
+        let docs = documents(&stdout);
+        let inputs: Vec<&Value> = docs.iter().map(|d| &d["input"]).collect();
+        assert_eq!(inputs, [&json!("org.test.one"), &json!("org.test.two")], "{action}: {stdout}");
+        assert!(docs.iter().all(|d| d["ok"] == json!(false) && d["errors"][0].is_string()), "{action}: {stdout}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

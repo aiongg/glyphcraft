@@ -360,6 +360,11 @@ mod tests {
         assert!(tables["actions"].as_array().unwrap().iter().any(|a| a["name"] == "list" && a["command"] == "tables.list"));
         assert!(list["common_options"].as_array().unwrap().iter().any(|o| o["long"] == "jobs" && o["short"] == "j"));
         assert!(list["help_options"].as_array().unwrap().iter().any(|o| o["long"] == "all"));
+        // `features` keeps its options per action; `--in-place` is in none of its usage lines.
+        let features = subs.iter().find(|s| s["name"] == "features").unwrap();
+        for behaviour in ["face", "json", "in-place"] {
+            assert_eq!(features["behaviours"][behaviour], true, "{behaviour}");
+        }
         let narrowed = cli_list(Some("TABLES"));
         assert!(narrowed["subcommands"].as_array().unwrap().iter().all(|s| s["name"] != "compile"), "PATTERN narrows the list");
     }

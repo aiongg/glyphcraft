@@ -1022,7 +1022,8 @@ pub fn keep_ufo_name(font: &mut Font, master: &str) -> Option<String> {
 }
 
 /// A file name for a master's UFO: `Family-Style.ufo` with only letters, digits, `-` and `_`,
-/// made unique among `taken`, upper and lower case being the same to many file systems.
+/// made unique among `taken`, upper and lower case being the same to many file systems, and `./A.ufo`
+/// the same as `A.ufo`.
 pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
     let clean = |s: &str| s.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect::<String>();
     let family = if font.family_name.is_empty() { "Font".to_string() } else { clean(&font.family_name) };
@@ -1030,7 +1031,9 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
     let base = format!("{family}-{style}");
     let mut name = format!("{base}.ufo");
     let mut n = 2;
-    while taken.iter().any(|t| t.to_lowercase() == name.to_lowercase()) {
+    let taken: HashSet<String> =
+        taken.iter().map(|t| t.split('/').filter(|part| *part != ".").collect::<Vec<_>>().join("/").to_lowercase()).collect();
+    while taken.contains(&name.to_lowercase()) {
         name = format!("{base}-{n}.ufo");
         n += 1;
     }
