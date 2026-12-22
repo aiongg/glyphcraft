@@ -269,6 +269,15 @@ impl ColorRenderer {
         kind
     }
 
+    /// The outline the font holds for glyph `gid`, in font units, unhinted and at a variable font's default
+    /// location; empty for a glyph without one and for one that cannot be read.
+    pub fn outline(&self, gid: u16) -> BezPath {
+        let Ok(font) = FontRef::new(&self.font) else { return BezPath::new() };
+        let mut outlines = Outlines::new(&font);
+        let path = outlines.get(GlyphId::new(u32::from(gid)));
+        BezPath::clone(&path)
+    }
+
     /// Sprites kept, and their bytes.
     pub fn cached(&self) -> (usize, usize) {
         (self.cache.len(), self.bytes)

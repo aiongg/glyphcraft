@@ -56,7 +56,10 @@ names its source master) to follow some other master. Rows: `color.metrics.linkW
   its colour layers is selected (`color.preview.previewArea`).
 - Text Preview shows the system text engine's rendering, i.e. the compiled result
   (`color.preview.textPreview`). GlyphCraft has to compile the instance and render that; the editor's
-  own layer compositing must not be reused there, or table bugs stay invisible.
+  own layer compositing must not be reused there, or table bugs stay invisible. Without a window,
+  `textPreview.render` draws from that font: the engine compiles the master, or any static instance
+  as itself, with its colour tables and export switches (`crates/engine/src/preview_font.rs`), or
+  reads the font file given.
 - Font View cells show palette colours once `Color Palettes` exists (appendix;
   `color.preview.paletteDrivesFontView`).
 

@@ -283,7 +283,7 @@ fn items(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<Item
 }
 
 /// `direction`, else the direction of the first letter of the line.
-fn direction(p: &Params, font: &Font, items: &[Item]) -> Result<Direction> {
+pub(super) fn direction(p: &Params, font: &Font, items: &[Item]) -> Result<Direction> {
     match p.opt_str("direction")? {
         Some("ltr") => return Ok(Direction::Ltr),
         Some("rtl") => return Ok(Direction::Rtl),
@@ -400,7 +400,7 @@ fn palette(p: &Params, font: &Font, master: &str, color: bool) -> Result<usize> 
 }
 
 /// Text holding `items`.
-fn text_of(p: &Params, items: Vec<Item>) -> Result<Text> {
+pub(super) fn text_of(p: &Params, items: Vec<Item>) -> Result<Text> {
     let mut text = Text::new();
     text.replace(0..0, items).map_err(|e| p.bad(e.to_string()))?;
     Ok(text)
@@ -841,7 +841,7 @@ fn master_of<'f>(p: &Params, font: &'f Font) -> Result<&'f Master> {
 }
 
 /// `values` (internal coordinates, one per font axis) by axis tag.
-fn location_object(font: &Font, values: &[f64]) -> Value {
+pub(super) fn location_object(font: &Font, values: &[f64]) -> Value {
     let map: Map<String, Value> =
         font.axes.iter().enumerate().map(|(i, axis)| (axis.tag.clone(), json!(glyphcraft_model::axes::design_value(values, i)))).collect();
     Value::Object(map)

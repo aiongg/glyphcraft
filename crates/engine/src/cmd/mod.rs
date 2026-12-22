@@ -169,6 +169,9 @@ mod targets;
 mod text;
 mod text_preview;
 mod text_preview_find;
+mod text_preview_fonts;
+mod text_preview_picture;
+mod text_preview_waterfall;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
@@ -284,6 +287,7 @@ use serde_json::Value;
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
+pub(crate) use self::text_preview_fonts::note_export;
 use crate::params::TargetKind;
 use crate::{Result, Session};
 
@@ -507,6 +511,9 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     measure_line::specs,
     text_preview::specs,
     text_preview_find::specs,
+    text_preview_fonts::specs,
+    text_preview_picture::specs,
+    text_preview_waterfall::specs,
     bitmap_view::specs,
     dimensions::specs,
     node::specs,
