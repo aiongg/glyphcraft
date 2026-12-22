@@ -126,14 +126,22 @@ pub(super) fn read(s: &Session, id: &str, path: &Path, given: &Map<String, Value
     convert(&plugin, &params, path, &bytes).map_err(|e| cannot_open(path, id, &e))
 }
 
-/// The font for `file.open`, with its `params`; a failure of the module is noted against it.
-pub(super) fn open(s: &mut Session, p: &Params, id: &str, path: &Path) -> Result<(Font, Vec<String>)> {
+/// SHA-256 of the installed module `id`, lowercase hex; empty when it is not installed or its file is not known.
+pub(super) fn installed_sha256(s: &Session, id: &str) -> String {
+    s.extensions().registry.get(id).map(|m| m.sha256.clone()).unwrap_or_default()
+}
+
+/// The font for `file.open`, with its `params`, the reader's warnings, and what reads the file the same way again. A
+/// failure of the module is noted against it.
+pub(super) fn open(s: &mut Session, p: &Params, id: &str, path: &Path) -> Result<(Font, Vec<String>, crate::OpenedThrough)> {
     let given = p.opt_object("params")?.cloned().unwrap_or_default();
     let (plugin, params, bytes) = input(s, id, path, &given)?;
-    convert(&plugin, &params, path, &bytes).map_err(|message| {
+    let (font, warnings) = convert(&plugin, &params, path, &bytes).map_err(|message| {
         s.extensions_mut().note_module_error(id, &message);
         cannot_open(path, id, &message)
-    })
+    })?;
+    let through = crate::OpenedThrough { module: id.to_string(), params, sha256: installed_sha256(s, id) };
+    Ok((font, warnings, through))
 }
 
 fn export(s: &mut Session, v: &Value) -> Result<Value> {

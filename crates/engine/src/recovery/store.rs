@@ -12,7 +12,9 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::OpenedThrough;
 
 /// The folder's name.
 pub const FOLDER: &str = "Recovery";
@@ -30,6 +32,10 @@ pub struct Meta {
     pub name: String,
     /// The file it was opened from or last saved to.
     pub original: Option<PathBuf>,
+    /// The format module `original` was opened through. A record that makes no sense counts as none, so the rest of the
+    /// sidecar is still read.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "through_or_none")]
+    pub through: Option<OpenedThrough>,
     /// The copy's extension, without the dot.
     pub extension: String,
     /// The revision the copy holds.
@@ -49,6 +55,11 @@ pub struct Entry {
     pub saved: SystemTime,
     /// The copy.
     pub path: PathBuf,
+}
+
+fn through_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<OpenedThrough>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(OpenedThrough::deserialize(value).ok())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -159,7 +170,7 @@ impl Store {
                 None if self.owns_key(&key) || self.other_run_alive() => None,
                 None => copies.first().map(|(ext, path)| {
                     let saved = std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-                    let meta = Meta { name: key.clone(), original: None, extension: ext.clone(), revision: 0, protected: false };
+                    let meta = Meta { name: key.clone(), original: None, through: None, extension: ext.clone(), revision: 0, protected: false };
                     Entry { key: key.clone(), meta, saved, path: path.clone() }
                 }),
             };

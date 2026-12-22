@@ -101,6 +101,26 @@ fn a_hostile_copy_is_listed_refused_and_removed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A record of the format module that makes no sense is left out; the rest of what the sidecar says stays.
+#[test]
+fn a_bad_module_record_keeps_the_original_and_the_title() {
+    let dir = folder("module-record");
+    std::fs::create_dir_all(&dir).unwrap();
+    let through = [json!(5), json!({"params": {"on": 1}}), json!({"module": "org.test.toy", "params": 3}), json!({"module": "org.test.toy"})];
+    for (i, through) in through.iter().enumerate() {
+        std::fs::write(dir.join(format!("doc-x-{i}.glyphcraft")), b"{}").unwrap();
+        let sidecar = json!({"name": "Work", "original": "/x/Font.toy", "extension": "glyphcraft", "revision": 1, "through": through});
+        std::fs::write(dir.join(format!("doc-x-{i}.json")), sidecar.to_string()).unwrap();
+    }
+    let mut found = Copies::at(&dir).unwrap().leftovers();
+    found.sort_by(|a, b| a.key.cmp(&b.key));
+    assert_eq!(found.len(), through.len());
+    assert!(found.iter().all(|l| l.title == "Work" && l.original.as_deref() == Some(Path::new("/x/Font.toy"))), "{found:?}");
+    let modules: Vec<_> = found.iter().map(|l| l.through.as_ref().map(|t| t.module.as_str())).collect();
+    assert_eq!(modules, [None, None, None, Some("org.test.toy")]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Nothing the app did not write is listed or removed, and a copy is removed for its age only once it was asked about.
 #[test]
 fn only_copies_of_ours_that_were_asked_about_grow_old() {
