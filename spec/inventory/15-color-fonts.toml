@@ -1518,7 +1518,7 @@ notes = "Neither oracle builds sbix (both ignore `sbixSize` layers silently) and
 guesses = [
   "A glyph whose image file is missing at export is left out of that strike, with a warning naming the glyph and the file. Settled by exporting the sbix test font from the reference with one file moved away.",
   "The origin offsets are the bottom-left corner of the image's box on the iColor layer, in strike pixels from the glyph origin, rounded; the advance width comes from the master layer. Settled by reading sbix from the reference export of a glyph whose image was moved.",
-  "The whole image file is written; a crop set on an iColor layer's image is not applied. Settled by cropping an image on an iColor layer in the reference and exporting.",
+  "A crop on an iColor layer's image is applied: sbix, CBDT and SBIX to SVG hold a PNG of the whole pixels the crop touches, placed where the layer shows them; an image whose crop shows none of it is left out with a warning. A JPEG or TIFF that is cropped becomes a PNG of 8 bits per channel without the file's colour profile. Settled by cropping an image on an iColor layer in the reference and exporting.",
 ]
 observe = ["sbix font: export with no colour parameters and read the result; note whether sbix is written, the origin offsets, and what happens to a glyph whose image file is missing."]
 
