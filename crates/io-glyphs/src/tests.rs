@@ -156,8 +156,9 @@ fn shapes_the_model_cannot_hold_are_kept_as_written() {
     let font = read(&text).unwrap();
     assert!(matches!(font.glyph("A").unwrap().layers[0].shapes[0], Shape::Raw(_)));
     assert_eq!(write(&font).unwrap(), text);
-    // A node list that makes no outline is kept too, not refused.
-    let text = V3.replace("(500,0,l),\n(300,700,l),", "(500,0,o),\n(300,700,l),");
+    // A node list that makes no outline, an open path from a handle, is kept too, not refused.
+    let text = V3.replace("closed = 1;\nnodes = (\n(500,0,l),", "closed = 0;\nnodes = (\n(500,0,o),");
+    assert_ne!(text, V3);
     let font = read(&text).unwrap();
     assert!(matches!(font.glyph("A").unwrap().layers[0].shapes[0], Shape::Raw(_)));
     assert_eq!(write(&font).unwrap(), text);

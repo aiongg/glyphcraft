@@ -201,8 +201,10 @@ pub(crate) fn same_value(written: &Value, source: &Value) -> bool {
     match (written, source) {
         (Value::Dict(w), Value::Dict(s)) => same_entries(&w.entries, &s.entries),
         (Value::Array(w), Value::Array(s)) => w.items.len() == s.items.len() && w.items.iter().zip(&s.items).all(|(a, b)| same_value(a, b)),
-        (Value::Number(_), Value::String(_)) | (Value::String(_), Value::Number(_)) => {
-            (is_one(written) && is_one(source)) || (is_zero(written) && is_zero(source))
+        // The writer makes a flag from an integer and a smart-component value from a float.
+        (Value::Number(n), Value::String(s)) | (Value::String(s), Value::Number(n)) => {
+            let n = n.value().as_f64();
+            (n == 1.0 && s.as_str() == "1") || (n == 0.0 && s.as_str() == "0")
         }
         _ => written == source,
     }
