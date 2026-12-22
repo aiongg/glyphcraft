@@ -175,10 +175,43 @@ pub(super) fn extents<'a>(locations: impl Iterator<Item = &'a [f64]>, axes: usiz
     out
 }
 
+/// Design coordinates closer than this are one place: a user value written with six decimals leads
+/// that near to the source it stands for.
+pub(super) const SAME_PLACE: f64 = 0.001;
+
+/// `v` as a document holds it.
+fn stored(v: f64) -> f64 {
+    int_or_float(v).parse().unwrap_or(v)
+}
+
+/// `map`, with a point for the default source of axis `i` where the user default `default`, as a
+/// document holds it, leads near that source but not to it. Tools look for the source that is
+/// exactly at the default, and take a map point as it is written.
+pub(super) fn with_default_point(font: &Font, i: usize, mut map: Vec<(f64, f64)>, default: f64) -> Vec<(f64, f64)> {
+    let Some(source) = rules::default_source(font).filter(|_| !map.is_empty()) else { return map };
+    let (user, design) = (stored(default), stored(rules::design_value(&source.location, i)));
+    let read: Vec<(f64, f64)> = map.iter().map(|(u, d)| (stored(*u), stored(*d))).collect();
+    let off = (rules::piecewise_linear_map(user, &read) - design).abs();
+    // A second point for one user value would be an ambiguous map.
+    if off == 0.0 || off > SAME_PLACE || read.iter().any(|(u, _)| *u == user) {
+        return map;
+    }
+    let at = read.iter().position(|(u, _)| *u > user).unwrap_or(read.len());
+    map.insert(at, (user, design));
+    map
+}
+
+/// The `(user, design)` pairs a document states for axis `i`, and its range: those of the model
+/// ([`model_map_and_range`]) with the point the default source needs ([`with_default_point`]).
+pub(super) fn map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRange) {
+    let (map, range) = model_map_and_range(font, i);
+    (with_default_point(font, i, map, range.default), range)
+}
+
 /// The `(user, design)` pairs the model gives axis `i`, and its range: the stated range with the
 /// map of the `Axis Mappings` parameter, else both derived ([`rules::mapping`]). An identity map
 /// is no map.
-pub(super) fn map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRange) {
+pub(super) fn model_map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRange) {
     let Some(axis) = font.axes.get(i) else { return (Vec::new(), AxisRange { minimum: 0.0, default: 0.0, maximum: 0.0 }) };
     let (map, range) = match axis.range {
         Some(_) => (rules::mapping_parameter(font, &axis.tag).unwrap_or_default(), glyphcraft_model::axes::range(font, i)),

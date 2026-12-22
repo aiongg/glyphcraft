@@ -843,6 +843,81 @@ fn a_save_that_failed_after_its_ufos_can_be_tried_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A Save As that fails inside a new UFO leaves nothing in its place, so the next one there needs no force.
+#[test]
+fn a_ufo_that_could_not_be_written_whole_does_not_stop_the_next_try() {
+    let dir = temp("half-ufo");
+    let plain = dir.join("Plain.ufo");
+    run(&mut Session::with_document(), "file.saveAs", json!({ "path": plain }));
+    // An archive can hold a file whose name no file system here takes.
+    let mut files = tree(&plain);
+    files.insert(format!("data/{}", "x".repeat(300)), b"kept".to_vec());
+    let archive = dir.join("Long.ufoz");
+    std::fs::write(&archive, glyphcraft_io_ufo::zip::write_ufoz(&files, "Long.ufo").unwrap()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": archive }));
+    let before = tree(&dir);
+    let out = dir.join("Out.ufo");
+    assert!(s.execute("file.saveAs", &json!({ "path": out })).is_err());
+    assert!(!out.exists() && tree(&dir) == before);
+    assert_eq!(s.doc().unwrap().path.as_deref(), Some(archive.as_path()));
+    run(&mut Session::with_document(), "file.saveAs", json!({ "path": out }));
+    assert!(out.join("metainfo.plist").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Two sources that reach one UFO by two spellings are saved while both have the same data for it, and refused, with
+/// every file as it was, once they differ.
+#[test]
+fn two_spellings_of_one_ufo_with_different_data_are_refused() {
+    let mut spellings = vec!["sub/../TestSans-Bold.ufo"];
+    if cfg!(unix) {
+        spellings.push("Linked.ufo");
+    }
+    for spelling in spellings {
+        let dir = temp("one-place");
+        let ds = dir.join("Duo.designspace");
+        run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("TestSans-Bold.ufo"), dir.join("Linked.ufo")).unwrap();
+        std::fs::remove_dir_all(dir.join("TestSans-Regular.ufo")).unwrap();
+        let text = std::fs::read_to_string(&ds).unwrap();
+        assert!(text.contains("\"TestSans-Regular.ufo\""), "{text}");
+        std::fs::write(&ds, text.replace("\"TestSans-Regular.ufo\"", &format!("\"{spelling}\""))).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": ds }));
+        let before = tree(&dir);
+        run(&mut s, "file.save", json!({}));
+        assert_eq!(tree(&dir), before, "{spelling}: nothing changed");
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 616, "layer": "m01" }));
+        for p in [json!({}), json!({ "force": true })] {
+            let e = s.execute("file.save", &p).unwrap_err().to_string();
+            assert!(e.contains(spelling) && e.contains("same place"), "{e}");
+            assert_eq!(tree(&dir), before, "{spelling} {p}");
+        }
+        assert!(s.doc().unwrap().modified(), "{spelling}: the edit is still there");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
+
+/// Two masters exported into a folder where the names of both lead to one UFO are refused.
+#[cfg(unix)]
+#[test]
+fn a_ufo_export_through_links_to_one_folder_is_refused() {
+    let dir = temp("export-one-place");
+    let out = dir.join("out");
+    std::fs::create_dir_all(dir.join("one")).unwrap();
+    std::fs::create_dir_all(&out).unwrap();
+    for name in ["TestSans-Regular.ufo", "TestSans-Bold.ufo"] {
+        std::os::unix::fs::symlink(dir.join("one"), out.join(name)).unwrap();
+    }
+    let e = duo(&dir).execute("file.exportUfo", &json!({ "destination": out, "force": true })).unwrap_err().to_string();
+    assert!(e.contains("same place"), "{e}");
+    assert_eq!(std::fs::read_dir(dir.join("one")).unwrap().count(), 0, "nothing was written");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
 #[test]
 fn a_save_into_another_layer_counts_glyphs() {
@@ -1353,5 +1428,36 @@ fn a_new_native_file_over_the_set_size_is_compressed() {
     let path = dir.join("asked.glyphcraft");
     run(&mut s, "file.saveAs", json!({ "path": path, "compress": false }));
     assert!(!compressed(&path), "`compress` decides over the setting");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A master renamed only in case keeps its UFO where the disk takes both names for one: the save is not stopped by the
+/// UFO the document wrote itself, under either spelling.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_master_renamed_only_in_case_saves_into_its_own_ufo() {
+    let dir = temp("case");
+    let ds = dir.join("Duo.designspace");
+    let mut s = duo(&dir);
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let bold = dir.join("TestSans-Bold.ufo");
+    assert!(bold.is_dir());
+    if !dir.join("TestSans-BOLD.ufo").exists() {
+        // A disk that tells the two apart.
+        std::fs::remove_dir_all(&dir).unwrap();
+        return;
+    }
+    run(&mut s, "font.master.set", json!({ "masters": ["m02"], "name": "BOLD" }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 715, "layer": "m02" }));
+    run(&mut s, "file.save", json!({}));
+    let text = std::fs::read_to_string(&ds).unwrap();
+    assert!(text.contains("\"TestSans-BOLD.ufo\""), "the save goes by the new name: {text}");
+    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"715\""));
+    let ufos = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "ufo")).count();
+    assert_eq!(ufos, 2);
+    // Opened again, the two masters are still two.
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    assert_eq!(s.font().unwrap().masters.len(), 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }

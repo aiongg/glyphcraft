@@ -215,13 +215,13 @@ pub(crate) fn out_of_ufo(font: &mut Font, to: Option<&Path>) -> Result<Carried> 
     Ok(out)
 }
 
-/// Writes the files [`out_of_ufo`] planned.
-pub(crate) fn write(writes: &Writes) -> Result<()> {
+/// Writes the files [`out_of_ufo`] planned; `created` takes them back when the save fails.
+pub(crate) fn write(writes: &Writes, created: &mut crate::io::Created) -> Result<()> {
     for (path, bytes) in writes {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            output::create_dir_all(parent).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", parent.display())))?;
+        if let Some(parent) = path.parent() {
+            created.folder(parent)?;
         }
-        glyphcraft_format::write_atomic(path, bytes)?;
+        created.file(path, bytes)?;
     }
     Ok(())
 }

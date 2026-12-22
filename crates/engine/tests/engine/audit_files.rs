@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Anchor, Component, Shape};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -118,6 +119,85 @@ fn audit_fix_on_a_source_writes_a_fixed_copy_or_the_source_itself() {
         assert!(refused(&mut s, "audit.fix", json!({"checks": [OVERLAP], "outputDir": dir})).contains("outputDir"), "{name}");
         assert!(*s.font().unwrap() == open, "{name}: the open document is left alone");
         assert!(s.doc().unwrap().history.undo.is_empty(), "{name}");
+    }
+}
+
+/// Saves `dir/name`: C, two overlapping squares 600 wide with a width key that asks for 640, and A and D, each C with
+/// an accent off the place its anchors give it (200, 200) and a width of its own.
+fn composites(dir: &Path, name: &str) -> PathBuf {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb"}));
+    run(&mut s, "path.addPath", json!({"glyph": "acutecomb", "nodes": rect(50.0, 550.0, 150.0, 700.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": rect(50.0, 50.0, 150.0, 150.0)}));
+    s.edit("setup", |font| {
+        {
+            let mut base = font.glyph_mut("C")?;
+            base.info.metrics_keys.width = Some("=640".into());
+            base.layers[0].width = 600.0;
+            base.layers[0].anchors.push(Anchor::new("top", 300.0, 700.0));
+        }
+        font.glyph_mut("acutecomb")?.layers[0].anchors.push(Anchor::new("_top", 100.0, 500.0));
+        for (glyph, x, width) in [("A", 150.0, 655.0), ("D", 130.0, 665.0)] {
+            let mut composite = font.glyph_mut(glyph)?;
+            composite.layers[0].shapes =
+                vec![Shape::Component(Component::new("C", 0.0, 0.0)), Shape::Component(Component::new("acutecomb", x, 190.0))];
+            composite.layers[0].width = width;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let path = dir.join(name);
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    path
+}
+
+/// Where the accent of `glyph` stands in the source at `path`, and the glyph's width, as the file states them.
+fn accent(path: &Path, glyph: &str) -> (f64, f64, f64) {
+    let mut s = Session::new();
+    run(&mut s, "settings.set", json!({"id": "user.disableAutomaticAlignmentForImportedFiles", "value": true}));
+    run(&mut s, "file.open", json!({"path": path}));
+    let layer = &s.font().unwrap().glyph(glyph).unwrap().layers[0];
+    let Shape::Component(c) = &layer.shapes[1] else { panic!("{glyph} has no accent") };
+    let at = c.affine().as_coeffs();
+    (at[4], at[5], layer.width)
+}
+
+/// A repair of C leaves its composites where a UFO or designspace states them; `realignComponents` moves the one it is
+/// asked for, to where it belongs once C is repaired, though A comes before C.
+#[test]
+fn audit_fix_on_a_ufo_moves_components_only_to_realign_them() {
+    const KEYS: &str = "check.metrics.metricsKeyOutOfSync";
+    const ALIGN: &str = "check.components.misaligned";
+    for name in ["Font.ufo", "Font.ufoz", "Font.designspace"] {
+        let dir = scratch(&format!("stated-{}", name.replace('.', "-")));
+        let path = composites(&dir, name);
+        let stated = [(150.0, 190.0, 655.0), (130.0, 190.0, 665.0)];
+        assert_eq!([accent(&path, "A"), accent(&path, "D")], stated, "{name}: the fixture");
+        let mut s = Session::new();
+        let select = json!({"target": path, "profile": "strict", "inPlace": true, "keepOriginal": "none"});
+        let call = |more: Value| {
+            let mut p = select.clone();
+            p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            p
+        };
+
+        let r = run(&mut s, "audit.fix", call(json!({"checks": [OVERLAP, ALIGN]})));
+        assert!(r["applied"].as_array().unwrap().iter().any(|a| a["fix"] == "removeOverlap" && a["glyph"] == "C"), "{name}: {r}");
+        assert!(r["skipped"].as_array().unwrap().iter().any(|a| a["check"] == ALIGN && a["glyph"] == "A"), "{name}: {r}");
+        assert_eq!([accent(&path, "A"), accent(&path, "D")], stated, "{name}: {r}");
+
+        let r = run(&mut s, "audit.fix", call(json!({"checks": [KEYS, ALIGN], "glyphs": ["A", "C"], "safeOnly": false})));
+        let fixes: Vec<_> = r["applied"].as_array().unwrap().iter().map(|a| (a["glyph"].clone(), a["fix"].clone())).collect();
+        assert_eq!(fixes, [(json!("A"), json!("realignComponents")), (json!("C"), json!("updateMetrics"))], "{name}: {r}");
+        assert_eq!([accent(&path, "A"), accent(&path, "D")], [(200.0, 200.0, 640.0), stated[1]], "{name}: {r}");
+
+        // The file still leaves alignment on, so opening it aligns the other composite.
+        run(&mut s, "file.open", json!({"path": path}));
+        let font = s.font().unwrap();
+        assert_ne!(font.info.settings.disables_automatic_alignment, Some(true), "{name}");
+        assert_eq!(font.glyph("D").unwrap().layers[0].width, 640.0, "{name}");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
 
