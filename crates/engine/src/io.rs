@@ -29,6 +29,7 @@ use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
 use crate::{EngineError, Result};
 
 mod bitmap_font;
+pub(crate) mod ufo_strikes;
 pub use bitmap_font::UNITS_PER_EM as BITMAP_FONT_UNITS_PER_EM;
 
 /// Most files read from one package.
@@ -314,7 +315,9 @@ pub(crate) fn open_source_reporting(
     if held_folder || (!held && std::fs::metadata(path).map_err(|e| io_err("open", path, e))?.is_dir()) {
         if is_file(&path.join("metainfo.plist")) {
             let files = read_folder(path)?;
-            return Ok(glyphcraft_io_ufo::ufo::read_reporting(&files)?);
+            let (mut font, mut warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;
+            ufo_strikes::take(&mut font, &mut warnings);
+            return Ok((font, warnings));
         }
         if is_file(&path.join("fontinfo.plist")) {
             let files = read_folder(path)?;
@@ -329,7 +332,8 @@ pub(crate) fn open_source_reporting(
     let bytes = read_file(path)?;
     if glyphcraft_io_ufo::zip::is_zip(&bytes) {
         let files = glyphcraft_io_ufo::zip::read_ufoz(&bytes)?;
-        let (mut font, warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;
+        let (mut font, mut warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;
+        ufo_strikes::take(&mut font, &mut warnings);
         font.source.format = SourceFormat::Ufoz;
         return Ok((font, warnings));
     }
@@ -484,7 +488,9 @@ fn open_designspace(path: &Path, text: &str) -> Result<(Font, Vec<String>)> {
         }
         ufos.insert(rel, files);
     }
-    Ok(glyphcraft_io_ufo::designspace::read_reporting(text, &ufos)?)
+    let (mut font, mut warnings) = glyphcraft_io_ufo::designspace::read_reporting(text, &ufos)?;
+    ufo_strikes::take(&mut font, &mut warnings);
+    Ok((font, warnings))
 }
 
 /// Most files [`check_references`] passes to its callback for one source.
@@ -704,8 +710,9 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
             out.push(json!({ "family": family, "entries": items.len(), "what": "data only the UFO or designspace files held", "items": items }));
         }
     }
-    // No source format but the native one has a documented place for bitmap strikes.
-    if !font.bitmap_strikes.is_empty() {
+    // A UFO 3 keeps bitmap strikes in its data folder ([`ufo_strikes`]); no other source format
+    // but the native one has a place for them.
+    if !font.bitmap_strikes.is_empty() && !(targets.contains(&Family::Ufo) && font.source.ufo_version != Some(2)) {
         let items: Vec<String> = font.bitmap_strikes.iter().map(|s| s.label()).collect();
         out.push(
             json!({ "family": "glyphcraft", "entries": items.len(), "what": "bitmap strikes, which this format has no place for", "items": items }),
@@ -884,6 +891,7 @@ fn loss_report(font: &Font, format: SaveFormat) -> Vec<Value> {
     if format.is_ufo() {
         losses.extend(ufo_layer_losses(font, format == SaveFormat::Designspace));
         losses.extend(ufo_info_losses(font, files_from));
+        losses.extend(ufo_strike_losses(font));
     }
     if matches!(format, SaveFormat::Glyphs | SaveFormat::GlyphsPackage) {
         losses.extend(glyphs_info_losses(font));
@@ -957,12 +965,14 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
             Ok(Saved { bytes: files.values().map(Vec::len).sum(), files_written: written, files_removed: removed, losses })
         }
         SaveFormat::Ufo => {
-            let files = glyphcraft_io_ufo::ufo::write(font)?;
+            let mut files = glyphcraft_io_ufo::ufo::write(font)?;
+            files.extend(ufo_strikes::files(font).0);
             let (written, removed) = write_ufo(path, &files)?;
             Ok(Saved { bytes: files.values().map(Vec::len).sum(), files_written: written, files_removed: removed, losses })
         }
         SaveFormat::Ufoz => {
-            let files = glyphcraft_io_ufo::ufo::write(font)?;
+            let mut files = glyphcraft_io_ufo::ufo::write(font)?;
+            files.extend(ufo_strikes::files(font).0);
             if path.is_dir() {
                 return Err(EngineError::Io(format!("cannot write a UFOZ to {}: it is a folder", path.display())));
             }
@@ -971,7 +981,18 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
             Ok(Saved { bytes: bytes.len(), files_written: 1, files_removed: 0, losses })
         }
         SaveFormat::Designspace => {
-            let out = glyphcraft_io_ufo::designspace::write(font)?;
+            let mut out = glyphcraft_io_ufo::designspace::write(font)?;
+            // The strikes go into the default master's UFO.
+            let strikes = ufo_strikes::files(font).0;
+            if !strikes.is_empty() {
+                let mut named = font.clone();
+                let id = named.default_master()?.id.clone();
+                let ufo = glyphcraft_io_ufo::designspace::keep_ufo_name(&mut named, &id);
+                let ufo = ufo.map(|p| p.trim_end_matches('/').to_string()).filter(|n| out.ufos.contains_key(n));
+                if let Some(files) = ufo.or_else(|| out.ufos.keys().next().cloned()).and_then(|n| out.ufos.get_mut(&n)) {
+                    files.extend(strikes);
+                }
+            }
             let dir = path.parent().unwrap_or(Path::new("."));
             let (mut written, mut removed, mut bytes) = (0, 0, out.document.len());
             // Every UFO is checked before any is written, so a refusal writes nothing.
@@ -1060,7 +1081,15 @@ fn export_loss_report(font: &Font) -> Vec<Value> {
         losses.push(side_files(&font.files, font.source.format));
     }
     losses.extend(ufo_info_losses(font, FilesFrom::PerMaster));
+    losses.extend(ufo_strike_losses(font));
     losses
+}
+
+/// Strikes a UFO holds less of than the font does.
+fn ufo_strike_losses(font: &Font) -> Option<Value> {
+    let items = ufo_strikes::files(font).1;
+    (!items.is_empty())
+        .then(|| json!({ "family": "glyphcraft", "entries": items.len(), "what": "bitmap strikes a UFO holds only in part", "items": items }))
 }
 
 /// Writes each of `masters` as its own UFO 3 into the folder `destination`. With `assets`, the
@@ -1081,6 +1110,7 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: 
     for path in &paths {
         check_ufo_target(path)?;
     }
+    let strikes = ufo_strikes::files(&font).0;
     let mut ufos = Vec::with_capacity(paths.len());
     for (id, path) in masters.iter().zip(paths) {
         let mut one = font.clone();
@@ -1093,6 +1123,7 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: 
             None => Default::default(),
         };
         let mut ufo = glyphcraft_io_ufo::ufo::write_one(&one, id)?;
+        ufo.extend(strikes.clone());
         for (key, bytes) in images {
             if let Some(file) = key.rsplit('/').next() {
                 ufo.insert(format!("images/{file}"), bytes.to_vec());
@@ -1175,7 +1206,9 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
     let stale = |rel: &str| {
         let in_layer = rel.starts_with("glyphs") && rel.split('/').count() == 2;
         let layer_file = rel.ends_with(".glif") || rel.ends_with("/contents.plist") || rel.ends_with("/layerinfo.plist");
-        in_layer && layer_file || STANDARD.contains(&rel)
+        // A strike the document no longer has would otherwise open again.
+        let strike = rel.starts_with(ufo_strikes::DIR) && (rel.ends_with(".bdf") || rel.ends_with(".json"));
+        in_layer && layer_file || strike || STANDARD.contains(&rel)
     };
     let mut removed = 0;
     for rel in on_disk.keys().filter(|r| stale(r) && !files.contains_key(*r)) {
