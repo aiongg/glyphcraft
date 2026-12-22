@@ -67,7 +67,8 @@
 //! # Kerning text ([`kerning_text`])
 //! Our tab-separated format for one master's pairs, groups and metrics: [`kerning_text::write`]
 //! and [`kerning_text::read`], with limits on hostile input; [`kerning_text::from_master`] takes
-//! a master's pairs and groups. The module doc describes the lines.
+//! a master's pairs of one direction and their groups, [`kerning_text::from_master_all`] those of
+//! every direction. The module doc describes the lines.
 //!
 //! The public API:
 //! ```text
@@ -95,6 +96,7 @@
 //! kerning_text::read(text: &str) -> Result<KerningText, ReadError>
 //! kerning_text::write(doc: &KerningText) -> Result<String, WriteError>
 //! kerning_text::from_master(font: &Font, Direction, master: &str) -> KerningText
+//! kerning_text::from_master_all(font: &Font, master: &str) -> KerningText
 //! ```
 #![forbid(unsafe_code)]
 

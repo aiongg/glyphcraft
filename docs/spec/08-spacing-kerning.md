@@ -217,6 +217,9 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   (`kerning.groupSemantics`).
 - Names: `A–Z a–z 0–9 _ . -` only (`kerning.groupNameCharset`). Convention: a representative
   glyph's name.
+- In files: a kerning-text metrics file holds the groups of all four sides, and the kerning written
+  as feature code names them `@MMK_L_`, `@MMK_R_`, `@MMK_T_` and `@MMK_B_` for right, left, bottom
+  and top groups (`file.exportMetrics`, `file.exportFeatures`).
 - Assignment: Group fields in the Info box; for many glyphs at once, the Font View inspector or
   a multi-glyph selection in Edit View (`kerning.groupsEditedForManyGlyphs`). Commands:
   `kerning.setLeftGroup`, `kerning.setRightGroup`, `kerning.setTopGroup`,

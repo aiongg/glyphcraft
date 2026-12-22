@@ -1,18 +1,19 @@
-//! The `fea-kern` format, read: the `kern` feature (or `dist`) of a feature file as kerning groups
-//! and pairs. It reads what `file.exportFeatures {format: "fea-kern"}` writes and the same
+//! The `fea-kern` format, read: the `kern` (or `dist`) and `vkrn` features of a feature file as
+//! kerning groups and pairs. It reads what `file.exportFeatures {format: "fea-kern"}` writes and the same
 //! shapes written by hand. Row `fea-kern` in `spec/inventory/30-formats.toml`.
 //!
 //! Read:
 //! - class definitions `@name = [glyph … @other …];` (a class inside a class is expanded);
-//! - inside `feature kern { … } kern;` or `feature dist { … } dist;`, directly or in nested
-//!   `lookup name { … } name;` blocks: `pos a b 10;`, `enum pos @a b 10;`, `pos @a @b <10 0 10 0>;`.
-//!   The value of a value record is its x advance.
-//! - A rule is right to left when its lookup holds `lookupflag RightToLeft;` or its name
-//!   (`kern_rtl`) says `rtl`; other rules are left to right.
+//! - inside `feature kern { … } kern;`, `feature dist { … } dist;` or `feature vkrn { … } vkrn;`,
+//!   directly or in nested `lookup name { … } name;` blocks: `pos a b 10;`, `enum pos @a b 10;`,
+//!   `pos @a @b <10 0 10 0>;`. The value of a value record is its x advance, in `vkrn` its y
+//!   advance; a lone number is that advance too, as the feature-file specification has it.
+//! - A rule in `vkrn` is vertical. Any other is right to left when its lookup holds
+//!   `lookupflag RightToLeft;` or its name (`kern_rtl`) says `rtl`, else left to right.
 //!
 //! A class becomes a group on the side that faces the pair where the class stands in a rule
-//! ([`facing`]). The name loses an `MMK_L_` or `MMK_R_` prefix; a class with such a prefix is also
-//! a group when no rule uses it. Anything else (contextual rules, single adjustments, cursive and
+//! ([`facing`]). The name loses an `MMK_L_`, `MMK_R_`, `MMK_T_` or `MMK_B_` prefix; a class with
+//! such a prefix is also a group when no rule uses it. Anything else (contextual rules, single adjustments, cursive and
 //! mark rules, inline classes `[a b]`, glyph ranges, other features, lookups referenced by name,
 //! value records that name a record or hold device tables) is skipped and counted in
 //! [`FeaKern::skipped`].
@@ -32,7 +33,7 @@ pub const MAX_CLASSES: usize = glyphcraft_model::MAX_GLYPHS;
 /// Deepest nesting of `{ }` blocks read.
 pub const MAX_DEPTH: usize = 8;
 
-/// What a `kern` feature gives.
+/// What the kerning features give.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FeaKern {
     /// One entry per group and side, in the order of the class definitions.
@@ -41,8 +42,24 @@ pub struct FeaKern {
     pub ltr: Vec<NewPair>,
     /// Right-to-left pairs, in file order.
     pub rtl: Vec<NewPair>,
+    /// Vertical pairs, the upper glyph first, in file order.
+    pub vertical: Vec<NewPair>,
     /// What was not read, with a count each, as sentences.
     pub skipped: Vec<String>,
+}
+
+impl FeaKern {
+    fn pairs_mut(&mut self, direction: Direction) -> &mut Vec<NewPair> {
+        match direction {
+            Direction::Ltr => &mut self.ltr,
+            Direction::Rtl => &mut self.rtl,
+            Direction::Vertical => &mut self.vertical,
+        }
+    }
+
+    fn pair_count(&self) -> usize {
+        self.ltr.len() + self.rtl.len() + self.vertical.len()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -204,23 +221,23 @@ impl<'a> Reader<'a> {
                 let tag = self.next().filter(|n| n.kind == Kind::Word);
                 let opens = self.peek().is_some_and(|n| n.is("{"));
                 match tag {
-                    Some(tag) if opens && (tag.is("kern") || tag.is("dist")) => {
+                    Some(tag) if opens && (tag.is("kern") || tag.is("dist") || tag.is("vkrn")) => {
                         self.next();
-                        self.body(1, false)?;
+                        self.body(1, if tag.is("vkrn") { Direction::Vertical } else { Direction::Ltr })?;
                         self.end_block();
                     }
                     Some(_) if opens => {
                         self.next();
                         self.skip_block(1)?;
                         self.end_block();
-                        self.skip("features other than kern and dist");
+                        self.skip("features other than kern, dist and vkrn");
                     }
                     _ => self.skip_statement(0)?,
                 }
             } else if !t.is("}") && !t.is(";") {
                 self.at -= 1;
                 self.skip_statement(0)?;
-                self.skip("statements outside a kern feature");
+                self.skip("statements outside a kerning feature");
             }
         }
         Ok(())
@@ -287,12 +304,13 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// The statements of a `feature` or `lookup` block whose `{` was read, up to its `}`.
-    fn body(&mut self, depth: usize, rtl: bool) -> Result<(), ReadError> {
+    /// The statements of a `feature` or `lookup` block whose `{` was read, up to its `}`. Its rules
+    /// have `direction`; the right-to-left marks turn horizontal rules only.
+    fn body(&mut self, depth: usize, direction: Direction) -> Result<(), ReadError> {
         if depth > MAX_DEPTH {
             return Err(self.bad(format!("blocks nest more than {MAX_DEPTH} deep")));
         }
-        let mut rtl = rtl;
+        let mut direction = direction;
         loop {
             let Some(t) = self.next() else { return Err(self.bad("a block is not closed")) };
             if t.is("}") {
@@ -308,13 +326,16 @@ impl<'a> Reader<'a> {
                         flag = true;
                     }
                 }
-                rtl = flag;
+                if direction != Direction::Vertical {
+                    direction = if flag { Direction::Rtl } else { Direction::Ltr };
+                }
             } else if t.is("lookup") {
                 let name = self.next();
                 match (name, self.peek()) {
                     (Some(name), Some(open)) if open.is("{") => {
                         self.next();
-                        let inner = rtl || name.text.to_ascii_lowercase().contains("rtl");
+                        let named_rtl = direction == Direction::Ltr && name.text.to_ascii_lowercase().contains("rtl");
+                        let inner = if named_rtl { Direction::Rtl } else { direction };
                         self.body(depth + 1, inner)?;
                         self.end_block();
                     }
@@ -325,7 +346,7 @@ impl<'a> Reader<'a> {
                 }
             } else if t.is("pos") || t.is("position") || t.is("enum") || t.is("enumerate") {
                 self.at -= 1;
-                self.rule(rtl)?;
+                self.rule(direction)?;
             } else if !t.is(";") {
                 self.at -= 1;
                 self.skip_statement(depth)?;
@@ -334,7 +355,7 @@ impl<'a> Reader<'a> {
     }
 
     /// One `[enum] pos x y value;` statement, from its first keyword.
-    fn rule(&mut self, rtl: bool) -> Result<(), ReadError> {
+    fn rule(&mut self, direction: Direction) -> Result<(), ReadError> {
         let first_line = self.line();
         let mut words: Vec<Token<'a>> = Vec::new();
         let mut value: Option<i64> = None;
@@ -350,7 +371,7 @@ impl<'a> Reader<'a> {
                 break;
             }
             if t.is("<") {
-                // A value record: placement x, y, advance x, y; the x advance is the value.
+                // A value record: placement x, y, advance x, y; the advance along the text is the value.
                 let mut numbers = Vec::new();
                 let mut closed = false;
                 while let Some(n) = self.next() {
@@ -369,7 +390,8 @@ impl<'a> Reader<'a> {
                 }
                 match numbers.as_slice() {
                     [a, b, c, d] if [a, b, c, d].iter().all(|n| n.text.parse::<i64>().is_ok()) => {
-                        value = Some(c.text.parse::<i64>().unwrap_or(0));
+                        let advance = if direction == Direction::Vertical { d } else { c };
+                        value = Some(advance.text.parse::<i64>().unwrap_or(0));
                     }
                     _ => unsupported = Some("value records that are not four whole numbers"),
                 }
@@ -422,18 +444,16 @@ impl<'a> Reader<'a> {
         if !VALUE_RANGE.contains(&value) {
             return Err(ReadError::Bad { line: left.line, message: format!("the value {value} is outside -32768 to 32767") });
         }
-        let direction = if rtl { Direction::Rtl } else { Direction::Ltr };
         let mut sides = Vec::with_capacity(2);
         for (tok, position) in [(left, Position::First), (right, Position::Second)] {
             let side = self.rule_side(tok, direction, position)?;
             sides.push(side);
         }
         let (Some(l), Some(r)) = (sides.first().cloned(), sides.get(1).cloned()) else { return Ok(()) };
-        if self.out.ltr.len() + self.out.rtl.len() >= MAX_PAIRS {
+        if self.out.pair_count() >= MAX_PAIRS {
             return Err(ReadError::Bad { line: left.line, message: format!("more than {MAX_PAIRS} pairs") });
         }
-        let list = if rtl { &mut self.out.rtl } else { &mut self.out.ltr };
-        list.push(NewPair { left: l, right: r, value });
+        self.out.pairs_mut(direction).push(NewPair { left: l, right: r, value });
         Ok(())
     }
 
@@ -462,20 +482,26 @@ fn whole(text: &str) -> Option<i64> {
     text.parse().ok()
 }
 
-/// The group a class name stands for: without a `MMK_L_` or `MMK_R_` prefix.
-fn group_name(class: &str) -> &str {
-    class.strip_prefix("MMK_L_").or_else(|| class.strip_prefix("MMK_R_")).unwrap_or(class)
+/// The class-name prefix of each group side, naming where the glyphs stand in the pair:
+/// `MMK_L_` is the right side of the glyphs on the left, `MMK_T_` the bottom side of the upper
+/// glyphs.
+const PREFIXES: [(&str, GroupSide); 4] =
+    [("MMK_L_", GroupSide::Right), ("MMK_R_", GroupSide::Left), ("MMK_T_", GroupSide::Bottom), ("MMK_B_", GroupSide::Top)];
+
+/// The class name of a group on `side`, without the `@`.
+pub fn class_name(side: GroupSide, group: &str) -> String {
+    let prefix = PREFIXES.iter().find(|(_, s)| *s == side).map_or("", |(p, _)| p);
+    format!("{prefix}{group}")
 }
 
-/// The side a prefixed class name says: `MMK_L_` is the right side of the glyphs on the left.
+/// The group a class name stands for: without its side prefix.
+fn group_name(class: &str) -> &str {
+    PREFIXES.iter().find_map(|(p, _)| class.strip_prefix(*p)).unwrap_or(class)
+}
+
+/// The side a prefixed class name says.
 fn named_side(class: &str) -> Option<GroupSide> {
-    if class.starts_with("MMK_L_") {
-        Some(GroupSide::Right)
-    } else if class.starts_with("MMK_R_") {
-        Some(GroupSide::Left)
-    } else {
-        None
-    }
+    PREFIXES.iter().find(|(p, _)| class.starts_with(*p)).map(|(_, side)| *side)
 }
 
 fn clip(text: &str) -> String {
@@ -579,6 +605,36 @@ mod tests {
         assert_eq!(doc.rtl.len(), 1);
         let sides: Vec<_> = doc.groups.iter().map(|g| (g.side, g.name.as_str())).collect();
         assert_eq!(sides, vec![(GroupSide::Left, "x"), (GroupSide::Right, "y")]);
+    }
+
+    #[test]
+    fn vkrn_rules_are_vertical_pairs_with_top_and_bottom_groups() {
+        let text = "@MMK_T_o = [A];\n@MMK_B_o = [T];\n@MMK_B_spare = [V];\nfeature kern { pos A T -80; } kern;\nfeature vkrn {\n  lookupflag RightToLeft;\n  lookup v_rtl { pos A T <1 2 3 -12>; } v_rtl;\n  pos T A 7;\n  enum pos A @MMK_B_o 5;\n  pos @MMK_T_o @MMK_B_o <0 0 0 -30>;\n} vkrn;\n";
+        let doc = read(text).unwrap();
+        let pair = |l: Side, r: Side, v: f64| NewPair { left: l, right: r, value: v };
+        assert_eq!(doc.ltr, vec![pair(glyph("A"), glyph("T"), -80.0)]);
+        assert!(doc.rtl.is_empty(), "a right-to-left mark does not turn a vertical rule");
+        assert_eq!(
+            doc.vertical,
+            vec![
+                pair(glyph("A"), glyph("T"), -12.0),
+                pair(glyph("T"), glyph("A"), 7.0),
+                pair(glyph("A"), group("o"), 5.0),
+                pair(group("o"), group("o"), -30.0),
+            ]
+        );
+        let sides: Vec<_> = doc.groups.iter().map(|g| (g.side, g.name.as_str(), g.members.join(" "))).collect();
+        assert_eq!(
+            sides,
+            vec![(GroupSide::Bottom, "o", "A".to_string()), (GroupSide::Top, "o", "T".to_string()), (GroupSide::Top, "spare", "V".to_string())]
+        );
+        assert!(doc.skipped.is_empty(), "{:?}", doc.skipped);
+        assert!(read("feature vkrn { pos A V <0 0 0 40000>; } vkrn;").unwrap_err().to_string().contains("outside"));
+        // The limit is over the pairs of every direction.
+        let halves =
+            |n: usize| format!("feature kern {{ {} }} kern; feature vkrn {{ {} }} vkrn;", "pos A V 1;".repeat(MAX_PAIRS / 2), "pos A V 1;".repeat(n));
+        assert!(read(&halves(MAX_PAIRS - MAX_PAIRS / 2)).is_ok());
+        assert!(read(&halves(MAX_PAIRS - MAX_PAIRS / 2 + 1)).unwrap_err().to_string().contains("pairs"));
     }
 
     #[test]
