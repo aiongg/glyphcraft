@@ -50,6 +50,8 @@ const SELECT_TOOL: &str = "tool.select";
 /// The Rotate and Scale tools' click: the window keeps the reference point in its Palette state, a headless session
 /// in [`Options::reference`].
 const SET_ORIGIN: &str = "transform.setOrigin";
+/// The tool that puts the edit view in text mode.
+const TEXT_TOOL: &str = "text";
 /// The tools' dialog on a Primitives click; a headless session has no dialog.
 const PRIMITIVE_DIALOG: &str = "dialog.primitiveMeasurements";
 /// Largest view width or height a request may give, in screen points.
@@ -761,7 +763,9 @@ impl ToolSession {
         // A key the shortcuts cannot name runs nothing.
         let Ok(chord) = Chord::parse(&text) else { return Ok(None) };
         let custom = Custom::of(session.settings());
-        let Some(found) = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id()) else { return Ok(None) };
+        let tool = self.toolbox.base_id();
+        let place = if tool == TEXT_TOOL { Place::TextMode } else { Place::EditView };
+        let Some(found) = shortcuts::resolve(&chord, &custom, place, tool) else { return Ok(None) };
         self.run(session, Invocation::new(found.command, Value::Null))?;
         Ok(Some(found.command.to_string()))
     }
