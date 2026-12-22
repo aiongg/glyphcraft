@@ -404,6 +404,10 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     if dry_run {
         let mut copy = font.clone();
         let report = apply_renames(&mut copy, &data, &pairs, &by_name)?;
+        // The real rename is refused by the lock check of `Session::edit`; say so here too.
+        if let Some(name) = crate::locked_glyph_changed(&copy, font) {
+            return Err(crate::EngineError::Locked(name));
+        }
         let (_, updated, still_used) = report_json(&report);
         let unicodes: Vec<String> = copy.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
         return Ok(json!({ "glyph": new, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }));
