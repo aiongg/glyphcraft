@@ -363,7 +363,8 @@ fn a_rule_that_loses_to_another_is_a_warning_at_the_rule() {
         assert_eq!(found.len(), 1, "{code}: {:#?}", c.warnings);
         assert_eq!(found[0].severity, Severity::Warning);
         assert_eq!(found[0].file, "features.fea");
-        assert!(code[found[0].span.start..].starts_with(at), "{code}: at {:?}", &code[found[0].span.clone()]);
+        let from = code.get(found[0].span.start..).unwrap();
+        assert!(from.starts_with(at), "{code}: at {from:?}");
         // The list of errors shown while editing has it too.
         let files = VirtualFiles::new("features.fea", &code).unwrap();
         assert!(validate(&CompileRequest::new(&files, &letters())).iter().any(|d| d.message.contains(message)), "{code}");

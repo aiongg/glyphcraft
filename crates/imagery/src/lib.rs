@@ -171,8 +171,7 @@ pub fn decode_rgba(bytes: &[u8], max_pixels: u64) -> Result<Rgba8, ImageError> {
 
 /// Divides the colours of RGBA pixels by their alpha. Pixels with no alpha keep what they hold.
 fn unpremultiply(pixels: &mut [u8]) {
-    for px in pixels.chunks_exact_mut(4) {
-        let [r, g, b, a] = px else { continue };
+    for [r, g, b, a] in pixels.as_chunks_mut::<4>().0 {
         let a = u32::from(*a);
         if a == 0 || a == 255 {
             continue;

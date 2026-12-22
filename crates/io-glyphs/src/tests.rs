@@ -948,15 +948,14 @@ fn labels_that_would_not_write_back_stay_as_written() {
     let font = read(&text).unwrap();
     assert_eq!(font.features.features[0].labels[1].language, "DEU");
     assert_eq!(write(&font).unwrap(), text);
-    for text in [v3_labels().replace(
+    let text = v3_labels().replace(
         "labels = (\n{\nlanguage = dflt;\nvalue = \"Alternate A\";\n},\n{\nlanguage = DEU;\nvalue = \"Anderes A\";\n}\n);",
         "labels = (\n);",
-    )] {
-        let font = read(&text).unwrap();
-        assert!(font.features.features[0].labels.is_empty(), "{text}");
-        assert!(font.features.features[0].extra.get(Family::Glyphs, "labels").is_some());
-        assert_eq!(write(&font).unwrap(), text);
-    }
+    );
+    let font = read(&text).unwrap();
+    assert!(font.features.features[0].labels.is_empty(), "{text}");
+    assert!(font.features.features[0].extra.get(Family::Glyphs, "labels").is_some());
+    assert_eq!(write(&font).unwrap(), text);
 }
 
 /// [`V3`] with a feature class and two classes that are UFO groups, named in the user data as

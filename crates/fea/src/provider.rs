@@ -550,7 +550,7 @@ fn add_lookup(builder: &mut FeatureBuilder, run: &[GeneratedLookup], axes: &[Tag
             }
             for (class, _, ligatures) in &parts {
                 for (g, components) in ligatures.iter() {
-                    sub.insert_ligature(*g, class, components.iter().map(|c| c.as_ref().map(&anchor)).collect());
+                    sub.insert_ligature(*g, class, components.iter().map(|c| c.as_ref().map(anchor)).collect());
                 }
             }
             Some(builder.add_lookup(PendingLookup::new(vec![sub], flags, filter)))
