@@ -13,7 +13,10 @@
 //! - A piece is a key when it starts with `name:` or `name?`; a bare `name` is a value
 //!   (`name|"@group"`). The text of a key runs to the next key, so `"first"|"second"` after a
 //!   key's colon belongs to that key.
-//! - `ty` is the key's text after the colon up to its first parenthesised note. `choices` is set
+//! - Keys joined by `|` or ` or ` (`glyph: name | glyphs: [names]`) are alternatives: a call
+//!   gives one of them.
+//! - `ty` is the key's text after the colon up to its first parenthesised note, and the further
+//!   alternatives that follow a note (`"auto" (default) | "vertical"`). `choices` is set
 //!   when every alternative of `ty` (split at `|` and ` or `) is a quoted literal. `default` is
 //!   the text of a `(default …)` note, cut at the first `:` or `;` and stripped of quotes.
 //! - Result keys are the top-level keys (split at `,` only) of the first `{…}` that follows an
@@ -28,7 +31,10 @@ pub struct ParamKey {
     pub name: String,
     /// The key is written `name?`.
     pub optional: bool,
-    /// The type as written, up to the first note: `number`, `"first"|"second"`, `[{left, right}]`.
+    /// Joined to a neighbouring key by `|` or ` or `: a call gives one of them, so a key that is
+    /// not `optional` is still not needed when the call has another of its alternatives.
+    pub alternative: bool,
+    /// The type as written, without its notes: `number`, `"first"|"second"`, `[{left, right}]`.
     pub ty: String,
     /// The allowed string values when `ty` is a union of string literals; empty otherwise.
     pub choices: Vec<String>,
@@ -162,6 +168,11 @@ fn params_of(doc: &str, scan: &Scan) -> Vec<ParamKey> {
             found.push((index, s + lead, name, optional));
         }
     }
+    // Whether the key at `n` of `found` is joined to the one before it.
+    let joined = |n: usize| {
+        let piece = n.checked_sub(1).and_then(|_| found.get(n)).and_then(|(index, ..)| scan.pieces.get(*index));
+        piece.and_then(|p| doc.get(..p.0)).is_some_and(|before| before.ends_with('|') || before.ends_with(" or "))
+    };
     let mut out = Vec::new();
     for (n, (_, from, name, optional)) in found.iter().enumerate() {
         let last_piece = match found.get(n + 1) {
@@ -170,7 +181,7 @@ fn params_of(doc: &str, scan: &Scan) -> Vec<ParamKey> {
         };
         let to = scan.pieces.get(last_piece).map_or(*from, |p| p.1).max(*from);
         let text = doc.get(*from..to).unwrap_or("").trim();
-        out.push(describe(name, *optional, text));
+        out.push(ParamKey { alternative: joined(n) || joined(n + 1), ..describe(name, *optional, text) });
     }
     out
 }
@@ -199,16 +210,18 @@ fn describe(name: &str, optional: bool, text: &str) -> ParamKey {
         None => (rest, false),
     };
     let (ty, notes) = split_notes(body);
-    let ty = if typed { ty.to_string() } else { String::new() };
-    ParamKey { name: name.to_string(), optional, choices: choices_of(&ty), default: default_of(&notes), ty }
+    let ty = if typed { ty } else { String::new() };
+    ParamKey { name: name.to_string(), optional, alternative: false, choices: choices_of(&ty), default: default_of(&notes), ty }
 }
 
-/// The type text of `body` (up to its first top-level parenthesis) and the contents of every
-/// top-level parenthesised note.
-fn split_notes(body: &str) -> (&str, Vec<&str>) {
+/// The type text of `body` (up to its first top-level parenthesis, then the alternatives that
+/// follow a note) and the contents of every top-level parenthesised note.
+fn split_notes(body: &str) -> (String, Vec<&str>) {
     let mut notes = Vec::new();
+    // The texts between the notes.
+    let mut between: Vec<&str> = Vec::new();
+    let mut text_start = 0usize;
     let (mut depth, mut quote, mut escaped) = (0usize, false, false);
-    let mut ty_end: Option<usize> = None;
     let mut note_start = 0usize;
     for (i, c) in body.char_indices() {
         if quote {
@@ -225,9 +238,8 @@ fn split_notes(body: &str) -> (&str, Vec<&str>) {
             '"' => quote = true,
             '(' | '{' | '[' => {
                 if c == '(' && depth == 0 {
-                    if ty_end.is_none() {
-                        ty_end = Some(i);
-                    }
+                    between.push(body.get(text_start..i).unwrap_or(""));
+                    text_start = body.len();
                     note_start = i + 1;
                 }
                 depth += 1;
@@ -243,13 +255,24 @@ fn split_notes(body: &str) -> (&str, Vec<&str>) {
                         && let Some(note) = body.get(note_start..i)
                     {
                         notes.push(note);
+                        text_start = i + 1;
                     }
                 }
             }
             _ => {}
         }
     }
-    (body.get(..ty_end.unwrap_or(body.len())).unwrap_or("").trim(), notes)
+    between.push(body.get(text_start..).unwrap_or(""));
+    let mut texts = between.into_iter().map(str::trim);
+    let mut ty = texts.next().unwrap_or("").to_string();
+    for text in texts.filter(|t| !t.is_empty()) {
+        if !text.starts_with('|') && !text.starts_with("or ") {
+            break;
+        }
+        ty.push(' ');
+        ty.push_str(text);
+    }
+    (ty, notes)
 }
 
 /// The string literals of a type that is a union of nothing else.
@@ -446,6 +469,20 @@ mod tests {
         assert_eq!(key(&doc, "origin").default.as_deref(), Some("baseline"));
         assert_eq!(key(&doc, "direction").choices, ["ltr", "rtl"]);
         assert_eq!(key(&doc, "direction").default.as_deref(), Some("ltr"));
+    }
+
+    #[test]
+    fn alternatives_after_a_note_belong_to_the_type_and_joined_keys_are_alternatives() {
+        let doc = parse(
+            r#"{glyph: name | glyphs: [names], layer?: id (default: the first) | layers?: [ids], axis?: "auto" (default) | "vertical" | "horizontal", unit?: "em" (thousandths) | "points" (at `size`) (default "em"), n: number (0 to 5) of units, to: text or toIndex: number}"#,
+        );
+        assert_eq!(key(&doc, "axis").choices, ["auto", "vertical", "horizontal"]);
+        assert_eq!(key(&doc, "axis").ty, r#""auto" | "vertical" | "horizontal""#);
+        assert_eq!(key(&doc, "unit").choices, ["em", "points"]);
+        assert_eq!(key(&doc, "unit").default.as_deref(), Some("em"));
+        assert_eq!(key(&doc, "n").ty, "number", "prose after a note is not a type");
+        let joined: Vec<&str> = doc.params.iter().filter(|k| k.alternative).map(|k| k.name.as_str()).collect();
+        assert_eq!(joined, ["glyph", "glyphs", "layer", "layers", "to", "toIndex"]);
     }
 
     #[test]
