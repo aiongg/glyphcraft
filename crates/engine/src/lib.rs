@@ -529,6 +529,8 @@ pub struct Session {
     projects: project::Projects,
     /// External Preview while the app serves it (`cmd::sharing`).
     sharing: cmd::sharing::SharingState,
+    /// The glyph paths previews have trimmed of their open corners (`cmd::preview_line::filled`).
+    corner_cache: cmd::stroke::CornerCache,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).

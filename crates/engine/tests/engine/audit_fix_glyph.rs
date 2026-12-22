@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape, Transform};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -667,4 +667,19 @@ fn an_overlapping_composite_is_decomposed_and_united() {
     let shapes = &s.font().unwrap().glyph("b").unwrap().layers[0].shapes;
     assert!(matches!(shapes.as_slice(), [Shape::Path(_)]), "one united contour: {shapes:?}");
     assert_eq!(coords(&s, "a"), base);
+}
+
+#[test]
+fn fill_preview_trims_the_ears_of_a_mirrored_component() {
+    let mut s = Session::with_document();
+    open_corner(&mut s, "A");
+    s.edit("Mirror", |font| {
+        let transform = Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 300.0, 0.0]);
+        let mirrored = Component { transform, ..Component::new("A", 0.0, 0.0) };
+        font.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(mirrored)];
+        Ok(())
+    })
+    .unwrap();
+    let shown = run(&mut s, "layer.display", json!({"glyph": "B"}));
+    assert!(shown["fill"].is_string() && shown["fill"] != shown["outline"], "{shown}");
 }

@@ -41,14 +41,16 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
 use glyphcraft_interp::GlyphSources;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{
-    Font, MAX_COMPONENT_DEPTH, ModelError, Resolved, ResolvedComponent, ResolvedGlyph, Shape, SourceFormat, is_ufo_family, param_flag,
+    Font, Glyph, Layer, MAX_COMPONENT_DEPTH, ModelError, Resolved, ResolvedComponent, ResolvedGlyph, Shape, SourceFormat, is_ufo_family, param_flag,
 };
 
+use crate::drawing::trimmed_outline;
 use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose, overflows};
 use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_FONT_GLYPHS};
@@ -132,7 +134,38 @@ pub struct OpenCorners {
     work: Rc<Cell<usize>>,
 }
 
-/// Most work [`OpenCorners::filled`] does on one glyph, which is drawn while the window waits. A corner of two curves
+/// Most paths a [`CornerCache`] holds; past it they are all dropped.
+const MAX_CACHED_PATHS: usize = 50_000;
+
+/// The paths previews have trimmed, by glyph, layer, shape and whether loops of any size go. An
+/// entry holds for the very glyph it was made from: every edit of a glyph makes a new one.
+#[derive(Clone, Default)]
+pub struct CornerCache(Arc<Mutex<HashMap<CornerKey, Trimmed>>>);
+
+type CornerKey = (String, String, usize, bool);
+
+struct Trimmed {
+    /// Held so that no later glyph can take its address.
+    glyph: Weak<Glyph>,
+    paths: Vec<BezPath>,
+}
+
+impl CornerCache {
+    fn get(&self, key: &CornerKey, glyph: &Arc<Glyph>) -> Option<Vec<BezPath>> {
+        let entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        entries.get(key).filter(|e| std::ptr::eq(e.glyph.as_ptr(), Arc::as_ptr(glyph))).map(|e| e.paths.clone())
+    }
+
+    fn put(&self, key: CornerKey, glyph: &Arc<Glyph>, paths: Vec<BezPath>) {
+        let mut entries = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if entries.len() >= MAX_CACHED_PATHS {
+            entries.clear();
+        }
+        entries.insert(key, Trimmed { glyph: Arc::downgrade(glyph), paths });
+    }
+}
+
+/// Most work [`OpenCorners::filled`] does on one path, which is drawn while the window waits. A corner of two curves
 /// takes a few hundred.
 const MAX_GLYPH_FILL_WORK: usize = 50_000;
 /// Most work it does on all the glyphs of one drawing.
@@ -165,12 +198,59 @@ impl OpenCorners {
         if !self.erased(master, glyph) {
             return None;
         }
+        self.trim(outline).0
+    }
+
+    /// `path` without its invisible open corners, `None` when it has none that could be erased,
+    /// and whether the work sufficed to tell: `false` when the drawing's work had run short.
+    fn trim(&self, path: &BezPath) -> (Option<BezPath>, bool) {
         let allowed = self.work.get().min(MAX_GLYPH_FILL_WORK);
         let mut left = allowed;
         let erase = if self.loops { glyphcraft_pathops::erase_unfilled_loops_within } else { glyphcraft_pathops::erase_invisible_corners_within };
-        let filled = erase(outline, &mut left);
+        let trimmed = erase(path, &mut left);
         self.work.set(self.work.get().saturating_sub(allowed.saturating_sub(left)));
-        filled
+        let complete = trimmed.is_some() || left > 0 || allowed == MAX_GLYPH_FILL_WORK;
+        (trimmed, complete)
+    }
+
+    /// The foreground of `layer` of `glyph` as it is filled, without the invisible open corners a
+    /// build erases. A build erases them in each glyph's own contours before a component places
+    /// them ([`trimmed_outline`]), so a mirrored component loses the ears its base glyph loses.
+    /// `cache` keeps the trimmed paths of the layers stored in `font`.
+    pub fn fill(&self, font: &Font, glyph: &str, layer: &Layer, cache: &CornerCache) -> Result<BezPath, String> {
+        let mut trim = |name: &str, of: &Layer, shape: Option<usize>, paths: Vec<BezPath>| {
+            if !self.erased(&of.master, name) {
+                return paths;
+            }
+            // Only a path of a layer the font itself holds is the same the next time.
+            let stored = font.glyph(name).filter(|g| g.layers.iter().any(|l| std::ptr::eq(l, of)));
+            let kept = shape.zip(stored).map(|(shape, glyph)| ((name.to_string(), of.id.clone(), shape, self.loops), glyph));
+            if let Some((key, glyph)) = &kept
+                && let Some(paths) = cache.get(key, glyph)
+            {
+                return paths;
+            }
+            let mut complete = true;
+            let paths: Vec<BezPath> = paths
+                .into_iter()
+                .map(|path| {
+                    let (trimmed, told) = self.trim(&path);
+                    complete &= told;
+                    trimmed.unwrap_or(path)
+                })
+                .collect();
+            if let Some((key, glyph)) = kept
+                && complete
+            {
+                cache.put(key, glyph, paths.clone());
+            }
+            paths
+        };
+        let parts = trimmed_outline(font, glyph, layer, &mut trim)?;
+        Ok(parts.into_iter().fold(BezPath::new(), |mut all, part| {
+            all.extend(part);
+            all
+        }))
     }
 }
 
