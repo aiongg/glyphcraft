@@ -34,7 +34,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN};
+use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
@@ -77,7 +77,13 @@ struct AxisInfo {
 
 impl AxisInfo {
     fn to_design(&self, user: f64) -> f64 {
+<<<<<<< ours
         glyphcraft_model::axes::piecewise_linear_map(user, &self.map)
+||||||| base
+        piecewise(&self.map, user)
+=======
+        piecewise_linear_map(user, &self.map)
+>>>>>>> theirs
     }
 
     fn design_default(&self) -> f64 {
@@ -93,6 +99,21 @@ fn number(el: &Element, attr: &str) -> Result<Option<f64>> {
             _ => Err(bad(DOC, format!("`<{} {attr}=\"{v}\">` is not a number", el.name()))),
         },
     }
+}
+
+/// Refuses a map that gives one input two outputs; a point written twice is one point.
+fn check_map_inputs(axis: &str, map: &[(f64, f64)]) -> Result<()> {
+    let mut points = map.to_vec();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for w in points.windows(2) {
+        if let [(i, first), (j, second)] = w
+            && i == j
+            && first != second
+        {
+            return Err(bad(DOC, format!("axis `{axis}` maps the value {i} to both {first} and {second}")));
+        }
+    }
+    Ok(())
 }
 
 fn read_axes(root: &Element) -> Result<Vec<AxisInfo>> {
@@ -114,6 +135,7 @@ fn read_axes(root: &Element) -> Result<Vec<AxisInfo>> {
                 map.push((i, o));
             }
         }
+        check_map_inputs(&name, &map)?;
         out.push(AxisInfo { tag: a.attr("tag").unwrap_or("").to_string(), name, user_default, map });
     }
     Ok(out)
@@ -2794,6 +2816,7 @@ mod tests {
     }
 
     #[test]
+<<<<<<< ours
     fn a_user_location_outside_the_map_goes_on_from_its_end() {
         // As designspaceLib's `map_forward` does: 800 is 100 beyond the 700 that is 1000.
         let (doc, ufos) = two_masters();
@@ -2801,6 +2824,39 @@ mod tests {
         assert_eq!(font.masters[1].location, [1100.0]);
         let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"400\""), &ufos).unwrap();
         assert_eq!(font.masters[1].location, [250.0]);
+||||||| base
+    fn maps_are_piecewise_linear() {
+        let m = [(300.0, 0.0), (500.0, 500.0), (700.0, 1000.0)];
+        assert_eq!(piecewise(&m, 400.0), 250.0);
+        assert_eq!(piecewise(&m, 600.0), 750.0);
+        assert_eq!(piecewise(&m, 100.0), 0.0);
+        assert_eq!(piecewise(&[], 5.0), 5.0);
+=======
+    fn maps_are_piecewise_linear() {
+        let axis =
+            AxisInfo { name: "Weight".into(), tag: "wght".into(), user_default: 100.0, map: vec![(700.0, 1000.0), (300.0, 0.0), (500.0, 500.0)] };
+        assert_eq!(axis.to_design(400.0), 250.0);
+        assert_eq!(axis.to_design(600.0), 750.0);
+        // Outside the map a value keeps the nearest end's offset (piecewiseLinearMap).
+        assert_eq!(axis.to_design(100.0), -200.0);
+        assert_eq!(axis.to_design(900.0), 1200.0);
+        assert_eq!(axis.design_default(), -200.0);
+    }
+
+    #[test]
+    fn a_map_input_with_two_outputs_is_refused() {
+        let doc = |second: u32| {
+            format!(
+                "<designspace format=\"5.0\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"100\" default=\"400\" maximum=\"900\">\
+                 <map input=\"900\" output=\"1000\"/><map input=\"400\" output=\"450\"/><map input=\"100\" output=\"100\"/>\
+                 <map input=\"400\" output=\"{second}\"/></axis></axes></designspace>"
+            )
+        };
+        let read = |text: String| read_axes(&xml::parse(&text).unwrap().root);
+        let refused = read(doc(500)).err().unwrap().to_string();
+        assert!(refused.contains("Weight") && refused.contains("400") && refused.contains("450") && refused.contains("500"), "{refused}");
+        assert_eq!(read(doc(450)).unwrap().len(), 1, "the same point twice is one point");
+>>>>>>> theirs
     }
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────
