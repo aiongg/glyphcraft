@@ -654,3 +654,47 @@ fn preview_layout_lists_fallbacks_runs_and_line_ends() {
     assert!(ends.contains(&preview::LineEnd::Mandatory), "{ends:?}");
     assert!(preview::drawn(&text, &layout, &shaped, 0..layout.lines.len(), 2, &mut Vec::new()).is_some(), "a limit stops the list");
 }
+
+/// `\r\n` ends one line, as `\n` does, and each character keeps its item, so item numbers stay
+/// character numbers. A `\r` alone is a line break too.
+#[test]
+fn preview_layout_breaks_one_line_at_a_carriage_return_and_line_feed() {
+    let f = font();
+    for (text, rtl) in [("ab\r\ncd\re", false), ("ab\r\ncd\re", true)] {
+        let what = preview::PreviewText { text, vertical: false, rtl: Some(rtl), runs: &[], line_width: 10_000.0, index: None, measure: None };
+        let (laid, layout) = preview::lay_out(&f, "m01", &what).unwrap();
+        assert_eq!(laid.len(), text.chars().count());
+        let lines: Vec<_> = layout.lines.iter().map(|l| (l.items.clone(), l.length)).collect();
+        assert_eq!(lines, [(0..4, 1200.0), (4..7, 1200.0), (7..8, 600.0)], "rtl: {rtl}");
+        let mut drawn = Vec::new();
+        preview::drawn(&laid, &layout, &std::collections::HashMap::new(), 0..layout.lines.len(), usize::MAX, &mut drawn);
+        assert_eq!(drawn.len(), 5, "the line ends draw nothing");
+        assert_eq!(preview::line_ends(text, &layout), [preview::LineEnd::Mandatory, preview::LineEnd::Mandatory, preview::LineEnd::End]);
+    }
+}
+
+/// The lists `/!` and `/:group` stand for are read no further than the text's limit, however often
+/// the text names them.
+#[test]
+fn space_center_lists_stop_at_the_limit() {
+    let mut f = font();
+    let names: Vec<String> = (0..5_000).map(|i| format!("g{i}")).collect();
+    for name in &names {
+        f.add_glyph(name, vec![], 500.0).unwrap();
+        f.glyph_mut(name).unwrap().kern_groups.left = Some("all".into());
+    }
+    let map = Charmap::new(&f);
+    let cx = space_center::Context { current: None, selection: &names };
+    for text in ["/!".repeat(5_000), "/:all".repeat(2_000)] {
+        let started = std::time::Instant::now();
+        let mut problems = Vec::new();
+        let tokens = space_center::tokens(&f, &map, &text, &cx, 100, &mut problems);
+        assert_eq!(tokens.len(), 100);
+        assert_eq!(problems, ["the text is cut at 100 glyphs"]);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "took {:?}", started.elapsed());
+    }
+    // A list that fills the text exactly is not cut.
+    let mut problems = Vec::new();
+    assert_eq!(space_center::tokens(&f, &map, "/!", &cx, names.len(), &mut problems).len(), names.len());
+    assert!(problems.is_empty(), "{problems:?}");
+}

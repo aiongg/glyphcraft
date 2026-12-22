@@ -496,7 +496,7 @@ step in `observe`.
    the same name places the generated code where it holds the line `# Automatic Code`.
 20. **A master's name in a metrics key.** Version 4 allows it (release notes, build 3815); no page
     gives the syntax. GlyphCraft reads `=H@Bold` (and `=H+8@Bold@200`): an `@` that is not followed
-    by a number names the master (`parse_stored` in `crates/spacing/src/keys.rs`, guess on
+    by a number names the master, by name or id, also one that starts with digits (`=H@55 Roman`) (`parse_stored` in `crates/spacing/src/keys.rs`, guess on
     `metricsKey.calculationSyntax`). **Open:** the reference's own syntax; observe it.
 21. **Keys on brace layers.** **Answered (forum, release notes):** a key on a brace layer reads the
     referenced glyph's interpolated value at that place (forum.glyphsapp.com/t/16722, 2020; builds

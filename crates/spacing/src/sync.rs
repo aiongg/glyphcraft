@@ -495,11 +495,12 @@ fn writers(field: Field) -> &'static [Field] {
     }
 }
 
-/// `slots` ordered so that a metric comes after the metrics in `slots` its key reads, and a
-/// composite's sidebearings come after the left sidebearings of the glyphs its components show
-/// (updating those moves their outlines, and so the composite's), so that Update Metrics settles
-/// a chain in one run. Otherwise the given order is kept; slots in a cycle come last, in the
-/// given order. A slot given twice appears once.
+/// `slots` ordered so that a metric comes after the metrics in `slots` its key reads, a
+/// composite's sidebearings (its own, and the ones a key reads) come after the left sidebearings of
+/// the glyphs its components show (updating those moves their outlines, and so the composite's),
+/// and a metric comes after the ones of its own layer that would change it again (the width after
+/// the left sidebearing), so that Update Metrics settles a chain in one run. Otherwise the given
+/// order is kept; slots in a cycle come last, in the given order. A slot given twice appears once.
 pub fn update_order(font: &Font, slots: &[Slot]) -> Vec<Slot> {
     update_order_with(font, slots, None)
 }
@@ -517,32 +518,44 @@ pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerA
     }
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); unique.len()];
     let mut waiting: Vec<usize> = vec![0; unique.len()];
+    let mut shown: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (i, s) in unique.iter().enumerate() {
         let Some((r, layers, f)) = reads(font, s, interp.is_some()) else { continue };
         for rl in layers {
             for w in writers(f) {
-                if let Some(&j) = index.get(&(r.name.as_str(), rl.id.as_str(), *w))
-                    && j != i
-                    && let (Some(list), Some(n)) = (after.get_mut(j), waiting.get_mut(i))
-                {
-                    list.push(i);
-                    *n += 1;
+                if let Some(&j) = index.get(&(r.name.as_str(), rl.id.as_str(), *w)) {
+                    wait_for(&mut after, &mut waiting, i, j);
+                }
+            }
+            if matches!(f, Field::Left | Field::Right) {
+                let deps = shown.entry((r.name.as_str(), rl.id.as_str())).or_insert_with(|| component_slots(font, rl, &index));
+                for &j in deps.iter() {
+                    wait_for(&mut after, &mut waiting, i, j);
                 }
             }
         }
     }
-    let mut shown: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     for (i, s) in unique.iter().enumerate() {
         if !matches!(s.field, Field::Left | Field::Right) {
             continue;
         }
-        let deps = shown.entry((s.glyph.as_str(), s.layer.as_str())).or_insert_with(|| component_slots(font, s, &index));
+        let Some(layer) = font.glyph(&s.glyph).and_then(|g| g.layers.iter().find(|l| l.id == s.layer)) else { continue };
+        let deps = shown.entry((s.glyph.as_str(), s.layer.as_str())).or_insert_with(|| component_slots(font, layer, &index));
         for &j in deps.iter() {
-            if j != i
-                && let (Some(list), Some(n)) = (after.get_mut(j), waiting.get_mut(i))
-            {
-                list.push(i);
-                *n += 1;
+            wait_for(&mut after, &mut waiting, i, j);
+        }
+    }
+    // On one layer, a metric waits for the ones whose update changes it while its own leaves them
+    // alone. Two that change each other (the right sidebearing and the width) keep the given order,
+    // and so does a metric the other one's key reads.
+    for (i, s) in unique.iter().enumerate() {
+        for w in writers(s.field) {
+            if *w == s.field || writers(*w).contains(&s.field) {
+                continue;
+            }
+            let Some(&j) = index.get(&(s.glyph.as_str(), s.layer.as_str(), *w)) else { continue };
+            if !after.get(i).is_some_and(|waits| waits.contains(&j)) {
+                wait_for(&mut after, &mut waiting, i, j);
             }
         }
     }
@@ -573,12 +586,21 @@ pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerA
     out
 }
 
-/// The left-sidebearing slots in `index` of the glyphs `s`'s layer shows through components.
+/// Makes slot `i` wait for slot `j`.
+fn wait_for(after: &mut [Vec<usize>], waiting: &mut [usize], i: usize, j: usize) {
+    if i != j
+        && let (Some(list), Some(n)) = (after.get_mut(j), waiting.get_mut(i))
+    {
+        list.push(i);
+        *n += 1;
+    }
+}
+
+/// The left-sidebearing slots in `index` of the glyphs `layer` shows through components.
 /// The walk stops at a base glyph that has such a slot (that slot waits for what lies below it)
 /// and at [`MAX_COMPONENT_DEPTH`]; each base layer is visited once.
-fn component_slots(font: &Font, s: &Slot, index: &HashMap<(&str, &str, Field), usize>) -> Vec<usize> {
+fn component_slots(font: &Font, layer: &Layer, index: &HashMap<(&str, &str, Field), usize>) -> Vec<usize> {
     let mut out = Vec::new();
-    let Some(layer) = font.glyph(&s.glyph).and_then(|g| g.layers.iter().find(|l| l.id == s.layer)) else { return out };
     let master = layer.master.as_str();
     let mut seen: HashSet<&str> = HashSet::new();
     let mut stack: Vec<(&Layer, usize)> = vec![(layer, 0)];
