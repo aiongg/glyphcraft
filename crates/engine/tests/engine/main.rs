@@ -268,6 +268,7 @@ mod special_layers;
 mod status;
 mod stem_filters;
 mod stroke;
+mod stroke_instances;
 mod subset_file;
 mod subset_varc;
 mod table_tree;
