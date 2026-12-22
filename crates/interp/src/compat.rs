@@ -27,12 +27,18 @@
 //!   node to its last, a guess) get an [`AngleWarning`]; warnings do not make a glyph
 //!   incompatible.
 //! - The check never fails: a glyph it cannot read is reported as incompatible.
+//! - [`crossings`] looks for shapes that are compatible in their stored order but stand in the wrong
+//!   places, with the matching of the contour-order check (`glyphcraft_geom::contour_match`). Each
+//!   layer of a group is compared with the last layer before it that had no crossing and is shaped
+//!   like it, so the first layer's order is taken as right. Only another order that keeps the two
+//!   compatible is reported; layers with an open path are left out.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, better_order, contour, outline_moments};
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::{Font, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
 use crate::designspace::{Designspace, variable_settings};
 use crate::params::{self, enforce_compatibility};
@@ -42,6 +48,13 @@ use crate::{ANGLE_WARNING_DEGREES, MAX_INSTANCES};
 /// Most classes of mutually compatible layers kept per group; a layer that fits none of them is
 /// reported against the largest.
 const MAX_CLASSES: usize = 16;
+
+/// Another shape order is reported when it scores below this, the default tolerance of the
+/// contour-order check.
+const CROSSING_SCORE: f64 = 0.95;
+
+/// Most matching steps [`crossings`] spends on one glyph.
+const MAX_CROSSING_WORK: u64 = 250_000_000;
 
 /// A master's weight below this counts as zero.
 const ZERO_WEIGHT: f64 = 1e-9;
@@ -150,24 +163,147 @@ pub fn check_glyph(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> 
         out.ok = false;
         return out;
     };
-    let in_scope = |s: &Source| scope.masters.contains(&s.master);
-    let any_master = sources.main.iter().any(|s| s.is_master && in_scope(s));
-    let groups = std::iter::once(sources.main.as_slice()).chain(sources.alternates.iter().map(|a| a.sources.as_slice()));
-    for group in groups {
-        let mut layers = Vec::with_capacity(group.len());
-        for s in group {
-            let counts = if s.is_master { in_scope(s) } else { any_master };
-            if !counts {
-                continue;
-            }
-            match glyph.layers.iter().find(|l| l.id == s.layer_id) {
-                Some(l) => layers.push(l),
-                None => out.ok = false,
-            }
-        }
+    for (layers, complete) in layer_groups(glyph, sources, scope) {
+        out.ok &= complete;
         check_group(&glyph.name, &layers, &mut out);
     }
     out
+}
+
+/// The layers in scope of the main sources and of each alternate set, each group with whether the
+/// glyph has all of them.
+fn layer_groups<'a>(glyph: &'a Glyph, sources: &GlyphSources, scope: &MasterPairs) -> Vec<(Vec<&'a Layer>, bool)> {
+    let in_scope = |s: &Source| scope.masters.contains(&s.master);
+    let any_master = sources.main.iter().any(|s| s.is_master && in_scope(s));
+    let groups = std::iter::once(sources.main.as_slice()).chain(sources.alternates.iter().map(|a| a.sources.as_slice()));
+    groups
+        .map(|group| {
+            let mut layers = Vec::with_capacity(group.len());
+            let mut complete = true;
+            for s in group {
+                let counts = if s.is_master { in_scope(s) } else { any_master };
+                if !counts {
+                    continue;
+                }
+                match glyph.layers.iter().find(|l| l.id == s.layer_id) {
+                    Some(l) => layers.push(l),
+                    None => complete = false,
+                }
+            }
+            (layers, complete)
+        })
+        .collect()
+}
+
+/// Two shapes that match each other's places better than their own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crossing {
+    /// The layer whose order is taken as right, and the one that differs from it.
+    pub layer_a: String,
+    pub layer_b: String,
+    /// The first shape of `layer_a` out of place, and the shape of `layer_b` that corresponds to it
+    /// (indices as in [`MismatchKind`]).
+    pub shape_a: usize,
+    pub shape_b: usize,
+    /// The shape order of `layer_b` that fits `layer_a`: every index of its shapes, images included,
+    /// as `glyph.setShapeOrder` takes it.
+    pub order: Vec<usize>,
+    /// The cost of that order over the cost of the stored one.
+    pub score: f64,
+}
+
+/// One path or component as the matching sees it.
+struct Matched {
+    /// Its index among the outline shapes and among all the layer's shapes.
+    outline: usize,
+    raw: usize,
+    moments: Moments,
+}
+
+/// The paths, then the components, of a layer; `None` when a path is open or there are fewer than
+/// two or more than [`MAX_MATCHED_CONTOURS`] of them.
+fn matched_shapes(font: &Font, layer: &Layer) -> Option<Vec<Matched>> {
+    let shapes: Vec<(usize, usize, &Shape)> =
+        layer.shapes.iter().enumerate().filter(|(_, s)| !matches!(s, Shape::Image(_))).enumerate().map(|(o, (r, s))| (o, r, s)).collect();
+    let count = shapes.iter().filter(|(_, _, s)| matches!(s, Shape::Path(_) | Shape::Component(_))).count();
+    if !(2..=MAX_MATCHED_CONTOURS).contains(&count) || shapes.iter().any(|(_, _, s)| matches!(s, Shape::Path(p) if !p.closed)) {
+        return None;
+    }
+    let paths = shapes.iter().filter_map(|&(outline, raw, s)| match s {
+        Shape::Path(p) => Some(Matched { outline, raw, moments: contour(&p.node_points()).moments() }),
+        _ => None,
+    });
+    let components = shapes.iter().filter_map(|&(outline, raw, s)| match s {
+        Shape::Component(c) => Some(Matched { outline, raw, moments: outline_moments(font.component_outline(c, &layer.master).ok().as_ref()) }),
+        _ => None,
+    });
+    Some(paths.chain(components).collect())
+}
+
+/// Whether the two layers have shapes that match one by one in their stored order.
+fn same_structure(a: &Layer, b: &Layer) -> bool {
+    let (sa, sb) = (outline_shapes(a), outline_shapes(b));
+    sa.len() == sb.len() && sa.iter().zip(&sb).enumerate().all(|(i, (x, y))| shape_difference(i, x, y).is_none())
+}
+
+/// The crossing `b` has against `a`, layers of the same structure. `None` when the stored order is
+/// as good as any, or a better one would make the layers incompatible.
+fn crossing(a: &Layer, b: &Layer, items_a: &[Matched], items_b: &[Matched]) -> Option<Crossing> {
+    let moments = |items: &[Matched]| -> Vec<Moments> { items.iter().map(|x| x.moments).collect() };
+    let (score, matching) = better_order(&moments(items_a), &moments(items_b));
+    let matching = matching.filter(|_| score < CROSSING_SCORE)?;
+    let (sa, sb) = (outline_shapes(a), outline_shapes(b));
+    let mut order: Vec<usize> = (0..b.shapes.len()).collect();
+    let mut first: Option<(usize, usize)> = None;
+    for (k, &j) in matching.iter().enumerate() {
+        let (at, from) = (items_b.get(k)?, items_b.get(j)?);
+        let x = items_a.get(k)?;
+        if shape_difference(x.outline, sa.get(x.outline)?, sb.get(from.outline)?).is_some() {
+            return None;
+        }
+        *order.get_mut(at.raw)? = from.raw;
+        if j != k && first.is_none_or(|(shape, _)| x.outline < shape) {
+            first = Some((x.outline, from.outline));
+        }
+    }
+    let (shape_a, shape_b) = first?;
+    Some(Crossing { layer_a: a.id.clone(), layer_b: b.id.clone(), shape_a, shape_b, order, score })
+}
+
+/// The shapes of `sources` (one glyph's) within `scope` that would interpolate better in another
+/// order. `Err` holds why the glyph is not looked at to the end.
+pub fn crossings(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Result<Vec<Crossing>, String> {
+    let Some(glyph) = font.glyph(&sources.glyph) else { return Ok(Vec::new()) };
+    let mut out: Vec<Crossing> = Vec::new();
+    let mut work = 0u64;
+    for (layers, _) in layer_groups(glyph, sources, scope) {
+        // The layers others are compared with, each with its shapes.
+        let mut settled: Vec<(&Layer, Vec<Matched>)> = Vec::new();
+        for layer in layers {
+            let Some(items) = matched_shapes(font, layer) else { continue };
+            let found = match settled.iter().rev().find(|(r, _)| same_structure(r, layer)) {
+                Some((reference, of_reference)) => {
+                    let n = items.len() as u64;
+                    work = work.saturating_add(n.saturating_pow(3).saturating_mul(4));
+                    if work > MAX_CROSSING_WORK {
+                        return Err(format!("matching the glyph's shapes would take more than {MAX_CROSSING_WORK} steps"));
+                    }
+                    crossing(reference, layer, of_reference, &items)
+                }
+                None => None,
+            };
+            match found {
+                // An alternate set borrows main layers, whose pairs were reported already.
+                Some(c) => {
+                    if !out.iter().any(|o| o.layer_a == c.layer_a && o.layer_b == c.layer_b) {
+                        out.push(c);
+                    }
+                }
+                None => settled.push((layer, items)),
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// The paths, components and unread shapes of a layer, in order.
@@ -226,27 +362,8 @@ fn first_difference(a: &Layer, sa: &[&Shape], b: &Layer, sb: &[&Shape]) -> Optio
     if sa.len() != sb.len() {
         return Some(MismatchKind::ShapeCount { a: sa.len(), b: sb.len() });
     }
-    for (shape, (x, y)) in sa.iter().zip(sb).enumerate() {
-        match (x, y) {
-            (Shape::Path(p), Shape::Path(q)) => {
-                if p.nodes.len() != q.nodes.len() {
-                    return Some(MismatchKind::NodeCount { shape, a: p.nodes.len(), b: q.nodes.len() });
-                }
-                if let Some(node) = p.nodes.iter().zip(&q.nodes).position(|(m, n)| m.kind != n.kind) {
-                    return Some(MismatchKind::SegmentType { shape, node });
-                }
-                if p.closed != q.closed {
-                    return Some(MismatchKind::SegmentType { shape, node: 0 });
-                }
-            }
-            (Shape::Component(c), Shape::Component(d)) => {
-                if c.glyph != d.glyph {
-                    return Some(MismatchKind::ComponentGlyph { shape, a: c.glyph.clone(), b: d.glyph.clone() });
-                }
-            }
-            (Shape::Raw(_), Shape::Raw(_)) => {}
-            _ => return Some(MismatchKind::ShapeKind { shape }),
-        }
+    if let Some(kind) = sa.iter().zip(sb).enumerate().find_map(|(shape, (x, y))| shape_difference(shape, x, y)) {
+        return Some(kind);
     }
     if a.anchors.len() != b.anchors.len() {
         return Some(MismatchKind::AnchorCount { a: a.anchors.len(), b: b.anchors.len() });
@@ -256,6 +373,26 @@ fn first_difference(a: &Layer, sa: &[&Shape], b: &Layer, sb: &[&Shape]) -> Optio
     let lone =
         a.anchors.iter().find(|x| !names_b.contains(x.name.as_str())).or_else(|| b.anchors.iter().find(|x| !names_a.contains(x.name.as_str())));
     lone.map(|x| MismatchKind::AnchorName { name: x.name.clone() })
+}
+
+/// The difference between the shapes at outline index `shape` of two layers.
+fn shape_difference(shape: usize, x: &Shape, y: &Shape) -> Option<MismatchKind> {
+    match (x, y) {
+        (Shape::Path(p), Shape::Path(q)) => {
+            if p.nodes.len() != q.nodes.len() {
+                return Some(MismatchKind::NodeCount { shape, a: p.nodes.len(), b: q.nodes.len() });
+            }
+            if let Some(node) = p.nodes.iter().zip(&q.nodes).position(|(m, n)| m.kind != n.kind) {
+                return Some(MismatchKind::SegmentType { shape, node });
+            }
+            (p.closed != q.closed).then_some(MismatchKind::SegmentType { shape, node: 0 })
+        }
+        (Shape::Component(c), Shape::Component(d)) => {
+            (c.glyph != d.glyph).then(|| MismatchKind::ComponentGlyph { shape, a: c.glyph.clone(), b: d.glyph.clone() })
+        }
+        (Shape::Raw(_), Shape::Raw(_)) => None,
+        _ => Some(MismatchKind::ShapeKind { shape }),
+    }
 }
 
 /// Warnings for the segments of compatible layers `a` and `b` whose direction (first on-curve
@@ -564,6 +701,70 @@ mod tests {
         assert!((w.degrees - 21.0).abs() < 1e-6, "{}", w.degrees);
         assert!(warnings(19.0).warnings.is_empty());
         assert_eq!(warnings(-21.0).warnings.len(), 1, "either direction");
+    }
+
+    /// An `i` of a stem and a dot, the dot `size` square.
+    fn i_layer(master: &str, size: f64, dot_first: bool) -> Layer {
+        let stem = Shape::Path(Path::rect(40.0, 0.0, 40.0 + size, 500.0));
+        let dot = Shape::Path(Path::rect(40.0, 600.0, 40.0 + size, 600.0 + size));
+        let shapes = if dot_first { vec![dot, stem] } else { vec![stem, dot] };
+        layer(master, master, shapes)
+    }
+
+    fn crossings_of(layers: Vec<Layer>, ids: &[&str]) -> Vec<Crossing> {
+        let font = two_masters(vec![glyph("i", layers)]);
+        let main = ids.iter().map(|id| source(id, "thin", 100.0, false)).collect::<Vec<_>>();
+        let mut sources = GlyphSources { glyph: "i".into(), main, ..GlyphSources::default() };
+        if let Some(first) = sources.main.first_mut() {
+            first.is_master = true;
+        }
+        crossings(&font, &sources, &both()).unwrap()
+    }
+
+    #[test]
+    fn a_swapped_dot_and_stem_are_reported_once_with_the_order_that_fixes_them() {
+        let found = crossings_of(vec![i_layer("thin", 30.0, false), i_layer("black", 90.0, true)], &["thin", "black"]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let c = found.first().unwrap();
+        assert_eq!((c.layer_a.as_str(), c.layer_b.as_str(), c.shape_a, c.shape_b), ("thin", "black", 0, 1));
+        assert_eq!(c.order, [1, 0]);
+        assert!(c.score < 0.95, "{}", c.score);
+        assert!(crossings_of(vec![i_layer("thin", 30.0, false), i_layer("black", 90.0, false)], &["thin", "black"]).is_empty());
+    }
+
+    #[test]
+    fn the_swapped_layer_between_two_others_is_the_only_one_reported() {
+        let mut middle = i_layer("black", 60.0, true);
+        middle.id = "middle".into();
+        middle.shapes.insert(0, Shape::Image(Box::default()));
+        let found = crossings_of(vec![i_layer("thin", 30.0, false), middle, i_layer("black", 90.0, false)], &["thin", "middle", "black"]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        // The image keeps its place; the shape indices leave it out.
+        let c = found.first().unwrap();
+        assert_eq!((c.layer_b.as_str(), c.shape_b, c.order.as_slice()), ("middle", 1, [0, 2, 1].as_slice()));
+    }
+
+    #[test]
+    fn two_equal_dots_are_not_reported() {
+        let dots = |master: &str| {
+            let dot = |x: f64| Shape::Path(Path::rect(x, 600.0, x + 60.0, 660.0));
+            layer(master, master, vec![dot(0.0), dot(200.0)])
+        };
+        assert!(crossings_of(vec![dots("thin"), dots("black")], &["thin", "black"]).is_empty());
+    }
+
+    #[test]
+    fn an_order_that_would_break_compatibility_is_not_suggested() {
+        // The swapped dot has a node more than the stem, so the stored order is the only compatible one.
+        let with_extra = |mut l: Layer, shape: usize| {
+            if let Some(Shape::Path(p)) = l.shapes.get_mut(shape) {
+                p.nodes.push(line(40.0, 620.0));
+            }
+            l
+        };
+        let thin = with_extra(i_layer("thin", 30.0, false), 1);
+        let black = with_extra(i_layer("black", 90.0, true), 1);
+        assert!(crossings_of(vec![thin, black], &["thin", "black"]).is_empty());
     }
 
     #[test]
