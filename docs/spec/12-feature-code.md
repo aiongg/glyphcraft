@@ -751,6 +751,13 @@ written by hand that way, which feaLib compiles to the same tables. A mark class
 defined inside the enclosing block, after its start, is not visible to that lookup. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
 
+Rules that contradict each other (`crates/fea/src/conflicts.rs`, P12.tests.11): fea-rs keeps one
+value for each glyph, pair, or base glyph and mark class of a lookup and drops the other without a
+message (the later one counts; of two glyph pairs the earlier one). AFDKO reports such code as
+warnings or errors and feaLib as errors; here it is a warning at the rule that takes the other's
+place, or at the pair that is not used. A rule that repeats a result is not reported, nor is an
+`enum` rule after its exceptions. Glyphs in two `MarkAttachmentType` classes are an error.
+
 The two `fea.var.*` rows are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
 names and writes each `@name:` as its location, and takes the variable values of the table blocks
 out of the code; `var_values.rs` resolves them with the font's variation info. Fields of `hhea`,
