@@ -163,6 +163,9 @@ struct FamilyCheck {
     threshold: bool,
 }
 
+/// A Delta table: its columns as (key, label), and its filled cells as (column, ppm, direction).
+type DeltaTable = (Vec<(String, String)>, Vec<(usize, u16, DeltaDir)>);
+
 /// The list an editor shows.
 struct List {
     kind: Kind,
@@ -213,7 +216,7 @@ impl List {
     }
 
     /// The Delta table of the entry at `at`: its columns and the cells that are not empty, by (column, ppm).
-    fn delta_table(&self, at: usize) -> Option<(Vec<(String, String)>, Vec<(usize, u16, DeltaDir)>)> {
+    fn delta_table(&self, at: usize) -> Option<DeltaTable> {
         let entry = self.entries.get(at)?;
         let mut columns = self.masters.clone();
         for key in entry.deltas.keys() {
