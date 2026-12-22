@@ -910,15 +910,14 @@ mod tests {
             let path = || Shape::Path(Path::new(false, points.iter().map(|&(x, y)| line(x, y)).collect()));
             glyph(name, vec![layer("thin", "thin", vec![path()]), layer("black", "black", vec![path()])])
         };
-        let host =
-            |master: &str, width: f64, name: Option<&str>| {
-                let mut l = layer(master, master, vec![rect(width)]);
-                // Node 0 of the closed path is the last in file order.
-                l.info
-                    .hints
-                    .extend(name.map(|n| if n.starts_with("_cap.") { CapHint::new(n, 0, 3).to_hint() } else { CornerHint::new(n, 0, 3).to_hint() }));
-                l
-            };
+        let host = |master: &str, width: f64, name: Option<&str>| {
+            let mut l = layer(master, master, vec![rect(width)]);
+            // Node 0 of the closed path is the last in file order.
+            l.info
+                .hints
+                .extend(name.map(|n| if n.starts_with("_cap.") { CapHint::new(n, 0, 3).to_hint() } else { CornerHint::new(n, 0, 3).to_hint() }));
+            l
+        };
         let font = two_masters(vec![
             glyph("l", vec![host("thin", 100.0, thin), host("black", 300.0, black)]),
             corner("_corner.one", &[(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)]),

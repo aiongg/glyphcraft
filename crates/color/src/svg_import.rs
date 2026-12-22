@@ -146,7 +146,7 @@ fn embedded_fits(data: &[u8], room: &AtomicUsize) -> bool {
     let starts_a_tag = |t: &&str| t.trim_start_matches('\u{feff}').trim_start().starts_with('<');
     let Some(text) = std::str::from_utf8(data).ok().filter(starts_a_tag) else { return true };
     let Ok(size) = parse(text).and_then(|xml| crate::svg_expand::check(&xml)) else { return false };
-    room.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(size)).is_ok()
+    room.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(size)).is_ok()
 }
 
 /// A link to a file is never followed.
