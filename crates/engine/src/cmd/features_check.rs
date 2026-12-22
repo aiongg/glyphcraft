@@ -22,9 +22,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use glyphcraft_fea::{CompileRequest, GlyphOrder};
+use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, VirtualFiles};
 use glyphcraft_features::EntryKind;
 use glyphcraft_features::params::{ADD_CLASS, ADD_FEATURE, ADD_PREFIX, REPLACE_CLASS, REPLACE_FEATURE, REPLACE_PREFIX, apply_instance_params};
+use glyphcraft_features::var_info::StaticLocation;
 use glyphcraft_features::{EntryDiagnostic, FeatureError, MAX_ENTRY_BYTES, MasterValues};
 use glyphcraft_fontinfo::target;
 use glyphcraft_model::Font;
@@ -106,10 +107,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
         Err(other) => vec![request_diagnostic(other.to_string())],
         Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => match glyphcraft_fea::compile(&CompileRequest::new(&files, &order)) {
-                Ok(compiled) => compiled.warnings.into_iter().map(|d| map.map(d)).collect(),
-                Err(found) => found.into_iter().map(|d| map.map(d)).collect(),
-            },
+            Ok(order) => compile_at(&files, &order, &values).into_iter().map(|d| map.map(d)).collect(),
         },
     };
     let state = FeatureState { master: master.clone(), diagnostics, ..FeatureState::default() };
@@ -133,6 +131,17 @@ const CODE_PARAMS: [(&str, EntryKind); 6] = [
     (REPLACE_FEATURE, EntryKind::Feature),
 ];
 
+/// The diagnostics of `files` compiled for the master of `values`, whose location its variable syntax is read at.
+fn compile_at(files: &VirtualFiles, order: &GlyphOrder, values: &MasterValues) -> Vec<Diagnostic> {
+    let at = StaticLocation::of_target(values);
+    let mut request = CompileRequest::new(files, order);
+    request.instance = at.as_ref().map(StaticLocation::instance);
+    match glyphcraft_fea::compile(&request) {
+        Ok(compiled) => compiled.warnings,
+        Err(found) => found,
+    }
+}
+
 /// The compiled diagnostics of `features` (the font's entries as one export would hold them) for `master`.
 pub(super) fn compile_entries(
     font: &Font,
@@ -148,10 +157,7 @@ pub(super) fn compile_entries(
         Err(other) => vec![request_diagnostic(other.to_string())],
         Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
-            Ok(order) => match glyphcraft_fea::compile(&CompileRequest::new(&files, &order)) {
-                Ok(compiled) => compiled.warnings.into_iter().map(|d| map.map(d)).collect(),
-                Err(found) => found.into_iter().map(|d| map.map(d)).collect(),
-            },
+            Ok(order) => compile_at(&files, &order, values).into_iter().map(|d| map.map(d)).collect(),
         },
     })
 }

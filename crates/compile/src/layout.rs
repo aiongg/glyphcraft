@@ -306,8 +306,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         _ => None,
     };
-    // A static font of a design with axes: the axes and its location, at which the variable
-    // values of the code's table blocks are read.
+    // A static font of a design with axes: the axes and its location, at which the code's
+    // variable values and condition sets are read.
     let static_location = match (input.variable, input.font) {
         (None, Some(font)) if !font.axes.is_empty() || input.feature_axes.is_some() => {
             let (axes, design) = match input.feature_axes {
@@ -321,11 +321,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
                     (axes, design)
                 }
             };
-            glyphcraft_features::var_info::VariableFeatures::for_axes(&axes).ok().map(|features| {
-                let design: Vec<(glyphcraft_fea::Tag, f64)> =
-                    glyphcraft_fea::FeaVariations::axes(&features).iter().map(|a| a.tag).zip(design).collect();
-                (features, design)
-            })
+            glyphcraft_features::var_info::StaticLocation::new(&axes, &design)
         }
         _ => None,
     };
@@ -340,7 +336,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     request.lookup_per_rule_type = opts.lookup_per_rule_type || crate::makeotf::compatibility_mode(resolved);
     request.first_name_id = input.first_name_id;
     request.variations = variable_features.as_ref().map(|v| v as &dyn glyphcraft_fea::FeaVariations);
-    request.instance = static_location.as_ref().map(|(features, design)| glyphcraft_fea::Instance { variations: features, design });
+    request.instance = static_location.as_ref().map(|at| at.instance());
     let first = match &assembly {
         Some(_) => glyphcraft_fea::first_pass(&request).map_err(mapped)?,
         None => glyphcraft_fea::FirstPass::default(),
