@@ -386,7 +386,7 @@ mod tests {
     #[test]
     fn commands_refused_whatever_their_parameters() {
         for id in INDIRECT_COMMANDS.iter().copied().chain([RECOVER_COMMAND]) {
-            assert!(always_refused(id) && crate::cmd::registry::find(id).is_some(), "{id}");
+            assert!(always_refused(id) && crate::cmd::find_command(id).is_some(), "{id}");
         }
         // Refused only without `path`.
         assert!(!always_refused("script.saveActionSet"));
