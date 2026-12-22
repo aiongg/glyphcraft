@@ -112,6 +112,25 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             list_out_of_sync
         ),
+        cmd!(
+            query "fields.parseNumber",
+            "Parse Number Field Text",
+            [],
+            None,
+            "{text: string} read text typed into a number field: a number, or an arithmetic expression with `+ - * /`, signs and parentheses (`(500-20)/2`; at most 256 bytes and 32 levels deep) → {value: number | null, error?: string (why the text is not a number), text: the number as a field shows it (at most two decimals) | null}",
+            always,
+            parse_number_text
+        ),
+        cmd!(
+            query "metrics.commitValue",
+            "Metrics Field Commit Value",
+            [],
+            None,
+            "{text: string (what was typed into the metric's key-or-number field), glyph: name, layer?: id (default: the first master's layer), field: \"left\" | \"right\" | \"width\" | \"top\" | \"bottom\" | \"vertWidth\" | \"vertOrigin\"} the `value` parameter that committing the text sets for that metric: a number (arithmetic is evaluated), a key (`=H`, `==40`), the metric's current number for an emptied field that held a key (which removes the key), or `=+0` for an emptied field of a metric that automatic alignment derives. Changes nothing → {value: number | string | null (null: nothing to set), shown: the text the field shows now}",
+            has_doc,
+            commit_value
+        )
+        .targets(&[TargetKind::Layer]),
     ]
 }
 
@@ -432,6 +451,36 @@ pub(super) fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let derived: Vec<&str> = Field::ALL.iter().filter(|&&f| glyphcraft_spacing::derived_field(font, l, f)).map(|f| f.name()).collect();
     out.insert("derived".into(), json!(derived));
     Ok(Value::Object(out))
+}
+
+fn parse_number_text(_s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fields.parseNumber", v)?;
+    let text = p.str("text")?;
+    Ok(match glyphcraft_engine_core::field_text::parse_number(text) {
+        Ok(n) => json!({"value": n, "text": glyphcraft_engine_core::field_text::format_number(n)}),
+        Err(e) => json!({"value": null, "error": e.to_string(), "text": null}),
+    })
+}
+
+fn commit_value(s: &mut Session, v: &Value) -> Result<Value> {
+    use glyphcraft_engine_core::field_text::{KeyedValue, commit_key_or_number, format_number};
+    let p = Params::new("metrics.commitValue", v)?;
+    let text = p.str("text")?;
+    let f = field(&p)?;
+    let font = s.font()?;
+    let (g, l) = glyph_layer(&p, font)?;
+    let value = metric(font, l, f).map_err(|e| p.bad(e.to_string()))?;
+    let key = shown_key(font, g, l, f).map(|(_, _, shown)| shown);
+    let derived = glyphcraft_spacing::derived_field(font, l, f);
+    let current = KeyedValue { value, key, derived };
+    let shown = match (&current.key, current.value) {
+        (Some(key), Some(n)) if derived => format!("{key} ({})", format_number(n)),
+        (Some(key), None) if derived => format!("{key} ()"),
+        (Some(key), _) => key.clone(),
+        (None, Some(n)) => format_number(n),
+        (None, None) => String::new(),
+    };
+    Ok(json!({"value": commit_key_or_number(text, &current), "shown": shown}))
 }
 
 fn evaluate_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
