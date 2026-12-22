@@ -113,7 +113,9 @@ fn what_cannot_be_rewritten_is_reported() {
 #[test]
 fn ranges_past_the_budget_and_overlong_words_are_not_passed_over() {
     let mut font = Font::new("T");
-    let ranges = "g00000-g65000 ".repeat(MAX_RANGE_NAMES / 65_001 + 1);
+    // The same 1,000 names again and again: the list of undefined ones is not full before the
+    // budget is spent.
+    let ranges = "g000-g999 ".repeat(MAX_RANGE_NAMES / 1_000 + 1);
     font.features = std::sync::Arc::new(Features { classes: vec![entry("Big", &ranges)], ..Features::default() });
     assert!(undefined_glyphs(&font).unwrap_err().contains("names"));
 
