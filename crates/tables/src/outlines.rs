@@ -801,6 +801,17 @@ fn limited<T: Send + 'static>(f: impl FnOnce() -> std::result::Result<T, po::Pat
     po::run_with_time_limit(po::TIME_LIMIT, f).map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 
+/// The names of the glyphs of `font`, by glyph id, that [`OutlineOptions::glyphs`] selects by and
+/// a report uses.
+pub fn selection_names(font: &SfntFont) -> Result<Vec<String>> {
+    if font.get(*b"glyf").is_none() {
+        return crate::reorder::glyph_names(font);
+    }
+    let maxp = font.get(*b"maxp").ok_or_else(|| TablesError::MissingTable("maxp".into()))?;
+    let count = u16_at(maxp, 4).ok_or_else(|| TablesError::invalid("the maxp table is cut short"))?;
+    Ok(glyph_names(font, usize::from(count)))
+}
+
 /// The glyph ids `options` selects among `count` glyphs named `names`, in glyph order.
 fn selection(names: &[String], count: usize, options: &OutlineOptions) -> Result<Vec<usize>> {
     let index: BTreeMap<&str, usize> = names.iter().enumerate().rev().map(|(i, n)| (n.as_str(), i)).collect();

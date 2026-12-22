@@ -325,3 +325,23 @@ fn a_goadb_sets_the_code_points_of_a_compiled_font() {
     assert!(error.contains("U+0061"), "{error}");
     assert!(!d.at("clash.ttf").exists());
 }
+
+/// A line of the GOADB still means its glyph when `renames` gives that glyph another name.
+#[test]
+fn goadb_code_points_and_order_follow_a_glyph_renamed_again() {
+    let d = Dir::new("again");
+    std::fs::write(d.at("GOADB"), "Beta B uni0392\nAlpha A uni0391\n").unwrap();
+    let mut s = Session::new();
+    // The second rename swaps the names the GOADB gave.
+    let renames = json!({"Alpha": "Beta", "Beta": "Alpha"});
+    for (input, name) in [(write_source(&d), "out.glyphcraft"), (ttf(&d), "out.ttf")] {
+        let out = d.at(name);
+        let p = json!({"font": input, "goadb": d.at("GOADB"), "renames": renames, "updateUnicodes": true, "order": true, "output": out});
+        run(&mut s, "font.renameGlyphs", p);
+        let (font, _) = open(&out, None).unwrap();
+        let of = |glyph: &str| font.glyph(glyph).unwrap().unicodes.clone();
+        assert_eq!((of("Beta"), of("Alpha")), (vec![0x391], vec![0x392]), "{name}: A is Beta now, and B is Alpha");
+        let names: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names[..3], [".notdef", "Alpha", "Beta"], "{name}: B comes first in the GOADB");
+    }
+}

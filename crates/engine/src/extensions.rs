@@ -985,6 +985,15 @@ mod module_checks {
             out
         }
 
+        /// Whether a module of the run can report the check `id`.
+        pub(crate) fn may_run(&self, id: &str) -> bool {
+            self.modules.iter().any(|m| {
+                let manifest = m.plugin.manifest();
+                let name = id.strip_prefix(MODULE_CHECK_PREFIX).and_then(|rest| rest.strip_prefix(manifest.id.as_str())?.strip_prefix('.'));
+                name.is_some_and(|name| manifest.checks.is_empty() || manifest.checks.iter().any(|c| c.name == name))
+            })
+        }
+
         fn has(&self, scope: Scope) -> bool {
             self.modules.iter().any(|m| m.plugin.manifest().scope == scope)
         }

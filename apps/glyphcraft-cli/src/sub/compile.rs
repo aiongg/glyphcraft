@@ -365,6 +365,12 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
             let place = io::stdout_place(&extension(&named))?;
             merge.insert("output".into(), json!(place));
         }
+        (Some(folder), None) if Path::new(folder).is_dir() => {
+            merge.insert("outputDir".into(), json!(folder));
+        }
+        (Some(file), None) if !names_a_font_or_folder(file) => {
+            return Err(usage(format!("-o names a font file or an existing folder, not `{file}`; --output-dir makes a new folder")));
+        }
         (Some(file), None) => {
             merge.insert("output".into(), json!(file));
         }
