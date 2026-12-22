@@ -71,3 +71,20 @@ fn font_dicts_that_share_large_data_are_refused() {
     let shared = dump(&private, 0, "h", CffLevel::Values, true, None);
     assert!(matches!(shared, Err(TablesError::TooLarge { .. })), "{shared:?}");
 }
+
+/// A CFF2 glyph may leave the operands of `blend` and `vsindex` on the stack and call a
+/// subroutine that starts with the operator.
+#[test]
+fn subroutines_that_take_blend_operands_from_their_caller_are_listed() {
+    let subrs = index(true, &[vec![16, 5], vec![15, 11]]);
+    let glyph = vec![139, 33, 29, 139, 139, 21, 149, 159, 140, 140, 140, 140, 141, 32, 29];
+    let top_len = 12;
+    // The VarStore is one item variation data of two regions, and no region list.
+    let store = [vec![0u8, 22, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 12], vec![0, 0, 0, 0, 0, 2, 0, 0, 0, 1]].concat();
+    let store_at = 5 + top_len + subrs.len();
+    let top = [int(store_at + store.len()), vec![17], int(store_at), vec![24]].concat();
+    assert_eq!(top.len(), top_len);
+    let d = [vec![2, 0, 5, 0, top_len as u8], top, subrs, store, index(true, &[glyph])].concat();
+    let text = dump(&d, 0, "g", CffLevel::Values, true, None).unwrap();
+    assert!(text.contains("[-107]={\n  blend\n  rlineto\n}\n[-106]={\n  vsindex\n  return\n}\n"), "{text}");
+}

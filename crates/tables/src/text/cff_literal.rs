@@ -662,16 +662,17 @@ impl<'a> Walk<'a> {
                     self.end_hints = true;
                     self.command(f, name)?;
                 }
-                16 => {
+                // Without the calls followed, the operands may be in the caller of this subroutine.
+                16 if self.flatten => {
                     let n = *self.stack.last().ok_or_else(Self::underflow)?;
-                    if self.flatten && !self.end_hints {
+                    if !self.end_hints {
                         // The operands left once the count and the deltas are taken off.
                         let deltas = (n as i64).saturating_mul(self.regions as i64);
                         self.stems = self.stems.saturating_add((self.stack.len() as i64 - 1).saturating_sub(deltas));
                     }
                     self.command(f, name)?;
                 }
-                15 => {
+                15 if self.flatten => {
                     self.regions = 0;
                     if !self.region_counts.is_empty() {
                         let v = *self.stack.last().ok_or_else(Self::underflow)?;
