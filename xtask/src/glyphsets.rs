@@ -9,7 +9,7 @@
 //!
 //! Languages: every CLDR locale whose file has its own main exemplar set (`<exemplarCharacters>`
 //! without a `type` or `alt`), parsed as a UnicodeSet. Strings such as `{dž}` add each of their
-//! characters. CLDR lists letters in lowercase, so each character's uppercase form is added when it
+//! characters and are also kept as sequences, with their uppercase form. CLDR lists letters in lowercase, so each character's uppercase form is added when it
 //! is a single character (the Georgian Mtavruli capitals excepted: Georgian text does not use
 //! them as an uppercase). A language is listed under the glyph database's script that most of its
 //! characters belong to (characters of the Unicode scripts Common and Inherited do not count). Its
@@ -377,16 +377,56 @@ fn unicode_set(text: &str) -> Result<BTreeSet<u32>, String> {
     Ok(out)
 }
 
+/// The `{…}` strings of two or more characters in a UnicodeSet [`unicode_set`] accepts.
+fn unicode_strings(text: &str) -> Result<BTreeSet<String>, String> {
+    let chars: Vec<char> = text.trim().chars().collect();
+    let mut out = BTreeSet::new();
+    let mut string: Option<String> = None;
+    let mut i = 0;
+    while let Some(&c) = chars.get(i) {
+        match c {
+            '{' => {
+                string = Some(String::new());
+                i += 1;
+            }
+            '}' => {
+                out.extend(string.take().filter(|s| s.chars().count() > 1));
+                i += 1;
+            }
+            _ => {
+                let (cp, next) = set_char(&chars, i)?;
+                if let Some(s) = &mut string {
+                    s.extend(char::from_u32(cp));
+                }
+                i = next;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The single-character uppercase form, when it differs. Georgian Mtavruli is left out.
+fn uppercase(c: char) -> Option<char> {
+    let mut up = c.to_uppercase();
+    match (up.next(), up.next()) {
+        (Some(u), None) if u != c && !(0x1C90..=0x1CBF).contains(&(u as u32)) => Some(u),
+        _ => None,
+    }
+}
+
+/// The strings with the uppercase form of each added.
+fn with_uppercase_strings(strings: &BTreeSet<String>) -> Vec<String> {
+    let mut out = strings.clone();
+    out.extend(strings.iter().map(|s| s.chars().map(|c| uppercase(c).unwrap_or(c)).collect::<String>()));
+    out.into_iter().collect()
+}
+
 /// The set with the single-character uppercase form of each character added.
 fn with_uppercase(set: &BTreeSet<u32>) -> Vec<u32> {
     let mut out = set.clone();
     for &cp in set {
         let Some(c) = char::from_u32(cp) else { continue };
-        let mut up = c.to_uppercase();
-        if let (Some(u), None) = (up.next(), up.next())
-            && u != c
-            && !(0x1C90..=0x1CBF).contains(&(u as u32))
-        {
+        if let Some(u) = uppercase(c) {
             out.insert(u as u32);
         }
     }
@@ -412,8 +452,9 @@ fn script_of(data: &GlyphData, characters: &[u32]) -> Option<String> {
     votes.into_iter().find(|(_, n)| *n == best).map(|(s, _)| s)
 }
 
-/// The main exemplar set of a locale file: `None` when it has none of its own.
-fn main_exemplars(xml: &str) -> Result<Option<BTreeSet<u32>>, String> {
+/// The main exemplar set of a locale file: its characters and strings, `None` when it has none
+/// of its own.
+fn main_exemplars(xml: &str) -> Result<Option<(BTreeSet<u32>, BTreeSet<String>)>, String> {
     let xml = strip_comments(xml);
     let Some((_, text)) = elements(&xml, "exemplarCharacters").into_iter().find(|(a, _)| !a.contains_key("type") && !a.contains_key("alt")) else {
         return Ok(None);
@@ -423,7 +464,7 @@ fn main_exemplars(xml: &str) -> Result<Option<BTreeSet<u32>>, String> {
         return Ok(None);
     }
     let set = unicode_set(&text)?;
-    Ok(if set.is_empty() { None } else { Some(set) })
+    Ok(if set.is_empty() { None } else { Some((set, unicode_strings(&text)?)) })
 }
 
 fn languages(root: &Path, data: &GlyphData, notes: &mut Vec<String>) -> Result<Vec<Language>, String> {
@@ -441,13 +482,19 @@ fn languages(root: &Path, data: &GlyphData, notes: &mut Vec<String>) -> Result<V
         if locale == "root" {
             continue;
         }
-        let Some(set) = main_exemplars(&read(&path)?).map_err(|e| format!("{locale}.xml: {e}"))? else { continue };
+        let Some((set, strings)) = main_exemplars(&read(&path)?).map_err(|e| format!("{locale}.xml: {e}"))? else { continue };
         let characters = with_uppercase(&set);
         let Some(script) = script_of(data, &characters).filter(|s| is_script_id(s)) else {
             notes.push(format!("{locale}: no script for its characters, left out"));
             continue;
         };
-        out.push(Language { id: locale.replace('_', "-"), name: names.english(&locale), script, characters });
+        out.push(Language {
+            id: locale.replace('_', "-"),
+            name: names.english(&locale),
+            script,
+            characters,
+            sequences: with_uppercase_strings(&strings),
+        });
     }
     out.sort_by(|a, b| (&a.script, &a.name, &a.id).cmp(&(&b.script, &b.name, &b.id)));
     Ok(out)
@@ -639,7 +686,9 @@ mod tests {
         assert_eq!(names.english("zh_Hant"), "Traditional Chinese");
         assert_eq!(names.english("xx"), "xx");
         let locale = r#"<characters><exemplarCharacters type="auxiliary">[q]</exemplarCharacters><exemplarCharacters draft="contributed">[a ä]</exemplarCharacters></characters>"#;
-        assert_eq!(main_exemplars(locale).unwrap(), Some(['a' as u32, 'ä' as u32].into_iter().collect()));
+        assert_eq!(main_exemplars(locale).unwrap(), Some((['a' as u32, 'ä' as u32].into_iter().collect(), BTreeSet::new())));
+        let strings = unicode_strings(r"[a {a\u0308} {dž} {q}]").unwrap();
+        assert_eq!(with_uppercase_strings(&strings), ["A\u{308}", "DŽ", "a\u{308}", "dž"]);
         assert_eq!(main_exemplars("<exemplarCharacters>↑↑↑</exemplarCharacters>").unwrap(), None);
     }
 }

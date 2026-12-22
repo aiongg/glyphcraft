@@ -11,6 +11,7 @@ pub(crate) mod files;
 pub(crate) mod glyphset;
 pub(crate) mod hinting;
 pub(crate) mod kerning;
+pub(crate) mod languages;
 pub(crate) mod layout;
 pub(crate) mod metrics_font;
 pub(crate) mod metrics_widths;

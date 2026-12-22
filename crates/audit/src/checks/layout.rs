@@ -686,7 +686,7 @@ fn uses_complex_shaper(font: &FontRef<'_>) -> bool {
 
 /// Whether each mark of a mark-to-base subtable, in coverage order, has an anchor to attach to on
 /// `base`. A subtable that covers the base but whose arrays cannot be read counts as attaching.
-fn attaches_to(sub: &MarkBasePosFormat1<'_>, base: u32) -> impl Fn(usize) -> bool {
+pub(super) fn attaches_to(sub: &MarkBasePosFormat1<'_>, base: u32) -> impl Fn(usize) -> bool {
     let index = sub.base_coverage().ok().and_then(|b| b.get(GlyphId::new(base)));
     let anchors = index.and_then(|i| sub.base_array().ok()?.base_records().get(usize::from(i)).ok()).map(|r| r.base_anchor_offsets());
     let marks = sub.mark_array().ok().map(|a| a.mark_records());
@@ -904,12 +904,6 @@ pub(crate) fn size_feature(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
             sink.push(Hit::new("size-name-missing", message).place(Location { name_id: Some(name_id), ..place() }));
         }
     }
-}
-
-/// `check.layout.languageShaping`: needs a database of shaping expectations per language, which
-/// GlyphCraft does not have.
-pub(crate) fn language_shaping(_: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
-    sink.skip("no database of shaping expectations per language is available");
 }
 
 /// `check.layout.undefinedGlyphInFeatures`: needs the feature-code parser to tell glyph names
