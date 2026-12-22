@@ -23,7 +23,6 @@ use std::borrow::Cow;
 use std::fmt;
 
 use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
-use std::borrow::Cow;
 
 use regex::{Regex, RegexBuilder};
 
