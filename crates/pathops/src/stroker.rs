@@ -38,6 +38,12 @@ const MAX_DEPTH: u32 = 6;
 const SAMPLES: usize = 8;
 /// Step, in curve parameter, of a direction read from two nearby points.
 const STEP: f64 = 1e-3;
+/// Points of a curve tested for an offset that runs backwards.
+pub(crate) const FOLD_SAMPLES: usize = 16;
+/// Most a stretch of a curve turns, in radians, when its stroke is built as a band of its own
+/// (a little over a quarter turn, so a quarter circle stays whole).
+const MAX_BAND_TURN: f64 = 1.6;
+const MAX_TURN_DEPTH: u32 = 6;
 
 /// A straight or cubic piece of a path.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -350,6 +356,43 @@ fn fit_offset(c: CubicBez, pen: Vec2, k: f64, tolerance: f64, depth: u32, out: &
     }
     fit_offset(c.subsegment(0.0..0.5), pen, k, tolerance, depth + 1, out, budget)?;
     fit_offset(c.subsegment(0.5..1.0), pen, k, tolerance, depth + 1, out, budget)
+}
+
+// ── Curves tighter than the pen ─────────────────────────────────────────────────────────────────
+//
+// Where a curve turns tighter than the pen reaches, the offset side folds over, and the band between
+// the two sides covers part of the stroke backwards. United with the bands around it, that part
+// cancels them: a circle of radius 5 stroked 40 wide would have a hole. So such a curve is stroked in
+// stretches that turn too little for a band to cancel itself, and each band is united on its own
+// before it joins the others.
+
+/// Does side `k`'s offset of `c` run backwards anywhere?
+pub(crate) fn folds(c: &CubicBez, pen: Vec2, k: f64) -> bool {
+    (0..=FOLD_SAMPLES).any(|i| {
+        let t = i as f64 / FOLD_SAMPLES as f64;
+        matches!((tangent(c, t), offset_dir(c, t, pen, k)), (Some(a), Some(b)) if a.dot(b) < 0.0)
+    })
+}
+
+/// The parameter ranges, in order, of stretches of `c` whose control polygon turns by at most
+/// [`MAX_BAND_TURN`]; at most `2^MAX_TURN_DEPTH` of them.
+pub(crate) fn turn_stretches(c: &CubicBez) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    // Ranges still to look at, last first, so the stretches come out in order.
+    let mut stack = vec![(0.0, 1.0, 0u32)];
+    while let Some((from, to, depth)) = stack.pop() {
+        let s = c.subsegment(from..to);
+        let legs: Vec<Vec2> = [s.p1 - s.p0, s.p2 - s.p1, s.p3 - s.p2].into_iter().filter_map(unit).collect();
+        let turn: f64 = legs.windows(2).map(|w| if let [a, b] = w { a.cross(*b).atan2(a.dot(*b)).abs() } else { 0.0 }).sum();
+        if turn <= MAX_BAND_TURN || depth >= MAX_TURN_DEPTH {
+            out.push((from, to));
+            continue;
+        }
+        let mid = 0.5 * (from + to);
+        stack.push((mid, to, depth + 1));
+        stack.push((from, mid, depth + 1));
+    }
+    out
 }
 
 // ── Corners ─────────────────────────────────────────────────────────────────────────────────────
