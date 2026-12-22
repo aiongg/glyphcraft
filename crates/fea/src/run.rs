@@ -39,8 +39,8 @@ struct Job<'a> {
     lifted: Lifted,
     /// What the tables fea-rs builds need after that.
     dialect: Dialect,
-    /// The regions of [`CompileRequest::overlaid`].
-    overlaid: std::collections::HashSet<crate::overlap::Region>,
+    /// [`CompileRequest::overlaid`] in the font's coordinates.
+    overlaid: Vec<crate::overlap::Block>,
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     names: &'a [String],
@@ -132,7 +132,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         lifted.warnings.extend(warnings);
         resolved
     };
-    let overlaid = info.iter().flat_map(|info| req.overlaid.iter().filter_map(|ranges| info.region(ranges))).collect();
+    let overlaid = info.iter().flat_map(|info| req.overlaid.iter().map(move |block| info.block(block))).collect();
     let job = Job {
         overlaid,
         root,

@@ -30,7 +30,7 @@ use write_fonts_052::tables::variations::{RegionAxisCoordinates, VariationRegion
 use write_fonts_052::types::F2Dot14;
 
 use crate::dialect::Dialect;
-use crate::overlap::Region;
+use crate::overlap::{Block, Region};
 use crate::{Anchor, Condition, Diagnostic, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphId16, LookupFlags, Metric, Severity, Tag, Value};
 
 /// Most distinct mark filtering sets the generated lookups may use; the code's own sets and
@@ -262,12 +262,7 @@ fn record_key(set: Option<&ConditionSet>) -> Vec<(u16, i16, i16)> {
 /// whose features are under the tags of `under`. A shaper takes the first record that holds, so
 /// where one of each holds there has to be one with the lookups of both ([`with_pairs`]). The code's
 /// own records are overlaid first ([`overlay_code`]). An error when that is more than [`crate::MAX_FEATURE_VARIATIONS`].
-pub(crate) fn join_feature_variations(
-    gsub: &mut Gsub,
-    dialect: &Dialect,
-    overlaid: &HashSet<Region>,
-    generated: &GeneratedLookups,
-) -> Result<(), String> {
+pub(crate) fn join_feature_variations(gsub: &mut Gsub, dialect: &Dialect, overlaid: &[Block], generated: &GeneratedLookups) -> Result<(), String> {
     let under = &dialect.generated;
     let features = &gsub.feature_list.feature_records;
     let stand_ins: HashSet<Tag> = under.values().copied().collect();
@@ -328,16 +323,48 @@ fn with_pairs(first: Vec<FeatureVariationRecord>, second: Vec<FeatureVariationRe
     Some(out)
 }
 
-/// Makes the records of the `overlaid` regions apply together ([`crate::overlap`]), and beside the
-/// records of other `variation` blocks, of which the first that holds stays the one applied.
+/// Makes the substitutions of the `overlaid` blocks apply together ([`crate::overlap`]), and beside
+/// those of other `variation` blocks, of which the first record that holds stays the one applied.
 pub(crate) fn overlay_code(
     records: &mut Vec<FeatureVariationRecord>,
     features: &FeatureList,
     dialect: &Dialect,
-    overlaid: &HashSet<Region>,
+    overlaid: &[Block],
 ) -> Result<(), String> {
-    let (ours, others): (Vec<_>, Vec<_>) =
-        std::mem::take(records).into_iter().partition(|r| overlaid.contains(&crate::overlap::region(r.condition_set.as_ref())));
+    if overlaid.is_empty() {
+        return Ok(());
+    }
+    let tag_of = |index: u16| {
+        let tag = features.feature_records.get(usize::from(index))?.feature_tag;
+        Some(dialect.own.get(&tag).copied().unwrap_or(tag))
+    };
+    let mut lowered: HashMap<&Region, HashSet<Tag>> = HashMap::new();
+    for block in overlaid {
+        for region in &block.regions {
+            lowered.entry(region).or_default().insert(block.feature);
+        }
+    }
+    let (mut ours, mut others) = (Vec::new(), Vec::new());
+    for record in std::mem::take(records) {
+        let tags = lowered.get(&crate::overlap::region(record.condition_set.as_ref()));
+        let of = |want: bool| {
+            let mut record = record.clone();
+            if let Some(table) = record.feature_table_substitution.as_mut() {
+                table.substitutions.retain(|s| tag_of(s.feature_index).zip(tags).is_some_and(|(tag, tags)| tags.contains(&tag)) == want);
+            }
+            record
+        };
+        let substitutes = |record: &FeatureVariationRecord| record.feature_table_substitution.as_ref().is_some_and(|t| !t.substitutions.is_empty());
+        let (own, rest) = (of(true), of(false));
+        // A record of other blocks that substitutes nothing still keeps later ones from applying.
+        let has_own = substitutes(&own);
+        if substitutes(&rest) || !has_own {
+            others.push(rest);
+        }
+        if has_own {
+            ours.push(own);
+        }
+    }
     if ours.is_empty() {
         *records = others;
         return Ok(());
@@ -346,14 +373,14 @@ pub(crate) fn overlay_code(
         .iter()
         .filter_map(|r| r.feature_table_substitution.as_ref())
         .flat_map(|t| &t.substitutions)
-        .filter_map(|s| features.feature_records.get(usize::from(s.feature_index)))
-        .map(|r| dialect.own.get(&r.feature_tag).unwrap_or(&r.feature_tag).to_string())
+        .filter_map(|s| tag_of(s.feature_index))
+        .map(|tag| tag.to_string())
         .collect();
     let refused = |why: String| {
         let tags = tags.iter().cloned().collect::<Vec<_>>().join("`, `");
         format!("the conditions of the features `{tags}` {why}")
     };
-    let ours = crate::overlap::overlaid(ours).map_err(refused)?;
+    let ours = crate::overlap::overlaid(ours, overlaid, tag_of).map_err(refused)?;
     *records = if others.is_empty() {
         ours
     } else {
@@ -388,6 +415,17 @@ fn both(first: &FeatureVariationRecord, second: &FeatureVariationRecord) -> Opti
     if let (Some(table), Some(more)) = (out.feature_table_substitution.as_mut(), first.feature_table_substitution.as_ref()) {
         table.substitutions.extend(more.substitutions.iter().cloned());
         table.substitutions.sort_by_key(|s| s.feature_index);
+        // A shaper takes one substitution of a feature.
+        table.substitutions.dedup_by(|next, kept| {
+            let same = next.feature_index == kept.feature_index;
+            if same {
+                let lookups = &mut kept.alternate_feature.lookup_list_indices;
+                lookups.extend(next.alternate_feature.lookup_list_indices.iter().copied());
+                lookups.sort_unstable();
+                lookups.dedup();
+            }
+            same
+        });
     }
     out.condition_set.set(set);
     Some(out)

@@ -244,6 +244,8 @@ pub struct VariableSyntax {
     target: LowerTarget,
     /// The `(tag, min, max)` conditions of each set defined so far, sorted by tag, and its name.
     condition_sets: Vec<(ConditionKey, String)>,
+    /// The feature of each block with conditions, and the numbers of its sets in order.
+    blocks: Vec<(String, Vec<usize>)>,
 }
 
 /// A condition set's `(tag, min, max)` ranges in external coordinates, sorted by tag.
@@ -256,15 +258,23 @@ type Segment = (Option<Vec<Limit>>, Range<usize>, Range<usize>);
 
 impl VariableSyntax {
     pub fn new(axes: FeatureAxes, target: LowerTarget) -> Self {
-        Self { axes, target, condition_sets: Vec::new() }
+        Self { axes, target, condition_sets: Vec::new(), blocks: Vec::new() }
     }
 
-    /// The condition sets defined so far, each a `(axis tag, minimum, maximum)` in user
-    /// coordinates: what [`glyphcraft_fea::CompileRequest::overlaid`] takes, for the rules of
-    /// every block whose condition holds to apply.
-    pub fn conditions(&self) -> Vec<Vec<(glyphcraft_fea::Tag, f64, f64)>> {
-        let tag = |(tag, min, max): &(String, f64, f64)| Some((glyphcraft_fea::Tag::new_checked(tag.as_bytes()).ok()?, *min, *max));
-        self.condition_sets.iter().map(|(set, _)| set.iter().filter_map(tag).collect()).collect()
+    /// The condition sets of each feature block lowered so far: what
+    /// [`glyphcraft_fea::CompileRequest::overlaid`] takes, for the rules of every block whose
+    /// condition holds to apply.
+    pub fn conditions(&self) -> Vec<glyphcraft_fea::ConditionBlock> {
+        let tag = |tag: &str| glyphcraft_fea::Tag::new_checked(tag.as_bytes()).ok();
+        let region = |i: &usize| -> Option<Vec<(glyphcraft_fea::Tag, f64, f64)>> {
+            self.condition_sets.get(*i)?.0.iter().map(|(axis, min, max)| Some((tag(axis)?, *min, *max))).collect()
+        };
+        self.blocks
+            .iter()
+            .filter_map(|(feature, sets)| {
+                Some(glyphcraft_fea::ConditionBlock { feature: tag(feature)?, regions: sets.iter().filter_map(region).collect() })
+            })
+            .collect()
     }
 
     /// `code` lowered; see the module contract.
@@ -767,11 +777,14 @@ impl VariableSyntax {
         // Rules may go into several blocks; a lookup they define is defined in the first only.
         let lookups: Vec<Vec<LookupBlock>> = conditional.iter().map(|(_, _, range)| lookup_blocks(masked.as_bytes(), range.clone())).collect();
         let mut written: BTreeSet<usize> = BTreeSet::new();
+        let mut sets: Vec<usize> = Vec::with_capacity(ordered.len());
         for (i, (region, _)) in ordered.iter().enumerate() {
             let mut conditions: Vec<(String, f64, f64)> =
                 region.0.iter().filter_map(|s| self.axes.axes.get(s.axis).map(|a| (a.tag.clone(), s.min, s.max))).collect();
             conditions.sort_by(|a, b| a.0.cmp(&b.0));
-            let name = match self.condition_sets.iter().find(|(c, _)| *c == conditions) {
+            let known = self.condition_sets.iter().position(|(c, _)| *c == conditions);
+            sets.push(known.unwrap_or(self.condition_sets.len()));
+            let name = match known.and_then(|i| self.condition_sets.get(i)) {
                 Some((_, name)) => name.clone(),
                 None => {
                     if self.condition_sets.len() >= MAX_CONDITION_SETS {
@@ -819,6 +832,9 @@ impl VariableSyntax {
                     return Err(too_long());
                 }
             }
+        }
+        if !sets.is_empty() {
+            self.blocks.push((tag.to_string(), sets));
         }
         Ok(())
     }

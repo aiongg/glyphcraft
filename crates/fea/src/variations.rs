@@ -127,9 +127,12 @@ impl<'a> Info<'a> {
         &self.tags
     }
 
-    /// The conditions of `ranges`, in user coordinates, as fea-rs writes them; `None` for an axis
-    /// the font does not have.
-    pub(crate) fn region(&self, ranges: &[(Tag, f64, f64)]) -> Option<crate::overlap::Region> {
+    /// The conditions of `block` as fea-rs writes them, without those on an axis the font does not have.
+    pub(crate) fn block(&self, block: &crate::ConditionBlock) -> crate::overlap::Block {
+        crate::overlap::Block { feature: block.feature, regions: block.regions.iter().filter_map(|ranges| self.region(ranges)).collect() }
+    }
+
+    fn region(&self, ranges: &[(Tag, f64, f64)]) -> Option<crate::overlap::Region> {
         let mut out = Vec::with_capacity(ranges.len());
         for (tag, min, max) in ranges {
             let index = self.tags.iter().position(|t| t == tag)?;

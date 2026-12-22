@@ -57,9 +57,9 @@ pub struct Assembly {
     pub map: SourceMap,
     /// Rules the lowering left out because they can never apply, placed in their entries.
     pub warnings: Vec<EntryDiagnostic>,
-    /// The condition sets of the variable font's `condition` statements
+    /// The condition sets of each feature block with `condition` statements, for the variable font
     /// ([`glyphcraft_fea::CompileRequest::overlaid`]).
-    pub conditions: Vec<Vec<(glyphcraft_fea::Tag, f64, f64)>>,
+    pub conditions: Vec<glyphcraft_fea::ConditionBlock>,
 }
 
 impl Assembly {

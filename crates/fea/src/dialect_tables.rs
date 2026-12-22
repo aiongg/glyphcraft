@@ -87,71 +87,105 @@ impl Built {
 /// The features of one script, by language and feature.
 type OfScript = BTreeMap<Tag, BTreeMap<Tag, Built>>;
 
+/// The scripts and languages a static font has rules of the code for: everywhere, and by the number
+/// of the record where only conditions give them. The generated substitutions, which every language
+/// system has, are not counted.
+#[derive(Default)]
+struct Ruled {
+    everywhere: BTreeSet<(Tag, Tag)>,
+    under: BTreeSet<(usize, Tag, Tag)>,
+}
+
+impl Ruled {
+    /// Whether the static font has `script` under record `n`, or where no record holds.
+    fn script(&self, n: Option<usize>, script: Tag) -> bool {
+        let least = Tag::new(&[0; 4]);
+        self.everywhere.range((script, least)..).next().is_some_and(|(found, _)| *found == script)
+            || n.is_some_and(|n| self.under.range((n, script, least)..).next().is_some_and(|(at, found, _)| (*at, *found) == (n, script)))
+    }
+
+    fn language(&self, n: Option<usize>, script: Tag, language: Tag) -> bool {
+        self.everywhere.contains(&(script, language)) || n.is_some_and(|n| self.under.contains(&(n, script, language)))
+    }
+}
+
 /// A script that only conditions give lookups is not in a static font where none of them holds, and
 /// a shaper takes the default script there, `latn` without one. A variable font lists its scripts
-/// once, so such a script gets the features of that one, with their lookups where no condition gives
-/// it any of its own, and its own where one does.
-fn fall_back(built: &mut BTreeMap<Key, Built>, room: &mut usize) -> Result<(), String> {
+/// once, so each language of such a script gets, where no condition holds and under each record, the
+/// features a shaper finds for it in the static font there.
+fn fall_back(built: &mut BTreeMap<Key, Built>, ruled: &Ruled, room: &mut usize) -> Result<(), String> {
     let dflt = Tag::new(b"dflt");
-    let outside: BTreeSet<Tag> = built.iter().filter(|(_, b)| !b.lookups.is_empty()).map(|(key, _)| key.2).collect();
     let only: BTreeSet<Tag> =
-        built.iter().filter(|(key, b)| !outside.contains(&key.2) && b.conditional.values().any(|l| !l.is_empty())).map(|(key, _)| key.2).collect();
-    let Some(source) = [DFLT_SCRIPT, Tag::new(b"latn")].into_iter().find(|s| outside.contains(s)) else { return Ok(()) };
+        built.iter().filter(|(key, b)| !ruled.script(None, key.2) && b.conditional.values().any(|l| !l.is_empty())).map(|(key, _)| key.2).collect();
+    if only.is_empty() || ruled.under.is_empty() {
+        return Ok(());
+    }
     let mut charge = |size: usize| -> Result<(), String> {
         *room = room.checked_sub(size).ok_or("its language systems share too many lookups")?;
         Ok(())
     };
+    let mut scripts: BTreeMap<Tag, OfScript> = BTreeMap::new();
+    for (&(tag, language, script), found) in built.iter() {
+        if only.contains(&script) || script == DFLT_SCRIPT || script == Tag::new(b"latn") {
+            charge(found.conditional.values().fold(found.lookups.len(), |size, list| size.saturating_add(list.len())))?;
+            scripts.entry(script).or_default().entry(language).or_default().insert(tag, found.clone());
+        }
+    }
     for script in only {
-        let mut own = OfScript::new();
-        let mut from = OfScript::new();
-        for (&(tag, language, of), found) in built.iter() {
-            if of == script {
-                own.entry(language).or_default().insert(tag, found.clone());
-            } else if of == source {
-                from.entry(language).or_default().insert(tag, found.clone());
+        // Where a shaper looks for the script, in order.
+        let mut places: Vec<(Tag, &OfScript)> = Vec::with_capacity(3);
+        for place in [script, DFLT_SCRIPT, Tag::new(b"latn")] {
+            if let Some(found) = scripts.get(&place).filter(|_| places.iter().all(|(known, _)| *known != place)) {
+                places.push((place, found));
             }
         }
-        built.retain(|key, _| key.2 != script);
-        // The records under which the script has lookups of its own.
-        let there: BTreeSet<usize> =
-            own.values().flat_map(BTreeMap::values).flat_map(|b| b.conditional.iter().filter(|(_, l)| !l.is_empty()).map(|(n, _)| *n)).collect();
-        let none = BTreeMap::new();
-        let languages: BTreeSet<Tag> = own.keys().chain(from.keys()).copied().collect();
+        let languages: BTreeSet<Tag> = places.iter().flat_map(|(_, of)| of.keys().copied()).collect();
+        let records: BTreeSet<usize> =
+            places.iter().flat_map(|(_, of)| of.values()).flat_map(BTreeMap::values).flat_map(|b| b.conditional.keys().copied()).collect();
         for language in languages {
-            let fallback = from.get(&language).or_else(|| from.get(&dflt)).unwrap_or(&none);
-            let named = own.get(&language).unwrap_or(&none);
-            let default = own.get(&dflt).unwrap_or(&none);
-            let tags: BTreeSet<Tag> = fallback.keys().chain(named.keys()).chain(default.keys()).copied().collect();
-            let records: BTreeSet<usize> = there.iter().copied().chain(fallback.values().flat_map(|b| b.conditional.keys().copied())).collect();
-            // Whether the language has rules of its own under each record, or takes the default ones.
-            charge(records.len().saturating_mul(named.len().saturating_add(1)))?;
-            let has: BTreeSet<usize> = records.iter().copied().filter(|n| named.values().any(|b| !b.under(*n).is_empty())).collect();
+            charge(records.len().saturating_add(1))?;
+            // The features of the language there. Without rules of the code only generated ones are left.
+            let system = |n: Option<usize>| match places.iter().find(|(place, _)| ruled.script(n, *place)) {
+                Some((place, of)) => of.get(if ruled.language(n, *place, language) { &language } else { &dflt }),
+                None => places.first().and_then(|(_, of)| of.get(&language).or_else(|| of.get(&dflt))),
+            };
+            let outside = system(None);
+            let under: Vec<(usize, Option<&BTreeMap<Tag, Built>>)> = records.iter().map(|n| (*n, system(Some(*n)))).collect();
+            let tags: BTreeSet<Tag> = places
+                .iter()
+                .flat_map(|(_, of)| [of.get(&language), of.get(&dflt)])
+                .flatten()
+                .flat_map(|features| features.keys().copied())
+                .collect();
             let mut required = 0usize;
             for tag in tags {
-                let other = fallback.get(&tag);
-                let lookups = other.map_or_else(Vec::new, |b| b.lookups.clone());
+                let plain = outside.and_then(|features| features.get(&tag));
+                let lookups = plain.map_or_else(Vec::new, |b| b.lookups.clone());
+                charge(lookups.len())?;
+                let mut is_required = plain.is_some_and(|b| b.required) && !lookups.is_empty();
                 let mut conditional = BTreeMap::new();
-                for &n in &records {
-                    let value = if there.contains(&n) {
-                        let rules = if has.contains(&n) { named } else { default };
-                        rules.get(&tag).map_or(&[][..], |b| b.under(n))
-                    } else {
-                        other.map_or(&[][..], |b| b.under(n))
-                    };
+                for (n, features) in &under {
+                    let found = features.and_then(|features| features.get(&tag));
+                    let value = found.map_or(&[][..], |b| b.under(*n));
                     charge(value.len().saturating_add(1))?;
+                    is_required |= found.is_some_and(|b| b.required) && !value.is_empty();
                     if value != lookups.as_slice() {
-                        conditional.insert(n, value.to_vec());
+                        conditional.insert(*n, value.to_vec());
                     }
                 }
+                let key = (tag, language, script);
                 if lookups.is_empty() && conditional.is_empty() {
+                    // A feature that never had lookups, such as `size`, stays.
+                    if built.get(&key).is_some_and(|b| !b.lookups.is_empty() || !b.conditional.is_empty()) {
+                        built.remove(&key);
+                    }
                     continue;
                 }
-                let is_required = [other, named.get(&tag), default.get(&tag)].into_iter().flatten().any(|b| b.required);
                 required = required.saturating_add(usize::from(is_required));
                 if required > 1 {
                     return Err(format!("the script `{script}`, which only conditions name, would have two required features"));
                 }
-                built.insert((tag, language, script), Built { lookups, required: is_required, conditional });
+                built.insert(key, Built { lookups, required: is_required, conditional });
             }
         }
     }
@@ -292,14 +326,24 @@ impl Dialect {
             named.entry(record.feature_tag).or_insert(record);
         }
 
+        let made: BTreeSet<Tag> = self.generated.values().copied().collect();
+        let of_code = |old: u16| before.get(usize::from(old)).is_some_and(|record| !made.contains(&record.feature_tag));
+        let mut ruled = Ruled::default();
         let mut built: BTreeMap<Key, Built> = BTreeMap::new();
         for (key, found) in keys {
+            let (_, language, script) = key;
+            if !found.lookups.is_empty() {
+                ruled.everywhere.insert((script, language));
+            }
             let touched: BTreeSet<usize> = found.from.iter().filter_map(|old| varied.get(old)).flat_map(|at| at.keys().copied()).collect();
             let mut conditional = BTreeMap::new();
             for n in touched {
                 let mut lists: Vec<&Vec<u16>> = Vec::with_capacity(found.from.len());
                 for old in &found.from {
                     let there = varied.get(old).and_then(|at| at.get(&n));
+                    if of_code(*old) && there.is_some_and(|list| list.iter().any(|lookup| !apart.contains(lookup))) {
+                        ruled.under.insert((n, script, language));
+                    }
                     lists.extend(there.or_else(|| before.get(usize::from(*old)).map(|r| &r.feature.lookup_list_indices)));
                 }
                 let size = lists.iter().fold(lists.len(), |size, list| size.saturating_add(list.len()));
@@ -309,7 +353,7 @@ impl Dialect {
             built.insert(key, Built { lookups: found.lookups, required: found.required, conditional });
         }
         if variable {
-            fall_back(&mut built, &mut room)?;
+            fall_back(&mut built, &ruled, &mut room)?;
         }
 
         // A record for each feature and its lookups in every condition, numbered as the keys come to them.

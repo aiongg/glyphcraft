@@ -2,9 +2,10 @@
 //! holds has the lookups of all that hold: a shaper applies one record only, and fea-rs makes a record
 //! of each condition set, with the features of that set alone.
 //!
-//! The rows' regions are every intersection of the records' boxes, those in more boxes first. A record
-//! lists a feature's whole lookups under its conditions, so the lookups of two records of one feature
-//! are joined too.
+//! The rows' regions are every intersection of the records' boxes, those in more boxes first. The boxes
+//! of one feature block are in an order of their own: the first that holds has all the rules of the
+//! block that apply there, and a later one some of them again, in other lookups. So a region has of
+//! each block the lookups of one box, and those of different blocks together.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -13,12 +14,18 @@ use write_fonts_052::tables::layout::{
 };
 use write_fonts_052::types::F2Dot14;
 
-use crate::MAX_OVERLAID_CONDITIONS;
+use crate::{MAX_OVERLAID_CONDITIONS, Tag};
 
 /// The conditions of a record: `(axis index, minimum, maximum)` in F2Dot14 bits, sorted by axis.
 pub(crate) type Region = Vec<(u16, i16, i16)>;
 
-/// The most lookups read while the records of the regions are made.
+/// The regions of the `variation` blocks made of one feature block ([`crate::ConditionBlock`]).
+pub(crate) struct Block {
+    pub(crate) feature: Tag,
+    pub(crate) regions: Vec<Region>,
+}
+
+/// The most lookups read, and boxes of blocks looked at, while the records of the regions are made.
 const MAX_WORK: usize = 1 << 24;
 
 /// The whole of an axis.
@@ -41,52 +48,66 @@ pub(crate) fn region(set: Option<&ConditionSet>) -> Region {
     out
 }
 
-fn span(of: &Region, axis: u16) -> Option<(i16, i16)> {
-    of.iter().find(|c| c.0 == axis).map(|c| (c.1, c.2))
-}
-
-/// Where `a` and `b` both hold; `None` when they share no more than a face.
+/// Where `a` and `b` both hold, if only at a limit they share; `None` when that is nowhere.
 fn meet(a: &Region, b: &Region) -> Option<Region> {
-    let mut out = a.clone();
-    for &(axis, min, max) in b {
-        match out.iter_mut().find(|c| c.0 == axis) {
-            Some(c) => {
-                (c.1, c.2) = (c.1.max(min), c.2.min(max));
-                if c.1 >= c.2 {
+    let mut out = Region::with_capacity(a.len().max(b.len()));
+    let (mut left, mut right) = (a.iter().copied().peekable(), b.iter().copied().peekable());
+    loop {
+        let next = match (left.peek().copied(), right.peek().copied()) {
+            (Some(x), Some(y)) if x.0 == y.0 => {
+                left.next();
+                right.next();
+                let (min, max) = (x.1.max(y.1), x.2.min(y.2));
+                if min > max {
                     return None;
                 }
+                (x.0, min, max)
             }
-            None => out.push((axis, min, max)),
-        }
+            (Some(x), y) if y.is_none_or(|y| x.0 < y.0) => {
+                left.next();
+                x
+            }
+            (_, Some(y)) => {
+                right.next();
+                y
+            }
+            (_, None) => return Some(out),
+        };
+        out.push(next);
     }
-    out.sort_unstable();
-    Some(out)
 }
 
 /// Whether `inner` lies in `outer`.
 fn contains(outer: &Region, inner: &Region) -> bool {
+    let mut rest = inner.iter().peekable();
     outer.iter().all(|&(axis, min, max)| {
-        let (lo, hi) = span(inner, axis).unwrap_or(WHOLE);
+        while rest.next_if(|c| c.0 < axis).is_some() {}
+        let (lo, hi) = rest.peek().filter(|c| c.0 == axis).map_or(WHOLE, |c| (c.1, c.2));
         min <= lo && hi <= max
     })
 }
 
-/// `records` as they are when the first that holds anywhere has the lookups of all that hold there,
-/// and one record for each region otherwise. An error says which limit was passed.
-pub(crate) fn overlaid(records: Vec<FeatureVariationRecord>) -> Result<Vec<FeatureVariationRecord>, String> {
+/// `records` as they are when the first that holds anywhere has the lookups of all `blocks` that
+/// hold there, and one record for each region otherwise. `feature` is the feature of an index. An error
+/// says which limit was passed.
+pub(crate) fn overlaid(
+    records: Vec<FeatureVariationRecord>,
+    blocks: &[Block],
+    feature: impl Fn(u16) -> Option<Tag>,
+) -> Result<Vec<FeatureVariationRecord>, String> {
     let too_many = || format!("overlap in more than {MAX_OVERLAID_CONDITIONS} regions");
     let mut boxes: Vec<(Region, Lookups)> = Vec::new();
     let mut places: HashMap<Region, usize> = HashMap::new();
-    let regions_of: Vec<Region> = records.iter().map(|r| region(r.condition_set.as_ref())).collect();
-    for (record, own) in records.iter().zip(&regions_of) {
-        let at = match places.get(own) {
+    for record in &records {
+        let own = region(record.condition_set.as_ref());
+        let at = match places.get(&own) {
             Some(at) => *at,
             None => {
                 if boxes.len() >= MAX_OVERLAID_CONDITIONS {
                     return Err(too_many());
                 }
                 places.insert(own.clone(), boxes.len());
-                boxes.push((own.clone(), Lookups::new()));
+                boxes.push((own, Lookups::new()));
                 boxes.len().saturating_sub(1)
             }
         };
@@ -95,6 +116,12 @@ pub(crate) fn overlaid(records: Vec<FeatureVariationRecord>) -> Result<Vec<Featu
             lookups.entry(s.feature_index).or_default().extend(s.alternate_feature.lookup_list_indices.iter().copied());
         }
     }
+    // The boxes of each block, in its order. One that has no record has no rules of this table.
+    let blocks: BTreeSet<(Tag, Vec<usize>)> = blocks
+        .iter()
+        .map(|b| (b.feature, b.regions.iter().filter_map(|r| places.get(r).copied()).collect::<Vec<_>>()))
+        .filter(|b| !b.1.is_empty())
+        .collect();
 
     let mut regions: Vec<Region> = Vec::new();
     let mut known: HashSet<Region> = HashSet::new();
@@ -111,33 +138,45 @@ pub(crate) fn overlaid(records: Vec<FeatureVariationRecord>) -> Result<Vec<Featu
     }
 
     let mut work = 0usize;
+    let mut charge = |size: usize| {
+        work = work.saturating_add(size);
+        if work > MAX_WORK { Err("overlap with too many lookups".to_string()) } else { Ok(()) }
+    };
     let mut complete = true;
-    // Of each region: the number of boxes it lies in, and what they give together.
+    // Of each region: the number of boxes it lies in, and what the blocks give together.
     let mut made: Vec<(usize, &Region, Lookups)> = Vec::with_capacity(regions.len());
     for at in &regions {
-        let mut all = Lookups::new();
-        let mut holders = 0usize;
-        for (_, lookups) in boxes.iter().filter(|(own, _)| contains(own, at)) {
-            holders = holders.saturating_add(1);
-            for (feature, list) in lookups {
-                work = work.saturating_add(list.len().max(1));
-                if work > MAX_WORK {
-                    return Err("overlap with too many lookups".to_string());
-                }
-                all.entry(*feature).or_default().extend(list);
+        let holding: Vec<bool> = boxes.iter().map(|(own, _)| contains(own, at)).collect();
+        let holds = |i: &usize| holding.get(*i).copied().unwrap_or(false);
+        // The boxes that have the rules of each feature: of each of its blocks the first that holds.
+        let mut chosen: BTreeMap<Tag, BTreeSet<usize>> = BTreeMap::new();
+        for (tag, own) in &blocks {
+            charge(own.len())?;
+            if let Some(first) = own.iter().copied().find(holds) {
+                chosen.entry(*tag).or_default().insert(first);
             }
         }
-        if complete {
-            let first = records.iter().zip(&regions_of).find(|(_, own)| contains(own, at));
-            let substitutions = first.and_then(|(r, _)| r.feature_table_substitution.as_ref()).map(|t| &t.substitutions);
-            complete = all.iter().all(|(feature, lookups)| {
-                substitutions
-                    .into_iter()
-                    .flatten()
-                    .any(|s| s.feature_index == *feature && lookups.iter().all(|l| s.alternate_feature.lookup_list_indices.contains(l)))
-            });
+        // A record does not say which block of a feature its lookups are of.
+        for (tag, own) in &blocks {
+            if let Some(of) = chosen.get(tag).filter(|of| of.len() > 1)
+                && own.iter().filter(|i| of.contains(*i)).count() > 1
+            {
+                return Err(format!("overlap in several blocks of the feature `{tag}`; write the rules of these blocks into one"));
+            }
         }
-        made.push((holders, at, all));
+        let mut all = Lookups::new();
+        for i in chosen.values().flatten().collect::<BTreeSet<_>>() {
+            let Some((_, lookups)) = boxes.get(*i) else { continue };
+            for (index, list) in lookups {
+                charge(list.len().max(1))?;
+                if feature(*index).and_then(|tag| chosen.get(&tag)).is_some_and(|of| of.contains(i)) {
+                    all.entry(*index).or_default().extend(list);
+                }
+            }
+        }
+        let first = holding.iter().position(|holds| *holds).and_then(|i| boxes.get(i));
+        complete &= first.is_some_and(|(_, lookups)| *lookups == all);
+        made.push((holding.iter().filter(|holds| **holds).count(), at, all));
     }
     if complete {
         return Ok(records);
