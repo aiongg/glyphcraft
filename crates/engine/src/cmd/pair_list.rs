@@ -10,7 +10,10 @@
 //! lines and lines starting with `#` or `%%` are skipped. Text must be UTF-8; a byte-order mark
 //! is skipped.
 
+use std::collections::HashMap;
 use std::io::Read;
+
+use glyphcraft_model::Font;
 
 use super::CommandSpec;
 
@@ -22,6 +25,8 @@ pub const MAX_PAIR_LIST_LINES: usize = 100_000;
 pub const MAX_ROW_WORDS: usize = 1_000;
 /// Most lines one row breaks into with `\n`.
 pub const MAX_ROW_LINES: usize = 100;
+/// Most characters a line of text maps to glyphs, and most glyphs a phrase line shows.
+pub const MAX_LINE_GLYPHS: usize = 1_000;
 
 /// The built-in pairs list: capital and lowercase pairs that usually need kerning in Latin.
 pub const BUILTIN_PAIRS: &str = "\
@@ -113,6 +118,94 @@ pub fn parse_pair_list(bytes: &[u8]) -> Result<Vec<PairListRow>, String> {
 /// The built-in list: pairs, or phrases.
 pub fn builtin(pairs: bool) -> Vec<PairListRow> {
     parse_pair_list(if pairs { BUILTIN_PAIRS } else { BUILTIN_PHRASES }.as_bytes()).unwrap_or_default()
+}
+
+// ---------- words against a font ----------
+
+/// The font's character map: each code point and the first glyph (in glyph order) that encodes it.
+pub fn char_map(font: &Font) -> HashMap<u32, &str> {
+    let mut map = HashMap::new();
+    for g in font.glyphs.iter() {
+        for code in &g.unicodes {
+            map.entry(*code).or_insert(g.name.as_str());
+        }
+    }
+    map
+}
+
+/// The glyphs that encode the characters of `text`, in order; at most [`MAX_LINE_GLYPHS`]
+/// characters.
+pub fn glyphs_for_text(map: &HashMap<u32, &str>, text: &str) -> Result<Vec<String>, String> {
+    if text.chars().nth(MAX_LINE_GLYPHS).is_some() {
+        return Err(format!("a line holds at most {MAX_LINE_GLYPHS} characters"));
+    }
+    text.chars()
+        .map(|c| {
+            let code = u32::from(c);
+            map.get(&code).map(|name| (*name).to_string()).ok_or_else(|| format!("no glyph encodes U+{code:04X} `{c}`"))
+        })
+        .collect()
+}
+
+/// A pair row's word as a kerning side: `@group` as written, a glyph name the font has, or a
+/// single character a glyph encodes.
+pub fn side_for_word(font: &Font, map: &HashMap<u32, &str>, word: &str) -> Result<String, String> {
+    if word.starts_with('@') || font.glyph(word).is_some() {
+        return Ok(word.to_string());
+    }
+    let mut chars = word.chars();
+    if let (Some(c), None) = (chars.next(), chars.next())
+        && let Some(name) = map.get(&u32::from(c))
+    {
+        return Ok((*name).to_string());
+    }
+    Err(format!("the font has no glyph `{}`", word.chars().take(40).collect::<String>()))
+}
+
+/// The glyphs of one phrase line: a word that names a glyph is that glyph, any other word its
+/// characters; two words of characters in a row get the space glyph (the glyph encoding U+0020)
+/// between them. At most [`MAX_LINE_GLYPHS`] glyphs.
+pub fn phrase_glyphs<S: AsRef<str>>(font: &Font, map: &HashMap<u32, &str>, words: &[S]) -> Result<Vec<String>, String> {
+    let space = map.get(&0x20).map(|name| (*name).to_string());
+    let mut out = Vec::new();
+    let mut after_chars = false;
+    for word in words {
+        let word = word.as_ref();
+        if font.glyph(word).is_some() {
+            out.push(word.to_string());
+            after_chars = false;
+        } else {
+            if after_chars && let Some(s) = &space {
+                out.push(s.clone());
+            }
+            out.extend(glyphs_for_text(map, word)?);
+            after_chars = true;
+        }
+        if out.len() > MAX_LINE_GLYPHS {
+            return Err(format!("a line shows at most {MAX_LINE_GLYPHS} glyphs"));
+        }
+    }
+    Ok(out)
+}
+
+/// The pairs of the pair rows among `rows`, each side resolved with [`side_for_word`]; rows that
+/// are phrases are left out. `wanted` picks rows by index (every row when empty).
+pub fn row_pairs(font: &Font, rows: &[PairListRow], wanted: &[usize]) -> Result<Vec<(String, String)>, String> {
+    let map = char_map(font);
+    let all: Vec<usize> = (0..rows.len()).collect();
+    let picked = if wanted.is_empty() { all.as_slice() } else { wanted };
+    let mut out = Vec::new();
+    for &i in picked {
+        let Some(row) = rows.get(i).filter(|r| r.is_pair()) else { continue };
+        let Some([left, right]) = row.lines.first().map(Vec::as_slice) else { continue };
+        let l = side_for_word(font, &map, left).map_err(|e| format!("row {i}: {e}"))?;
+        let r = side_for_word(font, &map, right).map_err(|e| format!("row {i}: {e}"))?;
+        out.push((l, r));
+    }
+    if out.is_empty() {
+        return Err("none of the rows is a pair".into());
+    }
+    Ok(out)
 }
 
 pub fn specs() -> Vec<CommandSpec> {
