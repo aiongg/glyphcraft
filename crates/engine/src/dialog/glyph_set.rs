@@ -130,7 +130,7 @@ fn existing_follow_up(request: &Value, result: &Value) -> Option<Map<String, Val
 // ── Remove Glyphs ──
 
 /// Asks the command first (`confirm: false`, which changes nothing) for the questions it needs: what happens to the
-/// components and the metrics keys that use a removed glyph.
+/// components, attachments and metrics keys that use a removed glyph.
 fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
     let glyphs = match (targets.get("glyphs"), targets.get("glyph")) {
         (Some(list), _) => list.clone(),
@@ -141,13 +141,19 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
     let needs: Vec<&str> = report.get("needs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let mut fields = Vec::new();
     if needs.contains(&"components") {
-        let users = glyph_names(&report, "usedAsComponent");
+        let uses = [("usedAsComponent", "a component"), ("usedAsAttachment", "a corner, cap, segment component or brush")];
+        let users: Vec<String> = uses
+            .iter()
+            .map(|(key, what)| (what, glyph_names(&report, key)))
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(what, names)| format!("as {what} in {names}"))
+            .collect();
         fields.push(Field::choice(
             "components",
-            &format!("Used as a component in {users}"),
-            &[("decompose", "Decompose them"), ("remove", "Remove those components")],
+            &format!("Used {}", users.join(", ")),
+            &[("decompose", "Decompose them"), ("remove", "Remove them")],
             "decompose",
-            "decompose first turns every component that uses a removed glyph into outlines; remove deletes those components",
+            "decompose first turns every component, corner, cap, segment component and brush that uses a removed glyph into outlines; remove deletes them",
         ));
     }
     if needs.contains(&"metricsKeys") {
