@@ -87,7 +87,7 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 It answers `engine.execute`, `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
 `events.subscribe`, `events.unsubscribe` ([pushed events](#pushed-events)), the [live previews](#live-previews-without-a-window)
 (`interaction.*`), `control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window) (`edit.tool.select`,
-`edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection`), with the request keys, limits and replies described above: one JSON
+`edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection`, `edit.command`), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
@@ -267,6 +267,17 @@ against an engine session, so a gesture and the command it stands for give the s
 | `edit.pointer` | `{events: [{kind, x, y, mods?, time?}], view?}`, at most 10,000, positions in font units of the edited glyph, `time` in milliseconds from any fixed start (`snapping.suggestActivation` measures with it) | the state below |
 | `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with the current tool and `place: editView`, or `textMode` with the Text tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
 | `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}` | the state |
+| `edit.command` | `{id, params?}`, a selection or path focus command | the state |
+
+The window's selection and path focus commands work here too: `edit.selectAll` (the second time it adds anchors and
+components), `edit.deselectAll`, `edit.invertSelection`, `selection.selectNext` and `selectPrevious`,
+`selection.set` (`mode`: `replace`, `add`, `remove`, `toggle`), `selection.selectInRegion` (`rect` with `angle`, or
+`polygon`; `nodesOnly`, `components`), `edit.recallSelection` (`name`), `annotation.selectAll`,
+`path.focusOnSelectedPath` (`shapes`) and `path.clearFocusOnPaths`. They take the window's parameters and refuse with
+its messages. `edit.command` runs them by id; tool keys (`Tab`, the Annotation tool's `Cmd+A`) and `edit.key` with
+`menuShortcuts` (`Cmd+A`, `Cmd+Alt+A`, `Cmd+Alt+Shift+I`) reach them too. None changes the font, so a restricted
+server allows `edit.command`. `engine.execute` does not know these ids. The state's `focus` lists the focused shapes
+(null when there is no focus); focus ends when the edited glyph, layer or side changes.
 
 `edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
 glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
