@@ -1678,7 +1678,7 @@ summary = "Opens a search field over every registered command; typing part of a 
 ref = "FontLab 8 What's new › Explore & prepare › Commands & Shortcuts dialog"
 status = "docs"
 origin = "fontlab"
-notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. `commands.search` gives another UI the same list, window commands included. Not built: the shortcut editor and the help text."
+notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. `commands.search` gives another UI the same list, window commands included. `commands.search` and `commands.help` give each command's help text. Not built: the shortcut editor, and the help text in the window's palette."
 guesses = [
   "The palette lists the commands that have a menu row; the others take parameters and are reached through the Command Console. The secondary reference's list would settle it.",
   "The shortcut Cmd+Shift+P comes from the secondary reference; the reference app has none.",
@@ -1690,7 +1690,7 @@ label = "Search Commands"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, score, host?: true}]}"
+params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, help?, score, host?: true}]}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "The search behind a command palette, as a query: the engine commands, and the window's while no window has handed its own list over, in which every typed word starts a word of the label, the menu path or the id, best first, each with its shortcut and whether it can run now and why not. With no text it lists the commands run last, newest first."
@@ -1716,6 +1716,7 @@ summary = "While active, hovering any control, menu item or tool shows its help 
 ref = "FontLab 8 What's new › Explore & prepare › Help, commands, shortcuts"
 status = "docs"
 origin = "fontlab"
+notes = "The text is spec/help.toml, which `commands.help`, `commands.list {detail}`, `commands.search` and the tooltips of `menus.bar` give. Every command with a menu path has one. Not built: showing it on hover."
 
 [[command]]
 id = "edit.moreInfo"
@@ -1730,6 +1731,7 @@ summary = "Opens the panel most relevant to the current window, tool and selecti
 ref = "FontLab 8 What's new › Explore & prepare › Panels (Edit › More Info)"
 status = "docs"
 origin = "fontlab"
+notes = "`selection.morePanels` gives the panels in the order repeated presses walk them. Not built: the menu item."
 
 [[behavior]]
 id = "ui.numericFieldExpressions"
@@ -6126,4 +6128,35 @@ own = true
 notes = "Rows stack from y 0 downwards, each a line height tall at its size (one row per line, or per size in a waterfall); x runs from the row's visual left end at that size. Within `grip` points (default 6) of an edge grabs that margin; the left edge wins where both are near."
 guesses = [
   "A press grabs a margin within 6 points of the glyph's edge, about a node's size on screen.",
+]
+
+[[command]]
+id = "commands.help"
+label = "Get Command Help"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{id: string} \u2192 {label, help, shortcut, menu, enabled, reason?, host?: true}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "The help of one command, engine or window: its label, its text from spec/help.toml, its shortcut and menu, and whether it can run."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+
+[[command]]
+id = "selection.morePanels"
+label = "List More Info Panels"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{front?: \"fontView\"|\"editView\"|\"text\", selection?: {points?, segments?, shapes?, components?, anchors?, guides?}, tool?: string} \u2192 {panels: [id]}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "The panels repeated Edit \u203a More Info walks for the window in front, the tool and the selection, as ids of spec/panels.toml."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+guesses = [
+  "From Font View: Font Info, the inspector, Selection Info. In Edit View: the panel of the TrueType or measurement tool, then those of the selected nodes, guides, anchors and components, then the info box and Selection Info. The reference app would settle the order.",
 ]

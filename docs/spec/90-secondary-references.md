@@ -79,7 +79,7 @@ manual page for the same feature.
 | FontAudit additions | `audit.fontViewCellMarks`, 4 checks, setting `audit.irregularStemTolerance` | See 3.3 |
 | Actions and action sets | panel `dialog.actions`, `script.runActionSet`, `script.saveActionSet`, `script.repeatLastAction` | Batch operations with preview, and macros as data instead of code. Fits "everything is a command" directly |
 | Adjust stems | `filter.adjustStems` | Change stem weights by range without redrawing |
-| Command search, quick help, more info | `app.commandPalette`, `app.quickHelp`, `edit.moreInfo`, `ui.numericFieldExpressions` | Free by-products of a command registry with descriptions |
+| Command search, quick help, more info | `app.commandPalette`, `app.quickHelp`, `edit.moreInfo`, `ui.numericFieldExpressions` | Free by-products of a command registry with descriptions: the text is `spec/help.toml`, More Info's order `selection.morePanels` |
 | Auto-spacing and metrics beam | `spacing.autoSpace`, setting `spacing.autoSpaceMethod`, `view.showMetricsBeam` | First-pass spacing; sidebearings measured at a chosen height |
 | Auto-kerning | `kerning.autoKern`, `kerning.kernToDistance` | First-pass kerning for a pair list |
 | Kerning audit and clean-up | `kerning.auditExceptions`, `kerning.removePairsByRule`, `kerning.matchAcrossMasters` | Find collisions hidden by class kerning; keep kerning interpolable |
