@@ -278,8 +278,12 @@ fn chosen(p: &Params) -> Result<Option<HashSet<String>>> {
 fn layer_ids(p: &Params, font: &Font) -> Result<Vec<String>> {
     match (p.opt_str("layer")?, p.opt_strings("layers")?) {
         (Some(_), Some(_)) => Err(p.bad("give `layer` or `layers`, not both")),
-        (Some(id), None) => Ok(vec![id.to_string()]),
+        (Some(id), None) => {
+            super::shared::check_layer_ids(p, font, &[id])?;
+            Ok(vec![id.to_string()])
+        }
         (None, Some(ids)) => {
+            super::shared::check_layer_ids(p, font, &ids)?;
             if ids.len() > crate::params::MAX_TARGETS {
                 return Err(p.bad(format!("`layers` holds {} ids; at most {} are allowed", ids.len(), crate::params::MAX_TARGETS)));
             }

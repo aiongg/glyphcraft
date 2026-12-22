@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Layer",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer: id, toIndex: number} move a layer that is not a master layer to position `toIndex` among its master's other layers (0 is right under the master layer). With `glyphs` every glyph must have the layer, and in a glyph with fewer layers under the master it goes last → {glyph | glyphs, layer, index}",
+            "{glyph: name | glyphs: [names], layer: id, toIndex: number} move a layer that is not a master layer to position `toIndex` among its master's other layers (0 is right under the master layer). With `glyphs` every glyph must have the layer, and in a glyph with fewer layers under the master it goes last, and `placed` gives each glyph's position → {glyph | glyphs, layer, index, placed?: {glyph: index}}",
             has_doc,
             reorder
         )
@@ -386,7 +386,8 @@ fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
     let id = p.str("layer")?.to_string();
     let to = p.opt_int("toIndex", 0, MAX_LAYERS as i64)?.ok_or_else(|| p.bad("`toIndex` is required"))?;
     let to = usize::try_from(to).map_err(|_| p.bad("`toIndex` is out of range"))?;
-    s.edit("Reorder Layer", |font| {
+    let placed = s.edit("Reorder Layer", |font| {
+        let mut placed = serde_json::Map::new();
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             crate::check_unlocked(&g)?;
@@ -409,10 +410,15 @@ fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
             };
             let len = g.layers.len();
             g.layers.insert(at.min(len), layer);
+            placed.insert(glyph.clone(), json!(to.min(group.len())));
         }
-        Ok(())
+        Ok(placed)
     })?;
-    Ok(with_glyphs(&p, &glyphs, json!({"layer": id, "index": to})))
+    let mut out = json!({"layer": id, "index": to});
+    if let (true, Some(o)) = (several, out.as_object_mut()) {
+        o.insert("placed".into(), Value::Object(placed));
+    }
+    Ok(with_glyphs(&p, &glyphs, out))
 }
 
 fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {

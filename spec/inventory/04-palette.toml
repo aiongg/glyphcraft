@@ -294,6 +294,7 @@ ref = "Palette › Fit Curve"
 status = "inferred"
 guesses = [
   "Plus moves to the next of the eight steps above the segment's mean percentage; the handbook gives no increment.",
+  "A segment whose mean is already above the range keeps that mean: plus never shortens a handle pair, and minus never lengthens one.",
 ]
 
 [[command]]

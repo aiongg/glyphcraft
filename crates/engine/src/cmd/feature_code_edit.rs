@@ -120,9 +120,9 @@ fn bracket_pair(_s: &mut Session, raw: &Value) -> Result<Value> {
 }
 
 /// The matches of `text` as scalar and UTF-16 ranges, in text order.
-fn match_ranges(search: &Search, text: &str) -> Vec<code_edit::MatchRange> {
-    let (found, _) = search.matches(text, MAX_MATCHES);
-    code_edit::match_offsets(text, &found)
+fn match_ranges(search: &Search, text: &str) -> Result<Vec<code_edit::MatchRange>> {
+    let (found, _) = search.matches(text, MAX_MATCHES)?;
+    Ok(code_edit::match_offsets(text, &found))
 }
 
 fn find_step(s: &mut Session, raw: &Value) -> Result<Value> {
@@ -148,7 +148,7 @@ fn find_step(s: &mut Session, raw: &Value) -> Result<Value> {
             None => "",
         }
     };
-    let here = match_ranges(&search, text_of(position));
+    let here = match_ranges(&search, text_of(position))?;
     let tuples: Vec<(usize, usize)> = here.iter().map(|m| (m.start, m.end)).collect();
     let reply = |index: usize, m: &code_edit::MatchRange, count: usize, wrapped: bool| -> Value {
         let entry = entries.get(index).map_or(Value::Null, |r| entry_json(f, *r));
@@ -172,12 +172,12 @@ fn find_step(s: &mut Session, raw: &Value) -> Result<Value> {
                 if !here.is_empty() {
                     with.push(i);
                 }
-            } else if !match_ranges(&search, text_of(i)).is_empty() {
+            } else if !match_ranges(&search, text_of(i))?.is_empty() {
                 with.push(i);
             }
         }
         if let Some(target) = code_edit::next_entry(&with, position, step) {
-            let found = match_ranges(&search, text_of(target));
+            let found = match_ranges(&search, text_of(target))?;
             let pick = match step {
                 Step::Next => found.first(),
                 Step::Previous => found.last(),

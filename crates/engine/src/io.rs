@@ -22,7 +22,7 @@ use std::time::SystemTime;
 
 use glyphcraft_color::AssetStore;
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
-use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
+use glyphcraft_model::{Family, FileStore, Font, Master, Shape, SourceFormat};
 use serde_json::{Value, json};
 
 use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
@@ -398,7 +398,7 @@ pub(crate) fn open_source_reporting(
 /// A native file. With `newer`, one of a newer format version is read as far as this build
 /// understands it and `newer` gets that version; without, it is refused.
 fn open_native(bytes: &[u8], newer: Option<&mut Option<u32>>) -> Result<(Font, Vec<String>)> {
-    let Some(newer) = newer else { return Ok((glyphcraft_format::load(bytes)?, Vec::new())) };
+    let Some(newer) = newer else { return Ok(glyphcraft_format::load_reporting(bytes)?) };
     let (font, mut warnings, version) = glyphcraft_format::load_any_version(bytes)?;
     if let Some(version) = version {
         warnings.insert(0, format!("{}; it is view-only: Save As writes another file", newer_than_this(version)));
@@ -1069,13 +1069,13 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: 
         Some(assets) => export_report_with_images(&font, assets),
         None => export_loss_report(&font),
     };
-    let mut taken = Vec::new();
-    let mut files = Vec::new();
-    for id in masters {
-        let master = font.master(id)?;
-        let name = glyphcraft_io_ufo::designspace::ufo_file_name(&font, master, &taken);
-        taken.push(name.clone());
-        let path = destination.join(&name);
+    let paths = export_ufo_paths(&font, masters, destination)?;
+    // Everything that can refuse one of them comes before the first is written.
+    for path in &paths {
+        check_ufo_target(path)?;
+    }
+    let mut ufos = Vec::with_capacity(paths.len());
+    for (id, path) in masters.iter().zip(paths) {
         let mut one = font.clone();
         let images = match assets {
             Some(assets) => {
@@ -1091,17 +1091,43 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: 
                 ufo.insert(format!("images/{file}"), bytes.to_vec());
             }
         }
+        ufos.push((path, id.clone(), ufo));
+    }
+    let mut files = Vec::with_capacity(ufos.len());
+    for (path, id, ufo) in ufos {
         let (written, _) = write_ufo(&path, &ufo)?;
-        files.push((path, id.clone(), written));
+        files.push((path, id, written));
     }
     Ok(Exported { files, losses })
 }
 
-/// Writes a UFO's files into `path`: only files whose bytes differ, the index files
-/// (`contents.plist`, `layercontents.plist`, `metainfo.plist`) last; then removes glyph files,
-/// layer index files and standard files the document no longer has. Refuses to write into a
-/// folder that is neither empty nor a UFO.
-fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
+/// Where [`export_ufos`] writes each of `masters`.
+pub fn export_ufo_paths(font: &Font, masters: &[String], destination: &Path) -> Result<Vec<PathBuf>> {
+    let mut taken = Vec::new();
+    for id in masters {
+        taken.push(glyphcraft_io_ufo::designspace::ufo_file_name(font, font.master(id)?, &taken));
+    }
+    Ok(taken.iter().map(|name| destination.join(name)).collect())
+}
+
+/// The UFO folders the file of `doc` consists of: the UFO it is, or those its designspace names.
+pub(crate) fn own_ufos(doc: &crate::DocState) -> Vec<PathBuf> {
+    let Some(path) = &doc.path else { return Vec::new() };
+    match doc.file_format() {
+        SourceFormat::Ufo => vec![path.clone()],
+        SourceFormat::Designspace => {
+            let dir = path.parent().unwrap_or(Path::new("."));
+            let named =
+                |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(glyphcraft_model::plist::Value::as_str).map(|f| dir.join(f));
+            doc.saved.masters.iter().filter_map(named).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Refuses to write a UFO to `path` where that is a file, or a folder that is neither empty nor a
+/// UFO, or where writing is not allowed.
+fn check_ufo_target(path: &Path) -> Result<()> {
     if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: it is a file", path.display())));
     }
@@ -1112,7 +1138,15 @@ fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, u
         return Err(EngineError::Io(format!("cannot write a UFO to {}: the folder is not empty and not a UFO", path.display())));
     }
     write_allowed(path)?;
-    glyphcraft_format::output::check_clobber(path)?;
+    Ok(glyphcraft_format::output::check_clobber(path)?)
+}
+
+/// Writes a UFO's files into `path`: only files whose bytes differ, the index files
+/// (`contents.plist`, `layercontents.plist`, `metainfo.plist`) last; then removes glyph files,
+/// layer index files and standard files the document no longer has. Refuses to write into a
+/// folder that is neither empty nor a UFO.
+fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
+    check_ufo_target(path)?;
     glyphcraft_format::output::create_dir_all(path).map_err(|e| io_err("create", path, e))?;
     let on_disk = folder_files(path)?;
     let is_index = |rel: &str| rel.ends_with("/contents.plist") || rel == "layercontents.plist" || rel == "metainfo.plist";

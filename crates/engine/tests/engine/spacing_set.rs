@@ -276,3 +276,24 @@ fn spacing_shift_keeps_width() {
     let f = s.font().unwrap();
     assert_eq!(f.glyph("n").unwrap().layers[0].anchors[0].x, 247.0, "anchors move with the outline");
 }
+
+/// A composite placed by hand gets the sidebearing asked for even when it is named before its base,
+/// whose move moves it too.
+#[test]
+fn a_sidebearing_set_on_a_composite_and_its_base_holds_for_both() {
+    use glyphcraft_engine::model::{Alignment, Component};
+    for glyphs in [json!(["B", "A"]), json!(["A", "B"])] {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+        s.edit("composite", |f| {
+            let mut c = Component::new("A", 40.0, 0.0);
+            c.info.alignment = Alignment::Disabled;
+            f.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(c));
+            Ok(())
+        })
+        .unwrap();
+        let r = run(&mut s, "spacing.setLeftSidebearing", json!({"glyphs": glyphs, "value": 20}));
+        assert_eq!(r["glyphs"], glyphs, "listed as named");
+        assert_eq!((lrw(&s, "A").0, lrw(&s, "B").0), (20.0, 20.0), "{glyphs}");
+    }
+}
