@@ -3322,6 +3322,7 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-plist",
  "glyphcraft-spacing",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 

@@ -457,12 +457,15 @@ fn saving_names_the_path_data_a_format_drops() {
     // The generic count of another format's keys, which names nothing.
     let unnamed = "keys read from that format";
 
-    let v4 = saved("four.glyphs", 4);
-    assert!(v4.contains("the forced axes of axis-aligned caps (1)") && v4.contains("contour names (1)"), "{v4}");
-    assert!(!v4.contains("intersecting masks") && !v4.contains(unnamed), "{v4}");
-    let v3 = saved("three.glyphs", 3);
-    assert!(v3.contains("intersecting masks, which read back as subtracting masks (1)"), "{v3}");
-    assert!(!v3.contains(unnamed), "{v3}");
+    for (name, version) in [("four.glyphs", 4), ("three.glyphs", 3)] {
+        let lost = saved(name, version);
+        assert!(!lost.contains("axis-aligned") && !lost.contains("contour names"), "{version}: {lost}");
+        assert!(!lost.contains("intersecting masks") && !lost.contains(unnamed), "{version}: {lost}");
+    }
+    // Version 2 has no path attributes; the name is kept.
+    let v2 = saved("two.glyphs", 2);
+    assert!(v2.contains("the forced axes of axis-aligned caps (1)") && v2.contains("intersecting masks, left out"), "{v2}");
+    assert!(!v2.contains("contour names") && !v2.contains(unnamed), "{v2}");
     let ufo = saved("paths.ufo", 3);
     assert!(!ufo.contains("contour names"), "a UFO keeps them: {ufo}");
     assert!(!ufo.contains("axis-aligned") && !ufo.contains("intersecting") && !ufo.contains(unnamed), "{ufo}");
