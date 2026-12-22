@@ -269,3 +269,120 @@ fn an_images_folder_leading_out_of_the_write_root_refuses_the_save() {
     assert_eq!(std::fs::read_dir(dir.join("outside")).unwrap().count(), 0);
     assert_eq!(path_of(&s, "a"), "photo.png");
 }
+
+/// Two UFOs with an image of the same name and other content, and a designspace of them with one
+/// instance nearer to the second.
+fn designspace(dir: &Path) -> PathBuf {
+    ufo(&dir.join("Light.ufo"), &picture(200));
+    ufo(&dir.join("Bold.ufo"), &picture(50));
+    let source = |file: &str, at: u32| {
+        format!(
+            "<source filename=\"{file}.ufo\" name=\"{file}\" stylename=\"{file}\"><location><dimension name=\"Weight\" xvalue=\"{at}\"/></location></source>"
+        )
+    };
+    let document = format!(
+        "<?xml version='1.0' encoding='UTF-8'?>\n<designspace format=\"5.0\">\n<axes><axis tag=\"wght\" name=\"Weight\" minimum=\"400\" maximum=\"700\" default=\"400\"/></axes>\n<sources>{}{}</sources>\n<instances><instance familyname=\"Pictures\" stylename=\"Semi\"><location><dimension name=\"Weight\" xvalue=\"600\"/></location></instance></instances>\n</designspace>\n",
+        source("Light", 400),
+        source("Bold", 700)
+    );
+    let path = dir.join("Pictures.designspace");
+    write(&path, document.as_bytes());
+    path
+}
+
+/// The content of the file of `images/` that the first image of `glyph`'s layer of master `at` names.
+fn file_of(s: &Session, glyph: &str, at: usize) -> Vec<u8> {
+    use glyphcraft_engine::model::{Family, SourceFormat};
+    let font = s.font().unwrap();
+    let master = &font.masters[at];
+    let layer = font.glyph(glyph).unwrap().layer(&master.id).unwrap();
+    let name = layer.info.image.as_ref().unwrap().path.clone().unwrap();
+    let prefix = match font.source.format {
+        SourceFormat::Designspace => format!("{}/", master.extra.get(Family::Designspace, "filename").and_then(|v| v.as_str()).unwrap()),
+        _ => String::new(),
+    };
+    font.files.0.get(&format!("{prefix}images/{name}")).unwrap_or_else(|| panic!("no file {prefix}images/{name}")).to_vec()
+}
+
+#[test]
+fn an_instance_of_a_designspace_takes_the_image_of_its_nearest_ufo_along() {
+    let dir = folder("instances");
+    let path = designspace(&dir);
+    write(&dir.join("scans/new.png"), &picture(70));
+    let mut s = open(&path);
+    // Placed since, so not in a UFO yet.
+    let bold = s.font().unwrap().masters[1].id.clone();
+    run(&mut s, "glyph.addImage", json!({"files": [dir.join("scans/new.png")], "glyphs": ["b"], "layer": bold}));
+
+    run(&mut s, "file.generateInstances", json!({}));
+    assert_eq!(file_of(&s, "a", 0), picture(50), "a document never saved");
+    assert_eq!(path_of(&s, "a"), "photo_1.png", "the instance's own UFO has another photo.png");
+
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let made = run(&mut s, "file.generateInstances", json!({"destination": dir.join("out")}));
+    assert_eq!(file_of(&s, "a", 0), picture(50));
+    let out = open(Path::new(made["documents"][0]["path"].as_str().unwrap()));
+    assert_eq!([file_of(&out, "a", 0), file_of(&out, "b", 0)], [picture(50), picture(70)]);
+
+    // An instance made a master of the designspace shares the first master's UFO.
+    run(&mut s, "document.activate", json!({"index": 0}));
+    run(&mut s, "font.instance.toMaster", json!({"instance": 0}));
+    assert_eq!([0, 1, 2].map(|at| file_of(&s, "a", at)), [picture(200), picture(50), picture(50)]);
+}
+
+#[test]
+fn a_master_added_from_another_font_takes_its_images_along() {
+    let dir = folder("add-master");
+    ufo(&dir.join("in/Pictures.ufo"), &picture(200));
+    ufo(&dir.join("Other.ufo"), &picture(50));
+    let add = |s: &mut Session, font: usize| run(s, "font.master.addFromOtherFont", json!({"sources": [{"font": font, "master": 0}]}));
+
+    // Into a UFO that has another image of that name, and on into a designspace.
+    let mut s = open(&dir.join("in/Pictures.ufo"));
+    run(&mut s, "file.open", json!({"path": dir.join("Other.ufo")}));
+    let made = add(&mut s, 0);
+    assert!(!made["warnings"].to_string().contains("image"), "{made}");
+    assert_eq!([file_of(&s, "a", 0), file_of(&s, "a", 1)], [picture(50), picture(200)]);
+    std::fs::create_dir_all(dir.join("both")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("both/Both.designspace")}));
+    let both = open(&dir.join("both/Both.designspace"));
+    assert_eq!([file_of(&both, "a", 0), file_of(&both, "a", 1)], [picture(50), picture(200)]);
+
+    // Into a document that is no UFO: the files on disk.
+    let glyphs = |s: &mut Session| {
+        run(s, "file.new", json!({}));
+        run(s, "file.saveAs", json!({"path": dir.join("both/New.glyphcraft"), "force": true}));
+    };
+    let last = |s: &Session| {
+        let font = s.font().unwrap();
+        let id = font.masters.last().unwrap().id.clone();
+        font.glyph("a").unwrap().layer(&id).unwrap().info.image.clone().unwrap().path
+    };
+    glyphs(&mut s);
+    add(&mut s, 0);
+    assert_eq!(last(&s).as_deref(), Some("../in/Pictures.ufo/images/photo.png"));
+
+    // A compressed UFO has no files on disk to name.
+    let mut s = open(&dir.join("in/Pictures.ufo"));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("in/Pictures.ufoz")}));
+    glyphs(&mut s);
+    let made = add(&mut s, 0);
+    assert_eq!(last(&s), None);
+    assert!(made["warnings"].to_string().contains("1 image files"), "{made}");
+}
+
+#[test]
+fn a_master_added_to_a_ufo_names_a_file_on_disk_with_its_folder() {
+    let dir = folder("add-from-disk");
+    ufo(&dir.join("Pictures.ufo"), &picture(200));
+    write(&dir.join("scan.png"), &picture(70));
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphcraft")}));
+    run(&mut s, "glyph.addImage", json!({"files": [dir.join("scan.png")], "glyphs": ["a"]}));
+    assert_eq!(path_of(&s, "a"), "scan.png");
+    run(&mut s, "file.open", json!({"path": dir.join("Pictures.ufo")}));
+    run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 0, "master": 0}]}));
+    // A bare name would be a file of the UFO's images folder.
+    let added = s.font().unwrap().glyph("a").unwrap().layers.last().unwrap().info.image.clone().unwrap();
+    assert_eq!(added.path.as_deref(), Some("./scan.png"));
+}

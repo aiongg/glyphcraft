@@ -1039,7 +1039,8 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
 
 /// Moves the files `font` holds beside its UFOs ([`Font::files`]) from where a document of the
 /// UFO format `from` keeps them to where the writer of `to` looks: a UFO's at the root, a
-/// designspace's under its UFO's file name, which the master they came with then keeps. Returns
+/// designspace's under its UFO's file name, which the master they came with then keeps. In a
+/// designspace every other master gets the images its layers name in the UFO of its own. Returns
 /// the files of UFOs the one written is not, which are taken out.
 pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<String> {
     let (from, to) = (from == SourceFormat::Designspace, to == SourceFormat::Designspace);
@@ -1057,7 +1058,26 @@ pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<
             m.extra.insert(Family::Designspace, "filename", Value::String(name.as_str().into()));
         }
         let files = std::mem::take(Arc::make_mut(&mut font.files));
-        font.files = Arc::new(FileStore(files.0.into_iter().map(|(path, bytes)| (format!("{name}/{path}"), bytes)).collect()));
+        let mut moved: BTreeMap<String, Arc<[u8]>> = files.0.iter().map(|(path, bytes)| (format!("{name}/{path}"), bytes.clone())).collect();
+        let others: Vec<(String, String)> =
+            font.masters.iter().map(|m| m.id.clone()).zip(master_files(font)).filter(|(id, own)| *id != source && *own != name).collect();
+        for (id, own) in others {
+            let named = |g: &Arc<Glyph>| -> Vec<String> {
+                let layers = g.layers.iter().filter(|l| l.master == id);
+                layers.flat_map(crate::images::images).filter_map(|i| i.path.as_ref()).map(|path| format!("images/{path}")).collect()
+            };
+            let mut any = false;
+            for path in font.glyphs.as_arcs().iter().flat_map(named) {
+                if let Some(bytes) = files.0.get(&path) {
+                    moved.entry(format!("{own}/{path}")).or_insert_with(|| bytes.clone());
+                    any = true;
+                }
+            }
+            if any && let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == id) {
+                m.extra.insert(Family::Designspace, "filename", Value::String(own.as_str().into()));
+            }
+        }
+        font.files = Arc::new(FileStore(moved));
         return Vec::new();
     }
     // Several masters are not one UFO: `ufo::write` refuses them.
