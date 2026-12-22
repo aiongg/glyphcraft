@@ -230,6 +230,8 @@ impl Writer<'_, '_> {
                         c.end_marked_content();
                     }
                 }
+                // `write_vector` refuses these for PDF.
+                Item::Art { .. } => {}
                 Item::Line { from, to, ink } => {
                     let (r, g, b) = rgb(ink.rgb());
                     c.set_stroke_rgb(r, g, b);

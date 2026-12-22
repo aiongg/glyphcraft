@@ -2794,20 +2794,22 @@ label = "Export Window Contents…"
 menu = ["File", "Export"]
 shortcut = ""
 kind = "engine"
-params = "{text: display string, format: 'pdf' | 'svg', master?: id or name, layers?: {glyph: layer id}, direction?: 'ltr' | 'rtl' | 'ttb', kerning?: 'none' | 'kerning' | 'locked', lineWidth?: units, edited?: [item index], size?: points per em, path?: path}"
+params = "{text: display string, format: 'pdf' | 'svg', master?: id or name, layers?: {glyph: layer id}, direction?: 'ltr' | 'rtl' | 'ttb', kerning?: 'none' | 'kerning' | 'locked', lineWidth?: units, edited?: [item index], size?: points per em, features?: [tags], script?: tag, language?: tag, instance?: id|name|index, color?: bool, palette?: index, images?: bool, path?: path}"
 area = "proofing"
 milestone = "M13"
 summary = "Writes what an Edit View tab shows as one vector page: PDF gives the filled preview of the text, SVG gives the editing view with nodes, handles and guides, like a vector screenshot."
 ref = "FontLab 8 What's new › Formats (File › Export › Window Contents; Preview panel as PDF)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. The shell owns the tabs, so the command takes the tab's contents (text, master, layer picks, direction, kerning mode, line width, edited glyphs) as parameters and lays the text out as Edit View does; the UI passes the active tab. Without a path the file comes back in the result (the web app and agents). Drawn by the proof writers (glyphcraft_proof::write_vector)."
+notes = "Documented, not yet observed. The shell owns the tabs, so the command takes the tab's contents (text, master, layer picks, direction, kerning mode, line width, edited glyphs) as parameters and lays the text out as Edit View does; the UI passes the active tab. `features`, `script` and `language` shape it through the preview font, `instance` interpolates it, `color` draws colour glyphs in both formats and `images` draws the edited glyphs' placed images in SVG; without them the file holds the outlines only. Without a path the file comes back in the result (the web app and agents). Drawn by the proof writers (glyphcraft_proof::write_vector)."
 guesses = [
   "Only Edit View tabs are exported; the reference's Font View and Preview panel exports are not followed. Exporting a Font View window in the reference would settle whether it is offered there.",
   "The page spans every glyph's advance from the master's descender to its ascender, widened to the outlines, with a tenth of the em around it; an export in the reference would settle the frame.",
   "Without a size, the master's or the font's Point To Unit Ratio sets the scale (the units per em divided by the ratio, kept within 1 to 10000 points per em), else one point per font unit; either way scaled down so no side passes 14400 points.",
   "SVG draws each glyph with a light fill and a thin contour, and nodes, handles and guides on every glyph unless `edited` names some; metric lines, anchors, open paths and the canvas background are left out.",
-  "Feature substitutions active in the tab are not applied: the text is laid out by code point.",
+  "Without `features`, `script` or `language` the text is laid out by code point.",
+  "With `color`, colour glyphs are drawn as Font View cells draw them, a colour layer picked in `layers` as itself, and always in black as the text colour.",
+  "With `images`, the foreground images of the edited glyphs are drawn whether or not Show Image is on in the window, and background images are left out.",
   "Global guides are drawn at every edited glyph's origin, whatever their glyph filter says.",
 ]
 observe = [

@@ -147,6 +147,7 @@ mod font_view;
 mod font_view_rows;
 mod format_warnings;
 mod geometry_helpers;
+mod glyph_artwork;
 mod glyph_data;
 mod glyph_data_file;
 mod glyph_info;

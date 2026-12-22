@@ -4311,6 +4311,25 @@ guesses = [
 ]
 
 [[command]]
+id = "font.glyphArtwork"
+label = "Describe Glyph Artwork"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names], from?: index, count?: 1-2000, master?: id, layer?: {glyph, id}, location?: {axis tag: internal coordinate}, dark?: bool, palette?: index, since?: revision} → {revision, master, palette, dark, glyphs: [{name, width, kind, svg, box, key, missing, warnings} | {name, unchanged: true}], next}"
+area = "font-view"
+milestone = "M11"
+summary = "Query returning the colour drawings of many glyphs as SVG elements in font units, with each drawing's box and a key: as Font View cells draw them on a master or at a location, or as Edit View's tab draws them while a layer of the edited glyph is shown. Pages through the glyph order, and with `since` lists unchanged glyphs by name only. Our own command."
+ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/glyph_artwork.rs`, over `color_drawing` (the drawing) and `render::color::artwork_svg` (the SVG). The key is a hash of the drawing, which `preview.line` with `color` reports for the same master, palette and appearance. An svg layer is its file's paths and paints, as Font View draws it, without its filters."
+guesses = [
+  "A glyph with nothing to draw in colour is listed with kind `none` and the caller draws its outline.",
+  "Gradients SVG cannot hold are images at 256 pixels per em; a glyph's drawing past 8 MB is left out with a warning.",
+]
+
+[[command]]
 id = "font.glyphOutlines"
 label = "Describe Glyph Outlines"
 menu = []
