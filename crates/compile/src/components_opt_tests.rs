@@ -421,6 +421,24 @@ fn previews_trim_each_glyph_before_a_component_places_it_and_keep_the_result() {
     // Kept: no work is needed the next time.
     assert!(trimmed(points(&f, &spent, &cache), 160.0));
 
+    // Work that runs out between two ears of one path leaves the second: that is not kept either.
+    let mut two = f.clone();
+    let n = |x, y| Node::new(x, y, NodeKind::Line);
+    let corners = [(100.0, 0.0), (100.0, 140.0), (140.0, 100.0), (0.0, 100.0), (0.0, -40.0), (-40.0, 0.0)];
+    two.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Path::new(true, corners.map(|(x, y)| n(x, y)).to_vec()))];
+    let whole = points(&two, &OpenCorners::of(&two), &CornerCache::default());
+    let tips = |points: &[(f64, f64)]| [(160.0, 100.0), (340.0, 0.0)].iter().filter(|t| points.contains(t)).count();
+    assert_eq!(tips(&whole), 0, "{whole:?}");
+    let mut halfway = 0;
+    for work in 1..500 {
+        let short = OpenCorners::of(&two);
+        short.work.set(work);
+        let cache = CornerCache::default();
+        halfway += usize::from(tips(&points(&two, &short, &cache)) == 1);
+        assert_eq!(points(&two, &OpenCorners::of(&two), &cache), whole, "after a drawing with {work} steps of work");
+    }
+    assert!(halfway > 0);
+
     // An edit of the base glyph is drawn anew.
     f.glyph_mut("A").unwrap().layers[0].shapes = vec![eared(30.0)];
     assert!(points(&f, &spent, &cache).contains(&(170.0, 100.0)));
