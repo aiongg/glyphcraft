@@ -535,18 +535,33 @@ pub(crate) fn read(font: &mut Font, designspace: bool, default_id: &str) {
             })
             .collect();
         if bad.is_empty() {
-            let masters = Arc::make_mut(&mut f.masters);
-            for m in masters.iter_mut() {
-                let Some(w) = written.get(&m.id) else { continue };
-                m.user_data.0.entries.retain(|(k, v)| !w.get(k.as_str()).is_some_and(|w| writes_back(k.as_str(), w, v)));
-                if let Some(record) = glyphkeys::read_as(&m.user_data.0, typable, w) {
-                    m.extra.insert(Family::Ufo, glyphkeys::READ_AS, record);
-                }
-            }
+            leave_user_data(&mut f, &written);
             *font = f;
             return;
         }
         excluded.extend(bad);
+    }
+}
+
+/// [`read`] again for what is still user data, once our own keys gave `font` fields the files could not
+/// ([`crate::ownkeys`]): a key that says what the model now says is no user data either.
+pub(crate) fn settle(font: &mut Font, designspace: bool) {
+    let written = written_by_master(font, designspace, &default_id(font));
+    leave_user_data(font, &written);
+}
+
+/// Takes the keys the writer gives back unchanged (`written`, by master id) out of the masters' user
+/// data, and records what it gives for the others it might have typed.
+fn leave_user_data(f: &mut Font, written: &BTreeMap<String, BTreeMap<String, Value>>) {
+    for m in Arc::make_mut(&mut f.masters) {
+        let Some(w) = written.get(&m.id) else { continue };
+        m.user_data.0.entries.retain(|(k, v)| !w.get(k.as_str()).is_some_and(|w| writes_back(k.as_str(), w, v)));
+        match glyphkeys::read_as(&m.user_data.0, typable, w) {
+            Some(record) => m.extra.insert(Family::Ufo, glyphkeys::READ_AS, record),
+            None => {
+                m.extra.remove(Family::Ufo, glyphkeys::READ_AS);
+            }
+        }
     }
 }
 
