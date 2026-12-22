@@ -19,6 +19,7 @@ use std::sync::Arc;
 use glyphcraft_plist::{Str, Value};
 use serde::Serialize;
 
+use crate::attach::used_glyph;
 use crate::cid::CID_MAP_KEY;
 use crate::{
     Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data, side_group,
@@ -195,16 +196,8 @@ fn shapes_refer(shapes: &[Shape], map: &Names) -> bool {
     shapes.iter().any(|s| matches!(s, Shape::Component(c) if map.contains_key(c.glyph.as_str())))
 }
 
-/// The glyph a corner, cap, segment or brush component's hint names.
-fn hint_glyph(h: &Hint) -> Option<&str> {
-    if !(crate::corner::is_corner(h) || crate::attach::is_attachment(h)) {
-        return None;
-    }
-    h.value.as_dict()?.get("name")?.as_str()
-}
-
 fn hints_refer(hints: &[Hint], map: &Names) -> bool {
-    hints.iter().any(|h| hint_glyph(h).is_some_and(|n| map.contains_key(n)))
+    hints.iter().any(|h| used_glyph(h).is_some_and(|(_, n)| map.contains_key(n)))
 }
 
 /// Whether a string in `v` is an old name.
@@ -230,11 +223,12 @@ fn glyph_refers(g: &Glyph, map: &Names) -> bool {
         })
 }
 
-fn update_hints(hints: &mut [Hint], map: &Names, place: &dyn Fn() -> String, out: &mut Vec<GlyphReference>) {
+/// Renames the glyphs that corner, cap, segment and brush components name; `place` gets the kind.
+fn update_hints(hints: &mut [Hint], map: &Names, place: &dyn Fn(&str) -> String, out: &mut Vec<GlyphReference>) {
     for h in hints {
-        let Some((old, new)) = hint_glyph(h).and_then(|n| map.get_key_value(n)) else { continue };
+        let Some((kind, (old, new))) = used_glyph(h).and_then(|(kind, n)| Some((kind, map.get_key_value(n)?))) else { continue };
         if let Value::Dict(d) = &mut h.value {
-            out.push(reference(old, place()));
+            out.push(reference(old, place(kind)));
             d.insert("name", Value::String(Str::new(*new)));
         }
     }
@@ -310,7 +304,7 @@ fn update_glyph(g: &mut Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
             update_keys(&mut l.info.metrics_keys, map, &|field| format!("metrics key `{field}` of `{name}`, layer `{id}`"), out);
         }
         if hints_refer(&l.info.hints, map) {
-            update_hints(&mut l.info.hints, map, &|| format!("corner or cap component in `{name}`, layer `{id}`"), out);
+            update_hints(&mut l.info.hints, map, &|kind| format!("{kind} component in `{name}`, layer `{id}`"), out);
         }
         if variants_refer(&l.info.user_data, map) {
             update_variants(&mut l.info.user_data, map, &|| format!("math variants of `{name}`, layer `{id}`"), out);
@@ -319,7 +313,7 @@ fn update_glyph(g: &mut Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
             && let Some(b) = l.info.background.as_mut()
         {
             update_shapes(&mut b.shapes, map, &|| format!("background component in `{name}`, layer `{id}`"), out);
-            update_hints(&mut b.hints, map, &|| format!("background corner or cap component in `{name}`, layer `{id}`"), out);
+            update_hints(&mut b.hints, map, &|kind| format!("background {kind} component in `{name}`, layer `{id}`"), out);
         }
     }
 }
@@ -330,7 +324,7 @@ fn hints_using(g: &Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
     for l in &g.layers {
         let background = l.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default();
         for h in l.info.hints.iter().chain(background) {
-            if hint_glyph(h).is_some() {
+            if used_glyph(h).is_some() {
                 continue;
             }
             for old in strings_mentioning(&h.value, map) {

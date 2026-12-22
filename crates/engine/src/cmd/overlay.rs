@@ -221,7 +221,7 @@ fn placed(p: &Params, src: &Source, name: &str, budget: &mut usize) -> Result<Op
         .flatten()
         .or_else(|| glyphcraft_model::corner::insert_corners(&src.font, layer).ok().flatten());
     let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
-    let flat = super::decompose::decompose_where(&src.font, layer, shapes, |_: &str| true)
+    let (flat, _) = super::decompose::decompose_where(&src.font, layer, shapes, |_: &str| true)
         .map_err(|e| p.bad(format!("glyph `{name}` of `{}`: {e}", src.title)))?;
     let far = || p.bad(format!("glyph `{name}` of `{}` would have points beyond ±{MAX_COORDINATE}", src.title));
     let mut out = Vec::with_capacity(flat.len());
