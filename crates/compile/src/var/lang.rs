@@ -30,7 +30,7 @@ const HOME_REGIONS: &[(&str, &str)] = &[
     ("ne", "NP"), ("nl", "NL"), ("nn", "NO"), ("nso", "ZA"), ("oc", "FR"), ("or", "IN"), ("pa", "IN"), ("pl", "PL"),
     ("prs", "AF"), ("ps", "AF"), ("pt", "BR"), ("qu", "PE"), ("quc", "GT"), ("rm", "CH"), ("ro", "RO"), ("ru", "RU"),
     ("rw", "RW"), ("sa", "IN"), ("sah", "RU"), ("se", "NO"), ("si", "LK"), ("sk", "SK"), ("sl", "SI"), ("smj", "SE"),
-    ("smn", "FI"), ("sms", "FI"), ("sq", "AL"), ("sr", "RS"), ("sv", "SE"), ("sw", "KE"), ("syr", "SY"), ("ta", "IN"),
+    ("sma", "SE"), ("smn", "FI"), ("sms", "FI"), ("sq", "AL"), ("sr", "RS"), ("sv", "SE"), ("sw", "KE"), ("syr", "SY"), ("ta", "IN"),
     ("te", "IN"), ("tg", "TJ"), ("th", "TH"), ("tk", "TM"), ("tn", "ZA"), ("tr", "TR"), ("tt", "RU"), ("tzm", "DZ"),
     ("ug", "CN"), ("uk", "UA"), ("ur", "PK"), ("uz", "UZ"), ("vi", "VN"), ("wo", "SN"), ("xh", "ZA"), ("yo", "NG"),
     ("zh", "CN"), ("zu", "ZA"),
@@ -203,11 +203,12 @@ const BCP47: &[(&str, u16)] = &[
     ("si", 0x045B),
     ("sk", 0x041B),
     ("sl", 0x0424),
+    ("sma", 0x1C3B),
     ("sma-no", 0x183B),
     ("smj", 0x143B),
     ("smj-no", 0x103B),
     ("smn", 0x243B),
-    ("sms", 0x1C3B),
+    ("sms", 0x203B),
     ("sq", 0x041C),
     ("sr", 0x0C1A),
     ("sr-cyrl-ba", 0x1C1A),
@@ -258,6 +259,8 @@ mod tests {
         assert_eq!(windows_language("tlh"), None);
         // The region a language stands for, and one that has no id of its own.
         assert_eq!(["de-DE", "en-US", "zh-CN", "pt-PT", "de-AT"].map(windows_language), [0x0407, 0x0409, 0x0804, 0x0816, 0x0C07].map(Some));
+        // Southern and Skolt Sami.
+        assert_eq!(["sma", "sma-NO", "sms"].map(windows_language), [0x1C3B, 0x183B, 0x203B].map(Some));
         assert_eq!(["de-NA", "tlh-US"].map(windows_language), [None; 2]);
     }
 }
