@@ -4,14 +4,14 @@
 //! A servant link is stored on the node, in its user data under `fc_keys::SERVANT`, as
 //! `{axis = x | y | both;}`, so `.glyphs` and UFO files keep it. Power Nudge is the user setting
 //! `editing.powerNudge`, kept across sessions. The drags that use both are in the tools crate
-//! (`glyphcraft_tools::drag_aids`). `path.slideNode` is the slide drag by a distance: it finds the
-//! point that far along the curve and hands it to the same `slide_moves` the drag uses.
+//! (`glyphcraft_tools::drag_aids`). `path.slideNode` is the slide drag by a distance: it finds how
+//! far along the curve that is and makes the same moves the drag does (`slide_moves_at`).
 
-use glyphcraft_geom::{CubicBez, Line, ParamCurve, ParamCurveArclen, PathSeg, Point};
+use glyphcraft_geom::{CubicBez, Line, ParamCurve, ParamCurveArclen, PathSeg};
 use glyphcraft_model::fc_keys::SERVANT;
 use glyphcraft_model::plist::{Dict, Str, Value as PValue};
 use glyphcraft_model::{MAX_COORDINATE, Path, Shape};
-use glyphcraft_tools::drag_aids::slide_moves;
+use glyphcraft_tools::drag_aids::slide_moves_at;
 use glyphcraft_tools::segment::{Piece, Segment, segments};
 use serde_json::{Value, json};
 
@@ -134,14 +134,17 @@ fn away_from(seg: &Segment, node: usize) -> Option<PathSeg> {
     }
 }
 
-/// The point `distance` units of arc length from the on-curve node `node` along its outline:
-/// forward (toward the next node) when positive. With no segment that way (an open end), a point
-/// on the other segment extended backwards past the node, as far as [`EXTEND_LIMIT`] allows.
-fn slide_target(shape: usize, path: &Path, node: usize, distance: f64) -> Option<Point> {
+/// Where the on-curve node `node` lands `distance` units of arc length along its outline, forward
+/// (toward the next node) when positive: whether that is on the segment after the node, and the
+/// parameter there, counted from the node. With no segment that way (an open end), a negative
+/// parameter of the other segment, which extends it past the node as far as [`EXTEND_LIMIT`]
+/// allows.
+fn slide_place(shape: usize, path: &Path, node: usize, distance: f64) -> Option<(bool, f64)> {
     let segs = segments(shape, path);
     let next = segs.iter().find(|s| s.start == node && s.end != node);
     let prev = segs.iter().find(|s| s.end == node && s.start != node);
-    let (ahead, behind) = if distance > 0.0 { (next, prev) } else { (prev, next) };
+    let forward = distance > 0.0;
+    let (ahead, behind) = if forward { (next, prev) } else { (prev, next) };
     let want = distance.abs();
     if let Some(seg) = ahead {
         let curve = away_from(seg, node)?;
@@ -150,8 +153,7 @@ fn slide_target(shape: usize, path: &Path, node: usize, distance: f64) -> Option
             return None;
         }
         let t = curve.inv_arclen(want.min(len), ARCLEN_ACCURACY);
-        let p = curve.eval(t);
-        return (p.x.is_finite() && p.y.is_finite()).then_some(p);
+        return t.is_finite().then_some((forward, t));
     }
     // An open end: extend the segment behind the node past it. `s` is how far back in that
     // curve's parameter; bisect for the extension whose length is `want`.
@@ -168,8 +170,7 @@ fn slide_target(shape: usize, path: &Path, node: usize, distance: f64) -> Option
             }
         }
     }
-    let p = curve.eval(-hi);
-    (p.x.is_finite() && p.y.is_finite()).then_some(p)
+    Some((!forward, -hi))
 }
 
 fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
@@ -205,8 +206,8 @@ fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("[{shape}, {index}] is a handle; only on-curve nodes slide")));
         }
         let cannot = || p.bad(format!("node [{shape}, {index}] has no line or cubic segment to slide along that way"));
-        let target = slide_target(shape, path, index, distance).ok_or_else(cannot)?;
-        slide_moves(shape, path, index, target).ok_or_else(cannot)?
+        let (after, t) = slide_place(shape, path, index, distance).ok_or_else(cannot)?;
+        slide_moves_at(shape, path, index, after, t).ok_or_else(cannot)?
     };
     let moved = moves.len();
     let at = moves.first().map(|m| m.2);

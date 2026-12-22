@@ -299,7 +299,7 @@ summary = "Slides one on-curve node along its outline by a distance of arc lengt
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide)"
 status = "docs"
 origin = "fontlab"
-notes = "The arrow-key form of `nodes.slideAlongCurve`, built headless on the slide drag's `glyphcraft_tools::drag_aids::slide_moves`. A slide stops just short of the next node; past an open end it extends at most the end segment's own length again. One undo step. Documented, not yet observed in the reference app."
+notes = "The arrow-key form of `nodes.slideAlongCurve`, built headless on the slide drag's moves (`glyphcraft_tools::drag_aids::slide_moves_at`). A slide stops just short of the next node; past an open end it extends at most the end segment's own length again. One undo step. Documented, not yet observed in the reference app."
 guesses = [
   "The step is a distance along the curve (arc length) in font units, positive toward the next node; the reference's notes say only that arrow keys slide the node.",
   "A slide does not continue past the next node into the following segment; it stops just short of it, as the drag does.",
