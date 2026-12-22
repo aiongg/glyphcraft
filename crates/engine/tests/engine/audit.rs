@@ -335,6 +335,18 @@ fn the_registry_is_listed_and_described() {
     let capped = run(&mut s, "audit.describe", json!({"check": "check.outlines.collinearLines"}));
     assert_eq!(capped["codes"], json!(["collinear", "nearly-collinear", "too-many-results"]));
     assert!(s.execute("audit.describe", &json!({"check": "check.outlines.*"})).is_err());
+    assert_eq!(d["fix"]["params"]["checks"], json!(["check.outlines.flatCurve"]));
+    assert_eq!(d["fix"]["via"], json!("path.tidyUpPaths"));
+    assert_eq!(d["preconditions"][0], json!("the source is read as it is: no compile"));
+    for check in glyphcraft_audit::CHECKS {
+        let d = run(&mut s, "audit.describe", json!({"check": check.id}));
+        let texts = d["preconditions"].as_array().unwrap();
+        assert_eq!(texts[0].as_str().unwrap().contains("no compile"), d["scope"] == "source", "{}", check.id);
+        assert!(texts.len() > check.preconditions.len(), "{}", check.id);
+        if let Some(fix) = check.fix {
+            assert_eq!(d["fix"]["params"]["safeOnly"] == json!(false), !fix.safe, "{}", check.id);
+        }
+    }
 
     let profiles = run(&mut s, "audit.profile.list", json!({}));
     let p = profiles["profiles"].as_array().unwrap();

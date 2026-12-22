@@ -397,6 +397,36 @@ pub fn parse_namelist(bytes: &[u8]) -> std::result::Result<NameList, String> {
     Ok(list)
 }
 
+/// What a glyph set file lists.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct GlyphSetLines {
+    pub code_points: Vec<u32>,
+    pub names: Vec<String>,
+}
+
+/// Reads a glyph set file: a name list ([`parse_namelist`]), where a line may also be a code
+/// point alone (`U+00C0`).
+pub fn parse_glyph_set(bytes: &[u8]) -> std::result::Result<GlyphSetLines, String> {
+    let text = decode(bytes, "glyph set")?;
+    let mut out = GlyphSetLines::default();
+    let mut rest = String::new();
+    for (_, line) in numbered_lines(text, "glyph set")? {
+        // Each line stays, emptied when it is read here, so the list's line numbers hold.
+        match code_point(without_comment(line.trim())) {
+            Some(cp) => out.code_points.push(cp),
+            None => rest.push_str(line),
+        }
+        rest.push('\n');
+    }
+    if out.code_points.len() > MAX_NAMES {
+        return Err(format!("the glyph set has more than {MAX_NAMES} entries"));
+    }
+    let list = parse_namelist(rest.as_bytes())?;
+    out.code_points.extend(list.names.into_keys());
+    out.names = list.bare;
+    Ok(out)
+}
+
 /// The built-in name lists.
 pub const BUILTIN_NAMELISTS: [&str; 2] = ["nice", "production"];
 
