@@ -178,6 +178,7 @@ fn merging_scripts_several_fonts_share_builds_new_features_and_drops_unused_ones
 
 /// `font` with `names` added to its `name` table, as Windows English records.
 fn with_names(mut font: SfntFont, names: &[(u16, &str)]) -> SfntFont {
+    use read_fonts::FontRead;
     use write_fonts::from_obj::ToOwnedTable;
     use write_fonts::tables::name::{Name, NameRecord};
     use write_fonts::types::NameId;

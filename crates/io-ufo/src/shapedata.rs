@@ -706,9 +706,12 @@ fn same_image(file: &Image, stored: &Image) -> bool {
         && file.locked == stored.locked
 }
 
+/// The count of other shapes, and each image with its place and whether the `<image>` shows it.
+type ImageEntry = (usize, Vec<(usize, Image, bool)>);
+
 /// An [`IMAGE_SHAPES`] value: the count of other shapes, and each image with its place and
 /// whether it is the one the `<image>` shows.
-fn read_image_entry(v: &Value) -> Option<(usize, Vec<(usize, Image, bool)>)> {
+fn read_image_entry(v: &Value) -> Option<ImageEntry> {
     let place = |v: &Value| match v.as_num()? {
         Num::Int(i) => usize::try_from(i).ok(),
         Num::Float(_) => None,

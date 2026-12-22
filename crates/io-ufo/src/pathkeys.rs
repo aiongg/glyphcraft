@@ -125,7 +125,7 @@ fn held(x: &ExtraEntry) -> bool {
 /// The attributes the key has no form for, alone: the gradient, the shadows and the other stored
 /// entries.
 pub(crate) fn rest(a: &ShapeAttrs) -> ShapeAttrs {
-    let mut out = ShapeAttrs { gradient: a.gradient.clone(), shadow: a.shadow.clone(), shadow_in: a.shadow_in.clone(), ..Default::default() };
+    let mut out = ShapeAttrs { gradient: a.gradient.clone(), shadow: a.shadow, shadow_in: a.shadow_in, ..Default::default() };
     for x in a.extra.iter().filter(|x| !held(x)) {
         out.extra.push(x.family, x.key.clone(), x.value.clone());
     }
@@ -135,8 +135,8 @@ pub(crate) fn rest(a: &ShapeAttrs) -> ShapeAttrs {
 /// Adds the attributes of a [`rest`] to `a`.
 pub(crate) fn merge_rest(a: &mut ShapeAttrs, rest: &ShapeAttrs) {
     a.gradient = rest.gradient.clone();
-    a.shadow = rest.shadow.clone();
-    a.shadow_in = rest.shadow_in.clone();
+    a.shadow = rest.shadow;
+    a.shadow_in = rest.shadow_in;
     for x in rest.extra.iter() {
         a.extra.push(x.family, x.key.clone(), x.value.clone());
     }

@@ -219,7 +219,7 @@ fn scale_deltas(t: &mut Vec<u8>, s: Scaler, sites: &[Site], last: usize) -> Resu
         let start = *runs.entry((base, units)).or_insert_with(|| {
             let start = entries.len();
             for (i, scaled) in (0u32..).zip(units.iter()) {
-                entries.push((base.checked_add(i).map_or(NO_VARIATION, &delta_set), *scaled));
+                entries.push((base.checked_add(i).map_or(NO_VARIATION, delta_set), *scaled));
             }
             start
         });

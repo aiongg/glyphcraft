@@ -32,7 +32,7 @@ pub(super) fn shown(crop: Option<[f64; 4]>, width: u32, height: u32) -> Option<A
         let low = (from + EDGE_TOLERANCE).floor().max(0.0);
         let high = (from + len - EDGE_TOLERANCE).ceil().min(f64::from(side));
         // Both are whole and within `0..=side` when they are in order, so the casts are exact.
-        (high > low).then(|| (low as u32, (high - low) as u32))
+        (high > low).then_some((low as u32, (high - low) as u32))
     };
     let (x, width) = span(x, w, width)?;
     let (y, height) = span(y, h, height)?;

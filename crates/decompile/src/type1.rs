@@ -857,13 +857,11 @@ fn parse_clear(text: &[u8], font: &mut PsFont) -> (Encoding, Vec<f64>) {
                 }
             }
             b"Encoding" => encoding = parse_encoding(&mut lx),
-            b"WeightVector" if weights.is_empty() => {
-                // The procedures of the font name the key too, without an array after it.
-                if lx.peek() == Some(Tok::Open) {
-                    weights = lx.array_value();
-                    if !(2..=MAX_MASTERS).contains(&weights.len()) {
-                        weights.clear();
-                    }
+            // The procedures of the font name the key too, without an array after it.
+            b"WeightVector" if weights.is_empty() && lx.peek() == Some(Tok::Open) => {
+                weights = lx.array_value();
+                if !(2..=MAX_MASTERS).contains(&weights.len()) {
+                    weights.clear();
                 }
             }
             _ => {}

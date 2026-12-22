@@ -1256,7 +1256,7 @@ mod tests {
         let stops = vec![Stop { offset: 0.0, index: 0, alpha: 1.0 }, Stop { offset: 1.0, index: FOREGROUND, alpha: 0.5 }];
         let mut nodes = 0;
         let mut fill = |fill: Fill| -> ShapeAttrs {
-            let layers = color_layers(&f, "base", &names, &[Item { glyph: lg, fill, transform: Affine::IDENTITY }], &mut nodes, &mut true).unwrap();
+            let layers = color_layers(&f, "base", &names, &[Item { glyph: lg, fill, transform: Affine::IDENTITY }], &mut nodes).unwrap();
             assert_eq!(layers.len(), 1);
             let l = &layers[0];
             assert!(l.info.attrs.full_color && l.info.attrs.color_palette.is_none());
@@ -1309,7 +1309,7 @@ mod tests {
             fill,
             transform: Affine::IDENTITY,
         });
-        let layers = color_layers(&f, "base", &names, &items, &mut nodes, &mut true).unwrap();
+        let layers = color_layers(&f, "base", &names, &items, &mut nodes).unwrap();
         let entries: Vec<_> = layers.iter().map(|l| (l.info.attrs.color_palette, l.info.name.clone())).collect();
         assert_eq!(entries, vec![(Some(PaletteEntry::Index(1)), Some("Color 1".into())), (Some(PaletteEntry::Foreground), Some("Color *".into()))]);
         assert_ne!(layers[0].id, layers[1].id);
@@ -1350,7 +1350,7 @@ mod tests {
         ];
         let mut nodes = 0;
         let first_path = |items: &[Item], nodes: &mut usize| {
-            let layers = color_layers(&f, "base", &names, items, nodes, &mut true).unwrap();
+            let layers = color_layers(&f, "base", &names, items, nodes).unwrap();
             let Shape::Path(p) = &layers[0].shapes[0] else { panic!("a path") };
             p.clone()
         };
@@ -1437,7 +1437,7 @@ mod tests {
         assert_eq!((c.items.len(), c.lost), (1, None));
         let mut nodes = 0;
         assert_eq!(
-            color_layers(&f, "base", &names, &c.items, &mut nodes, &mut true).err(),
+            color_layers(&f, "base", &names, &c.items, &mut nodes).err(),
             Some("a radial gradient whose ellipse does not have its box's proportions")
         );
         // A transformation that flattens the glyph is reported too.

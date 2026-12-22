@@ -138,8 +138,7 @@ impl<'a> NameCopier<'a> {
             return Ok(Some(NameId::new(start)));
         }
         let start = u32::from(index.last.max(255)) + 1;
-        let mut next = start;
-        for (records, key) in run.into_iter().zip(keys) {
+        for (next, (records, key)) in (start..).zip(run.into_iter().zip(keys)) {
             let id = u16::try_from(next)
                 .ok()
                 .filter(|n| *n <= MAX_NAME_ID)
@@ -153,7 +152,6 @@ impl<'a> NameCopier<'a> {
                 index.by_records.insert(key, id);
             }
             index.last = id;
-            next += 1;
         }
         Ok(u16::try_from(start).ok().map(NameId::new))
     }
