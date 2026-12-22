@@ -17,7 +17,7 @@ glyph that comes right after the cursor.
 | Position | Field | Accepts |
 |---|---|---|
 | top centre | glyph name | text |
-| top right | Unicode value, plus an arrow button | read-only here; button runs `glyph.openInUnicodeBrowser` |
+| top right | Unicode value, plus an arrow button | read-only here; button runs `glyph.openInUnicodeBrowser`, which shows `glyphData.characterInfo` |
 | left of the metrics icon | left sidebearing | number or metrics key |
 | right of the metrics icon | right sidebearing | number or metrics key |
 | below the icon | width | number or metrics key |

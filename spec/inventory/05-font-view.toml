@@ -895,12 +895,13 @@ kind = "engine"
 params = "{char?: string, unicode?: hex | number, glyph?: name}"
 area = "font-view"
 milestone = "M4"
-summary = "Our query behind the Unicode information popover: a character's code point, Unicode name, block, general category, script and decompositions, and the glyphs of the font that carry it."
+summary = "Our query behind the Unicode information popover: a character's code point, Unicode name, block, general category, script and decompositions, the glyphs of the font that carry it, whether the code point is assigned, and a link to the Unicode web site."
 ref = "Font View › Names & Unicode; release notes, build 3841"
 status = "inferred"
 guesses = [
   "A glyph with several code points is described by its first; the others are listed and can be asked for. Settled by opening the popover on such a glyph.",
   "Only canonical decompositions are given, and Hangul syllables have neither a name nor a decomposition. Settled by opening the popover on a ligature character and a Hangul syllable.",
+  "The link is the character page of the Unicode Utilities (util.unicode.org).",
 ]
 
 [[command]]
