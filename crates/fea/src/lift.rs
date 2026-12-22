@@ -475,7 +475,7 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
 pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
     let place = |d: &mut Diagnostic| (d.file, d.span) = map.locate(&d.file, d.span.clone());
-    let mut out = lift_spliced(&files, order, limits, scope).map_err(|mut errors| {
+    let mut out = lift_spliced(root, &files, order, limits, scope).map_err(|mut errors| {
         errors.iter_mut().for_each(place);
         errors
     })?;
@@ -488,7 +488,7 @@ pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limi
     Ok(out)
 }
 
-fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
+fn lift_spliced(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let marked = files.values().any(|text| MARKERS.iter().any(|m| text.contains(m)));
     let mut lifter = Lifter::new(files, order, limits, HashMap::new());
     let mut values: HashMap<String, Vec<Placed>> = HashMap::new();
@@ -512,6 +512,7 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
     let files = &with_texts(files, texts, limits)?;
 
     let mut lifter = Lifter::new(files, order, limits, locations);
+    lifter.places = include_places(root, files);
     if marked {
         for (path, text) in files.iter().filter(|(_, text)| text.contains("anchorDef")) {
             lifter.definitions(path, text, Lifter::anchor_def);
@@ -527,7 +528,8 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
             *span = start..source_of(edits, span.end).max(start);
         }
     };
-    let Lifter { texts, mut errors, mut out, .. } = lifter;
+    let Lifter { texts, mut errors, mut out, vmtx_places, anonymous_places, .. } = lifter;
+    out.in_code_order(&vmtx_places, &anonymous_places);
     for d in errors.iter_mut().chain(&mut out.warnings).chain(&mut out.anonymous_warnings) {
         place(&d.file, &mut d.span);
     }
@@ -545,6 +547,55 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
         return Err(vec![Diagnostic::at(path.clone(), at..at.saturating_add(1), Severity::Error, "the code holds a NUL character; remove it")]);
     }
     Ok(out)
+}
+
+/// Where a statement stands in the code with its includes put in place: the position of the include
+/// statement in each file on the way from the root, then its own. These compare in code order.
+type Place = Vec<usize>;
+
+/// The place each file's text goes to: of the last include statement that names it, for a value stated
+/// twice is the later one's. The includes were followed once by the reader, so there is no circle.
+fn include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+    let mut places: HashMap<String, Place> = HashMap::from([(root.to_string(), Place::new())]);
+    if files.len() < 2 {
+        return places;
+    }
+    let root_dir = crate::resolve::parent(root);
+    let includes: HashMap<&str, Vec<(String, usize)>> = files
+        .iter()
+        .map(|(path, text)| {
+            let statements = crate::resolve::include_statements(text, crate::resolve::View::Written).into_iter();
+            let targets =
+                statements.filter_map(|(raw, span)| Some((crate::resolve::resolve(root_dir, path, raw, |p| files.contains_key(p))?, span.start)));
+            (path.as_str(), targets.collect())
+        })
+        .collect();
+    // A file is placed once every file that includes it is.
+    let mut waiting: HashMap<&str, usize> = HashMap::new();
+    for (target, _) in includes.values().flatten() {
+        *waiting.entry(target.as_str()).or_default() += 1;
+    }
+    let mut ready: Vec<&str> = files.keys().map(String::as_str).filter(|p| !waiting.contains_key(p)).collect();
+    while let Some(path) = ready.pop() {
+        let from = places.get(path).cloned();
+        for (target, at) in includes.get(path).into_iter().flatten() {
+            if let Some(from) = &from {
+                let mut place = from.clone();
+                place.push(*at);
+                let known = places.entry(target.clone()).or_default();
+                if *known < place {
+                    *known = place;
+                }
+            }
+            if let Some(left) = waiting.get_mut(target.as_str()) {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    ready.push(target.as_str());
+                }
+            }
+        }
+    }
+    places
 }
 
 /// `files` with `texts` in place of the files of the same path.
@@ -783,6 +834,14 @@ struct Lifter<'a> {
     table_blocks: HashSet<&'static str>,
     /// The table fields given a variable value so far.
     variable_fields: HashSet<(Table, &'static str)>,
+    /// Where each file stands among the includes ([`include_places`]).
+    places: HashMap<String, Place>,
+    /// Where the statement stands whose value each lifted table field has.
+    field_places: HashMap<(Table, String), Place>,
+    /// Where each `vmtx` statement stands, in the order they were read.
+    vmtx_places: Vec<Place>,
+    /// Where each anonymous block stands, in the order they were read.
+    anonymous_places: Vec<Place>,
     max_messages: usize,
     /// How many more names glyph ranges may be expanded to.
     range_members: usize,
@@ -828,6 +887,10 @@ impl<'a> Lifter<'a> {
             anchors: HashMap::new(),
             table_blocks: HashSet::new(),
             variable_fields: HashSet::new(),
+            places: HashMap::new(),
+            field_places: HashMap::new(),
+            vmtx_places: Vec::new(),
+            anonymous_places: Vec::new(),
             max_messages: limits.diagnostics.max(1),
             range_members: limits.class_members,
             room: limits.text_bytes,
@@ -855,7 +918,56 @@ impl<'a> Lifter<'a> {
     }
 }
 
+impl Lifted {
+    /// Numbers the `vmtx` statements and lists the anonymous blocks in code order, from where each
+    /// stands, both lists in the order the statements were read.
+    fn in_code_order(&mut self, vmtx: &[Place], anonymous: &[Place]) {
+        let mut order: Vec<usize> = (0..vmtx.len()).collect();
+        order.sort_by_key(|i| vmtx.get(*i));
+        let mut number = vec![0u32; vmtx.len()];
+        for (n, i) in order.into_iter().enumerate() {
+            if let (Some(slot), Ok(n)) = (number.get_mut(i), u32::try_from(n)) {
+                *slot = n;
+            }
+        }
+        let renumber = |place: &mut u32| {
+            if let Some(n) = usize::try_from(*place).ok().and_then(|i| number.get(i)) {
+                *place = *n;
+            }
+        };
+        self.vmtx.iter_mut().for_each(|(_, _, place, _)| renumber(place));
+        for variable in &mut self.variables {
+            if let Slot::Vmtx(_, _, place) = &mut variable.slot {
+                renumber(place);
+            }
+        }
+        let mut blocks: Vec<(Option<&Place>, AnonymousBlock)> =
+            std::mem::take(&mut self.anonymous).into_iter().enumerate().map(|(i, block)| (anonymous.get(i), block)).collect();
+        blocks.sort_by(|a, b| a.0.cmp(&b.0));
+        self.anonymous = blocks.into_iter().map(|(_, block)| block).collect();
+    }
+}
+
 impl Lifter<'_> {
+    /// Where byte `at` of the file `path` stands in the code.
+    fn place(&self, path: &str, at: usize) -> Place {
+        let mut place = self.places.get(path).cloned().unwrap_or_default();
+        place.push(at);
+        place
+    }
+
+    /// Whether the statement at `at` states `keyword` of `table` later in the code than those read
+    /// before it; the files are not read in the order their includes put them.
+    fn is_latest(&mut self, path: &str, table: Table, keyword: &str, at: usize) -> bool {
+        let place = self.place(path, at);
+        let key = (table, keyword.to_string());
+        if self.field_places.get(&key).is_some_and(|known| *known > place) {
+            return false;
+        }
+        self.field_places.insert(key, place);
+        true
+    }
+
     fn error(&mut self, path: &str, span: Range<usize>, message: impl Into<String>) {
         if self.errors.len() < self.max_messages {
             self.errors.push(Diagnostic::at(path, span, Severity::Error, message));
@@ -1051,6 +1163,8 @@ impl Lifter<'_> {
             let message = format!("the anonymous block `{tag}` is not compiled; its text is{cut}:\n{quoted}");
             self.out.anonymous_warnings.push(Diagnostic::at(file.path, start..span.end, Severity::Warning, message));
         }
+        let place = self.place(file.path, start);
+        self.anonymous_places.push(place);
         self.out.anonymous.push(AnonymousBlock { tag, text: content.to_string() });
     }
 
@@ -1099,6 +1213,7 @@ impl Lifter<'_> {
         }
         if let Some(t) = table.filter(|_| !rest.first().is_some_and(|t| t.is(b'(')))
             && let Some(&(_, name, _)) = VARIABLE_FIELDS.iter().find(|(f, k, _)| *f == t && *k == keyword)
+            && self.is_latest(file.path, t, name, span.start)
             && self.variable_fields.remove(&(t, name))
         {
             // The later of two statements for a field counts.
@@ -1116,6 +1231,9 @@ impl Lifter<'_> {
         match (keyword, table) {
             ("CaretSlopeRise" | "CaretSlopeRun", Some(Table::Hhea | Table::Vhea)) | ("CaretOffset", Some(Table::Vhea)) => {
                 let Some(value) = self.metric(file, rest, keyword, span.clone()) else { return };
+                if !table.is_some_and(|t| self.is_latest(file.path, t, keyword, span.start)) {
+                    return self.remove(file, span);
+                }
                 let values = if table == Some(Table::Hhea) { &mut self.out.hhea } else { &mut self.out.vhea };
                 match keyword {
                     "CaretSlopeRise" => values.caret_slope_rise = Some(value),
@@ -1126,7 +1244,9 @@ impl Lifter<'_> {
             }
             (_, Some(Table::Os2)) if OS2_FIELDS.iter().any(|(name, _)| *name == keyword) => {
                 let Some(value) = self.metric(file, rest, keyword, span.clone()) else { return };
-                if let Some(field) = os2_field(&mut self.out.os2, keyword) {
+                if self.is_latest(file.path, Table::Os2, keyword, span.start)
+                    && let Some(field) = os2_field(&mut self.out.os2, keyword)
+                {
                     *field = Some(value);
                 }
                 self.remove(file, span);
@@ -1317,7 +1437,11 @@ impl Lifter<'_> {
             return self.error(file.path, span, format!("{keyword} takes one number, or one variable value in parentheses"));
         }
         let Some(scalar) = self.scalar(file, inner, span.clone()) else { return };
+        if !self.is_latest(file.path, table, keyword, span.start) {
+            return self.remove(file, span);
+        }
         if self.room_for_variable(file.path, span.clone()) {
+            self.out.variables.retain(|v| v.slot != Slot::Field(table, keyword));
             self.variable_fields.insert((table, keyword));
             self.out.variables.push(Variable { slot: Slot::Field(table, keyword), scalar, file: file.path.to_string(), span: span.clone() });
             self.remove(file, span);
@@ -1372,6 +1496,8 @@ impl Lifter<'_> {
         }
         let place = self.out.vmtx_count;
         self.out.vmtx_count = place.saturating_add(1);
+        let stands = self.place(file.path, span.start);
+        self.vmtx_places.push(stands);
         if let [open, inner @ .., close] = value
             && open.is(b'(')
         {
