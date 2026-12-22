@@ -253,6 +253,7 @@ mod stem_filters;
 mod stroke;
 mod subset_file;
 mod subset_varc;
+mod table_tree;
 mod tables_file;
 mod tables_fixes;
 mod tables_import;
