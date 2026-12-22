@@ -426,6 +426,11 @@ impl DocState {
         !Arc::ptr_eq(&self.font, &self.saved)
     }
 
+    /// Where the tab strip and the tabs' texts are kept: a change of either makes a new one ([`DocState::set_ext`]).
+    fn kept_views(&self) -> (Option<*const edit_tabs::DocTabs>, Option<*const text_session::TextSessions>) {
+        (self.ext().map(std::ptr::from_ref), self.ext().map(std::ptr::from_ref))
+    }
+
     /// The format of the document's file, which Save writes: the one it was last saved in, else
     /// native for a document opened from a native file, else the one its font was read from. A
     /// native file can hold a font read from another format (`font.source`), which decides other
@@ -1379,8 +1384,9 @@ impl Session {
 
     /// Runs an editing command on the interaction's snapshot, replacing the previous preview,
     /// without history or journal. A preview that fails changes nothing: the previous one stays
-    /// shown. Undo, redo and commands that open, close or switch documents cannot be previewed. An open dialog's
-    /// interaction takes its previews from `dialog.set` alone.
+    /// shown. Undo, redo and commands that open, close or switch documents, write files or change the settings or the
+    /// view cannot be previewed: a cancel would not take that back. An open dialog's interaction takes its previews from
+    /// `dialog.set` alone.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value> {
         self.not_in_a_dialog()?;
         self.preview_now(id, params)
@@ -1396,17 +1402,25 @@ impl Session {
         if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::is_view_command(id) || edit_tabs::TAB_COMMANDS.contains(&id) {
             return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: only editing commands can")));
         }
+        if spec.writes_files {
+            return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it writes files")));
+        }
         let i = self.interaction_doc(doc_id)?;
+        let kept = (self.settings.clone(), self.view_switches, self.tool_state.clone());
+        let views = self.docs.get(i).map(DocState::kept_views);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
         let result = self.run_command(id, params, false, |s| {
-            if s.docs.len() == count && s.active == Some(i) {
-                Ok(())
-            } else {
+            if s.docs.len() != count || s.active != Some(i) {
                 Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it opens, closes or switches documents")))
+            } else if s.settings != kept.0 || s.view_switches != kept.1 || s.tool_state != kept.2 || s.docs.get(i).map(DocState::kept_views) != views
+            {
+                Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it changes the settings or the view")))
+            } else {
+                Ok(())
             }
         });
         let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
