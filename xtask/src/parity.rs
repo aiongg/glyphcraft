@@ -211,8 +211,8 @@ pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Fails for a command with a menu path and no text in `spec/help.toml`, and for a text of no command; lists the
-/// other commands without one. Queries need none: no person picks them.
+/// Fails for a command without text in `spec/help.toml` and for a text of no command. Queries without a menu path
+/// need none: no person picks them.
 fn help_text() -> Result<(), String> {
     use glyphcraft_engine::window_commands::WINDOW_COMMANDS;
     let commands: Vec<(&str, bool, bool)> = glyphcraft_engine::command_specs()
@@ -221,21 +221,17 @@ fn help_text() -> Result<(), String> {
         .chain(WINDOW_COMMANDS.iter().map(|c| (c.id, !c.menu.is_empty(), c.query)))
         .collect();
     let written: BTreeSet<&str> = glyphcraft_engine::help::ids().collect();
-    let (missing, rest) = help_gaps(&commands, &written);
+    let missing = help_gaps(&commands, &written);
     let unknown: Vec<&&str> = written.iter().filter(|id| !commands.iter().any(|(c, ..)| c == *id)).collect();
     if !missing.is_empty() || !unknown.is_empty() {
-        return Err(format!("spec/help.toml: commands with a menu path and no text: {missing:?}; texts of no command: {unknown:?}"));
+        return Err(format!("spec/help.toml: commands with no text: {missing:?}; texts of no command: {unknown:?}"));
     }
-    println!("parity: {} command(s) without a menu path have no help text yet: {}", rest.len(), rest.join(" "));
     Ok(())
 }
 
-/// The commands `(id, in a menu, query)` without a text: those that must have one, and the others that should.
-fn help_gaps<'a>(commands: &[(&'a str, bool, bool)], written: &BTreeSet<&str>) -> (Vec<&'a str>, Vec<&'a str>) {
-    let without = commands.iter().filter(|(id, ..)| !written.contains(id));
-    let missing = without.clone().filter(|(_, menu, _)| *menu).map(|c| c.0).collect();
-    let rest = without.filter(|(_, menu, query)| !menu && !query).map(|c| c.0).collect();
-    (missing, rest)
+/// The commands `(id, in a menu, query)` that need a text and have none.
+fn help_gaps<'a>(commands: &[(&'a str, bool, bool)], written: &BTreeSet<&str>) -> Vec<&'a str> {
+    commands.iter().filter(|(id, menu, query)| (*menu || !query) && !written.contains(id)).map(|c| c.0).collect()
 }
 
 /// Window commands that belong to the window's own docking, which `glyphcraft_engine::window_commands` leaves out.
@@ -312,12 +308,10 @@ mod tests {
     }
 
     #[test]
-    fn a_menu_command_without_help_is_missing_and_a_query_without_a_menu_needs_none() {
+    fn a_command_without_help_is_missing_and_a_query_without_a_menu_needs_none() {
         let commands =
             [("a.menu", true, false), ("a.shown", true, true), ("a.edit", false, false), ("a.query", false, true), ("a.done", true, false)];
-        let (missing, rest) = help_gaps(&commands, &BTreeSet::from(["a.done"]));
-        assert_eq!(missing, ["a.menu", "a.shown"]);
-        assert_eq!(rest, ["a.edit"]);
+        assert_eq!(help_gaps(&commands, &BTreeSet::from(["a.done"])), ["a.menu", "a.shown", "a.edit"]);
     }
 
     #[test]
