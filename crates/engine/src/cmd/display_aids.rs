@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::layer_display::display;
 use super::*;
+use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
 use crate::view_state::{ViewSwitches, beam_height};
 

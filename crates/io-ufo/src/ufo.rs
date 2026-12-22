@@ -3859,9 +3859,7 @@ mod tests {
         d.filter = Some("case == 3".into());
         Arc::make_mut(&mut font.metrics).push(d);
         let losses = info_losses(&font);
-        for line in ["glyphs without layers, which a UFO has no file for (1)"] {
-            assert!(losses.iter().any(|l| l == line), "{line}: {losses:?}");
-        }
+        assert!(losses.iter().any(|l| l == "glyphs without layers, which a UFO has no file for (1)"), "{losses:?}");
         assert_eq!(losses.len(), 1, "our own keys hold the rest: {losses:?}");
     }
 

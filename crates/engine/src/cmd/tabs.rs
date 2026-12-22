@@ -7,6 +7,7 @@ use serde_json::{Map, Value, json};
 
 use super::layers_rows::panel_rows;
 use super::*;
+use crate::EngineError;
 use crate::edit_tabs::{DocTabs, Preview, PreviewSettings, Shows, edited_glyph};
 use crate::params::Params;
 use crate::prelude::*;

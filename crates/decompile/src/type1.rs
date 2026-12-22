@@ -1887,6 +1887,7 @@ fn draw(ops: &[PsOp]) -> Vec<glyphcraft_model::Path> {
             PsOp::Line(x, y) => pen.line_to(f(*x), f(*y)),
             PsOp::Curve(c) => pen.curve_to(f(c[0]), f(c[1]), f(c[2]), f(c[3]), f(c[4]), f(c[5])),
             PsOp::Flex(c, _) => {
+                let c: &[f64; 12] = c;
                 pen.curve_to(f(c[0]), f(c[1]), f(c[2]), f(c[3]), f(c[4]), f(c[5]));
                 pen.curve_to(f(c[6]), f(c[7]), f(c[8]), f(c[9]), f(c[10]), f(c[11]));
             }

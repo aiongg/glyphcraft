@@ -6,6 +6,7 @@ use glyphcraft_model::MAX_COORDINATE;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::EngineError;
 use crate::params::Params;
 use crate::view_state::{BeamHeight, Indexes, switch_key};
 

@@ -250,11 +250,11 @@ fn palettes(v: &Value, color: fn(&Value) -> Option<Value>) -> Option<Value> {
     out.map(array)
 }
 
-/// glyphsLib's `to_ufo_meta_table`: a list of `{tag, data}` as tag → list of data (`appl` and
-/// `bild` → the data itself; the last one wins).
 /// The `meta` tags whose data is a list of language tags.
 const META_LISTS: [&str; 2] = ["dlng", "slng"];
 
+/// glyphsLib's `to_ufo_meta_table`: a list of `{tag, data}` as tag → list of data (`appl` and
+/// `bild` → the data itself; the last one wins).
 fn meta_to_ufo(v: &Value) -> Option<Value> {
     let mut out = Dict::new();
     for e in &v.as_array()?.items {
