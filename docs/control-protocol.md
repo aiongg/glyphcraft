@@ -125,13 +125,32 @@ only the last value becomes an undo step.
 | `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents cannot be previewed |
 | `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
 | `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
-| `interaction.state` | | `{running, label, document, revision}` |
+| `interaction.state` | | `{running, label, document, revision, dialog}` |
 
-Every reply also holds `running`, `label`, and the active document's index (`document`) and `revision`. The
+Every reply also holds `running`, `label`, the active document's index (`document`) and `revision`, and the open
+`dialog` (`{session, id, title, document}`, or null). The
 revision changes with each preview, so a client knows to redraw. The restrictions check a preview's command as they
 check `engine.execute`; a read-only server refuses every method but `interaction.state`. A connection that closes
-while an interaction it began is running, a pointer drag included, cancels it. MCP offers the same as the tools `interaction_begin`,
+while an interaction it began is running, a pointer drag included, or a dialog it opened is open, cancels it. MCP offers the same as the tools `interaction_begin`,
 `interaction_preview`, `interaction_commit` and `interaction_cancel`, headless only.
+
+### Dialogs without a window
+
+`engine.execute` runs the engine's own dialogs. `dialog.open {dialog | command | after, params?, glyphs?}` answers the
+fields, their values and a `session` number, and shows the first preview:
+
+```json
+{"id":1,"method":"engine.execute","params":{"command":"dialog.open","params":{"dialog":"dialog.transformations","glyphs":["A"]}}}
+{"id":2,"method":"engine.execute","params":{"command":"dialog.set","params":{"session":1,"key":"scaleX","value":50}}}
+{"id":3,"method":"engine.execute","params":{"command":"dialog.confirm","params":{"session":1}}}
+```
+
+`dialog.set` answers `{values, errors, preview?}`, `dialog.confirm` keeps the preview as one undo step, and
+`dialog.cancel` puts the font back. While a dialog is open `interaction.begin`, `interaction.preview` and
+`interaction.commit` are refused, and `interaction.cancel` closes it. A question that a confirmed dialog asks opens at
+once, as `next` in the reply, and belongs to the connection that confirmed. A server with `--allow` or `--deny` checks
+every command a dialog can run when it opens. In the running app `dialog.open` opens the window's dialog instead
+([Dialogs](#dialogs)).
 
 ## Methods today
 
@@ -139,7 +158,7 @@ while an interaction it began is running, a pointer drag included, cancels it. M
 |---|---|---|
 | `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result |
 | `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, alternative?, choices?, default?}]` (`alternative: true`: a call gives one of the keys the doc joins with `|` or `or`), `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?` that have no alternative, `additionalProperties` is true) |
-| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
+| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, dialog: {session, id, title, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
 | `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
 | `ui.menu.invoke` | `{command, params?}` | runs a menu item as a click on it does, and returns the command's result: a command with a dialog fired without parameters opens the dialog on the selection and returns `{dialog}`; Close and Quit with unsaved work ask about it and return null; the follow-up question its result asks (a pasted outline outside the glyph, imported files without a glyph) opens as a dialog; an Option alternate (`alternateOf` in `ui.menu.list`) is invoked by its own id, as a click with Alt held; an id that is in no menu is an error |
@@ -329,7 +348,8 @@ outlines and colours to draw and where the selected points lie on each layer.
 
 The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
 imageSelected, instructions, layers, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
-bar after the request (Lock Outline refusing an edit, the layers Select All Layers left alone), else null. `dialog` is a dialog a tool asked for, else null:
+bar after the request (Lock Outline refusing an edit, the layers Select All Layers left alone), else null. `dialog` is a dialog a tool opened or asked for, else
+null: a double-click on a guide opens Guide Properties and gives `dialog.open`'s reply, with its `session`;
 a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
 `command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
 (`defaults` are the dialog's opening values). A drag is one interaction: one undo step when it ends, and `Escape` or another
@@ -471,7 +491,7 @@ command id) that ask for opposite states are refused.
 
 ### Dialogs
 
-A dialog is a form over one command's parameters. Open it with the UI command `dialog.open`
+A dialog is a form over one command's parameters. In the running app, open it with `dialog.open`
 (`{dialog: "dialog.filterRoundCorners"}` or `{command: "filter.roundCorners"}`, with `params`
 for first values and targets). Each field's id is its parameter's key. Every change previews the
 command on the canvas inside an interaction (`ui.inspect` shows its label in `interaction`);

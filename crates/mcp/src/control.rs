@@ -33,7 +33,7 @@ use glyphcraft_engine::work::{self, Token};
 use serde_json::{Value, json};
 
 use crate::Server;
-use crate::backend::NEEDS_APP;
+use crate::backend::{Live, NEEDS_APP};
 
 /// Longest request line accepted, in bytes.
 pub const MAX_LINE: u64 = 4 << 20;
@@ -107,11 +107,11 @@ const METHOD_DOCS: &[MethodDoc] = &[
     doc("events.unsubscribe", "{}", "{unsubscribed}"),
     doc("control.cancel", "{key} (the cancelKey of a running request)", "{cancelled}"),
     doc("control.methods", "{}", "{methods: [{name, params, result, headless}], names: [name], later: []}"),
-    doc("interaction.begin", "{label}", "{running, label, document, revision}"),
-    doc("interaction.preview", "{command, params?}", "{result, running, label, document, revision}"),
-    doc("interaction.commit", "{}", "{changed, running, label, document, revision}"),
-    doc("interaction.cancel", "{}", "{cancelled, running, label, document, revision}"),
-    doc("interaction.state", "{}", "{running, label, document, revision}"),
+    doc("interaction.begin", "{label}", "{running, label, document, revision, dialog}"),
+    doc("interaction.preview", "{command, params?}", "{result, running, label, document, revision, dialog}"),
+    doc("interaction.commit", "{}", "{changed, running, label, document, revision, dialog}"),
+    doc("interaction.cancel", "{}", "{cancelled, running, label, document, revision, dialog}"),
+    doc("interaction.state", "{}", "{running, label, document, revision, dialog}"),
     doc("edit.tool.select", "{tool}", "the tool state and previous (the tool before)"),
     doc("edit.tool.list", "{}", "{active, tools: [{id, label, shortcut, group}]}"),
     doc("edit.pointer", "{events: [{kind, x, y, mods?}]} (at most 10,000, font units of the edited glyph)", "the tool state"),
@@ -223,10 +223,10 @@ impl Control {
             .unwrap_or_else(|panic| Err(format!("reading the event log failed unexpectedly: {panic}")))
     }
 
-    /// Whether an interaction runs in this process's session. The running app drives its own, so with it none does here.
-    fn interaction_runs(&mut self) -> bool {
+    /// The interaction or dialog of this process's session. The running app drives its own, so with it there is none.
+    fn live(&mut self) -> Option<Live> {
         let state = self.answer("interaction.state", &json!({}), Token::new(), None);
-        state.get("result").and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true)
+        state.get("result").and_then(Live::of)
     }
 
     fn method_names(&self) -> Vec<String> {
@@ -519,9 +519,9 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
         }
     })?;
     let mut subscribers: Vec<Subscriber> = Vec::new();
-    // The connection that began the running interaction, a preview or a pointer drag: closing it cancels the
-    // interaction, which would hold up every other connection's editing commands.
-    let mut began: Option<u64> = None;
+    // The connection that began the running interaction (a preview or a pointer drag) or opened the dialog: closing it
+    // cancels that, which would hold up every other connection's editing commands.
+    let mut began: Option<(u64, Live)> = None;
     loop {
         let inbound = match control.idle() {
             Some(wait) => match inbox.recv_timeout(wait.max(MIN_IDLE)) {
@@ -539,9 +539,9 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
             Inbound::Wake => continue,
             Inbound::Closed(conn) => {
                 subscribers.retain(|s| s.peer.conn != conn);
-                if began == Some(conn) {
+                if let Some((_, live)) = began.filter(|(owner, _)| *owner == conn) {
                     began = None;
-                    if control.interaction_runs() {
+                    if control.live() == Some(live) {
                         let _ = control.answer("interaction.cancel", &json!({}), Token::new(), None);
                     }
                     push_events(&mut control, &mut subscribers);
@@ -561,12 +561,14 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
             control.answer(&method, &params, token, report)
         };
         drop(registered);
-        // One request begins or ends at most one interaction for good, so one that runs with no owner began here.
-        if method.starts_with("interaction.") || method.starts_with("edit.") {
-            if !control.interaction_runs() {
-                began = None;
-            } else if began.is_none() {
-                began = Some(peer.conn);
+        // One request begins or ends at most one interaction for good, so one that runs with no owner began here. A
+        // dialog that another took the place of (the question a confirmed one asks) is the confirming connection's.
+        let on_a_dialog =
+            method == "engine.execute" && params.get("command").and_then(Value::as_str).is_some_and(|command| command.starts_with("dialog."));
+        if on_a_dialog || method.starts_with("interaction.") || method.starts_with("edit.") {
+            let live = control.live();
+            if began.map(|(_, before)| before) != live {
+                began = live.map(|live| (peer.conn, live));
             }
         }
         // The connection may have gone while the request ran.
@@ -1009,6 +1011,57 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_that_closes_cancels_the_dialog_it_opened() {
+        let addr = start(headless);
+        let mut c = Client::connect(addr);
+        let run = |c: &mut Client, command: &str, params: Value| c.call("engine.execute", json!({"command": command, "params": params}));
+        let dialog = |c: &mut Client| c.call("interaction.state", json!({}))["result"]["dialog"].clone();
+        let gone = |c: &mut Client| {
+            (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(20));
+                dialog(c).is_null()
+            })
+        };
+        let drawn = json!({"glyph": "A", "nodes": [{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 310, "y": 700}]});
+        assert_eq!(run(&mut c, "path.addPath", drawn)["ok"], true);
+        let outline = |c: &mut Client| run(c, "layer.inspect", json!({"glyph": "A"}))["result"]["shapes"].clone();
+        let before = outline(&mut c);
+
+        // A previewing dialog holds up the other connection's edits until its own goes.
+        let mut d = Client::connect(addr);
+        let open = run(&mut d, "dialog.open", json!({"dialog": "dialog.transformations", "glyphs": ["A"]}));
+        let session = open["result"]["session"].clone();
+        assert_eq!(run(&mut d, "dialog.set", json!({"session": session, "key": "scaleX", "value": 50}))["ok"], true, "{open}");
+        assert_ne!(outline(&mut c), before);
+        assert_eq!(run(&mut c, "glyph.newGlyph", json!({"name": "one"}))["ok"], false);
+        drop(d);
+        assert!(gone(&mut c), "the closed connection's dialog is cancelled");
+        assert_eq!(outline(&mut c), before);
+        assert_eq!(run(&mut c, "glyph.newGlyph", json!({"name": "one"}))["ok"], true);
+
+        // One that runs on OK holds no interaction and goes too.
+        let mut d = Client::connect(addr);
+        assert_eq!(run(&mut d, "dialog.open", json!({"dialog": "dialog.addGlyphs"}))["ok"], true);
+        assert_eq!(dialog(&mut c)["id"], "dialog.addGlyphs");
+        drop(d);
+        assert!(gone(&mut c));
+
+        // The question a confirmed dialog asks belongs to the connection that confirmed it.
+        let mut d = Client::connect(addr);
+        let session = run(&mut d, "dialog.open", json!({"dialog": "dialog.addGlyphs"}))["result"]["session"].clone();
+        run(&mut d, "dialog.set", json!({"session": session, "key": "text", "value": "A two"}));
+        let mut e = Client::connect(addr);
+        let next = run(&mut e, "dialog.confirm", json!({"session": session}))["result"]["next"]["session"].clone();
+        assert!(next.is_u64(), "{next}");
+        drop(d);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(dialog(&mut c)["session"], next, "the first connection no longer owns it");
+        drop(e);
+        assert!(gone(&mut c));
+        assert_eq!(run(&mut c, "glyph.getInfo", json!({"glyphs": ["two"]}))["ok"], false, "the question's preview was dropped");
+    }
+
+    #[test]
     fn a_read_only_server_refuses_previews_but_answers_the_state() {
         let mut c = Client::connect(start(|| Server::with_policy(Box::new(Headless::with_document()), Policy::unrestricted().read_only(true))));
         let refused = c.call("interaction.begin", json!({"label": "Scale"}));
@@ -1176,7 +1229,17 @@ mod tests {
     #[test]
     fn the_protocol_doc_names_every_method_and_no_other() {
         // Engine commands and settings the section mentions, which are not methods of this server.
-        const COMMANDS: &[&str] = &["file.open", "app.recoverDocuments", "sharing.enableExternalPreview", "sharing.status", "sharing.answerDevice"];
+        const COMMANDS: &[&str] = &[
+            "file.open",
+            "app.recoverDocuments",
+            "sharing.enableExternalPreview",
+            "sharing.status",
+            "sharing.answerDevice",
+            "dialog.open",
+            "dialog.set",
+            "dialog.confirm",
+            "dialog.cancel",
+        ];
         let names = names_in_doc();
         let families: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix('*')).collect();
         for d in METHOD_DOCS {

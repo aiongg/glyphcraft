@@ -30,6 +30,7 @@ use glyphcraft_engine::guard;
 use glyphcraft_engine::work::Token;
 use serde_json::Value;
 
+use crate::backend::Live;
 use crate::stdio::cancelled_request;
 use crate::subscriptions::Client;
 use crate::{INVALID_REQUEST, PARSE_ERROR, PROTOCOL_VERSIONS, Server, error, request_key};
@@ -650,9 +651,9 @@ struct Dispatcher {
     limits: Limits,
     sessions: HashMap<String, Session>,
     tick: u64,
-    /// The session that began the running live preview: the engine session is shared, and the preview holds up every
-    /// client's editing commands until it ends, so it is cancelled when this session ends.
-    previewing: Option<String>,
+    /// The session that began the running live preview or opened the dialog: the engine session is shared, and that
+    /// holds up every client's editing commands until it ends, so it is cancelled when this session ends.
+    previewing: Option<(String, Live)>,
 }
 
 impl Dispatcher {
@@ -681,19 +682,19 @@ impl Dispatcher {
         if self.sessions.remove(id).is_none() {
             return false;
         }
-        if self.previewing.as_deref() == Some(id) {
-            self.previewing = None;
-            if let Err(e) = guard::catch_panic(|| self.server.interaction("interaction.cancel", &Value::Null)).unwrap_or_else(Err) {
-                log::warn!("MCP over HTTP: the live preview of a session that ended was not cancelled: {e}");
-            }
+        if let Some((_, live)) = self.previewing.take_if(|(owner, _)| *owner == id)
+            && self.live() == Some(live)
+            && let Err(e) = guard::catch_panic(|| self.server.interaction("interaction.cancel", &Value::Null)).unwrap_or_else(Err)
+        {
+            log::warn!("MCP over HTTP: the live preview of a session that ended was not cancelled: {e}");
         }
         true
     }
 
-    /// Whether a live preview runs. The running app drives its own, so with it none does here.
-    fn preview_runs(&mut self) -> bool {
+    /// The live preview or dialog of this process's session. The running app drives its own, so with it there is none.
+    fn live(&mut self) -> Option<Live> {
         let state = guard::catch_panic(|| self.server.interaction("interaction.state", &Value::Null));
-        matches!(state, Ok(Ok(state)) if state.get("running").and_then(Value::as_bool) == Some(true))
+        state.ok()?.ok().as_ref().and_then(Live::of)
     }
 
     fn post(&mut self, request: &Request, token: &Arc<Token>, events: &mpsc::Sender<Part>) -> Response {
@@ -745,12 +746,12 @@ impl Dispatcher {
             s.client = client;
             s.last_used = self.tick;
         }
-        // Tools begin and end previews, at most one for each message, so one that runs with no owner began here.
+        // Tools begin and end previews, at most one for each message, so one that runs with no owner began here. A
+        // dialog that another took the place of (the question a confirmed one asks) is the confirming session's.
         if message.get("method").and_then(Value::as_str) == Some("tools/call") {
-            if !self.preview_runs() {
-                self.previewing = None;
-            } else if self.previewing.is_none() {
-                self.previewing = session;
+            let live = self.live();
+            if self.previewing.as_ref().map(|(_, before)| *before) != live {
+                self.previewing = session.zip(live);
             }
         }
 

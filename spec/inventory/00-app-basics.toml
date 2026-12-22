@@ -647,11 +647,72 @@ id = "dialog.open"
 label = "Open Dialog"
 menu = []
 shortcut = ""
-kind = "ui"
-params = "{dialog: id | command: id, params?: {…}} → the open dialog as ui.dialog.inspect shows it"
+kind = "engine"
+params = "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {…}, glyphs?: [names], master?: id, also?: [{targets}]} → {session, errors: [{key: key | null, text}], preview?: {areas, glyphs, glyphsTruncated?, glyphOrder?}, …dialog.describe's reply} | null"
 area = "ui-chrome"
 milestone = "M3"
-summary = "Opens a command's dialog, by the dialog's id or by the command it runs. Parameters of its fields set their first values; the others (glyph, glyphs, layer, points…) say what it acts on, else the selection does. A menu item whose command has a dialog opens it the same way. Agents fill it with ui.dialog.set and close it with ui.dialog.confirm or ui.dialog.cancel."
+summary = "Opens a dialog, named by its id, by the command it runs or by a command's result that asks a question (`after`), and keeps it open in the engine. Parameters of its fields set their first values; the others (glyph, glyphs, layer, points…) say what it acts on. A previewing dialog shows its command's result on the font at once, without an undo step, as one interaction. `session` is the number that dialog.set, dialog.tab, dialog.confirm and dialog.cancel take. One dialog is open at a time: a second one is refused and changes nothing, and so are drags and other live previews. While a previewing dialog is open every other editing command is refused, closing the document included; a dialog that runs its command on OK holds nothing up, and closes without running when its document closes. A dialog that cannot open changes nothing. dialog.describe, dialog.check and dialog.params stay without state for a UI that keeps the dialog itself. The window answers this command with a dialog of its own, on its selection when no targets are given, and takes ui.dialog.set, ui.dialog.confirm and ui.dialog.cancel."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+notes = "H11.dlg.3, crates/engine/src/dialog/session.rs. The dialog commands run outside a command of their own (Session::execute hands them over), since an interaction cannot begin inside one: as a step of command.batch or a macro they are refused. The run of OK and every preview are top-level commands, so file limits, the journal, the event log and macro recording see them and not the dialog commands. Session::cancel, and so interaction.cancel, closes the open dialog. The control server and MCP over HTTP cancel the dialog of a client that goes away; the question a confirmed dialog asks belongs to the client that confirmed it. A server with --allow or --deny checks every command the dialog can run when it opens (glyphcraft_engine::dialog::reachable_commands), and refuses one whose run is a batch."
+guesses = [
+  "One dialog is open at a time in a session, whichever document it acts on.",
+  "A filter dialog opens with the values of its last OK in the session, in the engine as in the window.",
+]
+
+[[command]]
+id = "dialog.set"
+label = "Set Dialog Field"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{session, key, value} → {values: {key: value}, errors: [{key: key | null, text}], preview?: {areas, glyphs, glyphsTruncated?, glyphOrder?}}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "Gives a field of the open dialog a value, brings linked fields in step, and previews the command on the font as it was when the dialog opened, replacing the preview before. `preview` says what the font shows differs in from that font. A value the field does not take is listed in `errors` and leaves the values and the preview alone. Values that do not fit together (a scale of 0 %) and a command that fails keep the last good preview on screen, and dialog.confirm refuses until they are put right."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+
+[[command]]
+id = "dialog.tab"
+label = "Show Dialog Tab"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{session, index: position | id} → dialog.open's reply"
+area = "ui-chrome"
+milestone = "M3"
+summary = "Shows another tab of the open dialog. The present tab is put away as Cancel would and its values are kept: a tab shown again has them back, and a tab shown first takes the values of the fields it shares with the one before. A tab that cannot open leaves the present one showing."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+
+[[command]]
+id = "dialog.confirm"
+label = "Confirm Dialog"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{session, button?: \"ok\" | third button id} → {confirmed, command, params, changed?, result?, next?, nextError?}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "OK, or the third button. A previewing dialog keeps its last preview as one undo step labelled with its title; one that runs on OK runs its command once. The dialog then closes, and the question the command's result asks (names the font has already) opens as `next`, a dialog with a session of its own. A value that is missing or does not fit, an output folder not chosen yet or a command that fails is an error, changes nothing and keeps the dialog open."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+
+[[command]]
+id = "dialog.cancel"
+label = "Cancel Dialog"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{session} → {cancelled}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "Closes the open dialog. The document has the very font the dialog opened on, with no undo step."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
