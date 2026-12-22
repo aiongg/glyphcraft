@@ -3231,17 +3231,19 @@ label = "Make Arc"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{segments: [segmentRef], glyph: name, layer?: id, side?}"
+params = "{segments: [segmentRef], glyph: name, layer?: id, side?ends?: [[shape, node], [shape, node]]}"
 area = "path-ops"
 milestone = "M13"
 summary = "Reshapes the segment between two adjacent selected nodes into an elliptical arc. Many ellipses fit two points, so the reference warns the result may not be the one intended."
 ref = "FontForge Point menu › Make Arc"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the reference user manual; not yet observed in the running app. Joining the end nodes of two open paths with an arc, which the manual also describes, is not built."
+notes = "Documented in the reference user manual; not yet observed in the running app. Joining the end nodes of two open paths with an arc, which the manual also describes, is `ends`: the two paths become one (or one path closes) through the same arc rule."
 guesses = [
   "Of the many ellipses through the two nodes with the path's directions there, GlyphCraft takes the quarter ellipse framed by the two tangent lines (a quarter circle when they meet square at equal distances), and half an ellipse when the directions are opposite; the manual does not say which ellipse it picks beyond preferring one with a node on an axis.",
   "At an open end without a neighbouring segment the segment's own direction is used, and the result is always a cubic segment.",
+  "Joining two open paths, the one at the lower shape index keeps its place and, where it can, its direction; the joined path takes its attributes, as Connect Nodes does.",
+  "Two ends that lie on each other (within half a grid step) are refused rather than merged, since no arc joins them.",
 ]
 
 [[command]]
