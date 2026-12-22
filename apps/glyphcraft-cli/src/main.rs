@@ -48,8 +48,9 @@ USAGE:
       Headless batch: open FILE (a source; repeatable, the steps run on the last) or start a new
       font, run the commands in order and print one JSON result per line. Stops at the first
       command that fails. --script runs a file of steps. --undo-group makes the steps one undo
-      step. --session then answers JSON-lines requests on standard input. --save writes the document (to FILE, or back to the file it was opened from);
-      --export compiles it to a font. --settings-dir names the settings folder (below).
+      step. --session then answers JSON-lines requests on standard input. --save writes the
+      document (to FILE, or back to the file it was opened from); --export compiles it to a font.
+      --settings-dir names the settings folder (below).
 
   glyphcraft-cli convert IN OUT [--smart-components components|outlines]
       Open IN (a source) and write OUT in the format its extension names (.glyphcraft, .glyphs,
