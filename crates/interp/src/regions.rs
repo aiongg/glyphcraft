@@ -6,7 +6,8 @@
 //! [`crate::doc_rules`] reads its rules. Their meaning follows fontTools' `designspaceLib`
 //! (`split.py`, `getVFUserRegion`; MIT, see `NOTICE`):
 //! - an axis the element does not list is pinned at its default, as is one it names without
-//!   bounds when the axis is discrete;
+//!   bounds when the axis is discrete; an axis added since the document was read is covered whole,
+//!   as the saved document lists it;
 //! - `uservalue` pins the axis, and a pinned axis is not an axis of the variable font;
 //! - `userminimum`, `userdefault` and `usermaximum` narrow the range.
 //!
@@ -187,10 +188,11 @@ struct Subset {
     maximum: Option<f64>,
 }
 
-/// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`; `None` when the
-/// document has no such element. The element is the one of the setting's name, else the one at
-/// the setting's place among the settings, as the writer pairs them.
-fn document_subsets(font: &Font, setting: usize) -> Result<Option<Vec<Subset>>, InterpError> {
+/// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`, and the font's axes
+/// the document does not have; `None` when the document has no such element. The element is the
+/// one of the setting's name, else the one at the setting's place among the settings, as the
+/// writer pairs them.
+fn document_subsets(font: &Font, setting: usize) -> Result<Option<(Vec<Subset>, Vec<usize>)>, InterpError> {
     let Some(text) = font.extra.get(Family::Designspace, "document").and_then(Value::as_str) else { return Ok(None) };
     let Ok(doc) = xml::parse(text) else { return Ok(None) };
     let Some(list) = doc.root.child("variable-fonts") else { return Ok(None) };
@@ -239,14 +241,18 @@ fn document_subsets(font: &Font, setting: usize) -> Result<Option<Vec<Subset>>, 
             maximum: number("usermaximum")?,
         });
     }
-    Ok(Some(out))
+    let stated = |a: &Axis| {
+        doc.root.child("axes").is_none_or(|l| l.elements().any(|e| e.attr("name") == Some(a.name.as_str()) || e.attr("tag") == Some(a.tag.as_str())))
+    };
+    let added = font.axes.iter().enumerate().filter(|(_, a)| !stated(a)).map(|(i, _)| i).collect();
+    Ok(Some((out, added)))
 }
 
 /// What the variable font setting at `setting` takes of each axis of `font`; `None` when it
 /// takes every axis whole.
 pub(crate) fn setting_limits(font: &Font, setting: usize) -> Result<Option<Vec<AxisLimit>>, InterpError> {
     let location = font.instances.get(setting).map(|i| i.location.clone()).unwrap_or_default();
-    let Some(subsets) = document_subsets(font, setting)? else {
+    let Some((subsets, added)) = document_subsets(font, setting)? else {
         return if has_discrete_axes(font) { discrete_limits(font, &location).map(Some) } else { Ok(None) };
     };
     let mut out = Vec::with_capacity(font.axes.len());
@@ -254,6 +260,7 @@ pub(crate) fn setting_limits(font: &Font, setting: usize) -> Result<Option<Vec<A
         let default =
             if axis.values.is_empty() { axis.range.map_or_else(|| axes::mapping(font, i).default, |r| r.default) } else { discrete_default(axis) };
         let limit = match subsets.iter().find(|s| s.axis == i) {
+            None if axis.values.is_empty() && added.contains(&i) => AxisLimit::Full,
             None => AxisLimit::At(default),
             Some(Subset { value: Some(v), .. }) => AxisLimit::At(*v),
             Some(s) if !axis.values.is_empty() => {

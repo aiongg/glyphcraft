@@ -217,7 +217,19 @@ fn stat_json(stat: &StatInput) -> Value {
             json!({ "tag": a.tag.to_string(), "name": a.name, "values": values })
         })
         .collect();
+    let locations: Vec<Value> = stat
+        .locations
+        .iter()
+        .map(|l| {
+            let values: Vec<Value> =
+                l.values.iter().filter_map(|(i, v)| Some(json!({ "tag": stat.axes.get(usize::from(*i))?.tag.to_string(), "value": v }))).collect();
+            json!({ "name": l.name, "values": values, "elidable": l.elidable })
+        })
+        .collect();
     let mut out = json!({ "axes": axes });
+    if let (false, Some(m)) = (locations.is_empty(), out.as_object_mut()) {
+        m.insert("locations".into(), json!(locations));
+    }
     if let (Some(name), Some(m)) = (&stat.elided_fallback_name, out.as_object_mut()) {
         m.insert("elidedFallbackName".into(), json!(name));
     }

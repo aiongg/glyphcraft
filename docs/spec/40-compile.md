@@ -194,6 +194,8 @@ last (`compile.feaTableOverrides`).
 1. Parse and validate feature code once against the final glyph order (`compile.featureCompilation`).
    A UFO master whose `features.fea` differs from the default source's: its static build and
    interpolatable master compile its own file; an instance between masters compiles the default's.
+   In a font with discrete axes, the default source is the one of the instance's or variable
+   font's part of the designspace (fontmake splits the designspace first).
    A variable font compiles one text. The files are compared token by token without comments and
    white space, and where only numbers of value records, anchors and ligature carets differ, each
    becomes a variable value with one number per master. Any other difference keeps the default
@@ -874,7 +876,8 @@ causes; none comes from the handbook's keys, which no corpus instance at a maste
 | PANOSE, between masters | the digits every source with PANOSE shares, 0 where they differ; none when all are 0 or the default source has none |
 | Embedding type, underline thickness and position | glyphsLib's `[3]`, 50 and -100 where no source states them |
 | `usWeightClass`, `usWidthClass` | the user location on a `wght` or `wdth` axis (weight truncated, width the nearest class), over the masters' classes; the instance's own parameters win |
-| `public.openTypeCategories` | the default source's map; an instance on another source that states a map takes that one (ufo2ft 3.11) |
+| `public.openTypeCategories` | the default source's map (that of the instance's part of the discrete axes); an instance on another source that states a map takes that one (ufo2ft 3.11) |
+| Master the interpolation starts from | the default source, except where no variable font can start from it (no source differs from it on one axis alone): then the first source one can start from (`masters.originAutomaticForStatic`, an owner decision for every format). fontmake keeps the default source there, so its instance has other outlines; the export report names both masters |
 | `public.fontInfo` in the designspace's and the instance's lib | font information laid over the result (`compile.instancePublicFontInfo`): the designspace's over interpolated values and under the instance's names, the instance's over everything, location classes included |
 | `<rules>` the reader does not make alternate layers | glyphs swapped where a rule holds at the instance's design location, with their names in kerning pairs and groups; in a variable font, feature variations under each tag of the lib key, `rclt` for `processing="last"`, else `rvrn` |
 
@@ -1340,10 +1343,11 @@ the binary only; compilation never changes the source.
     report names each extrapolated instance, and variable fonts leave such instances out (§ 4a).
 16. **VORG, hdmx in write-fonts.** Both have generated code that is not compiled into 0.54.0.
     Check newer write-fonts releases before writing our own.
-17. **STAT format 4.** write-fonts can write it and fontc does not emit it; decide whether our
-    Font Info exposes multi-axis labels.
-    **For M9:** not written, as fontc; STAT comes from the derivation fontc and glyphsLib share
-    (`docs/plans/M9.md` § 3).
+17. **STAT format 4.** Answered: the font keeps names for combinations of axis values, read from
+    and written to a designspace's `<labels>`, edited with `font.statLabels.set` and compiled as
+    format 4, as fontTools' `varLib.stat` does. The other axis values come from the derivation fontc
+    and glyphsLib share (`docs/plans/M9.md` § 3). The reference app has no such list, so a `.glyphs`
+    file keeps them under the `org.glyphcraft.locationLabels` user data key.
 18. **GDEF class inference.** fontc infers base and ligature classes from anchors for Glyphs
     sources only. Our native sources carry Glyphs-style categories, so we need to state which rule
     applies to them and to UFO imports.

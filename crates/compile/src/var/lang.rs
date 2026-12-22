@@ -8,6 +8,11 @@ pub fn windows_language(tag: &str) -> Option<u16> {
     BCP47.iter().find(|(t, _)| t.eq_ignore_ascii_case(tag)).map(|(_, id)| *id)
 }
 
+/// The BCP 47 tag of the Windows language id `id`; `None` for an id the table does not have.
+pub fn windows_tag(id: u16) -> Option<&'static str> {
+    BCP47.iter().find(|(_, i)| *i == id).map(|(t, _)| *t)
+}
+
 #[rustfmt::skip]
 const BCP47: &[(&str, u16)] = &[
     ("aeb", 0x1C01),
