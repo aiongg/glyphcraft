@@ -309,6 +309,17 @@ compiled as that instance, with the instance's kerning and marks) or a location 
 point), and lists each line's glyphs with origin, advance and source (`font` or `fallback`), the
 bidirectional runs and why the line ends. Long texts come back in parts (`nextLine`).
 
+Three more queries give the rest of the window without one:
+
+- `textPreview.fontFiles` lists the font files of the session's last export or of a folder.
+  `textPreview.layout {font}` lays the text out from such a file's own cmap, metrics and layout
+  tables; the open document plays no part.
+- `textPreview.waterfall` lays one line out at a list of sizes. With an `opsz` axis each line
+  stands at its size on the axis: its outlines and widths are interpolated there, its
+  substitutions, kerning and marks are the shown style's.
+- `textPreview.render` draws the paragraph as PNG or SVG from the compiled font
+  (`15-color-fonts.md` § 2, Preview).
+
 ## Measuring
 
 **Info box.** See the selection part above.
