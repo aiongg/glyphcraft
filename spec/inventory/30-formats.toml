@@ -1303,8 +1303,16 @@ status = "docs"
 id = "roundtrip.ufoIdentifiers"
 area = "import-export"
 milestone = "M1"
-summary = "An `identifier` on a point, contour, component, anchor or guideline is never removed or changed once present, and stays unique within its glyph. `public.objectLibs` is kept in step with them: an entry follows its object through edits and is deleted when the object is, and a new identifier is minted only when an object first needs an object lib."
+summary = "A valid `identifier` on a point, contour, component, anchor or guideline is never removed or changed once present, and stays unique within its glyph: a copy is written without it. `public.objectLibs` is kept in step with them: an entry follows its object through edits and is deleted when the object is, and a new identifier is minted only when an object first needs an object lib."
 ref = "UFO 3 conventions › Identifiers; GLIF › public.objectLibs; lib.plist › public.objectLibs"
+status = "docs"
+
+[[behavior]]
+id = "roundtrip.ufoInvalidValues"
+area = "import-export"
+milestone = "M1"
+summary = "A UFO with values the format does not allow opens, where ufoLib and fontc refuse it. A bad `fontinfo.plist` value is kept as a switched-off parameter, so no compile uses it, and is written back until the key gets another value. An identifier that is not valid or that the glyph has already, and a colour that is not four numbers from 0 to 1, are no model fields: they stay in the file while their object is unchanged. Of a second advance, note, image, outline or lib the first is read. A contour whose points the format does not allow is kept and not drawn. Opening names each kind of problem with the keys or glyphs. A value an outline needs (a coordinate, an advance, a component's base or transform) that is missing or not a number still refuses the file, as do kerning values that are not numbers."
+ref = "UFO 3 fontinfo.plist, GLIF, layercontents.plist and conventions › Identifiers, Colors; fontTools ufoLib validators.py and glifLib.py (the rules)"
 status = "docs"
 
 [[behavior]]
