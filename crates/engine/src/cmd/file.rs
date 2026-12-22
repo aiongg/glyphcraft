@@ -603,7 +603,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Some(_) => return Err(p.bad("`masters` must be a list of master ids")),
     };
-    if destination.exists() && !destination.is_dir() {
+    if glyphcraft_format::output::held_file(&destination) || (destination.exists() && !destination.is_dir()) {
         return Err(p.bad(format!("{} is a file: give a folder", destination.display())));
     }
     let (smart, smart_losses) = smart_choice(font, outlines);
