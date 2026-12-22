@@ -4,7 +4,7 @@
 //!
 //! An entry is addressed by a path whose first segment names the section: `all`,
 //! `categories/Letter`, `categories/Letter/Uppercase`, `languages/latin`, `languages/latin/de`,
-//! `filters/Folder/My filter`. The CJK Unicode blocks are entries under the Han script
+//! `filters/Folder/My filter`, `fileFilters/Title/My filter` (a filter file beside the source; read only). The CJK Unicode blocks are entries under the Han script
 //! (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
 //! Categories and Languages, by name.
 //!
@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::filter_file::{FileFilter, FileRule, FilterFile};
 use crate::filters::{Filter, filter_at};
 use crate::predicate::{Attr, Expr, Literal, Op, Test, parse_predicate};
 use crate::rules::{CASE_GROUPS, category_expr};
@@ -460,6 +461,7 @@ pub struct Catalog<'a> {
     env: Env<'a>,
     subjects: Vec<Subject<'a>>,
     filters: &'a [Filter],
+    filter_files: &'a [FilterFile],
     languages: &'a [LanguageSet],
     /// The languages named through the glyph data: shared, or built when first needed.
     index: Option<&'a LanguageIndex>,
@@ -498,6 +500,7 @@ impl<'a> Catalog<'a> {
             env,
             subjects,
             filters: &[],
+            filter_files: &[],
             languages: &[],
             index: None,
             own_index: OnceCell::new(),
@@ -518,6 +521,12 @@ impl<'a> Catalog<'a> {
 
     pub fn with_filters(mut self, filters: &'a [Filter]) -> Self {
         self.filters = filters;
+        self
+    }
+
+    /// The filter files beside the document's source; each is a section of its own.
+    pub fn with_filter_files(mut self, files: &'a [FilterFile]) -> Self {
+        self.filter_files = files;
         self
     }
 
@@ -749,7 +758,26 @@ impl<'a> Catalog<'a> {
                 };
                 Ok(entry(Section::Filters, filter_member(f)?, expected))
             }
-            _ => fail(format!("`{}`: a sidebar path starts with all, categories, languages or filters", short(&path.join("/")))),
+            "fileFilters" => {
+                let (member, expected) = self.file_filter(rest)?;
+                Ok(entry(Section::Filters, member, expected))
+            }
+            _ => fail(format!("`{}`: a sidebar path starts with all, categories, languages, filters or fileFilters", short(&path.join("/")))),
+        }
+    }
+
+    /// A file's title stands for the union of its filters.
+    fn file_filter(&self, rest: &[String]) -> Result<(Member, Option<Vec<Expected>>), QueryError> {
+        let missing = || QueryError(format!("there is no filter `fileFilters/{}`", short(&rest.join("/"))));
+        let (title, rest_of) = rest.split_first().ok_or_else(missing)?;
+        let file = self.filter_files.iter().find(|f| &f.title == title).ok_or_else(missing)?;
+        match rest_of {
+            [] => Ok((Member::Union(file.filters.iter().map(file_member).collect()), None)),
+            [name] => {
+                let filter = file.filters.iter().find(|f| &f.name == name).ok_or_else(missing)?;
+                Ok((file_member(filter), file_expected(filter)))
+            }
+            _ => Err(missing()),
         }
     }
 
@@ -857,6 +885,7 @@ impl<'a> Catalog<'a> {
     pub fn keeps_list_order(&self, entries: &[Vec<String>]) -> bool {
         entries.iter().any(|path| match path.split_first() {
             Some((section, rest)) if section == "filters" => matches!(filter_at(self.filters, rest), Ok(Filter::List { .. })),
+            Some((section, _)) if section == "fileFilters" => matches!(self.resolve(path), Ok(Entry { member: Member::Names { .. }, .. })),
             _ => false,
         })
     }
@@ -941,7 +970,36 @@ impl<'a> Catalog<'a> {
         }
         let mut filters = item(vec!["filters".into()], "Filters".into(), "section", total);
         filters.children = self.filters.iter().map(|f| self.filter_item(f, vec!["filters".into()])).collect();
-        vec![item(vec!["all".into()], "All".into(), "all", total), categories, languages, filters]
+        let mut out = vec![item(vec!["all".into()], "All".into(), "all", total), categories, languages, filters];
+        out.extend(self.filter_files.iter().map(|f| {
+            let path = vec!["fileFilters".to_string(), f.title.clone()];
+            let mut section = item(path.clone(), f.title.clone(), "section", total);
+            section.children = f.filters.iter().map(|c| self.file_item(c, path.clone())).collect();
+            section
+        }));
+        out
+    }
+
+    fn file_item(&self, f: &FileFilter, parent: Vec<String>) -> SidebarItem {
+        let mut path = parent;
+        path.push(f.name.clone());
+        let (kind, problem) = match &f.rule {
+            FileRule::Predicate(_) => ("smart", None),
+            FileRule::List(_) => ("list", None),
+            FileRule::Unreadable(e) => ("smart", Some(e.clone())),
+        };
+        let mut it = SidebarItem {
+            path,
+            label: f.name.clone(),
+            kind,
+            count: self.count(&file_member(f)),
+            expected: None,
+            present: None,
+            children: Vec::new(),
+            problem,
+        };
+        self.badge(&mut it, file_expected(f).iter().flatten());
+        it
     }
 
     fn badge<'e>(&self, item: &mut SidebarItem, expected: impl IntoIterator<Item = &'e Expected>) {
@@ -1148,6 +1206,21 @@ fn filter_member(f: &Filter) -> Result<Member, QueryError> {
         Filter::List { glyphs, .. } => Member::names(glyphs),
         Filter::Folder { children, .. } => Member::Union(children.iter().map(filter_member).collect::<Result<_, _>>()?),
     })
+}
+
+fn file_member(f: &FileFilter) -> Member {
+    match &f.rule {
+        FileRule::Predicate(e) => Member::Pred(e.clone()),
+        FileRule::List(names) => Member::names(names),
+        FileRule::Unreadable(_) => Member::Union(Vec::new()),
+    }
+}
+
+fn file_expected(f: &FileFilter) -> Option<Vec<Expected>> {
+    match &f.rule {
+        FileRule::List(names) => Some(names.iter().map(|n| Expected { name: n.clone(), code_point: None }).collect()),
+        _ => None,
+    }
 }
 
 fn group_member(e: &GroupEntry) -> (Member, Option<Vec<Expected>>) {

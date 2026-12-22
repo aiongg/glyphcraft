@@ -117,3 +117,57 @@ fn the_settings_folders_info_folder_is_read() {
     assert_eq!(s.font().unwrap().glyph("myGlyph").unwrap().unicodes, [0xE123]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Filter files belong to the document opened beside them; a broken one is a warning.
+#[test]
+fn filter_files_beside_a_source_belong_to_that_document() {
+    let root = std::env::temp_dir().join(format!("glyphcraft-filter-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (one, two) = (root.join("one"), root.join("two"));
+    for (dir, title, glyph) in [(&one, "First", "A"), (&two, "Second", "B")] {
+        std::fs::create_dir_all(dir).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.new", json!({}));
+        run(&mut s, "file.saveAs", json!({"path": dir.join("Font.glyphcraft")}));
+        std::fs::write(dir.join(format!("CustomFilter {title}.plist")), format!("({{name = Mine; list = ({glyph});}})")).unwrap();
+    }
+    std::fs::write(two.join("CustomFilter Broken.plist"), "(").unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": one.join("Font.glyphcraft")}));
+    let opened = run(&mut s, "file.open", json!({"path": two.join("Font.glyphcraft")}));
+    assert!(opened["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("CustomFilter Broken.plist")), "{opened}");
+    let found = run(&mut s, "fontView.queryGlyphs", json!({"entries": ["fileFilters/Second/Mine"]}));
+    assert_eq!(found["glyphs"], json!(["B"]));
+    assert!(s.execute("fontView.queryGlyphs", &json!({"entries": ["fileFilters/First/Mine"]})).is_err());
+    // Read only: the filter commands do not reach them.
+    assert!(s.execute("fontView.removeFilter", &json!({"filter": "fileFilters/Second/Mine"})).is_err());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The system-wide Info folder is read under the user's.
+#[test]
+fn the_users_info_files_win_over_the_system_wide_ones() {
+    let root = std::env::temp_dir().join(format!("glyphcraft-system-info-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let (system, user) = (root.join("system"), root.join("settings").join("Info"));
+    std::fs::create_dir_all(&system).unwrap();
+    std::fs::create_dir_all(&user).unwrap();
+    let record = |name: &str, code: &str| format!(r#"<glyphData><glyph name="{name}" unicode="{code}" category="Letter"/></glyphData>"#);
+    std::fs::write(system.join("GlyphData.xml"), record("shared", "E001")).unwrap();
+    std::fs::write(system.join("GlyphData-only.xml"), record("systemOnly", "E002")).unwrap();
+    std::fs::write(user.join("GlyphData.xml"), record("shared", "E003")).unwrap();
+    std::fs::write(system.join("Groups.plist"), "{languages = ({name = Both; list = (A);}, {name = Shared; list = (C);});}").unwrap();
+    std::fs::write(user.join("Groups.plist"), "{languages = ({name = Both; list = (B);});}").unwrap();
+    let mut s = Session::new();
+    assert_eq!(s.load_info(Some(&system), &root.join("settings")), Vec::<String>::new());
+    run(&mut s, "file.new", json!({}));
+    for (name, code) in [("shared", 0xE003), ("systemOnly", 0xE002)] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+        assert_eq!(s.font().unwrap().glyph(name).unwrap().unicodes, [code], "{name}");
+    }
+    for (entry, glyph) in [("languages/Both", "B"), ("languages/Shared", "C")] {
+        let found = run(&mut s, "fontView.queryGlyphs", json!({"entries": [entry]}));
+        assert_eq!(found["glyphs"], json!([glyph]), "{entry}");
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}

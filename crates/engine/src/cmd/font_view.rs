@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use glyphcraft_components::describe::any_smart;
 
-use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
+use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, FilterFile, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
@@ -194,6 +194,11 @@ fn path(p: &Params, key: &str) -> Result<Vec<String>> {
 /// The section's name at the head of a sidebar path (`filters/Folder/Name`).
 const FILTERS_SECTION: &str = "filters";
 
+/// Whether a sidebar path that starts with `section` needs what filters ask about the font.
+fn is_filter_section(section: &str) -> bool {
+    section == FILTERS_SECTION || section == "fileFilters"
+}
+
 /// A path inside the Filters section. The sidebar's form, which names the section first, is
 /// taken too, so the paths `fontView.state` lists work here unchanged.
 fn opt_filter_path(p: &Params, key: &str) -> Result<Option<Vec<String>>> {
@@ -265,6 +270,8 @@ struct Sources {
     scripts: Vec<String>,
     languages: Arc<LanguageIndex>,
     groups: Option<Arc<Groups>>,
+    /// The filter files beside the active document's source.
+    filter_files: Arc<Vec<FilterFile>>,
 }
 
 impl Sources {
@@ -274,11 +281,16 @@ impl Sources {
             scripts: visible_scripts(s)?,
             languages: s.language_index()?,
             groups: s.user_groups(),
+            filter_files: s.doc().map(|d| d.filter_files.clone()).unwrap_or_default(),
         })
     }
 
     fn catalog<'a>(&'a self, env: Env<'a>) -> Result<Catalog<'a>> {
-        let catalog = Catalog::new(env).with_filters(&self.filters).with_visible_scripts(&self.scripts).with_language_index(&self.languages);
+        let catalog = Catalog::new(env)
+            .with_filters(&self.filters)
+            .with_filter_files(&self.filter_files)
+            .with_visible_scripts(&self.scripts)
+            .with_language_index(&self.languages);
         Ok(match self.groups.as_deref() {
             Some(g) => catalog.with_groups(g),
             None => catalog,
@@ -304,7 +316,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let search = opt_search(&p)?;
     let master = p.opt_str("master")?;
     let with_sidebar = p.bool_or("sidebar", false)?;
-    let wants_filters = with_sidebar || entries.iter().any(|e| e.first().is_some_and(|s| s == "filters"));
+    let wants_filters = with_sidebar || entries.iter().any(|e| e.first().is_some_and(|s| is_filter_section(s)));
     let sources = Sources::read(s, wants_filters)?;
     // Rules, ours or a smart filter's, may ask for out-of-sync metrics keys.
     let (stale, invalid) = if rules.is_some() || wants_filters { key_problems(s)? } else { (HashSet::new(), HashSet::new()) };
@@ -361,7 +373,7 @@ fn key_problems(s: &mut Session) -> Result<(HashSet<String>, HashSet<String>)> {
 
 /// The glyphs an entry expects that the font lacks, and how many it expects in all.
 fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<(Vec<Expected>, usize)> {
-    let sources = Sources::read(s, entry.first().is_some_and(|s| s == "filters"))?;
+    let sources = Sources::read(s, entry.first().is_some_and(|s| is_filter_section(s)))?;
     let props = s.effective_props()?;
     let data = s.glyph_data()?;
     let font = s.font()?;

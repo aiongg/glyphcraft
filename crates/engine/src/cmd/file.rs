@@ -150,6 +150,7 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         warnings.extend(s.set_source_glyph_data(&files)?);
     }
+    s.load_source_filters(&path, &mut warnings)?;
     // After the glyph data beside the source is in place, so its names count.
     let renamed = if keep_names || native { 0 } else { super::import_naming::name_imported(s, &mut warnings) };
     let member = face.filter(|_| super::collection::is_collection_file(&path));
@@ -655,10 +656,14 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
         Some(path) if crate::file_access::check_read(path).is_ok() => crate::glyph_data::source_files(path, &mut warnings),
         _ => Vec::new(),
     };
+    let beside = free.clone().filter(|p| crate::file_access::check_read(p).is_ok());
     s.push_recovered(font, free, native, base, title.filter(|t| !t.trim().is_empty()));
     if !glyph_data.is_empty() {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         warnings.extend(s.set_source_glyph_data(&files)?);
+    }
+    if let Some(path) = &beside {
+        s.load_source_filters(path, &mut warnings)?;
     }
     let doc = s.doc()?;
     Ok(json!({
