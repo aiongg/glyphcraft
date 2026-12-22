@@ -239,7 +239,9 @@ fn what_differs_between_the_drawings_is_settled_for_all_of_them() {
 fn an_all_masters_edit_gives_each_layer_what_the_one_layer_command_gives_it() {
     let open = |w: f64| {
         let line = |x, y| Node::new(x, y, NodeKind::Line);
-        Path::new(false, vec![line(0.0, 0.0), line(w, 0.0), line(w, 100.0), line(w - 100.0, 0.0)])
+        // The ends lie apart on every layer: where they meet on some only, the all-masters form keeps them apart on
+        // all, unlike the one-layer command (`what_differs_between_the_drawings_is_settled_for_all_of_them`).
+        Path::new(false, vec![line(0.0, 0.0), line(w, 0.0), line(w, 100.0), line(w - 50.0, 0.0)])
     };
     let cases: [(&str, &str, Value, bool); 4] = [
         ("path.convertSegmentToCurveInAllMasters", "path.convertSegmentToCurve", json!({"segments": [[1, 1]]}), false),
