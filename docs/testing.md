@@ -296,7 +296,7 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 | `ufo2ft` (`tests/`) | ported tests of static instances, kerning, mark, cursive and `GDEF` writers, filters |
 | `glyphslib` (`tests/`) | ported tests of `.glyphs` reading, smart and corner components |
 | `fontmake` (`tests/`) | ported tests of designspace 5 builds |
-| `afdko` (`tests/`, the folders of the tools we have) | ported tests of feature files, `makeotf`, `tx`, and the outline, instance and font tools |
+| `afdko` (`tests/`, the folders of the tools we have) | ported tests of feature files (`crates/fea/src/hotconv_tests.rs`), `makeotf`, `tx`, and the outline, instance and font tools |
 | `skia-pathops`, `booleanoperations` (`tests/`) | ported tests of the boolean operations |
 
 The last five rows are other projects' test suites. Many of their files are damaged or edited by
