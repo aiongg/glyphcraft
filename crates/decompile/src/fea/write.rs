@@ -347,6 +347,8 @@ pub struct Writer<'a> {
     /// The masters of a variable font: each non-default location as feature code (`wght=1n`) and
     /// as normalized coordinates, in `fvar` order.
     masters: Vec<(String, Vec<F2Dot14>)>,
+    /// The axis tags of those locations, in `fvar` order.
+    axis_tags: Vec<String>,
     /// `GSUB` lookups reached only through feature variations that open turns into alternate
     /// layers; they are not written ([`Writer::leave_out_variations`]).
     variation_lookups: BTreeSet<u16>,
@@ -373,6 +375,7 @@ impl<'a> Writer<'a> {
             mark_class_names: HashSet::new(),
             store: None,
             masters: Vec::new(),
+            axis_tags: Vec::new(),
             variation_lookups: BTreeSet::new(),
             variation_glyphs: HashSet::new(),
             variations_done: false,
@@ -384,6 +387,7 @@ impl<'a> Writer<'a> {
     /// coordinate)` pairs in `fvar` order; the axes a master leaves at the default are written out
     /// as 0 and left out of the text.
     pub fn set_masters(&mut self, locations: &[Vec<(String, f64)>]) {
+        self.axis_tags = locations.first().map(|l| l.iter().map(|(tag, _)| tag.trim_end().to_string()).collect()).unwrap_or_default();
         self.masters = locations
             .iter()
             .filter(|location| location.iter().any(|(_, v)| *v != 0.0))
@@ -1137,8 +1141,8 @@ impl<'a> Writer<'a> {
     }
 
     /// A number that varies with the axes, `(default wght=1n:value …)`, from the variation index
-    /// `outer`, `inner` of the `GDEF` store, with the value at every master; the plain number when
-    /// no master differs. `None` when the font has no store or masters to write it with.
+    /// `outer`, `inner` of the `GDEF` store, with the value at every master and at every other place
+    /// where one of its regions peaks; the plain number when none differs. `None` when the font has no store or masters to write it with.
     fn variable_number(&mut self, base: i16, outer: u16, inner: u16) -> Option<String> {
         if self.masters.is_empty() {
             return None;
@@ -1152,6 +1156,19 @@ impl<'a> Writer<'a> {
             let delta = store.compute_delta(index, coords)?.to_f64().round();
             varies |= delta != 0.0;
             out.push_str(&format!(" {location}:{}", i64::from(base) + delta as i64));
+        }
+        self.budget.charge(crate::peaks::work(store, index)).ok()?;
+        for coords in crate::peaks::between(store, index, self.masters.iter().map(|(_, c)| c.as_slice())) {
+            let delta = store.compute_delta(index, &coords)?.to_f64().round();
+            varies = true;
+            let location: Vec<String> = self
+                .axis_tags
+                .iter()
+                .zip(&coords)
+                .filter(|(_, c)| c.to_bits() != 0)
+                .map(|(tag, c)| format!("{tag}={}n", f64::from(c.to_bits()) / 16384.0))
+                .collect();
+            out.push_str(&format!(" {}:{}", location.join(","), i64::from(base) + delta as i64));
         }
         out.push(')');
         Some(if varies { out } else { base.to_string() })

@@ -357,6 +357,19 @@ fn variable_source() -> Font {
     f
 }
 
+/// Wght 500 is normalized 0.5 and no master; the value there is not halfway between the masters'.
+#[test]
+fn a_value_that_peaks_between_the_masters_keeps_its_value_there() {
+    let mut f = variable_source();
+    Arc::make_mut(&mut f.features).features.push(entry("ss01", "pos a <0 0 (50 wght=500:75 wght=900:80) 0>;"));
+    let bytes = compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+    let ss01 = code(&d.font.features.features, "ss01");
+    assert!(ss01.contains("<0 0 (50 wght=1n:80 wght=0.5n:75) 0>"), "{ss01}");
+    // The values that change at the masters only are written without it.
+    assert!(code(&d.font.features.features, "cpsp").contains("(50 wght=1n:80)"));
+}
+
 #[test]
 fn variable_values_in_feature_code_open_as_variable_values_at_the_masters() {
     let bytes = compile_variable(&variable_source(), None, &Options::default(), &Default::default()).unwrap().compiled.bytes;

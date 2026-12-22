@@ -493,6 +493,15 @@ fn many_instances_naming_one_id_with_many_records_choose_the_record_once() {
 /// A and V in a Thin (wght 100) and a Black (900) master; `A V` kerns −50 and −100, `V A` −30
 /// at both.
 fn kerned_two_masters() -> Vec<u8> {
+    compiled(&two_kerned_masters())
+}
+
+fn compiled(f: &Font) -> Vec<u8> {
+    glyphcraft_compile::var::compile_variable(f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes
+}
+
+/// The font of [`kerned_two_masters`].
+fn two_kerned_masters() -> Font {
     let mut f = Font::new("Kern Test");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     f.masters = Arc::new(vec![
@@ -519,7 +528,22 @@ fn kerned_two_masters() -> Vec<u8> {
     {
         kerning.ltr.set(master, first, second, value);
     }
-    glyphcraft_compile::var::compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes
+    f
+}
+
+/// The pair kerns −20 at wght 500, where the masters give −75: the document has no place for it.
+#[test]
+fn kerning_that_peaks_between_the_masters_is_warned_about() {
+    let mut f = two_kerned_masters();
+    f.kerning = Arc::default();
+    let code = "pos A V (-50 wght=500:-20 wght=900:-100);";
+    Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
+    let d = decompile(&compiled(&f), None).unwrap();
+    let warned = d.warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN) && w.contains("(1 values)"));
+    // Read as kerning it is warned about; kept as feature code it holds the value.
+    assert_eq!(warned, !d.font.kerning.is_empty(), "{:?}", d.warnings);
+    assert!(warned || d.font.features.features.iter().any(|s| s.code.contains("wght=0.5n:-20")), "{:?}", d.font.features);
+    assert!(!decompile(&kerned_two_masters(), None).unwrap().warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN)));
 }
 
 #[test]
@@ -550,9 +574,9 @@ mod hinting {
     use glyphcraft_model::plist::{Str, Value};
     use glyphcraft_model::{AlignmentZone, Axis, Font, Path, Shape};
     use skrifa::MetadataProvider;
+    use skrifa::raw::FontRef;
     use skrifa::raw::ps::cff::CffFontRef;
     use skrifa::raw::types::Tag;
-    use skrifa::raw::FontRef;
 
     use super::*;
 
