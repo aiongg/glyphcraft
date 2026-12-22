@@ -1004,3 +1004,38 @@ guesses = [
   "Window commands are not offered: the engine lists only its own commands, and the window adds its own when it shows the list.",
   "The caret is a byte position in the line; a caret inside a character is refused.",
 ]
+
+[[command]]
+id = "edit.classifyClipboard"
+label = "Classify Clipboard Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text} → {flavour: glyphs|corners|attachments|attributes|drawing|infoRows|featureEntries|kerningPairs|glif|svg|json|glyphsDict|text}"
+area = "drawing"
+milestone = "M3"
+summary = "What clipboard text holds, as a query, so a host can route a paste: copied glyphs, copied corner components, copied caps, segment components or brushes, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning text, a GLIF document, an SVG document, other JSON, .glyphs text, or plain text, tested in that order."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "Kerning text without its header counts when it has a tab and reads as at least one pair; other tab-separated text is plain text.",
+]
+
+[[command]]
+id = "edit.pasteTarget"
+label = "Get Paste Target"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text?, flavour?, front: fontView|canvas|fontInfo|features|kerning|project, special?, attributes?, glyphs?, editedGlyph?, master?, targets?, points?, infoTarget?, direction?, project?} → {command, params, readsPdf?} | {dialog, params} | {refused}"
+area = "drawing"
+milestone = "M3"
+summary = "Which command a paste runs from where the person pasted, as a query. The Features sidebar pastes entries, a Font Info tab with rows pastes rows (so does a plain Paste of rows while such a tab shows), the Kerning window opens the paste-kerning dialog, a project's instance list pastes instances, Paste Attributes pastes onto the canvas targets, Paste Special opens its dialog for copied glyphs only, Font View pastes copied glyphs into the font, and the canvas pastes into the edited glyph, with the selected nodes for copied corner components and attachments. Text edit.paste cannot read on the canvas sets `readsPdf`, so a host with the clipboard's PDF pastes that. Refusals: `Paste: select a glyph first`, `Paste: the clipboard holds no copied glyphs to add to the font`, `Paste Special: the clipboard holds no copied glyphs`, `Paste Attributes: select a glyph first`."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "The refusal wording is ours, the one the window shows.",
+  "The Kerning window's direction defaults to left to right when the caller names none.",
+]
