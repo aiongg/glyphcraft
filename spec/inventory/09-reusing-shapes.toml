@@ -36,7 +36,7 @@ milestone = "M6"
 summary = "Rebuilds the current layer of each target glyph as a composite: every path and component already on the layer is removed and the components named by the glyph info database for that glyph are inserted in the database's order. With allMasters it does the same on every master layer."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
-notes = "Documented, not yet observed. The list of components comes from the glyph database, whose published data has no composition column. Open decision D6, answered by the owner (M6 plan § 7 question 3 (a)): Unicode canonical decomposition mapped to glyph names, plus our own tables for what Unicode does not decompose; a custom GlyphData.xml overrides both. See the guesses."
+notes = "Documented, not yet observed. The list of components comes from the glyph database, whose published data has no composition column. Open decision D6, answered by the owner (M6 plan § 7 question 3 (a)): Unicode canonical decomposition mapped to glyph names, plus our own tables for what Unicode does not decompose; a custom GlyphData.xml overrides both. See the guesses. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 guesses = [
   "The components are the full Unicode canonical decomposition of the glyph's code point, each code point mapped to its glyph name through the glyph database (U+0301 to acutecomb), suffixes carried over and the preferred-mark rules applied, plus our own table for glyphs Unicode does not decompose (i, j and ligatures by their name parts); the composites stored in corpus files saved by the reference app measure it (M6 plan § 5).",
   "A glyph the database cannot decompose, or one whose parts are missing from the font, is refused with a message naming the missing parts and nothing changes; running it on such a glyph in the reference app settles it.",
@@ -56,7 +56,7 @@ milestone = "M6"
 summary = "The Option-key alternate of Create Composite: replaces the shapes on all master layers of the glyph, not only the current one. The handbook gives the shortcut but no separate menu label, so the label here is ours."
 ref = "Reusing Shapes › Components › Building Composites"
 status = "handbook"
-notes = "Documented, not yet observed. Shares glyph.createComposite's code path with allMasters on."
+notes = "Documented, not yet observed. Shares glyph.createComposite's code path with allMasters on. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "glyph.addComponent"
@@ -412,7 +412,7 @@ milestone = "M6"
 summary = "Context-menu item that pins a component in place so it cannot be moved. It applies to components that are not auto-aligned."
 ref = "Reusing Shapes › Components › Locking Components"
 status = "handbook"
-notes = "Documented, not yet observed. Sets the component's `locked` flag, the same flag `path.lockPath` sets on components since M3; the two commands share one implementation. The context menu acts on the selected components that are neither locked nor aligned and hides the item when there are none (M6.34)."
+notes = "Documented, not yet observed. Sets the component's `locked` flag, the same flag `path.lockPath` sets on components since M3; the two commands share one implementation. The context menu acts on the selected components that are neither locked nor aligned and hides the item when there are none (M6.34). A locked component is not decomposed either: named by its index it is refused, and a command on a whole layer or many glyphs leaves it and lists it (component.decompose, glyph.decomposeGlyph, component.flatten). Exports ignore the lock."
 guesses = [
   "Lock Component is offered only for components that are not aligned automatically, and the command refuses an aligned component with a message; the context menu of an aligned component in the reference app settles it.",
 ]
@@ -443,13 +443,15 @@ milestone = "M6"
 summary = "Replaces every component of the glyph layer with the paths and anchors of its base glyph, descending through nested components until none remain."
 ref = "Reusing Shapes › Components › Decomposing"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. The project decided what a lock means here: a locked component stays as it is and is listed in `skipped` with its layer and its index after the command, for one glyph and for many; a layer whose components are all locked is left unchanged, without an error or an undo step. The export decomposes locked components like any other."
 guesses = [
   "The anchors that decomposition brings in are the propagated anchors the layer lacks, so mark attachment is unchanged; decomposing a composite with propagated anchors in the reference app settles it.",
   "Decomposed paths take the component's place in the shape order and the layer's hints are renumbered to keep their nodes; a hinted composite in the reference app settles it.",
   "A corner, cap, segment component or brush of a base glyph that cannot be fitted is left out of the decomposition, as the editor draws it, with a warning that names it; the reference app with a broken corner settles it.",
   "The `reversePaths` attribute of a component reverses the paths decomposition makes of it, and two nested reversals cancel. A stroked path is reversed as Reverse Contours does it, so a stroke beside its path changes sides.",
   "The export writes a glyph with a reversed component as contours that run the other way, since a TrueType composite cannot say it.",
+  "Beside a locked component that stays, every anchor the components passed on that the layer lacks is added, the locked one's included, since what a component passes on depends on those before it; decomposing a composite with one locked component in the reference app settles it.",
+  "The lock covers a component on its own layer: a locked component inside a base glyph is decomposed with it. A composite of a glyph with a locked component in the reference app settles it.",
 ]
 
 [[command]]
@@ -465,11 +467,12 @@ milestone = "M6"
 summary = "Context-menu item that turns only the selected components into their contents, one level deep: components nested inside them are kept as components."
 ref = "Reusing Shapes › Components › Decomposing"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 17:30–17:36: Decompose is listed in the context menu of a component. Its effect is not shown. Documented, not yet observed."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 17:30–17:36: Decompose is listed in the context menu of a component. Its effect is not shown. Documented, not yet observed. The project decided what a lock means here: a locked component named by its index is refused with a message, and nothing changes; without indices the locked components stay as they are and are listed in `skipped`. The context menu shows Decompose greyed out with that message while a selected component is locked."
 guesses = [
   "Decomposing one level adds no anchors to the layer; a smart component becomes its interpolated outline; corner, cap, segment and brush components inside the base glyph are applied before its paths are copied. Decomposing such components in the reference app settles it.",
   "A smart component that cannot be interpolated is decomposed from its base layer, as the editor draws it, with a warning; the reference app with incompatible pole layers settles it.",
   "The `reversePaths` attribute of the component reverses the paths it becomes; a component inside its base glyph that stays a component takes the attribute on, or loses its own, since two reversals cancel.",
+  "A component that was locked inside the base glyph comes onto the layer unlocked, since the lock held it in its own glyph; decomposing a composite of such a glyph in the reference app settles it.",
 ]
 
 [[behavior]]
@@ -1158,6 +1161,7 @@ status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
   "A rename carries the layers' poles, the values stored on every component of the glyph and the anchors named after the property (its handle anchors) to the new name; renaming a property in the reference app's settings window and saving settles it.",
+  "Refused when a locked glyph uses the smart glyph as a component whose values the change rewrites. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 
 [[command]]
@@ -1175,6 +1179,7 @@ status = "inferred"
 notes = "The handbook shows only the plus button of the Properties tab."
 guesses = [
   "Removing a property drops its pole and its handle anchor on every layer and the values stored for it on every component in the font, so adding the name again starts from the range's default; a minus button in the Properties tab of the reference app settles it.",
+  "Refused when a locked glyph uses the smart glyph as a component whose values the change rewrites. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 
 [[command]]

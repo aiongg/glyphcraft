@@ -39,7 +39,7 @@ use glyphcraft_model::{
 };
 use serde_json::{Map, Value, json};
 
-use super::common::in_range;
+use super::common::{LOCKED, in_range, only_locked};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, kind};
@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Adjust by Variation",
             ["Glyph"],
             None,
-            "{glyphs?: [name], master?: id|name|index, location: {axisTag: number}, relative?: bool = false} replace each glyph's master layer with the glyph interpolated, or extrapolated, at another design location: absolute coordinates, or offsets from the master's own location when `relative`; axes left out keep the master's value. The width, shapes, anchors and vertical metrics change; the layer keeps everything else. `master` defaults to the first master; without `glyphs`, every glyph with a layer for it. Locked glyphs, glyphs without a layer for the master and glyphs whose layers cannot interpolate are skipped with the reason; when none is left the command is refused → {master, location: {tag: number}, glyphs: [name], skipped: [{glyph, reason}]}",
+            "{glyphs?: [name], master?: id|name|index, location: {axisTag: number}, relative?: bool = false} replace each glyph's master layer with the glyph interpolated, or extrapolated, at another design location: absolute coordinates, or offsets from the master's own location when `relative`; axes left out keep the master's value. The width, shapes, anchors and vertical metrics change; the layer keeps everything else. `master` defaults to the first master; without `glyphs`, every glyph with a layer for it. Locked glyphs, glyphs without a layer for the master and glyphs whose layers cannot interpolate are skipped with the reason; when none is left the command is refused, but not when all of them are locked → {master, location: {tag: number}, glyphs: [name], skipped: [{glyph, reason}]}",
             has_doc,
             replace_with_instance
         )
@@ -505,7 +505,7 @@ fn replace_with_instance(s: &mut Session, v: &Value) -> Result<Value> {
         let mut skip = |reason: String| skipped.push(json!({"glyph": name, "reason": reason}));
         let Some(glyph) = font.glyph(name) else { continue };
         if glyph.info.locked {
-            skip("the glyph is locked".into());
+            skip(LOCKED.into());
             continue;
         }
         let Some(layer) = glyph.layer(&master_id) else {
@@ -532,7 +532,7 @@ fn replace_with_instance(s: &mut Session, v: &Value) -> Result<Value> {
             Err(e) => skip(e.to_string()),
         }
     }
-    if replaced.is_empty() {
+    if replaced.is_empty() && !only_locked(&skipped) {
         let why =
             skipped.first().and_then(|v| v.get("reason")).and_then(Value::as_str).unwrap_or("the font has no glyph with a layer for the master");
         return Err(p.bad(format!("no glyph was adjusted: {why}")));

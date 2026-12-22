@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use glyphcraft_model::{Font, Glyph, Layer, LayerAttrs};
 use serde_json::{Value, json};
 
+use super::common::skip_locked;
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind};
@@ -36,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show / Hide Layer",
             [],
             None,
-            "{glyphs: [names], layer: id, visible?: bool (default: the opposite of the first glyph's)} set whether the layer is drawn as an outline while another layer of the glyph is edited; saved with the document. Every glyph must have the layer → {glyphs: [names], layer, visible}",
+            "{glyphs: [names], layer: id, visible?: bool (default: the opposite of the first glyph's)} set whether the layer is drawn as an outline while another layer of the glyph is edited; saved with the document. Every glyph must have the layer; locked glyphs are skipped → {glyphs: [names], layer, visible, skipped: [{glyph, reason}]}",
             has_doc,
             toggle_visibility
         )
@@ -46,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New Backup Layer",
             [],
             None,
-            "{glyphs: [names], master?: id (default: the first master), from?: layer id (default: the master's layer), name?: string (default: the date and time, UTC, as 2026-10-10 14:05)} add a backup layer to each glyph: a copy of `from`, placed after that master's other layers. The new layer has the same id in every glyph → {glyphs: [names], layer: id, name, selection: {glyph, layer} (one glyph)}",
+            "{glyphs: [names], master?: id (default: the first master), from?: layer id (default: the master's layer), name?: string (default: the date and time, UTC, as 2026-10-10 14:05)} add a backup layer to each glyph: a copy of `from`, placed after that master's other layers. The new layer has the same id in every glyph; locked glyphs are skipped → {glyphs: [names], layer: id (null when every glyph is locked), name, selection: {glyph, layer} (one glyph), skipped: [{glyph, reason}]}",
             has_doc,
             add_backup_layer
         )
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete Layer",
             [],
             None,
-            "{glyphs: [names], layers: [ids]} remove the layers from each glyph that has them; every id must name a layer of at least one glyph. Master layers are refused (they go with their master) → {glyphs: [names], deleted: count}",
+            "{glyphs: [names], layers: [ids]} remove the layers from each glyph that has them; every id must name a layer of at least one glyph. Master layers are refused (they go with their master); locked glyphs are skipped → {glyphs: [names], deleted: count, skipped: [{glyph, reason}]}",
             has_doc,
             delete
         )
@@ -67,7 +68,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Layer",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer: id, name: string (1 to 255 bytes, no control characters)} rename a layer that is not a master layer, in one glyph or in several that all have it → {glyph | glyphs, layer, name}",
+            "{glyph: name | glyphs: [names], layer: id, name: string (1 to 255 bytes, no control characters)} rename a layer that is not a master layer, in one glyph or in several that all have it; a locked `glyph` is refused, one in `glyphs` skipped → {glyph | glyphs, layer, name, skipped?: [{glyph, reason}] (with `glyphs`)}",
             has_doc,
             rename
         )
@@ -78,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Layer",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer: id, toIndex: number} move a layer that is not a master layer to position `toIndex` among its master's other layers (0 is right under the master layer). With `glyphs` every glyph must have the layer, and in a glyph with fewer layers under the master it goes last, and `placed` gives each glyph's position → {glyph | glyphs, layer, index, placed?: {glyph: index}}",
+            "{glyph: name | glyphs: [names], layer: id, toIndex: number} move a layer that is not a master layer to position `toIndex` among its master's other layers (0 is right under the master layer). With `glyphs` every glyph must have the layer, and in a glyph with fewer layers under the master it goes last, and `placed` gives each glyph's position; a locked `glyph` is refused, one in `glyphs` skipped → {glyph | glyphs, layer, index, placed?: {glyph: index}, skipped?: [{glyph, reason}] (with `glyphs`)}",
             has_doc,
             reorder
         )
@@ -88,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use as Master",
             [],
             None,
-            "{glyphs: [names], layer: id, name?: string (for the new backup; default: the date and time, UTC)} restore a backup layer in each glyph: the master layer's content goes to a new backup layer in the backup's place, the backup's content becomes the master layer's, and the backup is removed. Only backup layers (no special attributes) are taken → {glyphs: [names], backup: id (the new backup layer, same in every glyph that had master content; null when none had)}",
+            "{glyphs: [names], layer: id, name?: string (for the new backup; default: the date and time, UTC)} restore a backup layer in each glyph: the master layer's content goes to a new backup layer in the backup's place, the backup's content becomes the master layer's, and the backup is removed. Only backup layers (no special attributes) are taken; locked glyphs are skipped → {glyphs: [names], backup: id (the new backup layer, same in every glyph that had master content; null when none had), skipped: [{glyph, reason}]}",
             has_doc,
             use_as_master
         )
@@ -201,28 +202,34 @@ fn fresh_id(p: &Params, font: &Font, glyphs: &[String], seed: &str) -> Result<St
         .ok_or_else(|| p.bad("could not find a free layer id"))
 }
 
-/// The glyphs a command that takes `glyph` or `glyphs` names, all existing.
-fn one_or_more(p: &Params, font: &Font) -> Result<Vec<String>> {
+/// The glyphs a command that takes `glyph` or `glyphs` changes, all existing, and the `skipped` entries of the locked
+/// ones in `glyphs`. A locked `glyph` is refused.
+fn one_or_more(p: &Params, font: &Font) -> Result<(Vec<String>, Vec<Value>)> {
     match (p.get("glyph"), p.get("glyphs")) {
         (Some(_), Some(_)) => Err(p.bad("give `glyph` or `glyphs`, not both")),
-        (None, Some(_)) => glyph_list(p, font),
+        (None, Some(_)) => {
+            let mut glyphs = glyph_list(p, font)?;
+            let skipped = skip_locked(font, &mut glyphs);
+            Ok((glyphs, skipped))
+        }
         _ => {
             let glyph = p.str("glyph")?;
-            if font.glyph(glyph).is_none() {
-                return Err(p.bad(format!("there is no glyph `{glyph}`")));
-            }
-            Ok(vec![glyph.to_string()])
+            let g = font.glyph(glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
+            crate::check_unlocked(g)?;
+            Ok((vec![glyph.to_string()], Vec::new()))
         }
     }
 }
 
-/// `reply` with `glyph`, or `glyphs` when the command was given them.
-fn with_glyphs(p: &Params, glyphs: &[String], mut reply: Value) -> Value {
+/// `reply` with `glyph`, or `glyphs` and `skipped` when the command was given a list.
+fn with_glyphs(p: &Params, glyphs: &[String], skipped: Vec<Value>, mut reply: Value) -> Value {
     if let Some(o) = reply.as_object_mut() {
-        match (glyphs, p.get("glyphs")) {
-            ([glyph], None) => o.insert("glyph".into(), json!(glyph)),
-            _ => o.insert("glyphs".into(), json!(glyphs)),
-        };
+        if let ([glyph], None) = (glyphs, p.get("glyphs")) {
+            o.insert("glyph".into(), json!(glyph));
+        } else {
+            o.insert("glyphs".into(), json!(glyphs));
+            o.insert("skipped".into(), Value::Array(skipped));
+        }
     }
     reply
 }
@@ -254,7 +261,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
 fn toggle_visibility(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("layers.toggleVisibility", p)?;
     let font = s.font()?;
-    let glyphs = glyph_list(&p, font)?;
+    let mut glyphs = glyph_list(&p, font)?;
     let id = p.str("layer")?.to_string();
     let current = |name: &str| font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == id)).map(|l| l.info.visible);
     let first = glyphs.first().map(String::as_str).unwrap_or_default();
@@ -262,22 +269,23 @@ fn toggle_visibility(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => p.bool_or("visible", true)?,
         None => !current(first).ok_or_else(|| no_layer(&p, first, &id))?,
     };
+    let skipped = skip_locked(font, &mut glyphs);
     s.edit("Show / Hide Layer", |font| {
         for name in &glyphs {
             let mut g = font.glyph_mut(name)?;
-            crate::check_unlocked(&g)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| no_layer(&p, name, &id))?;
             layer.info.visible = visible;
         }
         Ok(())
     })?;
-    Ok(json!({"glyphs": glyphs, "layer": id, "visible": visible}))
+    Ok(json!({"glyphs": glyphs, "layer": id, "visible": visible, "skipped": skipped}))
 }
 
 fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("layers.addBackupLayer", p)?;
     let font = s.font()?;
-    let glyphs = glyph_list(&p, font)?;
+    let mut glyphs = glyph_list(&p, font)?;
+    let skipped = skip_locked(font, &mut glyphs);
     let master = match p.opt_str("master")? {
         Some(id) => font.master(id).map_err(|_| p.bad(format!("there is no master `{id}`")))?.id.clone(),
         None => font.default_master()?.id.clone(),
@@ -288,7 +296,6 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
     s.edit("New Backup Layer", |font| {
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
-            crate::check_unlocked(&g)?;
             if g.layers.len() >= MAX_LAYERS {
                 return Err(p.bad(format!("glyph `{glyph}` has {} layers; at most {MAX_LAYERS} are allowed", g.layers.len())));
             }
@@ -309,7 +316,8 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    let mut v = json!({"glyphs": glyphs, "layer": id, "name": name});
+    let added = (!glyphs.is_empty()).then_some(&id);
+    let mut v = json!({"glyphs": glyphs, "layer": added, "name": name, "skipped": skipped});
     if let ([glyph], Some(o)) = (glyphs.as_slice(), v.as_object_mut()) {
         o.insert("selection".into(), json!({"glyph": glyph, "layer": id}));
     }
@@ -319,7 +327,7 @@ fn add_backup_layer(s: &mut Session, p: &Value) -> Result<Value> {
 fn delete(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("layers.delete", p)?;
     let font = s.font()?;
-    let glyphs = glyph_list(&p, font)?;
+    let mut glyphs = glyph_list(&p, font)?;
     if let Some(Value::Array(a)) = p.get("layers")
         && a.len() > MAX_LAYER_IDS
     {
@@ -342,6 +350,7 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(id) = ids.iter().find(|id| !found.contains(*id)) {
         return Err(p.bad(format!("no glyph given has a layer `{id}`")));
     }
+    let skipped = skip_locked(font, &mut glyphs);
     let deleted = s.edit("Delete Layer", |font| {
         let mut deleted = 0usize;
         for name in &glyphs {
@@ -350,24 +359,22 @@ fn delete(s: &mut Session, p: &Value) -> Result<Value> {
             if !g.layers.iter().any(|l| ids.contains(&l.id)) {
                 continue;
             }
-            crate::check_unlocked(&g)?;
             g.layers.retain(|l| !ids.contains(&l.id));
             deleted = deleted.saturating_add(before.saturating_sub(g.layers.len()));
         }
         Ok(deleted)
     })?;
-    Ok(json!({"glyphs": glyphs, "deleted": deleted}))
+    Ok(json!({"glyphs": glyphs, "deleted": deleted, "skipped": skipped}))
 }
 
 fn rename(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("layers.rename", p)?;
-    let glyphs = one_or_more(&p, s.font()?)?;
+    let (glyphs, skipped) = one_or_more(&p, s.font()?)?;
     let id = p.str("layer")?.to_string();
     let name = layer_name(&p, "name")?.ok_or_else(|| p.bad("`name` is required"))?;
     s.edit("Rename Layer", |font| {
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
-            crate::check_unlocked(&g)?;
             let layer = g.layers.iter_mut().find(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
             if layer.is_master_layer() {
                 return Err(p.bad("a master layer carries its master's name: rename the master in Font Info"));
@@ -376,12 +383,12 @@ fn rename(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    Ok(with_glyphs(&p, &glyphs, json!({"layer": id, "name": name})))
+    Ok(with_glyphs(&p, &glyphs, skipped, json!({"layer": id, "name": name})))
 }
 
 fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("layers.reorder", p)?;
-    let glyphs = one_or_more(&p, s.font()?)?;
+    let (glyphs, skipped) = one_or_more(&p, s.font()?)?;
     let several = p.get("glyphs").is_some();
     let id = p.str("layer")?.to_string();
     let to = p.opt_int("toIndex", 0, MAX_LAYERS as i64)?.ok_or_else(|| p.bad("`toIndex` is required"))?;
@@ -390,7 +397,6 @@ fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
         let mut placed = serde_json::Map::new();
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
-            crate::check_unlocked(&g)?;
             let from = g.layers.iter().position(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
             let master = match g.layers.get(from) {
                 Some(l) if l.is_master_layer() => return Err(p.bad("master layers stay at the top of their master's rows")),
@@ -418,13 +424,14 @@ fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
     if let (true, Some(o)) = (several, out.as_object_mut()) {
         o.insert("placed".into(), Value::Object(placed));
     }
-    Ok(with_glyphs(&p, &glyphs, out))
+    Ok(with_glyphs(&p, &glyphs, skipped, out))
 }
 
 fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("layers.useAsMaster", p)?;
     let font = s.font()?;
-    let glyphs = glyph_list(&p, font)?;
+    let mut glyphs = glyph_list(&p, font)?;
+    let skipped = skip_locked(font, &mut glyphs);
     let id = p.str("layer")?.to_string();
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let backup = fresh_id(&p, font, &glyphs, &id)?;
@@ -432,7 +439,6 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
         let mut kept_any = false;
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
-            crate::check_unlocked(&g)?;
             let li = g.layers.iter().position(|l| l.id == id).ok_or_else(|| no_layer(&p, glyph, &id))?;
             let chosen = g.layers.get(li).cloned().ok_or_else(|| no_layer(&p, glyph, &id))?;
             if !is_backup(&chosen) {
@@ -475,7 +481,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(kept_any)
     })?;
-    Ok(json!({"glyphs": glyphs, "backup": kept_any.then_some(backup)}))
+    Ok(json!({"glyphs": glyphs, "backup": kept_any.then_some(backup), "skipped": skipped}))
 }
 
 #[cfg(test)]

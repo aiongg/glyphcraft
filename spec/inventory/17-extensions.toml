@@ -950,10 +950,10 @@ guesses = [
 id = "plugin.lockedPathsAndGlyphs"
 area = "extensions"
 milestone = "M13"
-summary = "Filters, plug-ins and scripts can change paths that are hidden by focusing or locked, but never a locked glyph. GlyphCraft: filter modules and macros follow the engine's lock rules: a locked glyph refuses the edit with a message, while locked and hidden paths are passed to a filter module and may be changed."
+summary = "Filters, plug-ins and scripts can change paths that are hidden by focusing or locked, but never a locked glyph. GlyphCraft: filter modules and macros follow the engine's lock rules: a locked glyph refuses the edit with a message, or is skipped when it is one of several, while locked and hidden paths are passed to a filter module and may be changed."
 ref = "Editing Paths › Focusing & Locking"
 status = "handbook"
-notes = "Documented, not yet observed. plugin.runFilter refuses a run that includes a locked glyph and changes nothing."
+notes = "Documented, not yet observed. plugin.runFilter refuses a locked `glyph`; locked glyphs among `glyphs` are skipped and listed."
 
 [[command]]
 id = "plugin.runFilter"
@@ -969,9 +969,10 @@ ref = "Extensions › Plug-ins"
 status = "inferred"
 own = true
 guesses = [
-  "Without `layer` or `layers` the module runs on every master layer of each glyph; a locked glyph among `glyphs` refuses the whole run rather than being skipped.",
+  "Without `layer` or `layers` the module runs on every master layer of each glyph.",
   "With `selectionOnly`, only the paths that hold a selected node take the module's result, and the module must return the layer's shapes in their order; the reference leaves selection handling to each plug-in.",
 ]
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "plugin.reporterDrawing"

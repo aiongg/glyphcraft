@@ -135,9 +135,23 @@ pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&
         let before = s.doc()?.font.clone();
         let mut done = Vec::new();
         let mut failed = None;
+        // A step that runs once a master meets the same locked glyphs each time.
+        let mut left_out: BTreeSet<String> = BTreeSet::new();
         for (command, params) in calls {
+            let start = s.doc()?.font.clone();
             match s.execute(command, &params) {
-                Ok(_) => done.push(json!({"fix": fix, "command": command, "params": params, "checks": ids})),
+                Ok(reply) => {
+                    let locked = super::super::common::locked_glyphs(&reply);
+                    for &glyph in &locked {
+                        if left_out.insert(glyph.to_string()) {
+                            report.skip(Some(glyph), None, None, Some(fix), super::super::common::LOCKED);
+                        }
+                    }
+                    // A call that found only locked glyphs did nothing.
+                    if locked.is_empty() || !Arc::ptr_eq(&s.doc()?.font, &start) {
+                        done.push(json!({"fix": fix, "command": command, "params": params, "checks": ids}));
+                    }
+                }
                 Err(e) => {
                     failed = Some(e);
                     break;

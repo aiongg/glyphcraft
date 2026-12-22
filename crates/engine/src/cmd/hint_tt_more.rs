@@ -113,7 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Hints",
             ["Glyph", "TrueType Hinting"],
             None,
-            "{glyphs: [name] (or glyph: name), layer?: id (default: the main master's layer)} delete every TrueType instruction of that layer of each glyph, in both directions; PostScript hints stay → {glyphs: [name], removed: count}; `glyphs` lists the glyphs that had instructions",
+            "{glyphs: [name] (or glyph: name), layer?: id (default: the main master's layer)} delete every TrueType instruction of that layer of each glyph, in both directions; PostScript hints stay; a locked glyph that has instructions is refused when it is given as `glyph` and skipped in a `glyphs` list → {glyphs: [name], removed: count, skipped: [{glyph, reason}]}; `glyphs` lists the glyphs that lost instructions",
             has_doc,
             remove_hints
         )
@@ -463,10 +463,10 @@ fn move_instruction(s: &mut Session, v: &Value) -> Result<Value> {
 fn remove_hints(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.removeHints", v)?;
     let font = s.font()?;
-    let names = match (p.opt_glyphs("glyphs", font)?, p.opt_str("glyph")?) {
+    let (names, single) = match (p.opt_glyphs("glyphs", font)?, p.opt_str("glyph")?) {
         (Some(_), Some(_)) => return Err(p.bad("give `glyphs` or `glyph`, not both")),
-        (Some(names), None) => names,
-        (None, Some(name)) => vec![name.to_string()],
+        (Some(names), None) => (names, false),
+        (None, Some(name)) => (vec![name.to_string()], true),
         (None, None) => return Err(p.bad("`glyphs` is required")),
     };
     let layer = match p.opt_str("layer")? {
@@ -474,14 +474,20 @@ fn remove_hints(s: &mut Session, v: &Value) -> Result<Value> {
         None => main_master(font),
     };
     let mut targets = Vec::new();
+    let mut skipped = Vec::new();
     let mut removed = 0usize;
     crate::work::plan(names.len());
     for name in names {
         crate::work::check()?;
         crate::work::advance(1, &name);
         let target = Targets::new(p.command(), name.clone(), Some(layer.clone()));
-        let count = glyphcraft_hinting::tt_instructions(target.resolve(font)?.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
+        let r = target.resolve(font)?;
+        let count = glyphcraft_hinting::tt_instructions(r.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
         if count > 0 {
+            if r.glyph.info.locked && !single {
+                skipped.push(super::common::locked_entry(&name));
+                continue;
+            }
             removed = removed.saturating_add(count);
             targets.push((name, target));
         }
@@ -495,7 +501,7 @@ fn remove_hints(s: &mut Session, v: &Value) -> Result<Value> {
         })?;
     }
     let glyphs: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
-    Ok(json!({"glyphs": glyphs, "removed": removed}))
+    Ok(json!({"glyphs": glyphs, "removed": removed, "skipped": skipped}))
 }
 
 // ── listing ─────────────────────────────────────────────────────────────────────────────────────

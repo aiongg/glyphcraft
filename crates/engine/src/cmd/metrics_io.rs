@@ -17,6 +17,7 @@ use glyphcraft_spacing::kerning_text::{self, KerningText, MetricsLine, VERT_ORIG
 use glyphcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope, WIDTH_RANGE, metrics_source, round_half_up};
 use serde_json::{Map, Value, json};
 
+use super::common::LOCKED;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Metrics…",
             ["File", "Import"],
             None,
-            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: each direction it names, left to right for pairs without one, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. In every mode, a vertical metrics line of a kerning-text sets the layer's vertical width, vertical origin and the four vertical keys as given, after the horizontal metrics: an empty key field removes the key, and where the width or the origin is empty the layer keeps none of its own, unless BSB or TSB then differs from the line's, which sets the width or the origin that gives it. Glyphs without such a line keep their vertical metrics. Glyphs and groups the font lacks are listed → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, verticalGlyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
+            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: each direction it names, left to right for pairs without one, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. In every mode, a vertical metrics line of a kerning-text sets the layer's vertical width, vertical origin and the four vertical keys as given, after the horizontal metrics: an empty key field removes the key, and where the width or the origin is empty the layer keeps none of its own, unless BSB or TSB then differs from the line's, which sets the width or the origin that gives it. Glyphs without such a line keep their vertical metrics. Glyphs and groups the font lacks are listed. A locked glyph keeps its metrics and keys and is listed in skipped; its kerning and kerning groups are imported → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, verticalGlyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
             has_doc,
             import_metrics
         ).files(const { &[FileParam::read("file")] }),
@@ -691,7 +692,7 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
 /// Applies the metrics `source` gives to layer `master` of each glyph. A composite aligned
 /// automatically (`import.metricsBreaksAutoAlignment`) is first aligned with its new bases and the
 /// file's keys; values that differ from that switch its components' alignment off, unless `keep`
-/// (Keep Aligned Components), which leaves the glyph as it was.
+/// (Keep Aligned Components), which leaves the glyph as it was. A locked glyph is skipped.
 fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mode, scope: Option<&HashSet<String>>, keep: bool) -> Result<Value> {
     let wanted: Vec<Wanted> = match source {
         Source::Text(doc) => doc
@@ -723,6 +724,7 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
     // composite of composites comes after the composites it shows. A glyph listed twice takes
     // its last line.
     let mut last: HashMap<&str, &Wanted> = HashMap::new();
+    let mut locked: HashSet<&str> = HashSet::new();
     let mut slots: Vec<spacing::Slot> = Vec::new();
     for want in &wanted {
         if !in_scope(scope, want.glyph) {
@@ -730,6 +732,12 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
         }
         if font.glyph(want.glyph).is_none() {
             report(&mut unknown, &mut seen, want.glyph);
+            continue;
+        }
+        if font.glyph(want.glyph).is_some_and(|g| g.info.locked) {
+            if locked.insert(want.glyph) {
+                skip(&mut skipped, want.glyph, LOCKED.into());
+            }
             continue;
         }
         if last.insert(want.glyph, want).is_none() {
@@ -850,6 +858,12 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
                 report(&mut unknown, &mut seen, &want.glyph);
                 continue;
             };
+            if g.info.locked {
+                if locked.insert(want.glyph.as_str()) {
+                    skip(&mut skipped, &want.glyph, LOCKED.into());
+                }
+                continue;
+            }
             let Some(layer) = g.layers.iter().find(|l| l.id == master) else {
                 skip(&mut skipped, &want.glyph, "the glyph has no layer for this master".into());
                 continue;

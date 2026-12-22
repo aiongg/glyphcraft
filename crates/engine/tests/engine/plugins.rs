@@ -164,14 +164,19 @@ fn plugin_run_filter_on_two_glyphs_is_one_undo_step() {
 }
 
 #[test]
-fn plugin_locked_paths_and_glyphs_a_locked_glyph_or_a_failing_module_changes_nothing() {
+fn plugin_locked_paths_and_glyphs_a_locked_glyph_is_left_alone_and_a_failing_module_changes_nothing() {
     let mut s = Session::with_document();
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1"))}));
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["O"], "locked": true}));
     let start = s.font().unwrap().clone();
-    let e = err(&mut s, "plugin.runFilter", json!({"id": ID, "glyphs": ["A", "O"]}));
+    let e = err(&mut s, "plugin.runFilter", json!({"id": ID, "glyph": "O"}));
     assert!(e.contains("locked"), "{e}");
     assert_eq!(s.font().unwrap(), &start);
+    let out = run(&mut s, "plugin.runFilter", json!({"id": ID, "glyphs": ["A", "O"]}));
+    assert_eq!((&out["glyphs"], &out["skipped"]), (&json!(["A"]), &json!([{"glyph": "O", "reason": "the glyph is locked"}])));
+    assert_eq!(s.font().unwrap().glyph("O"), start.glyph("O"));
+    assert_ne!(s.font().unwrap().glyph("A"), start.glyph("A"));
+    run(&mut s, "edit.undo", json!({}));
 
     let failing = filter_returning("org.test.fails", r#"{"error":"nope"}"#);
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&failing)}));
