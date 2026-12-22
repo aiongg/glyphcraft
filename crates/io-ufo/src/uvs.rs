@@ -31,8 +31,10 @@ pub(crate) fn read(font: &mut Font, default_id: &str) -> Option<String> {
 /// held a copy. In a font that is not from UFO sources the list includes those the glyph names
 /// stand for. A kept value that says the same stays as written.
 pub(crate) fn write(lib: &mut Dict, font: &Font, master: &Master, is_default: bool) {
-    // The master's own value, kept as user data, is written with the rest of it.
-    if master.user_data.get(KEY).is_some() || !(is_default || lib.get(KEY).is_some()) {
+    // The master's own value, kept as user data, is written with the rest of it. On the default
+    // master that is a value of another form, which the font's list replaces once it has entries.
+    let own = master.user_data.get(KEY).is_some();
+    if (own && !is_default) || !(is_default || lib.get(KEY).is_some()) {
         return;
     }
     let list: Vec<_> = if is_ufo_family(font.source.format) {
@@ -40,6 +42,9 @@ pub(crate) fn write(lib: &mut Dict, font: &Font, master: &Master, is_default: bo
     } else {
         effective_variation_sequences(font).into_iter().map(|(s, _)| s).collect()
     };
+    if own && list.is_empty() {
+        return;
+    }
     if lib.get(KEY).and_then(variation_sequences_from_value).is_some_and(|kept| kept == list) {
         return;
     }
