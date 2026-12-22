@@ -13,6 +13,7 @@ use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, v
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
 
+use super::metric_defs::HintLists;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -82,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Master",
             [],
             None,
-            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font → {masters: [id]}",
+            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); the baseline stays at 0, Italic Angle takes a position from -89 to 89 degrees and no zone, a stem is from 0 to 16384 wide; `icon` is a built-in icon name or a glyph of the font → {masters: [id]}",
             has_doc,
             set
         ),
@@ -341,6 +342,11 @@ fn read_metrics(p: &Params, font: &Font) -> Result<Option<Vec<MetricEdit>>> {
         if position.is_none() && zone.is_none() {
             return Err(p.bad(format!("metric `{key}` needs a position or a zone")));
         }
+        // `font.master.get` gives every metric a zone, so the italic angle's 0 is taken back.
+        let kind = font.metrics.get(index).map_or("", |d| d.kind.as_str());
+        if let Some(problem) = super::metric_defs::misfit(kind, position.unwrap_or(0.0), zone.filter(|z| *z != 0.0)) {
+            return Err(p.bad(format!("metric `{key}`: {problem}")));
+        }
         out.push(MetricEdit { index, position, zone });
     }
     Ok(Some(out))
@@ -388,6 +394,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let metrics = read_metrics(&p, font)?;
     let stem_names: Vec<String> = font.stems.iter().enumerate().map(|(i, d)| stem_key(&d.name, i)).collect();
     let stems = read_named(&p, "stems", &stem_names, MAX_STEM_DEFS, "stem")?;
+    for (_, width) in stems.iter().flatten() {
+        super::metric_defs::stem_width(&p, *width)?;
+    }
     let number_names: Vec<String> = font.numbers.iter().map(|d| d.name.clone()).collect();
     let numbers = read_named(&p, "numbers", &number_names, MAX_METRIC_DEFS, "number")?;
     if name.is_none() && icon.is_none() && axes.is_none() && metrics.is_none() && stems.is_none() && numbers.is_none() {
@@ -396,6 +405,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let axis_count = font.axes.len();
     let ids: Vec<String> = indices.iter().filter_map(|i| font.masters.get(*i).map(|m| m.id.clone())).collect();
     s.edit("Edit Master", |font| {
+        let hints = HintLists::of(font);
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
             let Some(m) = masters.get_mut(i) else { continue };
@@ -435,7 +445,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 put(&mut m.number_values, k, v);
             }
         }
-        Ok(())
+        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
     })?;
     Ok(json!({"masters": ids}))
 }
