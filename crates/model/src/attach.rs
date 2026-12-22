@@ -244,6 +244,21 @@ pub fn is_attachment(hint: &Hint) -> bool {
     matches!(hint.kind(), Some(CAP_HINT | SEGMENT_HINT | BRUSH_HINT))
 }
 
+/// What a corner, cap, segment component or brush hint uses: its kind in messages and replies
+/// (`corner`, `cap`, `segment` or `brush`) and the glyph it names. `None` for a hint of another kind
+/// and for one that names no glyph; the hint's other keys are not read.
+pub fn used_glyph(hint: &Hint) -> Option<(&'static str, &str)> {
+    let kind = match hint.kind()? {
+        CORNER_HINT => "corner",
+        CAP_HINT => "cap",
+        SEGMENT_HINT => "segment",
+        BRUSH_HINT => "brush",
+        _ => return None,
+    };
+    let name = hint.value.as_dict()?.get("name")?.as_str().filter(|n| !n.is_empty())?;
+    Some((kind, name))
+}
+
 /// Whether `name` is a cap glyph's name: `_cap.` and at least one more character.
 pub fn is_cap_name(name: &str) -> bool {
     name.len() > CAP_PREFIX.len() && name.starts_with(CAP_PREFIX)

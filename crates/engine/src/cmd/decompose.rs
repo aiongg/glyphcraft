@@ -326,24 +326,30 @@ fn decompose_shapes(
 
 /// `shapes` (one side of `layer`) with every component of a glyph `doomed` accepts decomposed,
 /// including those that decomposing brings in from nested glyphs; other components are kept,
-/// with the transforms combined (glyph.removeGlyph with `components: "decompose"`).
+/// with the transforms combined (glyph.removeGlyph with `components: "decompose"`). Also gives the
+/// new index of each of `shapes`, `None` for a decomposed component.
 pub(crate) fn decompose_where(
     font: &Font,
     layer: &Layer,
     shapes: &[Shape],
     doomed: impl Fn(&str) -> bool,
-) -> std::result::Result<Vec<Shape>, String> {
+) -> std::result::Result<(Vec<Shape>, Vec<Option<usize>>), String> {
     let mut side = layer.clone();
     side.shapes = shapes.to_vec();
+    let mut map: Vec<Option<usize>> = (0..shapes.len()).map(Some).collect();
     let mut call = CallBudget::new();
     // Each pass descends one level of nesting.
     for _ in 0..=MAX_COMPONENT_DEPTH {
         let which: BTreeSet<usize> =
             side.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Component(c) if doomed(&c.glyph))).map(|(i, _)| i).collect();
         if which.is_empty() {
-            return Ok(side.shapes);
+            return Ok((side.shapes, map));
         }
-        side.shapes = decompose_shapes(font, &side, Some(&which), false, &mut call)?.shapes;
+        let d = decompose_shapes(font, &side, Some(&which), false, &mut call)?;
+        for slot in &mut map {
+            *slot = slot.and_then(|i| d.map.get(i).copied().flatten());
+        }
+        side.shapes = d.shapes;
     }
     Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep, or a glyph uses itself"))
 }
