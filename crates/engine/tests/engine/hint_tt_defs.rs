@@ -212,6 +212,17 @@ fn add_rename_and_remove_keep_names_unique_and_follow_every_master_and_instructi
 }
 
 #[test]
+fn get_ps_stems_turns_to_auto_an_instruction_the_new_orientation_does_not_suit() {
+    let (mut s, _) = session(&[stem(0, Direction::Horizontal), stem(1, Direction::Vertical)]);
+    // `lc bar` as an X stem suits the horizontal instruction; the standard stem of that name is a Y stem.
+    run(&mut s, "hint.tt.setStemDefinition", json!({"master": "m01", "stem": "lc bar", "orientation": "x"}));
+    let out = run(&mut s, "hint.tt.getPsStems", json!({"master": "m01"}));
+    assert_eq!(out["instructions"], json!(1));
+    let at = |stem| TtKind::Stem { stem, triple: None };
+    assert_eq!(tt(&s), [at(StemRef::Auto), at(StemRef::Index(1))]);
+}
+
+#[test]
 fn deltas_and_filters_are_refused_outside_the_main_master() {
     let (mut s, second) = session(&[]);
     let e = refused(&mut s, "hint.tt.setZone", json!({"master": second, "zone": "xHeight", "deltas": {"m01": {"12": "up"}}}));
