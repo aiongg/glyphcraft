@@ -303,6 +303,32 @@ impl Designspace {
         Ok(ds)
     }
 
+    /// The designspace static interpolation uses at the design `location`
+    /// (`masters.originAutomaticForStatic`): [`Designspace::for_discrete`], except that where the
+    /// declared origin cannot start a variable font ([`Designspace::check_variable_origin`]) the
+    /// model is anchored at the first master that can, if there is one. The second value is then
+    /// the id of the declared origin, which stays the source of everything that does not
+    /// interpolate.
+    pub fn for_static(font: &Font, location: &[f64]) -> Result<(Designspace, Option<String>), InterpError> {
+        let declared = Designspace::for_discrete(font, location)?;
+        if declared.check_variable_origin().is_ok() {
+            return Ok((declared, None));
+        }
+        let Some(anchor) = declared.masters().iter().find(|m| declared.unreached_from(&m.location.0, true).is_none()).map(|m| m.index) else {
+            return Ok((declared, None));
+        };
+        let mut anchored = Designspace::with_origin(font, anchor)?;
+        if has_discrete_axes(font) {
+            anchored.restrict(font, &discrete_limits(font, location)?)?;
+        }
+        // An axis mapping can give the new origin another range, which it may not span either.
+        if anchored.check_variable_origin().is_err() {
+            return Ok((declared, None));
+        }
+        let id = declared.origin().map(|m| m.id.clone());
+        Ok((anchored, id))
+    }
+
     /// Cuts the designspace down to `limits` (one per axis of `font`): masters and virtual
     /// masters outside are left out, pinned axes dropped and narrowed ones given their new range.
     /// The origin stays where it is when the region holds it, and otherwise moves to the master

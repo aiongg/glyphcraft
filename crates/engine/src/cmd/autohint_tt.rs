@@ -262,8 +262,8 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
 /// those of the masters interpolated at the design location `at`. When the masters state a
 /// different number of zones or stems the settings stay the layer's master's, with a warning.
 fn interpolate_tt_values(font: &Font, settings: &mut HintSettings, at: &[f64], warnings: &mut Vec<String>) {
-    let weights = Designspace::new(font)
-        .and_then(|ds| ds.location_from_design(at).and_then(|location| master_weights(&ds, &location, &InterpOptions::default())));
+    let weights = Designspace::for_static(font, at)
+        .and_then(|(ds, _)| ds.location_from_design(at).and_then(|location| master_weights(&ds, &location, &InterpOptions::default())));
     let weights = match weights {
         Ok(w) => w,
         Err(e) => {
