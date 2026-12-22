@@ -1560,44 +1560,25 @@ fn overlapping_contours_merge_in_both_flavours_unless_kept() {
     }
 }
 
-// The smallest input found on which the boolean engine loops forever (docs/plans/M3.md › M3.6,
-// spike result). Export must give up on the glyph, keep its overlaps and say so.
+// A glyph whose overlap removal runs out of time keeps its overlaps, and export says so. A zero
+// limit takes the timeout path for any input (`run_with_time_limit` does not start the
+// operation), so the test does not depend on finding an input the boolean engine cannot finish.
 #[test]
-#[ignore = "cycle 2: H.path.1 removes this glyph's overlaps in time, so no warning; needs an input that still runs out of time"]
 fn a_glyph_whose_overlap_removal_runs_out_of_time_keeps_its_overlaps_with_a_warning() {
     let mut f = Font::new("Hang Sans");
-    let n = Node::new;
-    let (on, off, line) = (NodeKind::Curve, NodeKind::OffCurve, NodeKind::Line);
-    let q = NodeKind::QCurve;
-    let first = vec![
-        n(648.0, -423.0, line),
-        n(162.0, 713.0, off),
-        n(-615.0, -1.0, off),
-        n(983.0, -825.0, on),
-        n(-978.0, 621.0, off),
-        n(216.0, -353.0, off),
-        n(-245.0, 468.0, on),
-        n(493.0, 57.0, off),
-        n(-673.0, -576.0, q),
-    ];
-    let second = vec![
-        n(-902.0, 239.0, line),
-        n(-219.0, -93.0, off),
-        n(-41.0, 59.0, off),
-        n(169.0, -315.0, on),
-        n(254.0, -315.0, line),
-        n(-374.0, -844.0, off),
-        n(273.0, 247.0, q),
-    ];
     let mut a = f.glyph_mut("A").unwrap();
-    a.layers[0].shapes.push(path(true, first));
-    a.layers[0].shapes.push(path(true, second));
+    a.layers[0].shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 400.0, 600.0)), Shape::Path(Path::rect(250.0, 300.0, 550.0, 700.0))];
     drop(a);
-    let options = Options { overlap_time_limit: std::time::Duration::from_millis(200), ..Default::default() };
+    let options = Options { overlap_time_limit: std::time::Duration::ZERO, ..Default::default() };
     let out = compile_ttf(&f, &options).unwrap();
     assert!(out.warnings.iter().any(|w| w.contains("`A` keeps its overlapping contours") && w.contains("longer than")), "{:?}", out.warnings);
     let font = FontRef::new(&out.bytes).unwrap();
     assert_eq!(drawn(&font, gid_of(&out, "A")).len(), 2);
+    // The same glyph with time to finish merges into one contour, so the count above shows the
+    // overlaps were kept.
+    let merged = compile_ttf(&f, &Options::default()).unwrap();
+    let font = FontRef::new(&merged.bytes).unwrap();
+    assert_eq!(drawn(&font, gid_of(&merged, "A")).len(), 1, "{:?}", merged.warnings);
 }
 
 #[test]
