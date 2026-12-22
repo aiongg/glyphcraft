@@ -141,6 +141,11 @@ pub struct GlyphHints {
     pub counters: Vec<HintMask>,
     /// The first element of each pair of curves joined by a flex hint.
     pub flex: Vec<ElementPos>,
+    /// With [`Options::allow_changes`], the contour order the positions above refer to: contour
+    /// `i` is input contour `order[i]`. Empty when the order is the input's.
+    pub order: Vec<usize>,
+    /// With [`Options::allow_changes`], the curves the hinter treated as lines.
+    pub lines: Vec<ElementPos>,
     /// What otfautohint would log at warning level: skipped directions, zones a glyph misses…
     pub warnings: Vec<String>,
     /// Near misses, which otfautohint logs at info level (its verbose output): stems a unit or

@@ -361,3 +361,135 @@ fn autohint_ps_run_font_hints_a_cff2_font_on_its_overlap_free_outlines() {
     assert!(!refused.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The `CFF ` table of an OpenType font.
+fn cff_table(otf: &[u8]) -> Vec<u8> {
+    FontRef::new(otf).unwrap().table_data(Tag::new(b"CFF ")).unwrap().as_bytes().to_vec()
+}
+
+/// The stems and drawing commands of glyph `gid` of a bare `CFF ` table.
+fn bare_commands(table: &[u8], gid: u32) -> Vec<String> {
+    let cff = CffFontRef::new_cff(table, 0, None).unwrap();
+    let subfont = cff.subfont(0, &[]).unwrap();
+    let mut rec = Record::default();
+    cff.evaluate_charstring(&subfont, skrifa::GlyphId::new(gid), &[], &mut rec).unwrap();
+    rec.0
+}
+
+#[test]
+fn autohint_ps_run_font_takes_a_bare_cff_table_and_writes_one() {
+    let dir = scratch("bare");
+    let mut s = session();
+    let otf = export(&mut s, false);
+    let table = cff_table(&otf);
+    let bare = dir.join("Bare.cff");
+    std::fs::write(&bare, &table).unwrap();
+
+    let r = run(&mut s, json!({"font": bare}));
+    let output = dir.join("Bare.autohinted.cff");
+    assert_eq!(r["output"], json!(output), "{r}");
+    let written = std::fs::read(&output).unwrap();
+    assert_eq!(written[..2], [1, 0], "a bare table, no sfnt around it");
+    assert_eq!(std::fs::read(&bare).unwrap(), table, "the input is left as it was");
+    let gid = FontRef::new(&otf).unwrap().charmap().map('l').unwrap().to_u32();
+    let (before, after) = (bare_commands(&table, gid), bare_commands(&written, gid));
+    assert_eq!(outline(&after), outline(&before));
+    assert!(!stems(&after).is_empty() && stems(&before).is_empty(), "{after:?}");
+
+    assert!(s.execute("autohint.ps.runFont", &json!({"font": bare, "face": 1})).is_err(), "it holds one font");
+    let dry = run(&mut s, json!({"font": bare, "dryRun": true, "output": dir.join("No.cff")}));
+    assert_eq!(dry["written"], json!(false), "{dry}");
+    assert!(!dir.join("No.cff").exists());
+}
+
+/// A Type 1 font whose `A` is a stem 80 wide and 700 high, in the plain-text form the reader
+/// takes after `eexec`.
+fn type1_text() -> String {
+    let zeros = format!("{}\n", "0".repeat(64)).repeat(8);
+    format!(
+        "%!PS-AdobeFont-1.0: HintTest-Regular 001.000\n11 dict begin\n/FontName /HintTest-Regular def\n/PaintType 0 def\n\
+/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding StandardEncoding def\n\
+/FontBBox {{0 0 700 700}} readonly def\ncurrentdict end\n%currentfile eexec\n\
+dup\n/Private 9 dict dup begin\n/RD{{string currentfile exch readstring pop}}executeonly def\n/ND{{noaccess def}}executeonly def\n\
+/NP{{noaccess put}}executeonly def\n/BlueValues [-10 0 700 710] def\n/StdHW [80] def\n/StdVW [80] def\n/lenIV 4 def\n\
+/Subrs 1 array\ndup 0 ## RD {{ return }} NP\nND\n2 index /CharStrings 2 dict dup begin\n\
+/.notdef ## RD {{ 0 500 hsbw endchar }} ND\n\
+/A ## RD {{ 0 280 hsbw 100 0 rmoveto 80 0 rlineto 0 700 rlineto -80 0 rlineto closepath endchar }} ND\n\
+end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmark currentfile closefile\n{zeros}cleartomark\n"
+    )
+}
+
+#[test]
+fn autohint_ps_run_font_writes_a_hinted_bare_cff_table_for_a_type_1_font() {
+    let dir = scratch("type1");
+    let pfa = dir.join("T.pfa");
+    std::fs::write(&pfa, type1_text()).unwrap();
+    let mut s = Session::new();
+
+    for refused in [json!({"font": pfa, "inPlace": true}), json!({"font": pfa, "face": "Other"})] {
+        assert!(s.execute("autohint.ps.runFont", &refused).is_err(), "{refused}");
+    }
+    assert_eq!(std::fs::read_to_string(&pfa).unwrap(), type1_text());
+
+    let r = run(&mut s, json!({"font": pfa}));
+    let output = dir.join("T.autohinted.cff");
+    assert_eq!(r["output"], json!(output), "{r}");
+    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("Type 1")), "{r}");
+    assert!(r["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "A"), "{r}");
+    let written = std::fs::read(&output).unwrap();
+    assert_eq!(written[..2], [1, 0]);
+    let a = bare_commands(&written, 1);
+    assert!(a.iter().any(|c| c == "vstem 100 80"), "{a:?}");
+}
+
+/// The contours a glyph's commands draw, each from its moveto, without the hints.
+fn contours(cmds: &[String]) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for c in outline(cmds) {
+        if c.starts_with("M ") {
+            out.push(Vec::new());
+        }
+        if let Some(contour) = out.last_mut() {
+            contour.push(c);
+        }
+    }
+    out
+}
+
+#[test]
+fn autohint_ps_run_font_reorders_contours_only_with_allow_changes() {
+    let dir = scratch("changes");
+    let mut s = session();
+    s.edit("contours", |font| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| Shape::Path(ModelPath::new(true, vec![n(x0, y0), n(x1, y0), n(x1, y1), n(x0, y1)]));
+        // Two boxes on their own, then a box and its counter.
+        font.glyph_mut("o")?.layer_mut("m01").unwrap().shapes = vec![
+            rect(1000.0, 1000.0, 1080.0, 1080.0),
+            rect(2000.0, 2000.0, 2080.0, 2080.0),
+            rect(0.0, 0.0, 400.0, 500.0),
+            Shape::Path(ModelPath::new(true, vec![n(80.0, 80.0), n(80.0, 420.0), n(320.0, 420.0), n(320.0, 80.0)])),
+        ];
+        Ok(())
+    })
+    .unwrap();
+    let plain = dir.join("P.otf");
+    std::fs::write(&plain, export(&mut s, false)).unwrap();
+    let drawn = contours(&glyph_commands(&std::fs::read(&plain).unwrap(), 'o'));
+    assert_eq!(drawn.len(), 4);
+
+    let entry = |r: &Value| r["hinted"].as_array().unwrap().iter().find(|h| h["glyph"] == "o").cloned().unwrap();
+    let kept = run(&mut s, json!({"font": plain, "output": dir.join("Kept.otf")}));
+    assert_eq!(entry(&kept).get("outlineChanged"), None, "{kept}");
+    assert_eq!(contours(&glyph_commands(&std::fs::read(dir.join("Kept.otf")).unwrap(), 'o')), drawn);
+
+    let r = run(&mut s, json!({"font": plain, "output": dir.join("Moved.otf"), "allowChanges": true}));
+    assert_eq!(entry(&r)["outlineChanged"], json!(true), "{r}");
+    let moved = contours(&glyph_commands(&std::fs::read(dir.join("Moved.otf")).unwrap(), 'o'));
+    assert_ne!(moved, drawn, "{r}");
+    let sorted = |mut c: Vec<Vec<String>>| {
+        c.sort();
+        c
+    };
+    assert_eq!(sorted(moved), sorted(drawn), "the same contours in another order");
+}

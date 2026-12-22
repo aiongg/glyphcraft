@@ -235,6 +235,10 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | `-v`, `--log` | `autohint.ps.diagnostics` | quiet | Verbosity, log file, near-miss reports |
 | stemhist `-z`, `-a` | `autohint.ps.reportZones`, `autohint.ps.reportStems` | stems, straight only | Zone report; include curved stems |
 
+**Compiled and font-program input** (`autohint.ps.runFont`): an OpenType `CFF ` or `CFF2` font
+keeps every other table. A bare CFF table is written bare. A Type 1 font is written as a bare CFF
+table, because Type 1 is read and not written. `-c` changes the outlines of a `CFF ` table only.
+
 ### Concepts
 
 - **Stem candidates** (`autohint.ps.stemCandidates`): opposing segment pairs, scored; widths
