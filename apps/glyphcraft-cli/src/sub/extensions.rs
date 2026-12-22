@@ -2,17 +2,16 @@
 //! Extension Manager commands (`pluginManager.list`, `pluginManager.install`,
 //! `pluginManager.reloadIndexes`, `pluginManager.remove`).
 //!
-//! The engine reads local indexes itself. This host downloads the HTTPS ones and the entry files
-//! on the engine's behalf (`glyphcraft-net`, size-capped, credentials only in a header) and hands
-//! the bytes over as `fetched` and `dataBase64`; the engine checks every entry file against the
-//! size and SHA-256 its index gives before writing anything. Installed modules live in the
-//! `Modules` folder of the settings folder, as the desktop app's do.
+//! `glyphcraft_engine::extension_sync` runs the reading, the downloads and the installs; this host
+//! gives it the fetch (`glyphcraft-net`, size-capped, credentials only in a header). The engine
+//! checks every entry file against the size and SHA-256 its index gives before writing anything.
+//! Installed modules live in the `Modules` folder of the settings folder and macros in `Macros`,
+//! as the desktop app's do.
 
 use std::path::Path;
 
-use base64::Engine as _;
 use glyphcraft_engine::Session;
-use glyphcraft_engine::extension_index::{Location, MAX_INDEX_BYTES, MAX_INDEXES, SOURCES_SETTING, parse_sources};
+use glyphcraft_engine::extension_sync::{self, Fetch, SyncOptions};
 use glyphcraft_engine::extensions;
 use serde_json::{Value, json};
 
@@ -38,7 +37,8 @@ const USAGE: &str = "\
   glyphcraft-cli extensions install ID[@VERSION]... [--index LINE]...
       Download each entry's file, check it against the size and SHA-256 its index gives, and install it.
   glyphcraft-cli extensions update [ID...] [--index LINE]...
-      Install the version an index lists for each installed module that differs (all of them without ID).
+      Install the version an index lists for each installed module or macro that differs (without ID all of them,
+      except macros you wrote or edited: name those to replace them).
   glyphcraft-cli extensions remove ID...
       Move an installed module or macro out of its folder.
 ";
@@ -70,12 +70,6 @@ fn put(value: &mut Value, key: &str, member: Value) {
         o.insert(key.to_string(), member);
     }
 }
-
-/// The largest entry file downloaded, whatever an index says: the module limit.
-const MAX_ENTRY_BYTES: usize = 32 << 20;
-
-/// A blocking download: the URL and the largest body accepted.
-type Fetch<'a> = dyn Fn(&str, usize) -> Result<Vec<u8>, String> + 'a;
 
 fn run(raw: &[String]) -> Outcome {
     run_with(raw, &|url, max| glyphcraft_net::fetch(url, max, "en"))
@@ -121,34 +115,12 @@ fn run_with(raw: &[String], fetch: &Fetch) -> Outcome {
     }
 }
 
-/// Reads the indexes (the `--index` lines, else the user's setting) with the HTTPS ones downloaded here; the engine's
-/// report. An index that cannot be read is a warning: the others still load.
+/// Reads the indexes (the `--index` lines, else the user's setting), downloading the HTTPS ones; the engine's report.
+/// An index that cannot be read is a warning: the others still load.
 fn reload(session: &mut Session, lines: &[String], fetch: &Fetch) -> Result<Value, Failure> {
-    let text = if lines.is_empty() {
-        session.settings().get(SOURCES_SETTING).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
-    } else {
-        lines.join("\n")
-    };
-    let fetched: Vec<Value> = parse_sources(&text)
-        .iter()
-        .take(MAX_INDEXES)
-        .map(|source| match Location::of_source(&source.location) {
-            Ok(Location::Https(url)) => match fetch(&url, MAX_INDEX_BYTES) {
-                Ok(bytes) => json!(base64::engine::general_purpose::STANDARD.encode(bytes)),
-                Err(e) => {
-                    io::warn(&e);
-                    Value::Null
-                }
-            },
-            _ => Value::Null,
-        })
-        .collect();
     // Updates are installed by `update` itself, on request only.
-    let mut params = json!({"fetched": fetched, "automaticUpdates": false});
-    if !lines.is_empty() {
-        put(&mut params, "indexes", json!(lines));
-    }
-    let report = io::execute(session, "pluginManager.reloadIndexes", &params)?;
+    let options = SyncOptions { indexes: (!lines.is_empty()).then_some(lines), offer_only: true };
+    let report = extension_sync::sync(session, options, fetch).map_err(|e| Failure::Failed(e.to_string()))?;
     for index in field(&report, "indexes").as_array().map(Vec::as_slice).unwrap_or_default() {
         if let Some(error) = field(index, "error").as_str() {
             io::warn(&format!("{}: {error}", field(index, "source").as_str().unwrap_or_default()));
@@ -173,6 +145,7 @@ fn list(session: &mut Session, query: Option<&str>, parsed: &args::Parsed, json:
         let text = |key: &str| field(e, key).as_str().unwrap_or_default();
         let state = match (field(e, "installed").as_bool().unwrap_or(false), field(e, "update").as_bool().unwrap_or(false)) {
             (false, _) => "not installed".to_string(),
+            (true, true) if field(e, "edited") == &json!(true) => format!("installed, your own or edited (version {} available)", text("version")),
             (true, true) => format!("installed {} (update to {} available)", text("installedVersion"), text("version")),
             (true, false) if field(e, "enabled") == &json!(false) => "installed, off".to_string(),
             (true, false) => "installed".to_string(),
@@ -195,17 +168,26 @@ fn install(session: &mut Session, fetch: &Fetch, ids: &[String], json: bool) -> 
 
 fn update(session: &mut Session, fetch: &Fetch, report: &Value, ids: &[String], json: bool) -> Outcome {
     let offered = field(report, "updates").as_array().map(Vec::as_slice).unwrap_or_default();
-    let wanted: Vec<String> =
-        if ids.is_empty() { offered.iter().filter_map(|u| field(u, "id").as_str().map(str::to_string)).collect() } else { ids.to_vec() };
+    let (edited, plain): (Vec<&Value>, Vec<&Value>) = offered.iter().partition(|u| field(u, "edited") == &json!(true));
+    let wanted: Vec<String> = if ids.is_empty() {
+        for id in edited.iter().filter_map(|u| field(u, "id").as_str()) {
+            io::note(&format!("{id}: not updated, because the macro is your own or was edited; name it to replace it"));
+        }
+        plain.iter().filter_map(|u| field(u, "id").as_str().map(str::to_string)).collect()
+    } else {
+        ids.to_vec()
+    };
     let results: Vec<Result<Value, Failure>> = wanted
         .iter()
         .map(|id| match offered.iter().find(|u| field(u, "id").as_str() == Some(id)) {
             Some(u) => install_entry(session, fetch, id, field(u, "version").as_str()),
-            None if session.extensions().registry.get(id).is_some() => Ok(json!({"id": id, "upToDate": true})),
-            None => Err(Failure::Input(format!("no module {id:?} is installed"))),
+            None if session.extensions().registry.get(id).is_some() || session.extensions().find_macro(id).is_some() => {
+                Ok(json!({"id": id, "upToDate": true}))
+            }
+            None => Err(Failure::Input(format!("no module or macro {id:?} is installed"))),
         })
         .collect();
-    if wanted.is_empty() {
+    if offered.is_empty() && wanted.is_empty() {
         io::detail("every installed extension is up to date");
     }
     finish(&wanted, &results, json, "updated")
@@ -224,32 +206,16 @@ fn finish(names: &[String], results: &[Result<Value, Failure>], json: bool, verb
     io::batch_outcome(results)
 }
 
-/// Installs the entry `id` (in `version`, else the first listed) as `pluginManager.install` does: a local file is read by
-/// the engine, one on the network is downloaded here first, within the entry's size. A module that was off stays off.
+/// Installs the entry `id` (in `version`, else the first listed), downloading its file when it is on the network. A
+/// module that was off stays off.
 fn install_entry(session: &mut Session, fetch: &Fetch, id: &str, version: Option<&str>) -> Result<Value, Failure> {
-    let found = session.extensions().indexes.iter().find_map(|l| l.index.find(id, version).map(|e| (e.clone(), l.source.clone())));
-    let Some((entry, index)) = found else {
+    if extension_sync::find_entry(session.extensions(), id, version).is_none() {
         return Err(Failure::Input(match version {
             Some(v) => format!("no extension index offers {id:?} version {v:?}"),
             None => format!("no extension index offers {id:?}"),
         }));
-    };
-    let was_off = session.extensions().registry.get(id).is_some_and(|m| !m.enabled);
-    let mut params = json!({"id": entry.id, "version": entry.version});
-    match Location::of_source(&index).map(|l| l.resolve(&entry.url)) {
-        Ok(Location::Https(url)) => {
-            let max = usize::try_from(entry.size.min(entry.kind.max_size())).unwrap_or(MAX_ENTRY_BYTES).min(MAX_ENTRY_BYTES);
-            let bytes = fetch(&url, max).map_err(Failure::Failed)?;
-            put(&mut params, "dataBase64", json!(base64::engine::general_purpose::STANDARD.encode(bytes)));
-        }
-        Ok(Location::Local(_)) => {}
-        Err(e) => return Err(Failure::Failed(e)),
     }
-    let result = io::execute(session, "pluginManager.install", &params)?;
-    if was_off {
-        io::execute(session, "plugin.setEnabled", &json!({"id": entry.id, "enabled": false}))?;
-    }
-    Ok(result)
+    extension_sync::install(session, id, version, fetch).map_err(|e| Failure::Failed(e.to_string()))
 }
 
 fn remove(session: &mut Session, ids: &[String], json: bool) -> Outcome {
@@ -272,6 +238,8 @@ mod tests {
     use std::path::PathBuf;
 
     use glyphcraft_plugins::{fixtures, sha256};
+
+    use glyphcraft_engine::extension_index::MAX_INDEX_BYTES;
 
     use super::*;
 
@@ -402,6 +370,38 @@ mod tests {
         extensions::poll_folders(session.extensions_mut());
         assert_eq!(session.extensions().registry.get(ID).map(|m| m.plugin.manifest().version.clone()).as_deref(), Some("2"));
         assert_eq!(run_with(&args(&["update", "org.test.none"]), &no_network).unwrap_err().exit_code(), 3);
+    }
+
+    #[test]
+    fn update_takes_macros_and_replaces_an_edited_one_only_by_name() {
+        let (settings, shelf) = folders("ext-cli-macros");
+        let text = |title: &str| {
+            serde_json::to_vec(&json!({"format": "glyphcraft.macro", "version": 1, "title": title, "description": "", "steps": []})).unwrap()
+        };
+        let index = shelf.join("index.json");
+        let offer = |version: &str, title: &str| {
+            let bytes = text(title);
+            std::fs::write(shelf.join("tighten.fcmacro"), &bytes).unwrap();
+            let mut e = entry(version, "tighten.fcmacro", &bytes);
+            e["id"] = json!("tighten");
+            e["kind"] = json!("macro");
+            write_index(&index, vec![e]);
+        };
+        let (dir, idx) = (settings.display().to_string(), index.display().to_string());
+        let args = |first: &[&str]| s(&[first, &["--index", &idx, "--settings-dir", &dir, "-q"]].concat());
+        let file = settings.join("Macros").join("tighten.fcmacro");
+
+        offer("1", "One");
+        run_with(&args(&["install", "tighten"]), &no_network).unwrap();
+        offer("2", "Two");
+        run_with(&args(&["update"]), &no_network).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), text("Two"));
+
+        std::fs::write(&file, text("Mine")).unwrap();
+        run_with(&args(&["update"]), &no_network).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), text("Mine"));
+        run_with(&args(&["update", "tighten"]), &no_network).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), text("Two"));
     }
 
     #[test]

@@ -30,8 +30,9 @@ use serde_json::{Map, Value, json};
 
 use super::*;
 use crate::EngineError;
-use crate::extension_index::{Entry, EntryKind};
-use crate::extensions::{self, MODULE_EXTENSION};
+use crate::extension_index::{Entry, EntryKind, Location, MAX_LANGUAGE_TAG, redact};
+use crate::extension_sync;
+use crate::extensions::{self, MODULE_EXTENSION, MacroInstall};
 use crate::macros::{self, MACRO_EXTENSION, MAX_MACRO_BYTES, Macro};
 use crate::params::{Params, TargetKind, Targets};
 
@@ -60,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Install",
             [],
             None,
-            "{id: string, version?: string, index?: path to a local extension index (default: the session's indexes), dataBase64?: the entry's file, downloaded by the desktop app} install the module or macro an index entry names: its file is read from the path the entry gives (beside a local index) or taken from dataBase64, checked against the entry's size and SHA-256, and installed as plugin.installFromFile does, replacing an installed copy. A file that does not match its entry writes nothing → as plugin.installFromFile",
+            "{id: string, version?: string, index?: path to a local extension index (default: the session's indexes), dataBase64?: the entry's file, downloaded by the host (pluginManager.downloads)} install the module or macro an index entry names: its file is read from the path the entry gives (beside a local index) or taken from dataBase64, checked against the entry's size and SHA-256, and installed as plugin.installFromFile does, replacing an installed copy; a module that was off stays off, and a file of another module is never overwritten. A file that does not match its entry, or a module with another id or kind, writes nothing → as plugin.installFromFile, with enabled: false for a module that was off",
             always,
             install_from_index
         )
@@ -71,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove",
             [],
             None,
-            "{id: module id | macro path or title} uninstall a module or forget a macro: its menu entries go, and its file moves out of its folder into the Removed folder beside it. Documents that name a removed filter module in an export parameter report it at export → {id, kind, movedTo?: path}",
+            "{id: module id | macro path or title} uninstall a module or forget a macro: its menu entries go, and its file moves out of its folder into the Removed folder beside it. Documents that name a removed filter module in an export parameter report it at export → {id, kind, movedTo?: path, warning?}",
             always,
             remove
         )
@@ -81,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Extensions",
             [],
             None,
-            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"macro\", query?: text found in the id, title, vendor or description, any case} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins) → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, enabled?, new?, file?, size?, sha256?, source: \"index\" | \"installed\" | \"folder\", index?}], count, safeMode}",
+            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
             always,
             list
         ),
@@ -162,9 +163,9 @@ fn install_from_file(s: &mut Session, v: &Value) -> Result<Value> {
 fn install(s: &mut Session, p: &Params, source: Source, name: Option<&str>, replace: bool) -> Result<Value> {
     let named = name.or(source.file_name);
     if source.bytes.starts_with(b"\0asm") || named.is_some_and(extensions::is_module_file) {
-        install_module(s, p, &source.bytes, name, source.file_name, replace)
+        install_module(s, p, &source.bytes, name, source.file_name, replace, false)
     } else if named.is_some_and(macros::is_macro_file) || source.bytes.first() == Some(&b'{') {
-        install_macro(s, p, &source.bytes, named, replace)
+        install_macro(s, p, &source.bytes, named, replace, None)
     } else {
         Err(p.bad("not a module (a .wasm file) or a macro (a .fcmacro file)"))
     }
@@ -196,22 +197,33 @@ fn folder_file_name(p: &Params, name: &str, ext: &str) -> Result<String> {
     Ok(if has_ext { name.to_string() } else { format!("{name}.{ext}") })
 }
 
-fn install_module(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, source_name: Option<&str>, replace: bool) -> Result<Value> {
+/// Installs a module's `bytes` under the file `name`, else the name it has, else `source_name`, and turns it on; with
+/// `keep_off` a module that was off stays off.
+fn install_module(
+    s: &mut Session,
+    p: &Params,
+    bytes: &[u8],
+    name: Option<&str>,
+    source_name: Option<&str>,
+    replace: bool,
+    keep_off: bool,
+) -> Result<Value> {
     let plugin = Plugin::load(bytes, Limits::default()).map_err(|e| p.bad(e.to_string()))?;
     let id = plugin.id().to_string();
     let hash = sha256::hex(bytes);
     let ext = s.extensions();
     let existing = ext.registry.get(&id).map(|m| (m.file.clone(), m.sha256.clone(), m.plugin.manifest().version.clone()));
-    // The same module again: it is only turned on.
+    let on = !keep_off || ext.registry.get(&id).is_none_or(|m| m.enabled);
+    // The same module again: its file stays.
     if let Some((Some(file), sha, _)) = &existing
         && *sha == hash
         && name.is_none_or(|n| folder_file_name(p, n, MODULE_EXTENSION).is_ok_and(|n| n == *file))
     {
         let file = file.clone();
         crate::work::seal()?;
-        s.extensions_mut().set_module_enabled(&id, true).map_err(|e| p.bad(e))?;
+        s.extensions_mut().set_module_enabled(&id, on).map_err(|e| p.bad(e))?;
         let warning = save_switches(s);
-        return Ok(installed_json(plugin.manifest(), Some(&file), None, false, warning));
+        return Ok(installed_json(plugin.manifest(), Some(&file), None, on, false, warning));
     }
     if let Some((_, _, version)) = &existing
         && !replace
@@ -229,7 +241,9 @@ fn install_module(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>,
         let ext = s.extensions_mut();
         ext.registry.install(plugin, None).map_err(|e| p.bad(e.to_string()))?;
         ext.registry.set_file(&id, None, hash).map_err(|e| p.bad(e.to_string()))?;
-        return Ok(installed_json(&manifest, None, None, replaced, None));
+        ext.registry.set_enabled(&id, on).map_err(|e| p.bad(e.to_string()))?;
+        ext.module_errors.remove(&id);
+        return Ok(installed_json(&manifest, None, None, on, replaced, None));
     };
     let old_file = existing.as_ref().and_then(|(file, _, _)| file.clone());
     let file = match (name, &old_file, source_name) {
@@ -257,6 +271,7 @@ fn install_module(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>,
     }
     registry.install(plugin, Some(file.clone())).map_err(|e| p.bad(e.to_string()))?;
     registry.set_file(&id, Some(file.clone()), hash).map_err(|e| p.bad(e.to_string()))?;
+    registry.set_enabled(&id, on).map_err(|e| p.bad(e.to_string()))?;
     crate::work::seal()?;
     glyphcraft_format::output::create_dir_all(&dir).map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))?;
     let target = dir.join(&file);
@@ -267,7 +282,9 @@ fn install_module(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>,
         ext.forget_module(&other);
     }
     ext.registry = registry;
-    ext.module_switches.insert(file.clone(), true);
+    ext.module_switches.insert(file.clone(), on);
+    // The error was the replaced copy's.
+    ext.module_errors.remove(&id);
     let mut warning = None;
     if let Some(old) = old_file.filter(|old| *old != file) {
         ext.module_switches.remove(&old);
@@ -276,7 +293,7 @@ fn install_module(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>,
         }
     }
     let warning = save_switches(s).or(warning);
-    Ok(installed_json(&manifest, Some(&file), Some(&target), existing.is_some(), warning))
+    Ok(installed_json(&manifest, Some(&file), Some(&target), on, existing.is_some(), warning))
 }
 
 /// Turns on the module file `name` of the Modules folder, installing it from there when the
@@ -292,13 +309,15 @@ fn turn_on_folder_file(s: &mut Session, p: &Params, name: &str) -> Result<Value>
         crate::work::seal()?;
         s.extensions_mut().set_module_enabled(&id, true).map_err(|e| p.bad(e))?;
         let warning = save_switches(s);
-        return Ok(installed_json(&manifest, Some(&file), Some(&dir.join(&file)), false, warning));
+        return Ok(installed_json(&manifest, Some(&file), Some(&dir.join(&file)), true, false, warning));
     }
     let bytes = read_capped(p, &dir.join(&file))?;
-    install_module(s, p, &bytes, Some(&file), None, true)
+    install_module(s, p, &bytes, Some(&file), None, true, false)
 }
 
-fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, replace: bool) -> Result<Value> {
+/// Installs a macro's `bytes` under the file `name`. `index_version`: the version of the index entry it comes from,
+/// recorded so that its updates install without asking while the user leaves the file as it is.
+fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, replace: bool, index_version: Option<&str>) -> Result<Value> {
     if bytes.len() > MAX_MACRO_BYTES {
         return Err(p.bad(format!("a macro file holds at most {} MiB", MAX_MACRO_BYTES >> 20)));
     }
@@ -314,6 +333,7 @@ fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, 
         let title = m.title.clone();
         crate::work::seal()?;
         s.extensions_mut().put_macro(file.clone(), m);
+        record_macro(s, &file, bytes, index_version);
         return Ok(json!({"kind": "macro", "id": file, "name": title, "file": file, "path": null, "enabled": true, "replaced": replaced}));
     };
     let target = dir.join(&file);
@@ -326,7 +346,34 @@ fn install_macro(s: &mut Session, p: &Params, bytes: &[u8], name: Option<&str>, 
     extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
     let title = m.title.clone();
     s.extensions_mut().put_macro(file.clone(), m);
-    Ok(json!({"kind": "macro", "id": file, "name": title, "file": file, "path": target.display().to_string(), "enabled": true, "replaced": replaced}))
+    let mut out = json!({"kind": "macro", "id": file, "name": title, "file": file, "path": target.display().to_string(), "enabled": true, "replaced": replaced});
+    if let (Some(w), Some(o)) = (record_macro(s, &file, bytes, index_version), out.as_object_mut()) {
+        o.insert("warning".into(), json!(w));
+    }
+    Ok(out)
+}
+
+/// Keeps the checksum of the macro `file` just written, and what index version it is; one from elsewhere is the
+/// user's own. Returns the problem of saving the record, if any, as a warning.
+fn record_macro(s: &mut Session, file: &str, bytes: &[u8], index_version: Option<&str>) -> Option<String> {
+    let sum = sha256::hex(bytes);
+    let ext = s.extensions_mut();
+    ext.macro_sums.insert(file.to_string(), sum.clone());
+    let changed = match index_version {
+        Some(version) => {
+            let install = MacroInstall { version: version.to_string(), sha256: sum };
+            ext.macro_installs.insert(file.to_string(), install.clone()).as_ref() != Some(&install)
+        }
+        None => ext.macro_installs.remove(file).is_some(),
+    };
+    if changed { save_macro_installs(s) } else { None }
+}
+
+/// Writes the record of installed macros to the Macros folder; the problem, if any, as a warning.
+fn save_macro_installs(s: &Session) -> Option<String> {
+    let ext = s.extensions();
+    let dir = ext.macros_dir.as_ref()?;
+    extensions::save_macro_installs(dir, &ext.macro_installs).err().map(|e| format!("the record of installed macros was not saved: {e}"))
 }
 
 /// Writes the module switches to the Modules folder; the problem, if any, as a warning.
@@ -336,10 +383,17 @@ fn save_switches(s: &Session) -> Option<String> {
     extensions::save_switches(dir, &ext.module_switches).err().map(|e| format!("the module switches were not saved: {e}"))
 }
 
-fn installed_json(m: &glyphcraft_plugins::Manifest, file: Option<&str>, path: Option<&Path>, replaced: bool, warning: Option<String>) -> Value {
+fn installed_json(
+    m: &glyphcraft_plugins::Manifest,
+    file: Option<&str>,
+    path: Option<&Path>,
+    enabled: bool,
+    replaced: bool,
+    warning: Option<String>,
+) -> Value {
     let mut out = json!({
         "kind": m.kind.name(), "id": m.id, "name": m.name, "version": m.version,
-        "file": file, "path": path.map(|p| p.display().to_string()), "enabled": true, "replaced": replaced,
+        "file": file, "path": path.map(|p| p.display().to_string()), "enabled": enabled, "replaced": replaced,
     });
     if let (Some(w), Some(o)) = (warning, out.as_object_mut()) {
         o.insert("warning".into(), json!(w));
@@ -358,14 +412,14 @@ pub(crate) fn install_from_index(s: &mut Session, v: &Value) -> Result<Value> {
             let bytes = super::plugin_manager::read_index_file(Path::new(path)).map_err(|e| p.bad(e))?;
             let index = crate::extension_index::Index::parse(&bytes).map_err(|e| p.bad(format!("{path}: {e}")))?;
             let entry = find_entry(std::slice::from_ref(&index), id, version).cloned();
-            (entry, Some(path.to_string()))
+            (entry, Some(Location::Local(PathBuf::from(path))))
         }
         None => {
             let ext = s.extensions();
             let found =
                 ext.indexes.iter().find_map(|l| find_entry(std::slice::from_ref(&l.index), id, version).map(|e| (e.clone(), l.source.clone())));
             match found {
-                Some((entry, source)) => (Some(entry), Some(source)),
+                Some((entry, source)) => (Some(entry), Some(Location::of_source(&source).map_err(|e| p.bad(e))?)),
                 None => (None, None),
             }
         }
@@ -376,16 +430,17 @@ pub(crate) fn install_from_index(s: &mut Session, v: &Value) -> Result<Value> {
     })?;
     let bytes = match p.opt_str("dataBase64")? {
         Some(data) => decode_base64(&p, data)?,
-        None => read_entry_file(&p, &entry, source.as_deref())?,
+        None => read_entry_file(&p, &entry, source.as_ref())?,
     };
     verify_download(&entry, &bytes).map_err(|e| p.bad(e))?;
     let file_name = entry.url.rsplit(['/', '\\']).next().filter(|n| !n.is_empty() && !n.contains(['?', '#']));
     if entry.kind == EntryKind::Macro {
         // Named after the entry's id, so the listing and Remove find it by that id.
-        let name = format!("{}.{MACRO_EXTENSION}", entry.id);
-        return install_macro(s, &p, &bytes, Some(&name), true);
+        let name = extension_sync::macro_file(&entry.id);
+        return install_macro(s, &p, &bytes, Some(&name), true, Some(&entry.version));
     }
-    let plugin_kind = Plugin::load(&bytes, Limits::default()).map_err(|e| p.bad(e.to_string()))?.kind();
+    let plugin = Plugin::load(&bytes, Limits::default()).map_err(|e| p.bad(e.to_string()))?;
+    let plugin_kind = plugin.kind();
     if entry_kind_name(entry.kind) != plugin_kind.name() {
         return Err(p.bad(format!(
             "the index lists {:?} as a {} module, but the file is a {} module",
@@ -394,7 +449,30 @@ pub(crate) fn install_from_index(s: &mut Session, v: &Value) -> Result<Value> {
             plugin_kind.name()
         )));
     }
-    install_module(s, &p, &bytes, None, file_name.filter(|n| extensions::is_module_file(n)), true)
+    if plugin.id() != entry.id {
+        return Err(p.bad(format!("the index lists module {:?}, but the file holds module {:?}", entry.id, plugin.id())));
+    }
+    let name = free_module_name(s, &p, &entry.id, file_name.filter(|n| extensions::is_module_file(n)))?;
+    install_module(s, &p, &bytes, name.as_deref(), None, true, true)
+}
+
+/// The file name for the module `id` from an index: `None` when it is installed from a file already (it keeps that
+/// one), else the first of `file_name` and the id that no file in the Modules folder has, so an index never overwrites
+/// another module.
+fn free_module_name(s: &Session, p: &Params, id: &str, file_name: Option<&str>) -> Result<Option<String>> {
+    let ext = s.extensions();
+    let Some(dir) = &ext.modules_dir else { return Ok(None) };
+    if ext.registry.get(id).is_some_and(|m| m.file.is_some()) {
+        return Ok(None);
+    }
+    let names = file_name.into_iter().chain([id]).filter_map(|n| folder_file_name(p, n, MODULE_EXTENSION).ok());
+    let mut free = names.filter(|n| ext.registry.by_file(n).is_none() && !dir.join(n).exists());
+    match free.next() {
+        Some(name) => Ok(Some(name)),
+        None => Err(p.bad(format!(
+            "module {id:?} has no free file name in the Modules folder: a file that holds another module, or cannot be loaded, has it"
+        ))),
+    }
 }
 
 /// The first entry with `id` (and `version`, when given) in `indexes`.
@@ -402,18 +480,13 @@ fn find_entry<'a>(indexes: &'a [crate::extension_index::Index], id: &str, versio
     indexes.iter().flat_map(|i| &i.entries).find(|e| e.id == id && version.is_none_or(|v| e.version == v))
 }
 
-/// Reads the file of a local index entry: a path, absolute or beside the index file.
-fn read_entry_file(p: &Params, entry: &Entry, index: Option<&str>) -> Result<Vec<u8>> {
-    let url = entry.url.as_str();
-    if url.starts_with("https://") || url.starts_with("http://") || index.is_some_and(|i| i.starts_with("https://")) {
-        return Err(p.bad(format!("{:?} is on the network: the desktop app downloads it and passes it as dataBase64", entry.id)));
+/// Reads the file of an entry of the local index `index`: a path, absolute or beside the index file. An entry of an
+/// HTTPS index never names a file on this computer.
+fn read_entry_file(p: &Params, entry: &Entry, index: Option<&Location>) -> Result<Vec<u8>> {
+    match index.map(|i| i.resolve(&entry.url)) {
+        Some(Location::Local(path)) => read_capped(p, &path),
+        _ => Err(p.bad(format!("{:?} is on the network: the host downloads it and passes it as dataBase64", entry.id))),
     }
-    let path = PathBuf::from(url.strip_prefix("file://").unwrap_or(url));
-    let path = match index.map(Path::new).and_then(Path::parent) {
-        Some(dir) if path.is_relative() => dir.join(path),
-        _ => path,
-    };
-    read_capped(p, &path)
 }
 
 /// Checks downloaded bytes against the entry's size and SHA-256.
@@ -466,8 +539,13 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         Some(dir) if dir.join(&path).exists() => Some(extensions::move_out_of_folder(dir, &path).map_err(EngineError::Io)?),
         _ => None,
     };
+    let recorded = s.extensions().macro_installs.contains_key(&path);
     s.extensions_mut().forget_macro(&path);
-    Ok(json!({"id": path, "kind": "macro", "movedTo": moved.map(|p| p.display().to_string())}))
+    let mut out = json!({"id": path, "kind": "macro", "movedTo": moved.map(|p| p.display().to_string())});
+    if recorded && let (Some(w), Some(o)) = (save_macro_installs(s), out.as_object_mut()) {
+        o.insert("warning".into(), json!(w));
+    }
+    Ok(out)
 }
 
 // ── Listing and info ────────────────────────────────────────────────────────────────────────────
@@ -484,6 +562,10 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     {
         return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\" or \"macro\", not {k:?}")));
     }
+    let language = p.opt_str("language")?.unwrap_or("en");
+    if language.chars().count() > MAX_LANGUAGE_TAG {
+        return Err(p.bad(format!("`language` is a language tag of at most {MAX_LANGUAGE_TAG} characters")));
+    }
     let query = p.opt_str("query")?.map(|q| q.chars().take(MAX_QUERY_CHARS).collect::<String>().to_lowercase());
     let ext = s.extensions();
     let mut entries = Vec::new();
@@ -491,44 +573,74 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     // Macros of the Macros folder that an index entry stands for, so they are listed once.
     let mut covered = BTreeSet::new();
     for loaded in &ext.indexes {
+        let location = Location::of_source(&loaded.source).ok();
+        let shown = redact(&loaded.source);
         for e in &loaded.index.entries {
             if !ids.insert(e.id.clone()) {
                 continue;
             }
             let mut row = json!({
-                "id": e.id, "kind": entry_kind_name(e.kind), "title": e.title("en"), "vendor": e.vendor, "version": e.version,
-                "description": e.descriptions.get("en").cloned().unwrap_or_default(), "size": e.size, "sha256": e.sha256,
-                "source": "index", "index": crate::extension_index::redact(&loaded.source),
+                "id": e.id, "kind": entry_kind_name(e.kind), "title": e.title(language), "vendor": e.vendor, "version": e.version,
+                "description": e.description(language), "size": e.size, "sha256": e.sha256, "source": "index", "index": shown,
             });
-            let installed = if e.kind == EntryKind::Macro {
-                ext.find_macro(&e.id).map(|(path, _)| {
-                    covered.insert(path.to_string());
-                    None
-                })
-            } else {
-                ext.registry.get(&e.id).map(Some)
-            };
             if let Some(o) = row.as_object_mut() {
-                o.insert("installed".into(), json!(installed.is_some()));
-                if let Some(Some(m)) = installed {
-                    let version = &m.plugin.manifest().version;
-                    o.insert("installedVersion".into(), json!(version));
-                    o.insert("update".into(), json!(*version != e.version));
+                for (key, link) in [("homepage", &e.homepage), ("funding", &e.funding)] {
+                    if let Some(link) = link {
+                        o.insert(key.into(), json!(link));
+                    }
+                }
+                if let Some(location) = &location {
+                    o.insert("network".into(), json!(matches!(location.resolve(&e.url), Location::Https(_))));
+                    if let Some(shot) = &e.screenshot {
+                        let shot = match location.resolve(shot) {
+                            Location::Https(url) => redact(&url),
+                            Location::Local(path) => path.display().to_string(),
+                        };
+                        o.insert("screenshot".into(), json!(shot));
+                    }
+                }
+                let installed = if e.kind == EntryKind::Macro {
+                    let found = ext.find_macro(&e.id).map(|(path, _)| path);
+                    if let Some(path) = found {
+                        covered.insert(path.to_string());
+                        let update = extension_sync::macro_to_update(ext, e);
+                        o.insert("update".into(), json!(update.is_some()));
+                        o.insert("edited".into(), json!(update == Some(true)));
+                        o.insert("file".into(), json!(path));
+                        if let Some(version) = extension_sync::macro_version(ext, path) {
+                            o.insert("installedVersion".into(), json!(version));
+                        }
+                    }
+                    found.is_some()
+                } else if let Some(m) = ext.registry.get(&e.id) {
+                    o.insert("installedVersion".into(), json!(m.plugin.manifest().version));
+                    o.insert("update".into(), json!(extension_sync::module_to_update(ext, e).is_some()));
                     o.insert("enabled".into(), json!(m.enabled));
                     o.insert("new".into(), json!(m.new));
                     o.insert("file".into(), json!(m.file));
-                }
+                    if let Some(error) = ext.module_errors.get(&e.id) {
+                        o.insert("lastError".into(), json!(error));
+                    }
+                    true
+                } else {
+                    false
+                };
+                o.insert("installed".into(), json!(installed));
             }
             entries.push(row);
         }
     }
     for m in ext.registry.list().iter().filter(|m| !ids.contains(m.plugin.id())) {
         let man = m.plugin.manifest();
-        entries.push(json!({
+        let mut row = json!({
             "id": man.id, "kind": man.kind.name(), "title": man.name, "vendor": man.author, "version": man.version,
             "description": man.description, "installed": true, "enabled": m.enabled, "new": m.new, "file": m.file,
             "size": m.plugin.size(), "sha256": m.sha256, "source": "installed",
-        }));
+        });
+        if let (Some(error), Some(o)) = (ext.module_errors.get(&man.id), row.as_object_mut()) {
+            o.insert("lastError".into(), json!(error));
+        }
+        entries.push(row);
     }
     for e in ext.macros.iter().filter(|e| e.error.is_none() && !ids.contains(&e.path) && !covered.contains(&e.path)) {
         entries.push(json!({
@@ -548,7 +660,10 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
         let query_ok = query.as_deref().is_none_or(|q| ["id", "title", "vendor", "description"].iter().any(|key| text(row, key).contains(q)));
         state_ok && kind_ok && query_ok
     });
-    Ok(json!({"count": entries.len(), "entries": entries, "safeMode": ext.safe_mode}))
+    let modules = ext.module_failures.iter().map(|(file, error)| json!({"file": file, "kind": "module", "error": error}));
+    let macros = ext.macros.iter().filter_map(|e| Some(json!({"file": e.path, "kind": "macro", "error": e.error.as_ref()?})));
+    let failed: Vec<Value> = modules.chain(macros).collect();
+    Ok(json!({"count": entries.len(), "entries": entries, "failed": failed, "safeMode": ext.safe_mode}))
 }
 
 fn info(s: &mut Session, v: &Value) -> Result<Value> {

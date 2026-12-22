@@ -4,12 +4,14 @@
 //! Downloads use a Rust HTTPS client (rustls). Only `https://` is allowed, for the request and
 //! for every redirect. The user name and password of an index URL go in the `Authorization`
 //! header, never in the address the client sees, so no error text or log line carries them; a
-//! redirect keeps them only to the same host. Each download has a size cap, a connection timeout
+//! redirect keeps them only to the same host. Each download has a size cap (on the decoded body
+//! too), a connection timeout
 //! and an overall timeout. [`fetch_with`] can also allow plain `http://` to a loopback address
 //! (no redirects then), for tests and local index servers. The browser build has no HTTPS
 //! client: there every download fails with a message.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
+use std::io::Read as _;
 use std::time::Duration;
 
 /// Seconds allowed to connect.
@@ -63,10 +65,15 @@ fn download(scheme: &str, address: &str, credentials: Option<&str>, max: usize, 
     let failed = |e: ureq::Error| format!("{shown}: {}", e.to_string().chars().take(MAX_ERROR_CHARS).collect::<String>());
     let mut response = request.call().map_err(failed)?;
     let limit = u64::try_from(max).unwrap_or(u64::MAX);
-    response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| match e {
-        ureq::Error::BodyExceedsLimit(_) => format!("{shown}: larger than {max} bytes"),
-        e => failed(e),
-    })
+    // The client's limit counts the bytes on the wire; the second one counts them after the client has undone a
+    // `Content-Encoding`, which a build of it with compression does.
+    let mut body = Vec::new();
+    let read = response.body_mut().with_config().limit(limit).reader().take(limit.saturating_add(1)).read_to_end(&mut body);
+    match read.map_err(ureq::Error::from) {
+        Ok(_) if body.len() <= max => Ok(body),
+        Ok(_) | Err(ureq::Error::BodyExceedsLimit(_)) => Err(format!("{shown}: larger than {max} bytes")),
+        Err(e) => Err(failed(e)),
+    }
 }
 
 /// Whether the host of `rest` (an address after `http://`) is a loopback name.
