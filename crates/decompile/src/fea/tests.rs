@@ -1,5 +1,6 @@
+use glyphcraft_compile::var::compile_variable;
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Font, Localized, Snippet};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, Shape, Snippet};
 
 use super::*;
 
@@ -316,4 +317,60 @@ fn a_kern_entry_turned_back_on_kerns_each_pair_once() {
     let back = crate::decompile(&again, None).unwrap();
     assert_eq!(back.font.kerning.ltr.get("m01", "A", "V"), Some(-80.0));
     assert!(code(&back.font.features.features, "kern").contains("pos T'"), "{:#?}", back.font.features);
+}
+
+/// Thin (wght 100) and Black (900) with the glyphs the variable feature code below names.
+fn variable_source() -> Font {
+    let mut f = Font::new("Variable Code");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+    ]);
+    let layer = |master: &str, width: f64| {
+        let mut l = Layer::new(master, width);
+        l.id = master.into();
+        l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, width / 2.0, 700.0))];
+        l
+    };
+    let glyph = |name: &str, unicode: u32, thin: f64, black: f64| {
+        let mut g = Glyph::new(name);
+        g.unicodes = if unicode == 0 { Vec::new() } else { vec![unicode] };
+        g.layers = vec![layer("thin", thin), layer("black", black)];
+        Arc::new(g)
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![
+        glyph("a", 0x61, 300.0, 500.0),
+        glyph("b", 0x62, 300.0, 500.0),
+        glyph("a_b", 0, 600.0, 1000.0),
+        glyph("acutecomb", 0x301, 100.0, 140.0),
+    ]);
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "shared",
+        "markClass acutecomb <anchor 0 500> @TOP;\n\
+         table GDEF { GlyphClassDef [a b], [a_b], [acutecomb], ; LigatureCaretByPos a_b (300 wght=900:340); } GDEF;",
+    ));
+    features.features.push(entry("cpsp", "pos a <0 0 (50 wght=900:80) 0>;\npos a b <0 0 (10 wght=900:40) 0>;"));
+    features.features.push(entry("mark", "pos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
+    f
+}
+
+#[test]
+fn variable_values_in_feature_code_open_as_variable_values_at_the_masters() {
+    let bytes = compile_variable(&variable_source(), None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+    let fea = &d.font.features;
+    // The black master is at normalized 1; each value is its default and the value there.
+    let cpsp = code(&fea.features, "cpsp");
+    assert!(cpsp.contains("<0 0 (50 wght=1n:80) 0>"), "{cpsp}");
+    assert!(cpsp.contains("<0 0 (10 wght=1n:40) 0>"), "{cpsp}");
+    assert!(code(&fea.features, "mark").contains("<anchor (250 wght=1n:300) 500>"), "{fea:#?}");
+    assert!(code(&fea.prefixes, PREFIX).contains("LigatureCaretByPos a_b (300 wght=1n:340)"), "{fea:#?}");
+    assert!(!d.warnings.iter().any(|w| w.contains("variation index") || w.contains("device table")), "{:?}", d.warnings);
+
+    // Compiled again, the code gives the same variable values.
+    let again = compile_variable(&d.font, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+    let reopened = crate::decompile(&again, None).unwrap();
+    assert_eq!(reopened.font.features, d.font.features);
 }

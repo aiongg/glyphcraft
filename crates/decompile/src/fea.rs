@@ -102,7 +102,8 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
     }
     let kerning_read = !d.font.kerning.is_empty() && !d.warnings.iter().any(|w| PARTIAL_KERNING.iter().any(|p| w.contains(p)));
     let not_written = |d: &mut Decompiled, e: FeaError| d.warnings.push(format!("the layout tables were not turned into feature code: {e}"));
-    let mut rebuilt = match rebuild(font, &names, kerning_read, false) {
+    let masters = master_locations(font, d);
+    let mut rebuilt = match rebuild(font, &names, &masters, kerning_read, false) {
         Ok(r) => r,
         Err(e) => return not_written(d, e),
     };
@@ -110,7 +111,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
     // kern entry then leaves out the pair lookups the kerning was read from: turned back on, it
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
-        rebuilt = match rebuild(font, &names, kerning_read, true) {
+        rebuilt = match rebuild(font, &names, &masters, kerning_read, true) {
             Ok(r) => r,
             Err(e) => return not_written(d, e),
         };
@@ -262,6 +263,35 @@ fn split_point(seq: &[Id], owner: &dyn Fn(&Id) -> Option<T4>) -> usize {
     k
 }
 
+/// The opened variable font's masters as normalized locations: a coordinate per `fvar` axis,
+/// with the axis tag. Empty for a static font. The coordinates are the F2Dot14 values the font's
+/// regions use: the document stores each design coordinate to three decimals, and rounding to
+/// the F2Dot14 grid gives the font's own peak back.
+fn master_locations(font: &FontRef, d: &Decompiled) -> Vec<Vec<(String, f64)>> {
+    let Ok(fvar) = font.fvar() else { return Vec::new() };
+    let Ok(axes) = fvar.axes() else { return Vec::new() };
+    d.font
+        .masters
+        .iter()
+        .map(|m| {
+            axes.iter()
+                .zip(&m.location)
+                .map(|(a, design)| {
+                    let (min, default, max) = (a.min_value().to_f64(), a.default_value().to_f64(), a.max_value().to_f64());
+                    let n = if *design < default && default > min {
+                        (design - default) / (default - min)
+                    } else if *design > default && max > default {
+                        (design - default) / (max - default)
+                    } else {
+                        0.0
+                    };
+                    (a.axis_tag().to_string(), (n.clamp(-1.0, 1.0) * 16384.0).round() / 16384.0)
+                })
+                .collect()
+        })
+        .collect()
+}
+
 /// How the lookups are laid out.
 struct Plan {
     /// Lookups written inside a feature, with that feature.
@@ -275,8 +305,9 @@ struct Plan {
 /// Lays out the entries. `kerning_read`: the document's kerning was read in full from the
 /// `kern` feature's pair lookups. `kerning_stays`: the kerning stays whatever those lookups hold,
 /// so they are left out of the code even when the kerning gives them back only in part.
-fn rebuild(font: &FontRef, names: &[String], kerning_read: bool, kerning_stays: bool) -> Result<Rebuilt, FeaError> {
+fn rebuild(font: &FontRef, names: &[String], masters: &[Vec<(String, f64)>], kerning_read: bool, kerning_stays: bool) -> Result<Rebuilt, FeaError> {
     let mut w = Writer::new(names);
+    w.set_masters(masters);
     let mut layout: Layout = w.read(font, &ReadOptions { set_names: true, ..ReadOptions::ALL })?;
     let variable = font.fvar().is_ok();
     let kinds: HashMap<Id, u16> = layout.lookups.iter().map(|l| ((l.table, l.index), l.kind)).collect();
