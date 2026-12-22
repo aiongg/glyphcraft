@@ -323,3 +323,33 @@ fn compatibility_dates_alignment_corners_and_glyph_data_attributes() {
     assert_eq!(run(&font, &data, "glyphDataEntryString contains \"name=\\\"A\\\"\""), ["A"]);
     assert_eq!(run(&font, &data, "glyphDataEntryString beginswith \"<glyph unicode=\\\"0041\\\" name=\\\"A\\\" category=\\\"Letter\\\"\""), ["A"]);
 }
+
+#[test]
+fn digit_and_word_classes_are_ascii() {
+    let (mut font, data) = (font(), data());
+    for (name, note) in [("a", "7"), ("b", "\u{663}"), ("c", "x_9"), ("d", "\u{e9}"), ("f", "-")] {
+        font.glyph_mut(name).unwrap().info.note = note.into();
+    }
+    // In the predicate's text a backslash is written twice.
+    assert_eq!(run(&font, &data, r#"note matches "\\d""#), ["a"], "the Arabic-Indic three is no digit");
+    assert_eq!(run(&font, &data, r#"note matches "[\\d]+""#), ["a"]);
+    assert_eq!(run(&font, &data, r#"note matches "\\w+" AND note != "done""#), ["a", "c"]);
+    assert_eq!(run(&font, &data, r#"note matches "\\D""#), ["b", "d", "f"]);
+    assert_eq!(run(&font, &data, r#"note matches "\\W""#), ["b", "d", "f"]);
+    for (pattern, text, matches) in [
+        // Ignoring case adds no letter to a set outside brackets.
+        (r"\w", "\u{212a}", false),
+        (r"\w", "\u{17f}", false),
+        (r"\W", "\u{212a}", true),
+        (r"\w+", "Ab", true),
+        // An escaped backslash before a `d`, and brackets holding a `]`.
+        (r"\\d", "\\d", true),
+        (r"\\d", "7", false),
+        (r"[]\d]+", "]7", true),
+        (r"[^]\d]", "7", false),
+        (r"[^\w]", "\u{e9}", true),
+    ] {
+        assert_eq!(Pattern::new(pattern, true).unwrap().is_match(text), matches, "{pattern} on {text:?}");
+    }
+    assert_eq!(Replacement::new(r"(\d)", r"<\1>", false).unwrap().apply("a1\u{663}"), "a<1>\u{663}");
+}

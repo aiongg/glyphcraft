@@ -2065,6 +2065,15 @@ mod ps_hints_export {
         sink
     }
 
+    /// Whether the charstring of `glyph` holds a flex operator (`12 34` to `12 37`).
+    fn charstring_has_flex(out: &Compiled, glyph: &str) -> bool {
+        let font = FontRef::new(&out.bytes).unwrap();
+        let table = font.table_data(Tag::new(b"CFF ")).unwrap();
+        let cff = CffFontRef::new_cff(table.as_bytes(), 0, None).unwrap();
+        let charstring = cff.charstrings().get(gid_of(out, glyph).to_u32() as usize).unwrap();
+        charstring.windows(2).any(|w| w[0] == 12 && (34..=37).contains(&w[1]))
+    }
+
     /// Two masters whose `A` is a box moved between them; the first master's `A` carries a
     /// horizontal stem from its bottom-left node to the number 80, a vertical stem stored right
     /// to left between nodes, and a top ghost on its top-left node; the second master's `A` a
@@ -2262,6 +2271,42 @@ mod ps_hints_export {
         let no_flex = glyphcraft_autohint::Options { no_flex: true, ..Default::default() };
         let hints = crate::cff_hints::autohinted("flexdip", &path, &dict, &no_flex, &mut warnings);
         assert!(hints.is_none_or(|h| h.flex.is_empty()));
+    }
+
+    /// Flex needs no hinting: the exporter adds it wherever the outline qualifies.
+    #[test]
+    fn a_cupped_serif_exported_with_autohint_off_has_flex() {
+        use glyphcraft_model::{Node, NodeKind};
+        let mut f = hinted();
+        // A box whose top is a shallow dip of two curves (the port's flex sample).
+        let line = |x, y| Node::new(x, y, NodeKind::Line);
+        let off = |x, y| Node::new(x, y, NodeKind::OffCurve);
+        let curve = |x, y| Node::new(x, y, NodeKind::Curve);
+        let nodes = vec![
+            line(0.0, 0.0),
+            line(600.0, 0.0),
+            line(600.0, 100.0),
+            off(500.0, 95.0),
+            off(400.0, 95.0),
+            curve(300.0, 95.0),
+            off(200.0, 95.0),
+            off(100.0, 95.0),
+            curve(0.0, 100.0),
+        ];
+        {
+            let mut g = f.glyph_mut("I").unwrap();
+            g.layers[0].shapes = vec![Shape::Path(Path::new(true, nodes))];
+            g.layers[0].info.hints.clear();
+        }
+        let off_options = Options::default();
+        let out = compile(&f, &Target::Master("m01".into()), Flavour::Cff, &off_options).unwrap();
+        let hints = stems(&out, "I");
+        assert!(hints.h.is_empty() && hints.v.is_empty(), "no stems without autohinting: {hints:?}");
+        assert!(charstring_has_flex(&out, "I"), "the two curves are written as flex");
+        assert!(!charstring_has_flex(&out, "A"), "straight lines have none");
+        int_param(&mut f, "Export PostScript Hints", 0);
+        let out = compile(&f, &Target::Master("m01".into()), Flavour::Cff, &off_options).unwrap();
+        assert!(!charstring_has_flex(&out, "I"));
     }
 
     #[test]

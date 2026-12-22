@@ -12,7 +12,7 @@
 //! | stems | made positive (lower edge first) and rounded as the charstring stores them; a top ghost written with width −20, a bottom ghost with −21; duplicates dropped; beyond [`MAX_STEM_HINTS`] the first are kept, with a warning; then a stem whose numbers a charstring cannot hold ([`writable_stems`]) left out with a warning |
 //! | hint replacement | only when two stems of one direction overlap: masks are built along the outline (see [`masks`]) |
 //! | autohinting | skipped for a glyph whose hint-source layer has any PostScript hint, even when none of them can be written |
-//! | flex | what the autohinter finds on the outline, unless one of the glyph's masks falls between the two curves |
+//! | flex | what the autohinter finds on the outline, also for a glyph with no stem hints, unless one of the glyph's masks falls between the two curves |
 //!
 //! The autohinter ([`autohinted`]) runs on the outline as the charstring draws it, against the
 //! zones and stems of the Private dict being written ([`autohint_dict`]), with otfautohint's
@@ -109,9 +109,9 @@ pub fn master_autohint_dict(font: &Font, master: &str, warnings: &mut Vec<String
 /// The charstring hints of `glyph`, whose outline as prepared for CFF is `path`, or `None` for
 /// an unhinted charstring. `font` is the source the glyph was resolved from and `settings` the
 /// hint settings of the master or instance being built; `dict` is the autohinter's zones and
-/// stems, and `autohint` says whether autohinting is on. A hand-hinted glyph gets the flex the
-/// autohinter finds on its outline, where no mask of its own falls inside one. Warnings go to
-/// `warnings`.
+/// stems, and `autohint` says whether autohinting is on. With a `dict`, a glyph gets the flex the
+/// autohinter finds on its outline: a hand-hinted one where no mask of its own falls inside it,
+/// and one that is not hinted as flex alone. Warnings go to `warnings`.
 pub fn glyph_hints(
     font: &Font,
     settings: &HintSettings,
@@ -125,8 +125,9 @@ pub fn glyph_hints(
         return Ok(None);
     }
     if let Some(mut manual) = manual_hints(font, settings, &glyph.name, path, warnings) {
+        // Hand hints none of which can be written: no autohinting, only flex.
         if manual.is_empty() {
-            return Ok(None);
+            return Ok(dict.and_then(|dict| flex_alone(&glyph.name, path, dict)));
         }
         if let Some(dict) = dict {
             let found = autohinted(&glyph.name, path, dict, &Options::default(), &mut Vec::new()).map(|h| h.flex).unwrap_or_default();
@@ -137,9 +138,9 @@ pub fn glyph_hints(
         }
         return Ok(Some(manual));
     }
-    let Some(dict) = dict.filter(|_| autohint) else { return Ok(None) };
-    if settings.disable_autohint_glyphs.contains(&glyph.name) {
-        return Ok(None);
+    let Some(dict) = dict else { return Ok(None) };
+    if !autohint || settings.disable_autohint_glyphs.contains(&glyph.name) {
+        return Ok(flex_alone(&glyph.name, path, dict));
     }
     let drawn = charstring_path(path);
     let hints = autohinted(&glyph.name, &drawn, dict, &Options::default(), warnings);
@@ -147,6 +148,25 @@ pub fn glyph_hints(
         *path = drawn;
     }
     Ok(hints)
+}
+
+/// The flex of a glyph that gets no stem hints, with `path` rewritten as the charstring draws it
+/// when there is any; `None`, with no warning, when there is none.
+fn flex_alone(name: &str, path: &mut Vec<PathOp>, dict: &FdDict) -> Option<CharstringHints> {
+    // Flex is two curves in a row: most glyphs need no run of the autohinter.
+    if !path.windows(2).any(|pair| matches!(pair, [PathOp::CurveTo(..), PathOp::CurveTo(..)])) {
+        return None;
+    }
+    let drawn = charstring_path(path);
+    let (contours, starts) = contours(&drawn);
+    let options = Options::default();
+    let found = hint_glyph(&HintInput { name, contours: &contours, without_overlap: None, dict, options: &options }).ok()?;
+    let hints = CharstringHints { flex: charstring_hints(&found, &starts, drawn.len()).flex, ..CharstringHints::default() };
+    if hints.flex.is_empty() || hints.validate(name, &drawn).is_err() {
+        return None;
+    }
+    *path = drawn;
+    Some(hints)
 }
 
 /// `path` as the charstring draws it, which is what the autohinter must see to hint as the

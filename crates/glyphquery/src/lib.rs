@@ -33,7 +33,7 @@ pub use filters::{
     Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, remove_filter,
     rename_filter, replace_filter, validate_filters,
 };
-pub use predicate::{Attr, Expr, LayerAttr, Literal, Op, Pattern, Test, parse_predicate};
+pub use predicate::{Attr, Expr, LayerAttr, Literal, Op, Pattern, Test, ascii_classes, parse_predicate};
 pub use replace::Replacement;
 pub use rule_edit::{RuleEdit, apply_rule_edit};
 pub use rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
