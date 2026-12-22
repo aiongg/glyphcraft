@@ -175,7 +175,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
         |drawn: &Font, target: &Target, master: Option<String>, location: Location, options: &Options| -> Result<Resolved, CompileError> {
             let mut resolved = crate::drawing::resolve(drawn, target)?;
             let source_font = if master.is_some() { font } else { drawn };
-            let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, &options, &mut Vec::new())?;
+            let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, options, &mut Vec::new())?;
             let metrics = crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics;
             let normalized = designspace.to_normalized(&location)?.0;
             let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
@@ -210,14 +210,13 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     // be tidied away in one master only.
     options.components.keep_open_corners.extend(expanded.iter().cloned());
     options.cff.keep_closing = expanded;
-    let options = &options;
     let mut drawn_from = drawn_from.into_iter();
     let expanded = drawn_from.next().ok_or(CompileError::NotYetImplemented("a designspace without sources"))?;
     for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
-        gather(&expanded, &Target::Master(m.id.clone()), Some(m.id.clone()), m.location.clone(), options)?;
+        gather(&expanded, &Target::Master(m.id.clone()), Some(m.id.clone()), m.location.clone(), &options)?;
     }
     for ((at, (source, location)), drawn) in drawn_from.zip(intermediates).zip(stroked.iter().skip(designspace.masters().len())) {
-        let resolved = gather(&at, &Target::Master(drawn.master.clone()), None, location, options)?;
+        let resolved = gather(&at, &Target::Master(drawn.master.clone()), None, location, &options)?;
         sparse.push((source, at, resolved));
     }
 
