@@ -93,7 +93,8 @@ The session keeps the last 1,000 events in a ring (`crates/engine/src/events.rs`
 - `document`: a document was `opened`, `saved` or `closed`, or became the active one (`activated`).
 - `interaction`: `begun`, `previewed` (with `changes`; the previews of one drag replace each other in the ring),
   `committed` or `cancelled`.
-- `settings` (the keys changed) and `session` (extensions or glyph data changed).
+- `settings` (the keys changed) and `session` (extensions, glyph data or the edit view's switches changed; for `view`,
+  `switches` has the changed ones with their state).
 - `tool` and `selection`: recorded by a host with `Session::record_host_event`, as the headless tool driver does.
 - `error`: a failure that was not a command run.
 

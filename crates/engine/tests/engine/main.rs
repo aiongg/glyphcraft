@@ -326,6 +326,7 @@ mod variations_file;
 mod versions;
 mod vertical_metrics;
 mod view_export;
+mod view_switches;
 mod whole_file_in_place;
 mod window_commands;
 mod woff2;

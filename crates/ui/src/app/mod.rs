@@ -576,6 +576,8 @@ impl GlyphCraftApp {
                         return Err(error);
                     }
                 };
+                crate::shell::switches::mirror(self);
+                let reply = if command.id == "view.getDisplayOptions" { crate::shell::getters::display_options(self, reply) } else { reply };
                 let switched = crate::shell::tabs::follow_document(self);
                 crate::shell::tabs::upkeep::after_command(self, &command.id, &params, &reply, before, switched);
                 // A file opened anew brings back its tabs from its display strings.
@@ -613,6 +615,9 @@ impl GlyphCraftApp {
                 if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
                     return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
+                if crate::shell::switches::is_engines(&command.id) {
+                    return self.apply_now(Msg::Run(command), ask_files, origin);
+                }
                 if crate::shell::settings::ENGINE_SAMPLE_STRINGS.contains(&command.id.as_str()) {
                     let reply = self.apply_now(Msg::Run(command), ask_files, origin)?;
                     crate::shell::settings::after_sample_strings(self, &reply);
@@ -638,6 +643,8 @@ impl GlyphCraftApp {
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.
     pub fn project(&mut self) {
+        // The switches another host of the session flipped, before anything reads them.
+        crate::shell::switches::mirror(self);
         // First: the Info box reads whether the image is still selected.
         crate::canvas::images::refresh(self);
         crate::canvas::bounding_box::refresh(self);

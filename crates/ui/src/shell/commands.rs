@@ -81,7 +81,6 @@ pub const MODULES: &[Module] = &[
     crate::dialogs::glyph_picker::SHELL,
     super::font_info_masters::MODULE,
     super::show_all_masters::MODULE,
-    super::compatibility::MODULE,
     crate::canvas::text::features::MODULE,
     crate::dialogs::sample_strings::MODULE,
     crate::dialogs::find_glyphs::MODULE,
@@ -109,6 +108,9 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
 pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     // The text commands the edit view ran as shell commands are the engine's now; they run on the live tab's text.
     if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
+        return app.apply_msg(crate::app::Msg::Run(command.clone()));
+    }
+    if super::switches::is_engines(&command.id) {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
     let (module, _) = find(&command.id).ok_or_else(|| format!("no shell command `{}`", command.id))?;

@@ -52,6 +52,7 @@ pub mod show_all_masters;
 pub mod sidebar;
 pub mod space_center;
 pub mod start;
+pub mod switches;
 pub mod table_viewer;
 pub mod tabs;
 pub mod text_preview;

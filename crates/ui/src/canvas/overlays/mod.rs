@@ -27,8 +27,6 @@ pub mod power_guides;
 pub mod suggest;
 pub mod tokens;
 
-use std::collections::BTreeMap;
-
 use egui::{Align2, Color32, FontId, Pos2};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::{Font, Guide, LayerSide, Master, Shape};
@@ -125,8 +123,8 @@ pub struct Switches {
     pub lock_outline: bool,
     /// `view.showMetricsBeam`.
     pub beam: bool,
-    /// The beam's height per document id, in font units; a document without one uses half the x-height.
-    pub beam_heights: BTreeMap<u64, f64>,
+    /// The beam's height in the active document, in font units; `None` uses half the x-height.
+    pub beam_height: Option<f64>,
     pub suggest: glyphcraft_tools::suggestions::Switches,
     pub stem_widths: bool,
     pub counter_widths: bool,
@@ -147,7 +145,7 @@ impl Default for Switches {
             details_across_glyphs: false,
             lock_outline: false,
             beam: false,
-            beam_heights: BTreeMap::new(),
+            beam_height: None,
             suggest: Default::default(),
             stem_widths: false,
             counter_widths: false,
@@ -387,7 +385,7 @@ fn beam_height(session: &Session, view: &ViewState, sw: &Switches) -> Option<f64
         return None;
     }
     let doc = session.active()?;
-    if let Some(y) = sw.beam_heights.get(&doc.id).copied().filter(|y| y.is_finite()) {
+    if let Some(y) = sw.beam_height.filter(|y| y.is_finite()) {
         return Some(y);
     }
     let master = super::tools::active_master(&doc.font, view)?;

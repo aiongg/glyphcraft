@@ -1,7 +1,7 @@
 //! The shell commands of hinting on the canvas: Show Hints, hint selection, the Instructor's direction, pixel size,
 //! point numbers, pixel preview, rendering intent and instruction selection, and the Review Hints dialog.
 //!
-//! Rows: `view.showHints`, `hint.ps.selectNextHint`, `hint.ps.selectPreviousHint`, `hint.ps.reviewHints`,
+//! Rows: `hint.ps.selectNextHint`, `hint.ps.selectPreviousHint`, `hint.ps.reviewHints`,
 //! `hint.tt.toggleDirection`, `hint.tt.increasePixelSize`, `hint.tt.decreasePixelSize`, `hint.tt.showPointIndexes`,
 //! `hint.tt.selectInstructions`, `hint.tt.showPixelPreview`, `hint.tt.setPixelSize`, `hint.tt.setRenderingIntent`.
 //!
@@ -26,13 +26,6 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 pub const MASTER: &str = "master";
 
 const COMMANDS: &[UiCommand] = &[
-    UiCommand {
-        id: "view.showHints",
-        label: "Show Hints",
-        menu: &["View"],
-        shortcut: None,
-        params: "{on?: bool} draw the edited layer's PostScript hints (bars, number badges, and the markers the Select tool drags); TrueType hints are not affected (omitted: toggle)",
-    },
     UiCommand {
         id: "hint.ps.selectNextHint",
         label: "Select Next Hint",
@@ -133,15 +126,6 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
-        "view.showHints" => {
-            let on = flag(params, "on")?.unwrap_or(!app.view.display.hints);
-            app.view.display.hints = on;
-            if !on {
-                // Hidden hints cannot be acted on.
-                app.tools.selection.hints.clear();
-            }
-            Ok(())
-        }
         "hint.ps.selectNextHint" => step(app, true),
         "hint.ps.selectPreviousHint" => step(app, false),
         "hint.ps.reviewHints" => review(app, params),
@@ -367,7 +351,8 @@ fn review(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     };
     let target = crate::canvas::tools::target(&app.session, &app.view);
     app.view.hinting.review = ReviewState { open: true, glyph, layer: layer_id, horizontal, hint };
-    app.view.display.hints = true;
+    app.session.set_view_switch("hints", true);
+    crate::shell::switches::mirror(app);
     // The canvas marks the reviewed hint when it edits the reviewed layer.
     let review = &app.view.hinting.review;
     if let (Some(hint), Some(target)) = (hint, target)

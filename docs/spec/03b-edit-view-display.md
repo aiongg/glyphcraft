@@ -106,8 +106,25 @@ grabs Cmd+Space, pressing Space first and then Cmd still gives the zoom tool.
 
 ## View options
 
-All are View-menu toggles and `ui` commands taking `{on?: bool}`; omitted `on` flips the state.
+All are View-menu toggles and engine commands taking `{on?: bool}`; omitted `on` flips the state.
 `view.getDisplayOptions` reads them all.
+
+The session holds one set of switches (`crates/engine/src/view_state.rs`), so a window, the control channel and an
+agent on one session see the same state. A flip makes no undo step, does not mark the document modified, may happen
+during a drag, and reaches hosts as a `session` event with `area: "view"`. A new session starts with the defaults; the
+switches are not stored in the font or the settings. The metrics beam's height belongs to its document.
+
+What follows them when a parameter is left out:
+
+- `layer.display`: `nodeMarks` (Show Nodes, on the background In Background), `extraNodes`, `metrics`, and
+  `fillPreview` together with the active `tool`.
+- `layer.displayAids`: `aids` and `beamY`.
+- `editView.layout`: `groupMembers` and `measurement`; `editView.pointer`: `measurementLine`.
+- `menus.bar` and `commands.availability`: the check marks.
+- The headless pointer tools: what shows and can be hit, Lock Outline, the snapping suggestions.
+
+Commands that edit never read them: `matchLayers` stays a parameter that the caller passes while Match When Editing is
+on.
 
 | Command | Shortcut | Shows |
 |---|---|---|
