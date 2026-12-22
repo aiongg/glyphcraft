@@ -46,7 +46,7 @@ pub(crate) fn is_background_key(k: &str) -> bool {
     k.starts_with(NODE_USER_DATA) || k == OBJECT_LIBS || k == PATH_ATTRIBUTES
 }
 
-fn alignment_number(a: Alignment) -> Option<i64> {
+pub(crate) fn alignment_number(a: Alignment) -> Option<i64> {
     match a {
         Alignment::Default => None,
         Alignment::Disabled => Some(-1),
@@ -55,7 +55,7 @@ fn alignment_number(a: Alignment) -> Option<i64> {
     }
 }
 
-fn alignment_of(n: Num) -> Option<Alignment> {
+pub(crate) fn alignment_of(n: Num) -> Option<Alignment> {
     match n {
         Num::Int(0) => Some(Alignment::Default),
         Num::Int(-1) => Some(Alignment::Disabled),
@@ -185,24 +185,48 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) {
     if let Some(v) = pathkeys::entry(&l.shapes, c.font.source.glyphs_version.unwrap_or(3)) {
         w.put(PATH_ATTRIBUTES, v);
     }
-    // Anchor user data under the anchors' identifiers, with the object libs of other objects.
+    if let Some(v) = crate::shapedata::image_entry(l, c.format) {
+        w.put(crate::shapedata::IMAGE_SHAPES, v);
+    }
+    object_libs(c, w);
+}
+
+/// `public.objectLibs`: anchor user data and GlyphCraft's data of shapes
+/// ([`crate::shapedata`]) under the objects' identifiers, with the object libs the user data has.
+fn object_libs(c: &Glif<'_>, w: &mut Written) {
+    let l = c.layer;
     let own = l.info.user_data.get(OBJECT_LIBS);
-    if c.format >= 2 && l.anchors.iter().any(|a| !a.info.user_data.is_empty()) && own.is_none_or(|v| v.as_dict().is_some()) {
-        let mut libs = own.and_then(Value::as_dict).map(|d| Value::Dict(d.clone()).without_spellings()).unwrap_or(Value::Dict(Dict::new()));
-        if let Value::Dict(d) = &mut libs {
-            for (k, a) in l.anchors.iter().enumerate().filter(|(_, a)| !a.info.user_data.is_empty()) {
-                let id = match &a.info.identifier {
-                    Some(id) => id.clone(),
-                    None => {
-                        let id = derived_id(&c.glyph.name, k, &a.name);
-                        w.anchor_ids.push((k, id.clone()));
-                        id
-                    }
-                };
-                d.entries.retain(|(x, _)| x.as_str() != id);
-                d.insert(id.as_str(), sorted_keys(Value::Dict(a.info.user_data.0.clone()).without_spellings()));
+    // GLIF format 1 has no identifiers, and a value that is not a dictionary takes no entry.
+    if c.format < 2 || own.is_some_and(|v| v.as_dict().is_none()) {
+        return;
+    }
+    let mut libs = own.and_then(Value::as_dict).map(|d| Value::Dict(d.clone()).without_spellings()).unwrap_or(Value::Dict(Dict::new()));
+    let Value::Dict(d) = &mut libs else { return };
+    let mut any = false;
+    for (k, a) in l.anchors.iter().enumerate().filter(|(_, a)| !a.info.user_data.is_empty()) {
+        let id = match &a.info.identifier {
+            Some(id) => id.clone(),
+            None => {
+                let id = derived_id(&c.glyph.name, k, &a.name);
+                w.anchor_ids.push((k, id.clone()));
+                id
             }
+        };
+        d.entries.retain(|(x, _)| x.as_str() != id);
+        d.insert(id.as_str(), sorted_keys(Value::Dict(a.info.user_data.0.clone()).without_spellings()));
+        any = true;
+    }
+    for (id, key, v) in crate::shapedata::entries(c, w) {
+        if d.get(&id).is_none() {
+            d.insert(id.as_str(), Value::Dict(Dict::new()));
         }
+        if let Some(Value::Dict(entry)) = d.get_mut(&id) {
+            entry.entries.retain(|(x, _)| x.as_str() != key);
+            entry.insert(key, v);
+            any = true;
+        }
+    }
+    if any {
         w.put(OBJECT_LIBS, sorted_keys(libs));
     }
 }

@@ -330,6 +330,7 @@ mod tt_variable;
 mod tx_ufo_cases;
 mod ufo_color_layers;
 mod ufo_images;
+mod ufo_strikes;
 mod ufo_tt_hints;
 mod undo_steps;
 mod url_scheme;
