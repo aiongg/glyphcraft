@@ -395,3 +395,28 @@ fn the_undo_memory_budget_drops_the_oldest_steps_and_says_so() {
         .sum();
     assert_eq!(dropped + kept, 40, "the error events name every dropped step");
 }
+
+#[test]
+fn a_command_that_is_rolled_back_reports_no_dropped_steps() {
+    let mut s = Session::with_document();
+    let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
+    for i in 0..5 {
+        run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 500 + i}));
+    }
+    s.set_undo_budget_for_tests(1);
+    let errors = |s: &mut Session| s.events(0).events.iter().filter(|e| e["kind"] == "error").count();
+    // The cancel arrives at the edit, and undoes the command once it has run.
+    let token = glyphcraft_engine::work::Token::new();
+    let stop = std::sync::Arc::clone(&token);
+    s.set_clock(Some(std::sync::Arc::new(move || {
+        stop.cancel();
+        Some(0)
+    })));
+    let result = glyphcraft_engine::work::with(token, None, || s.execute("spacing.setWidth", &json!({"glyphs": names, "value": 700})));
+    s.set_clock(None);
+    assert!(matches!(result, Err(glyphcraft_engine::EngineError::Cancelled)), "{result:?}");
+    assert_eq!(s.doc().unwrap().history.undo.len(), 5, "the dropped steps are back");
+    assert_eq!(errors(&mut s), 0, "and nothing says they were dropped");
+    run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 700}));
+    assert_eq!((s.doc().unwrap().history.undo.len(), errors(&mut s)), (1, 1), "a command that is kept says so");
+}

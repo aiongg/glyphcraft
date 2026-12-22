@@ -69,7 +69,7 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
     let random = keep.map(|k| random_share(&p, k)).transpose()?.flatten();
     let goadb = goadb_names(&p)?;
 
-    let file = if input.is_dir() { None } else { Some(file_io::read_input(&input)?) };
+    let file = if crate::io::is_folder(&input) { None } else { Some(file_io::read_input(&input)?) };
     if let Some(f) = &file
         && matches!(f.kind, InputKind::Ttx)
     {

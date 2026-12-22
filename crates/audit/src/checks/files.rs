@@ -284,9 +284,13 @@ fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     }
     if present(b"GSUB") {
         let r = font.gsub().and_then(|t| {
-            let (scripts, features, lookups) = (t.script_list()?, t.feature_list()?, t.lookup_list()?);
-            complete(scripts.script_records().len(), scripts.script_count())?;
-            complete(features.feature_records().len(), features.feature_count())?;
+            if let Some(scripts) = unless_null(t.script_list())? {
+                complete(scripts.script_records().len(), scripts.script_count())?;
+            }
+            if let Some(features) = unless_null(t.feature_list())? {
+                complete(features.feature_records().len(), features.feature_count())?;
+            }
+            let Some(lookups) = unless_null(t.lookup_list())? else { return Ok(None) };
             complete(lookups.lookup_offsets().len(), lookups.lookup_count())?;
             Ok(first_error(lookups.lookups().iter()))
         });
@@ -294,9 +298,13 @@ fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     }
     if present(b"GPOS") {
         let r = font.gpos().and_then(|t| {
-            let (scripts, features, lookups) = (t.script_list()?, t.feature_list()?, t.lookup_list()?);
-            complete(scripts.script_records().len(), scripts.script_count())?;
-            complete(features.feature_records().len(), features.feature_count())?;
+            if let Some(scripts) = unless_null(t.script_list())? {
+                complete(scripts.script_records().len(), scripts.script_count())?;
+            }
+            if let Some(features) = unless_null(t.feature_list())? {
+                complete(features.feature_records().len(), features.feature_count())?;
+            }
+            let Some(lookups) = unless_null(t.lookup_list())? else { return Ok(None) };
             complete(lookups.lookup_offsets().len(), lookups.lookup_count())?;
             Ok(first_error(lookups.lookups().iter()))
         });
@@ -304,6 +312,15 @@ fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     }
     if present(b"glyf") && present(b"loca") {
         check_glyphs(ctx, sink);
+    }
+}
+
+/// The list, or `None` for a null offset: a layout table without scripts, features or lookups is empty, and neither table
+/// sanitisers nor shapers refuse it.
+fn unless_null<T>(list: Result<T, ReadError>) -> Result<Option<T>, ReadError> {
+    match list {
+        Err(ReadError::NullOffset) => Ok(None),
+        list => list.map(Some),
     }
 }
 
@@ -470,12 +487,15 @@ pub(crate) fn rasterises(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
             sink.push(Hit::new("no-outline", message).data("glyphId", f64::from(gid)).place(place));
             continue;
         };
+        let work = ctx.charstring_work(gid);
+        budget.charge_units(work);
         let unhinted = glyph.draw(DrawSettings::unhinted(size, location), &mut pen);
         budget.charge(pen.take(), &unhinted);
         if let Err(e) = unhinted {
             let message = format!("Glyph {gid} cannot be drawn at {} pixels per em: {e}.", num(ppem));
             sink.push(Hit::new("draw-failed", message).data("glyphId", f64::from(gid)).data("ppem", ppem).place(place));
         } else if let Some(instance) = &hinting {
+            budget.charge_units(work);
             let hinted = glyph.draw(DrawSettings::hinted(instance, false), &mut pen);
             budget.charge(pen.take(), &hinted);
             if let Err(e) = hinted {

@@ -307,6 +307,37 @@ pub fn plan_whole(path: &Path, bytes: Option<usize>) -> Result<(), FormatError> 
     record_write(&mut state(), path, key(path), bytes)
 }
 
+/// [`plan_whole`] for a folder (a UFO) of `files`, by path relative to it with `/`. For a held path the files are kept,
+/// and replace what is held there. All or nothing: when they do not fit, what was held stays.
+pub fn plan_folder(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), FormatError> {
+    let root = key(path);
+    let mut s = state();
+    if !s.is_held(&root) {
+        drop(s);
+        return plan_whole(path, Some(files.values().map(Vec::len).sum()));
+    }
+    let cannot = |why: &str| FormatError::Io(format!("cannot write {}: {why}", path.display()));
+    if s.held.contains_key(&root) {
+        return Err(cannot("it is a file"));
+    }
+    let plain = |rel: &str| Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if let Some(rel) = files.keys().find(|rel| rel.is_empty() || !plain(rel)) {
+        return Err(cannot(&format!("`{rel}` is not a path inside it")));
+    }
+    let before: Vec<(PathBuf, Vec<u8>)> = s.held.iter().filter(|(k, _)| k.starts_with(&root)).map(|(k, b)| (k.clone(), b.to_vec())).collect();
+    s.drop_held(&root);
+    for (rel, bytes) in files {
+        if let Err(e) = store(&mut s, &root.join(rel), bytes.clone()) {
+            s.drop_held(&root);
+            for (k, b) in before {
+                store(&mut s, &k, b)?;
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 fn record_write(s: &mut State, path: &Path, key: PathBuf, bytes: Option<usize>) -> Result<(), FormatError> {
     if let Some(folder) = key.parent()
         && !s.is_dir(folder)
@@ -325,16 +356,14 @@ fn record_write(s: &mut State, path: &Path, key: PathBuf, bytes: Option<usize>) 
     Ok(())
 }
 
-/// Takes back what [`plan_write`] or [`plan_whole`] recorded for `path`: the run that would have
-/// written it failed.
+/// Takes back what [`plan_write`], [`plan_whole`] or [`plan_folder`] recorded or kept for `path`: the run that would
+/// have written it failed.
 pub fn unplan(path: &Path) {
     let key = key(path);
     let mut s = state();
     let at = s.writes.remove(&key);
     s.forget(at);
-    if let Some(bytes) = s.held.remove(&key) {
-        s.held_bytes = s.held_bytes.saturating_sub(bytes.len());
-    }
+    s.drop_held(&key);
 }
 
 /// Notes that this process wrote `path`, so that no-clobber lets it write there again.

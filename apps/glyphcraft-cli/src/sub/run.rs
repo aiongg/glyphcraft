@@ -35,8 +35,9 @@ const USAGE: &str = "\
       \"engine.execute\", \"params\": {\"command\": ID, \"params\": {...}}} as on the control
       channel (docs/control-protocol.md), or {\"id\": 1, \"command\": ID, \"params\": {...}}. The
       documents stay open between requests; end of input ends the session. Then --save and
-      --export apply. --automation-read-root and --automation-write-root confine the files the
-      requests read and write, as for `control`.
+      --export apply. No other option or script line can read standard input (-) beside it.
+      --automation-read-root and --automation-write-root confine the files the requests read and
+      write, as for `control`.
       --script FILE adds the steps of a file, one per line: `ID {JSON}` runs an engine command on
       the open document, `glyphcraft-cli SUBCOMMAND ARGS...` runs a subcommand on its own (not run
       or mcp). Blank lines and lines starting with # are skipped.
@@ -98,6 +99,14 @@ fn run(args: &[String]) -> Outcome {
     let mut session = false;
     let (mut read_root, mut write_root): (Option<String>, Option<String>) = (None, None);
     let mut settings_dir: Option<String> = None;
+    // Known before anything is read: reading standard input to its end here would leave the session no requests.
+    let serves = args.iter().any(|a| args::spell_long(SPELLINGS, a).is_ok_and(|a| a == "--session"));
+    let not_the_requests = |flag: &str, value: &str| {
+        if serves && value == "-" {
+            return Err(usage(format!("{flag} - reads standard input, which --session reads its requests from: give a file")));
+        }
+        Ok(())
+    };
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
         let arg = args::spell_long(SPELLINGS, arg)?;
@@ -108,7 +117,11 @@ fn run(args: &[String]) -> Outcome {
         };
         match flag {
             "-h" | "--help" => return out(&super::help(&SUBCOMMAND)),
-            "--in" => inputs.push(it.next().ok_or_else(|| usage("--in needs a file"))?.clone()),
+            "--in" => {
+                let path = it.next().ok_or_else(|| usage("--in needs a file"))?;
+                not_the_requests("--in", path)?;
+                inputs.push(path.clone());
+            }
             "--cmd" => {
                 let id = it.next().ok_or_else(|| usage("--cmd needs a command id"))?.clone();
                 last_cmd = Some(steps.len());
@@ -116,6 +129,7 @@ fn run(args: &[String]) -> Outcome {
             }
             "--params" => {
                 let text = it.next().ok_or_else(|| usage("--params needs a JSON object, or - for standard input"))?;
+                not_the_requests("--params", text)?;
                 let value = if text == "-" {
                     serde_json::from_slice(&io::read_input("-")?)
                         .map_err(|e| usage(format!("the parameters on standard input are not valid JSON: {e}")))?
@@ -126,11 +140,13 @@ fn run(args: &[String]) -> Outcome {
             }
             "--params-file" => {
                 let path = it.next().ok_or_else(|| usage("--params-file needs a file"))?;
+                not_the_requests("--params-file", path)?;
                 let value = options_file::read_params(path)?;
                 set_params(&mut steps, last_cmd, value, "--params-file")?;
             }
             "--script" => {
                 let path = it.next().ok_or_else(|| usage("--script needs a file"))?;
+                not_the_requests("--script", path)?;
                 steps.extend(read_script(path)?);
                 last_cmd = None;
             }
@@ -161,6 +177,10 @@ fn run(args: &[String]) -> Outcome {
             let place = origin.as_deref().unwrap_or("a step");
             return Err(usage(format!("{place}: --undo-group groups engine commands; a subcommand line cannot be part of it")));
         }
+    }
+    if session && let Some((origin, _)) = steps.iter().find(|(_, step)| matches!(step, Step::Cli(words) if words.iter().any(|w| w == "-"))) {
+        let place = origin.as_deref().unwrap_or("a step");
+        return Err(usage(format!("{place}: - reads standard input, which --session reads its requests from: give a file")));
     }
     if !session && (read_root.is_some() || write_root.is_some()) {
         return Err(usage("--automation-read-root and --automation-write-root confine the requests of --session"));

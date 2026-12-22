@@ -131,6 +131,8 @@ pub struct BinaryCtx<'a> {
     pub services: &'a dyn AuditServices,
     /// The CFF glyphs' hints, read by the first hinting check that needs them.
     cff_hints: OnceCell<Result<CffGlyphs, String>>,
+    /// The work units one run of each glyph's charstring takes; empty for a font without CFF outlines.
+    charstring_work: OnceCell<Vec<usize>>,
     /// The work budgets of the checks that go over every glyph.
     pub(crate) limits: WorkLimits,
 }
@@ -140,11 +142,29 @@ impl<'a> BinaryCtx<'a> {
     /// directory.
     pub fn new(id: &'a str, bytes: &'a [u8], face: u32, services: &'a dyn AuditServices) -> Result<Self, String> {
         let font = FontRef::from_index(bytes, face).map_err(|e| format!("cannot read the font: {e}"))?;
-        Ok(Self { id, bytes, font, source: None, file: None, values: None, services, cff_hints: OnceCell::new(), limits: WorkLimits::default() })
+        Ok(Self {
+            id,
+            bytes,
+            font,
+            source: None,
+            file: None,
+            values: None,
+            services,
+            cff_hints: OnceCell::new(),
+            charstring_work: OnceCell::new(),
+            limits: WorkLimits::default(),
+        })
     }
 
     pub(crate) fn cff_hints(&self) -> &Result<CffGlyphs, String> {
         self.cff_hints.get_or_init(|| read_cff_glyphs(self))
+    }
+
+    /// The work units one run of the charstring of glyph `gid` takes, drawing or not: a short charstring can call
+    /// subroutines for a million operations and draw nothing. 0 for a glyph without a charstring.
+    pub(crate) fn charstring_work(&self, gid: u32) -> usize {
+        let work = self.charstring_work.get_or_init(|| crate::checks::tables::charstring_work(self));
+        usize::try_from(gid).ok().and_then(|i| work.get(i)).copied().unwrap_or(0)
     }
 
     /// Records the file the font was read from.

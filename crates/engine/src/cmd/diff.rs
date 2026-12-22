@@ -59,7 +59,7 @@ fn diff(_: &mut Session, p: &Value) -> Result<Value> {
     let a = PathBuf::from(p.str("a")?);
     let b = PathBuf::from(p.str("b")?);
     let request = request(&p)?;
-    match (a.is_dir(), b.is_dir()) {
+    match (crate::io::is_folder(&a), crate::io::is_folder(&b)) {
         (true, true) => folders(&p, &a, &b, &request),
         (false, true) => pair(&p, &a, &in_folder(&b, &a)?, &request),
         (true, false) => pair(&p, &in_folder(&a, &b)?, &b, &request),
@@ -290,9 +290,19 @@ fn folders(p: &Params<'_>, a: &Path, b: &Path, request: &Request) -> Result<Valu
     Ok(result)
 }
 
-/// The names of the regular files in `dir` whose content is a compiled font, sorted.
-#[cfg(not(target_arch = "wasm32"))]
+/// The names of the regular files in `dir` whose content is a compiled font, sorted: on the disk and held in memory.
 fn font_names(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
+    let held = glyphcraft_format::output::held_under(dir);
+    let mut names: std::collections::BTreeSet<String> =
+        held.iter().filter(|(name, bytes)| !name.contains('/') && super::file_io::detect(bytes).is_font()).map(|(name, _)| name.clone()).collect();
+    if held.is_empty() || dir.is_dir() {
+        names.extend(font_names_on_disk(dir)?);
+    }
+    Ok(names)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
     use std::io::Read as _;
     let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Io(format!("cannot read the folder {}: {e}", dir.display())))?;
     let mut names = std::collections::BTreeSet::new();
@@ -316,7 +326,7 @@ fn font_names(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn font_names(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
+fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
     Err(EngineError::Io(format!("cannot read the folder {}: there are no files on the web", dir.display())))
 }
 

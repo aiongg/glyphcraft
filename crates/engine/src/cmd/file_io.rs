@@ -202,7 +202,7 @@ pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
         return Ok(Vec::new());
     }
     check_write(dir)?;
-    let missing: Vec<PathBuf> = dir.ancestors().take_while(|a| !a.as_os_str().is_empty() && !a.exists()).map(Path::to_path_buf).collect();
+    let missing: Vec<PathBuf> = dir.ancestors().take_while(|a| !a.as_os_str().is_empty() && !output::exists(a)).map(Path::to_path_buf).collect();
     if let Err(e) = output::create_dir_all(dir) {
         remove_created(&missing);
         return Err(EngineError::Io(format!("cannot create {}: {e}", dir.display())));
@@ -275,7 +275,7 @@ pub fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<Staged> {
     use std::io::Write as _;
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = if out.is_symlink() { std::fs::canonicalize(out).map_err(|e| io(out, e))? } else { out.to_path_buf() };
-    if target.is_dir() {
+    if crate::io::is_folder(&target) {
         return Err(EngineError::Io(format!("cannot write {}: it is a folder", target.display())));
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "instance".into());
@@ -315,7 +315,7 @@ pub fn stage_folder(
 ) -> Result<Staged> {
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = if out.is_symlink() { std::fs::canonicalize(out).map_err(|e| io(out, e))? } else { out.to_path_buf() };
-    if target.exists() && !(target.is_dir() && is_replaceable(&target)) {
+    if output::exists(&target) && !(crate::io::is_folder(&target) && is_replaceable(&target)) {
         return Err(EngineError::Io(format!("cannot write {}: something that is not a UFO has that name", target.display())));
     }
     if files.len() > MAX_FOLDER_FILES {
@@ -326,7 +326,7 @@ pub fn stage_folder(
     check_write(&target)?;
     check_write(&temp)?;
     if output::diverted(&target) {
-        output::plan_whole(&target, Some(files.values().map(Vec::len).sum()))?;
+        output::plan_folder(&target, files)?;
         return Ok(Staged { temp, target, folder: true });
     }
     std::fs::create_dir(&temp).map_err(|e| io(&temp, e))?;

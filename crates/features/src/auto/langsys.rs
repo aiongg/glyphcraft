@@ -109,6 +109,10 @@ pub(super) fn code_for(features: &Features, glyphs: &[AutoGlyph]) -> String {
 }
 
 impl Generator for Languagesystems {
+    fn kind(&self) -> EntryKind {
+        EntryKind::Prefix
+    }
+
     fn names(&self) -> &'static [&'static str] {
         &[NAME]
     }

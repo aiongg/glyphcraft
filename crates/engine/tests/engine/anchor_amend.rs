@@ -86,3 +86,36 @@ fn check_name_reports_empty_taken_and_text_mode() {
     let ok = run(&mut s, "anchor.checkName", json!({"glyph": "a", "name": "ogonek"}));
     assert_eq!(ok["ok"], json!(true));
 }
+
+#[test]
+fn an_abandoned_note_leaves_the_document_unmodified() {
+    let mut s = Session::with_document();
+    let font = s.doc().unwrap().font.clone();
+    assert!(!s.doc().unwrap().modified());
+    let r = run(&mut s, "annotation.add", json!({"glyph": "a", "type": "text", "position": [10, 20]}));
+    let r = run(&mut s, "annotation.update", json!({"glyph": "a", "annotation": r["annotation"], "text": "", "amend": true}));
+    assert_eq!((&r["amended"], &r["deleted"]), (&json!(true), &json!(true)));
+    let doc = s.doc().unwrap();
+    assert!(!doc.modified() && std::sync::Arc::ptr_eq(&doc.font, &font), "the font is the one from before the add");
+    assert!(doc.history.undo.is_empty() && doc.history.redo.is_empty());
+}
+
+#[test]
+fn a_change_after_a_save_does_not_join_the_add_before_it() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-amend-saved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    run(&mut s, "anchor.add", json!({"glyph": "a", "x": 100, "y": 500}));
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Amend.glyphcraft")}));
+    let r = run(&mut s, "anchor.rename", json!({"glyph": "a", "anchor": "new anchor", "name": "top", "amend": true}));
+    assert_eq!(r["amended"], json!(false));
+    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], "undo:0", "undoing the rename reaches the saved state");
+
+    run(&mut s, "annotation.add", json!({"glyph": "b", "type": "text", "position": [10, 20]}));
+    run(&mut s, "file.save", json!({}));
+    let r = run(&mut s, "annotation.update", json!({"glyph": "b", "annotation": 0, "text": "", "amend": true}));
+    assert_eq!((&r["amended"], &r["deleted"]), (&json!(false), &json!(true)));
+    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], "undo:0");
+    let _ = std::fs::remove_dir_all(&dir);
+}

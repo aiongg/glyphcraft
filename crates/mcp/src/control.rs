@@ -211,15 +211,10 @@ impl Control {
             .unwrap_or_else(|panic| Err(format!("reading the event log failed unexpectedly: {panic}")))
     }
 
-    /// Cancels the running interaction if it is still the one labelled `label`: the connection that began it has
-    /// closed.
-    fn abandon_interaction(&mut self, label: &str) {
+    /// Whether an interaction runs in this process's session. The running app drives its own, so with it none does here.
+    fn interaction_runs(&mut self) -> bool {
         let state = self.answer("interaction.state", &json!({}), Token::new(), None);
-        let state = state.get("result");
-        let running = state.and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true);
-        if running && state.and_then(|s| s.get("label")).and_then(Value::as_str) == Some(label) {
-            let _ = self.answer("interaction.cancel", &json!({}), Token::new(), None);
-        }
+        state.get("result").and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true)
     }
 
     fn method_names(&self) -> Vec<String> {
@@ -506,20 +501,20 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
         }
     })?;
     let mut subscribers: Vec<Subscriber> = Vec::new();
-    // The connection that began the running interaction, and its label: closing it cancels the interaction.
-    let mut began: Option<(u64, String)> = None;
+    // The connection that began the running interaction, a preview or a pointer drag: closing it cancels the
+    // interaction, which would hold up every other connection's editing commands.
+    let mut began: Option<u64> = None;
     for inbound in inbox {
         let job = match inbound {
             Inbound::Request(job) => job,
             Inbound::Closed(conn) => {
                 subscribers.retain(|s| s.peer.conn != conn);
-                if let Some((owner, label)) = began.take() {
-                    if owner == conn {
-                        control.abandon_interaction(&label);
-                        push_events(&mut control, &mut subscribers);
-                    } else {
-                        began = Some((owner, label));
+                if began == Some(conn) {
+                    began = None;
+                    if control.interaction_runs() {
+                        let _ = control.answer("interaction.cancel", &json!({}), Token::new(), None);
                     }
+                    push_events(&mut control, &mut subscribers);
                 }
                 continue;
             }
@@ -536,11 +531,12 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
             control.answer(&method, &params, token, report)
         };
         drop(registered);
-        if answer.get("ok").and_then(Value::as_bool) == Some(true) {
-            match method.as_str() {
-                "interaction.begin" => began = Some((peer.conn, params.get("label").and_then(Value::as_str).unwrap_or_default().to_string())),
-                "interaction.commit" | "interaction.cancel" => began = None,
-                _ => {}
+        // One request begins or ends at most one interaction for good, so one that runs with no owner began here.
+        if method.starts_with("interaction.") || method.starts_with("edit.") {
+            if !control.interaction_runs() {
+                began = None;
+            } else if began.is_none() {
+                began = Some(peer.conn);
             }
         }
         // The connection may have gone while the request ran.
@@ -907,6 +903,21 @@ mod tests {
             c.call("interaction.state", json!({}))["result"]["running"] == false
         });
         assert!(ended, "the closed connection's interaction is cancelled");
+        assert_eq!(outline(&mut c), scaled);
+
+        // So does one that closes in the middle of a pointer drag.
+        let mut d = Client::connect(addr);
+        assert_eq!(d.call("edit.tool.select", json!({"tool": "rectangle"}))["ok"], true);
+        assert_eq!(d.call("edit.selection", json!({"glyph": "A"}))["ok"], true);
+        let events = json!([{"kind": "down", "x": 0, "y": 0}, {"kind": "drag", "x": 60, "y": 60}, {"kind": "drag", "x": 120, "y": 120}]);
+        let dragged = d.call("edit.pointer", json!({"events": events}));
+        assert_eq!(c.call("interaction.state", json!({}))["result"]["running"], true, "{dragged}");
+        drop(d);
+        let ended = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            c.call("interaction.state", json!({}))["result"]["running"] == false
+        });
+        assert!(ended, "the closed connection's drag is cancelled");
         assert_eq!(outline(&mut c), scaled);
     }
 

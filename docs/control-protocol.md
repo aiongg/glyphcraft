@@ -122,7 +122,7 @@ only the last value becomes an undo step.
 Every reply also holds `running`, `label`, and the active document's index (`document`) and `revision`. The
 revision changes with each preview, so a client knows to redraw. The restrictions check a preview's command as they
 check `engine.execute`; a read-only server refuses every method but `interaction.state`. A connection that closes
-while an interaction it began is running cancels it. MCP offers the same as the tools `interaction_begin`,
+while an interaction it began is running, a pointer drag included, cancels it. MCP offers the same as the tools `interaction_begin`,
 `interaction_preview`, `interaction_commit` and `interaction_cancel`, headless only.
 
 ## Methods today

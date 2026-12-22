@@ -309,3 +309,14 @@ fn a_name_list_outside_the_automation_read_root_is_not_read_for_the_preview() {
     assert!(confined["values"]["preview"]["error"].as_str().unwrap().contains("outside"), "{confined}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_missing_glyphs_dialog_opens_with_glyphs_chosen() {
+    let mut s = Session::with_document();
+    let request = json!({"dialog": "dialog.missingGlyphs", "params": {"entry": "languages/latin/de"}});
+    let plain = run(&mut s, "dialog.describe", request.clone());
+    assert!(field(&plain, "glyphs")["rows"].as_array().is_some_and(|r| !r.is_empty()), "{plain}");
+    let mut chosen = request;
+    chosen["glyphs"] = json!(["A", "B"]);
+    assert_eq!(run(&mut s, "dialog.describe", chosen), plain, "the chosen glyphs are none of the missing ones");
+}

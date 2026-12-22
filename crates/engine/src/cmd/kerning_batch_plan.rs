@@ -5,7 +5,7 @@
 //! batch commands' previews (`apply: false`) list their changes as rows through [`preview_rows`].
 //! Behaviour notes: `docs/spec/08-spacing-kerning.md` § 3.8.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::{Font, MAX_NAME_LEN};
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
@@ -170,12 +170,6 @@ fn pair_rows(p: &Params) -> Result<Option<Vec<(String, String)>>> {
     Ok(Some(out))
 }
 
-/// The glyphs of the filter named `name` (a path such as `Folder/Name` without `filters/`).
-fn filter_glyphs(s: &mut Session, name: &str) -> Option<Vec<String>> {
-    let found = s.query("fontView.queryGlyphs", &json!({"entries": [format!("filters/{name}")]})).ok()?;
-    Some(found.get("glyphs")?.as_array()?.iter().filter_map(Value::as_str).map(str::to_string).collect())
-}
-
 /// The sides a typed list names: the glyphs of a filter the whole text names, else each word as a
 /// glyph, an `@group` or a filter's glyphs. Repeats are dropped.
 fn typed_sides(s: &mut Session, p: &Params, text: &str) -> Result<Vec<String>> {
@@ -187,12 +181,25 @@ fn typed_sides(s: &mut Session, p: &Params, text: &str) -> Result<Vec<String>> {
         return Err(p.bad(format!("`typed` holds at most {MAX_TYPED_CHARS} characters")));
     }
     let is_side = |s: &Session, word: &str| word.starts_with('@') || s.font().is_ok_and(|f| f.glyph(word).is_some());
+    // A repeated word adds nothing.
+    let mut repeats = HashSet::new();
+    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty() && repeats.insert(*w)).collect();
+    // The names that can only be filters, the whole text first; one reading of the filters answers them all.
+    let mut names: Vec<&str> = Vec::new();
+    if !is_side(&*s, text) {
+        names.push(text);
+        names.extend(words.iter().copied().filter(|w| *w != text && w.len() <= MAX_NAME_LEN + 1 && !is_side(&*s, w)));
+    }
+    let mut filters: HashMap<&str, Vec<String>> = HashMap::new();
+    if !names.is_empty() {
+        let found = super::font_view::filters_glyphs(s, &names)?;
+        filters = names.iter().copied().zip(found).filter_map(|(name, glyphs)| Some((name, glyphs?))).collect();
+    }
     let mut out: Vec<String> = Vec::new();
-    let whole = if is_side(&*s, text) { None } else { filter_glyphs(s, text) };
-    if let Some(glyphs) = whole {
+    if let Some(glyphs) = filters.remove(text) {
         out = glyphs;
     } else {
-        for word in text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()) {
+        for word in words {
             if word.len() > MAX_NAME_LEN + 1 {
                 return Err(p.bad(format!("`typed`: `{}…` is longer than a glyph name", clip(word))));
             }
@@ -202,7 +209,7 @@ fn typed_sides(s: &mut Session, p: &Params, text: &str) -> Result<Vec<String>> {
                 }
                 out.push(word.to_string());
             } else {
-                let glyphs = filter_glyphs(s, word).ok_or_else(|| p.bad(format!("`typed`: no glyph, group or filter is named `{}`", clip(word))))?;
+                let glyphs = filters.remove(word).ok_or_else(|| p.bad(format!("`typed`: no glyph, group or filter is named `{}`", clip(word))))?;
                 out.extend(glyphs);
             }
         }

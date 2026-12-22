@@ -389,7 +389,7 @@ claude mcp add --transport http glyphcraft http://127.0.0.1:7986/mcp
 | `POST /mcp`, one JSON-RPC request | `200` with `application/json`; `text/event-stream` instead when there are notifications (log messages, changed resources, progress) and `Accept` lists the stream type (the notifications, then the reply). Progress goes out while the request runs, as a chunked body (to an HTTP/1.0 client, as one the end of the connection ends) |
 | `POST /mcp`, a notification or a client response | `202`, no body |
 | `POST /mcp` with `initialize` | as a request, plus an `Mcp-Session-Id` header. Every later request sends it back |
-| `DELETE /mcp` with `Mcp-Session-Id` | `200`; the session ends |
+| `DELETE /mcp` with `Mcp-Session-Id` | `200`; the session ends, and a live preview it left running is cancelled |
 | `GET /mcp`, other methods | `405`: the server never opens a stream of its own |
 
 Sessions:

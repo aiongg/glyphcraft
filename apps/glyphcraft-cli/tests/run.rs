@@ -188,3 +188,28 @@ fn the_automation_roots_belong_to_the_session() {
     let (code, _, stderr) = cli(&["run", "--automation-read-root", "."]);
     assert_eq!(code, 2, "{stderr}");
 }
+
+#[test]
+fn a_session_shares_standard_input_with_nothing_else() {
+    let dir = scratch("session-stdin");
+    let script = dir.join("steps.txt");
+    std::fs::write(&script, "glyphcraft-cli convert - --to ttf\n").unwrap();
+    let script = script.to_str().unwrap();
+    let request = "{\"id\": 1, \"command\": \"glyph.newGlyph\", \"params\": {\"name\": \"one\"}}\n";
+    for with in [
+        &["--cmd", "glyph.newGlyph", "--params", "-", "--session"][..],
+        &["--session", "--cmd", "glyph.newGlyph", "--params", "-"],
+        &["--session", "--cmd", "glyph.newGlyph", "--params-file", "-"],
+        &["--session", "--script", "-"],
+        &["--session", "--in", "-"],
+        &["--session", "--script", script],
+    ] {
+        let args: Vec<&str> = ["run", "--settings-dir", ""].iter().chain(with).copied().collect();
+        let (code, stdout, stderr) = cli_with(&args, request);
+        assert_eq!((code, stdout.as_str()), (2, ""), "{with:?}: {stderr}");
+        assert!(stderr.contains("--session reads its requests from"), "{with:?}: {stderr}");
+    }
+    // Without a session, - still reads the parameters.
+    let (code, _, stderr) = cli_with(&["run", "--settings-dir", "", "--cmd", "glyph.newGlyph", "--params", "-"], "{\"name\": \"one\"}");
+    assert_eq!(code, 0, "{stderr}");
+}

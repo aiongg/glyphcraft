@@ -438,3 +438,17 @@ fn every_name_reader_keeps_to_the_text_budget() {
     let info = crate::export::FaceInfo::read("f0.ttf", &bytes, 0, false).unwrap();
     assert!(info.family_win.len() <= crate::name_records::MAX_NAME_TEXT_BYTES);
 }
+
+#[test]
+fn a_symbol_font_has_its_required_records_in_the_symbol_encoding() {
+    let symbol: Vec<Rec> = clean().into_iter().map(|r| (3, 0, r.2, r.3, r.4)).collect();
+    let with_cmap = |encodings: &[u16]| {
+        let mut cmap = vec![0, 0, 0, encodings.len() as u8];
+        for e in encodings {
+            cmap.extend([0, 3, 0, *e as u8, 0, 0, 0, 0]);
+        }
+        sfnt(vec![(b"name", name_table(&symbol)), (b"head", head(1.001, 0)), (b"OS/2", os2(0x40)), (b"cmap", cmap)])
+    };
+    assert!(codes("check.names.requiredRecords", &with_cmap(&[0])).is_empty());
+    assert_eq!(codes("check.names.requiredRecords", &with_cmap(&[0, 1])).len(), 9, "a Unicode map asks for Unicode names");
+}
