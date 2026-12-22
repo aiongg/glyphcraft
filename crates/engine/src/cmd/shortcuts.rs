@@ -1,5 +1,5 @@
 //! The user's keyboard shortcuts: `settings.listShortcuts`, `settings.setShortcut`, `settings.removeShortcut` and
-//! `settings.resetShortcut` (`crate::shortcuts`). A combination another command has, or the system keeps, is answered
+//! `settings.resetShortcut` (`crate::shortcuts`), and `shortcuts.resolve`, which names the command a key combination runs. A combination another command has, or the system keeps, is answered
 //! with data and changes nothing, so a person or an agent can decide.
 
 use serde_json::{Map, Value, json};
@@ -8,7 +8,7 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::settings::Reserved;
-use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, meet, system};
+use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, meet, system};
 
 /// Longest search text, in characters.
 const MAX_SEARCH_CHARS: usize = 128;
@@ -72,7 +72,65 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             export
         ).files(const { &[FileParam::write("path")] }).writes_files(),
+        cmd!(
+            query "shortcuts.resolve",
+            "Resolve Shortcut",
+            [],
+            None,
+            "{key: a key name (S, Return, Left, F5, +), cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\" | \"editView\" | \"textMode\" (default editView), tool?: tool id (default select)} the engine command a key combination runs there: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the tool. A shortcut of the user's own comes before a built-in one, then the command whose when is narrowest. source says whose shortcut it is; system says what the operating system does with the combination, and blocked that no application receives it → {command, label, shortcut, source: \"custom\" | \"builtin\", system?: {reason, blocked}} or {command: null, system?}",
+            always,
+            resolve_shortcut
+        ),
     ]
+}
+
+/// Longest tool id `shortcuts.resolve` takes, in bytes.
+const MAX_TOOL_BYTES: usize = 64;
+
+/// The key combination of a `shortcuts.resolve` request.
+fn requested_chord(p: &Params) -> Result<Chord> {
+    let key = p.str("key")?.trim();
+    if key.len() > 1 && key.contains('+') {
+        return Err(p.bad("`key` is one key; give the modifiers as cmd, ctrl, alt and shift"));
+    }
+    let mut text = String::new();
+    for (flag, name) in [("cmd", "Cmd+"), ("ctrl", "Ctrl+"), ("alt", "Alt+"), ("shift", "Shift+")] {
+        if p.bool_or(flag, false)? {
+            text.push_str(name);
+        }
+    }
+    text.push_str(key);
+    Chord::parse(&text).map_err(|e| p.bad(e))
+}
+
+fn resolve_shortcut(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("shortcuts.resolve", v)?;
+    let chord = requested_chord(&p)?;
+    let place = match p.opt_str("place")? {
+        None => Place::EditView,
+        Some(text) => Place::parse(text).ok_or_else(|| p.bad("`place` is fontView, editView or textMode"))?,
+    };
+    let tool = p.opt_str("tool")?.unwrap_or("select");
+    if tool.len() > MAX_TOOL_BYTES {
+        return Err(p.bad(format!("`tool` is a tool id of at most {MAX_TOOL_BYTES} bytes")));
+    }
+    let custom = Custom::of(s.settings());
+    let mut out = Map::new();
+    match crate::shortcuts::resolve(&chord, &custom, place, tool) {
+        Some(found) => {
+            out.insert("command".into(), json!(found.command));
+            out.insert("label".into(), json!(found.label));
+            out.insert("shortcut".into(), json!(found.shortcut));
+            out.insert("source".into(), json!(if found.custom { "custom" } else { "builtin" }));
+        }
+        None => {
+            out.insert("command".into(), Value::Null);
+        }
+    }
+    if let Some(found) = system(&chord) {
+        out.insert("system".into(), json!({"reason": found.reason, "blocked": found.blocked}));
+    }
+    Ok(Value::Object(out))
 }
 
 /// A command that can have a shortcut, or a key the window keeps.

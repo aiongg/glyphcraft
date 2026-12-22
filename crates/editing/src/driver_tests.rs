@@ -383,3 +383,26 @@ fn selecting_the_same_tool_twice_records_one_tool_event() {
     assert_eq!(found[0]["tool"], "rectangle");
     assert_eq!(found[0]["previous"], "select");
 }
+
+#[test]
+fn edit_key_runs_a_menu_shortcut_on_the_edited_glyph_only_when_asked() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "O", "x": 60, "y": 0, "width": 480, "height": 700}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "O", "x": 160, "y": 100, "width": 280, "height": 500}));
+    let outline = |s: &Session| s.font().unwrap().glyph("O").unwrap().layers[0].shapes.clone();
+    let before = outline(&s);
+    // Correct Path Direction's built-in shortcut.
+    let chord = json!({"key": "r", "cmd": true, "shift": true});
+    let reply = call(&mut tools, &mut s, "edit.key", chord.clone());
+    assert_eq!(reply["command"], Value::Null, "{reply}");
+    assert_eq!(outline(&s), before, "without menuShortcuts nothing runs");
+    let mut asked = chord;
+    asked["menuShortcuts"] = json!(true);
+    let reply = call(&mut tools, &mut s, "edit.key", asked);
+    assert_eq!(reply["command"], "path.correctPathDirection", "{reply}");
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_ne!(outline(&s), before, "the counter turns");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(outline(&s), before, "one undo takes it back");
+}
