@@ -139,7 +139,7 @@ result and the others still run. MCP's `run_queries` tool takes the same.
 | `ui.contextMenu.invoke` | `{command, value?}` | runs an item of the open canvas context menu as a click on it does, and closes the menu; the item's result. A submenu item (one `ui.contextMenu.list` shows with `choices`) needs `value`, one of its choices' values; a plain item takes none. The item is checked as the menu would show it now: a disabled or missing item is refused and the menu stays open; a menu whose tab, glyph, layer or side changed, or that a dialog covers, closes and the request is refused. Refused while the question about unsaved changes is open |
 | `ui.wait` | `{frames?, idle?, timeoutMs?}` | the reply waits until `frames` frames (at most 3,600) have been drawn, or until the window is idle, or both: `{frames, idle, timedOut, elapsedMs}`. Without `frames` it waits for idle; with `frames` alone only for the frames. Idle means no window input queued or running, no screenshot or input reply waiting, and at least two frames drawn since the request, so what the request before it fired has been applied and drawn. `timeoutMs` (default 5,000, at most 30,000) ends the wait with `timedOut: true`. Headless hosts answer with an error |
 | `control.cancel` | `{key}` | cancels the request with that `cancelKey`: `{cancelled}`; see the top of this page. Headless hosts answer with an error |
-| `events.list` | `{since?}` | what happened, oldest first: `{events: [{seq, kind, …}], last, dropped}`; see [Events](#events) |
+| `events.list` | `{since?}` | what happened, oldest first: `{events: [{seq, kind, …}], last, dropped}`; see [Events](#events). The window reads only `since`; the headless server and MCP also take `kinds`, `document` and `limit` |
 | `events.clear` | | empties the event ring: `{cleared}`. Sequence numbers keep counting |
 | `control.methods` | | this table |
 
@@ -621,6 +621,13 @@ changed. `glyphOrder: true` says the glyphs both states have are in a new order.
 empty lists. Undo and redo carry the same summary, and an interaction's commit compares with the font the
 interaction began from. Documents a command opened or closed have no `changes`: their `document` events say so.
 The window's ring does not carry `label`, `document`, `changes` or `interaction` events yet; the engine session's does.
+
+Without a window, `events.list` takes `{since?, kinds?: [kind], document?: id, limit?: 1..1000}` and answers
+`{events, last, dropped, more}`. `kinds` keeps only the kinds named (at most 32); `document` keeps the events about
+that document: its `document` events, and the `command` and `interaction` events whose `document`, or one of whose
+`documents`, is that id. `limit` cuts the page; `more: true` then says events are left, and `last` is the number of
+the last event returned, so passing it as `since` reads the next page. MCP's `list_events` takes the same; attached
+to the window, the MCP server filters the window's reply itself.
 
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.

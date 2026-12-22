@@ -128,8 +128,8 @@ impl Control {
             }
             "document.inspect" => self.server.backend.inspect(),
             "events.list" => {
-                let since = glyphcraft_engine::events::since_param(params).map_err(|e| e.to_string())?;
-                self.server.backend.events(since)
+                let query = glyphcraft_engine::events::list_query(params).map_err(|e| e.to_string())?;
+                self.server.backend.events(&query)
             }
             "events.clear" => self.server.backend.clear_events(),
             "control.methods" => Ok(json!({"methods": self.method_names(), "later": []})),
@@ -655,6 +655,11 @@ mod tests {
         assert_eq!(none["result"]["events"].as_array().unwrap().len(), 0);
         let bad = c.call("events.list", json!({"since": "x"}));
         assert_eq!(bad["ok"], false);
+        let first = c.call("events.list", json!({"kinds": ["command"], "limit": 1}));
+        let page = first["result"]["events"].as_array().unwrap();
+        assert_eq!((page.len(), first["result"]["more"].as_bool()), (1, Some(true)));
+        assert_eq!(page[0]["ok"], true);
+        assert_eq!(c.call("events.list", json!({"limit": 0}))["ok"], false);
         let cleared = c.call("events.clear", json!({}));
         assert!(cleared["result"]["cleared"].as_u64().unwrap() >= 2);
         let after = c.call("events.list", json!({}));
