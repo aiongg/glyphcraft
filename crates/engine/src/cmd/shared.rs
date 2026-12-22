@@ -348,15 +348,8 @@ pub(crate) fn check_path_text(p: &Params, key: &str, path: &str) -> Result<()> {
 }
 
 /// The folder includes are read from: the source's folder, when automation may read it.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn source_feature_dir(path: &std::path::Path) -> Option<std::path::PathBuf> {
     crate::io::feature_dir(path).filter(|d| crate::file_access::check_read(d).is_ok())
-}
-
-/// The web build has no file system to read includes from.
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn source_feature_dir(_path: &std::path::Path) -> Option<std::path::PathBuf> {
-    None
 }
 
 // ── Open documents ───────────────────────────────────────────────────────────────────────────
