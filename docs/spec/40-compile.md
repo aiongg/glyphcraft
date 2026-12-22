@@ -884,6 +884,16 @@ causes; none comes from the handbook's keys, which no corpus instance at a maste
 | `public.fontInfo` in the designspace's and the instance's lib | font information laid over the result (`compile.instancePublicFontInfo`): the designspace's over interpolated values and under the instance's names, the instance's over everything, location classes included |
 | `<rules>` the reader does not make alternate layers | glyphs swapped where a rule holds at the instance's design location, with their names in kerning pairs and groups; in a variable font, feature variations under each tag of the lib key, `rclt` for `processing="last"`, else `rvrn` |
 
+**Overlapping bracket ranges in a variable font.** Where the ranges of two alternate sets of one
+glyph overlap, the set that covers less of the designspace applies, in a variable font as in a
+static instance; of two that cover as much, the later in the glyph. fontc and fontmake can take the
+wider one: they overlay the rules twice, and in the second overlay the glyph whose name sorts first
+wins, whatever its range. With sets for 600 and up and for 700 to 800, in that order, they substitute
+the glyph of the wider set at 750, and GlyphCraft that of the narrower. No source of the corpus
+shows the difference. Ranges that only share a bound do not overlap: on the bound itself the first
+matching record applies, as in both oracles. A designspace writes its `<rules>` as glyphsLib does,
+where the later set wins.
+
 **Static instances inside overlapping bracket ranges.** glyphsLib writes one designspace rule per
 range between bracket thresholds and gives neighbouring ranges the same bound (`155–165` and
 `165–193`). At an instance on that bound, or in any two overlapping ranges, both rules hold, and

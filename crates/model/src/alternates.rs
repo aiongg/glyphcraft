@@ -10,11 +10,32 @@
 use std::sync::Arc;
 
 use crate::pinned::is_outline_layer;
-use crate::{Font, Glyph, GlyphTable, Layer};
+use crate::{AxisRule, Font, Glyph, GlyphTable, Layer};
 
 /// Whether `layer` has a range with at least one bound.
 pub fn has_range(layer: &Layer) -> bool {
     layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
+}
+
+/// The least part of an axis a range counts as covering in [`coverage`].
+const LEAST_PART: f64 = 1e-9;
+
+/// How much of the designspace the ranges `rules` cover, as the logarithm of the part: 0 for all
+/// of it, and lower the narrower the ranges are. `spans` are the axes' lowest and highest design
+/// coordinates ([`crate::axes::design_spans`]); a range counts only as far as it lies on its axis.
+///
+/// Of the alternate layers whose ranges hold at one location, the ones that cover least apply, in
+/// a static font and in a variable one.
+pub fn coverage(rules: &[AxisRule], spans: &[(f64, f64)]) -> f64 {
+    let part = |rule: &AxisRule, (lowest, highest): (f64, f64)| {
+        if highest <= lowest {
+            return 1.0;
+        }
+        let on_axis = |v: f64| v.max(lowest).min(highest);
+        let (from, to) = (rule.min.map_or(lowest, on_axis), rule.max.map_or(highest, on_axis));
+        ((to - from) / (highest - lowest)).max(LEAST_PART)
+    };
+    rules.iter().zip(spans).map(|(rule, span)| part(rule, *span).ln()).sum()
 }
 
 /// Whether `layer` is a `[]` layer: an alternate layer with every bound empty and no other role.
@@ -82,7 +103,6 @@ pub fn in_plain_form(font: &Font) -> Option<Font> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AxisRule;
 
     /// (layer id, master, bounds of each axis); the width tells the drawings apart.
     type Row<'a> = (&'a str, &'a str, &'a [(Option<f64>, Option<f64>)]);
@@ -152,6 +172,33 @@ mod tests {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn coverage_orders_ranges_by_the_part_of_the_axes_they_take() {
+        let spans = [(0.0, 1000.0), (50.0, 100.0), (7.0, 7.0)];
+        let rule = |min, max| AxisRule { min, max };
+        let open = AxisRule::default();
+        // From wide to narrow, each strictly narrower than the one before.
+        let narrowing: Vec<Vec<AxisRule>> = vec![
+            vec![],
+            vec![rule(Some(100.0), None)],
+            vec![rule(Some(600.0), None)],
+            vec![rule(Some(600.0), Some(900.0))],
+            vec![open, rule(Some(90.0), None)],
+            // One bound, but less of the axis than the range with two.
+            vec![rule(Some(850.0), None)],
+            vec![rule(Some(850.0), None), rule(None, Some(75.0))],
+            vec![rule(Some(700.0), Some(700.0))],
+        ];
+        let parts: Vec<f64> = narrowing.iter().map(|r| coverage(r, &spans)).collect();
+        assert_eq!(parts[0], 0.0);
+        assert!(parts.windows(2).all(|w| w[1] < w[0]), "{parts:?}");
+        let same = |a: &[AxisRule], b: &[AxisRule]| assert_eq!(coverage(a, &spans), coverage(b, &spans));
+        same(&[rule(Some(600.0), None)], &[rule(Some(600.0), Some(2000.0))]);
+        same(&[], &[open, open, rule(Some(7.0), Some(7.0))]);
+        assert!(coverage(&[rule(Some(f64::NAN), Some(5000.0))], &spans).is_finite());
+        assert!(coverage(&[rule(Some(2000.0), None)], &spans).is_finite(), "beyond the axis");
     }
 
     #[test]

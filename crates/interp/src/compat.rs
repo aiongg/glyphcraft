@@ -789,6 +789,7 @@ mod tests {
         let alternates = |second: &str| {
             vec![AlternateSet {
                 ranges: Default::default(),
+                coverage: 0.0,
                 sources: vec![source("alt-thin", "thin", 100.0, true), source(second, "black", 900.0, true)],
             }]
         };

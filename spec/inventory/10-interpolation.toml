@@ -1070,7 +1070,7 @@ ref = "Interpolation › Switching Shapes"
 status = "handbook"
 notes = "Documented, not yet observed. Built in M9.4: bounds are inclusive, and at a master's location an alternate layer that applies replaces the master layer too, which makes the compiler build such an instance from the interpolated font. Agrees with fontmake on the corpus bracket sources except `manual_bracket_layer_and_component_has_one_too.glyphs`, where fontmake keeps the master layers at Black."
 guesses = [
-  "When several alternate sets contain the location, the set with the most bounds applies, the later one in the glyph when they have as many; settle with overlapping bracket ranges in the reference app.",
+  "Where the ranges of several alternate sets of a glyph overlap, the set that covers the smallest part of the designspace applies, in static and variable fonts alike, and the later one in the glyph when they cover as much; settle with overlapping bracket ranges in the reference app.",
   "The alternate shape interpolates from the layers of its set alone, with a master layer where the set has none: intermediate layers of the normal shape do not count inside the range, and the set's own do, as in a variable font.",
 ]
 
