@@ -853,12 +853,12 @@ fn interpolation(argv: &[String]) -> Outcome {
     if o.report.is_none() {
         o.report = p.value("output").filter(|v| !v.is_empty()).map(str::to_string);
     }
-    let [input] = p.positional.as_slice() else {
-        return Err(usage("give one variable font, designspace or multi-master source"));
-    };
+    if p.positional.is_empty() {
+        return Err(usage("give one variable font, designspace or multi-master source, or the master files"));
+    }
     let mut s = Session::new();
     let mut q = Map::new();
-    q.insert("target".into(), json!(input));
+    q.insert("target".into(), target(&p.positional));
     if !p.list("glyphs").is_empty() {
         q.insert("glyphs".into(), json!(p.list("glyphs")));
     }

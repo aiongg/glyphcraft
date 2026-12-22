@@ -707,6 +707,23 @@ fn kern_direction(k: &Kerning, i: usize) -> &KernTable {
 /// One multi-master font from single-master fonts (`(label, font)`, the label naming the font in
 /// messages), as Merge Fonts to Masters builds it; the first problem when they cannot merge.
 pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, String> {
+    let (base, sources) = merge_sources(fonts)?;
+    merge_by_style(base, sources)
+}
+
+/// [`merge_fonts`] for fonts that nothing but their order places: one axis, the masters at 1, 2,
+/// 3…, each with the id and name `names` gives it.
+pub(super) fn merge_in_order(fonts: &[(String, Arc<Font>)], names: &[String]) -> std::result::Result<Font, String> {
+    let (base, mut sources) = merge_sources(fonts)?;
+    for (i, s) in sources.iter_mut().enumerate() {
+        s.weight = (i + 1) as f64;
+    }
+    let axes = vec![Axis { name: "Order".into(), tag: "ORDR".into(), ..Default::default() }];
+    assemble(base, &sources, axes, |s| vec![s.weight], Some(names))
+}
+
+/// The fonts as merge sources, placed by their style classes, and the first of them.
+fn merge_sources(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(&Font, Vec<MergeSource<'_>>), String> {
     let Some((_, base)) = fonts.first() else { return Err("there are no fonts to merge".into()) };
     if fonts.len() > MAX_MASTERS {
         return Err(format!("a font has at most {MAX_MASTERS} masters"));
@@ -723,6 +740,10 @@ pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, S
         let (weight, width) = (style_position(font, master, "wght"), style_position(font, master, "wdth"));
         sources.push(MergeSource { label, font, master, weight, width });
     }
+    Ok((base.as_ref(), sources))
+}
+
+fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Result<Font, String> {
     let differ = |f: fn(&MergeSource<'_>) -> f64| sources.iter().any(|s| sources.first().is_some_and(|first| f(s) != f(first)));
     let (has_weight, has_width) = (differ(|s| s.weight), differ(|s| s.width));
     if !has_weight && !has_width {
@@ -750,10 +771,21 @@ pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, S
         }
         l
     };
+    assemble(base, &sources, axes, location, None)
+}
 
-    let metrics = merged_defs(&sources, |f| f.metrics.as_slice(), same_metric);
-    let stems = merged_defs(&sources, |f| f.stems.as_slice(), same_stem);
-    let numbers = merged_defs(&sources, |f| f.numbers.as_slice(), same_number);
+/// The sources as the masters of one font with these axes, each at `location`; `names` renames
+/// the masters.
+fn assemble(
+    base: &Font,
+    sources: &[MergeSource<'_>],
+    axes: Vec<Axis>,
+    location: impl Fn(&MergeSource<'_>) -> Vec<f64>,
+    names: Option<&[String]>,
+) -> std::result::Result<Font, String> {
+    let metrics = merged_defs(sources, |f| f.metrics.as_slice(), same_metric);
+    let stems = merged_defs(sources, |f| f.stems.as_slice(), same_stem);
+    let numbers = merged_defs(sources, |f| f.numbers.as_slice(), same_number);
     if metrics.len() > MAX_METRIC_DEFS {
         return Err(format!("the fonts define {} metrics together; a font has at most {MAX_METRIC_DEFS}", metrics.len()));
     }
@@ -767,10 +799,11 @@ pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, S
         .flat_map(|s| s.font.glyphs.iter().flat_map(|g| g.layers.iter().filter(|l| !l.is_master_layer()).map(|l| l.id.as_str())))
         .collect();
     let mut ids: Vec<String> = Vec::with_capacity(sources.len());
-    for src in &sources {
+    for (i, src) in sources.iter().enumerate() {
         let free = |id: &str| !ids.iter().any(|x| x == id) && !layer_ids.contains(id);
-        let id = if free(&src.master.id) {
-            src.master.id.clone()
+        let wanted = names.and_then(|n| n.get(i)).unwrap_or(&src.master.id);
+        let id = if free(wanted) {
+            wanted.clone()
         } else {
             (1..=10_000u32).map(|n| format!("m{n:02}")).find(|id| free(id)).ok_or("could not find a free master id")?
         };
@@ -781,6 +814,9 @@ pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, S
     for (src, id) in sources.iter().zip(&ids) {
         let mut m = src.master.clone();
         m.id = id.clone();
+        if names.is_some() {
+            m.name = id.clone();
+        }
         m.location = location(src);
         m.metric_values = values_for(metrics.as_slice(), src.font.metrics.as_slice(), src.master.metric_values.as_slice(), same_metric);
         m.stem_values = values_for(stems.as_slice(), src.font.stems.as_slice(), src.master.stem_values.as_slice(), same_stem);
@@ -792,7 +828,7 @@ pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, S
 
     let mut order: Vec<&str> = Vec::new();
     let mut seen: HashSet<&str> = HashSet::new();
-    for src in &sources {
+    for src in sources {
         for g in src.font.glyphs.iter() {
             if seen.insert(g.name.as_str()) {
                 order.push(g.name.as_str());

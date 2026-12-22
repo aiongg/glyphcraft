@@ -108,6 +108,7 @@ mod layer;
 mod layers;
 pub mod layers_rows;
 mod loss_report;
+mod master_set;
 pub mod masters;
 mod match_masters;
 mod measure;
