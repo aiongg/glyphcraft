@@ -200,14 +200,17 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         .map(|(i, c)| {
             let placed = laid.placed.get(c.item);
             let first = starts_row.get(c.item).copied().unwrap_or(false);
-            // The laid-out line, which `x` is measured in; `line` in the reply is the row after wrapping.
-            let laid_line = laid.lines.iter().position(|l| l.items.contains(&c.item)).unwrap_or(0);
-            // A right-to-left line runs leftwards from 0; its visual left end is at -length.
-            let x = placed.map(|pl| if rtl { pl.x + laid.lines.get(laid_line).map_or(0.0, |l| l.length) } else { pl.x });
+            let row = row_of.get(c.item).copied().unwrap_or(0);
+            // From the row's visual left end. A right-to-left line runs leftwards from 0; its visual left end is at
+            // -length.
+            let x = placed.zip(cuts.get(row)).map(|(pl, cut)| {
+                let from_line = if rtl { pl.x + laid.lines.get(cut.line).map_or(0.0, |l| l.length) } else { pl.x };
+                from_line - cut.start
+            });
             let breaks_after = matches!(r.items.get(c.item), Some(Item::Glyph { typed: Some(' '), .. })) || c.glyph == "space";
             let mut entry = json!({
                 "column": i,
-                "line": row_of.get(c.item).copied().unwrap_or(0),
+                "line": row,
                 "glyph": c.glyph,
                 "layer": c.layer,
                 "advance": placed.map(|p| p.advance),
@@ -268,9 +271,11 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(reply)
 }
 
-/// One row of the laid-out text: the items it shows, its length in font units and its columns (first, after the
-/// last).
+/// One row of the laid-out text: the laid-out line it is cut from, where it starts from that line's visual left end,
+/// the items it shows, its length in font units and its columns (first, after the last).
 struct Cut {
+    line: usize,
+    start: f64,
     items: Vec<usize>,
     length: f64,
     columns: [usize; 2],
@@ -297,8 +302,10 @@ fn cut_rows(laid: &Layout, r: &Resolved, wrap: bool, width: f64, rtl: bool) -> V
     }
     let columns_before = |item: usize| before.get(item).copied().unwrap_or(count);
     let mut out = Vec::new();
-    for line in &laid.lines {
+    for (index, line) in laid.lines.iter().enumerate() {
         let whole = || Cut {
+            line: index,
+            start: 0.0,
             items: line.items.clone().collect(),
             length: line.length,
             columns: [columns_before(line.items.start), columns_before(line.items.end)],
@@ -333,6 +340,8 @@ fn cut_rows(laid: &Layout, r: &Resolved, wrap: bool, width: f64, rtl: bool) -> V
             let first = items.iter().copied().min().unwrap_or(line.items.start);
             let last = items.iter().copied().max().unwrap_or(first);
             out.push(Cut {
+                line: index,
+                start: a.offset,
                 length: b.offset + b.advance - a.offset,
                 columns: [columns_before(first), columns_before(last.saturating_add(1))],
                 items,
