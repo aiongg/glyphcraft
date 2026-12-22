@@ -53,9 +53,15 @@ fn differing(s: &Snippet, visible: &Snippet) -> Option<Fields> {
     (!mine.0.is_empty()).then_some(mine)
 }
 
+/// What the files give back of `f`. A document without feature data gets no `features.fea`; one with
+/// an empty text in it is another ([`crate::features::read`]).
+pub(super) fn read_back(f: &Features) -> Features {
+    if f.is_empty() { Features::default() } else { crate::features::read(&feature_text::write(f)) }
+}
+
 /// The entry for `f`; `None` when its text gives it back.
 pub(super) fn record(f: &Features) -> Option<Value> {
-    let visible = crate::features::read(&feature_text::write(f));
+    let visible = read_back(f);
     let aligned = lists(f).iter().zip(lists(&visible)).all(|(a, b)| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.name == b.name));
     let plain = Snippet::default();
     let mut out = Fields::default();

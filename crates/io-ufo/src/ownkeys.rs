@@ -1452,10 +1452,7 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
     let f = &font.features;
     let features = match features::record(f) {
         None => [&f.prefixes, &f.classes, &f.features].iter().all(|l| l.len() <= MAX_LIST),
-        Some(v) => {
-            let read = crate::features::read(&glyphcraft_model::feature_text::write(&font.features));
-            features::apply(&v, &read).is_some_and(|(f, all)| all && features::record(&f) == Some(v))
-        }
+        Some(v) => features::apply(&v, &features::read_back(f)).is_some_and(|(f, all)| all && features::record(&f) == Some(v)),
     };
     let mut out = Carried { info: true, settings: true, design: true, instances: true, features };
     for doc in docs {
