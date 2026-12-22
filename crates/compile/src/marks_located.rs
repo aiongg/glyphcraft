@@ -232,7 +232,7 @@ pub(crate) fn located<'a>(
     let kept: Vec<Vec<bool>> = asked
         .iter()
         .zip(&found.anchors)
-        .map(|((_, k, temporary), anchors)| anchors.iter().map(|a| !temporary || follows(a, *k, &reach, &at, &mut memo)).collect())
+        .map(|((_, k, temporary), anchors)| anchors.iter().map(|a| !temporary || follows(a, *k, 0, &reach, &at, &mut memo)).collect())
         .collect();
     for (((name, k, temporary), mut anchors), kept) in asked.into_iter().zip(found.anchors).zip(kept) {
         if temporary {
@@ -253,6 +253,7 @@ pub(crate) fn located<'a>(
 fn follows<'a>(
     anchor: &'a EffectiveAnchor,
     k: usize,
+    depth: usize,
     reach: &Reach<'_>,
     at: &HashMap<(&'a str, usize), &'a [EffectiveAnchor]>,
     memo: &mut HashMap<(&'a str, usize), bool>,
@@ -265,10 +266,13 @@ fn follows<'a>(
     if let Some(known) = memo.get(&(base, k)) {
         return *known;
     }
+    if depth >= MAX_COMPONENT_DEPTH {
+        return false;
+    }
     // A glyph that reaches itself adds nothing.
     memo.insert((base, k), false);
     let moves = match at.get(&(base, k)) {
-        Some(anchors) => anchors.iter().any(|a| follows(a, k, reach, at, memo)),
+        Some(anchors) => anchors.iter().any(|a| follows(a, k, depth + 1, reach, at, memo)),
         None => reach.memo.get(base).is_some_and(|places| places.contains(&k)),
     };
     memo.insert((base, k), moves);
