@@ -8,7 +8,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::openstep::parse_value;
-use glyphcraft_engine::model::{AlignmentZone, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_engine::model::{AlignmentZone, Axis, AxisRule, Layer, Node, NodeKind, Param, Path, Shape};
 use serde_json::{Value, json};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
@@ -118,5 +118,76 @@ fn autohint_ps_run_leaves_hinted_layers_unless_hint_all() {
     assert_eq!(r["hinted"].as_array().unwrap().len(), 1);
     for bad in [json!({"masters": ["nope"]}), json!({"maxSegments": 0}), json!({"flex": 2})] {
         assert!(s.execute("autohint.ps.run", &bad).is_err(), "{bad}");
+    }
+}
+
+/// `session()` with a weight axis (thin `m01` at 100, bold `m02` at 900, whose top zone is at 800)
+/// and three more layers of `l`, each a stem 120 wide and 750 high: a brace layer at weight 500, a
+/// bracket layer of `m01` and a backup layer of `m01`.
+fn special_session() -> Session {
+    let mut s = session();
+    s.edit("special layers", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![100.0];
+        let mut bold = masters[0].clone();
+        bold.id = "m02".into();
+        bold.name = "Bold".into();
+        bold.location = vec![900.0];
+        bold.zones[1].pos = 800.0;
+        masters.push(bold);
+        let mut g = font.glyph_mut("l")?;
+        let layer = |master: &str, id: &str, top: f64| {
+            let mut l = Layer::new(master, 300.0);
+            l.id = id.into();
+            l.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 220.0, top))];
+            l
+        };
+        let mut brace = layer("m01", "brace", 750.0);
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        let mut bracket = layer("m01", "bracket", 750.0);
+        bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(0.0), max: Some(300.0) }];
+        g.layers.push(layer("m02", "m02", 800.0));
+        g.layers.push(brace);
+        g.layers.push(bracket);
+        g.layers.push(layer("m01", "backup", 750.0));
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+fn layer_hints(s: &Session, id: &str) -> usize {
+    s.font().unwrap().glyph("l").unwrap().layers.iter().find(|l| l.id == id).unwrap().info.hints.len()
+}
+
+#[test]
+fn hint_ps_autohint_glyph_hints_a_special_layer_with_the_zones_of_its_place() {
+    let mut s = special_session();
+    let before = s.font().unwrap().clone();
+    assert!(s.execute("hint.ps.autohintGlyph", &json!({"glyphs": ["l"], "layer": "nope"})).is_err());
+    assert_eq!(*s.font().unwrap(), before, "a refusal changes nothing");
+
+    // The brace layer's top edge at 750 lies in the top zone halfway between the masters' (700
+    // and 800), so it is hinted with a top ghost; the bracket layer, hinted with its master's
+    // zones alone, has none.
+    let brace = run(&mut s, "hint.ps.autohintGlyph", json!({"glyphs": ["l"], "layer": "brace"}));
+    assert_eq!((&brace["hinted"][0]["layer"], &brace["hinted"][0]["master"]), (&json!("brace"), &json!("m01")), "{brace}");
+    let bracket = run(&mut s, "hint.ps.autohintGlyph", json!({"glyphs": ["l"], "layer": "bracket"}));
+    let horizontal = |r: &Value| r["hinted"][0]["horizontal"].as_u64().unwrap();
+    assert_eq!(horizontal(&brace), horizontal(&bracket) + 1, "{brace} {bracket}");
+    assert_eq!(brace["hinted"][0]["vertical"], json!(1));
+    run(&mut s, "hint.ps.autohintGlyph", json!({"glyphs": ["l"], "layer": "backup"}));
+
+    for id in ["brace", "bracket", "backup"] {
+        assert!(layer_hints(&s, id) >= 1, "{id}");
+    }
+    for id in ["m01", "m02"] {
+        assert_eq!(layer_hints(&s, id), 0, "the master layer {id} is unchanged");
+    }
+    // One undo step each.
+    for id in ["backup", "bracket", "brace"] {
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(layer_hints(&s, id), 0, "{id}");
     }
 }
