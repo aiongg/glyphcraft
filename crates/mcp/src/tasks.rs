@@ -48,7 +48,7 @@ pub fn list() -> Value {
         },
         {
             "name": "export_font",
-            "description": "Compile the active document to static fonts and write them. Same as file.exportStatic; the files stay inside the server's write root.",
+            "description": "Compile the active document to static fonts and write them. An instance with incompatible layers stops the export unless strict is false. Same as file.exportStatic; the files stay inside the server's write root.",
             "inputSchema": {"type": "object", "required": ["destination"], "properties": {
                 "destination": {"type": "string", "description": "A folder, or one file path ending in .ttf, .otf, .woff or .woff2."},
                 "outlines": {"type": "string", "enum": ["truetype", "cff"]},
@@ -56,6 +56,7 @@ pub fn list() -> Value {
                 "instances": {"type": "array", "items": {"type": "string"}},
                 "removeOverlap": {"type": "boolean"},
                 "autohint": {"type": "boolean"},
+                "strict": {"type": "boolean", "description": "false: skip an instance with incompatible layers instead of stopping the export (default true)."},
                 "timestamp": {"type": ["integer", "string"], "description": "Seconds since the Unix epoch for the head table (default: now)."}
             }}
         }
@@ -184,7 +185,7 @@ fn set_metrics(server: &mut Server, args: &Value) -> Result<Value, Failure> {
 }
 
 fn export_font(server: &mut Server, args: &Value) -> Result<Value, Failure> {
-    let keys = ["destination", "outlines", "containers", "instances", "removeOverlap", "autohint", "timestamp"];
+    let keys = ["destination", "outlines", "containers", "instances", "removeOverlap", "autohint", "strict", "timestamp"];
     let map = object(args, &keys)?;
     if !map.get("destination").is_some_and(Value::is_string) {
         return Err(bad("`destination` (a folder or one font file) is required"));
