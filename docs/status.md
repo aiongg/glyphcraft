@@ -1464,9 +1464,9 @@ Variable (M9) and Metrics (M5) tabs.
 
 Decisions that hold:
 
-- linesweeper 0.5.0 stays, from crates.io, and its rare hang and failed assertion are not
-  reported upstream for now (owner's decision, plan § M3.6 "Spike result"). Callers that run
-  without a person waiting (export, batch commands) run each glyph under a time limit.
+- linesweeper 0.5.0 stays, as a copy in `vendor/linesweeper` whose sweep has a step limit, and its
+  endless sweep is a known open issue upstream (owner's decision; `vendor/linesweeper/VENDORED.md`). Callers
+  that run without a person waiting (export, batch commands) run each glyph under a time limit.
 - Behaviour not yet seen in the reference app or a video follows the handbook and is the
   default; the row's `notes` say it is documented but not observed. Example: Remove Overlap
   deletes open paths and stray nodes.
@@ -1538,10 +1538,11 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
   layers and corner, cap, segment and brush hints (`crates/hinting/src/remap.rs`); a UFO keeps stroke
   attributes (`crates/io-ufo/src/pathkeys.rs`) but no gradient or shadow (a save reports them), and cap code 4 and the forced cap axis are unconfirmed against the reference's
   files.
-- **linesweeper can hang** on rare inputs (plan § M3.6 "Spike result"). The path-operation
-  commands and export run each glyph on a worker thread under a time limit; a glyph that runs
-  out of time stays as it was (at export, it keeps its overlaps, with a warning), and its worker
-  cannot be stopped and runs on detached. The 10,000-case random-path test in `crates/pathops`
+- **The boolean engine refuses rare inputs** on which linesweeper's sweep never finishes (plan
+  § M3.6 "Spike result"): our copy stops at a step limit, and the glyph stays as it was, with a message
+  (at export, it keeps its overlaps, with a warning). The path-operation commands and export also
+  run each glyph on a worker thread under a time limit, with the same outcome; a worker that runs
+  out of time cannot be stopped and runs on detached until its operation ends. The 10,000-case random-path test in `crates/pathops`
   is ignored in the gate.
 - **The compiler writes static fonts of both flavours and variable fonts with TrueType or CFF2 outlines.** TrueType and
   CFF, plain, WOFF and WOFF2; the core tables match fontc and fontmake over the corpus (with

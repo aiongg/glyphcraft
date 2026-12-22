@@ -56,6 +56,10 @@ Apache-2.0) on rustls (Apache-2.0, ISC or MIT), ring (Apache-2.0 and ISC), rustl
 untrusted (ISC) and subtle (BSD-3-Clause), with Mozilla's root certificates from webpki-roots
 (CDLA-Permissive-2.0).
 
+vendor/linesweeper is the source of linesweeper 0.5.0 (https://github.com/jneem/linesweeper) by Joe
+Neeman, MIT OR Apache-2.0, changed to stop its sweep at a step limit; its licence texts are in the
+same folder, and vendor/linesweeper/VENDORED.md lists the changes.
+
 craft-atomic, the Craft suite's atomic file writer, and craft-print, its system print spooler, are
 fetched from git (https://github.com/storytold/craft-libs, at the commit pinned in Cargo.toml)
 under MIT OR Apache-2.0.

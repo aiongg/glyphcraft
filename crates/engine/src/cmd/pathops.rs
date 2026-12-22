@@ -14,7 +14,7 @@
 //! always empty.
 //!
 //! The geometry comes from `glyphcraft-pathops`. Each layer's operation runs through
-//! [`po::run_with_time_limit`]: the boolean engine can loop forever on rare inputs
+//! [`po::run_with_time_limit`]: the boolean engine can take very long on rare inputs
 //! (docs/plans/M3.md › M3.6, rule 8), so on native targets the operation runs on a worker thread
 //! and a layer that takes longer than [`po::TIME_LIMIT`] is left as it was. Nodes carry a tag through
 //! each operation, so a node that survives keeps its name, identifier, lock and user data, and a
