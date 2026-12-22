@@ -141,10 +141,11 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
         font = Cow::Owned(run_filters(font.into_owned(), &master, &pre, warnings)?);
     }
     if let Some(upm) = upm.filter(|u| *u != font.units_per_em) {
-        let scaled = glyphcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| EngineError::BadParams {
+        let (scaled, scale_warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, upm).map_err(|e| EngineError::BadParams {
             command: SCALE_TO_UPM.into(),
             message: format!("{} cannot be scaled to {upm} units per em: {e}", job.label),
         })?;
+        warnings.extend(scale_warnings.into_iter().map(|w| format!("{}: {w}", job.label)));
         font = Cow::Owned(scaled);
     }
     if !post.is_empty() {
