@@ -1659,7 +1659,7 @@ ref = "Reusing Shapes › Corner Components › Using Corner Components; Palette
 status = "handbook"
 notes = "Documented, not yet observed. M6.9: `cornerComponent.setScale` with `flip: horizontal | vertical` negates the matching factor of each selected corner. The Palette's mirror buttons and the menu's mirror commands run `transform.mirrorHorizontal` and `transform.mirrorVertical`; with corners selected on the canvas (M6.20) they send them as `corners`, without an origin, and the corners flip in place."
 guesses = [
-  "Mirroring negates the scale only and keeps the corner's alignment mode; mirroring a corner aligned left in the reference app and reading its Info box settles it.",
+  "Mirroring selected corners, their path staying, negates the scale only and keeps the corner's alignment mode; mirroring a corner aligned left in the reference app and reading its Info box settles it.",
   "With corners and other objects selected, the mirror buttons flip the corners only and leave the rest.",
 ]
 observe = [

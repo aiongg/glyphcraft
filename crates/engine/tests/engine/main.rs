@@ -246,6 +246,7 @@ mod metrics_files;
 mod metrics_io;
 mod metrics_keys;
 mod metrics_report;
+mod mirror_attached;
 mod native_corpus;
 mod nodes;
 mod outline_cleanup;

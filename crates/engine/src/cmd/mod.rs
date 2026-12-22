@@ -145,6 +145,7 @@ mod meta;
 mod metric_defs;
 mod metrics_io;
 pub(crate) mod metrics_keys;
+mod mirror_attached;
 mod new_document;
 mod node;
 mod numbers;
