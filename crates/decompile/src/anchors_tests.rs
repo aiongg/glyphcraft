@@ -141,3 +141,47 @@ fn reading_stops_at_the_record_cap_and_keeps_the_rest_as_code() {
     assert_eq!(found.lookups.len() + found.kept.len(), all.lookups.len() + all.kept.len());
     assert!(all.kept.is_empty(), "{:?}", all.kept);
 }
+
+#[test]
+fn ligature_carets_open_as_caret_anchors_and_the_gdef_block_goes() {
+    let mut f = Font::new("Carets");
+    f.add_glyph("f_i", vec![], 600.0).unwrap();
+    add_anchor(&mut f, "f_i", "caret_1", 300.0, 0.0);
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert_eq!(anchors_of(&d, "f_i"), [("caret_1".to_string(), 300.0, 0.0)]);
+    assert!(!all_code(&d).contains("GDEF"), "{}", all_code(&d));
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(summary(&again).gdef, summary(&bytes).gdef);
+    assert!(summary(&bytes).gdef.iter().any(|l| l.contains("LigatureCaretByPos")), "{:?}", summary(&bytes).gdef);
+}
+
+#[test]
+fn a_gdef_mark_class_the_glyph_data_does_not_give_becomes_a_category() {
+    let mut f = Font::new("Classed");
+    f.add_glyph("zzmark", vec![], 0.0).unwrap();
+    Arc::make_mut(&mut f.features).prefixes.push(entry("gdef", "table GDEF { GlyphClassDef , , [zzmark], ; } GDEF;"));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    let g = d.font.glyphs.get("zzmark").unwrap();
+    assert_eq!((g.info.category.as_deref(), g.info.sub_category.as_deref()), (Some("Mark"), Some("Nonspacing")));
+    // The categories give the same classes, so the block is not code as well.
+    assert!(!all_code(&d).contains("GDEF"), "{}", all_code(&d));
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(summary(&again).gdef, summary(&bytes).gdef);
+}
+
+#[test]
+fn a_gdef_base_class_the_anchors_do_not_give_stays_code() {
+    let mut f = Font::new("Bases");
+    Arc::make_mut(&mut f.features).prefixes.push(entry("gdef", "table GDEF { GlyphClassDef [a b], , , ; } GDEF;"));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    // Without anchors the mark writer would class neither glyph, so the statement stays.
+    assert!(all_code(&d).contains("GlyphClassDef"), "{}", all_code(&d));
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(summary(&again).gdef, summary(&bytes).gdef);
+}
