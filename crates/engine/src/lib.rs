@@ -1140,7 +1140,9 @@ impl Session {
             Some(i) if self.active == Some(i) => Ok(i),
             Some(_) => Err(EngineError::Interaction("the interaction's document is no longer the active one".into())),
             None => {
-                self.interaction = None;
+                if let Some(it) = self.interaction.take() {
+                    self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
+                }
                 Err(EngineError::Interaction("the interaction's document was closed".into()))
             }
         }
