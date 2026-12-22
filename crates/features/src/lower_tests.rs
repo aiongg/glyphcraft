@@ -5,7 +5,7 @@ use glyphcraft_fea::{CompileRequest, Compiled, GlyphOrder, Tag, VirtualFiles};
 use read_fonts::tables::gsub::Gsub;
 use read_fonts::{FontData, FontRead};
 
-use super::lower;
+use super::{SingleClasses, TopLevel, lower, lower_after, top_level};
 
 const GLYPHS: &[&str] = &[
     ".notdef",
@@ -325,4 +325,81 @@ fn the_text_of_an_anonymous_block_is_not_read_as_code() {
     let code = "anon sbit {\n delete { \"x #ifdef OTHER\n} sbit;\nfeature ccmp { delete a; } ccmp;";
     let want = code.replace("delete a;", "sub a by NULL;");
     assert_eq!(static_text(code), want);
+}
+
+/// The lookup indices of feature `tag` for `language` of the script `latn`.
+fn latin_lookups(gsub: &[u8], tag: &[u8; 4], language: &[u8; 4]) -> Vec<u16> {
+    use read_fonts::types::Tag;
+    let table = Gsub::read(FontData::new(gsub)).unwrap();
+    let scripts = table.script_list().unwrap();
+    let record = scripts.script_records().iter().find(|r| r.script_tag() == Tag::new(b"latn")).unwrap();
+    let script = record.script(scripts.offset_data()).unwrap();
+    let language = script.lang_sys_records().iter().find(|r| r.lang_sys_tag() == Tag::new(language)).unwrap();
+    let system = language.lang_sys(script.offset_data()).unwrap();
+    let features = table.feature_list().unwrap();
+    let mut out = Vec::new();
+    for index in system.feature_indices() {
+        let record = features.feature_records().get(usize::from(index.get())).unwrap();
+        if record.feature_tag() == Tag::new(tag) {
+            out.extend(record.feature(features.offset_data()).unwrap().lookup_list_indices().iter().map(|i| i.get()));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_language_after_a_standalone_lookup_keeps_the_rules_before_it() {
+    // featureCode.standaloneLowering: splitting the block would leave `a` by `b` out of German.
+    let written = "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nfeature ccmp {\nscript latn;\nsub a by b;\nstandalone lookup x {\ndelete c;\n};\nsub d' lookup x c;\nlanguage DEU;\nsub e by f;\n} ccmp;";
+    let (lowered, map) = lower(written, false).unwrap();
+    assert_eq!(
+        lowered,
+        "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlookup x {\nsub c by NULL;\n} x;\nfeature ccmp {\nscript latn;\nsub a by b;\n\nsub d' lookup x c;\nlanguage DEU;\nsub e by f;\n} ccmp;"
+    );
+    assert_eq!(latin_lookups(&gsub(&lowered), b"ccmp", b"DEU ").len(), 3);
+    for needle in ["feature ccmp", "sub a by b", "sub d'", "sub e by f"] {
+        assert_eq!(map.source_offset(lowered.find(needle).unwrap()), written.find(needle).unwrap(), "{needle}");
+    }
+    assert_eq!(map.source_offset(lowered.find("c by NULL").unwrap()), written.find("c;\n}").unwrap());
+    // Flags the lookup sets stay in effect after it, as they do after any lookup in a feature.
+    let flags =
+        static_text("feature ccmp { standalone lookup x { lookupflag IgnoreMarks; sub a by b; } x; sub c by d; language DEU; sub e by f; } ccmp;");
+    assert_eq!(
+        flags,
+        "lookup x { lookupflag IgnoreMarks; sub a by b; } x;\nfeature ccmp {  lookupflag IgnoreMarks; sub c by d; language DEU; sub e by f; } ccmp;"
+    );
+}
+
+#[test]
+fn a_condition_covers_the_rules_after_a_standalone_lookup_too() {
+    let written = "feature ccmp { condition 600 < wght; sub a by b; standalone lookup x { sub c by d; } x; sub e' lookup x c; } ccmp;";
+    assert_eq!(
+        lower(written, true).unwrap().0,
+        "lookup x { sub c by d; } x;\nfeature ccmp { condition 600 < wght; sub a by b;  sub e' lookup x c; } ccmp;"
+    );
+}
+
+#[test]
+fn languages_written_out_keep_their_rules_out_of_a_condition() {
+    let written = "feature locl { language A B; sub a by b; condition 600 < wght; sub c by d; } locl;";
+    // The variable font's conditional rules have no language: they are written once.
+    assert_eq!(
+        lower(written, true).unwrap().0,
+        "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; \ncondition 600 < wght;} locl;"
+    );
+    // A static font keeps or drops them where they stand, for each language.
+    assert_eq!(
+        lower(written, false).unwrap().0,
+        "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; condition 600 < wght; sub c by d; \ncondition 600 < wght;} locl;"
+    );
+}
+
+#[test]
+fn a_one_member_class_of_an_earlier_text_repeats_too() {
+    // featureCode.multipleSubstitutionSingletons: a class entry is a text of its own.
+    let mut classes = SingleClasses::new(["a", "halant-deva"]);
+    lower_after("@One = [ e\n];", false, &mut classes).unwrap();
+    lower_after("@Alias = @One;\n@Halant = [halant-deva];\n@Range = [a - c];", false, &mut classes).unwrap();
+    let text = lower_after("feature ccmp { sub @Sym by @SymL @Alias @Halant @Range; } ccmp;", false, &mut classes).unwrap().0;
+    assert_eq!(text, "feature ccmp { sub @Sym by @SymL e halant-deva @Range; } ccmp;");
 }

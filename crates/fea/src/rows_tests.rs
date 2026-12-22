@@ -105,6 +105,26 @@ fn fea_comment() {
 }
 
 #[test]
+fn fea_comment_right_behind_a_name() {
+    let c = ok("feature liga {# opens\n sub f i by f_i# joined\n;# ends\n} liga# label\n;# include(nosuch.fea)");
+    assert_eq!(gsub(&c), [4]);
+    // The flags of an in-line attachment rule leave a comment behind.
+    let code = "markClass acute <anchor 0 500> @TOP; feature mark { lookupflag RightToLeft # note\n;
+        pos x base a <anchor 250 450> mark @TOP'; } mark;";
+    assert_eq!(gpos(&ok(code)), [4, 8]);
+}
+
+#[test]
+fn a_byte_order_mark_is_skipped_and_a_nul_is_refused() {
+    let f = with_files("\u{feff}include(a.fea);", &[("a.fea", "\u{feff}feature liga { sub f i by f_i; } liga;")]);
+    assert_eq!(gsub(&run_files(&f).unwrap()), [4]);
+    // fea-rs would take the NUL for the end of the code and drop the second feature.
+    let code = "feature liga { sub f i by f_i; } liga;\0 feature ss01 { sub a by b; } ss01;";
+    let d = fails(code);
+    assert!(d.iter().any(|d| d.message.contains("NUL") && d.span.start == code.find('\0').unwrap()), "{d:#?}");
+}
+
+#[test]
 fn fea_whitespace() {
     let c = ok("feature liga {\r\n\tsub   f\r\ni\rby f_i;\n} liga;");
     assert_eq!(gsub(&c), [4]);
@@ -225,6 +245,15 @@ fn fea_glyph_range_numeric() {
     let files = files("feature ss01 { sub [g01-g03] by [h01-h03]; } ss01;");
     let c = compile(&CompileRequest::new(&files, &order)).unwrap();
     assert_eq!(gsub(&c), [1]);
+    // Both ends belong to the range, also with spaces around the hyphen and in another digit run
+    // than the last: a class of three replaces it.
+    for range in ["g01-g03", "g01 - g03", "g01 -g03"] {
+        let files = self::files(&format!("feature ss01 {{ sub [{range}] by [h01 h02 h03]; }} ss01;"));
+        compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{range}: {d:#?}"));
+    }
+    let order = GlyphOrder::new([".notdef", "a", "g1.5", "g2.5", "g3.5", "h1", "h2", "h3"].map(String::from).to_vec()).unwrap();
+    let files = self::files("feature ss01 { sub [g1.5-g3.5] by [h1 h2 h3]; } ss01;");
+    compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{d:#?}"));
 }
 
 #[test]
@@ -243,6 +272,9 @@ fn fea_glyph_range_missing_members() {
     assert!(warns(&c, "leaves out 1 glyph"));
     // A range with every member present is left alone, as is a name that holds a hyphen.
     assert!(!warns(&ok("feature case { sub [a-c] by [A-C]; sub x-y by a; } case;"), "leaves out"));
+    let files = self::files("feature smcp { sub [a c] by [a.sc - c.sc]; } smcp;");
+    let c = compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!(warns(&c, "the range a.sc - c.sc leaves out 1 glyph"));
 }
 
 #[test]
@@ -414,6 +446,19 @@ fn fea_include_depth() {
         f.insert(&format!("f{i}.fea"), &format!("include(f{}.fea);", i + 1)).unwrap();
     }
     f.insert("f60.fea", "@x = [a];").unwrap();
+    let d = run_files(&f).unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("nested at most 50")), "{d:#?}");
+    // A chain that goes too deep only by a second way to a file already followed: `b1` includes
+    // the 40 files under `f20` at the bottom of 20 others.
+    let mut f = files("include(f20.fea); include(b1.fea);");
+    for i in 20..60 {
+        f.insert(&format!("f{i}.fea"), &format!("include(f{}.fea);", i + 1)).unwrap();
+    }
+    f.insert("f60.fea", "@x = [a];").unwrap();
+    for i in 1..20 {
+        let next = if i == 19 { "f20.fea".to_string() } else { format!("b{}.fea", i + 1) };
+        f.insert(&format!("b{i}.fea"), &format!("include({next});")).unwrap();
+    }
     let d = run_files(&f).unwrap_err();
     assert!(d.iter().any(|d| d.message.contains("nested at most 50")), "{d:#?}");
     // The same file twice is allowed.
@@ -623,6 +668,16 @@ fn fea_lookupflag_named() {
 fn fea_lookupflag_mark_attachment_type() {
     let c = ok("@top = [acute grave]; feature liga { lookupflag MarkAttachmentType @top; sub f i by f_i; } liga;");
     assert!(c.gdef.is_some());
+    // The same class again is fine, in any order; one that shares a glyph with another is not.
+    let two = |second: &str| {
+        format!(
+            "@top = [acute grave]; feature liga {{ lookupflag MarkAttachmentType @top; sub f i by f_i; \
+             lookupflag MarkAttachmentType {second}; sub f l by f_l; }} liga;"
+        )
+    };
+    ok(&two("[grave acute]"));
+    ok(&two("[dotbelow]"));
+    fails_with(&two("[acute dotbelow]"), "`acute` is in another MarkAttachmentType class");
 }
 
 #[test]
@@ -782,6 +837,11 @@ fn fea_gsub6_ignore() {
 #[test]
 fn fea_gsub6_ignore_list() {
     assert_eq!(gsub(&ok("feature calt { ignore sub x a', y a'; sub a' b by c; } calt;")), [6, 1]);
+    // A pattern without a mark beside one with a mark: its first glyph is the input.
+    let c = ok("feature calt { ignore sub [a b] c, x a'; sub a' b by c; } calt;");
+    assert!(warns(&c, "no marked glyph"));
+    assert_eq!(c.gsub, ok("feature calt { ignore sub [a b]' c, x a'; sub a' b by c; } calt;").gsub);
+    assert_eq!(gpos(&ok("feature kern { ignore pos a, b'; pos a' 20 b; } kern;")), [8, 1]);
 }
 
 #[test]
@@ -961,6 +1021,32 @@ fn fea_gpos8_inline_attachment_keeps_the_lookup_flags() {
     let taken = "markClass acute <anchor 0 500> @TOP; lookup inline_attachment_1 { pos a 10; } inline_attachment_1;
         feature mark { lookup inline_attachment_1; pos x base a <anchor 250 450> mark @TOP'; } mark;";
     assert_eq!(gpos(&ok(taken)), [1, 4, 8]);
+}
+
+#[test]
+fn fea_gpos8_inline_attachment_follows_the_flags_in_force() {
+    let flags = |body: &str| {
+        let bytes = gpos_bytes(&format!("markClass acute <anchor 0 500> @TOP; feature mark {{ {body} }} mark;"));
+        let list = be16(&bytes, 8);
+        (0..be16(&bytes, list)).map(|i| be16(&bytes, list + be16(&bytes, list + 2 + 2 * i) + 2)).collect::<Vec<_>>()
+    };
+    let rule = "pos x base a <anchor 250 450> mark @TOP';";
+    // A script statement clears the flags, a language statement and a repeated script do not.
+    assert_eq!(flags(&format!("lookupflag RightToLeft; script latn; {rule}")), [0, 0]);
+    assert_eq!(flags(&format!("lookupflag RightToLeft; language TRK; {rule}")), [1, 1]);
+    assert_eq!(flags(&format!("script latn; lookupflag RightToLeft; script latn; {rule}")), [1, 1]);
+    // The flags a lookup block sets stay in force behind it.
+    assert_eq!(flags(&format!("lookup L {{ lookupflag RightToLeft; pos b 10; }} L; {rule}")), [1, 1, 1]);
+}
+
+#[test]
+fn fea_gpos8_inline_attachment_writes_ranges_out() {
+    let order = GlyphOrder::new([".notdef", "x", "acute", "a.sc", "c.sc", "g01", "g02"].map(String::from).to_vec()).unwrap();
+    let code = |class: &str| {
+        let code = format!("markClass acute <anchor 0 500> @TOP; feature mark {{ pos x base [{class}] <anchor 250 450> mark @TOP'; }} mark;");
+        compile(&CompileRequest::new(&files(&code), &order)).unwrap_or_else(|d| panic!("{d:#?}")).gpos
+    };
+    assert_eq!(code("a.sc-c.sc g01-g02"), code("a.sc c.sc g01 g02"));
 }
 
 #[test]
@@ -1147,6 +1233,13 @@ fn fea_table_block() {
 }
 
 #[test]
+fn a_repeated_table_block_is_reported() {
+    let c = ok("table OS/2 { FSType 4; } OS/2; table OS/2 { XHeight 500; } OS/2;");
+    assert!(warns(&c, "more than one `table OS/2` block"));
+    assert!(!warns(&ok("table OS/2 { FSType 4; } OS/2; table hhea { Ascender 1; } hhea;"), "more than one"));
+}
+
+#[test]
 fn fea_table_base_tag_list() {
     let c = ok("table BASE { HorizAxis.BaseTagList ideo romn; HorizAxis.BaseScriptList latn romn -120 0; } BASE;");
     assert!(c.base.is_some());
@@ -1277,6 +1370,9 @@ fn fea_table_hhea() {
     let c = ok("table hhea { CaretSlopeRise 5; CaretSlopeRise 1;\n CaretSlopeRun -2; CaretOffset 3; } hhea;");
     let want = MetricsValues { caret_slope_rise: Some(1), caret_slope_run: Some(-2), caret_offset: Some(3), ..Default::default() };
     assert_eq!((c.hhea, c.vhea), (want, MetricsValues::default()));
+    // The statements of every block count.
+    let c = ok("table hhea { Ascender 900; LineGap 5; } hhea; table hhea { Descender -200; LineGap 50; } hhea;");
+    assert_eq!((c.hhea.ascender, c.hhea.descender, c.hhea.line_gap), (Some(900), Some(-200), Some(50)));
     fails_with("table hhea { CaretSlopeRise 40000; } hhea;", "outside -32768 to 32767");
     fails_with("table hhea { CaretSlopeRise; } hhea;", "one whole number");
     fails("table hhea { SubscriptXSize 1; } hhea;");
@@ -1295,6 +1391,8 @@ fn fea_table_name_reserved() {
     // fea-rs keeps a record with a reserved id; the lift pass drops it with a warning.
     let c = ok("table name { nameid 2 \"Bold\"; } name;");
     assert!(c.name.is_none() && warns(&c, "name ID 2"));
+    let c = ok("table name { nameid 0x2 \"Bold\"; nameid 04 \"Full\"; } name;");
+    assert!(c.name.is_none() && warns(&c, "name ID 2") && warns(&c, "name ID 4"));
     let c = ok("table name { nameid 6 \"X\"; nameid 7 \"Trademark\"; } name;");
     assert!(c.name.is_some() && warns(&c, "name ID 6") && !warns(&c, "name ID 7"));
 }
@@ -1517,6 +1615,43 @@ fn a_stat_fallback_name_the_code_does_not_define_is_refused() {
 }
 
 #[test]
+fn stat_blocks_fea_rs_cannot_build_are_refused() {
+    let stat = |axis: &str, value: &str| {
+        format!(
+            "table STAT {{ ElidedFallbackName {{ name \"R\"; }}; DesignAxis wght {axis} {{ name \"W\"; }}; AxisValue {{ {value} name \"x\"; }}; }} STAT;"
+        )
+    };
+    ok(&stat("0", "location wght 400;"));
+    fails_with(&stat("-1", "location wght 400;"), "may not be negative");
+    fails_with(&stat("0", ""), "needs a location");
+    // One location on an unknown axis was dropped, two made fea-rs panic.
+    fails_with(&stat("0", "location opsz 8;"), "axis `opsz`");
+    fails_with(&stat("0", "location wght 400; location opsz 8;"), "axis `opsz`");
+    fails_with("table STAT { ElidedFallbackNameID -2; } STAT;", "may not be negative");
+}
+
+#[test]
+fn null_anchors_on_mark_classes_are_refused() {
+    fails_with("markClass acute <anchor NULL> @TOP; feature mark { pos base a <anchor 1 2> mark @TOP; } mark;", "may not be NULL");
+    for rule in ["base a", "mark grave", "ligature f_i"] {
+        let code = format!("markClass acute <anchor 0 500> @TOP; feature mark {{ pos {rule} <anchor NULL> mark @TOP; }} mark;");
+        fails_with(&code, "may not be NULL");
+    }
+}
+
+#[test]
+fn a_substitution_calling_a_positioning_lookup_is_refused_in_every_run() {
+    let code = "lookup P { pos a 10; } P; feature calt { sub a' lookup P b; } calt;";
+    fails_with(code, "holds positioning rules");
+    let (files, order) = (files(code), order());
+    let mut req = CompileRequest::new(&files, &order);
+    let d = first_pass(&req).unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("holds positioning rules")), "{d:#?}");
+    req.gpos = false;
+    assert!(compile(&req).is_err_and(|d| d.iter().any(|d| d.message.contains("holds positioning rules"))));
+}
+
+#[test]
 fn an_empty_head_table_is_refused() {
     fails_with("table head { } head;", "FontRevision");
 }
@@ -1624,6 +1759,15 @@ fn rules_that_share_lookups_are_not_counted_as_many_lookups() {
 }
 
 #[test]
+fn inline_results_that_conflict_are_counted_as_lookups() {
+    // Each value for the same glyph needs an anonymous lookup of its own.
+    let mut code = String::from("feature kern {\n");
+    code.extend((0..65_600).map(|i| format!("pos a' <{} {} 0 0> b;\n", 1 + i % 300, 1 + i / 300)));
+    code.push_str("} kern;");
+    fails_with(&code, "65535 GPOS lookups");
+}
+
+#[test]
 fn a_panic_on_the_compiler_thread_is_reported() {
     let result: Result<(), Vec<Diagnostic>> = crate::run::on_big_stack(|| panic!("boom"));
     let d = result.unwrap_err();
@@ -1701,6 +1845,45 @@ fn doubling_includes_after_any_byte_are_refused() {
         let d = run_files(&f).unwrap_err();
         assert!(d.iter().any(|d| d.message.contains("more than")), "{before:?} {pad:?}: {d:#?}");
     }
+}
+
+/// A name runs on through `#` and quotes for fea-rs, so these hide nothing from it.
+#[test]
+fn doubling_includes_behind_a_glued_comment_or_quote_are_refused() {
+    for hide in ["x#", "x\"", "xinclude("] {
+        let stmts = |n: &str| format!("include({n});\n{hide} include({n});\n");
+        let mut f = files(&stmts("l0.fea"));
+        for i in 0..40 {
+            f.insert(&format!("l{i}.fea"), &format!("{}# padding to make each copy count\n", stmts(&format!("l{}.fea", i + 1)))).unwrap();
+        }
+        f.insert("l40.fea", "@x = [a];").unwrap();
+        // What counts is that this ends: where the lift pass makes a comment, one include is left.
+        let _ = run_files(&f);
+    }
+}
+
+#[test]
+fn code_that_grows_when_written_out_is_refused() {
+    // A few bytes of range stand for 65,536 names each.
+    let code = format!("@a = [{}];", "a0-a65535 ".repeat(60_000));
+    fails_with(&code, "too many glyphs");
+    // Each use of the name would write 20 kilobytes.
+    let far: Vec<String> = (0..64).map(|i| format!("a{i:03}=1{}", "0".repeat(300))).collect();
+    let code = format!("locationDef {} @far; feature kern {{ {} }} kern;", far.join(","), "pos a (10 @far:20); ".repeat(100_000));
+    fails_with(&code, "grows too large");
+    // A location is read once, however often its name is used: this ends.
+    let code = format!("locationDef wght={}700 @far; feature kern {{ {} }} kern;", "0".repeat(1 << 20), "pos a (10 @far:20); ".repeat(100_000));
+    fails(&code);
+    // The flags of the block go into each in-line rule's lookup.
+    let rules = "pos x base a <anchor 1 2> mark @TOP'; ".repeat(10_000);
+    let code = format!(
+        "markClass acute <anchor 0 500> @TOP; feature mark {{ lookupflag UseMarkFilteringSet [{}]; {rules} }} mark;",
+        "acute ".repeat(60_000)
+    );
+    fails_with(&code, "grows too large");
+    // Every hyphen of a name could split a range.
+    fails_with(&format!("@a = [{}a];", "a-".repeat(500_000)), "at most 256 bytes");
+    fails_with(&format!("feature calt {{ ignore sub a{}; }} calt;", ", a".repeat(1_000_000)), "at most 65536 glyphs");
 }
 
 #[test]
