@@ -2399,7 +2399,7 @@ font-wide TrueType data stay.
 Runs the quality checks of a profile on sources or binary fonts and prints the findings; several files or a folder are also checked as a family. Three action words give the classic single-purpose audits with the option sets of their reference tools: outlines, family and interpolation. Nothing is changed unless --fix is given. Exit status 1 when a finding reaches the --fail-on severity.
 
 ```
-glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
+glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [--settings-dir DIR] [options]
 ```
 
 The check registry, the profiles, the result document and the repairs are specified in
@@ -2411,6 +2411,11 @@ saved over itself or to `-o`, or font files, each written beside itself as `NAME
 printed and the exit status describe what the repair left. `--set NAME=VALUE` without a dot gives a project
 value for the run (`vendorId`, `fsType`, `allowedTables`…). `--report` uses `audit.export`; `--list`, `--describe` and `--profiles` dispatch `audit.list`,
 `audit.describe` and `audit.profile.list`.
+
+A run depends on nothing installed on the machine unless `--settings-dir DIR` names a settings folder. It then has
+that folder's check modules that are turned on, under the engine's limits, and its audit profiles and default
+profile. Nothing else is read from the folder and nothing is written to it: a module never turned on stays off and
+is named in a warning. A folder that is not there is an input error (exit 3).
 
 Text output lists findings sorted by severity, then group, check, glyph order and master, and ends with
 counts per severity. `-q` prints nothing.

@@ -99,6 +99,23 @@ fn audit_fix_on_a_source_writes_a_fixed_copy_or_the_source_itself() {
         let again = run(&mut s, "audit.fix", json!({"target": path, "checks": [OVERLAP], "inPlace": true}));
         assert_eq!((again["output"].clone(), again["applied"].clone()), (Value::Null, json!([])), "{name}");
         assert_eq!(tree(&dir), written, "{name}");
+        // A named output still gets a copy; the source stays as it is.
+        let kept = tree(&dir);
+        let mut named = json!({"target": path, "checks": [OVERLAP], "output": dir.join(format!("{stem}.copy.{ext}")), "dryRun": true});
+        run(&mut s, "audit.fix", named.clone());
+        assert_eq!(tree(&dir), kept, "{name}: a dry run writes no copy");
+        named["dryRun"] = json!(false);
+        for (call, output) in [
+            (named, dir.join(format!("{stem}.copy.{ext}"))),
+            (json!({"target": path, "checks": [OVERLAP], "outputDir": dir.join("copies")}), dir.join("copies").join(format!("{stem}.fixed.{ext}"))),
+        ] {
+            let copy = run(&mut s, "audit.fix", call);
+            assert_eq!((copy["output"].clone(), copy["applied"].clone()), (json!(output), json!([])), "{name}: {copy}");
+            assert!(output.exists(), "{name}");
+            assert_eq!(count(&run(&mut s, "audit.run", json!({"target": output, "checks": [OVERLAP]})), OVERLAP), 0, "{name}");
+        }
+        assert!(kept.iter().all(|file| tree(&dir).contains(file)), "{name}: only copies are added");
+        assert!(refused(&mut s, "audit.fix", json!({"checks": [OVERLAP], "outputDir": dir})).contains("outputDir"), "{name}");
         assert!(*s.font().unwrap() == open, "{name}: the open document is left alone");
         assert!(s.doc().unwrap().history.undo.is_empty(), "{name}");
     }
