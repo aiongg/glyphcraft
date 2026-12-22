@@ -396,6 +396,13 @@ impl ExtensionState {
         Some(file)
     }
 
+    /// Drops a file of the Modules folder that could not be loaded from
+    /// [`ExtensionState::module_failures`], with its switch, as removing it does.
+    pub fn forget_failed_module(&mut self, file: &str) {
+        self.module_failures.retain(|(name, _)| name != file);
+        self.module_switches.remove(file);
+    }
+
     /// Keeps `error` as the last error of the module `id` (cut to a readable length).
     pub fn note_module_error(&mut self, id: &str, error: &str) {
         self.module_errors.insert(id.to_string(), error.chars().take(MAX_MODULE_ERROR_CHARS).collect());

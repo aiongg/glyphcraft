@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove",
             [],
             None,
-            "{id: module id | macro path or title} uninstall a module or forget a macro: its menu entries go, and its file moves out of its folder into the Removed folder beside it. Documents that name a removed filter module in an export parameter report it at export → {id, kind, movedTo?: path, warning?}",
+            "{id: module id | macro path or title | file listed under `failed` by pluginManager.list} uninstall a module, forget a macro, or drop a file of the two folders that could not be loaded: its menu entries go, and its file moves out of its folder into the Removed folder beside it. Documents that name a removed filter module in an export parameter report it at export → {id, kind, movedTo?: path, warning?}",
             always,
             remove
         )
@@ -561,7 +561,24 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         }
         return Ok(out);
     }
-    let Some(path) = ext.find_macro(id).map(|(path, _)| path.to_string()) else {
+    let failed_macro = ext.macros.iter().any(|e| e.error.is_some() && e.path == id);
+    // A module that failed to load has no id: its file name stands for it.
+    if !failed_macro && ext.find_macro(id).is_none() && ext.module_failures.iter().any(|(file, _)| file == id) {
+        crate::work::seal()?;
+        let moved = match &ext.modules_dir {
+            Some(dir) if dir.join(id).exists() => Some(extensions::move_out_of_folder(dir, id).map_err(EngineError::Io)?),
+            _ => None,
+        };
+        s.extensions_mut().forget_failed_module(id);
+        let mut out = json!({"id": id, "kind": "module", "movedTo": moved.map(|p| p.display().to_string())});
+        if let (Some(w), Some(o)) = (save_switches(s), out.as_object_mut()) {
+            o.insert("warning".into(), json!(w));
+        }
+        return Ok(out);
+    }
+    // The file of a macro that failed to load wins over a macro with that name as its title.
+    let found = if failed_macro { Some(id.to_string()) } else { ext.find_macro(id).map(|(path, _)| path.to_string()) };
+    let Some(path) = found else {
         return Err(p.bad(format!("no module or macro {id:?} is installed")));
     };
     // The title of a macro may be the id of an extension that is not installed: only its path is sure to mean the macro.
