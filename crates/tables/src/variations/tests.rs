@@ -321,3 +321,130 @@ fn avar_designspace_matches_fonttools_unbuild() {
     assert!(v2.contains("    </mappings>\n  </axes>\n</designspace>\n"), "{v2}");
     assert!(matches!(avar_designspace(&SfntFont::new(Flavour::TrueType)), Err(TablesError::MissingTable(_))));
 }
+
+// P12.cli.13: going back through avar, reachability, structure and plots.
+
+const UNIT: f64 = 1.0 / 16384.0;
+
+/// An avar 1 font with the given wght map (in F2Dot14 bits); wdth is the identity.
+fn wght_map_font(wght: &[(i16, i16)]) -> SfntFont {
+    let maps = vec![segments(wght), segments(&[(-16384, -16384), (0, 0), (16384, 16384)])];
+    font_with(Some(write_fonts::dump_table(&Avar::new(maps)).unwrap()))
+}
+
+#[test]
+fn reverse_finds_inputs_that_map_back_through_avar_2() {
+    let font = v2_font();
+    for source in [[(WGHT, 700.0), (WDTH, 90.0)], [(WGHT, 250.0), (WDTH, 120.0)], [(WGHT, 850.0), (WDTH, 78.0)]] {
+        let target = mapped(&font, &source, Space::User).mapped;
+        let found = reverse_coordinates(&font, &target, Space::Normalized, &ReverseOptions::default()).unwrap();
+        assert!(found.complete);
+        let again = mapped(&font, &found.normalized, Space::Normalized).mapped;
+        assert_eq!(again, found.mapped, "the search ranks by the font's own forward map");
+        for tag in [WGHT, WDTH] {
+            assert!((value(&again, tag) - value(&target, tag)).abs() <= UNIT, "{source:?}: {again:?} is not {target:?}");
+        }
+        let back = roundtrip_coordinates(&font, &source, Space::User, &ReverseOptions::default()).unwrap();
+        assert!(back.error <= 2.0 * UNIT, "{source:?}: {back:?}");
+    }
+}
+
+#[test]
+fn reverse_takes_the_input_of_a_flat_region_nearest_the_default() {
+    // wght 0.25 … 0.75 all map to 0.5.
+    let font = wght_map_font(&[(-16384, -16384), (0, 0), (4096, 8192), (12288, 8192), (16384, 16384)]);
+    let found = reverse_coordinates(&font, &[(WGHT, 0.5)], Space::Normalized, &ReverseOptions::default()).unwrap();
+    assert_eq!(found.error, 0.0);
+    assert_eq!(value(&found.normalized, WGHT), 0.25);
+    assert_eq!(value(&found.user, WGHT), 525.0);
+    assert_eq!(value(&found.normalized, WDTH), 0.0, "an axis that need not move stays");
+}
+
+#[test]
+fn an_impossible_target_is_unreachable_and_a_joint_one_undetermined() {
+    // wght never goes past 0.5.
+    let capped = wght_map_font(&[(-16384, -16384), (0, 0), (16384, 8192)]);
+    let r = check_reachable(&capped, &[(WGHT, 1.0)], Space::Normalized, UNIT).unwrap();
+    assert_eq!(r.status, Reach::Unreachable);
+    assert_eq!(r.error_lower_bound, 0.5);
+    assert!(r.input.is_none() && r.error.is_none());
+    let found = reverse_coordinates(&capped, &[(WGHT, 1.0)], Space::Normalized, &ReverseOptions::default()).unwrap();
+    assert_eq!((value(&found.normalized, WGHT), found.error), (1.0, 0.5), "reverse gives the nearest");
+
+    // Each output of the version 2 font reaches 1 alone, not both at once.
+    let font = v2_font();
+    let r = check_reachable(&font, &[(WGHT, 1.0), (WDTH, 1.0)], Space::Normalized, UNIT).unwrap();
+    assert_eq!(r.status, Reach::Undetermined);
+    let error = r.error.unwrap();
+    assert!((0.23..0.26).contains(&error), "{error}");
+
+    let target = mapped(&font, &[(WGHT, 700.0), (WDTH, 90.0)], Space::User).mapped;
+    let r = check_reachable(&font, &target, Space::Normalized, 2.0 * UNIT).unwrap();
+    assert_eq!(r.status, Reach::Reachable, "{r:?}");
+    assert!(r.input.is_some());
+    assert!(check_reachable(&font, &[(*b"opsz", 0.0)], Space::User, UNIT).is_err());
+    assert!(check_reachable(&font, &[(WGHT, f64::NAN)], Space::User, UNIT).is_err());
+    assert!(check_reachable(&font, &[(WGHT, 400.0)], Space::User, -1.0).is_err());
+}
+
+#[test]
+fn reverse_keeps_to_pinned_and_varied_axes() {
+    let font = v2_font();
+    let options = ReverseOptions { pins: vec![(WDTH, Some(75.0))], ..ReverseOptions::default() };
+    let found = reverse_coordinates(&font, &[(WGHT, 0.125)], Space::Normalized, &options).unwrap();
+    assert_eq!(value(&found.user, WDTH), 75.0);
+    assert_eq!((value(&found.normalized, WGHT), found.error), (0.0, 0.0), "the pin alone gives wght 0.125");
+
+    let options = ReverseOptions { vary: Some(vec![WDTH]), ..ReverseOptions::default() };
+    let found = reverse_coordinates(&font, &[(WGHT, 1.0)], Space::Normalized, &options).unwrap();
+    assert_eq!(value(&found.normalized, WGHT), 0.0, "wght may not move");
+    assert!(found.error > 0.8, "{found:?}");
+
+    let with = |pins: Vec<(Tag, Option<f64>)>, vary: Option<Vec<Tag>>| {
+        reverse_coordinates(&font, &[(WGHT, 400.0)], Space::User, &ReverseOptions { pins, vary, ..ReverseOptions::default() })
+    };
+    assert!(with(vec![(WDTH, Some(200.0))], None).is_err(), "out of range");
+    assert!(with(vec![(WDTH, None)], Some(vec![WDTH])).is_err(), "pinned and varied");
+    assert!(with(vec![(WDTH, None), (WDTH, None)], None).is_err());
+    assert!(with(Vec::new(), Some(vec![*b"opsz"])).is_err());
+    assert!(reverse_coordinates(&font, &[(WGHT, 2.0)], Space::Normalized, &ReverseOptions::default()).is_err());
+    let negative = ReverseOptions { tolerance: -1.0, ..ReverseOptions::default() };
+    assert!(reverse_coordinates(&font, &[], Space::User, &negative).is_err());
+}
+
+#[test]
+fn analysis_and_contours_describe_the_mapping() {
+    let a = analyze_avar(&v2_font()).unwrap();
+    assert_eq!(a.axes.iter().map(|x| x.tag).collect::<Vec<_>>(), [WGHT, WDTH]);
+    assert_eq!(a.regions.len(), 2);
+    assert!(a.regions.iter().all(|r| !r.interaction));
+    assert!(a.boundaries.contains(&Boundary::Segment { axis: WGHT, value: 250.0 }), "{:?}", a.boundaries);
+    assert!(a.boundaries.iter().any(|b| matches!(b, Boundary::Region { axis, .. } if *axis == WDTH)));
+    assert_eq!(a.output_bounds, [(WGHT, -1.0, 1.0), (WDTH, -1.0, 1.0)]);
+
+    let query = ContourQuery { axes: vec![WGHT], output: WGHT, level: 9830.0 * UNIT, at: Vec::new(), samples: 5 };
+    let line = avar_contour(&v1_font(), &query).unwrap();
+    assert_eq!(line.points.len(), 1, "{line:?}");
+    let point = &line.points[0];
+    assert!((point[0] - (400.0 + 6554.0 * UNIT * 500.0)).abs() < 1e-6, "{point:?}");
+
+    let query = ContourQuery { axes: vec![WGHT, WDTH], output: WDTH, level: 0.0, at: Vec::new(), samples: 9 };
+    assert!(!avar_contour(&v2_font(), &query).unwrap().lines.is_empty());
+    assert!(avar_contour(&v2_font(), &ContourQuery { samples: 1, ..query.clone() }).is_err());
+    assert!(avar_contour(&v2_font(), &ContourQuery { axes: vec![WGHT, WGHT], ..query.clone() }).is_err());
+    assert!(avar_contour(&v2_font(), &ContourQuery { at: vec![(WGHT, 400.0)], ..query }).is_err(), "a slice axis");
+}
+
+#[test]
+fn a_slice_plots_as_svg() {
+    let font = v2_font();
+    let one = AvarPlotOptions { axes: vec![WGHT], output: Some(WDTH), at: vec![(WDTH, 90.0)], samples: 9, levels: None };
+    let svg = avar_plot(&font, &one).unwrap();
+    assert!(svg.starts_with("<svg") && svg.contains("<polyline") && svg.contains("wdth=90"), "{svg}");
+    let two = AvarPlotOptions { axes: vec![WGHT, WDTH], output: None, at: Vec::new(), samples: 9, levels: None };
+    let svg = avar_plot(&font, &two).unwrap();
+    assert!(svg.contains("class=\"level\"") && svg.contains("class=\"boundary\""));
+    assert!(avar_plot(&font, &AvarPlotOptions { samples: 257, ..two.clone() }).is_err(), "too many points to draw");
+    assert!(avar_plot(&font, &AvarPlotOptions { levels: Some(vec![0.0; MAX_LEVELS + 1]), ..two.clone() }).is_err());
+    assert!(avar_plot(&font, &AvarPlotOptions { axes: vec![*b"opsz"], ..two }).is_err());
+}
