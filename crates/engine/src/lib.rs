@@ -706,6 +706,30 @@ impl Session {
         Ok(out)
     }
 
+    /// The active document's newest undo step, when it is the last thing that happened: no batch is running and no
+    /// step was undone after it. Its label, the font it restores and the document's revision now.
+    pub(crate) fn newest_undo_step(&self) -> Option<(&str, &Font, u64)> {
+        let doc = self.active()?;
+        if self.batch.is_some() || !doc.history.redo.is_empty() {
+            return None;
+        }
+        doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
+    }
+
+    /// How many undo steps the active document has; 0 without a document.
+    pub(crate) fn undo_len(&self) -> usize {
+        self.active().map_or(0, |d| d.history.undo.len())
+    }
+
+    /// Drops the active document's newest `n` undo steps and keeps its font: their changes join the step before
+    /// them, which then undoes all of them at once. Naming a new anchor or note this way stays part of its add.
+    pub(crate) fn fold_newest_undo_steps(&mut self, n: usize) -> Result<()> {
+        let doc = self.doc_mut()?;
+        let keep = doc.history.undo.len().saturating_sub(n);
+        doc.history.undo.truncate(keep);
+        Ok(())
+    }
+
     /// No `command.batch` is running (for tests and the command sweep).
     pub fn batch_is_idle(&self) -> bool {
         self.batch.is_none()

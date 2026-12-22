@@ -2674,19 +2674,36 @@ label = "Rename"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph, layer?, side?, anchor: string, name: string, glyph: name} → {anchor, selection}"
+params = "{glyph, layer?, side?, anchor: string, name: string, glyph: name, amend?: true | revision} → {anchor, amended, selection}"
 area = "components"
 milestone = "M6"
 summary = "Renames an anchor. In the UI this starts by double-clicking the anchor, by pressing Return with it selected, or by editing the name field of the Info box."
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "handbook"
-notes = "Documented, not yet observed. M6.31: a double-click on an anchor, and Return with one anchor selected alone, open a field on the canvas (`anchor.editName`); Return with nodes selected is Toggle Node Type (`path.toggleNodeType`), so the command itself has no shortcut. The Info box has a name field while one anchor is selected alone."
+notes = "Documented, not yet observed. M6.31: a double-click on an anchor, and Return with one anchor selected alone, open a field on the canvas (`anchor.editName`); Return with nodes selected is Toggle Node Type (`path.toggleNodeType`), so the command itself has no shortcut. The Info box has a name field while one anchor is selected alone. H11.anchor.1: `amend` folds the name into the Add Anchor step that made the anchor (newest step, nothing undone after it, the revision unchanged when given), so adding an anchor and typing its name is one undo step, as the window's field does (`crates/ui/src/canvas/anchor_editor.rs`). `anchor.checkName` gives the field's refusals before it commits."
 guesses = [
   "Renaming an anchor to a name already on the layer is refused with a message, and the field stays open with the message under it; the reference app settles it.",
+  "Adding an anchor and typing its name in the field that opens is one undo step; Undo after naming takes the anchor away rather than giving back its first name.",
 ]
 observe = [
   "Rename an anchor to a name another anchor of the layer has and note what happens.",
+  "Add an anchor from the context menu, type a name, press Return, then Undo once: note whether the anchor goes away or gets its first name back.",
 ]
+
+[[command]]
+id = "anchor.checkName"
+label = "Check Anchor Name"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, layer?, side?, anchor?: name, name: string, textMode?: bool} → {ok, problem: null | empty | taken | locked | textMode | invalid, message}"
+area = "components"
+milestone = "M6"
+summary = "Query telling whether a name can name an anchor of the layer, with the reason when it cannot: empty, taken by another anchor, a locked glyph, text mode, or a name the engine refuses. Our own command: the check the anchor name field makes before renaming."
+ref = "Edit View › Adding, Editing, & Removing Anchors"
+status = "inferred"
+own = true
+notes = "H11.anchor.1: `crates/engine/src/cmd/anchor.rs`, ported from `crates/ui/src/canvas/anchor_editor.rs` (`rename`, `there`). The name is checked trimmed; the anchor's own name is not taken."
 
 [[command]]
 id = "anchor.editName"
