@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_geom::{Affine, Point};
+use glyphcraft_geom::{Affine, Point, Shape as _};
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{Color, ColorStop, Extend, Font, Glyph, Gradient, GradientKind, Layer, Node, NodeKind, PaletteEntry, Path, Shape, ShapeAttrs};
 use skrifa::MetadataProvider;
@@ -700,7 +700,7 @@ fn color_layers(font: &Font, base: &str, names: &[String], items: &[Item], nodes
             let mut shapes = Vec::new();
             for item in items {
                 let mut group = shapes_through(item);
-                let bounds = group_bounds(&group);
+                let bounds = if matches!(item.fill, Fill::Solid { .. }) { [0.0; 4] } else { run_bounds(font, &master.id, &group) };
                 for s in &mut group {
                     match s {
                         Shape::Path(p) => set_fill(&mut p.info.attrs, &item.fill, bounds)?,
@@ -856,7 +856,29 @@ fn radial_shape(c0: (f64, f64), r0: f64, c1: (f64, f64), r1: f64, ellipse: Affin
     Ok((width_fraction(r0 * along), width_fraction(r1 * along), angle))
 }
 
+/// The bounding box of everything `shapes` draw on `master`, components included, which is what
+/// gradient fractions are fractions of (`glyphcraft_color::paint`).
+fn run_bounds(font: &Font, master: &str, shapes: &[Shape]) -> [f64; 4] {
+    let mut b: Option<[f64; 4]> = None;
+    for s in shapes {
+        match s {
+            Shape::Path(p) => path_bounds(p, &mut b),
+            Shape::Component(c) => {
+                let Ok(path) = font.component_outline(c, master) else { continue };
+                if !path.elements().is_empty() {
+                    let r = path.bounding_box();
+                    include(&mut b, (r.x0, r.y0));
+                    include(&mut b, (r.x1, r.y1));
+                }
+            }
+            Shape::Image(_) | Shape::Raw(_) => {}
+        }
+    }
+    b.unwrap_or([0.0; 4])
+}
+
 /// The bounding box of the paths in `shapes`, curve extremes included; all zero without paths.
+#[cfg(test)]
 fn group_bounds(shapes: &[Shape]) -> [f64; 4] {
     let mut b: Option<[f64; 4]> = None;
     for s in shapes {
@@ -1247,6 +1269,16 @@ mod tests {
         assert_eq!(g.extend, Extend::Reflect);
         assert_eq!(g.stops[1].color, Color::Palette { index: FOREGROUND, alpha: 0.5 });
         assert!(linear.fill_color.is_none());
+
+        // A layer glyph made of components has the box they draw: the rectangle moved by (1000, 0).
+        let mut composite = Glyph::new("composite");
+        let mut l = Layer::new(f.masters[0].id.as_str(), 0.0);
+        l.shapes.push(Shape::Component(glyphcraft_model::Component::new("base.color0", 1000.0, 0.0)));
+        composite.layers.push(l);
+        let mut with_composite = f.clone();
+        with_composite.glyphs.push(composite);
+        let group = with_composite.glyph("composite").unwrap().layers[0].shapes.clone();
+        assert_eq!(run_bounds(&with_composite, &f.masters[0].id, &group), [1100.0, 0.0, 1300.0, 200.0]);
 
         let radial = fill(Fill::Radial {
             c0: (200.0, 100.0),

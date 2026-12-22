@@ -173,6 +173,9 @@ add formats (`open.compiledFormats`).
   When the rebuilt entries open turned off (glyph names feature syntax cannot hold, or glyph ids
   past the font's glyphs), the kerning read stays and the `kern` entry holds none of the pair
   lookups it came from, so turning the entry back on kerns each pair once.
+  A pair has one value per direction in the document. A font in which a second script gives a pair
+  another value, or one language of a script kerns by lookups of its own, keeps its `kern` feature
+  as code and opens without kerning, with a warning.
 - Variable fonts (TrueType and CFF2) open into axes, masters and intermediate layers. Limits:
   1,024 masters and intermediate locations; 2,000,000 added layers (glyphs times the masters
   other than the default, plus intermediate layers); 20,000,000 nodes and components; and
@@ -181,7 +184,8 @@ add formats (`open.compiledFormats`).
   65,535 glyphs keeps its variations only with at most 30 regions.
 - `GSUB` feature variations that switch glyphs (how a variable export carries alternate layers)
   open as alternate layers of the glyphs they replace, one per master, with the box around the
-  records' regions as axis ranges in design coordinates; a bound at an axis end stays open. The
+  records' regions as axis ranges in design coordinates; a bound at an axis end stays open. A
+  substitution that does not hold in exactly one box (heavy or narrow, say) stays a glyph and code. The
   substitute glyph is removed with its lookups, kerning pairs and glyph-order entry, and its
   components name the parent glyphs. It stays a glyph, and its whole record stays feature code
   with a warning, when it has a code point, is reached from two glyphs, a glyph that stays uses it
