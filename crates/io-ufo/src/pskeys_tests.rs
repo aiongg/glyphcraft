@@ -385,7 +385,8 @@ fn hints_of_a_replaced_outline_go_with_it() {
 
     // Another outline with hints brings its own, with nothing to tell.
     let mut from = other.clone();
-    set_ps_hints(&mut from, &ps_hints(&hinted)).unwrap();
+    let own: Vec<_> = ps_hints(&hinted).unwrap().into_iter().map(|(_, h)| h).collect();
+    set_ps_hints(&mut from, &own).unwrap();
     let mut to = hinted.clone();
     assert!(!copy_hints(&mut to, &from));
     assert_eq!(to.info.hints, from.info.hints);

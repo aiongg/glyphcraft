@@ -316,7 +316,7 @@ bundled, the file says so in its header and the project is listed here with its 
   (MIT License).
 
   Translated names (crates/compile/src/var/names.rs) share name IDs as fontTools'
-  _n_a_m_e.py addMultilingualName does, and crates/compile/src/var/lang.rs is its Windows
+  _n_a_m_e.py addMultilingualName does, and crates/model/src/windows_language.rs is its Windows
   language table. public.fontInfo (crates/model/src/ufo_instance.rs) overrides font information as
   ufo2ft's instantiator does (MIT License).
 

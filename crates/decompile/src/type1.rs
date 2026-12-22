@@ -1337,7 +1337,7 @@ impl<'a> T1Run<'a> {
             PsOp::Move(x, y) => PsOp::Move(round(x), round(y)),
             PsOp::Line(x, y) => PsOp::Line(round(x), round(y)),
             PsOp::Curve(c) => PsOp::Curve(c.map(round)),
-            PsOp::Flex(c, depth) => PsOp::Flex(c.map(round), round(depth)),
+            PsOp::Flex(c, depth) => PsOp::Flex(Box::new(c.map(round)), round(depth)),
             PsOp::Seac { adx, ady, base, accent } => PsOp::Seac { adx: round(adx), ady: round(ady), base, accent },
             other => other,
         };

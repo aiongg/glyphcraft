@@ -24,6 +24,7 @@ use glyphcraft_render::{Image, MAX_PIXELS, MAX_SCALE, MAX_SIDE, Style, draw_mark
 use glyphcraft_textlayout::Direction;
 use serde_json::{Value, json};
 
+use super::tab_previews::{Asks, from_showing_tab};
 use super::*;
 use crate::params::{Params, kind};
 

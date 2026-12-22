@@ -53,6 +53,7 @@ pub mod strike;
 pub mod ufo_classes;
 pub mod ufo_instance;
 mod variation;
+pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use extra::{Extra, ExtraEntry, Family};

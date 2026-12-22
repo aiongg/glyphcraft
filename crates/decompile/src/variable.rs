@@ -45,9 +45,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use glyphcraft_compile::var::lang::windows_tag;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
+use glyphcraft_model::windows_language::windows_tag;
 use glyphcraft_model::{
     Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, LangName, Layer, LayerAttrs, LayerInfo, LayerInfoBox, LocationLabel,
     MAX_AXIS_VALUES, MAX_LOCATION_LABELS, Master, MasterKerning, Node, NodeKind, Path, Shape, Transform, fc_keys, metric,

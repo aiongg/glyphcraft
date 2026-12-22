@@ -1725,10 +1725,6 @@ fn with_mac_roman(font: &FontRef, table: Vec<u8>, script: u16, language: u16) ->
     else {
         return Ok(table);
     };
-    // The language follows the format and the length in formats 0 and 6.
-    if let Some(slot) = subtable.get_mut(4..6) {
-        slot.copy_from_slice(&language.to_be_bytes());
-    }
     // The language follows the format and the length in formats 0 and 6 alike.
     if let Some(slot) = subtable.get_mut(4..6) {
         slot.copy_from_slice(&language.to_be_bytes());

@@ -39,7 +39,6 @@ pub mod gvar;
 pub mod hoi;
 pub mod hvar;
 pub mod interpolatable;
-pub mod lang;
 pub mod mvar;
 pub mod names;
 pub(crate) mod reduce;
