@@ -698,8 +698,8 @@ Pass the reply's `last` as `since` next time to read only newer events. `dropped
 After every request any connection makes, each subscriber gets the new events, oldest first, one line each:
 `{"event": {seq, kind, …}}`, with no `id`. Such a line can come between a request and its reply. A subscriber that
 lets more than 10,000 pushed lines wait unwritten gets `{"event": null, "dropped": true}` and no more events; it can
-subscribe again with `since` set to the last `seq` it read. Closing the connection ends the subscription. The window
-app does not push events yet.
+subscribe again with `since` set to the last `seq` it read. Closing the connection ends the subscription; a
+subscribed connection is not closed for sending nothing. The window app does not push events yet.
 
 ## Files and quitting
 
