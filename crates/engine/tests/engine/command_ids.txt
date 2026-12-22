@@ -303,6 +303,7 @@ edit.findAndReplace
 font.validateGlyphNames
 glyphData.lookup
 glyphData.search
+glyphData.characterInfo
 glyphData.productionName
 fontView.queryGlyphs
 fontView.addSmartFilter
