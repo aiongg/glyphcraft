@@ -57,8 +57,9 @@ pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, Master, MetricDef,
-    MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated, metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, LocationLabel,
+    MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated,
+    metric,
 };
 pub use glyph::{Anchor, Component, Glyph, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};

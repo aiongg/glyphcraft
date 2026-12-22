@@ -1621,7 +1621,7 @@ milestone = "M9"
 summary = "STAT axes default to the fvar axes with no value labels; a source can supply a longer list, including axes with no fvar counterpart (a point width axis, or an ital axis for an upright family). The elided fallback name id defaults to 2. Axis names share the fvar axis name records."
 ref = "fontc fontir/src/ir/static_metadata.rs (set_stat), fontbe/src/stat.rs"
 status = "docs"
-notes = "A table derived from the instances names Regular as its elided fallback, as fontc does for this source format; without a variable font setting the table has the variable axes and no values (crates/compile/src/var/stat.rs, M9.7). A designspace's `elidedfallbackname`, read from the kept document, names the elided fallback."
+notes = "A table derived from the instances names Regular as its elided fallback, as fontc does for this source format; without a variable font setting the table has the variable axes and no values (crates/compile/src/var/stat.rs, M9.7). A designspace's `elidedfallbackname`, read from the kept document, names the elided fallback. The font's location labels (a designspace's `<labels>`, or `font.statLabels.set`) are written as axis value format 4 before the axes' values, as fontTools orders them, each with a value on every axis of the font; a label outside the variable font's region is left out, and one that names an axis the font does not have is left out with a warning. A compiled font opens with them."
 
 [[behavior]]
 id = "compile.publicFontInfo"
