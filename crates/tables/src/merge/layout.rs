@@ -34,6 +34,7 @@ use write_fonts::tables::layout::{
 use write_fonts::types::{GlyphId16, Tag as OtTag};
 
 use super::featvar::{self, Segment};
+use super::names::NameCopier;
 use super::plan::Plan;
 use crate::instance::ivs::StoreDeltas;
 use crate::instance::otl::{Fold, apply_gpos};
@@ -156,6 +157,7 @@ pub(super) fn merge(
         out.insert(GDEF, write_fonts::dump_table(&gdef).map_err(|e| write_err(GDEF, e))?);
     }
 
+    let mut names = NameCopier::new(fonts);
     let mut gsub_parts: Vec<(usize, Part<SubstitutionLookup>)> = Vec::new();
     let mut gpos_parts: Vec<(usize, Part<PositionLookup>)> = Vec::new();
     for (i, font) in fonts.iter().enumerate() {
@@ -174,6 +176,7 @@ pub(super) fn merge(
                 if let Some(dups) = dups {
                     add_locl(&mut part, dups)?;
                 }
+                part.move_labels(i, &mut names, out)?;
                 gsub_parts.push((i, part));
             }
             _ => {
@@ -197,15 +200,14 @@ pub(super) fn merge(
                 lookup.devices(&mut |d| stores.move_index(i, d));
             }
             let variations = keep_variations(table.feature_variations.into_inner(), variable, GPOS, i, warnings);
-            gpos_parts.push((
-                i,
-                Part {
-                    scripts: table.script_list.into_inner().script_records,
-                    features: table.feature_list.into_inner().feature_records,
-                    lookups,
-                    variations,
-                },
-            ));
+            let mut part = Part {
+                scripts: table.script_list.into_inner().script_records,
+                features: table.feature_list.into_inner().feature_records,
+                lookups,
+                variations,
+            };
+            part.move_labels(i, &mut names, out)?;
+            gpos_parts.push((i, part));
         }
     }
     if !gsub_parts.is_empty() {
@@ -220,7 +222,7 @@ pub(super) fn merge(
         table.feature_variations = variations.into();
         out.insert(GPOS, write_fonts::dump_table(&table).map_err(|e| write_err(GPOS, e))?);
     }
-    Ok(())
+    names.write(out)
 }
 
 /// A font's feature variations, kept when the result is variable. A static result has no axes
@@ -249,6 +251,26 @@ struct Part<L> {
     features: Vec<FeatureRecord>,
     lookups: Vec<L>,
     variations: Option<FeatureVariations>,
+}
+
+impl<L> Part<L> {
+    /// Points the labels of the features, and of the features their variations put in their
+    /// place, at names in the result, whose `name` table is the first font's.
+    fn move_labels(&mut self, font: usize, names: &mut NameCopier<'_>, out: &SfntFont) -> Result<()> {
+        if font == 0 {
+            return Ok(());
+        }
+        for record in &mut self.features {
+            names.move_labels(out, font, &mut record.feature)?;
+        }
+        for record in self.variations.iter_mut().flat_map(|v| &mut v.feature_variation_records) {
+            let Some(substitution) = record.feature_table_substitution.as_mut() else { continue };
+            for s in &mut substitution.substitutions {
+                names.move_labels(out, font, &mut s.alternate_feature)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// What merging needs to change inside a lookup.

@@ -24,7 +24,7 @@ use super::plan::Plan;
 use crate::reorder::be::{Data, put_u16, put_u32, to_u16, to_u32};
 use crate::sfnt::SfntFont;
 use crate::subset::other::colr::{Colr, ColrParts, Expand, MAX_COLR_PAINTS, Node, clip_records, palette_fields, var_index_fields, write_colr};
-use crate::subset::var::store::{MAX_STORE_DELTAS, NO_VARIATION, Store, Subset, read_index_map, write_glyph_map};
+use crate::subset::var::store::{MAX_STORE_DELTAS, NO_VARIATION, Store, Subset, read_whole_index_map, write_glyph_map};
 use crate::{Result, TablesError};
 
 const COLR: crate::sfnt::Tag = *b"COLR";
@@ -192,7 +192,7 @@ impl Variations {
             let counts = store.item_counts();
             parts.push(store.whole()?);
             let map = match colr.var_index_map {
-                Some(map_at) => Some(read_map(d, map_at)?),
+                Some(map_at) => Some(read_whole_index_map(d, map_at)?),
                 None => None,
             };
             inputs.push(Some((counts, map)));
@@ -285,18 +285,6 @@ impl Variations {
         };
         Ok((map, Some(store.write()?)))
     }
-}
-
-/// The entries of the variation index map at `at`.
-fn read_map(d: Data<'_>, at: usize) -> Result<Vec<u32>> {
-    let count = match d.u8(at)? {
-        0 => usize::from(d.u16(at + 2)?),
-        _ => d.u32_usize(at + 2)?,
-    };
-    if count > MAX_STORE_DELTAS {
-        return Err(TablesError::TooLarge { what: "a COLR variation index map", limit: MAX_STORE_DELTAS });
-    }
-    read_index_map(d, at, count)
 }
 
 // ── CPAL ──

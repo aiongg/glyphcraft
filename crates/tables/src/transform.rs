@@ -19,13 +19,14 @@
 //! | `GPOS` | value record placements and advances, anchors |
 //! | `GDEF`, `BASE` | caret and baseline coordinates |
 //! | `VARC` | translations, centres and their deltas; the variation store is built again |
+//! | `COLR` | version 1: every coordinate, radius, translation, centre and clip box, and their deltas ([`colr`]) |
 //! | `MATH` | every value record, minimum height, connector length and variant advance ([`math`]) |
 //! | item variation stores (`GDEF`, `BASE`, `HVAR`, `VVAR`, `MVAR`) | every delta |
 //! | `cvt `, `cvar` | every value and delta (not in the oracle; see the row's notes) |
 //!
 //! Instructions are kept. Values round as fontTools' `otRound` rounds (halves up). Tables in
-//! font units this port does not handle yet (a `COLR` that varies, `SVG `, the Apple and Graphite tables)
-//! are kept as they are with a warning.
+//! font units this port does not handle yet (`SVG `, the Apple and Graphite tables) are kept as they
+//! are with a warning.
 //!
 //! A matrix transform follows rotatefont: the named parts are applied in the order scale,
 //! slant, rotate (clockwise), translate; a matrix `[a, b, c, d, e, f]` maps (x, y) to
@@ -336,10 +337,8 @@ fn inverse(p: Linear) -> Option<Linear> {
 pub(crate) const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// Tables with values in font units that new units per em leave as they are. An `SVG ` document
-/// draws on the em of `head`; `JSTF` holds GPOS lookups of its own; `COLR` is left only when it
-/// varies ([`colr`]).
-const UNSCALED: [Tag; 13] =
-    [*b"COLR", *b"SVG ", *b"JSTF", *b"PCLT", *b"kerx", *b"trak", *b"ankr", *b"opbd", *b"lcar", *b"bsln", *b"just", *b"Silf", *b"Glat"];
+/// draws on the em of `head`; `JSTF` holds GPOS lookups of its own.
+const UNSCALED: [Tag; 12] = [*b"SVG ", *b"JSTF", *b"PCLT", *b"kerx", *b"trak", *b"ankr", *b"opbd", *b"lcar", *b"bsln", *b"just", *b"Silf", *b"Glat"];
 
 /// Each glyph's exact CFF bounds once scaled.
 type CffBounds = Option<Vec<Option<[f64; 4]>>>;
@@ -757,16 +756,9 @@ impl Work {
             *t = crate::subset::varc::scale_upem(t, &|v| s.i32(v))?;
             Ok(())
         })?;
-        let mut colours_vary = false;
-        patch(font, *b"COLR", &mut |t| {
-            colours_vary = !colr::scale_colr(t, s)?;
-            Ok(())
-        })?;
-        let unscaled: Vec<String> = UNSCALED
-            .into_iter()
-            .filter(|t| font.get(*t).is_some() && (*t != *b"COLR" || colours_vary))
-            .map(|t| crate::sfnt::tag_str(t).trim_end().to_string())
-            .collect();
+        patch(font, *b"COLR", &mut |t| colr::scale_colr(t, s))?;
+        let unscaled: Vec<String> =
+            UNSCALED.into_iter().filter(|t| font.get(*t).is_some()).map(|t| crate::sfnt::tag_str(t).trim_end().to_string()).collect();
         if !unscaled.is_empty() {
             report.warnings.push(format!("these tables hold values in font units and are left unscaled: {}", unscaled.join(", ")));
         }

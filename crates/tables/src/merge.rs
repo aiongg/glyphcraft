@@ -50,6 +50,7 @@ mod featvar;
 mod fixed;
 mod glyphs;
 pub(crate) mod layout;
+mod names;
 mod plan;
 mod var;
 mod varc;
