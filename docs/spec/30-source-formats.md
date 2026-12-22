@@ -329,7 +329,7 @@ Rules for every key:
 | Key | Form |
 |---|---|
 | `com.glyphcraft.settings` | dictionary: `gridLength`, `gridSubDivision`, `keyboardIncrement`, `keyboardIncrementBig`, `keyboardIncrementHuge` (numbers), `disablesAutomaticAlignment`, `disablesNiceNames`, `keepAlternatesTogether`, `previewRemoveOverlap`, `snapToObjects` (booleans), `fontType` (string), `extra` |
-| `com.glyphcraft.font.customParameters` | the whole ordered parameter list: `{name, value, disabled?, extra?}`. An entry with a `name` alone takes the value the file states elsewhere |
+| `com.glyphcraft.font.customParameters` | the whole ordered parameter list: `{name, value, disabled?, extra?}`. An entry with a `name` alone takes the value the file states elsewhere; for `Variation Font Origin` in a designspace, that is the name of the default source's master |
 | `com.glyphcraft.font.properties` | the whole ordered list of names: `{key, value}` or `{key, values: [{language, value}]}`, `extra?`; a `key` alone as above |
 | `com.glyphcraft.font.date` | the creation date with its time zone as text; `false` for none |
 | `com.glyphcraft.font.extra` | the `extra` list of the font |

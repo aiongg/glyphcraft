@@ -247,6 +247,7 @@ milestone = "M10"
 summary = "The export dialog (File › Export) has an Autohint checkbox. When it is on and the output has CFF outlines, the autohinter creates glyph-level hints for every glyph that has no manual hints, using the master's zones and standard stems. Sensible results need those font-level values to be set first."
 ref = "PostScript Hinting › Autohinting"
 status = "handbook"
+notes = "A glyph of an opened compiled font whose outline runs clockwise, as TrueType draws it, is hinted with its contours turned, since the autohinter takes counter-clockwise contours for ink; the outline is exported in its own direction, with the hint masks and flex placed on its own steps (crates/compile/src/cff_hints.rs, var/cff2.rs). The sources of a variable glyph are turned together or not at all."
 
 [[behavior]]
 id = "hinting.ps.export.autohintParameter"

@@ -8,13 +8,14 @@
 //! found through `cmap`, and the outline crossings are counted on the flattened outline, so a node
 //! that lies exactly at the x-height counts once.
 
-use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape, flatten};
+use glyphcraft_geom::{BezPath, PathEl, Point, Rect, flatten};
 use read_fonts::TableProvider;
 use read_fonts::types::GlyphId;
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 
+use crate::contour::tight_box;
 use crate::services::{ShapeRequest, ShapedGlyph};
 use crate::{BinaryCtx, Hit, Location, Params, Sink, num};
 
@@ -93,7 +94,7 @@ fn draw(ctx: &BinaryCtx<'_>, c: char) -> Result<Drawn, String> {
     if elements == 0 || elements > MAX_ELEMENTS {
         return Err(none());
     }
-    let bounds = pen.0.bounding_box();
+    let bounds = tight_box(&pen.0);
     if ![bounds.x0, bounds.y0, bounds.x1, bounds.y1].iter().all(|v| v.is_finite()) {
         return Err(none());
     }

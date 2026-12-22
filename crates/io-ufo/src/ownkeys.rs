@@ -26,7 +26,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, design_value};
+use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, design_value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
     Property, StemDef, metric, side_group, ufo_side,
@@ -267,6 +267,30 @@ fn params_record(ours: &[Param], back: &[Param], doc: Doc<'_>) -> Option<Value> 
     if same_list(ours, &back, doc.elsewhere()) { None } else { list_value(ours, &back, doc.elsewhere()) }
 }
 
+/// [`params_record`] of the font's own parameters.
+fn font_params_record(font: &Font, back: &[Param], doc: Doc<'_>) -> Option<Value> {
+    let ours: &[Param] = &font.info.params.0;
+    let back = comparable(ours, back, doc);
+    if same_list(ours, &back, doc.elsewhere()) { None } else { list_value(ours, &with_older_origin(font, &back, doc), doc.elsewhere()) }
+}
+
+/// The font parameters `params` a file gives, with the older origin parameter a designspace's
+/// default source stands for. An entry of ours that names this master has no value, so it follows the
+/// default source where another tool moves or renames it.
+fn with_older_origin<'a>(font: &Font, params: &'a [Param], doc: Doc<'_>) -> Cow<'a, [Param]> {
+    if doc != Doc::Designspace {
+        return Cow::Borrowed(params);
+    }
+    let id = libkeys::default_id(font);
+    let Some(default) = font.masters.iter().find(|m| m.id == id) else { return Cow::Borrowed(params) };
+    // The parameter means the first master of its name.
+    if font.masters.iter().find(|m| m.name == default.name).is_some_and(|m| m.id != id) {
+        return Cow::Borrowed(params);
+    }
+    let made = Param::new(ORIGIN_BY_NAME, text(&default.name));
+    Cow::Owned(params.iter().filter(|p| p.name != ORIGIN_BY_NAME).cloned().chain(std::iter::once(made)).collect())
+}
+
 fn properties_record(ours: &[Property], back: &[Property]) -> Option<Value> {
     if same_list(ours, back, &[]) { None } else { list_value(ours, back, &[]) }
 }
@@ -330,7 +354,7 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
     let info = &font.info;
     let settings = differing(settings_fields(&info.settings), &settings_fields(&back.info.settings));
     out.put(default, SETTINGS, (!settings.0.is_empty()).then(|| settings.value()));
-    out.put(default, FONT_PARAMS, params_record(&info.params.0, &back.info.params.0, doc));
+    out.put(default, FONT_PARAMS, font_params_record(font, &back.info.params.0, doc));
     out.put(default, FONT_PROPERTIES, properties_record(&info.properties.0, &back.info.properties.0));
     if info.date != back.info.date {
         out.put(default, DATE, Some(info.date.as_deref().map_or(Value::Bool(false), text)));
@@ -826,7 +850,7 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     let Some(default) = default_lib(font, doc) else { return };
     let read = font.clone();
     claim_parts(font, default, SETTINGS, bad, |f, k, v| set_setting(&mut Arc::make_mut(&mut f.info).settings, k, v));
-    if let Some(p) = claim(font, default, FONT_PARAMS, bad, |f, v| list_of::<Param>(v, &f.info.params.0)) {
+    if let Some(p) = claim(font, default, FONT_PARAMS, bad, |f, v| list_of::<Param>(v, &with_older_origin(f, &f.info.params.0, doc))) {
         let info = Arc::make_mut(&mut font.info);
         // The document's own parameters stay.
         let made = info.params.0.iter().filter(|q| doc.elsewhere().contains(&q.name.as_str()) && !p.iter().any(|p| p.name == q.name));

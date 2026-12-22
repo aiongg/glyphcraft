@@ -1133,6 +1133,73 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     assert_eq!(cff2_stems(&v, "s", 500.0).1, vec![(100, 180), (220, 300)]);
 }
 
+/// The contours of an opened TrueType font run clockwise around the ink.
+#[test]
+fn cff2_autohints_a_font_opened_from_truetype_by_its_ink() {
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    let build = |clockwise: bool, autohint: bool| {
+        let mut f = two_masters();
+        for m in Arc::make_mut(&mut f.masters).iter_mut() {
+            m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+            m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
+            m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
+        }
+        let bars = |x: f64| vec![Path::rect(100.0, 0.0, 180.0, 300.0), Path::rect(x, 400.0, x + 80.0, 700.0)];
+        // A box whose top is a shallow dip of two curves, which a static font draws as flex.
+        let n = Node::new;
+        let dip = |w: f64| {
+            vec![Path::new(
+                true,
+                vec![
+                    n(0.0, 0.0, NodeKind::Line),
+                    n(2.0 * w, 0.0, NodeKind::Line),
+                    n(2.0 * w, 100.0, NodeKind::Line),
+                    n(1.7 * w, 95.0, NodeKind::OffCurve),
+                    n(1.3 * w, 95.0, NodeKind::OffCurve),
+                    n(w, 95.0, NodeKind::Curve),
+                    n(0.7 * w, 95.0, NodeKind::OffCurve),
+                    n(0.3 * w, 95.0, NodeKind::OffCurve),
+                    n(0.0, 100.0, NodeKind::Curve),
+                ],
+            )]
+        };
+        let turned = |paths: Vec<Path>| -> Vec<Shape> {
+            let turn = |mut p: Path| {
+                if clockwise {
+                    p.reverse();
+                }
+                Shape::Path(p)
+            };
+            paths.into_iter().map(turn).collect()
+        };
+        let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+        // `s`: vertical stems that overlap in Thin, so its hints need masks. `r`: the same in Thin
+        // alone, so it does not vary and is hinted by itself. `f`: the dip.
+        glyphs.push(glyph("s", 0x73, vec![layer("thin", 400.0, turned(bars(140.0))), layer("black", 500.0, turned(bars(300.0)))]));
+        glyphs.push(glyph("r", 0x72, vec![layer("thin", 400.0, turned(bars(140.0)))]));
+        glyphs.push(glyph("f", 0x66, vec![layer("thin", 700.0, turned(dip(300.0))), layer("black", 900.0, turned(dip(400.0)))]));
+        f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+        if clockwise {
+            f.source.format = glyphcraft_model::SourceFormat::Binary;
+        }
+        let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint, strip: false }, ..Options::default() };
+        compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap()
+    };
+    let (drawn, opened, plain) = (build(false, true), build(true, true), build(true, false));
+    assert!(!opened.compiled.warnings.iter().any(|w| w.contains("without hints")), "{:?}", opened.compiled.warnings);
+    for name in ["s", "r", "f"] {
+        for wght in [100.0, 500.0, 900.0] {
+            let (h, v, masks) = cff2_stems(&opened, name, wght);
+            let (expected_h, expected_v, expected_masks) = cff2_stems(&drawn, name, wght);
+            assert_eq!((&h, &v), (&expected_h, &expected_v), "`{name}` at {wght}");
+            assert_eq!(masks > 0, expected_masks > 0, "`{name}` at {wght}");
+            assert_eq!(drawn_at(&opened, name, wght), drawn_at(&plain, name, wght), "`{name}` at {wght}");
+        }
+    }
+    assert_eq!(cff2_stems(&opened, "s", 100.0).1, vec![(100, 180), (140, 220)]);
+    assert!(cff2_stems(&opened, "s", 100.0).2 > 0 && cff2_stems(&opened, "r", 100.0).2 > 0);
+}
+
 /// A stem crossed by a bar whose left end lies inside it: hinted with the overlap, the hidden end
 /// makes a second vertical stem.
 #[test]

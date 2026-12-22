@@ -2970,6 +2970,7 @@ dependencies = [
 name = "glyphcraft-audit"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-cff",
  "glyphcraft-geom",
  "glyphcraft-model",
  "glyphcraft-spacing",
@@ -3259,6 +3260,8 @@ dependencies = [
 name = "glyphcraft-glyphquery"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-cff",
+ "glyphcraft-geom",
  "glyphcraft-glyphdata",
  "glyphcraft-model",
  "glyphcraft-plist",
