@@ -151,3 +151,31 @@ fn default_names_say_the_operation_and_sources_keep_their_ufos() {
     assert!(crate::io::open(&new.join("Order.renamed.designspace"), None).unwrap().0.glyph("Alpha").is_some());
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// A source that is a folder is read like one that is a file, by every command that also takes compiled fonts.
+#[test]
+fn sources_stored_as_folders_are_renamed_reordered_listed_measured_and_compared() {
+    let d = dir("folders");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let mut s = Session::new();
+    for (extension, format) in [("ufo", crate::io::SaveFormat::Ufo), ("glyphspackage", crate::io::SaveFormat::GlyphsPackage)] {
+        let src = d.join(format!("Order.{extension}"));
+        crate::io::save(&source(), &src, format).unwrap();
+        let renamed = d.join(format!("Renamed.{extension}"));
+        s.execute("font.renameGlyphs", &json!({"font": src, "renames": {"A": "Alpha"}, "output": renamed})).unwrap();
+        let (font, _) = crate::io::open(&renamed, None).unwrap();
+        assert!(font.glyph("Alpha").is_some() && font.glyph("A").is_none(), "{extension}");
+        let reordered = d.join(format!("Reordered.{extension}"));
+        s.execute("font.reorderGlyphs", &json!({"font": src, "order": ["C", "B"], "output": reordered})).unwrap();
+        let (font, _) = crate::io::open(&reordered, None).unwrap();
+        assert_eq!(font.glyphs.iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), [".notdef", "C", "B", "A"], "{extension}");
+        let r = s.execute("font.listGlyphs", &json!({"font": src, "columns": ["cid", "fd"], "glyphs": "A"})).unwrap();
+        assert_eq!(r["glyphs"][0]["cid"], serde_json::Value::Null, "{extension}: {r}");
+        let r = s.execute("font.reportMetrics", &json!({"font": src, "format": "json", "glyphs": "A"})).unwrap();
+        assert_eq!(r["glyphs"][0]["advance"], 600.0, "{extension}: {r}");
+        let r = s.execute("font.compareGlyphs", &json!({"a": src, "b": renamed, "what": ["positioning"]}));
+        assert!(r.is_ok(), "{extension}: {r:?}");
+    }
+    let _ = std::fs::remove_dir_all(&d);
+}
