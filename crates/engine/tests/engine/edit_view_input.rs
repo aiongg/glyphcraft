@@ -87,6 +87,16 @@ fn keys_type_delete_and_move_the_cursor_by_writing_direction() {
 }
 
 #[test]
+fn shift_types_the_upper_case_of_any_letter() {
+    let mut s = av();
+    for (key, typed) in [("\u{e9}", "\u{c9}"), ("\u{436}", "\u{416}"), ("\u{df}", "\u{df}")] {
+        run(&mut s, "editView.setText", json!({"chars": ""}));
+        run(&mut s, "editView.key", json!({"key": key, "mods": ["shift"]}));
+        assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!([{"missing": typed}]), "{key}");
+    }
+}
+
+#[test]
 fn a_kerning_shortcut_kerns_the_pair_at_the_cursor() {
     let mut s = av();
     run(&mut s, "editView.setCursor", json!({"index": 1}));

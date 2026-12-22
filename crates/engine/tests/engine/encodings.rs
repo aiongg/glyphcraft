@@ -75,10 +75,14 @@ fn renaming_by_name_list_updates_components_and_kerning() {
 
     // Without updateReferences only the glyphs are renamed.
     let mut plain = built();
-    run(&mut plain, "font.renameGlyphsByNamelist", json!({"namelist": file, "glyphs": ["A"], "updateReferences": false}));
+    let r = run(&mut plain, "font.renameGlyphsByNamelist", json!({"namelist": file, "glyphs": ["A"], "updateReferences": false}));
     assert!(plain.font().unwrap().glyph("Alpha").is_some());
     assert!(plain.font().unwrap().glyph("A.sc").is_some(), "only the glyphs asked for are renamed");
     assert_eq!(component_of_b(&plain), "A");
+    assert_eq!(r["updated"], json!([]));
+    let still = r["stillUsed"].as_array().unwrap();
+    assert!(still.contains(&json!({"name": "A", "place": "component in `B`, layer `m01`"})), "the reply lists what keeps the old name: {r}");
+    assert!(still.contains(&json!({"name": "A", "place": "kerning (left to right), master `m01`"})), "{r}");
     let _ = std::fs::remove_file(&file);
 }
 

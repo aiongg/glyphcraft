@@ -110,6 +110,7 @@ mod dependencies;
 mod derived_glyphs;
 mod designspace_five;
 mod designspace_instances;
+mod designspace_layout;
 mod detect;
 mod determinism;
 mod dialog_registry;

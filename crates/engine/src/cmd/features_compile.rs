@@ -538,7 +538,7 @@ pub(crate) fn input_hash(s: &Session, doc: &crate::DocState, master: &str) -> Op
 }
 
 fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
-    if raw.get("instance").is_some() {
+    if raw.get("instance").is_some_and(|v| !v.is_null()) {
         let cx = super::features_check::check_context(s)?;
         return super::features_check::compile_instance(s.font()?, &cx, raw);
     }
@@ -1074,7 +1074,8 @@ fn details(font: &Font, d: &EntryDiagnostic, position: Option<(usize, usize)>) -
         EntryKind::Class => format!("class @{}", snippet.name),
         EntryKind::Feature => format!("feature `{}`", snippet.name),
     };
-    let (line, column) = position.unwrap_or((1, 1));
+    // Without a position the code changed since the compile, so the place no longer fits it.
+    let Some((line, column)) = position else { return format!("{severity} in {what}: {}", d.message()) };
     let mut text = format!("{severity} in {what}, line {line}, column {column}: {}", d.message());
     let code = snippet.code.as_str();
     let start = place.range.start.min(code.len());

@@ -195,6 +195,19 @@ fn jump_to_error_and_details_point_at_the_faulty_code() {
 }
 
 #[test]
+fn details_of_a_compile_the_font_moved_on_from_name_no_place() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "# ligatures\n  sub a by nope;"}));
+    // A null `instance` is an absent one.
+    run(&mut s, "font.features.compile", json!({"instance": null}));
+    run(&mut s, "font.features.setCode", json!({"kind": "feature", "name": "liga", "code": "sub a by b;"}));
+    let details = run(&mut s, "font.features.showErrorDetails", json!({"error": 0}));
+    let text = details["details"].as_str().unwrap();
+    assert!(text.starts_with("Error in feature `liga`: glyph not in font"), "{text}");
+    assert_eq!(details["current"], json!(false));
+}
+
+#[test]
 fn evaluate_token_gives_numbers_and_glyph_lists() {
     let mut s = Session::with_document();
     run(&mut s, "font.numbers.add", json!({"name": "tracking", "values": {"m01": 10}}));

@@ -2,8 +2,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::Instance;
 use serde_json::{Value, json};
 
 use crate::export::TWO_MASTERS;
@@ -150,5 +152,31 @@ fn the_variable_tab_checks_variable_feature_code_at_every_master() {
     let errors = variable_feature_errors(&mut s);
     let zero = errors.iter().find(|e| e["message"].as_str().unwrap().contains("divides by zero")).unwrap_or_else(|| panic!("{errors:?}"));
     assert_eq!(zero["masters"], json!(["Bold"]), "{errors:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A check looks at 64 fonts; when the export has more, a warning says so.
+#[test]
+fn a_check_of_more_fonts_than_it_looks_at_says_so() {
+    let dir = temp("many");
+    let mut s = two_masters(&dir, false);
+    s.edit("Add", |font| {
+        let master = font.default_master()?.location.clone();
+        let instance = |i: usize| Instance { name: format!("Style {i}"), location: master.clone(), ..Default::default() };
+        *Arc::make_mut(&mut font.instances) = (0..64).map(instance).collect();
+        Ok(())
+    })
+    .unwrap();
+    let limited = |check: &Value| check["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with("only the first 64 of"));
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    assert!(!limited(&check), "{check}");
+    s.edit("Add", |font| {
+        let last = Instance { name: "Last".into(), ..font.instances[0].clone() };
+        Arc::make_mut(&mut font.instances).push(last);
+        Ok(())
+    })
+    .unwrap();
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    assert!(limited(&check), "{check}");
     let _ = std::fs::remove_dir_all(&dir);
 }

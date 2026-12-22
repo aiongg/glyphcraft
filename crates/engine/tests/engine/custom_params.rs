@@ -233,3 +233,11 @@ fn value_lists_syntaxes_and_missing_master_warnings() {
     let out = run(&mut s, "font.customParameters.set", json!({"scope": "font", "name": "Get Hints From Master", "value": master}));
     assert!(out.get("warnings").is_none(), "{out}");
 }
+
+/// Checking the box of a name property nobody set would otherwise report a change that did not happen.
+#[test]
+fn enabling_a_name_property_the_font_lacks_is_refused() {
+    let mut s = Session::with_document();
+    let e = refused(&mut s, "font.customParameters.set", json!({"scope": "font", "name": "designers", "enabled": true}));
+    assert!(e.contains("has no `designers`"), "{e}");
+}
