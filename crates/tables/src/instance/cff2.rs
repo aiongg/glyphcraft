@@ -51,10 +51,9 @@ use read_fonts::tables::variations::ItemVariationStore as ReadStore;
 use read_fonts::{FontData, FontRead};
 
 use super::ot_round;
-use crate::charstrings;
 use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT, max_charstring};
-use crate::metrics::{Contour, Pt, Seg, exact_bounds};
 use crate::sfnt::SfntFont;
+pub(crate) use crate::ttx::read_cff::glyph_bounds;
 use crate::{Result, TablesError};
 
 /// Most operators one glyph may run, subroutine calls followed.
@@ -1412,96 +1411,6 @@ fn read_store(data: &[u8], axis_count: usize) -> Result<(Vec<Region>, Vec<Vec<u1
 }
 
 // ---------- bounds ----------
-
-#[derive(Default)]
-struct BoundsSink {
-    contours: Vec<Contour>,
-    open: Option<Contour>,
-    pos: Pt,
-    /// Every point a move goes to, drawn from or not: fontTools' `BoundsPen` counts them all.
-    moves: Option<[f64; 4]>,
-}
-
-impl BoundsSink {
-    fn begin(&mut self) -> &mut Contour {
-        let start = self.pos;
-        self.open.get_or_insert_with(|| Contour { start, segs: Vec::new() })
-    }
-}
-
-fn fixed(v: read_fonts::types::Fixed) -> f64 {
-    f64::from(v.to_bits()) / 65536.0
-}
-
-impl read_fonts::ps::cs::CommandSink for BoundsSink {
-    fn move_to(&mut self, x: read_fonts::types::Fixed, y: read_fonts::types::Fixed) {
-        self.close();
-        let (x, y) = (fixed(x), fixed(y));
-        self.pos = Pt { x, y };
-        self.moves = Some(match self.moves {
-            None => [x, y, x, y],
-            Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
-        });
-    }
-
-    fn line_to(&mut self, x: read_fonts::types::Fixed, y: read_fonts::types::Fixed) {
-        let (from, to) = (self.pos, Pt { x: fixed(x), y: fixed(y) });
-        self.begin().segs.push(Seg::Line(from, to));
-        self.pos = to;
-    }
-
-    fn curve_to(
-        &mut self,
-        cx0: read_fonts::types::Fixed,
-        cy0: read_fonts::types::Fixed,
-        cx1: read_fonts::types::Fixed,
-        cy1: read_fonts::types::Fixed,
-        x: read_fonts::types::Fixed,
-        y: read_fonts::types::Fixed,
-    ) {
-        let from = self.pos;
-        let (c0, c1, to) = (Pt { x: fixed(cx0), y: fixed(cy0) }, Pt { x: fixed(cx1), y: fixed(cy1) }, Pt { x: fixed(x), y: fixed(y) });
-        self.begin().segs.push(Seg::Cubic(from, c0, c1, to));
-        self.pos = to;
-    }
-
-    fn close(&mut self) {
-        if let Some(mut c) = self.open.take() {
-            if self.pos != c.start {
-                c.segs.push(Seg::Line(self.pos, c.start));
-            }
-            self.pos = c.start;
-            self.contours.push(c);
-        }
-    }
-}
-
-/// Each glyph's exact bounds (curve extremes, not control points, and every point a move goes
-/// to) at the default, as fontTools' `BoundsPen` gives them; `None` for a glyph that neither
-/// draws nor moves.
-pub(crate) fn glyph_bounds(table: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
-    use read_fonts::ps::cff::CffFontRef;
-    use read_fonts::ps::cs::CommandSink;
-    use read_fonts::types::GlyphId;
-    let cff = CffFontRef::new(table, 0, None).map_err(|e| invalid(format!("the CFF data cannot be read: {e}")))?;
-    let n = cff.num_glyphs() as usize;
-    let mut work = charstrings::MAX_CHARSTRING_WORK;
-    let mut out = Vec::with_capacity(n.min(MAX_GLYPHS));
-    for gid in 0..n.min(MAX_GLYPHS) {
-        let id = GlyphId::new(gid as u32);
-        let fd = cff.subfont_index(id).unwrap_or(0);
-        let sub = cff.subfont(fd, &[]).map_err(|e| invalid(format!("the font dictionary of glyph {gid} cannot be read: {e}")))?;
-        let mut sink = BoundsSink::default();
-        charstrings::evaluate(&cff, &sub, id, &[], &mut sink, &mut work)
-            .map_err(|e| charstrings::error(e, |e| invalid(format!("the charstring of glyph {gid} cannot be read: {e}"))))?;
-        sink.close();
-        out.push(match (exact_bounds(&sink.contours), sink.moves) {
-            (Some([x0, y0, x1, y1]), Some([mx0, my0, mx1, my1])) => Some([x0.min(mx0), y0.min(my0), x1.max(mx1), y1.max(my1)]),
-            (drawn, moves) => drawn.or(moves),
-        });
-    }
-    Ok(out)
-}
 
 /// fontTools' `intRect`: minima floored, maxima ceiled; zeros when nothing is drawn.
 pub(crate) fn font_bbox(bounds: &[Option<[f64; 4]>]) -> [i64; 4] {

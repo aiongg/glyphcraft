@@ -232,6 +232,45 @@ fn hostile_fnt_headers_are_refused_with_a_message() {
     assert!(read_fnt(&backwards).unwrap_err().to_string().contains("before its first"));
 }
 
+/// The cell height less the internal leading is the pixel size, so a cell below it is padded.
+#[test]
+fn a_strike_lower_than_its_pixel_size_keeps_the_size() {
+    let low = strike(12);
+    let written = write_fnt(&low).unwrap();
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert!(written.warnings[0].contains("add up to 9 pixels") && written.warnings[0].contains("3 blank rows"), "{:?}", written.warnings);
+    let back = read_fnt(&written.bytes).unwrap().font;
+    assert_eq!((back.pixel_size, back.ascent, back.descent), (12, 7, 5), "the baseline stays, the rows go below");
+    assert_eq!(shapes(&back), shapes(&low));
+    // What was read back needs no padding.
+    let again = write_fnt(&back).unwrap();
+    assert_eq!((again.warnings, again.bytes), (Vec::new(), written.bytes));
+
+    // Pixels below the descent count as cell: 7 above and 4 below leave one row to add.
+    let mut deep = strike(12);
+    deep.glyphs.push(glyph("comma", Some(0x2C), 3, 0, -4, &["#", "#", "#", "#"]));
+    let written = write_fnt(&deep).unwrap();
+    assert!(written.warnings[0].contains("add up to 11 pixels") && written.warnings[0].contains("1 blank rows"), "{:?}", written.warnings);
+    assert_eq!(read_fnt(&written.bytes).unwrap().font.pixel_size, 12);
+
+    // Taller than the pixel size: no padding, whatever the internal leading.
+    let written = write_fnt(&strike(6)).unwrap();
+    assert!(written.warnings.is_empty(), "{:?}", written.warnings);
+    assert_eq!(read_fnt(&written.bytes).unwrap().font.pixel_size, 6);
+
+    // More pixels per em than a cell can have rows: written as it is, and said.
+    let written = write_fnt(&strike(MAX_BITMAP_SIDE + 1)).unwrap();
+    assert!(written.warnings[0].contains("reads back as 9 pixels per em"), "{:?}", written.warnings);
+    assert_eq!(read_fnt(&written.bytes).unwrap().font.pixel_size, 9);
+
+    // In a FON file, the warning names the strike.
+    let written = write_fon(&[strike(9), strike(12)]).unwrap();
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert!(written.warnings[0].starts_with("the 12 pixel strike: the ascent and descent"), "{:?}", written.warnings);
+    let sizes: Vec<u16> = read_all(&written.bytes).unwrap().iter().map(|i| i.font.pixel_size).collect();
+    assert_eq!(sizes, [9, 12]);
+}
+
 #[test]
 fn fon_holds_every_strike_and_reads_back() {
     let mut big = strike(12);

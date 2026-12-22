@@ -3123,6 +3123,7 @@ dependencies = [
  "craft-settings",
  "glyphcraft-audit",
  "glyphcraft-autohint",
+ "glyphcraft-cff",
  "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-components",

@@ -734,13 +734,16 @@ label = "Copy Filter Parameter"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{translate?: {x: number, y: number}, origin?: \"capHeight\"|\"halfCapHeight\"|\"xHeight\"|\"halfXHeight\"|\"baseline\", scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool} → {text: string, parameter: \"Filter\"|\"PreFilter\"}"
+params = "{translate?: {x: number, y: number}, origin?: \"capHeight\"|\"halfCapHeight\"|\"xHeight\"|\"halfXHeight\"|\"baseline\", scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool} → {text: string, parameter: \"Filter\"|\"PreFilter\", warnings: [string]}"
 area = "drawing"
 milestone = "M3"
 summary = "First item of the round \"…\" menu at the bottom left of the Transformations dialog. It copies the dialog's current values as a Filter custom parameter, which can be pasted into an export's custom parameters. With Slant 10° and Origin baseline the value reads Transformations;Slant:10;SlantCorrection:0;Origin:4; and fields left at their neutral value (no translation, 100 % scale) are not written."
 ref = "Transformations dialog; not described in the handbook"
 status = "observed"
 notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 2:16–2:47: the \"…\" button opens a menu with this item and Copy PreFilter Parameter; after choosing this item, pasting in Font Info › Exports adds a Filter parameter with the value above."
+guesses = [
+  "The export filter scales about x = 0 and scales the advance, the dialog scales about half the advance and keeps it. When one correction fits every exported glyph (a horizontal scale: they all have the same advance width), the copied string carries it as OffsetX, OffsetY and Width; otherwise it holds the settings as they are and the reply warns that the export differs.",
+]
 
 [[command]]
 id = "path.transformations.copyPreFilterParameter"
@@ -748,7 +751,7 @@ label = "Copy PreFilter Parameter"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{translate?: {x: number, y: number}, origin?: \"capHeight\"|\"halfCapHeight\"|\"xHeight\"|\"halfXHeight\"|\"baseline\", scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool} → {text: string, parameter: \"Filter\"|\"PreFilter\"}"
+params = "{translate?: {x: number, y: number}, origin?: \"capHeight\"|\"halfCapHeight\"|\"xHeight\"|\"halfXHeight\"|\"baseline\", scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool} → {text: string, parameter: \"Filter\"|\"PreFilter\", warnings: [string]}"
 area = "drawing"
 milestone = "M3"
 summary = "Second item of the round \"…\" menu at the bottom left of the Transformations dialog, below Copy Filter Parameter."

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
 use glyphcraft_geom::qu2cu::{Curve, quadratic_to_curves};
-use glyphcraft_geom::{BezPath, CubicBez, Point, Shape as _};
+use glyphcraft_geom::{CubicBez, Point};
 use read_fonts::ps::cff::CffFontRef;
 use read_fonts::tables::glyf::{Anchor, CompositeGlyphFlags, Glyf, Glyph};
 use read_fonts::tables::loca::{Loca, LocaGlyph};
@@ -711,27 +711,22 @@ pub(crate) fn path_ops(contours: &[Contour]) -> Result<Vec<glyphcraft_cff::PathO
 
 /// The bounds of the drawn contours (curve extremes, not control points).
 pub(super) fn drawn_bounds(contours: &[Contour]) -> Option<[f64; 4]> {
-    let mut path = BezPath::new();
+    let mut pen = glyphcraft_cff::BoundsPen::default();
     for c in contours {
-        path.move_to(pt(c.start));
+        pen.move_to(c.start);
         for s in &c.segs {
             match s {
-                Seg::Line(p) => path.line_to(pt(*p)),
-                Seg::Cubic(c1, c2, p) => path.curve_to(pt(*c1), pt(*c2), pt(*p)),
+                Seg::Line(p) => pen.line_to(*p),
+                Seg::Cubic(c1, c2, p) => pen.curve_to(*c1, *c2, *p),
                 Seg::Quad(offs, p) => {
-                    for q in quads(offs, *p) {
-                        path.quad_to(pt(q.0), pt(q.1));
+                    for (c, end) in quads(offs, *p) {
+                        pen.quad_to(c, end);
                     }
                 }
             }
         }
-        path.close_path();
     }
-    if contours.is_empty() {
-        return None;
-    }
-    let r = path.bounding_box();
-    Some([r.x0, r.y0, r.x1, r.y1]).filter(|b| b.iter().all(|v| v.is_finite()))
+    pen.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max]).filter(|b| b.iter().all(|v| v.is_finite()))
 }
 
 /// The single quadratic curves of a spline: `(control, end)` pairs.
@@ -932,6 +927,19 @@ mod tests {
         // Flags: on-curve, a cubic point repeated once more, on-curve; then a font without any.
         assert_eq!(cubic_points(&[0x01, 0x88, 1, 0x01], 4), [false, true, true, false]);
         assert!(cubic_points(&[0x01, 0x08, 1, 0x01], 4).is_empty());
+    }
+
+    #[test]
+    fn an_extreme_on_a_whole_unit_stays_on_it() {
+        // From fontTools' `Tests/merge/data/CFFFont1.ttx`: the right extreme is exactly 649.
+        let c =
+            Contour { start: (648.0, -188.0), segs: vec![Seg::Cubic((650.0, -186.0), (649.0, -185.0), (645.0, -186.0)), Seg::Line((648.0, -188.0))] };
+        let b = drawn_bounds(&[c]).unwrap();
+        assert_eq!([b[0], b[1], b[2]], [645.0, -188.0, 649.0]);
+        // A spline of two quadratics: the top is at the implied point between its controls.
+        let c = Contour { start: (0.0, 0.0), segs: vec![Seg::Quad(vec![(50.0, 100.0), (150.0, 100.0)], (200.0, 0.0)), Seg::Line((0.0, 0.0))] };
+        assert_eq!(drawn_bounds(&[c]), Some([0.0, 0.0, 200.0, 100.0]));
+        assert_eq!(drawn_bounds(&[]), None);
     }
 
     #[test]

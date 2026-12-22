@@ -409,6 +409,14 @@ pub(crate) fn align_imported(s: &Session, font: Font, warnings: &mut Vec<String>
     align_unless(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), font, warnings)
 }
 
+/// `font`, read from a file for a command that writes a file, with the alignment of an imported
+/// source (UFO, designspace) switched off, so that running document commands on it leaves its
+/// components and widths where the file states them. The caller puts the font's settings back
+/// before it writes.
+pub(crate) fn with_stated_positions(font: Font) -> Font {
+    align_unless(true, font, &mut Vec::new()).0
+}
+
 /// [`align_imported`] without the session: `off` is the setting that disables alignment.
 pub(crate) fn align_unless(off: bool, mut font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
     use glyphcraft_model::SourceFormat;

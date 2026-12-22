@@ -6,6 +6,8 @@
 //! Each glyph is hinted as a CFF export of the master would hint it
 //! (`glyphcraft_compile::cff_hints`): the master's outline with components decomposed, drawn as
 //! a charstring draws it, against the zones and stems of the Private dict that export writes.
+//! A glyph of an opened TrueType font, drawn clockwise around its ink, is turned to the direction
+//! the autohinter reads; the outline in the font stays as it is.
 //! Only stems are stored: a layer holds stem and ghost hints, and an export builds the hint
 //! masks from them again; counter masks and flex are the export's alone. Each edge is linked to
 //! the layer's first on-curve node at that position, else stored as a number, so the hints
@@ -36,13 +38,13 @@ use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, Stem, hint_glyph, hint_masters};
 use glyphcraft_compile::cff::path_ops;
 use glyphcraft_compile::cff_hints::{self, PathOp, contours, master_autohint_dict};
-use glyphcraft_geom::BezPath;
+use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::PsHint;
 use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints, stem_hint};
 use glyphcraft_interp::instance::{InterpOptions, master_at};
 use glyphcraft_io_ufo::pskeys::{self, HintMark};
 use glyphcraft_model::pinned::{intermediate_location, is_outline_layer};
-use glyphcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Layer, SourceFormat};
 use serde_json::{Value, json};
 
 use super::autohint_marks::{hinted_on_layer, marks, unmarked_warning};
@@ -262,6 +264,7 @@ fn hint_layers(
         }
         // The layers to hint, with their charstring paths and drawing steps.
         let mut layers: Vec<(&str, &FdDict, Vec<BezPath>, Vec<PathOp>)> = Vec::new();
+        let mut turn = None;
         for (m, dict) in masters.iter().zip(&dicts) {
             let skip = |out: &mut Outcome, reason: String| out.skipped.push(json!({"glyph": name, "master": m, "reason": reason}));
             let Some(dict) = dict else {
@@ -287,8 +290,8 @@ fn hint_layers(
                     continue;
                 }
             };
-            let path = path_ops(&outline, true);
-            layers.push((m.as_str(), glyph_dict(dict, name), contours(&path).0, path));
+            let (drawn, path) = hinted_outline(font, &outline, &mut turn);
+            layers.push((m.as_str(), glyph_dict(dict, name), drawn, path));
         }
         // As the autohinter decides (`overlapForcing`): the overlap-free outline is only made
         // for the glyphs it would use it for.
@@ -388,8 +391,7 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
                 continue;
             }
         };
-        let path = path_ops(&outline, true);
-        let (contours, _) = contours(&path);
+        let (contours, path) = hinted_outline(font, &outline, &mut None);
         let input = HintInput { name, contours: &contours, without_overlap: None, dict, options };
         match hint_glyph(&input) {
             Ok(h) if !h.is_empty() => {
@@ -436,6 +438,30 @@ fn layer_dict(font: &Font, layer: &Layer, at: Option<&[f64]>, warnings: &mut Vec
     slot.id = id;
     slot.name = name;
     master_autohint_dict(&shifted, &layer.master, warnings).map_err(|e| format!("the masters interpolated at the layer's location: {e}"))
+}
+
+/// The contours of `outline` as the autohinter reads them, and the drawing steps they come from.
+///
+/// The autohinter takes the inside of counter-clockwise contours for ink. An opened TrueType font
+/// keeps its contours as the font draws them, clockwise around the ink, and the space between two
+/// such edges is a counter to the autohinter, not a stem: such an outline is turned. `turn` holds
+/// that decision for the masters of one glyph, made on the first that draws anything, so that
+/// their contours keep matching.
+pub(super) fn hinted_outline(font: &Font, outline: &BezPath, turn: &mut Option<bool>) -> (Vec<BezPath>, Vec<PathOp>) {
+    let path = path_ops(outline, true);
+    let (drawn, _) = contours(&path);
+    if font.source.format != SourceFormat::Binary {
+        return (drawn, path);
+    }
+    let area: f64 = drawn.iter().map(|c| c.area()).sum();
+    if turn.is_none() && area != 0.0 {
+        *turn = Some(area < 0.0);
+    }
+    if *turn != Some(true) {
+        return (drawn, path);
+    }
+    let path = path_ops(&outline.reverse_subpaths(), true);
+    (contours(&path).0, path)
 }
 
 /// `contours` with their overlaps removed, when that changes the outline

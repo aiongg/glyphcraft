@@ -239,6 +239,52 @@ fn components(font: &glyphcraft_model::Font, glyph: &str) -> Vec<(String, f64, f
         .collect()
 }
 
+/// A UFO's composites off the place automatic alignment gives them stay there, whether the glyph
+/// they use changes (`A`) or not (`B`), and so do their widths.
+#[test]
+fn a_ufo_keeps_the_component_offsets_it_states() {
+    use glyphcraft_model::{Component, Shape};
+    let dir = scratch("stated");
+    let mut font = drawn().font().unwrap().clone();
+    for (glyph, base, x, y, width) in [("C", "B", 30.0, 40.0, 620.0), ("D", "A", 25.0, -15.0, 640.0)] {
+        let mut g = font.glyph_mut(glyph).unwrap();
+        g.layers[0].shapes = vec![Shape::Component(Component::new(base, x, y))];
+        g.layers[0].width = width;
+    }
+    let source = dir.join("in.ufo");
+    let _ = std::fs::remove_dir_all(&source);
+    crate::io::save(&font, &source, crate::io::SaveFormat::Ufo).unwrap();
+    let mut session = Session::new();
+    for (i, (command, extra)) in [
+        ("outlines.removeOverlaps", json!({})),
+        ("outlines.correctDirection", json!({"flavour": "truetype"})),
+        ("outlines.convertCurves", json!({"to": "quadratic"})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = dir.join(format!("out{i}.ufo"));
+        let _ = std::fs::remove_dir_all(&out);
+        let mut params = extra;
+        params["input"] = json!(source);
+        params["output"] = json!(out);
+        let r = session.execute(command, &params).unwrap();
+        if i == 0 {
+            assert_eq!(r["changed"], json!(["A"]), "{r}");
+        }
+        let (after, _) = crate::io::open(&out, None).unwrap();
+        if i == 0 {
+            assert_eq!(paths_of(&after, "A"), 1, "the overlap is gone");
+        }
+        assert_eq!(components(&after, "C"), [("B".to_string(), 30.0, 40.0)], "{command}");
+        assert_eq!(components(&after, "D"), [("A".to_string(), 25.0, -15.0)], "{command}");
+        let width = |glyph: &str| after.glyph(glyph).unwrap().layers[0].width;
+        assert_eq!((width("C"), width("D")), (620.0, 640.0), "{command}");
+        assert_ne!(after.info.settings.disables_automatic_alignment, Some(true), "{command}: the font's own setting is kept");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_source_decomposes_only_nested_or_transformed_components() {
     let dir = scratch("nested");

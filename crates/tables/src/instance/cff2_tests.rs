@@ -10,6 +10,7 @@ use super::*;
 use crate::instance::tests::{be16, head, hhea, i16s, name, os2, stat};
 use crate::instance::{AxisLimit, InstanceOptions, instantiate};
 use crate::sfnt::{Flavour, Tag};
+use crate::ttx::read_cff::BoundsSink;
 
 const WGHT: Tag = *b"wght";
 
@@ -484,6 +485,22 @@ fn a_dotsection_is_left_out_of_the_instance() {
     let partial = instantiate(&font, &range(100.0, 650.0)).unwrap();
     let t = Table::read(partial.get(*b"CFF2").unwrap(), 1).unwrap();
     assert_eq!(program(&t, 1).iter().map(|c| c.0).collect::<Vec<_>>(), vec![21, 5]);
+}
+
+#[test]
+fn an_extreme_on_a_whole_unit_is_not_rounded_one_unit_out() {
+    // The curve of fontTools' `Tests/merge/data/CFFFont1.ttx` from (648, -188) to (645, -186),
+    // whose right extreme is exactly 649.
+    let store = ivs(&REGIONS, &[(vec![0, 1], vec![])]);
+    let mut glyph = ns(&[648, -188]);
+    glyph.push(21);
+    glyph.extend(ns(&[2, 2, -1, 1, -4, -1]));
+    glyph.push(8);
+    let font = font_with(&store, &[], glyph, &[], &std_hw());
+    for downgrade_cff2 in [false, true] {
+        let out = instantiate(&font, &InstanceOptions { downgrade_cff2, ..pin(400.0) }).unwrap();
+        assert_eq!(i16s(&out, b"head", &[36, 38, 40]), vec![645, -188, 649], "downgrade: {downgrade_cff2}");
+    }
 }
 
 /// A store with one subtable on the +1 region alone.
