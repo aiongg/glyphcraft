@@ -370,6 +370,8 @@ pub struct PathElement {
     /// skip such elements: the curve-extreme segments of segment generation and
     /// [`PathElement::convert_to_line`].
     pub flex_unset: bool,
+    /// A curve [`PathElement::convert_to_line`] turned into a line.
+    pub straightened: bool,
     /// Cached bounds (`getBounds`); cleared by [`PathElement::clear_temp_state`].
     pub bounds: Option<BoundsState>,
     /// (subpath, offset) in the glyph; `(-1, -1)` style "unknown" is `None`.
@@ -401,6 +403,7 @@ impl PathElement {
             masks: None,
             flex: None,
             flex_unset: true,
+            straightened: false,
             bounds: None,
             position: None,
             segment_sub: None,
@@ -458,6 +461,7 @@ impl PathElement {
             return;
         }
         self.is_line = true;
+        self.straightened = true;
         self.cs = self.s;
         self.ce = self.e;
         self.bounds = None;
@@ -560,6 +564,9 @@ pub struct GlyphData {
     pub flex_count: usize,
     pub changed: bool,
     pub path_edited: bool,
+    /// Where [`GlyphData::reorder`] has moved the subpaths: subpath `i` was drawn as subpath
+    /// `order[i]`; empty when they are in drawing order.
+    pub order: Vec<usize>,
     /// [`GlyphData::get_bounds`]'s cache, keyed by subpath (`None`: the whole glyph); emptied by
     /// [`GlyphData::set_path_edited`] (`boundsMap`).
     pub bounds_map: BTreeMap<Option<usize>, PathBoundsState>,
@@ -902,6 +909,8 @@ impl GlyphData {
         }
         let mut old: Vec<Option<Vec<PathElement>>> = std::mem::take(&mut self.subpaths).into_iter().map(Some).collect();
         self.subpaths = new_order.iter().filter_map(|&i| old.get_mut(i).and_then(Option::take)).collect();
+        let drawn: Vec<usize> = new_order.iter().map(|&i| self.order.get(i).copied().unwrap_or(i)).collect();
+        self.order = if drawn.iter().enumerate().all(|(i, &d)| i == d) { Vec::new() } else { drawn };
         self.set_path_edited();
         self.sync_positions();
     }
@@ -1344,6 +1353,7 @@ impl GlyphData {
     pub fn to_hints(&self) -> crate::GlyphHints {
         let mut masks = Vec::new();
         let mut flex = Vec::new();
+        let mut lines = Vec::new();
         for (subpath, sp) in self.subpaths.iter().enumerate() {
             for (element, pe) in sp.iter().enumerate() {
                 let pos = crate::ElementPos { subpath, element };
@@ -1352,6 +1362,9 @@ impl GlyphData {
                 }
                 if pe.flex == Some(FlexPart::First) {
                     flex.push(pos);
+                }
+                if pe.straightened {
+                    lines.push(pos);
                 }
             }
         }
@@ -1362,6 +1375,8 @@ impl GlyphData {
             masks,
             counters: self.cntr.clone(),
             flex,
+            order: self.order.clone(),
+            lines,
             warnings: Vec::new(),
             info: Vec::new(),
         }
@@ -1663,6 +1678,8 @@ mod tests {
             ],
             counters: vec![mask(&[true], &[true, true])],
             flex: vec![ElementPos { subpath: 0, element: 0 }],
+            order: Vec::new(),
+            lines: Vec::new(),
             warnings: Vec::new(),
             info: Vec::new(),
         };

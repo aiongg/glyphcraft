@@ -36,8 +36,10 @@ const USAGE: &str = "\
       CFF or CFF2 font (OTF) every glyph's charstring is hinted again, as with --all, and the
       font is written with its other tables unchanged; in a variable CFF2 font the masters of
       each glyph are hinted together and the stems written as blends, by default as if their
-      overlapping contours were merged. The overlap options change the hints of a compiled
-      font, never its outlines. A compiled TrueType font can only be analysed
+      overlapping contours were merged. A bare CFF table or a Type 1 font is hinted the same way
+      and written as a bare CFF table (INPUT.autohinted.cff for Type 1, which is not written).
+      The overlap options change the hints of a compiled font, never its outlines;
+      --allow-changes writes the contour order and straightened curves of a CFF font. A compiled TrueType font can only be analysed
       (--report-only): to hint one, autohint its source, or export it with autohinting on.
   glyphcraft-cli autohint INPUT --print-list-fddict | --print-all-fddict [--fontinfo-file FILE]
       List the zone-and-stem sets in effect and the glyphs each one hints, without hinting.
@@ -400,9 +402,31 @@ fn is_truetype_font(path: &Path) -> bool {
     tag == [0, 1, 0, 0] || tag == b"true"
 }
 
+/// The first four bytes of the file at `path`; zeros when it cannot be read.
+fn magic(path: &Path) -> [u8; 4] {
+    use std::io::Read as _;
+    let mut head = [0u8; 4];
+    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
+    if read.is_err() { [0; 4] } else { head }
+}
+
+/// A Type 1 font (PFA or PFB), by its first bytes.
+fn is_type1_font(path: &Path) -> bool {
+    matches!(magic(path), [b'%', b'!', ..] | [0x80, 1, ..])
+}
+
+/// A bare CFF table or a Type 1 font, by its first bytes.
+fn is_font_program(path: &Path) -> bool {
+    matches!(magic(path), [1, 0, 4.., 1..=4]) || is_type1_font(path)
+}
+
 /// Whether `input` is a compiled font with a `CFF ` or `CFF2` table (plain, in WOFF or WOFF2, or
-/// the collection member `face`), whose charstrings `autohint.ps.runFont` hints. A source is not.
+/// the collection member `face`), a bare CFF table or a Type 1 font: the charstrings
+/// `autohint.ps.runFont` hints. A source is not.
 fn has_cff_table(input: &str, face: Option<&str>) -> bool {
+    if is_font_program(Path::new(input)) {
+        return true;
+    }
     let mut params = Map::new();
     params.insert("font".into(), json!(input));
     if let Some(n) = face.and_then(|f| f.parse::<u32>().ok()) {
@@ -458,7 +482,9 @@ pub(super) fn target(parsed: &Parsed, input: &str, named: Option<&str>, suffix: 
         Some(o) => PathBuf::from(o),
         None => {
             let stem = input_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "output".into());
-            let name = match input_path.extension() {
+            // A Type 1 font is read, not written: its hinted outlines are a bare CFF table.
+            let extension = if is_type1_font(input_path) { Some(std::ffi::OsStr::new("cff")) } else { input_path.extension() };
+            let name = match extension {
                 Some(ext) => format!("{stem}{suffix}.{}", ext.to_string_lossy()),
                 None => format!("{stem}{suffix}"),
             };
