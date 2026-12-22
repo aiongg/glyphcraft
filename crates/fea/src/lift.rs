@@ -64,7 +64,7 @@ const MAX_DEVICE_CARETS: usize = 1_024;
 const MAX_DEVICE_SIZES: usize = 4_096;
 /// Most bytes of an anonymous block's text a warning quotes.
 const MAX_QUOTED: usize = 2_000;
-/// Most variable values in table blocks.
+/// Most variable values in table blocks, those a later statement replaces included.
 pub(crate) const MAX_TABLE_VARIABLES: usize = 4_096;
 /// Most locations one variable value lists.
 const MAX_SCALAR_LOCATIONS: usize = 1_024;
@@ -842,6 +842,8 @@ struct Lifter<'a> {
     table_blocks: HashSet<&'static str>,
     /// The table fields given a variable value so far.
     variable_fields: HashSet<(Table, &'static str)>,
+    /// How many variable values the table blocks have given so far.
+    variables_read: usize,
     /// Where each file stands among the includes ([`include_places`]).
     places: HashMap<String, Place>,
     /// Where the statement stands whose value each lifted table field has.
@@ -897,6 +899,7 @@ impl<'a> Lifter<'a> {
             anchors: HashMap::new(),
             table_blocks: HashSet::new(),
             variable_fields: HashSet::new(),
+            variables_read: 0,
             places: HashMap::new(),
             field_places: HashMap::new(),
             vmtx_places: Vec::new(),
@@ -1541,7 +1544,8 @@ impl Lifter<'_> {
     }
 
     fn room_for_variable(&mut self, path: &str, span: Range<usize>) -> bool {
-        let room = self.out.variables.len() < MAX_TABLE_VARIABLES;
+        let room = self.variables_read < MAX_TABLE_VARIABLES;
+        self.variables_read = self.variables_read.saturating_add(1);
         if !room {
             self.error(path, span, format!("the code has more than {MAX_TABLE_VARIABLES} variable values in table blocks"));
         }
@@ -1639,7 +1643,14 @@ impl Lifter<'_> {
             coordinate.starts_with('@') || coordinate.ends_with(['+', '-'])
         });
         if !records && !named_or_nudged && scope.at.is_none() {
-            return Ok(None);
+            // One that is the same everywhere is a plain number, as for feaLib; fea-rs 1.0.0 gives
+            // it deltas of zero. What is wrong with a value is left for fea-rs to say.
+            let same = scope.info.and_then(|info| {
+                let scalar = parse_scalar(text, inner, &self.locations).ok()?;
+                let (_, value) = scalar.values.first()?;
+                (scalar.values.iter().all(|(_, v)| v == value) && info.resolve_scalar(&scalar).is_ok()).then(|| value.to_string())
+            });
+            return Ok(same);
         }
         let scalars =
             if records { parse_records(text, inner, per_location, &self.locations)? } else { vec![parse_scalar(text, inner, &self.locations)?] };
