@@ -2,7 +2,7 @@
 //!
 //! Serves the methods of `docs/control-protocol.md` that need no window over an engine session: `engine.execute`,
 //! `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `events.subscribe`, `events.unsubscribe`,
-//! `control.cancel` and `control.methods`.
+//! `control.cancel`, `control.methods` and the live previews (`interaction.*`).
 //! A headless backend also answers the `edit.*` methods of the pointer tools ([`glyphcraft_editing::METHODS`]). The `ui.*` methods answer that they need the running app. The wire format, line limit, `cancelKey`, `progress`
 //! and error replies are those of the window server (`crates/ui/src/control/server.rs`).
 //!
@@ -138,6 +138,7 @@ impl Control {
             "control.cancel" => Err("control.cancel: this server answers it on the connection that reads it".into()),
             // Subscriptions belong to a connection, which only the transport knows.
             "events.subscribe" | "events.unsubscribe" => Err(format!("{method}: this host has no connection to push events to")),
+            other if crate::INTERACTION_METHODS.contains(&other) => self.server.interaction(other, params),
             other if self.server.backend.has_edit() && glyphcraft_editing::METHODS.contains(&other) => {
                 // The pointer and the keyboard run commands the policy cannot name first.
                 if self.server.policy.is_restricted() && matches!(other, "edit.pointer" | "edit.key") {
@@ -168,10 +169,21 @@ impl Control {
             .unwrap_or_else(|panic| Err(format!("reading the event log failed unexpectedly: {panic}")))
     }
 
+    /// Cancels the running interaction if it is still the one labelled `label`: the connection that began it has
+    /// closed.
+    fn abandon_interaction(&mut self, label: &str) {
+        let state = self.answer("interaction.state", &json!({}), Token::new(), None);
+        let state = state.get("result");
+        let running = state.and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true);
+        if running && state.and_then(|s| s.get("label")).and_then(Value::as_str) == Some(label) {
+            let _ = self.answer("interaction.cancel", &json!({}), Token::new(), None);
+        }
+    }
+
     fn method_names(&self) -> Vec<String> {
         let extra = self.extension.iter().flat_map(|(names, _)| names.iter().cloned());
         let edit = if self.server.backend.has_edit() { glyphcraft_editing::METHODS } else { &[] };
-        METHODS.iter().chain(edit).map(|m| m.to_string()).chain(extra).collect()
+        METHODS.iter().chain(crate::INTERACTION_METHODS).chain(edit).map(|m| m.to_string()).chain(extra).collect()
     }
 }
 
@@ -419,11 +431,21 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
         }
     })?;
     let mut subscribers: Vec<Subscriber> = Vec::new();
+    // The connection that began the running interaction, and its label: closing it cancels the interaction.
+    let mut began: Option<(u64, String)> = None;
     for inbound in inbox {
         let job = match inbound {
             Inbound::Request(job) => job,
             Inbound::Closed(conn) => {
                 subscribers.retain(|s| s.peer.conn != conn);
+                if let Some((owner, label)) = began.take() {
+                    if owner == conn {
+                        control.abandon_interaction(&label);
+                        push_events(&mut control, &mut subscribers);
+                    } else {
+                        began = Some((owner, label));
+                    }
+                }
                 continue;
             }
         };
@@ -441,6 +463,13 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
             control.answer(&method, &params, token, report)
         };
         drop(registered);
+        if answer.get("ok").and_then(Value::as_bool) == Some(true) {
+            match method.as_str() {
+                "interaction.begin" => began = Some((peer.conn, params.get("label").and_then(Value::as_str).unwrap_or_default().to_string())),
+                "interaction.commit" | "interaction.cancel" => began = None,
+                _ => {}
+            }
+        }
         // The connection may have gone while the request ran.
         let _ = peer.out.send(Out::Line(with_id(answer, &id)));
         let _ = done.send(());
@@ -731,6 +760,67 @@ mod tests {
         assert_eq!(after["result"]["documents"][0]["undo"], json!([]));
         assert_eq!(c.call("engine.queries", json!({"queries": vec![json!({"command": "glyph.getInfo"}); crate::MAX_QUERIES + 1]}))["ok"], false);
         assert_eq!(c.call("engine.queries", json!({}))["ok"], false);
+    }
+
+    #[test]
+    fn a_live_preview_commits_as_one_undo_step_or_cancels_back() {
+        let addr = start(headless);
+        let mut c = Client::connect(addr);
+        let nodes = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 310, "y": 700}]);
+        assert_eq!(c.call("engine.execute", json!({"command": "path.addPath", "params": {"glyph": "A", "nodes": nodes}}))["ok"], true);
+        let undo = |c: &mut Client| c.call("document.inspect", json!({}))["result"]["documents"][0]["undo"].as_array().unwrap().len();
+        let outline =
+            |c: &mut Client| c.call("engine.execute", json!({"command": "layer.inspect", "params": {"glyph": "A"}}))["result"]["shapes"].clone();
+        let drawn = outline(&mut c);
+        assert!(drawn.as_array().is_some_and(|shapes| shapes.len() == 1), "{drawn}");
+        assert_eq!(undo(&mut c), 1);
+
+        let begun = c.call("interaction.begin", json!({"label": "Scale"}));
+        assert_eq!((&begun["result"]["running"], &begun["result"]["label"]), (&json!(true), &json!("Scale")), "{begun}");
+        assert_eq!(c.call("interaction.begin", json!({"label": "Again"}))["ok"], false, "one runs at a time");
+        for x in [150, 200] {
+            let shown = c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": x}}));
+            assert_eq!(shown["ok"], true, "{shown}");
+        }
+        assert_eq!(undo(&mut c), 1, "previews leave no undo step");
+        let state = c.call("interaction.state", json!({}));
+        assert_eq!((&state["result"]["running"], &state["result"]["document"]), (&json!(true), &json!(0)), "{state}");
+        let committed = c.call("interaction.commit", json!({}));
+        assert_eq!((&committed["result"]["changed"], &committed["result"]["running"]), (&json!(true), &json!(false)), "{committed}");
+        let after = c.call("document.inspect", json!({}));
+        assert_eq!(after["result"]["documents"][0]["undo"].as_array().unwrap().last().unwrap(), "Scale");
+        assert_eq!(undo(&mut c), 2, "the commit is one undo step");
+
+        let scaled = outline(&mut c);
+        assert_ne!(scaled, drawn, "the last preview was kept");
+        c.call("interaction.begin", json!({"label": "Scale"}));
+        c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 50}}));
+        assert_eq!(c.call("interaction.cancel", json!({}))["result"]["cancelled"], true);
+        assert_eq!(outline(&mut c), scaled, "cancel puts the font back");
+        assert_eq!(undo(&mut c), 2);
+        assert_eq!(c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 50}}))["ok"], false);
+
+        // A connection that closes with an interaction it began cancels it.
+        let mut d = Client::connect(addr);
+        assert_eq!(d.call("interaction.begin", json!({"label": "Drag"}))["ok"], true);
+        d.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 300}}));
+        drop(d);
+        let ended = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            c.call("interaction.state", json!({}))["result"]["running"] == false
+        });
+        assert!(ended, "the closed connection's interaction is cancelled");
+        assert_eq!(outline(&mut c), scaled);
+    }
+
+    #[test]
+    fn a_read_only_server_refuses_previews_but_answers_the_state() {
+        let mut c = Client::connect(start(|| Server::with_policy(Box::new(Headless::with_document()), Policy::unrestricted().read_only(true))));
+        let refused = c.call("interaction.begin", json!({"label": "Scale"}));
+        assert!(refused["error"].as_str().unwrap().contains("read-only"), "{refused}");
+        let refused = c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 50}}));
+        assert!(refused["error"].as_str().unwrap().contains("read-only"), "{refused}");
+        assert_eq!(c.call("interaction.state", json!({}))["result"]["running"], false);
     }
 
     #[test]

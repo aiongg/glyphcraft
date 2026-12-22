@@ -50,6 +50,12 @@ pub trait Backend {
     fn edit(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` needs a headless session: use `mcp --headless`, or `pointer` and `key` with the running app"))
     }
+    /// Calls one of the live-preview methods (`interaction.begin`, `interaction.preview`, `interaction.commit`,
+    /// `interaction.cancel`, `interaction.state`; `docs/control-protocol.md`). Only a session in this process has them:
+    /// the running app drives its own previews from its dialogs and drags.
+    fn interaction(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
+        Err(format!("`{method}` needs a headless session: the running app drives its own previews from its dialogs and drags"))
+    }
     /// Records a failure that was not a command run in the event log. A running app keeps its own
     /// log of what reaches it, so only the in-process session records here.
     fn record_error(&mut self, _message: &str) {}
@@ -114,9 +120,51 @@ impl Backend for Headless {
         let Headless(session, tools) = self;
         tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`")))
     }
+    fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        let session = &mut self.0;
+        let error = |e: glyphcraft_engine::EngineError| format!("{method}: {e}");
+        let mut reply = match method {
+            "interaction.begin" => {
+                let label = params.get("label").and_then(Value::as_str).filter(|l| !l.trim().is_empty() && l.chars().count() <= MAX_LABEL);
+                let label = label.ok_or_else(|| format!("{method}: `label` (the undo step's name, at most {MAX_LABEL} characters) is required"))?;
+                session.begin(label).map_err(error)?;
+                json!({})
+            }
+            "interaction.preview" => {
+                let command =
+                    params.get("command").and_then(Value::as_str).ok_or_else(|| format!("{method}: `command` (a command id) is required"))?;
+                let inner = params.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
+                json!({"result": session.preview(command, &inner).map_err(error)?})
+            }
+            "interaction.commit" => json!({"changed": session.commit().map_err(error)?}),
+            "interaction.cancel" => {
+                session.cancel().map_err(error)?;
+                json!({"cancelled": true})
+            }
+            "interaction.state" => json!({}),
+            other => return Err(format!("unknown interaction method `{other}`")),
+        };
+        if let (Value::Object(reply), Value::Object(state)) = (&mut reply, interaction_state(session)) {
+            reply.extend(state);
+        }
+        Ok(reply)
+    }
     fn describe(&self) -> String {
         "headless session".into()
     }
+}
+
+/// Longest interaction label, in characters.
+const MAX_LABEL: usize = 200;
+
+/// `{running, label, document, revision}`: whether an interaction runs and its label, and the active document's
+/// index and revision (a running interaction's document is the active one).
+fn interaction_state(session: &Session) -> Value {
+    let inspect = session.inspect();
+    let document = inspect.get("active").cloned().unwrap_or(Value::Null);
+    let revision =
+        document.as_u64().and_then(|i| inspect.get("documents")?.get(usize::try_from(i).ok()?)?.get("revision").cloned()).unwrap_or(Value::Null);
+    json!({"running": session.interaction().is_some(), "label": session.interaction(), "document": document, "revision": revision})
 }
 
 /// A running app, over its control port (`docs/control-protocol.md`).
