@@ -27,6 +27,7 @@ fn summary(events: &[Value]) -> Vec<String> {
         .map(|e| match e["kind"].as_str().unwrap() {
             "command" => format!("command {} {}", e["command"].as_str().unwrap(), e["ok"]),
             "document" => format!("document {} {}", e["action"].as_str().unwrap(), e["title"].as_str().unwrap_or("-")),
+            "interaction" => format!("interaction {}", e["action"].as_str().unwrap()),
             other => format!("{other} {}", e["message"].as_str().unwrap_or_default()),
         })
         .collect()
@@ -135,8 +136,18 @@ fn documents_opened_outside_commands_and_committed_interactions_are_seen() {
     assert!(s.commit().unwrap());
 
     let events = s.events(0).events;
-    assert_eq!(summary(&events), ["document opened Untitled", "document activated Untitled", "command glyph.newGlyph true"]);
-    assert_eq!(events[2]["revision"], json!(s.doc().unwrap().revision));
+    assert_eq!(
+        summary(&events),
+        [
+            "document opened Untitled",
+            "document activated Untitled",
+            "interaction begun",
+            "interaction previewed",
+            "command glyph.newGlyph true",
+            "interaction committed"
+        ]
+    );
+    assert_eq!(events[4]["revision"], json!(s.doc().unwrap().revision));
 
     // Steps a command runs are its own business: a batch is one event.
     let before = s.events(0).last;
@@ -221,16 +232,16 @@ fn events_list_filters_by_kind_and_document_and_pages_with_a_limit() {
     run(&mut s, "file.new", json!({"familyName": "Two"}));
     let second = s.doc().unwrap().id;
     run(&mut s, "glyph.newGlyph", json!({"name": "two"}));
-    // command, document, command, document, command
-    assert_eq!(s.events(0).events.len(), 5);
+    // Twice command, opened, activated; then the last command.
+    assert_eq!(s.events(0).events.len(), 7);
 
     let documents = s.events_filtered(&list_query(&json!({"kinds": ["document"]})).unwrap());
-    assert_eq!(documents.events.len(), 2);
+    assert_eq!(documents.events.len(), 4);
     assert!(documents.events.iter().all(|e| e["kind"] == "document"));
     assert!(!documents.more);
 
     let of_first = s.events_filtered(&list_query(&json!({"document": first})).unwrap());
-    assert_eq!(summary(&of_first.events), ["command file.new true", "document opened Untitled"]);
+    assert_eq!(summary(&of_first.events), ["command file.new true", "document opened Untitled", "document activated Untitled"]);
     let of_second = s.events_filtered(&list_query(&json!({"document": second, "kinds": ["command"]})).unwrap());
     assert_eq!(summary(&of_second.events), ["command file.new true", "command glyph.newGlyph true"]);
 
@@ -244,7 +255,7 @@ fn events_list_filters_by_kind_and_document_and_pages_with_a_limit() {
             break;
         }
     }
-    assert_eq!(pages, [2, 2, 1], "limit 2 pages through the five events");
+    assert_eq!(pages, [2, 2, 2, 1], "limit 2 pages through the seven events");
     assert_eq!(since, s.events(0).last);
 
     for bad in [json!({"limit": 0}), json!({"limit": EVENT_RING + 1}), json!({"kinds": "command"}), json!({"kinds": [1]}), json!({"document": "x"})] {

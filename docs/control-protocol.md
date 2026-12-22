@@ -130,7 +130,7 @@ while an interaction it began is running cancels it. MCP offers the same as the 
 | Method | Params | Result |
 |---|---|---|
 | `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result |
-| `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, choices?, default?}]`, `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?`, `additionalProperties` is true) |
+| `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, alternative?, choices?, default?}]` (`alternative: true`: a call gives one of the keys the doc joins with `|` or `or`), `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?` that have no alternative, `additionalProperties` is true) |
 | `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
 | `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
@@ -257,7 +257,7 @@ against an engine session, so a gesture and the command it stands for give the s
 | `edit.tool.select` | `{tool}` | the state below, and `previous` (the tool before); a gesture in progress is cancelled |
 | `edit.tool.list` | `{}` | `{active, tools: [{id, label, shortcut, group}]}` |
 | `edit.pointer` | `{events: [{kind, x, y, mods?}], view?}`, at most 10,000, positions in font units of the edited glyph | the state below |
-| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with `place: editView` and the current tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
+| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with the current tool and `place: editView`, or `textMode` with the Text tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
 | `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}` | the state |
 
 `edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
@@ -698,8 +698,8 @@ Pass the reply's `last` as `since` next time to read only newer events. `dropped
 After every request any connection makes, each subscriber gets the new events, oldest first, one line each:
 `{"event": {seq, kind, …}}`, with no `id`. Such a line can come between a request and its reply. A subscriber that
 lets more than 10,000 pushed lines wait unwritten gets `{"event": null, "dropped": true}` and no more events; it can
-subscribe again with `since` set to the last `seq` it read. Closing the connection ends the subscription. The window
-app does not push events yet.
+subscribe again with `since` set to the last `seq` it read. Closing the connection ends the subscription; a
+subscribed connection is not closed for sending nothing. The window app does not push events yet.
 
 ## Files and quitting
 

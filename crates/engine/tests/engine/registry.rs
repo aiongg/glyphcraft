@@ -79,7 +79,7 @@ fn every_commands_input_schema_is_an_object_schema_naming_its_required_keys() {
         assert_eq!(schema["additionalProperties"], true, "{id}");
         let keys = c["paramKeys"].as_array().unwrap();
         assert!(schema["properties"].as_object().is_some_and(|p| p.len() <= keys.len()), "{id}");
-        for k in keys.iter().filter(|k| k["optional"] == false) {
+        for k in keys.iter().filter(|k| k["optional"] == false && k.get("alternative").is_none()) {
             assert!(schema["required"].as_array().is_some_and(|r| r.contains(&k["name"])), "{id}: {} is not required", k["name"]);
         }
     }
