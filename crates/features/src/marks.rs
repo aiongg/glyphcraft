@@ -75,6 +75,8 @@ use read_fonts::tables::gsub::Gsub;
 pub mod contextual;
 #[path = "gdef.rs"]
 mod gdef;
+#[path = "mark_sources.rs"]
+pub(crate) mod sources;
 
 /// Most steps (glyphs, anchors and attachment rules visited) the writer may take for one master.
 pub const MAX_MARK_WORK: usize = 100_000_000;
@@ -90,9 +92,10 @@ pub struct MarkAnchor {
     pub y: f64,
 }
 
-/// A glyph's anchors on one master.
+/// A glyph's anchors on one master, or at the location of an intermediate layer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MasterAnchors {
+    /// The master's id, or the location's in [`crate::var_layout::VarLayout::intermediate`].
     pub master: String,
     pub anchors: Vec<MarkAnchor>,
 }
@@ -108,7 +111,8 @@ pub struct MarkGlyph {
     /// The class a UFO's `public.openTypeCategories` states: `base`, `mark`, `ligature`,
     /// `component` or `unassigned`. Read only when [`MarkInput::explicit_classes`] is set.
     pub opentype_category: Option<String>,
-    /// The effective anchors, one entry per master that has a layer.
+    /// The effective anchors, one entry per master the glyph has a layer for; in a variable
+    /// font also one per intermediate location the glyph has anchors of its own at.
     pub anchors: Vec<MasterAnchors>,
 }
 
@@ -367,7 +371,7 @@ fn flag(value: &Value) -> Option<bool> {
 // ---------------------------------------------------------------------------------------------
 
 /// What an anchor is, from its name.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AnchorKind {
     /// `top`: marks of the group attach to it.
     Base(String),
@@ -434,6 +438,7 @@ pub(crate) fn anchor_kind(name: &str) -> Result<AnchorKind, &'static str> {
 /// One anchor of a glyph, its position rounded.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Anchor {
+    pub(crate) name: String,
     pub(crate) kind: AnchorKind,
     pub(crate) x: i16,
     pub(crate) y: i16,
@@ -476,13 +481,69 @@ fn round_i16(v: f64) -> Option<i16> {
     (r >= f64::from(i16::MIN) && r <= f64::from(i16::MAX)).then_some(r as i16)
 }
 
+/// The anchors [`read_list`] left out, the first few named.
+#[derive(Default)]
+struct LeftOut {
+    refused: Vec<String>,
+    refused_count: usize,
+    unplaced: Vec<String>,
+    unplaced_count: usize,
+}
+
+/// The anchors of `glyph` in `list`, read as the reference compilers read them.
+fn read_list(glyph: &str, list: &[MarkAnchor], quantization: u32, left_out: &mut LeftOut) -> Vec<Anchor> {
+    // A repeated name keeps its first place and its last position, as ufo2ft reads it.
+    let mut order: Vec<&MarkAnchor> = Vec::with_capacity(list.len());
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for a in list {
+        if let Some(&k) = at.get(a.name.as_str()) {
+            if let Some(slot) = order.get_mut(k) {
+                *slot = a;
+            }
+        } else {
+            at.insert(a.name.as_str(), order.len());
+            order.push(a);
+        }
+    }
+    let mut anchors = Vec::with_capacity(order.len());
+    for a in order {
+        let kind = match anchor_kind(&a.name) {
+            Ok(kind) => kind,
+            Err(why) => {
+                left_out.refused_count += 1;
+                if left_out.refused.len() < NAMED_IN_WARNING {
+                    left_out.refused.push(format!("`{}` of `{glyph}` ({why})", a.name));
+                }
+                continue;
+            }
+        };
+        if kind_index(&kind).is_some_and(|n| n > MAX_LIGATURE_COMPONENTS) {
+            left_out.refused_count += 1;
+            if left_out.refused.len() < NAMED_IN_WARNING {
+                left_out.refused.push(format!("`{}` of `{glyph}` (a component number above {MAX_LIGATURE_COMPONENTS})", a.name));
+            }
+            continue;
+        }
+        let q = f64::from(quantization);
+        let position = |v: f64| {
+            if quantization > 1 && !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_)) { q * (v / q + 0.5).floor() } else { v }
+        };
+        let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
+            left_out.unplaced_count += 1;
+            if left_out.unplaced.len() < NAMED_IN_WARNING {
+                left_out.unplaced.push(format!("`{}` of `{glyph}`", a.name));
+            }
+            continue;
+        };
+        anchors.push(Anchor { name: a.name.clone(), kind, x, y });
+    }
+    anchors
+}
+
 /// The anchors of each glyph on the master, by glyph id; glyphs without anchors are left out.
 fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<String>) -> Result<BTreeMap<GlyphId16, Vec<Anchor>>, FeatureError> {
     let mut out = BTreeMap::new();
-    let mut refused: Vec<String> = Vec::new();
-    let mut refused_count = 0usize;
-    let mut unplaced: Vec<String> = Vec::new();
-    let mut unplaced_count = 0usize;
+    let mut left_out = LeftOut::default();
     for (i, glyph) in req.input.glyphs.iter().enumerate() {
         let Ok(id) = u16::try_from(i) else {
             warnings.push(format!("only the first {} glyphs take part in mark attachment", u16::MAX));
@@ -491,55 +552,12 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
         budget.spend(1)?;
         let Some(master) = glyph.anchors.iter().find(|m| m.master == req.master) else { continue };
         budget.spend(master.anchors.len())?;
-        // A repeated name keeps its first place and its last position, as ufo2ft reads it.
-        let mut order: Vec<&MarkAnchor> = Vec::with_capacity(master.anchors.len());
-        let mut at: HashMap<&str, usize> = HashMap::new();
-        for a in &master.anchors {
-            if let Some(&k) = at.get(a.name.as_str()) {
-                if let Some(slot) = order.get_mut(k) {
-                    *slot = a;
-                }
-            } else {
-                at.insert(a.name.as_str(), order.len());
-                order.push(a);
-            }
-        }
-        let mut anchors = Vec::with_capacity(order.len());
-        for a in order {
-            let kind = match anchor_kind(&a.name) {
-                Ok(kind) => kind,
-                Err(why) => {
-                    refused_count += 1;
-                    if refused.len() < NAMED_IN_WARNING {
-                        refused.push(format!("`{}` of `{}` ({why})", a.name, glyph.name));
-                    }
-                    continue;
-                }
-            };
-            if kind_index(&kind).is_some_and(|n| n > MAX_LIGATURE_COMPONENTS) {
-                refused_count += 1;
-                if refused.len() < NAMED_IN_WARNING {
-                    refused.push(format!("`{}` of `{}` (a component number above {MAX_LIGATURE_COMPONENTS})", a.name, glyph.name));
-                }
-                continue;
-            }
-            let q = f64::from(req.tags.quantization);
-            let position = |v: f64| {
-                if req.tags.quantization > 1 && !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_)) { q * (v / q + 0.5).floor() } else { v }
-            };
-            let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
-                unplaced_count += 1;
-                if unplaced.len() < NAMED_IN_WARNING {
-                    unplaced.push(format!("`{}` of `{}`", a.name, glyph.name));
-                }
-                continue;
-            };
-            anchors.push(Anchor { kind, x, y });
-        }
+        let anchors = read_list(&glyph.name, &master.anchors, req.tags.quantization, &mut left_out);
         if !anchors.is_empty() {
             out.insert(GlyphId16::new(id), anchors);
         }
     }
+    let LeftOut { refused, refused_count, unplaced, unplaced_count } = left_out;
     if refused_count > 0 {
         warnings.push(format!(
             "{refused_count} anchors were left out of mark attachment, their names are not valid: {}",

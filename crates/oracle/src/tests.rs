@@ -521,6 +521,8 @@ fn variable_locations_are_masters_instances_and_midpoints_and_each_is_compared()
         virtual_masters: vec![("Wide".into(), vec![400.0, 125.0])],
         // A repeat of a master is evaluated once; one outside the axes is left out.
         instances: vec![("Bold".into(), vec![700.0, 100.0]), ("Book".into(), vec![400.0, 100.0]), ("Heavy".into(), vec![1000.0, 100.0])],
+        // The second is where the midpoint is, which already covers it.
+        intermediate: vec![vec![600.0, 100.0], vec![650.0, 100.0]],
     };
     let (places, dropped) = space.locations();
     let labels: Vec<String> = places.iter().map(|p| p.label()).collect();
@@ -537,6 +539,7 @@ fn variable_locations_are_masters_instances_and_midpoints_and_each_is_compared()
             "midpoint (wght=650,wdth=100)",
             "midpoint (wght=400,wdth=87.5)",
             "midpoint (wght=400,wdth=112.5)",
+            "intermediate layer (wght=600,wdth=100)",
         ]
     );
     assert_eq!(dropped, 1);
@@ -548,7 +551,7 @@ fn variable_locations_are_masters_instances_and_midpoints_and_each_is_compared()
         f
     };
     let same = compare_variable(&build(&kerned(-40.0), 0), &build(&kerned(-40.0), 0), Some(&space)).unwrap();
-    assert_eq!(same.locations, 10);
+    assert_eq!(same.locations, 11);
     for t in &same.tables {
         assert!(matches!(t.status, Status::Identical | Status::Skipped), "{t:?}");
     }
@@ -558,10 +561,10 @@ fn variable_locations_are_masters_instances_and_midpoints_and_each_is_compared()
     taller.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Path(Contour::rect(80.0, 0.0, 500.0, 720.0))];
     let c = compare_variable(&build(&taller, 0), &build(&kerned(-40.0), 0), Some(&space)).unwrap();
     let check = |tag: &str| c.tables.iter().find(|t| t.tag == tag).unwrap();
-    assert_eq!(check("outlines").count, 10, "one difference per location");
+    assert_eq!(check("outlines").count, 11, "one difference per location");
     assert_eq!(check("outlines").differences[0].key, "B outline at master Regular (wght=400,wdth=100)");
     let kerning = check("GPOS kerning");
-    assert_eq!(kerning.count, 10);
+    assert_eq!(kerning.count, 10, "not at the intermediate layer's location");
     assert_eq!(
         kerning.differences[0],
         Difference { key: "A B kerning at master Regular (wght=400,wdth=100)".into(), ours: "-50".into(), theirs: "-40".into() }

@@ -489,7 +489,7 @@ options = [
   "--timeout SECS: time limit for one reference build; default 300",
   "--differences N: how many differences to show per table; default 5",
   "--match TEXT: compare only the sources whose path contains TEXT",
-  "--variable: compare variable fonts (TrueType) of the sources with two masters or more, against fontc's or fontmake's, at the masters, virtual masters, instances inside the axes and midpoints between neighbouring masters (M9.10)",
+  "--variable: compare variable fonts (TrueType) of the sources with two masters or more, against fontc's or fontmake's, at the masters, virtual masters, instances inside the axes, midpoints between neighbouring masters and intermediate layers (M9.10)",
   "--instances: compare each exported static instance with fontmake's -i build by the static comparison; implies --against fontmake (M9.10)",
   "--json: one JSON document with every source's report and the summary, instead of text",
 ]
