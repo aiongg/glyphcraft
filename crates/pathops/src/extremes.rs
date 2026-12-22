@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
 use crate::PathOpError;
-use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, dist_to_segment, round_to_grid, split_segment, unit_roots};
+use crate::contour::{
+    Contour, Node, NodeKind, PIECE_END, Piece, RNode, Ring, SplitSegment, dist_to_segment, round_to_grid, split_segment, unit_roots,
+};
 
 /// Add Extremes skips an extreme that would leave a segment shorter than this many units (the
 /// `shortSegments` threshold)…
@@ -119,7 +121,7 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
         let ends_chosen = chosen(original) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(chosen);
         let found = if ends_chosen { extremes(&ring, j, options) } else { Vec::new() };
         let cuts: Vec<(usize, f64)> = found.iter().map(|e| (e.piece, e.t)).collect();
-        let Some(mut nodes) = split_segment(&ring, j, &cuts).filter(|_| !found.is_empty()) else {
+        let Some(SplitSegment { mut nodes, at }) = split_segment(&ring, j, &cuts).filter(|_| !found.is_empty()) else {
             out.push(original.clone());
             axes.push(None);
             continue;
@@ -133,8 +135,13 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
                 r.node.point = round_to_grid(r.node.point, options.grid);
             }
         }
-        let mut marks: Vec<Option<Axis>> = found.iter().map(|e| Some(e.axis)).collect();
-        marks.push(None);
+        // The implied points of a spline are among `nodes` too, and have no extreme.
+        let mut marks: Vec<Option<Axis>> = vec![None; nodes.len()];
+        for (e, i) in found.iter().zip(at) {
+            if let Some(m) = i.and_then(|i| marks.get_mut(i)) {
+                *m = Some(e.axis);
+            }
+        }
         if j == 0 && ring.closed {
             // The start stays first; the closing segment's new nodes go at the end.
             let end = nodes.pop();
@@ -173,14 +180,19 @@ fn extremes(ring: &Ring, j: usize, options: ExtremesOptions) -> Vec<Extreme> {
     if !seg.is_curve() {
         return Vec::new();
     }
+    let pieces = seg.pieces();
     let mut found = Vec::new();
-    for (i, piece) in seg.pieces().iter().enumerate() {
+    for (i, piece) in pieces.iter().enumerate() {
         if matches!(piece, Piece::Line(..)) {
             continue;
         }
         let (a, b, c) = piece.deriv_coeffs();
         for axis in [Axis::X, Axis::Y] {
             for t in unit_roots(axis.of(a), axis.of(b), axis.of(c)) {
+                // An implied on-curve point of a spline at an extreme is a point there already.
+                if (i > 0 && t <= PIECE_END) || (i + 1 < pieces.len() && t >= 1.0 - PIECE_END) {
+                    continue;
+                }
                 found.push(Extreme { piece: i, t, axis, point: piece.eval(t) });
             }
         }
@@ -191,10 +203,18 @@ fn extremes(ring: &Ring, j: usize, options: ExtremesOptions) -> Vec<Extreme> {
     let end = round_to_grid(seg.to, options.grid);
     let mut last = round_to_grid(seg.from, options.grid);
     let mut kept = Vec::with_capacity(found.len());
-    for e in found {
+    for mut e in found {
         let p = round_to_grid(e.point, options.grid);
         if p.distance(last) < min || p.distance(end) < min {
             continue;
+        }
+        // The spline's implied points become nodes when it is cut. An extreme that rounds to the
+        // place of one is that node.
+        let meets = |q: Option<Point>| q.is_some_and(|q| p.distance(round_to_grid(q, options.grid)) < SAME_POINT);
+        if e.piece > 0 && meets(pieces.get(e.piece).map(Piece::start)) {
+            e.t = 0.0;
+        } else if e.piece + 1 < pieces.len() && meets(pieces.get(e.piece).map(Piece::end)) {
+            e.t = 1.0;
         }
         last = p;
         kept.push(e);
@@ -453,6 +473,35 @@ mod tests {
         assert!(d.within(0.5, 0.005), "{d:?}");
         // A second run adds nothing.
         assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), out);
+    }
+
+    #[test]
+    fn extremes_of_a_quadratic_spline_keep_every_node() {
+        // A round shape as one spline of eight off-curve nodes at 22.5°, 67.5° and so on, with its
+        // on-curve node at 0° and its implied points at 45°, 90° and so on, moved round by 10° so
+        // that no extreme is at an implied point.
+        let at = |deg: f64, r: f64| Point::new(r * deg.to_radians().cos(), r * deg.to_radians().sin());
+        let handle = 200.0 / 22.5f64.to_radians().cos();
+        let mut nodes = vec![Node { smooth: true, ..Node::new(at(10.0, 200.0), NodeKind::QCurve) }];
+        nodes.extend((0..8).map(|i| Node::off(at(32.5 + 45.0 * f64::from(i), handle))));
+        let c = Contour::new(true, nodes);
+        let out = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        // The start, seven implied points and four extremes, each with one off-curve node before it.
+        let on: Vec<Point> = out.nodes.iter().filter(|n| n.on_curve()).map(|n| n.point).collect();
+        assert_eq!((on.len(), out.nodes.len()), (12, 24), "{:?}", out.nodes);
+        let d = coverage_difference(&[c.to_bez().unwrap()], &[out.to_bez().unwrap()]).unwrap();
+        assert!(d.within(0.6, 0.01), "{d:?}");
+        // The handles beside each extreme, and only those, are in line with it.
+        let n = out.nodes.len();
+        for p in [Point::new(200.0, 0.0), Point::new(0.0, 200.0), Point::new(-200.0, 0.0), Point::new(0.0, -200.0)] {
+            let i = out.nodes.iter().position(|q| q.on_curve() && q.point.distance(p) <= 3.0).unwrap_or_else(|| panic!("none near {p:?}: {on:?}"));
+            let (q, before, after) = (out.nodes[i].point, out.nodes[(i + n - 1) % n].point, out.nodes[(i + 1) % n].point);
+            if p.y == 0.0 {
+                assert!(before.x == q.x && after.x == q.x, "{before:?} {q:?} {after:?}");
+            } else {
+                assert!(before.y == q.y && after.y == q.y, "{before:?} {q:?} {after:?}");
+            }
+        }
     }
 
     #[test]

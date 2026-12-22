@@ -214,8 +214,8 @@ fn corner_nodes(ring: &Ring, j: usize, grid: f64, work: &mut usize) -> Option<[(
     // A spline has a piece per off-curve node, all of them made for each look at it.
     *work = work.saturating_sub((a.len() + b.len()) / SEGMENTS_PER_STEP);
     let (ta, tb) = invisible_corner(path_seg(a.last()?), path_seg(b.first()?), work)?;
-    let mut head = split_segment(ring, before, &[(last, ta)])?;
-    let mut tail = split_segment(ring, after, &[(0, tb)])?;
+    let mut head = split_segment(ring, before, &[(last, ta)])?.nodes;
+    let mut tail = split_segment(ring, after, &[(0, tb)])?.nodes;
     if head.len() < 2 || tail.len() < 2 {
         return None;
     }
