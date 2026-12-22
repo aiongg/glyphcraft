@@ -9,7 +9,7 @@
 //! | `Shift`+drag from an object | add it to the selection and drag the selection |
 //! | click the fitted outline of a corner, cap or segment component or of a brush, `Shift`+click | select it, toggle it; a drag from it moves nothing |
 //! | drag on empty canvas | marquee: nodes, handles and anchors inside; `Shift` toggles them, `Alt` takes on-curve nodes only and components too, `Ctrl` turns the marquee |
-//! | drag an object | `selection.move` in one interaction; snapping unless `Ctrl` is held; a badge beside the pointer gives the offset (`x:… y:…`) |
+//! | drag an object | `selection.move` in one interaction; snapping and magnetic guides ([`crate::magnetic`]) unless `Ctrl` is held; a badge beside the pointer gives the offset (`x:… y:…`) |
 //! | drag with `Shift` held, or pressed during the drag | the drag stays horizontal or vertical, whichever is nearer (a lone handle: on the horizontal or vertical through its node), and snaps along it only |
 //! | `Alt` held at mouse-down | the drag moves a copy (`duplicate: true`) |
 //! | `Alt` held at mouse-down, with nothing to copy (lone nodes, no whole segment) | only the selected points move (`mode: pointsOnly`) |
@@ -40,6 +40,7 @@ use crate::geometry::{dist, finite, rect_corners};
 use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
 use crate::hit::{Hit, HitResult, hit_test_with_corners};
+use crate::magnetic::Magnetic;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
 use crate::scene::Scene;
 use crate::selection::{Selection, in_region, path_points};
@@ -119,6 +120,7 @@ struct Drag {
     end: Option<(usize, usize)>,
     lever: crate::drag_aids::Lever,
     followers: crate::drag_aids::Followers,
+    magnetic: Magnetic,
 }
 
 #[derive(Clone, Debug)]
@@ -411,11 +413,22 @@ impl SelectTool {
                 } else {
                     crate::drag_aids::Followers::new(cx.scene, &press.selection, cx.settings.power_nudge)
                 };
+                let mut moving = Moving::from_selection(cx.scene, &press.selection);
+                // The nodes that follow the move are no targets either.
+                moving.points.extend(followers.offsets(1.0, 1.0).into_iter().map(|(at, _)| at));
+                // Handles alone line nothing else up.
+                let magnetic = if handles_only {
+                    Magnetic::default()
+                } else {
+                    let point = matches!(press.hit.hit, Hit::Node { .. } | Hit::Handle { .. } | Hit::Implied { .. } | Hit::Anchor { .. });
+                    Magnetic::new(cx.scene, &press.selection, &moving, press.grab, point)
+                };
                 let drag = Drag {
+                    magnetic,
                     down: press.down,
                     grab: press.grab,
                     handle_node: crate::suggestions::single_handle_node(cx.scene, &press.selection),
-                    moving: Moving::from_selection(cx.scene, &press.selection),
+                    moving,
                     selection: std::mem::take(&mut press.selection),
                     alt_at_start: mods.alt,
                     nudge_at_start,
@@ -602,6 +615,9 @@ impl Drag {
             let dragged = crate::suggestions::Dragged { selection: &self.selection, moving: &self.moving, grab: self.grab, shown };
             Some(crate::suggestions::refine(cx.scene, &cx.view, dragged, target, plain, cx.settings.snap_distance))
         };
+        if let Some(s) = &mut self.snap {
+            self.magnetic.apply(s, target, axis.map(|a| a.0), cx.view.units(cx.settings.snap_distance));
+        }
         let to = self.snap.as_ref().map_or(target, |s| s.point);
         let (dx, dy) = (to.x - self.grab.x, to.y - self.grab.y);
         if !(dx.is_finite() && dy.is_finite()) {
