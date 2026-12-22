@@ -4,7 +4,8 @@
 //! `MVAR`). Device tables, which hold pixel adjustments, stay as they are. Each table goes
 //! through write-fonts' owned types and is written again.
 
-use read_fonts::{FontData, FontRead};
+use read_fonts::tables::variations::ItemVariationStore as ReadStore;
+use read_fonts::{FontData, FontRead, ReadError};
 use write_fonts::NullableOffsetMarker;
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::base::{Base, BaseCoord, MinMax};
@@ -19,6 +20,7 @@ use write_fonts::tables::variations::{ItemVariationData, ItemVariationStore};
 use write_fonts::tables::vvar::Vvar;
 
 use super::glyf::ot_round;
+use crate::limits::MAX_LAYOUT_ITEMS;
 use crate::{Result, TablesError};
 
 /// Scales one 16-bit value, refusing a result outside its range.
@@ -45,11 +47,11 @@ impl Scaler {
     }
 }
 
-fn written<T: write_fonts::FontWrite + write_fonts::validate::Validate>(table: &T, tag: &str) -> Result<Vec<u8>> {
+pub(super) fn written<T: write_fonts::FontWrite + write_fonts::validate::Validate>(table: &T, tag: &str) -> Result<Vec<u8>> {
     write_fonts::dump_table(table).map_err(|e| TablesError::Invalid(format!("the {tag} table could not be written again: {e}")))
 }
 
-fn damaged(tag: &str, e: impl std::fmt::Display) -> TablesError {
+pub(super) fn damaged(tag: &str, e: impl std::fmt::Display) -> TablesError {
     TablesError::Invalid(format!("the {tag} table: {e}"))
 }
 
@@ -254,8 +256,25 @@ pub(super) fn scale_base(data: &[u8], s: Scaler) -> Result<Vec<u8>> {
 
 // Item variation stores
 
+/// Refuses a store that expands to more than [`MAX_LAYOUT_ITEMS`] deltas: its subtables may share
+/// their bytes.
+fn check_store(tag: &str, store: Option<std::result::Result<ReadStore<'_>, ReadError>>) -> Result<()> {
+    let Some(Ok(store)) = store else { return Ok(()) };
+    let mut left = MAX_LAYOUT_ITEMS;
+    for d in store.item_variation_data().iter().flatten().flatten() {
+        let deltas = usize::from(d.item_count()).saturating_mul(usize::from(d.region_index_count()).max(1));
+        left = left.checked_sub(deltas.saturating_add(1)).ok_or_else(|| {
+            TablesError::Invalid(format!(
+                "the {tag} table is too large to rewrite: its variation store expands to more than {MAX_LAYOUT_ITEMS} deltas"
+            ))
+        })?;
+    }
+    Ok(())
+}
+
 pub(super) fn scale_hvar(data: &[u8], s: Scaler) -> Result<Vec<u8>> {
     let read = read_fonts::tables::hvar::Hvar::read(FontData::new(data)).map_err(|e| damaged("HVAR", e))?;
+    check_store("HVAR", Some(read.item_variation_store()))?;
     let mut t: Hvar = read.to_owned_table();
     scale_store(&mut t.item_variation_store, s)?;
     written(&t, "HVAR")
@@ -263,6 +282,7 @@ pub(super) fn scale_hvar(data: &[u8], s: Scaler) -> Result<Vec<u8>> {
 
 pub(super) fn scale_vvar(data: &[u8], s: Scaler) -> Result<Vec<u8>> {
     let read = read_fonts::tables::vvar::Vvar::read(FontData::new(data)).map_err(|e| damaged("VVAR", e))?;
+    check_store("VVAR", Some(read.item_variation_store()))?;
     let mut t: Vvar = read.to_owned_table();
     scale_store(&mut t.item_variation_store, s)?;
     written(&t, "VVAR")
@@ -270,6 +290,7 @@ pub(super) fn scale_vvar(data: &[u8], s: Scaler) -> Result<Vec<u8>> {
 
 pub(super) fn scale_mvar(data: &[u8], s: Scaler) -> Result<Vec<u8>> {
     let read = read_fonts::tables::mvar::Mvar::read(FontData::new(data)).map_err(|e| damaged("MVAR", e))?;
+    check_store("MVAR", read.item_variation_store())?;
     let mut t: Mvar = read.to_owned_table();
     if let Some(store) = t.item_variation_store.as_mut() {
         scale_store(store, s)?;
@@ -408,5 +429,28 @@ mod tests {
         let row = t.class1_records().get(0).unwrap();
         let advances: Vec<Option<i16>> = row.class2_records().iter().map(|r| r.unwrap().value_record1().x_advance()).collect();
         assert_eq!(advances, vec![Some(0), Some(4)], "class 2 kept its record, scaled");
+    }
+
+    /// 3,000 subtables at one offset: 16 kilobytes that expand to 12 million deltas.
+    #[test]
+    fn a_store_whose_subtables_share_their_bytes_is_refused() {
+        let subtables = 3_000u32;
+        let mut t: Vec<u8> = vec![0, 1, 0, 0];
+        for v in [20u32, 0, 0, 0] {
+            t.extend_from_slice(&v.to_be_bytes());
+        }
+        let regions_at = 8 + 4 * subtables;
+        t.extend_from_slice(&1u16.to_be_bytes());
+        t.extend_from_slice(&regions_at.to_be_bytes());
+        t.extend_from_slice(&(subtables as u16).to_be_bytes());
+        for _ in 0..subtables {
+            t.extend_from_slice(&(regions_at + 10).to_be_bytes());
+        }
+        for v in [1u16, 1, 0, 0x4000, 0x4000, 4_000, 0, 1, 0] {
+            t.extend_from_slice(&v.to_be_bytes());
+        }
+        t.extend(std::iter::repeat_n(1u8, 4_000));
+        let e = scale_hvar(&t, Scaler { factor: 2.0 }).unwrap_err().to_string();
+        assert!(e.contains("too large"), "{e}");
     }
 }
