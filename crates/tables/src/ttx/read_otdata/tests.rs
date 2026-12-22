@@ -245,3 +245,16 @@ fn a_class_pair_positioning_subtable_that_overflows_by_itself_is_split_by_class(
         assert_eq!(u16_at(&data, subtable + 14), 190);
     }
 }
+
+/// 8,200 value records of 8 bytes put the variation store past the 16-bit offset to it.
+#[test]
+fn an_overflow_in_another_table_names_the_table() {
+    let records: String =
+        (0..8_200).map(|i| format!("<ValueRecord index=\"{i}\"><ValueTag value=\"hasc\"/><VarIdx value=\"0\"/></ValueRecord>")).collect();
+    let text = format!(
+        "<ttFont sfntVersion=\"\\x00\\x01\\x00\\x00\" ttLibVersion=\"4.66\"><GlyphOrder><GlyphID id=\"0\" name=\".notdef\"/></GlyphOrder><MVAR><Version value=\"0x00010000\"/><Reserved value=\"0\"/>\
+         <ValueRecordSize value=\"8\"/><VarStore Format=\"1\"><Format value=\"1\"/><VarRegionList></VarRegionList></VarStore>{records}</MVAR></ttFont>"
+    );
+    let err = import(SfntFont::new(Flavour::TrueType), &text, &ImportOptions::default()).unwrap_err().to_string();
+    assert!(err.contains("'MVAR'") && err.contains("offset"), "{err}");
+}

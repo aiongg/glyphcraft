@@ -41,6 +41,7 @@ pub mod info;
 mod kern_table;
 pub mod math;
 pub mod meta;
+mod peaks;
 mod sbix;
 pub mod strikes;
 mod svg;

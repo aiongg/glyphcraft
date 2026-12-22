@@ -3088,6 +3088,7 @@ dependencies = [
  "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-container",
+ "glyphcraft-features",
  "glyphcraft-geom",
  "glyphcraft-hinting",
  "glyphcraft-imagery",

@@ -994,6 +994,27 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     assert_eq!(cff2_stems(&v, "s", 500.0).1, vec![(100, 180), (220, 300)]);
 }
 
+/// A stem crossed by a bar whose left end lies inside it: hinted with the overlap, the hidden end
+/// makes a second vertical stem.
+#[test]
+fn cff2_autohints_the_sources_of_a_glyph_without_their_overlaps() {
+    let mut f = two_masters();
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    for m in Arc::make_mut(&mut f.masters).iter_mut() {
+        m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+        m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
+        m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
+    }
+    let tee = |x: f64| vec![Shape::Path(Path::rect(x, 0.0, x + 80.0, 700.0)), Shape::Path(Path::rect(x + 40.0, 300.0, x + 400.0, 380.0))];
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    glyphs.push(glyph("t", 0x74, vec![layer("thin", 600.0, tee(100.0)), layer("black", 620.0, tee(110.0))]));
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
+    let v = compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap();
+    assert_eq!(cff2_stems(&v, "t", 100.0).1, vec![(100, 180)], "{:?}", v.compiled.warnings);
+    assert_eq!(cff2_stems(&v, "t", 900.0).1, vec![(110, 190)]);
+}
+
 #[test]
 fn cff2_hints_overlapping_contours_as_their_merged_shape_in_every_master() {
     let mut f = two_masters();

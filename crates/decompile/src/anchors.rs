@@ -22,8 +22,10 @@
 //! from them: the lookup flags are ones the writer uses too (none for mark-to-base and
 //! mark-to-ligature; none, or a mark filtering set holding exactly the lookup's glyphs, for
 //! mark-to-mark; ignore marks for cursive), each glyph has one role (base, ligature or mark)
-//! across the lookups, each glyph has one position per anchor name, and no glyph is in two
-//! classes of one lookup. [`crate::fea`] leaves those lookups out of the feature code when no
+//! across the lookups, each glyph has one position per anchor name, no glyph is in two classes of
+//! one lookup, every class of one anchor name has the same marks (the writer attaches all marks of
+//! a name to all its bases), a cursive lookup has the direction of its glyphs' code points, and no
+//! language of a script positions marks with other lookups than the rest of the script. [`crate::fea`] leaves those lookups out of the feature code when no
 //! other feature and no contextual rule uses them, and [`apply`] writes the anchors of exactly
 //! the lookups left out, so nothing is positioned twice. Every other lookup stays feature code,
 //! with a warning naming it.
@@ -50,6 +52,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_features::marks::cursive_left_to_right;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Anchor, Axis, Layer, Master, glyph_props};
@@ -382,12 +385,26 @@ impl Reader<'_> {
                         records.push((g, entry, exit));
                     }
                 }
-                // The mark writer attaches a glyph without a code point right to left.
-                if flag & RIGHT_TO_LEFT == 0 {
-                    let encoded: HashSet<u32> = self.font.charmap().mappings().map(|(_, g)| g.to_u32()).collect();
-                    if let Some((g, ..)) = records.iter().find(|(g, ..)| !encoded.contains(&u32::from(*g))) {
-                        return Err(Stop::Kept(format!("it attaches glyph id {g}, which has no code point, left to right")));
+                // The mark writer attaches the glyphs of a left-to-right script left to right and all
+                // others, those without a code point among them, right to left.
+                let mut encoded: HashSet<u32> = HashSet::new();
+                let mut left_to_right: HashSet<u32> = HashSet::new();
+                for (cp, g) in self.font.charmap().mappings() {
+                    encoded.insert(g.to_u32());
+                    if cursive_left_to_right(cp) {
+                        left_to_right.insert(g.to_u32());
                     }
+                }
+                let is_ltr = flag & RIGHT_TO_LEFT == 0;
+                if let Some((g, ..)) = records.iter().find(|(g, ..)| left_to_right.contains(&u32::from(*g)) != is_ltr) {
+                    let why = if !encoded.contains(&u32::from(*g)) {
+                        "which has no code point, left to right"
+                    } else if is_ltr {
+                        "whose script is not written so, left to right"
+                    } else {
+                        "whose script is not written so, right to left"
+                    };
+                    return Err(Stop::Kept(format!("it attaches glyph id {g}, {why}")));
                 }
                 Ok(Parsed::Cursive(records))
             }
@@ -402,6 +419,8 @@ impl Reader<'_> {
 struct Names {
     /// Each mark anchor's name: (mark glyph, position) → class name.
     marks: HashMap<(u16, Pos), String>,
+    /// The marks of each class name.
+    members: HashMap<String, HashSet<(u16, Pos)>>,
     used: HashSet<String>,
     /// The last `m<N>` number given.
     last: usize,
@@ -437,6 +456,7 @@ impl Names {
         let mut anchors: Vec<(u16, String, Pos)> = Vec::new();
         let mut roles: Vec<(u16, Role)> = Vec::new();
         let mut new_used: HashSet<String> = HashSet::new();
+        let mut new_members: HashMap<String, HashSet<(u16, Pos)>> = HashMap::new();
         let mut last = self.last;
         let mut new_marks: HashMap<(u16, Pos), String> = HashMap::new();
         match parsed {
@@ -454,6 +474,19 @@ impl Names {
                     let shared = class.marks.iter().find_map(|key| self.marks.get(key).or_else(|| new_marks.get(key)).cloned());
                     let name = shared.unwrap_or_else(|| Self::fresh(class, x_height, |n| self.used.contains(n) || new_used.contains(n), &mut last));
                     new_used.insert(name.clone());
+                    // The mark writer attaches every mark of a name to every base of the name.
+                    let members: HashSet<(u16, Pos)> = class.marks.iter().copied().collect();
+                    match new_members.get(&name).or_else(|| self.members.get(&name)) {
+                        Some(others) if *others != members => {
+                            return Err(Stop::Kept(format!(
+                                "one of its mark classes shares only some marks with another class, and as anchors {name} each would attach the other's marks"
+                            )));
+                        }
+                        Some(_) => {}
+                        None => {
+                            new_members.insert(name.clone(), members);
+                        }
+                    }
                     for (g, p) in &class.marks {
                         if let Some((other, q)) = class_of.get(g)
                             && (other != &name || q != p)
@@ -523,6 +556,7 @@ impl Names {
             }
         }
         self.marks.extend(new_marks);
+        self.members.extend(new_members);
         self.used.extend(new_used);
         self.last = last;
         self.anchors.extend(own);
@@ -557,6 +591,56 @@ fn mark_lookups(gpos: &Gpos) -> Vec<u16> {
     out
 }
 
+/// The mark feature lookups that some language systems of a script use and others of the same
+/// script do not. Language systems without any mark feature are passed over, and so are
+/// differences between scripts: a lookup of one script's glyphs has nothing to attach in the
+/// text of another. `None` when the lists cannot be read or are too long to go through.
+fn language_specific(gpos: &Gpos) -> Option<HashSet<u16>> {
+    let mut steps = MAX_ANCHOR_RULES;
+    let mut spend = |n: usize| {
+        steps = steps.checked_sub(n.saturating_add(1))?;
+        Some(())
+    };
+    let features = gpos.feature_list().ok()?;
+    let mut lookups_of: HashMap<u16, Vec<u16>> = HashMap::new();
+    for (i, rec) in features.feature_records().iter().enumerate() {
+        if !MARK_FEATURES.iter().any(|t| Tag::new(t) == rec.feature_tag()) {
+            continue;
+        }
+        let Ok(feature) = rec.feature(features.offset_data()) else { continue };
+        let ids = feature.lookup_list_indices();
+        spend(ids.len())?;
+        lookups_of.insert(u16::try_from(i).ok()?, ids.iter().map(|l| l.get()).collect());
+    }
+    let scripts = gpos.script_list().ok()?;
+    let mut out = HashSet::new();
+    for record in scripts.script_records() {
+        let script = record.script(scripts.offset_data()).ok()?;
+        let default = script.default_lang_sys().transpose().ok()?;
+        let mut systems: Vec<HashSet<u16>> = Vec::new();
+        let others = script.lang_sys_records().iter().map(|l| l.lang_sys(script.offset_data()));
+        for system in default.map(Ok).into_iter().chain(others) {
+            let system = system.ok()?;
+            let mut used: HashSet<u16> = HashSet::new();
+            spend(system.feature_indices().len())?;
+            for index in system.feature_indices().iter().map(|i| i.get()).chain([system.required_feature_index()]) {
+                if let Some(ids) = lookups_of.get(&index) {
+                    spend(ids.len())?;
+                    used.extend(ids);
+                }
+            }
+            if !used.is_empty() {
+                systems.push(used);
+            }
+        }
+        let Some(first) = systems.first() else { continue };
+        for other in systems.iter().skip(1) {
+            out.extend(first.symmetric_difference(other));
+        }
+    }
+    Some(out)
+}
+
 /// Reads the mark attachment lookups of `font`, whose glyphs number `glyph_count`.
 pub(crate) fn read<'a>(font: &FontRef<'a>, glyph_count: usize) -> Found<'a> {
     read_capped(font, glyph_count, MAX_ANCHOR_RULES)
@@ -570,6 +654,7 @@ fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Foun
         return Found::default();
     }
     let Ok(list) = gpos.lookup_list() else { return Found::default() };
+    let by_language = language_specific(&gpos);
     let upem = font.head().map(|h| f64::from(h.units_per_em())).unwrap_or(1000.0);
     let x_height = font.metrics(Size::unscaled(), LocationRef::default()).x_height.map_or(upem / 2.0, f64::from);
     let mut reader = Reader { font, glyph_count, steps: limit, approximate: 0 };
@@ -577,6 +662,17 @@ fn read_capped<'a>(font: &FontRef<'a>, glyph_count: usize, limit: usize) -> Foun
     let mut found = Found::default();
     let mut rest = indices.iter();
     for &index in rest.by_ref() {
+        match &by_language {
+            Some(some) if !some.contains(&index) => {}
+            Some(_) => {
+                found.kept.push((index, "only some languages of a script use it".into()));
+                continue;
+            }
+            None => {
+                found.kept.push((index, "the font's language systems cannot be read".into()));
+                continue;
+            }
+        }
         let parsed = match list.lookups().get(usize::from(index)) {
             Ok(lookup) => reader.lookup(&lookup),
             Err(e) => Err(unreadable(e)),
@@ -639,8 +735,20 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     let data = GlyphData::new().ok();
     let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
     let mut unvaried = 0usize;
+    let mut between = 0usize;
+    let mut budget = MAX_PLACED_ANCHORS;
     for (gid, list) in per_glyph {
         let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(gid)) else { continue };
+        if let Some(store) = &found.store {
+            let placed = g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty());
+            let locations: Vec<Vec<F2Dot14>> = placed.filter_map(|l| normalized(&axes, &masters, l)).collect();
+            for (outer, inner) in list.iter().flat_map(|(_, p)| [p.dx, p.dy]).flatten() {
+                let index = DeltaSetIndex { outer, inner };
+                let Some(left) = budget.checked_sub(crate::peaks::work(store, index).saturating_mul(locations.len())) else { break };
+                budget = left;
+                between += usize::from(!crate::peaks::between(store, index, locations.iter().map(Vec::as_slice)).is_empty());
+            }
+        }
         for layer in g.layers.iter_mut().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()) {
             let coords = normalized(&axes, &masters, layer);
             for (name, p) in &list {
@@ -680,6 +788,9 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         }
     }
     Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));
+    if between > 0 {
+        d.warnings.push(format!("{between} anchor coordinates that also change between the glyph's layers were read at the layers only"));
+    }
     if unvaried > 0 && !axes.is_empty() {
         d.warnings.push(format!("{unvaried} anchor coordinates that vary could not be worked out at a master and keep the default position"));
     }

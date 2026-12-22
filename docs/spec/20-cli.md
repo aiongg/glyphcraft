@@ -1332,6 +1332,13 @@ result. pyftsubset keeps it with the old ids.
 **Glyph names.** In a TrueType font that stores no names, `--glyphs` takes `glyphNNNNN` and the names
 fontTools derives from `cmap` (`A`, `uni2EA2`).
 
+A format 4 subtable holds 65,535 bytes. Where one segment a run of code points
+does not fit, the runs are cut where glyph ids rise in step and joined over small gaps that map to
+glyph 0, so that the table is as short as it can be. A mapping that still does
+not fit is written in format 12, under (3, 10) for (3, 1) and (0, 4) for the Unicode platform, unless
+the font has that subtable already, and the format 4 one goes. `glyphs reorder` does the same.
+pyftsubset fails on such a font; HarfBuzz drops the format 4 subtable when format 12 covers it.
+
 **Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs

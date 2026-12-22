@@ -194,7 +194,14 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
 /// The cmap table with the Unicode subtables of `unicode` and the subtables `others`.
 fn write_unicode(unicode: &Unicode, others: Vec<(u16, u16, &[u8])>) -> Result<Vec<u8>> {
     let Unicode { map, variations, .. } = unicode;
-    let format4 = format_4(map)?;
+    let format4 = match format_4(map) {
+        // Fewer or shorter segments may still fit.
+        Err(e) => {
+            let bmp: Vec<(u32, u16)> = map.range(..0xFFFF).map(|(cp, gid)| (*cp, *gid)).collect();
+            crate::reorder::cmap::fit_format4(0, &bmp).map_err(|_| e)?
+        }
+        done => done?,
+    };
     let beyond = map.keys().any(|cp| *cp > 0xFFFF);
     let format12 = if beyond { Some(format_12(map)?) } else { None };
     let mut subtables = others;

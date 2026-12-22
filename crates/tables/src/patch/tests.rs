@@ -145,6 +145,19 @@ fn rebuild_cmap_refuses_a_font_without_a_unicode_subtable() {
     assert!(matches!(result, Err(TablesError::Unsupported(_))), "{result:?}");
 }
 
+/// 40,000 consecutive code points whose glyph ids jump every 1,000: one segment a run of code
+/// points would take 80,000 bytes.
+#[test]
+fn rebuild_cmap_fits_a_large_map_into_format_4() {
+    let map = (0..40_000u32).filter_map(|i| Some((char::from_u32(0x3400 + i)?, GlyphId::new(1 + i + i / 1_000 * 3))));
+    let font = with(vec![(b"cmap", dump(&WCmap::from_mappings(map).unwrap()))]);
+    let r = rebuild_cmap(&font).unwrap();
+    let got = mappings(&r.font);
+    assert_eq!(got.iter().map(|(p, e, _)| (*p, *e)).collect::<Vec<_>>(), [(0, 3), (3, 1)]);
+    assert_eq!(got[0].2.len(), 40_000);
+    assert_eq!(got[0].2.last(), Some(&(0x3400 + 39_999, 1 + 39_999 + 39 * 3)));
+}
+
 #[test]
 fn rebuild_cmap_reports_many_conflicts_in_linear_time() {
     // Two format 12 subtables over the same 262,136 code points, one glyph apart: every code

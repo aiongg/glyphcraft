@@ -7,7 +7,7 @@
 //!
 //! | Target | Stored as | Read at export |
 //! |---|---|---|
-//! | `{glyph}` | the layer's glyph program (`glyphcraft_hinting::imported`), with a fingerprint of the outline it was written for | while the outline keeps that fingerprint; a program that calls functions or uses control values or storage only when the master carries a cvt Table, prep Table Assembly or fpgm Table Assembly parameter (the command warns otherwise, and also when those parameters do not define the functions the program calls) |
+//! | `{glyph}` | the layer's glyph program (`glyphcraft_hinting::imported`), with a fingerprint of the outline it was written for | while the outline keeps that fingerprint; a program that calls functions or uses control values, storage or the twilight zone only when the master carries a cvt Table, prep Table Assembly or fpgm Table Assembly parameter (the command warns otherwise, and also when those parameters do not define the functions the program calls) |
 //! | `"fpgm"` | the master's fpgm Table Assembly parameter | instance, then master, then font |
 //! | `"prep"` | the master's prep Table Assembly parameter | instance, then master, then font |
 //!
@@ -448,7 +448,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
             }
             if !remove && ttasm::uses_font_programs(&assembled.bytes) && !has_font_programs(font, &id) {
                 warnings.push(format!(
-                    "the program calls functions or uses control values or storage, and master `{id}` has no cvt Table, prep Table Assembly or fpgm Table Assembly parameter, so export leaves it out"
+                    "the program calls functions or uses control values, storage or the twilight zone, and master `{id}` has no cvt Table, prep Table Assembly or fpgm Table Assembly parameter, so export leaves it out"
                 ));
             } else if !remove && let Some(warning) = undefined_calls(font, &id, &assembled.bytes) {
                 warnings.push(warning);
@@ -520,7 +520,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// Does the export of `master` get font programs from a parameter (the master's or the font's),
-/// which a glyph program that calls functions or reads control values or storage needs?
+/// which a glyph program that calls functions or reads control values, storage or the twilight zone needs?
 fn has_font_programs(font: &Font, master: &str) -> bool {
     let names = [CVT_TABLE, PREP_TABLE_ASSEMBLY, FPGM_TABLE_ASSEMBLY];
     let master_has = font.master(master).is_ok_and(|m| names.iter().any(|n| m.params.get(n).is_some()));

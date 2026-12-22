@@ -358,10 +358,10 @@ impl<'a> GlyfOutlines<'a> {
         let cost = self.cost(gid, 0)?;
         budget.points(cost.points)?;
         budget.visits(cost.visits)?;
-        let mut out = Vec::new();
-        let mut visits = 0usize;
-        self.add(gid, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0, &mut visits, &mut out, instructions)?;
-        Ok(out)
+        let mut drawn = Drawn::default();
+        self.add(gid, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0, &mut drawn)?;
+        *instructions |= drawn.instructions;
+        Ok(drawn.contours)
     }
 
     /// What decomposing glyph `gid` produces, by the point counts the glyphs state.
@@ -394,12 +394,12 @@ impl<'a> GlyfOutlines<'a> {
         Ok(cost)
     }
 
-    fn add(&self, gid: usize, m: [f64; 6], depth: usize, visits: &mut usize, out: &mut Vec<Contour>, instructions: &mut bool) -> Result<()> {
+    fn add(&self, gid: usize, m: [f64; 6], depth: usize, out: &mut Drawn) -> Result<()> {
         if depth > MAX_COMPONENT_DEPTH {
             return Err(TablesError::Invalid(format!("glyph {gid}: components nest deeper than {MAX_COMPONENT_DEPTH} (or form a cycle)")));
         }
-        *visits += 1;
-        if *visits > MAX_COMPONENT_VISITS {
+        out.visits += 1;
+        if out.visits > MAX_COMPONENT_VISITS {
             return Err(TablesError::TooLarge { what: "the components one glyph uses", limit: MAX_COMPONENT_VISITS });
         }
         if gid >= self.count {
@@ -415,13 +415,14 @@ impl<'a> GlyfOutlines<'a> {
         match glyph {
             Glyph::Simple(s) => {
                 if s.instruction_length() > 0 {
-                    *instructions = true;
+                    out.instructions = true;
                 }
                 let points: Vec<_> = s.points().collect();
                 let cubic = cubic_points(s.glyph_data(), points.len());
                 if points.len() > MAX_GLYPH_POINTS {
                     return Err(TablesError::TooLarge { what: "the points of one glyph", limit: MAX_GLYPH_POINTS });
                 }
+                out.points.extend(points.iter().map(|p| at(f64::from(p.x), f64::from(p.y))));
                 let mut start = 0usize;
                 for end in s.end_pts_of_contours() {
                     let end = usize::from(end.get());
@@ -438,22 +439,26 @@ impl<'a> GlyfOutlines<'a> {
                     let pts: Vec<(P, PointKind)> =
                         pts.iter().enumerate().map(|(i, p)| (at(f64::from(p.x), f64::from(p.y)), kind(i, p.on_curve))).collect();
                     if let Some(c) = truetype_contour(&pts).map_err(|m| TablesError::Invalid(format!("glyph {gid}: {m}")))? {
-                        out.push(c);
+                        out.contours.push(c);
                     }
                     start = end + 1;
                 }
-                if out.len() > MAX_CONTOURS {
+                if out.contours.len() > MAX_CONTOURS {
                     return Err(TablesError::TooLarge { what: "the contours of one glyph", limit: MAX_CONTOURS });
                 }
             }
             Glyph::Composite(c) => {
                 if c.instructions().is_some_and(|i| !i.is_empty()) {
-                    *instructions = true;
+                    out.instructions = true;
                 }
+                let own = out.points.len();
                 for comp in c.components() {
-                    let Anchor::Offset { x, y } = comp.anchor else {
-                        return Err(TablesError::Unsupported(format!("glyph {gid}: a component placed by point numbers")));
+                    // A component placed by point numbers is drawn without an offset, then moved.
+                    let (x, y, matched) = match comp.anchor {
+                        Anchor::Offset { x, y } => (x, y, None),
+                        Anchor::Point { base, component } => (0, 0, Some((usize::from(base), usize::from(component)))),
                     };
+                    let (contours, points) = (out.contours.len(), out.points.len());
                     let t = comp.transform;
                     let (a, b, cc, d) = (t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64());
                     let (dx, dy) = if comp.flags.contains(CompositeGlyphFlags::SCALED_COMPONENT_OFFSET) {
@@ -471,11 +476,43 @@ impl<'a> GlyfOutlines<'a> {
                         m[0] * inner[4] + m[2] * inner[5] + m[4],
                         m[1] * inner[4] + m[3] * inner[5] + m[5],
                     ];
-                    self.add(usize::from(comp.glyph.to_u16()), combined, depth + 1, visits, out, instructions)?;
+                    self.add(usize::from(comp.glyph.to_u16()), combined, depth + 1, out)?;
+                    if let Some((base, component)) = matched {
+                        out.join((own, base), (points, component), contours).ok_or_else(|| {
+                            TablesError::Invalid(format!(
+                                "glyph {gid}: a component is placed by points {base} and {component}, which are not both there"
+                            ))
+                        })?;
+                    }
                 }
             }
         }
         Ok(())
+    }
+}
+
+/// The outline of a glyph as its components are drawn, in the glyph's own coordinates.
+#[derive(Default)]
+struct Drawn {
+    contours: Vec<Contour>,
+    /// Every point, in the order the point numbers of a composite count them.
+    points: Vec<P>,
+    visits: usize,
+    instructions: bool,
+}
+
+impl Drawn {
+    /// Moves the component whose points start at `component.0` and whose contours start at
+    /// `contours` so that its point `component.1` lies on point `base.1` of the composite whose
+    /// points start at `base.0`. `None` when either point does not exist; the base point must
+    /// come before the component.
+    fn join(&mut self, base: (usize, usize), component: (usize, usize), contours: usize) -> Option<()> {
+        let to = *self.points.get(base.0..component.0)?.get(base.1)?;
+        let from = *self.points.get(component.0..)?.get(component.1)?;
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        self.points.iter_mut().skip(component.0).for_each(|p| *p = (p.0 + dx, p.1 + dy));
+        self.contours.iter_mut().skip(contours).for_each(|c| *c = c.translated(dx, dy));
+        Some(())
     }
 }
 
