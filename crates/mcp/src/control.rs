@@ -207,7 +207,7 @@ impl Control {
 
     /// The event log after `since`, as `events.list` answers it. A bug becomes an error.
     fn events_after(&mut self, since: u64) -> Result<Value, String> {
-        guard::catch_panic(|| self.server.backend.events(since))
+        guard::catch_panic(|| self.server.backend.events(&glyphcraft_engine::events::ListQuery::since(since)))
             .unwrap_or_else(|panic| Err(format!("reading the event log failed unexpectedly: {panic}")))
     }
 
