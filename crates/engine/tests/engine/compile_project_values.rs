@@ -367,3 +367,20 @@ fn a_cid_keyed_fonts_macintosh_script_tells_the_chinese_code_page() {
     let bytes = cid_compile("cid-simplified", 19, ranges, json!({"projectOptions": [], "cidMacScript": 25}));
     assert_eq!(os2_bits(&bytes), (unicode, [0x0004_0001, 0]));
 }
+
+/// An ordinary compile of a UFO takes ufo2ft's embedding default, preview and print; a stated
+/// value, an empty one included, is kept.
+#[test]
+fn a_ufo_without_an_embedding_type_is_preview_and_print() {
+    let glyphs = [".notdef", "space", "A"];
+    for (name, stated, fs_type) in
+        [("fstype-none", None, 4), ("fstype-editable", Some("<array><integer>3</integer></array>"), 8), ("fstype-installable", Some("<array/>"), 0)]
+    {
+        let mut ufo = Ufo::new(&glyphs);
+        if let Some(value) = stated {
+            ufo.info.insert("openTypeOS2Type", value.to_string());
+        }
+        let bytes = ufo.compile(name, json!({})).unwrap().0;
+        assert_eq!(FontRef::new(&bytes).unwrap().os2().unwrap().fs_type(), fs_type, "{name}");
+    }
+}

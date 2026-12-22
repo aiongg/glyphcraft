@@ -1280,11 +1280,11 @@ the binary only; compilation never changes the source.
 3. **Measured versus fixed x-height and cap height.** The source model normally stores both, so the
    defaults matter only for sparse imports. makeotf measures glyphs; fontc uses fractions of the em.
    Pick one after checking what Glyphs exports for a font with no metrics set.
-4. **Underline position default.** fontc chose −0.1 em to match Glyphs; confirm against Glyphs
-   output, and decide what a UFO import without the value should get (ufo2ft's −0.075 em would
-   keep parity with fontmake for UFO sources).
-5. **fsType default per source format.** Bit 2 for UFO and bit 3 for Glyphs in fontc. Our native
-   format should store an explicit value; decide the value written on first import.
+4. **Underline position default.** Answered for UFO sources: a UFO without the value gets
+   ufo2ft's −0.075 em (thickness 0.05 em), as fontmake builds it (`compile.underlineDefaults`).
+   Other sources get −100 and 50; confirm these against the reference app's output.
+5. **fsType default per source format.** Answered: a UFO without `openTypeOS2Type` gets bit 2,
+   as fontmake writes it, and other sources bit 3 (`compile.os2FsType`).
 6. **Vendor id default.** Answered for M2: `NONE`, as fontc 1.0.0 writes it, also for a source
    that sets four spaces (`docs/plans/M2.md` § 3). makeotf writes `UKWN`, fontmake four spaces.
 7. **CFF2 table order.** write-fonts and fontTools both pick the CFF physical order only when a

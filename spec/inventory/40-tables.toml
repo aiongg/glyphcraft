@@ -1287,7 +1287,8 @@ status = "observed"
 id = "compile.os2FsType"
 area = "compile"
 milestone = "M2"
-summary = "fsType comes from the source. The default when unset depends on the source format in fontc: bit 2 (0x0004, preview and print embedding) for UFO sources and bit 3 (0x0008, editable embedding) for Glyphs sources. Our native format stores the value explicitly so no default guess is needed after import."
+summary = "fsType comes from the source. The default when unset depends on the source format in fontc: bit 2 (0x0004, preview and print embedding) for UFO sources and bit 3 (0x0008, editable embedding) for Glyphs sources. Our native format stores the value explicitly so no default guess is needed after import. Importing a UFO without openTypeOS2Type stores bit 2, as ufo2ft (fontmake) writes it."
+guesses = ["A UFO without openTypeOS2Type gets fsType bit 2, as ufo2ft gives it, not the reference app's bit 3."]
 ref = "fontc ufo2fontir/src/source.rs, glyphs2fontir/src/source.rs; runs of fontc 1.0.0 on the corpus (M2.2)"
 status = "observed"
 
@@ -1380,6 +1381,7 @@ summary = "Default underline thickness 50 and position -100 for a .glyphs source
 ref = "fontc fontir/src/ir.rs (populate_defaults); runs of fontc 1.0.0 on the corpus (M2.2); ufo2ft 3.9.1 outlineCompiler.py (setupTable_post, setupTable_CFF)"
 status = "observed"
 notes = "P12.tests.13: the lib key is read from the drawn master's user data (`glyphcraft_compile::drawing::POST_UNDERLINE_POSITION`); a project compile does not read it, as AFDKO does not."
+guesses = ["A UFO without an underline position or thickness gets ufo2ft's -0.075 em and 0.05 em, not the reference app's -100 and 50."]
 
 [[behavior]]
 id = "compile.caretSlopeDefaults"
