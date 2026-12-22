@@ -92,7 +92,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         report.warnings.extend(c.left_behind.into_iter().map(|l| format!("left behind by the conversion: {l}")));
         converted = true;
     }
-    let bytes = glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
+    let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
     let extension = match file.kind {
         InputKind::TrueType | InputKind::Cff if !converted => None,
         _ if out.is_cff() => Some("otf"),
