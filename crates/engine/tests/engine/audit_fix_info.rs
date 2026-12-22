@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::plist::{Array, Number, Value as Plist};
+use glyphcraft_model::plist::{Array, Number, Str, Value as Plist};
 use glyphcraft_model::{Axis, Instance};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
@@ -297,4 +297,79 @@ fn audit_fix_runs_a_font_info_fix_once_as_one_undo_step() {
 
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(found(&mut s, check, json!({})), 2, "one undo restores every field");
+}
+
+#[test]
+fn font_info_sync_version_rewrites_the_masters_version_strings() {
+    let mut s = document();
+    s.edit("setup", |font| {
+        (font.version_major, font.version_minor) = (1, 2);
+        Arc::make_mut(&mut font.masters)[0].properties.set("versionString", "Version 0.5", false);
+        Ok(())
+    })
+    .unwrap();
+    assert!(found(&mut s, "check.names.versionString", json!({})) > 0);
+    let r = run(&mut s, "font.info.syncVersion", json!({}));
+    assert_eq!((r["changed"][0]["scope"].clone(), r["changed"][0]["new"].clone()), (json!("master"), json!("Version 1.002")), "{r}");
+    assert_eq!(found(&mut s, "check.names.versionString", json!({})), 0);
+}
+
+#[test]
+fn font_instance_sync_style_linking_keeps_a_link_to_a_style_the_font_lacks() {
+    let mut s = document();
+    s.edit("setup", |font| {
+        let list = Arc::make_mut(&mut font.instances);
+        // An italic source: its upright is in another file. A bold linked by hand to a Book.
+        list.push(Instance { link_style: Some("Regular".into()), ..instance("Italic") });
+        list.push(Instance { is_bold: true, link_style: Some("Book".into()), ..instance("Bold") });
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.instance.syncStyleLinking", json!({}));
+    let fields: Vec<&str> = r["changed"].as_array().unwrap().iter().filter_map(|c| c["field"].as_str()).collect();
+    assert_eq!(fields, ["isItalic"], "{r}");
+    let links: Vec<Option<&str>> = s.font().unwrap().instances.iter().map(|i| i.link_style.as_deref()).collect();
+    assert_eq!(links, [Some("Regular"), Some("Book")]);
+}
+
+#[test]
+fn font_info_clean_names_reaches_every_name_parameter_and_the_linked_style() {
+    let mut s = document();
+    s.edit("setup", |font| {
+        let info = Arc::make_mut(&mut font.info);
+        info.params.set("compatibleFullName", Plist::String(Str::new("My  Font ")));
+        info.params.set("designer", Plist::String(Str::new("")));
+        let list = Arc::make_mut(&mut font.instances);
+        list.push(instance("Semi  Bold"));
+        list.push(Instance { is_italic: true, link_style: Some("Semi  Bold".into()), ..instance("Semi Bold Italic") });
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.info.cleanNames", json!({}));
+    let fields: Vec<&str> = r["changed"].as_array().unwrap().iter().filter_map(|c| c["field"].as_str()).collect();
+    assert_eq!(fields, ["compatibleFullName", "designer", "name", "linkStyle"], "{r}");
+    let font = s.font().unwrap();
+    assert_eq!(font.info.params.get("compatibleFullName"), Some(&Plist::String(Str::new("My Font"))));
+    assert!(font.info.params.get("designer").is_none(), "an empty value is deleted");
+    assert_eq!(font.instances[0].name, "Semi Bold");
+    assert_eq!(font.instances[1].link_style.as_deref(), Some("Semi Bold"), "the link still names the base style");
+}
+
+#[test]
+fn font_instance_clean_up_sorts_instances_that_share_a_name() {
+    let mut s = document();
+    s.edit("setup", |font| {
+        Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+        Arc::make_mut(&mut font.masters)[0].location = vec![400.0];
+        let list = Arc::make_mut(&mut font.instances);
+        for w in [700.0, 400.0] {
+            list.push(Instance { location: vec![w], ..instance("Regular") });
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.instance.cleanUp", json!({}));
+    assert_eq!(r["changed"][0]["field"], "order", "{r}");
+    let at: Vec<f64> = s.font().unwrap().instances.iter().map(|i| i.location[0]).collect();
+    assert_eq!(at, [400.0, 700.0]);
 }

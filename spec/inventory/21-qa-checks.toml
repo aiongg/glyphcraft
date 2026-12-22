@@ -4842,7 +4842,7 @@ summary = "Rebuilds the cmap subtables from one mapping: the union of the existi
 ref = "Our design; docs/spec/21-qa.md § 5 (fix rebuildCmap)"
 status = "inferred"
 own = true
-notes = "The audit fix rebuildCmap runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: the subtables written are (0, 3) and (3, 1) format 4, and (0, 4) and (3, 10) format 12 when needed; format 14 is copied as (0, 5). A mapping whose format 4 subtable would pass 65,535 bytes is refused."
+notes = "The audit fix rebuildCmap runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: the subtables written are (0, 3) and (3, 1) format 4, and (0, 4) and (3, 10) format 12 when needed; format 14 is copied as (0, 5). A mapping whose format 4 subtable would pass 65,535 bytes is refused, and so is a font with no Unicode subtable (a symbol or Macintosh cmap only), which would lose every mapping."
 guesses = ["Macintosh and other non-Unicode subtables are left out of the rebuilt table, as current compilers write it; a reference fixer's output on a font with a Mac Roman subtable would settle it."]
 
 [[command]]
@@ -4956,7 +4956,7 @@ kind = "engine"
 params = "{dryRun?: bool} → {changed: [{scope, target, field, old, new}], dryRun}"
 area = "font-info"
 milestone = "M12"
-summary = "Rewrites every version string the source sets (the font's and the instances' versionString, and the versionString and openTypeNameVersion parameters) to `Version <major>.<minor>` from the font's version, the minor with three digits, keeping whatever follows the first semicolon. Strings with a placeholder the compiler fills in are left alone."
+summary = "Rewrites every version string the source sets (the font's, the masters' and the instances' versionString, and the versionString and openTypeNameVersion parameters) to `Version <major>.<minor>` from the font's version, the minor with three digits, keeping whatever follows the first semicolon. Strings with a placeholder the compiler fills in are left alone."
 ref = "Our design; docs/spec/21-qa.md § 5 (fix syncVersion)"
 status = "inferred"
 own = true
@@ -5008,7 +5008,7 @@ kind = "engine"
 params = "{keepLineBreaks?: bool, dryRun?: bool} → {changed: [{scope, target, field, old, new}], dryRun}"
 area = "font-info"
 milestone = "M12"
-summary = "Tidies every name the source sets (the family name, instance names, the name properties of the font, masters and instances in every language, and the name parameters): line breaks become spaces unless `keepLineBreaks`, white space at either end goes, runs of white space inside menu names become one space, and values left empty are deleted. An empty family or instance name keeps its old value."
+summary = "Tidies every name the source sets (the family name, instance names and the style names they link to, the name properties of the font, masters and instances in every language, and the name parameters): line breaks become spaces unless `keepLineBreaks`, white space at either end goes, runs of white space inside menu names become one space, and values left empty are deleted. An empty family, instance or link style name keeps its old value."
 ref = "Our design; docs/spec/21-qa.md § 5 (fix cleanNameRecords)"
 status = "inferred"
 own = true
