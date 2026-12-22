@@ -14,7 +14,8 @@
 //! ID 0xFFFF.
 
 use glyphcraft_interp::Designspace;
-use glyphcraft_model::Font;
+use glyphcraft_model::axes::design_value;
+use glyphcraft_model::{Font, Instance};
 use write_fonts::tables::fvar::{AxisInstanceArrays, Fvar, InstanceRecord, VariationAxisRecord};
 use write_fonts::types::{Fixed, NameId};
 
@@ -97,16 +98,32 @@ pub fn build_fvar(axes: &VarAxes, instances: &[VarInstance], names: &mut NameAll
     Ok(Fvar::new(AxisInstanceArrays::new(axis_records, instance_records)))
 }
 
+/// How close, relative to its size, an instance's design value is to the origin's on an axis the
+/// variable font has not.
+const SAME: f64 = 1e-9;
+
 /// The named instances of the variable font of `designspace`, at their external coordinates,
-/// in the order [`Designspace::named_instances`] picks them.
+/// in the order [`Designspace::named_instances`] picks them. An instance away from the origin on an
+/// axis that a setting's Disable Masters takes out of the font is left out: no location of the font
+/// is that style.
 pub fn named_instances(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<VarInstance>, CompileError> {
     let picked = designspace.named_instances(font);
     if picked.len() > MAX_NAMED_INSTANCES {
         return Err(fvar_error(format!("more than {MAX_NAMED_INSTANCES} named instances")));
     }
+    let origin = designspace.origin().and_then(|m| font.masters.get(m.index));
+    let dropped: Vec<usize> = (0..font.axes.len()).filter(|i| !designspace.axes().iter().any(|a| a.font_axis == *i)).collect();
+    let reached = |instance: &Instance| {
+        origin.is_none_or(|m| {
+            dropped.iter().all(|&i| {
+                let at = design_value(&m.location, i);
+                (design_value(&instance.location, i) - at).abs() <= SAME * (1.0 + at.abs())
+            })
+        })
+    };
     let mut out = Vec::with_capacity(picked.len());
     for index in picked {
-        let Some(instance) = font.instances.get(index) else { continue };
+        let Some(instance) = font.instances.get(index).filter(|i| reached(i)) else { continue };
         let user = designspace.to_external(&designspace.instance_location(font, index)?)?;
         out.push(VarInstance {
             name: instance_fvar_name(instance),
@@ -184,6 +201,27 @@ mod tests {
             hex(&dump_table(&fvar).unwrap()),
             "0001000000100002000100140003000a77676874019000000190000002bc0000000001000002000001900000ffff0101000001f4000001020103000002bc00000104"
         );
+    }
+
+    #[test]
+    fn an_instance_on_an_axis_disable_masters_drops_is_not_named() {
+        use std::sync::Arc;
+
+        use glyphcraft_model::plist::{Str, Value};
+        use glyphcraft_model::{Axis, Master};
+        let mut font = Font::new("Dropped");
+        let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Axis::default() };
+        let master = |name: &str, at: [f64; 2]| Master { id: name.into(), name: name.into(), location: at.to_vec(), ..Master::default() };
+        let named = |name: &str, at: [f64; 2]| Instance { name: name.into(), location: at.to_vec(), exports: true, ..Instance::default() };
+        font.axes = Arc::new(vec![axis("Weight", "wght"), axis("Width", "wdth")]);
+        font.masters = Arc::new(vec![master("Light", [300.0, 100.0]), master("Bold", [700.0, 100.0]), master("Light Condensed", [300.0, 75.0])]);
+        let mut setting = Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() };
+        setting.params.set(glyphcraft_interp::params::DISABLE_MASTERS, Value::String(Str::new("Light Condensed")));
+        font.instances =
+            Arc::new(vec![named("Light", [300.0, 100.0]), named("Bold", [700.0, 100.0]), named("Bold Condensed", [700.0, 75.0]), setting]);
+        let names = |ds: &Designspace| -> Vec<String> { named_instances(&font, ds, &mut Vec::new()).unwrap().into_iter().map(|i| i.name).collect() };
+        assert_eq!(names(&Designspace::for_setting(&font, 3).unwrap()), ["Light", "Bold"]);
+        assert_eq!(names(&Designspace::new(&font).unwrap()), ["Light", "Bold", "Bold Condensed"]);
     }
 
     #[test]

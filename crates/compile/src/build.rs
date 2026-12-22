@@ -203,6 +203,8 @@ fn reach(built: &[Built], composite: &CompositeGlyph, affine: Affine, depth: usi
         return None;
     }
     for c in composite.components() {
+        // Charged for itself: a tree of composites of empty glyphs has no points to charge for.
+        *budget = budget.checked_sub(1)?;
         let affine = affine * written_affine(c);
         match &built.get(usize::from(c.glyph.to_u16()))?.glyph {
             TtGlyph::Empty => {}
@@ -653,11 +655,18 @@ pub fn assemble(
     let mut builder = FontBuilder::new();
     // Glyph names: in `post` for TrueType, unless there are too many; in the charset for CFF.
     let names = if flavour == Flavour::Cff || order.len() <= MAX_POST_NAMES { crate::names::final_names(font, order, warnings) } else { Vec::new() };
-    let variable = extra.tables.iter().any(|(tag, _)| *tag == Tag::new(b"gvar"));
     let tt_hinting = match (flavour, source) {
-        (Flavour::TrueType, Some(source)) => {
-            crate::tt_hints::tt_hinting(source, font, order, outlines, options, (m.win_ascent, m.win_descent), info.fs_type, variable, warnings)?
-        }
+        (Flavour::TrueType, Some(source)) => crate::tt_hints::tt_hinting(
+            source,
+            font,
+            order,
+            outlines,
+            options,
+            (m.win_ascent, m.win_descent),
+            info.fs_type,
+            extra.cvar.as_ref(),
+            warnings,
+        )?,
         _ => None,
     };
     let cvar = match (&tt_hinting, source, &extra.cvar) {

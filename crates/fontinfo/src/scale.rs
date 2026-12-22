@@ -15,7 +15,7 @@
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
-//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept | |
+//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; a UFO's `post` underline position | |
 //!
 //! A scaling that would move any value past [`crate::MAX_SCALED_COORDINATE`] is refused, and the
 //! font is unchanged. The factor is `units_per_em / font.units_per_em`, always finite.
@@ -92,6 +92,9 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
         }
         scaler.guides(&mut m.guides, &what)?;
         scaler.params(&mut m.params, &what)?;
+        for (_, v) in m.user_data.0.entries.iter_mut().filter(|(k, _)| k.as_str() == POST_UNDERLINE_POSITION) {
+            scaler.number(v, &what, 0)?;
+        }
     }
 
     if !out.instances.is_empty() {
@@ -120,6 +123,9 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
     let warnings = scaler.warnings();
     Ok((out, warnings))
 }
+
+/// The UFO lib key of the underline position in `post`, a length kept in a master's user data.
+const POST_UNDERLINE_POSITION: &str = "public.openTypePostUnderlinePosition";
 
 /// The factor and the grid every value is scaled and rounded with.
 pub struct Scaler {
@@ -623,6 +629,7 @@ mod tests {
         let m = &mut Arc::make_mut(&mut font.masters)[0];
         m.stem_values = vec![83.0];
         m.zones = vec![AlignmentZone { pos: 550.0, size: 13.0 }];
+        m.user_data.0.insert(POST_UNDERLINE_POSITION, Value::Number(Number::int(-75)));
         font.kerning = Arc::new(glyphcraft_model::Kerning {
             ltr: KernTable(vec![MasterKerning {
                 master: "m01".into(),
@@ -647,6 +654,7 @@ mod tests {
         let Transform::Decomposed { pos, scale, .. } = c.transform else { panic!("decomposed") };
         assert_eq!((pos, scale), ((26.0, -18.0), (0.5, 0.5)));
         assert_eq!(big.masters[0].stem_values, vec![166.0]);
+        assert_eq!(big.masters[0].user_data.get(POST_UNDERLINE_POSITION).and_then(Value::as_num).map(|n| n.as_f64()), Some(-150.0));
         assert_eq!(big.masters[0].metric_values[0].pos, 1600.0);
         assert_eq!(big.kerning.ltr.get("m01", "A", "B"), Some(-74.0));
     }

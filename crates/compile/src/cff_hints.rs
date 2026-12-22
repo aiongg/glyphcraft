@@ -112,12 +112,16 @@ pub fn master_autohint_dict(font: &Font, master: &str, warnings: &mut Vec<String
 /// hint settings of the master or instance being built; `dict` is the autohinter's zones and
 /// stems, and `autohint` says whether autohinting is on. With a `dict`, a glyph gets the flex the
 /// autohinter finds on its outline: a hand-hinted one where no mask of its own falls inside it,
-/// and one that is not hinted as flex alone. Warnings go to `warnings`.
+/// and one that is not hinted as flex alone. `whole`: the coordinates are written in whole units,
+/// so an autohinted `path` is rewritten as the charstring draws it; otherwise it stays as it is and
+/// the hints, still in whole units, are placed on its steps. Warnings go to `warnings`.
+#[allow(clippy::too_many_arguments)]
 pub fn glyph_hints(
     font: &Font,
     settings: &HintSettings,
     glyph: &ResolvedGlyph,
     path: &mut Vec<PathOp>,
+    whole: bool,
     dict: Option<&FdDict>,
     autohint: bool,
     warnings: &mut Vec<String>,
@@ -128,7 +132,7 @@ pub fn glyph_hints(
     if let Some(mut manual) = manual_hints(font, settings, &glyph.name, path, warnings) {
         // Hand hints none of which can be written: no autohinting, only flex.
         if manual.is_empty() {
-            return Ok(dict.and_then(|dict| flex_alone(&glyph.name, path, dict)));
+            return Ok(dict.and_then(|dict| flex_alone(&glyph.name, path, whole, dict)));
         }
         if let Some(dict) = dict {
             let found = autohinted(&glyph.name, path, dict, &Options::default(), &mut Vec::new()).map(|h| h.flex).unwrap_or_default();
@@ -141,33 +145,64 @@ pub fn glyph_hints(
     }
     let Some(dict) = dict else { return Ok(None) };
     if !autohint || settings.disable_autohint_glyphs.contains(&glyph.name) {
-        return Ok(flex_alone(&glyph.name, path, dict));
+        return Ok(flex_alone(&glyph.name, path, whole, dict));
     }
-    let drawn = charstring_path(path);
-    let hints = autohinted(&glyph.name, &drawn, dict, &Options::default(), warnings);
-    if hints.is_some() {
-        *path = drawn;
+    let (drawn, starts) = charstring_path_mapped(path);
+    let mut hints = autohinted(&glyph.name, &drawn, dict, &Options::default(), warnings);
+    if let Some(found) = &mut hints {
+        if whole {
+            *path = drawn;
+        } else {
+            place_on_steps(found, &starts, path);
+        }
     }
     Ok(hints)
 }
 
-/// The flex of a glyph that gets no stem hints, with `path` rewritten as the charstring draws it
-/// when there is any; `None`, with no warning, when there is none.
-fn flex_alone(name: &str, path: &mut Vec<PathOp>, dict: &FdDict) -> Option<CharstringHints> {
+/// Moves the masks and the flex of `hints`, made for the path [`charstring_path_mapped`] draws
+/// `path` as (`starts`), to the steps of `path`: a mask before the first step the drawn step it
+/// names was made from, and a flex to its two curves, left out when they are not two steps in a
+/// row there or a mask falls between them.
+fn place_on_steps(hints: &mut CharstringHints, starts: &[usize], path: &[PathOp]) {
+    for (op, _) in &mut hints.masks {
+        *op = if *op == 0 { 0 } else { starts.get(*op).copied().unwrap_or(path.len()) };
+    }
+    hints.masks.retain(|(op, _)| *op < path.len().max(1));
+    let curve = |i: usize| matches!(path.get(i), Some(PathOp::CurveTo(..)));
+    let flex = std::mem::take(&mut hints.flex);
+    hints.flex = flex
+        .into_iter()
+        .filter_map(|f| {
+            let (first, second) = (*starts.get(f)?, *starts.get(f.checked_add(1)?)?);
+            (second == first.checked_add(1)? && curve(first) && curve(second)).then_some(first)
+        })
+        .filter(|f| !hints.masks.iter().any(|(op, _)| *op == f + 1))
+        .collect();
+}
+
+/// The flex of a glyph that gets no stem hints; `None`, with no warning, when there is none. With
+/// `whole` coordinates and any flex, `path` is rewritten as the charstring draws it.
+fn flex_alone(name: &str, path: &mut Vec<PathOp>, whole: bool, dict: &FdDict) -> Option<CharstringHints> {
     // Flex is two curves in a row: most glyphs need no run of the autohinter.
     if !path.windows(2).any(|pair| matches!(pair, [PathOp::CurveTo(..), PathOp::CurveTo(..)])) {
         return None;
     }
-    let drawn = charstring_path(path);
+    let (drawn, steps) = charstring_path_mapped(path);
     let (contours, starts) = contours(&drawn);
     let options = Options::default();
     let found = hint_glyph(&HintInput { name, contours: &contours, without_overlap: None, dict, options: &options }).ok()?;
-    let hints = CharstringHints { flex: charstring_hints(&found, &starts, drawn.len()).flex, ..CharstringHints::default() };
-    if hints.flex.is_empty() || hints.validate(name, &drawn).is_err() {
-        return None;
+    let mut hints = CharstringHints { flex: charstring_hints(&found, &starts, drawn.len()).flex, ..CharstringHints::default() };
+    let drawn = if whole {
+        drawn
+    } else {
+        place_on_steps(&mut hints, &steps, path);
+        std::mem::take(path)
+    };
+    let usable = !hints.flex.is_empty() && hints.validate(name, &drawn).is_ok();
+    if usable || !whole {
+        *path = drawn;
     }
-    *path = drawn;
-    Some(hints)
+    usable.then_some(hints)
 }
 
 /// `path` as the charstring draws it, which is what the autohinter must see to hint as the
@@ -254,10 +289,7 @@ pub fn autohinted_on_steps(name: &str, path: &[PathOp], dict: &FdDict, options: 
     let (drawn, starts) = charstring_path_mapped(path);
     let mut hints = autohinted(name, &drawn, dict, options, warnings)?;
     hints.flex.clear();
-    for (op, _) in &mut hints.masks {
-        *op = if *op == 0 { 0 } else { starts.get(*op).copied().unwrap_or(path.len()) };
-    }
-    hints.masks.retain(|(op, _)| *op < path.len().max(1));
+    place_on_steps(&mut hints, &starts, path);
     Some(hints)
 }
 
@@ -736,6 +768,46 @@ mod tests {
         let expected: Vec<(usize, Mask)> = direct.masks.iter().map(|(op, m)| (starts[*op], m.clone())).collect();
         assert_eq!(moved.masks, expected);
         assert!(moved.masks.iter().all(|(op, _)| *op < split.len()));
+    }
+
+    #[test]
+    fn hinting_keeps_the_fractions_of_an_outline_that_is_not_in_whole_units() {
+        use PathOp::{CurveTo, LineTo, MoveTo};
+        let zones = ZoneSet {
+            blue_values: vec![Zone { bottom: -10.0, top: 0.0, ..Default::default() }, Zone { bottom: 700.0, top: 710.0, ..Default::default() }],
+            blue_fuzz: 1.0,
+            ..Default::default()
+        };
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let font = Font::new("Fractions");
+        let settings = HintSettings::for_master(&font, "m01").unwrap();
+        let run = |path: &[PathOp], whole: bool, autohint: bool| {
+            let mut drawn = path.to_vec();
+            let glyph = ResolvedGlyph::new("made", 600.0);
+            let hints = glyph_hints(&font, &settings, &glyph, &mut drawn, whole, Some(&dict), autohint, &mut Vec::new()).unwrap().unwrap();
+            (hints, drawn)
+        };
+
+        let bar = rect(100.25, 0.0, 180.25, 700.0);
+        let (hints, drawn) = run(&bar, false, true);
+        assert_eq!(drawn, bar, "the outline stays as it was given");
+        assert_eq!(hints.v_stems, vec![StemHint { edge: 100.0, width: 80.0 }], "the stems are whole");
+        assert_eq!(run(&bar, true, true).1, rect(100.0, 0.0, 180.0, 700.0));
+
+        // A box whose top is a shallow dip of two curves, without stem hints. Its bottom is drawn in
+        // two lines, which whole units join.
+        let dip = [
+            MoveTo((0.25, 0.0)),
+            LineTo((300.25, 0.0)),
+            LineTo((600.25, 0.0)),
+            LineTo((600.25, 100.0)),
+            CurveTo((500.25, 95.0), (400.25, 95.0), (300.25, 95.0)),
+            CurveTo((200.25, 95.0), (100.25, 95.0), (0.25, 100.0)),
+        ];
+        let (hints, drawn) = run(&dip, false, false);
+        assert_eq!((hints.flex, drawn.as_slice()), (vec![4], dip.as_slice()));
+        let (hints, drawn) = run(&dip, true, false);
+        assert_eq!((hints.flex, drawn.len()), (vec![3], 5));
     }
 
     #[test]

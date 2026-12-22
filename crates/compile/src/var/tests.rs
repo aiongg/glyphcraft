@@ -144,6 +144,18 @@ fn at(v: &VariableFont, name: &str, coords: &[(&str, f32)]) -> ((f32, f32, f32, 
     (pen.0.unwrap_or_default(), advance)
 }
 
+/// The tables are added once: a second pass would find them there and say they were left out.
+#[test]
+fn kept_tables_pass_through_a_variable_font_without_a_warning() {
+    let mut f = two_masters();
+    let order = build(&f, None).compiled.glyph_order;
+    crate::extras::store_tables(&mut f, &[(Tag::new(b"JSTF"), b"JSTF table bytes".as_slice())], &order);
+    let options = Options { pass_through_tables: true, ..Options::default() };
+    let out = compile_variable(&f, None, &options, &VariableOptions::default()).unwrap().compiled;
+    assert_eq!(FontRef::new(&out.bytes).unwrap().table_data(Tag::new(b"JSTF")).unwrap().as_bytes(), b"JSTF table bytes");
+    assert!(!out.warnings.iter().any(|w| w.contains("JSTF")), "{:?}", out.warnings);
+}
+
 #[test]
 fn two_masters_vary_outlines_and_advances() {
     let v = build(&two_masters(), None);
@@ -281,6 +293,22 @@ fn with_settings() -> Font {
     reduced.params.0.push(Param::new("Disable Masters", glyphcraft_model::plist::Value::String("Black".into())));
     f.instances = Arc::new(vec![setting("Full"), reduced]);
     f
+}
+
+/// `mixed` is drawn as contours, so it gets a source where its component `b` has an intermediate
+/// layer: its own contour is there what the setting's masters give, not what a disabled one draws.
+#[test]
+fn a_disabled_master_does_not_shape_the_sources_at_intermediate_layers() {
+    let mut f = with_settings();
+    let shapes = |w: f64| vec![Shape::Path(Path::rect(1000.0, 0.0, 1000.0 + w, 100.0)), Shape::Component(Component::new("b", 0.0, 0.0))];
+    let layers = vec![layer("thin", 300.0, shapes(100.0)), layer("regular", 1000.0, shapes(900.0)), layer("black", 500.0, shapes(300.0))];
+    let all = f.glyphs.iter().cloned().chain([Arc::new(glyph("mixed", 0x66, layers))]).collect();
+    f.glyphs = GlyphTable::from_glyphs(all);
+    let params = &mut Arc::make_mut(&mut f.instances)[1].params;
+    params.set("Disable Masters", glyphcraft_model::plist::Value::String("Regular".into()));
+    for flavour in [build as fn(&Font, Option<usize>) -> VariableFont, build_cff2] {
+        assert_eq!(at(&flavour(&f, Some(1)), "mixed", &[("wght", 500.0)]), ((0.0, 0.0, 1200.0, 700.0), 400.0));
+    }
 }
 
 #[test]
@@ -1878,6 +1906,21 @@ fn a_split_mixed_glyph_varies_as_the_whole_one() {
     let cff2 = VariableOptions { flavour: VarFlavour::Cff2, ..Default::default() };
     let cff2 = compile_variable(&f, None, &split_options(), &cff2).unwrap();
     assert!(!cff2.compiled.glyph_order.iter().any(|g| g == "m.0"));
+}
+
+/// The font has a glyph with the name the split would take first, which is not drawn at the
+/// intermediate layer's location: every source must still give the split glyph one name.
+#[test]
+fn a_split_glyph_varies_with_every_source_when_its_first_name_is_taken() {
+    for export in [true, false] {
+        let mut f = with_mixed();
+        let taken = Glyph { export, ..glyph("m.0", 0x71, vec![layer("thin", 300.0, vec![rect(100.0)]), layer("black", 500.0, vec![rect(300.0)])]) };
+        let all = f.glyphs.iter().cloned().chain([Arc::new(taken)]).collect();
+        f.glyphs = GlyphTable::from_glyphs(all);
+        let v = compile_variable(&f, None, &split_options(), &VariableOptions::default()).unwrap();
+        assert_eq!(v.compiled.glyph_order.iter().any(|g| g == "m.0"), export);
+        assert_eq!(at(&v, "m.1", &[("wght", 300.0)]), ((400.0, 0.0, 480.0, 100.0), 700.0), "export {export}");
+    }
 }
 
 #[test]

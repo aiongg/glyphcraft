@@ -574,8 +574,9 @@ leave, so a removed glyph cannot block it and a glyph `Export Glyphs` adds is ch
 - `Reencode Glyphs`: `glyph=HEX[,HEX...]`; `glyph=` clears the glyph's code points. A code point
   claimed here is taken away from whichever glyph had it.
 - `Rename Glyphs`: `old=new`; the two glyphs swap names. Code points and production names stay
-  with the names; the drawing, the export flag, the kerning and the composites that use either
-  glyph stay with the glyph, and automatic features follow.
+  with the names; the drawing with its hints, colour, intermediate and alternate layers, the
+  export flag, the kerning and the composites that use either glyph stay with the glyph, and
+  automatic features follow.
 
 ### `Name Table Entry`
 

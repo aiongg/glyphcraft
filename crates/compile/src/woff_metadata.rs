@@ -11,7 +11,9 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Data, Dict, Value};
-use glyphcraft_model::{Family, Font, Params, is_ufo_family, param_flag};
+use glyphcraft_model::{Family, Font, Params, Target, param_flag};
+
+use crate::var;
 
 const METADATA_KEY: &str = "woff.metadata";
 const PRIVATE_KEY: &str = "woff.privateData";
@@ -63,32 +65,23 @@ pub fn blocks(font: &Font, params: &Params, limit: usize, warnings: &mut Vec<Str
     WebBlocks { version: version(params, warnings), metadata, private: kept(PRIVATE_KEY, "private data", warnings) }
 }
 
-/// The font's enabled parameters with those of the master `id` in their place. Of a source that
-/// is not of the UFO family only a master's numbers count, as in
-/// [`glyphcraft_model::Font::resolve`].
+/// The parameters a compile of the master `id` reads ([`Font::resolve`]); the font's own when there
+/// is no such master.
 pub fn master_params(font: &Font, id: &str) -> Params {
-    let mut out = Params(font.info.params.0.iter().filter(|p| !p.disabled).cloned().collect());
-    if let Some(master) = font.masters.iter().find(|m| m.id == id) {
-        let all = is_ufo_family(font.source.format);
-        over(&mut out, &Params(master.params.0.iter().filter(|p| all || matches!(p.value, Value::Number(_))).cloned().collect()));
+    let bare = Font { glyphs: Default::default(), ..font.clone() };
+    match bare.resolve(&Target::Master(id.to_string())) {
+        Ok(resolved) => resolved.params,
+        Err(_) => Params(font.info.params.0.iter().filter(|p| !p.disabled).cloned().collect()),
     }
-    out
 }
 
-/// The parameters of the variable font of the setting at index `setting` of the instances: the
-/// default master's ([`master_params`]) with the setting's in their place.
+/// The parameters the variable font of the setting at index `setting` of the instances is compiled
+/// with: its origin master's ([`master_params`]) with the setting's in their place.
 pub fn variable_params(font: &Font, setting: Option<usize>) -> Params {
-    let mut out = font.default_master().map_or_else(|_| Params::default(), |m| master_params(font, &m.id));
-    if let Some(setting) = setting.and_then(|i| font.instances.get(i)) {
-        over(&mut out, &setting.params);
-    }
-    out
-}
-
-fn over(params: &mut Params, own: &Params) {
-    for p in own.0.iter().filter(|p| !p.disabled) {
-        params.set(&p.name, p.value.clone());
-    }
+    let font = var::setting_font(font, setting);
+    let origin = var::variable_designspace(&font, setting).ok().and_then(|d| d.origin().map(|m| m.id.clone()));
+    let Some(id) = origin.or_else(|| font.masters.first().map(|m| m.id.clone())) else { return Params::default() };
+    master_params(&font, &id)
 }
 
 fn version(params: &Params, warnings: &mut Vec<String>) -> Option<(u16, u16)> {
@@ -398,6 +391,32 @@ mod tests {
         only.set("Webfont Only", Value::Number(Number::int(1)));
         let (out, _) = built(&font, &only);
         assert_eq!((out.metadata.as_deref(), out.private.as_deref()), (None, Some(&[0, 1, 2][..])));
+    }
+
+    #[test]
+    fn a_variable_font_has_its_origin_master_s_metadata_under_the_setting_s() {
+        use glyphcraft_model::{Axis, Instance, Master};
+        let vendor = |name: &str| Param::new("woffMetadataVendor", dict(&[("name", text(name))]));
+        let master = |id: &str, weight: f64| {
+            let params = Params(vec![vendor(id), Param::new("woffMetadataUniqueID", dict(&[("id", text(id))]))]);
+            Master { id: id.into(), name: id.into(), location: vec![weight], params, ..Master::default() }
+        };
+        let mut font = Font::new("Web");
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        font.masters = Arc::new(vec![master("Light", 300.0), master("Regular", 400.0)]);
+        font.instances = Arc::new(vec![Instance {
+            name: "VF".into(),
+            kind: Some("variable".into()),
+            params: Params(vec![vendor("Setting")]),
+            ..Instance::default()
+        }]);
+        Arc::make_mut(&mut font.info).params.set("Variable Font Origin", text("Regular"));
+
+        let (out, warnings) = built(&font, &variable_params(&font, Some(0)));
+        assert_eq!(warnings, Vec::<String>::new());
+        assert!(metadata(&out).contains("<uniqueid id=\"Regular\"/>") && metadata(&out).contains("<vendor name=\"Setting\"/>"), "{}", metadata(&out));
+        let (out, _) = built(&font, &master_params(&font, "Light"));
+        assert!(metadata(&out).contains("<vendor name=\"Light\"/>"), "{}", metadata(&out));
     }
 
     #[test]

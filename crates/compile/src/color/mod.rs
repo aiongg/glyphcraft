@@ -1203,6 +1203,51 @@ mod tests {
     }
 
     #[test]
+    fn an_instance_takes_the_colour_layers_of_its_value_of_a_discrete_axis() {
+        // The upright masters of [`variable_colour_font`], and italic ones at 1 on a discrete axis
+        // whose palette layers use the other colour.
+        let mut f = variable_colour_font();
+        Arc::make_mut(&mut f.axes).push(glyphcraft_model::Axis {
+            name: "Italic".into(),
+            tag: "ital".into(),
+            values: vec![0.0, 1.0],
+            ..Default::default()
+        });
+        let italic = |id: &str| if id == "m01" { "m03" } else { "m04" };
+        let masters = Arc::make_mut(&mut f.masters);
+        let mut added: Vec<Master> = masters.clone();
+        masters.iter_mut().for_each(|m| m.location.push(0.0));
+        for m in &mut added {
+            m.location.push(1.0);
+            m.id = italic(&m.id).into();
+            m.name.push_str(" Italic");
+        }
+        masters.extend(added);
+        for i in 0..f.glyphs.len() {
+            let mut g = f.glyphs.get_mut_at(i).unwrap();
+            let mut layers = g.layers.clone();
+            for l in &mut layers {
+                let master = italic(&l.master).to_string();
+                if l.is_master_layer() {
+                    l.id.clone_from(&master);
+                } else {
+                    l.id.push_str("-italic");
+                    l.info.attrs = with_kind(&l.info.attrs, Some(ColorLayerKind::Palette(PaletteEntry::Index(1))));
+                }
+                l.master = master;
+            }
+            g.layers.extend(layers);
+        }
+        for (name, ital) in [("Medium", 0.0), ("Medium Italic", 1.0)] {
+            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: vec![550.0, ital], ..Default::default() });
+        }
+        for (instance, entry) in [(0, 0), (1, 1)] {
+            let out = compile(&f, &Target::Instance(instance), Flavour::TrueType, &Options::default()).unwrap();
+            assert_eq!(colr_records_any(&out), [("B".to_string(), vec![("B.color0".to_string(), entry)])], "{:?}", out.warnings);
+        }
+    }
+
+    #[test]
     fn an_svg_plan_makes_the_svg_table() {
         let mut font = Font::new("Svg Sans");
         font.add_glyph("heart", vec![0x2665], 600.0).unwrap();
