@@ -37,6 +37,15 @@ impl GuideScope {
     }
 }
 
+impl From<GuideScope> for glyphcraft_model::guide_follow::Holder {
+    fn from(scope: GuideScope) -> Self {
+        match scope {
+            GuideScope::Local => Self::Layer,
+            GuideScope::Global => Self::Master,
+        }
+    }
+}
+
 /// A guide's address: local guides are indexed in the layer, global ones in its master.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct GuideRef {

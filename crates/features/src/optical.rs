@@ -20,7 +20,7 @@
 
 use std::fmt::Write as _;
 
-use glyphcraft_model::guide_follow::placed_x;
+use glyphcraft_model::guide_follow::{Holder, placed_x};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Features, Font, Guide, Layer, Master, Snippet};
 
@@ -80,7 +80,7 @@ fn baseline_crossing(guide: &Guide, width: f64) -> Option<f64> {
     if !sin.is_finite() || sin.abs() < MIN_GUIDE_SINE {
         return None;
     }
-    let x = placed_x(guide, width) - guide.y * cos / sin;
+    let x = placed_x(guide, Holder::Layer, width) - guide.y * cos / sin;
     x.is_finite().then_some(x)
 }
 

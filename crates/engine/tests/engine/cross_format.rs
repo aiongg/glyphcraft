@@ -376,7 +376,8 @@ fn image_form(i: &Option<Image>) -> String {
 /// The guides of a layer `width` wide at their places, which is what a UFO holds of a guide
 /// referenced to the right sidebearing.
 fn guides_form(g: &[Guide], width: f64) -> Vec<(f64, f64, f64, String, bool)> {
-    g.iter().map(|g| guide_form(&glyphcraft_engine::model::guide_follow::placed(g, width))).collect()
+    use glyphcraft_engine::model::guide_follow::Holder;
+    g.iter().map(|g| guide_form(&glyphcraft_engine::model::guide_follow::placed(g, Holder::Layer, width))).collect()
 }
 
 fn background_form(b: &Option<Background>, width: f64) -> String {

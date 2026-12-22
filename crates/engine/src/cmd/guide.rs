@@ -313,13 +313,13 @@ fn relative_to(g: &Guide) -> &'static str {
 }
 
 /// Sets the reference, the guide staying where it is in a layer `width` wide.
-fn set_relative_to(g: &mut Guide, to: &str, width: f64) {
+fn set_relative_to(g: &mut Guide, to: &str, scope: GuideScope, width: f64) {
     let to = match to {
         "right" => Reference::Right,
         "both" => Reference::Both,
         _ => Reference::Left,
     };
-    guide_follow::set_reference(g, to, width);
+    guide_follow::set_reference(g, to, scope.into(), width);
 }
 
 /// A colour as `r,g,b,a`, each from 0 to 1 (the form a UFO guideline uses).
@@ -334,7 +334,7 @@ fn guide_json(scope: GuideScope, index: usize, g: &Guide, width: f64) -> Value {
     let mut v = json!({
         "scope": scope.as_str(),
         "index": index,
-        "x": guide_follow::placed_x(g, width),
+        "x": guide_follow::placed_x(g, scope.into(), width),
         "y": g.y,
         "angle": g.angle,
         "locked": g.locked,
@@ -461,7 +461,8 @@ fn make_local(s: &mut Session, p: &Value) -> Result<Value> {
     move_scope(s, p, "guide.makeLocal", "Make Local Guide", GuideScope::Global)
 }
 
-/// Moves the addressed guides, all of scope `from`, to the other scope.
+/// Moves the addressed guides, all of scope `from`, to the other scope. They stay where the layer
+/// shows them.
 fn move_scope(s: &mut Session, p: &Value, id: &'static str, label: &str, from: GuideScope) -> Result<Value> {
     let p = Params::new(id, p)?;
     let mut t = guide_targets(&p)?;
@@ -470,12 +471,24 @@ fn move_scope(s: &mut Session, p: &Value, id: &'static str, label: &str, from: G
     }
     t.layer = Some(t.layer_id(s.font()?)?);
     let (to, first, count) = s.edit(label, |font| {
-        let master = t.resolve(font)?.master.id.clone();
-        let moved = take(font, &t, &master, &p, from)?;
+        let (master, width) = {
+            let r = t.resolve(font)?;
+            (r.master.id.clone(), r.layer.width)
+        };
+        let mut moved = take(font, &t, &master, &p, from)?;
+        let to = match from {
+            GuideScope::Local => GuideScope::Global,
+            GuideScope::Global => GuideScope::Local,
+        };
+        for g in &mut moved {
+            if !guide_follow::rehold(g, from.into(), to.into(), width) {
+                return Err(p.bad(format!("a guide would lie further than {MAX_COORDINATE} from the middle of the width, which it would count from")));
+            }
+        }
         let count = moved.len();
         match from {
-            GuideScope::Local => Ok((GuideScope::Global, append(&p, &mut master_mut(font, &master, &p)?.guides, moved)?, count)),
-            GuideScope::Global => Ok((GuideScope::Local, bare(&t).edit_layer(font, |l| append(&p, l.parts_mut(t.side).guides, moved))?, count)),
+            GuideScope::Local => Ok((to, append(&p, &mut master_mut(font, &master, &p)?.guides, moved)?, count)),
+            GuideScope::Global => Ok((to, bare(&t).edit_layer(font, |l| append(&p, l.parts_mut(t.side).guides, moved))?, count)),
         }
     })?;
     t.guides = (first..first.saturating_add(count)).map(|index| GuideRef { scope: to, index }).collect();
@@ -548,15 +561,15 @@ fn set_properties(s: &mut Session, p: &Value) -> Result<Value> {
             {
                 return Err(p.bad("the guide's angle is locked: set `angleLocked: false` in the same call to change it"));
             }
-            let place = x.map_or_else(|| guide_follow::placed_x(g, width), |v| round_to_grid(v, step));
+            let place = x.map_or_else(|| guide_follow::placed_x(g, r.scope.into(), width), |v| round_to_grid(v, step));
             if let Some(to) = relative {
-                set_relative_to(g, to, width);
+                set_relative_to(g, to, r.scope, width);
             }
             if x.is_some() || relative.is_some() {
-                if !guide_follow::can_place(g, place, width) {
-                    return Err(p.bad(format!("`x` must be within {MAX_COORDINATE} of the sidebearing the guide is referenced to")));
+                if !guide_follow::can_place(g, place, r.scope.into(), width) {
+                    return Err(p.bad(format!("`x` must be within {MAX_COORDINATE} of what the guide's x counts from: the sidebearing it is referenced to, or for a global guide referenced to both the middle of the width")));
                 }
-                guide_follow::place_x(g, place, width);
+                guide_follow::place_x(g, place, r.scope.into(), width);
             }
             if let Some(v) = y {
                 g.y = round_to_grid(v, step);

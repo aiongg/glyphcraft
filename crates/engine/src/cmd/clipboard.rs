@@ -587,7 +587,7 @@ fn content_bounds(f: &Fragment, width: f64) -> Option<Rect> {
     }
     points.extend(f.anchors.iter().map(|a| Point::new(a.x, a.y)));
     if points.is_empty() {
-        points.extend(f.guides.iter().map(|g| Point::new(placed_x(&g.guide, width), g.guide.y)));
+        points.extend(f.guides.iter().map(|g| Point::new(placed_x(&g.guide, g.scope.into(), width), g.guide.y)));
     }
     bounds(points)
 }
@@ -617,8 +617,8 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) {
         a.y = r(a.y, dy);
     }
     for g in &mut f.guides {
-        let x = r(placed_x(&g.guide, width), dx);
-        place_x(&mut g.guide, x, width);
+        let x = r(placed_x(&g.guide, g.scope.into(), width), dx);
+        place_x(&mut g.guide, x, g.scope.into(), width);
         g.guide.y = r(g.guide.y, dy);
     }
 }
