@@ -2,6 +2,8 @@
 //! opens in a session of its own, `autohint.ps.run` (or `autohint.tt.run` for TrueType work)
 //! stores the hints on the master layers, and the document is saved to the output. The options
 //! are the reference tool's; those the autohinter does not offer yet are refused, never ignored.
+//! A compiled font is not opened as a document: `autohint.ps.runFont` hints its charstrings,
+//! `autohint.tt.runFont` its TrueType outlines.
 //! With --reference the inputs are hinted compatibly with a reference source (`autohint.ps.referenceFont`).
 //! Override sets come from `--fontinfo-file`, else from a file named `fontinfo` beside each input,
 //! as the reference reads them for each font.
@@ -37,8 +39,10 @@ const USAGE: &str = "\
       font is written with its other tables unchanged; in a variable CFF2 font the masters of
       each glyph are hinted together and the stems written as blends, by default as if their
       overlapping contours were merged. The overlap options change the hints of a compiled
-      font, never its outlines. A compiled TrueType font can only be analysed
-      (--report-only): to hint one, autohint its source, or export it with autohinting on.
+      CFF or CFF2 font, never its outlines. A compiled
+      static TrueType font gets new glyph programs, cvt, fpgm, prep and gasp on its own points,
+      from the TrueType autohinter with --tt-options and --tt-control; its other tables are
+      unchanged, and existing hints are replaced, as with --all. A variable TrueType font is refused.
   glyphcraft-cli autohint INPUT --print-list-fddict | --print-all-fddict [--fontinfo-file FILE]
       List the zone-and-stem sets in effect and the glyphs each one hints, without hinting.
 ";
@@ -160,7 +164,7 @@ struct Done {
     output: Option<String>,
     written: bool,
     hinter: Hinter,
-    /// A compiled font whose charstrings were hinted (`autohint.ps.runFont`), not a source.
+    /// A compiled font (`autohint.ps.runFont`, `autohint.tt.runFont`), not a source.
     compiled: bool,
     result: Value,
 }
@@ -365,10 +369,14 @@ fn refuse_conflicts(parsed: &Parsed) -> Outcome {
 }
 
 /// The TrueType autohinter when its options or control instructions are given, or when the
-/// first input is a compiled TrueType font; the PostScript one otherwise.
+/// first input is a compiled font with TrueType outlines; the PostScript one otherwise.
 fn choose_hinter(parsed: &Parsed) -> Result<Hinter, Failure> {
     let tt_options = parsed.value("tt-options").is_some() || parsed.value("tt-control").is_some();
-    let tt_input = parsed.positional.first().is_some_and(|p| is_truetype_font(Path::new(p)));
+    let face = parsed.value("face");
+    let tt_input = parsed
+        .positional
+        .first()
+        .is_some_and(|p| is_truetype_font(Path::new(p)) || compiled_outlines(p, face).is_some_and(|c| c.hinter == Hinter::TrueType));
     if !(tt_options || tt_input) {
         return Ok(Hinter::PostScript);
     }
@@ -400,17 +408,33 @@ fn is_truetype_font(path: &Path) -> bool {
     tag == [0, 1, 0, 0] || tag == b"true"
 }
 
-/// Whether `input` is a compiled font with a `CFF ` or `CFF2` table (plain, in WOFF or WOFF2, or
-/// the collection member `face`), whose charstrings `autohint.ps.runFont` hints. A source is not.
-fn has_cff_table(input: &str, face: Option<&str>) -> bool {
+/// The outlines of a compiled font.
+struct Compiled {
+    /// The autohinter that takes them: PostScript with a `CFF ` or `CFF2` table, TrueType with a
+    /// `glyf` table.
+    hinter: Hinter,
+    variable: bool,
+}
+
+/// The outlines of the compiled font `input` (plain, in WOFF or WOFF2, or the collection member
+/// `face`). `None` for a source, and for a file that is no font.
+fn compiled_outlines(input: &str, face: Option<&str>) -> Option<Compiled> {
     let mut params = Map::new();
     params.insert("font".into(), json!(input));
     if let Some(n) = face.and_then(|f| f.parse::<u32>().ok()) {
         params.insert("face".into(), json!(n));
     }
-    let Ok(listed) = Session::new().execute("tables.list", &Value::Object(params)) else { return false };
-    let is_cff = |t: &Value| t.get("tag").and_then(Value::as_str).is_some_and(|tag| matches!(tag.trim_end(), "CFF" | "CFF2"));
-    listed.pointer("/faces/0/tables").and_then(Value::as_array).is_some_and(|tables| tables.iter().any(is_cff))
+    let listed = Session::new().execute("tables.list", &Value::Object(params)).ok()?;
+    let tables = listed.pointer("/faces/0/tables").and_then(Value::as_array)?;
+    let has = |tags: &[&str]| tables.iter().filter_map(|t| t.get("tag").and_then(Value::as_str)).any(|tag| tags.contains(&tag.trim_end()));
+    let hinter = if has(&["CFF", "CFF2"]) {
+        Hinter::PostScript
+    } else if has(&["glyf"]) {
+        Hinter::TrueType
+    } else {
+        return None;
+    };
+    Some(Compiled { hinter, variable: has(&["fvar", "gvar"]) })
 }
 
 /// The engine parameters every input shares.
@@ -550,8 +574,20 @@ fn hint_one(
     extra: &Extra,
     write: bool,
 ) -> Result<Done, Failure> {
-    if hinter == Hinter::PostScript && has_cff_table(input, parsed.value("face")) {
-        return hint_compiled(parsed, input, target, shared, extra, write);
+    if let Some(font) = compiled_outlines(input, parsed.value("face")) {
+        // A variable TrueType font cannot be written, but its default instance can be analysed.
+        let analysed = !write && font.variable && font.hinter == Hinter::TrueType;
+        if font.hinter == hinter && !analysed {
+            return hint_compiled(parsed, input, target, hinter, shared, extra, write);
+        }
+        if write {
+            return Err(Failure::Input(match font.hinter {
+                Hinter::TrueType => {
+                    format!("{input} has TrueType outlines, and the PostScript autohinter runs on these inputs: hint it in a run of its own")
+                }
+                Hinter::PostScript => format!("{input} has PostScript outlines, which the TrueType autohinter does not hint"),
+            }));
+        }
     }
     let output = match target {
         Target::InPlace => input.to_string(),
@@ -563,9 +599,7 @@ fn hint_one(
     let mut session = Session::new();
     let opened = open(&mut session, input, parsed.value("face"))?;
     if write && opened.get("viewOnly").and_then(Value::as_bool) == Some(true) {
-        return Err(Failure::Input(format!(
-            "{input} is a compiled font, which autohint can only analyse (--report-only): autohint its source, or export the source with autohinting on"
-        )));
+        return Err(Failure::Input(format!("{input} opens view-only, so autohint can only analyse it (--report-only): autohint its source")));
     }
     let mut params = shared.clone();
     if let Some(sel) = extra.selection {
@@ -587,20 +621,37 @@ fn hint_one(
     Ok(Done { input: input.to_string(), output: Some(output), written: true, hinter, compiled: false, result })
 }
 
-/// Hints the charstrings of the compiled CFF font `input` with `autohint.ps.runFont`, which writes
-/// the font to `target` with its other tables unchanged. As otfautohint does for a compiled font,
-/// every glyph is hinted again whatever --all says, and the overlap options pick the glyphs
-/// hinted against their overlap-free outline (without them, those with several masters in a CFF2
-/// font and none in a CFF font, which has one master).
-fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<String, Value>, extra: &Extra, write: bool) -> Result<Done, Failure> {
+/// Hints the compiled font `input`, whose outlines are `hinter`'s, with `autohint.ps.runFont` or
+/// `autohint.tt.runFont`, which writes the font to `target` with its other tables unchanged. As
+/// otfautohint does for a compiled font, every glyph is hinted again whatever --all says, and the
+/// overlap options pick the glyphs hinted against their overlap-free outline (without them, those
+/// with several masters in a CFF2 font and none in a CFF font, which has one master).
+fn hint_compiled(
+    parsed: &Parsed,
+    input: &str,
+    target: &Target,
+    hinter: Hinter,
+    shared: &Map<String, Value>,
+    extra: &Extra,
+    write: bool,
+) -> Result<Done, Failure> {
+    let (command, keys): (&str, &[&str]) = match hinter {
+        Hinter::PostScript => (
+            "autohint.ps.runFont",
+            &["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"],
+        ),
+        Hinter::TrueType => ("autohint.tt.runFont", &["options", "controlInstructions"]),
+    };
     let mut params = Map::new();
-    for key in ["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"] {
-        if let Some(v) = shared.get(key) {
-            params.insert(key.into(), v.clone());
+    for key in keys {
+        if let Some(v) = shared.get(*key) {
+            params.insert((*key).into(), v.clone());
         }
     }
     params.insert("font".into(), json!(input));
-    params.insert("hintAll".into(), json!(true));
+    if hinter == Hinter::PostScript {
+        params.insert("hintAll".into(), json!(true));
+    }
     if let Some(face) = parsed.value("face") {
         let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;
         params.insert("face".into(), json!(n));
@@ -628,9 +679,9 @@ fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<Str
     params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     params.insert("dryRun".into(), json!(!write));
     let mut session = Session::new();
-    let result = execute(&mut session, "autohint.ps.runFont", &Value::Object(params))?;
+    let result = execute(&mut session, command, &Value::Object(params))?;
     let output = result.get("output").and_then(Value::as_str).map(str::to_string);
-    Ok(Done { input: input.to_string(), output, written: write, hinter: Hinter::PostScript, compiled: true, result })
+    Ok(Done { input: input.to_string(), output, written: write, hinter, compiled: true, result })
 }
 
 /// Saves the session's document to `target`, making the output's folder when it is missing.

@@ -12,6 +12,7 @@
 //! | off-curve | the nearest off-curve point between the points of the on-curve nodes around it, on the shorter way round the contour; none when overlap removal took one of those nodes away |
 //! | intersection of two segments | the created on-curve point nearest to where the two segments' chords cross |
 //! | anything else | none: an instruction on it is left out with a warning |
+//! | any node of a layer whose nodes are the glyph's points one for one (a compiled font's own outline) | the point it is, coincident points included |
 //!
 //! A glyph with instructions is written from these points ([`exported`]): the same points
 //! `write-fonts` writes from the prepared path, except that an on-curve point a source node maps
@@ -179,6 +180,7 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
             *p = Point::new(round(p.x), round(p.y));
         }
     }
+    let one_for_one = !droppable && nodes == contours;
     let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in pts.iter().enumerate().filter(|(_, p)| p.on) {
         grid.entry(cell(p.p)).or_default().push(i);
@@ -261,6 +263,12 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
             if let Some(slot) = map.get_mut(pi).and_then(|m| m.get_mut(ni)) {
                 *slot = found;
             }
+        }
+    }
+
+    if one_for_one {
+        for (i, slot) in map.iter_mut().flatten().enumerate() {
+            *slot = Some(i);
         }
     }
 
