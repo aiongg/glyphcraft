@@ -6,10 +6,10 @@
 
 use glyphcraft_fontinfo::editor::{self, EditorKind, EditorSpec};
 use glyphcraft_fontinfo::rows::{self, Row, RowKind};
-use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv};
+use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv, warnings as warn};
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::plist::Value as PlistValue;
-use glyphcraft_model::{Font, metric};
+use glyphcraft_model::plist::{Num, Value as PlistValue};
+use glyphcraft_model::{Font, Instance, metric};
 use serde_json::{Map, Value, json};
 
 use super::font_fields::{scope_of, targets_of};
@@ -18,6 +18,23 @@ use crate::params::Params;
 
 /// Most rows, axes, metrics, stems or numbers one section lists; the rest are counted in `more`.
 const MAX_SHOWN: usize = 256;
+/// Most field warnings one reply gives, over all targets.
+const MAX_FIELD_WARNINGS: usize = 32;
+
+/// The categories a metric may take: the format's spelling and the label a metric without a name
+/// shows. The empty category is a metric known only by its name.
+const METRIC_CATEGORIES: [(&str, &str); 10] = [
+    (metric::ASCENDER, "Ascender"),
+    (metric::CAP_HEIGHT, "Cap Height"),
+    ("slant height", "Slant Height"),
+    (metric::X_HEIGHT, "x-Height"),
+    ("midHeight", "Mid Height"),
+    ("bodyHeight", "Body Height"),
+    (metric::DESCENDER, "Descender"),
+    (metric::BASELINE, "Baseline"),
+    (metric::ITALIC_ANGLE, "Italic Angle"),
+    ("", "None (named only)"),
+];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -25,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Font Info Rows",
         [],
         None,
-        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, mixed}], metrics?, stems?, numbers? (masters), more: count of rows left out, refusals?: [{key, message}]}. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}]}, warnings: [text], refusal?: text (why the stored value fails its check)}. `check` asks what each candidate value would be refused with: message is null when accepted",
+        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (default: the first master or instance; ignored for the font), check?: [{key: string, kind?: 'field'|'param', value}]} the rows of the Font tab (scope font), the Masters tab (master) or the Exports tab (instance) as the tab shows them → {scope, targets: [index], general: [row], params: [row], axes?: [{name, tag, value, mixed}] (exports: the static targets; none when the first is a variable font setting), metrics? (each with its label: its name, else its category's), stems?, numbers? (masters), more: count of rows left out, refusals?: [{key, message}]}. Row: {kind: 'field'|'param', key, label, occurrence (among rows of that key, from 0), enabled, removable, mixed (the targets that hold it disagree), holders? (the targets that hold it, when others lack it), value (null when mixed), editor: {kind: bool|number|text|lines|menu|multiMenu|master|axis|dict|localized|languages|dialog|code|summary, choices?, dialog?, languages?: [{language, value}], on?: [text] (the items a multiMenu has on, spelled as its choices), master?: id (the master a master menu names)}, warnings: [text] (also the cautions font.info.set and font.instance.set give for the built-in fields), refusal?: text (why the stored value fails its check)}. The Masters tab lists no added fields; the Exports tab's classes, Bold, Italic and Link Style read the static targets and do not show when the first target is a variable font setting. `check` asks what each candidate value would be refused with: message is null when accepted",
         has_doc,
         rows_query
     )]
@@ -38,7 +55,9 @@ fn rows_query(s: &mut Session, p: &Value) -> Result<Value> {
     let targets: Vec<usize> = if scope == Scope::Font {
         vec![0]
     } else if p.get("targets").is_some() {
-        let all = targets_of(&p, font, scope, "targets")?;
+        // The tab reads its selection in list order: the first target is the topmost one.
+        let mut all = targets_of(&p, font, scope, "targets")?;
+        all.sort_unstable();
         if all.is_empty() {
             return Err(p.bad(format!("`targets` names no {}", scope.name())));
         }
@@ -54,7 +73,10 @@ fn rows_query(s: &mut Session, p: &Value) -> Result<Value> {
         more += rows.len().saturating_sub(MAX_SHOWN);
         rows.into_iter().take(MAX_SHOWN).collect()
     };
-    general.extend(shared_rows(font, scope, &targets, RowKind::Field));
+    // The Masters tab shows a master's name and its parameters, not the properties a file may store.
+    if scope != Scope::Master {
+        general.extend(shared_rows(font, scope, &targets, RowKind::Field));
+    }
     let general = shown(general);
     let params = shown(shared_rows(font, scope, &targets, RowKind::Param));
     let mut out = Map::new();
@@ -118,7 +140,7 @@ fn shared_rows(font: &Font, scope: Scope, targets: &[usize], kind: RowKind) -> V
                 Some(at) => {
                     if let Some(f) = found.get_mut(at) {
                         f.holders.push(row_target);
-                        f.mixed |= f.row.value != row.value || f.row.enabled != row.enabled;
+                        f.mixed |= f.row.value != row.value;
                     }
                 }
                 None if found.len() < MAX_SHOWN * 2 => found.push(Shared { row, occurrence, holders: vec![row_target], mixed: false }),
@@ -132,10 +154,15 @@ fn shared_rows(font: &Font, scope: Scope, targets: &[usize], kind: RowKind) -> V
 fn row_json(font: &Font, scope: Scope, f: &Shared, of: usize) -> Value {
     let row = &f.row;
     let mut editor_json = Map::new();
-    let (label, removable, spec, warnings, refusal) = match row.kind {
+    let (label, removable, mut spec, warnings, refusal) = match row.kind {
         RowKind::Field => {
             let field = fields::field(scope, &row.key);
-            let spec = editor::field_editor(scope, &row.key, matches!(row.value, PlistValue::Number(_)));
+            let spec = match field {
+                Some(_) => editor::field_editor(scope, &row.key, matches!(row.value, PlistValue::Number(_))),
+                // A key the scope does not list: one text per language when it is stored that way.
+                None if matches!(row.value, PlistValue::Dict(_)) => EditorSpec { kind: EditorKind::Languages, choices: Vec::new(), dialog: None },
+                None => EditorSpec { kind: EditorKind::Text, choices: Vec::new(), dialog: None },
+            };
             let refusal = field.and_then(|fl| fv::text(&row.value).and_then(|t| fields::check_text(fl, t).err())).map(|e| e.to_string());
             (field.map_or_else(|| row.key.clone(), |fl| fl.label.to_string()), !field.is_some_and(|fl| fl.built_in), spec, Vec::new(), refusal)
         }
@@ -147,13 +174,19 @@ fn row_json(font: &Font, scope: Scope, f: &Shared, of: usize) -> Value {
             (row.key.clone(), true, spec, unknown_names(font, &row.key, &row.value), refusal)
         }
     };
+    let picked = if row.kind == RowKind::Param { chosen(font, row, &mut spec) } else { None };
     fill_editor(&mut editor_json, &spec);
+    if let Some((key, value)) = picked {
+        editor_json.insert(key.into(), value);
+    }
     if spec.kind == EditorKind::Languages || spec.kind == EditorKind::Localized {
         let languages = match &row.value {
-            PlistValue::Dict(d) => d.entries.iter().map(|(k, v)| json!({"language": k.as_str(), "value": v.as_str().unwrap_or_default()})).collect(),
+            PlistValue::Dict(d) => {
+                d.entries.iter().take(MAX_SHOWN).map(|(k, v)| json!({"language": k.as_str(), "value": plain_text(v).unwrap_or_default()})).collect()
+            }
             other => fv::localized(other)
-                .map(|l| l.into_iter().map(|(language, value)| json!({"language": language, "value": value})).collect())
-                .unwrap_or_else(|| vec![json!({"language": glyphcraft_model::DEFAULT_LANGUAGE, "value": fv::text(other).unwrap_or_default()})]),
+                .map(|l| l.into_iter().take(MAX_SHOWN).map(|(language, value)| json!({"language": language, "value": value})).collect())
+                .unwrap_or_else(|| vec![json!({"language": glyphcraft_model::DEFAULT_LANGUAGE, "value": plain_text(other).unwrap_or_default()})]),
         };
         editor_json.insert("languages".into(), Value::Array(languages));
     }
@@ -177,6 +210,60 @@ fn row_json(font: &Font, scope: Scope, f: &Shared, of: usize) -> Value {
         set(&mut out, "refusal", json!(r));
     }
     out
+}
+
+/// What a master menu or a multi-choice menu has chosen: the id of the master the value names (the
+/// value as stored when it names none), or the listed items, each spelled as the choice it matches.
+/// A value that reads as no list leaves a multi-choice menu as a summary.
+fn chosen(font: &Font, row: &Row, spec: &mut EditorSpec) -> Option<(&'static str, Value)> {
+    match spec.kind {
+        EditorKind::Master => {
+            let text = plain_text(&row.value).unwrap_or_default();
+            let id = font.masters.iter().find(|m| m.id == text || m.name == text).map_or(text, |m| m.id.clone());
+            Some(("master", json!(id)))
+        }
+        EditorKind::MultiMenu => {
+            let on = menu_on(&row.key, &row.value, &spec.choices);
+            if on.is_none() {
+                *spec = EditorSpec { kind: EditorKind::Summary, choices: Vec::new(), dialog: spec.dialog };
+            }
+            on.map(|on| ("on", json!(on)))
+        }
+        _ => None,
+    }
+}
+
+/// The items a multi-choice menu has on: master names from a list or a comma-separated text, the
+/// lines of a list matched to the choices ignoring case, or the items of a list stored as numbers.
+fn menu_on(key: &str, value: &PlistValue, choices: &[String]) -> Option<Vec<String>> {
+    let items: Vec<String> = if matches!(names::names_of(key), Names::Master) {
+        match value {
+            PlistValue::String(s) => s.as_str().split([',', '\n']).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect(),
+            other => fv::lines(other)?.into_iter().map(|n| n.trim().to_string()).collect(),
+        }
+    } else if let Some(lines) = fv::lines(value) {
+        lines
+            .into_iter()
+            .map(|item| choices.iter().find(|c| c.eq_ignore_ascii_case(item.trim())).cloned().unwrap_or_else(|| item.trim().to_string()))
+            .collect()
+    } else {
+        let PlistValue::Array(a) = value else { return None };
+        a.items.iter().take(MAX_SHOWN).filter_map(plain_text).collect()
+    };
+    Some(items.into_iter().take(MAX_SHOWN).collect())
+}
+
+/// A text, a number or a flag as one line of text; `None` for other values.
+fn plain_text(value: &PlistValue) -> Option<String> {
+    match value {
+        PlistValue::String(s) => Some(s.as_str().to_string()),
+        PlistValue::Number(n) => Some(match n.value() {
+            Num::Int(i) => i.to_string(),
+            Num::Float(f) => f.to_string(),
+        }),
+        PlistValue::Bool(b) => Some(if *b { "1".into() } else { "0".into() }),
+        _ => None,
+    }
 }
 
 fn set(object: &mut Value, key: &str, value: Value) {
@@ -226,11 +313,21 @@ fn builtin_keys(scope: Scope) -> &'static [&'static str] {
 }
 
 /// The always-shown fields of the tab. An instance's class reads as a number even when the source
-/// states a name or none; its flags and style link follow.
+/// states a name or none; its flags and style link follow. The classes read the static instances
+/// among the targets and do not show when the first target is a variable font setting, whose
+/// style name field is labelled Name.
 fn builtin_rows(font: &Font, scope: Scope, targets: &[usize]) -> Vec<Value> {
-    let first = targets.first().copied().unwrap_or(0);
+    let warnings = field_warnings(font, scope, targets);
+    let variable_first = scope == Scope::Instance && targets.first().and_then(|i| font.instances.get(*i)).is_some_and(is_variable);
+    let statics: Vec<usize> = targets.iter().copied().filter(|i| font.instances.get(*i).is_some_and(|x| !is_variable(x))).collect();
     let mut out = Vec::new();
     for key in builtin_keys(scope) {
+        let static_only = scope == Scope::Instance && *key != "name";
+        if static_only && variable_first {
+            continue;
+        }
+        let over: &[usize] = if static_only { &statics } else { targets };
+        let Some(&first) = over.first() else { continue };
         let value_at = |at: usize| -> Option<Value> {
             match (scope, *key) {
                 (Scope::Instance, "weightClass") => {
@@ -243,17 +340,53 @@ fn builtin_rows(font: &Font, scope: Scope, targets: &[usize]) -> Vec<Value> {
             }
         };
         let Some(value) = value_at(first) else { continue };
-        let mixed = targets.iter().skip(1).any(|at| value_at(*at).is_none_or(|v| v != value));
+        let mixed = over.iter().skip(1).any(|at| value_at(*at).is_none_or(|v| v != value));
         let number = value.is_number();
         let spec = editor::field_editor(scope, key, number);
         let field = fields::field(scope, key);
         let refusal = field.and_then(|f| value_text(&value).and_then(|t| fields::check_text(f, &t).err())).map(|e| e.to_string());
-        out.push(simple_row(key, field.map_or(key, |f| f.label), &spec, if mixed { Value::Null } else { value }, mixed, refusal));
+        let label = if variable_first && *key == "name" { "Name" } else { field.map_or(*key, |f| f.label) };
+        let value = if mixed { Value::Null } else { value };
+        out.push(simple_row(key, label, &spec, value, mixed, refusal, warnings_of(&warnings, key)));
     }
     if scope == Scope::Instance {
-        out.extend(instance_flags(font, targets));
+        out.extend(instance_flags(font, targets, variable_first, &warnings));
     }
     out
+}
+
+fn is_variable(instance: &Instance) -> bool {
+    instance.kind.as_deref() == Some("variable")
+}
+
+/// The warnings font.info.get and font.instance.list give for the targets' fields, each once, with
+/// the key of the row they show under: a style linking warning under Link Style.
+fn field_warnings(font: &Font, scope: Scope, targets: &[usize]) -> Vec<(&'static str, String)> {
+    let lists: Vec<Vec<warn::Warning>> = match scope {
+        Scope::Font => vec![warn::font(font)],
+        Scope::Master => Vec::new(),
+        Scope::Instance => targets.iter().filter_map(|i| font.instances.get(*i)).map(|inst| warn::instance(font, inst)).collect(),
+    };
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    for w in lists.into_iter().flatten() {
+        if out.len() >= MAX_FIELD_WARNINGS {
+            break;
+        }
+        let key = match w.field {
+            "styleName" => "name",
+            "styleLinking" => "linkStyle",
+            other => other,
+        };
+        let entry = (key, w.message);
+        if !out.contains(&entry) {
+            out.push(entry);
+        }
+    }
+    out
+}
+
+fn warnings_of(warnings: &[(&'static str, String)], key: &str) -> Vec<String> {
+    warnings.iter().filter(|(k, _)| *k == key).map(|(_, m)| m.clone()).collect()
 }
 
 fn value_text(v: &Value) -> Option<String> {
@@ -264,12 +397,12 @@ fn value_text(v: &Value) -> Option<String> {
     }
 }
 
-fn simple_row(key: &str, label: &str, spec: &EditorSpec, value: Value, mixed: bool, refusal: Option<String>) -> Value {
+fn simple_row(key: &str, label: &str, spec: &EditorSpec, value: Value, mixed: bool, refusal: Option<String>, warnings: Vec<String>) -> Value {
     let mut editor_json = Map::new();
     fill_editor(&mut editor_json, spec);
     let mut out = json!({
         "kind": "field", "key": key, "label": label, "occurrence": 0, "enabled": true, "removable": false,
-        "mixed": mixed, "value": value, "editor": editor_json, "warnings": [],
+        "mixed": mixed, "value": value, "editor": editor_json, "warnings": warnings,
     });
     if let Some(r) = refusal {
         set(&mut out, "refusal", json!(r));
@@ -278,22 +411,21 @@ fn simple_row(key: &str, label: &str, spec: &EditorSpec, value: Value, mixed: bo
 }
 
 /// Active, Bold, Italic and the style link of the Exports tab; the last three belong to static
-/// instances, so they show when the first target is one.
-fn instance_flags(font: &Font, targets: &[usize]) -> Vec<Value> {
-    let all: Vec<&glyphcraft_model::Instance> = targets.iter().filter_map(|i| font.instances.get(*i)).collect();
-    let statics: Vec<&glyphcraft_model::Instance> = all.iter().copied().filter(|i| i.kind.as_deref() != Some("variable")).collect();
-    let differs = |list: &[&glyphcraft_model::Instance], f: &dyn Fn(&glyphcraft_model::Instance) -> Value| {
+/// instances, so they show when the first target is one and read the static targets.
+fn instance_flags(font: &Font, targets: &[usize], variable_first: bool, warnings: &[(&'static str, String)]) -> Vec<Value> {
+    let all: Vec<&Instance> = targets.iter().filter_map(|i| font.instances.get(*i)).collect();
+    let statics: Vec<&Instance> = if variable_first { Vec::new() } else { all.iter().copied().filter(|i| !is_variable(i)).collect() };
+    let differs = |list: &[&Instance], f: &dyn Fn(&Instance) -> Value| {
         let first = list.first().map(|i| f(i));
         list.iter().skip(1).any(|i| Some(f(i)) != first)
     };
     let mut out = Vec::new();
-    let mut flag =
-        |key: &str, label: &str, list: &[&glyphcraft_model::Instance], f: &dyn Fn(&glyphcraft_model::Instance) -> Value, kind: EditorKind| {
-            let Some(first) = list.first() else { return };
-            let mixed = differs(list, f);
-            let spec = EditorSpec { kind, choices: Vec::new(), dialog: None };
-            out.push(simple_row(key, label, &spec, if mixed { Value::Null } else { f(first) }, mixed, None));
-        };
+    let mut flag = |key: &str, label: &str, list: &[&Instance], f: &dyn Fn(&Instance) -> Value, kind: EditorKind| {
+        let Some(first) = list.first() else { return };
+        let mixed = differs(list, f);
+        let spec = EditorSpec { kind, choices: Vec::new(), dialog: None };
+        out.push(simple_row(key, label, &spec, if mixed { Value::Null } else { f(first) }, mixed, None, warnings_of(warnings, key)));
+    };
     flag("exports", "Active", &all, &|i| json!(i.exports), EditorKind::Bool);
     flag("isBold", "Bold", &statics, &|i| json!(i.is_bold), EditorKind::Bool);
     flag("isItalic", "Italic", &statics, &|i| json!(i.is_italic), EditorKind::Bool);
@@ -309,7 +441,18 @@ fn shared(mut values: impl Iterator<Item = f64>) -> Option<f64> {
     values.all(|v| v.to_bits() == first.to_bits()).then_some(first)
 }
 
+/// The coordinates of the targets on each axis. The Exports tab reads its static targets and shows
+/// none when the first target is a variable font setting.
 fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
+    let over: Vec<usize> = match scope {
+        Scope::Master => targets.to_vec(),
+        _ => {
+            if targets.first().and_then(|i| font.instances.get(*i)).is_some_and(is_variable) {
+                return Value::Array(Vec::new());
+            }
+            targets.iter().copied().filter(|i| font.instances.get(*i).is_some_and(|x| !is_variable(x))).collect()
+        }
+    };
     let location = |at: usize| match scope {
         Scope::Master => font.masters.get(at).map(|m| m.location.as_slice()),
         _ => font.instances.get(at).map(|i| i.location.as_slice()),
@@ -319,8 +462,8 @@ fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
         .take(MAX_SHOWN)
         .enumerate()
         .map(|(i, a)| {
-            let value = shared(targets.iter().filter_map(|t| location(*t)).map(|l| design_value(l, i)));
-            json!({"name": a.name, "tag": a.tag, "value": value, "mixed": value.is_none() && !targets.is_empty()})
+            let value = shared(over.iter().filter_map(|t| location(*t)).map(|l| design_value(l, i)));
+            json!({"name": a.name, "tag": a.tag, "value": value, "mixed": value.is_none() && !over.is_empty()})
         })
         .collect()
 }
@@ -328,10 +471,12 @@ fn axes(font: &Font, scope: Scope, targets: &[usize]) -> Value {
 /// The metrics, stems and number values of the selected masters, and how many entries were left out.
 fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usize) {
     let chosen: Vec<_> = targets.iter().filter_map(|i| font.masters.get(*i)).collect();
+    let metric_limit = MAX_METRIC_DEFS.min(MAX_SHOWN);
+    let stem_limit = MAX_STEM_DEFS.min(MAX_SHOWN);
     let metrics = font
         .metrics
         .iter()
-        .take(MAX_METRIC_DEFS.min(MAX_SHOWN))
+        .take(metric_limit)
         .enumerate()
         .map(|(at, def)| {
             let value = |m: &&glyphcraft_model::Master| m.metric_values.get(at).copied().unwrap_or_default();
@@ -339,7 +484,8 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
             let zone = shared(chosen.iter().map(|m| value(m).over));
             let angle = def.kind == metric::ITALIC_ANGLE;
             json!({
-                "index": at, "kind": def.kind, "name": def.name, "scope": def.filter.clone().unwrap_or_default(),
+                "index": at, "kind": def.kind, "name": def.name, "label": def.name.clone().unwrap_or_else(|| category_label(&def.kind).to_string()),
+                "scope": def.filter.clone().unwrap_or_default(),
                 "position": position, "zone": if angle { Value::Null } else { json!(zone) },
                 "mixed": position.is_none() || (!angle && zone.is_none()), "angle": angle,
             })
@@ -348,7 +494,7 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
     let stems = font
         .stems
         .iter()
-        .take(MAX_STEM_DEFS.min(MAX_SHOWN))
+        .take(stem_limit)
         .enumerate()
         .map(|(at, def)| {
             let value = shared(chosen.iter().map(|m| m.stem_values.get(at).copied().unwrap_or_default()));
@@ -366,8 +512,13 @@ fn master_sections(font: &Font, targets: &[usize]) -> (Value, Value, Value, usiz
         })
         .collect();
     let cut =
-        font.metrics.len().saturating_sub(MAX_SHOWN) + font.stems.len().saturating_sub(MAX_SHOWN) + font.numbers.len().saturating_sub(MAX_SHOWN);
+        font.metrics.len().saturating_sub(metric_limit) + font.stems.len().saturating_sub(stem_limit) + font.numbers.len().saturating_sub(MAX_SHOWN);
     (metrics, stems, numbers, cut)
+}
+
+/// The label of a metric category, ignoring case; a category the list lacks shows as stored.
+fn category_label(kind: &str) -> &str {
+    METRIC_CATEGORIES.iter().find(|(k, _)| k.eq_ignore_ascii_case(kind)).map_or(kind, |(_, label)| *label)
 }
 
 // ---------- candidate checks ----------
