@@ -237,10 +237,13 @@ pub fn insert_corners(font: &Font, layer: &Layer) -> Result<Option<Vec<Shape>>, 
     }
 }
 
+/// A layer's shapes with its corners fitted in, and the corners left out.
+type FittedCorners = (Vec<Shape>, Vec<Unfitted>);
+
 /// As [`insert_corners`], each corner fitted on its own: one that cannot be fitted, or whose keys
 /// cannot be read, is left out, the nodes under it stay as they were, and it is listed with its
 /// position in the layer's hints. `Err` when the layer as a whole passes a work or node limit.
-pub(crate) fn fit_corners(font: &Font, layer: &Layer) -> Result<Option<(Vec<Shape>, Vec<Unfitted>)>, CornerError> {
+pub(crate) fn fit_corners(font: &Font, layer: &Layer) -> Result<Option<FittedCorners>, CornerError> {
     if !layer.info.hints.iter().any(is_corner) {
         return Ok(None);
     }
