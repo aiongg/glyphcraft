@@ -91,3 +91,31 @@ fn replace_one_match_expands_groups_and_refuses_what_it_cannot_do() {
     );
     refused(&mut s, "font.features.replace", json!({"query": "a", "replacement": "b"}), "start");
 }
+
+/// An entry named without its kind is a mistake, not "every entry": Replace All would change all of them.
+#[test]
+fn an_entry_named_without_its_kind_is_refused() {
+    let mut s = font_with_entries();
+    for p in [json!({"name": "liga"}), json!({"index": 0}), json!({"code": "a"})] {
+        let mut find = json!({"query": "a"});
+        let mut replace = json!({"query": "a", "replacement": "x", "all": true});
+        for (key, value) in p.as_object().unwrap() {
+            find[key] = value.clone();
+            replace[key] = value.clone();
+        }
+        refused(&mut s, "font.features.find", find, "needs the entry");
+        refused(&mut s, "font.features.replace", replace, "needs the entry");
+    }
+}
+
+/// 20,000 times a group that holds 3 MB would be 60 GB: refused as soon as the text passes the limit.
+#[test]
+fn a_replacement_that_repeats_a_large_group_is_refused_before_it_is_built() {
+    let mut s = font_with_entries();
+    let p = json!({
+        "query": "(?s).+", "regex": true, "replacement": "$0".repeat(20_000), "all": true,
+        "kind": "feature", "name": "liga", "code": "a".repeat(3 << 20),
+    });
+    let e = s.execute("font.features.replace", &p).unwrap_err().to_string();
+    assert!(e.contains("one entry may hold"), "{e}");
+}

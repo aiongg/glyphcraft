@@ -3709,7 +3709,7 @@ milestone = "M8"
 summary = "Lists the matches of a query in the feature code: in one entry (in the editor's unsaved text when given) or in every entry in sidebar order, with each match's entry, byte range and line. The data behind the Features tab's find bar."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. A query; it changes nothing. The query is plain text unless `regex` is set; both run as one regular expression in time linear in the text, with the pattern's length (1,000 bytes) and compiled size (1 MB) capped. Matches of no characters are skipped; at most 10,000 are listed, with `truncated` set past that. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
+notes = "Not in the handbook. A query; it changes nothing. The query is plain text unless `regex` is set; both run as one regular expression in time linear in the text, with the pattern's length (1,000 bytes) and compiled size (1 MB) capped. Matches of no characters are skipped; at most 10,000 are listed, with `truncated` set past that. `name`, `index` or `code` without `kind` is refused. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
 guesses = [
   "The find options are Match Case, Whole Word and Regular Expression, case-insensitive by default; using the find bar of the reference app's feature editor would settle which exist.",
   "Whole Word keeps a match that no letter, digit, `_` or `.` touches, so `a` does not find the `a` of `a.sc`.",
