@@ -67,6 +67,30 @@ Beyond the rows in `06-font-info`:
 | Snippets menu | panel `fontInfo.featureSnippetsMenu`, `font.features.insertSnippet`, `font.features.showSnippetFolder` | See section 12. |
 | Reordering | `font.features.reorder` (inferred) | Order of features = order of feature blocks; chained suffixes must follow it. |
 
+### Renames followed into the code
+
+`updateFeatureCode` (off by default) makes a rename follow into the prefixes, classes and features written by hand, disabled
+ones included, in the rename's own undo step (`glyphcraft_features::rename`). The behaviour is ours; the reference's
+release notes mention only a dialog about the uses of a renamed glyph.
+
+| Command | Rewritten |
+|---|---|
+| `glyph.rename`, `edit.findAndReplace`, `glyph.updateGlyphInfo`, `font.renameGlyphsByNamelist` | glyph names and ranges, the glyph of `${glyph:…}` |
+| `font.features.rename`, a class | `@Name`, its definitions in code too, and `class(Name)` in a predicate token |
+| `font.features.rename`, a feature | `feature tag;` |
+| `font.features.rename`, a prefix | the lookup of the prefix's name, when its code defines one: both names of the block, and the calls |
+| `font.numbers.rename` | `$name`, and the name in `${…}` expressions |
+
+- Names are found by tokens: a longer name that holds the old one, comments and quoted text stay.
+- `updated` lists the places rewritten, with their lines. `stillUsed` lists those left: automatic entries (Update writes
+  them), predicate tokens that spell a glyph's name, places the new name cannot stand in, the feature parameters of
+  instances. Without the option every use is in `stillUsed`. Included files are not read.
+- A UFO master's own `features.fea` is rewritten with the entries, so it still counts afterwards. Its feature blocks are
+  renamed with their feature.
+- The whole command is refused when an entry to rewrite is or would be longer than the entry limit, or when the code
+  defines a class or lookup of the new name itself. While a second entry has the old name, or code holds a block of the
+  old feature, the references stay and are listed.
+
 ## 3. Tokens
 
 Tokens begin with `$` and are replaced by text before compilation (`token.kinds`). They may appear

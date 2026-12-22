@@ -4926,7 +4926,7 @@ label = "Rename Glyphs by Name List…"
 menu = ["Font"]
 shortcut = ""
 kind = "engine"
-params = "{namelist?: path | name, text?: string, glyphs?, updateReferences?: bool, createMissing?: bool}"
+params = "{namelist?: path | name, text?: string, glyphs?, updateReferences?: bool, updateFeatureCode?: bool, createMissing?: bool}"
 area = "font-view"
 milestone = "M13"
 summary = "Renames glyphs to the names a name list gives for their code points; a name list is a text file mapping code points to names. The font's current mapping can be saved as a name list, and a list of bare names can create empty unencoded glyphs."
@@ -4938,7 +4938,7 @@ guesses = [
   "An unencoded glyph named after a renamed glyph plus a suffix is renamed with it (uni0041.sc to A.sc); the reference's documentation does not say, and renaming such a font in it would settle it.",
   "Renamed glyphs keep their code points and their places in the glyph order, and when a code point is named twice in a list the first name counts.",
   "A glyph with several code points is renamed by its first code point only, and keeps its name when the list does not name that one; renaming such a glyph in the reference would settle it.",
-  "With updateReferences (the default) components, metrics keys, kerning, groups and the glyphOrder parameter follow the new names, as Rename Glyph does; without it they keep the old names and the reply lists them in `stillUsed`.",
+  "With updateReferences (the default) components, metrics keys, kerning, groups and the glyphOrder parameter follow the new names, as Rename Glyph does; without it they keep the old names and the reply lists them in `stillUsed`. Feature code follows only with updateFeatureCode, as in glyph.rename, and independently of updateReferences.",
   "A glyph created from a bare name carries no code point, even when its name is a standard one (Agrave), as the brief for creating unencoded glyphs says; the reference's Create Named Glyphs may encode it, and running it on a list with Agrave would settle it.",
   "createMissing creates glyphs for all bare names of the list whatever `glyphs` says, and the new glyphs sit where the default sort key puts them.",
 ]
@@ -5909,7 +5909,7 @@ guesses = [
 id = "dialog.renameGlyphsByNamelist"
 label = "Rename Glyphs by Name List"
 location = "dialog"
-controls = ["Names From pop-up: a file, pasted text, nice names or production names", "name-list file field with the file chooser", "pasted name list", "Update References checkbox", "Renames list: old name, new name and the problem of a clash"]
+controls = ["Names From pop-up: a file, pasted text, nice names or production names", "name-list file field with the file chooser", "pasted name list", "Update References checkbox", "Update Feature Code checkbox", "Renames list: old name, new name and the problem of a clash"]
 area = "font-view"
 milestone = "M13"
 summary = "The dialog of Font › Rename Glyphs by Name List…: picks where the names come from, lists the renames OK will make with clashes marked, and runs font.renameGlyphsByNamelist once."

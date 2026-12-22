@@ -112,7 +112,7 @@ fn feature_entries_are_renamed_reordered_and_removed() {
     run(&mut s, "font.features.addClass", json!({"name": "Lower", "code": "a b"}));
 
     let r = run(&mut s, "font.features.rename", json!({"kind": "feature", "name": "smcp", "newName": "c2sc"}));
-    assert_eq!(r, json!({"kind": "feature", "name": "c2sc", "index": 1}));
+    assert_eq!(r, json!({"kind": "feature", "name": "c2sc", "index": 1, "updated": [], "stillUsed": []}));
     run(&mut s, "font.features.rename", json!({"kind": "class", "name": "@Lower", "newName": "@lc"}));
     assert_eq!(s.font().unwrap().features.classes[0].name, "lc");
 
@@ -308,6 +308,53 @@ fn number_values_are_added_set_per_master_renamed_and_removed() {
     refused(&mut s, "font.master.setNumber", json!({"masters": ["m01"], "number": 0, "value": 2e6}), "within");
     refused(&mut s, "font.master.setNumber", json!({"masters": [7], "number": 0, "value": 1}), "no master 7");
     refused(&mut s, "font.numbers.remove", json!({"number": 5}), "no number value 5");
+}
+
+/// `updateFeatureCode` on the entry and number renames: the reply lists the places, `dryRun` gives the same reply
+/// without the rename, and one undo step brings everything back.
+#[test]
+fn entry_and_number_renames_follow_into_feature_code_when_asked() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addClass", json!({"name": "Up", "code": "A B"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub @Up by [$[name in class(Up)]];\npos A $pad;"}));
+    run(&mut s, "font.numbers.add", json!({"name": "pad"}));
+    let code = |s: &Session| s.font().unwrap().features.features[0].code.clone();
+    let written = code(&s);
+
+    // Off, the code stays and its uses are listed.
+    let place = json!([{"name": "Up", "place": "feature `ss01`, line 1"}]);
+    let r = run(&mut s, "font.features.rename", json!({"kind": "class", "name": "Up", "newName": "Caps"}));
+    assert_eq!((&r["updated"], &r["stillUsed"]), (&json!([]), &place));
+    assert_eq!(code(&s), written);
+    run(&mut s, "edit.undo", json!({}));
+
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let mut ask = json!({"kind": "class", "name": "Up", "newName": "Caps", "updateFeatureCode": true, "dryRun": true});
+    let dry = run(&mut s, "font.features.rename", ask.clone());
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "a dry run changes nothing");
+    ask["dryRun"] = json!(false);
+    let r = run(&mut s, "font.features.rename", ask);
+    assert_eq!(r, dry);
+    assert_eq!((&r["updated"], &r["stillUsed"]), (&place, &json!([])));
+    assert_eq!(code(&s), "sub @Caps by [$[name in class(Caps)]];\npos A $pad;");
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "the entry and the code are one undo step");
+
+    let mut ask = json!({"number": "pad", "name": "gap", "updateFeatureCode": true, "dryRun": true});
+    let dry = run(&mut s, "font.numbers.rename", ask.clone());
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
+    ask["dryRun"] = json!(false);
+    let r = run(&mut s, "font.numbers.rename", ask);
+    assert_eq!(r, dry);
+    assert_eq!(r["updated"], json!([{"name": "pad", "place": "feature `ss01`, line 2"}]));
+    assert_eq!(code(&s), "sub @Up by [$[name in class(Up)]];\npos A $gap;");
+    assert_eq!(s.font().unwrap().numbers[0].name, "gap");
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
+
+    // A class the code defines itself is not taken over.
+    run(&mut s, "font.features.addPrefix", json!({"code": "@Own = [C];"}));
+    refused(&mut s, "font.features.rename", json!({"kind": "class", "name": "Up", "newName": "Own", "updateFeatureCode": true}), "already defines");
 }
 
 /// The Number Values editor: the plus button adds without a name, the name field renames and the

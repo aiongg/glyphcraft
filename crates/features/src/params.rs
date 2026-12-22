@@ -23,9 +23,10 @@
 use std::collections::HashSet;
 
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Features, Params, Snippet};
+use glyphcraft_model::{Features, Param, Params, Snippet};
 
 use crate::FeatureError;
+use crate::source_map::EntryKind;
 
 pub const ADD_CLASS: &str = "Add Class";
 pub const ADD_FEATURE: &str = "Add Feature";
@@ -117,6 +118,27 @@ fn name_and_code<'a>(param: &str, value: &'a Value) -> Result<(&'a str, &'a str)
         return Err(malformed(param, "needs a name before the semicolon"));
     }
     Ok((name, code.trim_start()))
+}
+
+/// What an instance parameter says about the entries: the group it acts on, the entries of the
+/// font it replaces or leaves out by name, and the code it brings. `None` for other parameters and
+/// for a value [`apply_instance_params`] refuses.
+pub(crate) fn entry_param(param: &Param) -> Option<(EntryKind, Vec<String>, &str)> {
+    let name = param.name.as_str();
+    let kind = match name {
+        ADD_CLASS | REPLACE_CLASS | REMOVE_CLASSES => EntryKind::Class,
+        ADD_PREFIX | REPLACE_PREFIX | REMOVE_PREFIXES => EntryKind::Prefix,
+        ADD_FEATURE | REPLACE_FEATURE | REMOVE_FEATURES => EntryKind::Feature,
+        _ => return None,
+    };
+    let bare = |n: &str| if kind == EntryKind::Class { strip_at(n).to_string() } else { n.to_string() };
+    if matches!(name, REMOVE_CLASSES | REMOVE_PREFIXES | REMOVE_FEATURES) {
+        let names = name_list(name, &param.value).ok()?;
+        return Some((kind, names.iter().map(|n| bare(n)).collect(), ""));
+    }
+    let (target, code) = name_and_code(name, &param.value).ok()?;
+    let replaces = matches!(name, REPLACE_CLASS | REPLACE_PREFIX | REPLACE_FEATURE);
+    Some((kind, if replaces { vec![bare(target)] } else { Vec::new() }, code))
 }
 
 fn add(entries: &mut Features, list: List, param: &str, value: &Value) -> Result<(), FeatureError> {

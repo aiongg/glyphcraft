@@ -105,8 +105,8 @@ fn a_range_stays_a_range_when_its_ends_still_stand_for_its_members() {
 fn what_cannot_be_rewritten_is_reported() {
     let font = ["a", "b"];
     let renames = [("a", "by"), ("b", "two words")];
-    let r = rewrite("sub a by b; pos a ${glyph:a:width}; sub x by $name;", Form::Statements, &font, &renames);
-    assert_eq!(r.code.as_deref(), Some("sub \\by by b; pos \\by ${glyph:a:width}; sub x by $name;"), "a keyword is escaped");
+    let r = rewrite("sub a by b; pos a ${a:width}; sub x by [$[name == a]];", Form::Statements, &font, &renames);
+    assert_eq!(r.code.as_deref(), Some("sub \\by by b; pos \\by ${by:width}; sub x by [$[name == a]];"), "a keyword is escaped");
     assert_eq!(r.still_used, ["b", "a"]);
 }
 

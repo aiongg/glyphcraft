@@ -381,6 +381,10 @@ and category; `eacute.sc` → `eacute.pc` changes nothing else). Since unset pro
 live, "updating" means: drop nothing the user overrode, and let unset properties follow the new
 name. Whether the reference also rewrites stored Unicode values on rename is an open question.
 
+Feature code follows a rename only on request: `updateFeatureCode` on `glyph.rename`,
+`edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist`, off by default.
+`docs/spec/12-feature-code.md` § 2 says what is rewritten.
+
 ### 4.3 Naming rules
 
 Validity (`font.validateGlyphNames`; behaviour rows `glyphName.*`):
@@ -773,7 +777,8 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
    properties, in the old glyph's place; references by name stay (`glyph.addGlyphs`).
 9. **Find and Replace collisions.** ▶ **Answered for M4 (ours):** a batch with a clash or an
    invalid result is refused as a whole; renames update components, kerning, the `glyphOrder`
-   parameter and metrics keys, not feature code (`edit.findAndReplace`, `glyph.rename`).
+   parameter and metrics keys, and feature code with `updateFeatureCode` (`edit.findAndReplace`,
+   `glyph.rename`).
    **Narrowed (release notes):** the reference prevents duplicate names here (build 3177) and, from
    version 4, brings up a dialog about the uses of renamed glyphs (build 3854); question 25.
 10. **Smart filter operators.** ▶ **Answered for M4 (ours):** text rules offer is, is not,
@@ -840,6 +845,6 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     Metrics Keys Invalid (3315) and Has Background Image (3328), production names as a seventh format of Copy Glyph Names (3330; code change:
     `COPY_FORMATS` in `crates/engine/src/cmd/glyph_info.rs` and the menu in
     `crates/ui/src/app/context_menu/glyph_menu.rs`), newly added glyphs shown whatever the filter
-    (3826), the dialog about uses of a renamed glyph (3854; `rename` in
-    `crates/engine/src/cmd/glyph_info.rs` renames without asking), and Find filled with the glyph
+    (3826), the dialog about uses of a renamed glyph (3854; the commands
+    rename without asking, and `dryRun` and `updateFeatureCode` are there for a dialog), and Find filled with the glyph
     names in Find and Replace (3854). Each needs a row, or a change of one, when it is built.

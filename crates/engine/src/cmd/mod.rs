@@ -159,6 +159,7 @@ mod project;
 mod recent;
 mod recovery;
 mod reference_font;
+mod rename_code;
 mod result_notice;
 mod sample_strings;
 mod scale_upm;

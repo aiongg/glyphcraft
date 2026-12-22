@@ -1890,14 +1890,14 @@ label = "Rename Number Value"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{number: index|name, name: string}"
+params = "{number: index|name, name: string, updateFeatureCode?: bool, dryRun?: bool}"
 area = "features"
 milestone = "M8"
 summary = "Renames a named number in all masters. Feature code that refers to the old name through a token is not said to be updated."
 ref = "Font Info › Masters › Number Values"
 status = "inferred"
 guesses = [
-  "Renaming a number value leaves tokens in feature code unchanged, so they then name an unknown value and the next compile reports them; renaming one used in feature code in the reference app would settle it.",
+  "Renaming a number value leaves tokens in feature code unchanged unless updateFeatureCode is given, so they then name an unknown value and the next compile reports them; the reply lists them. With the option the tokens of hand-written entries follow, except where the new name is a glyph property (`width`) inside a `${glyph:…}` token. Renaming one used in feature code in the reference app would settle it.",
 ]
 observe = [
   "In F5 (tokens), rename the number value `tracking` while a feature uses `$tracking`: note whether the token in the feature follows the new name.",
@@ -2660,7 +2660,7 @@ label = "Rename Feature Entry"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{kind: 'prefix'|'class'|'feature', name: string, index?: integer, newName: string}"
+params = "{kind: 'prefix'|'class'|'feature', name: string, index?: integer, newName: string, updateFeatureCode?: bool, dryRun?: bool}"
 area = "features"
 milestone = "M8"
 summary = "Changes the name of a prefix or class, or the tag of a feature. The handbook does not describe renaming in the sidebar."
@@ -2668,6 +2668,8 @@ ref = "Font Info › Features › Editing Feature Code"
 status = "inferred"
 guesses = [
   "A double-click on a sidebar entry's name renames it; a feature tag must be four characters and a name may not be taken in its group, else the command is refused; the running app would settle it.",
+  "Feature code keeps the old name unless updateFeatureCode is given, and the reply lists where it stands. With it the hand-written entries follow: `@Name` and `class(Name)` for a class, `feature tag;` in aalt for a feature, and for a prefix the lookup its code defines under the prefix's name, with the calls of that lookup. Renaming a class that a feature uses in the reference app would settle its behaviour.",
+  "With updateFeatureCode the rename is refused when the code itself defines a class or lookup of the new name, because the two would become one; references stay, and are listed, while a second entry has the old name.",
 ]
 observe = [
   "In F1 (Latin features), double-click a feature entry's name, then try a name another entry has and a tag that is not four characters: note whether renaming exists and what each attempt does.",
