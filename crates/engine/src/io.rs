@@ -20,9 +20,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
 
+use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
 use crate::{EngineError, Result};
 
 mod bitmap_font;
@@ -579,6 +581,16 @@ impl Lost {
     }
 }
 
+/// `x` without its native entries under `keys`: path data that the format's own writer either
+/// keeps or names in its loss report.
+fn without(x: &glyphcraft_model::Extra, keys: &[&str]) -> glyphcraft_model::Extra {
+    let mut x = x.clone();
+    for k in keys {
+        x.remove(Family::Native, k);
+    }
+    x
+}
+
 /// What saving could not keep: extra entries and kept shapes of other format families. The UFO
 /// and designspace readers' entries are records of the files as read; only the data some of them
 /// hold is reported ([`glyphcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
@@ -618,8 +630,8 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
             for s in l.shapes.iter().chain(background.into_iter().flat_map(|b| b.shapes.iter())) {
                 match s {
                     Shape::Path(p) => {
-                        count(&p.extra);
-                        count(&p.info.attrs.extra);
+                        count(&without(&p.extra, &[CONTOUR_NAME]));
+                        count(&without(&p.info.attrs.extra, &[CAP_AXIS_KEY, MASK_MODE_KEY]));
                         // A node's other attribute keys travel in a UFO's node user data.
                         for n in &p.nodes {
                             let mut x = n.info.extra.clone();
@@ -631,7 +643,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
                     }
                     Shape::Component(c) => {
                         count(&c.extra);
-                        count(&c.info.attrs.extra);
+                        count(&without(&c.info.attrs.extra, &[CAP_AXIS_KEY, MASK_MODE_KEY]));
                     }
                     Shape::Image(i) => count(&i.extra),
                     Shape::Raw(_) => {}

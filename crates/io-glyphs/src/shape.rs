@@ -24,6 +24,7 @@
 //!
 //! Written from the GlyphsSDK format documents (Apache-2.0).
 
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{
     Alignment, Anchor, AnchorInfo, Component, ComponentInfo, Dimension, Family, Hoi, MAX_PART_PROPERTIES, Node, NodeInfo, NodeKind, Orientation,
     Path, PathInfo, Rare, Shape, ShapeAttrs, SmartValue, Transform, UserData,
@@ -35,6 +36,12 @@ use crate::layer::{number, same_text, take_flag, take_same, take_text};
 use crate::{GlyphsError, Result, as_items, as_pair, bad, finish, int, into_extra, list, num, pair, raw, string, take};
 
 type Entries = Vec<(Str, Value)>;
+
+/// The native extra keys of an attribute dictionary that no `.glyphs` version has a key for: the
+/// forced axis of an axis-aligned cap and a mask's mode (the engine's `CAP_AXIS_KEY` and
+/// `MASK_MODE_KEY`).
+pub(crate) const CAP_AXIS: &str = "lineCapAxis";
+pub(crate) const MASK_MODE: &str = "maskMode";
 
 // ── nodes ──────────────────────────────────────────────────────────────────────────────────────
 
@@ -678,14 +685,26 @@ fn paint_needs_v4(a: &ShapeAttrs) -> bool {
 /// objects that have it: the identifiers and anchor colours UFO sources give, tangent joins before
 /// version 4 (written as smooth), node locks and orientations and drawing attributes in
 /// version 2, the version 4 paint attributes version 3 lacks, and the nodes' higher-order
-/// interpolation data before version 4.
+/// interpolation data before version 4. No version holds the forced axis of an axis-aligned cap or
+/// a contour's name, and only version 4 says that a mask intersects.
 pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version: u32) -> Vec<String> {
-    let mut counts = [0usize; 11];
+    let mut counts = [0usize; 14];
     let shapes =
         glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter().chain(l.info.background.iter().flat_map(|b| b.shapes.iter())));
     for s in shapes {
+        let attrs = match s {
+            Shape::Path(p) => Some(&p.info.attrs),
+            Shape::Component(c) => Some(&c.info.attrs),
+            Shape::Image(_) | Shape::Raw(_) => None,
+        };
+        if let Some(a) = attrs {
+            counts[11] += usize::from(a.extra.get(Family::Native, CAP_AXIS).is_some());
+            counts[12] +=
+                usize::from(a.mask.is_some_and(|m| m != 0) && a.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str) == Some("intersect"));
+        }
         match s {
             Shape::Path(p) => {
+                counts[13] += usize::from(p.extra.get(Family::Native, CONTOUR_NAME).is_some());
                 counts[0] += usize::from(p.info.identifier.is_some()) + p.nodes.iter().filter(|n| n.info.identifier.is_some()).count();
                 counts[3] += p.nodes.iter().filter(|n| n.tangent).count();
                 counts[4] += p.nodes.iter().filter(|n| n.locked || !n.orientation.is_left()).count();
@@ -711,6 +730,8 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     if version >= 4 {
         counts[3] = 0;
         counts[8] = 0;
+        // Value 2 of `mask` says it.
+        counts[12] = 0;
     }
     if version != 2 {
         counts[4] = 0;
@@ -734,6 +755,13 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         "the nodes' higher-order interpolation curves",
         "the components' drawing attributes",
         "the components' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
+        "the forced axes of axis-aligned caps",
+        if version == 2 {
+            "intersecting masks, left out with the other drawing attributes"
+        } else {
+            "intersecting masks, which read back as subtracting masks"
+        },
+        "contour names",
     ];
     what.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(w, n)| format!("{w} ({n})")).collect()
 }
