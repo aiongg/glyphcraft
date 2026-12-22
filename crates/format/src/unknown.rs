@@ -360,6 +360,44 @@ fn put(map: &mut Map<String, Value>, path: &[String], value: Value, create: bool
     }
 }
 
+/// `font` without its folded keys, those beside `font` included, and their number.
+pub fn without(font: &Font) -> Result<(Font, usize), serde_json::Error> {
+    let mut v = serde_json::to_value(font)?;
+    let dropped = strip(&mut v);
+    if dropped == 0 {
+        return Ok((font.clone(), 0));
+    }
+    let mut out = Font::deserialize(&v)?;
+    // Not part of the JSON.
+    out.source.compressed = font.source.compressed;
+    Ok((out, dropped))
+}
+
+/// Removes the folded keys from `v` and everything in it; their number.
+fn strip(v: &mut Value) -> usize {
+    match v {
+        Value::Array(items) => items.iter_mut().map(strip).sum(),
+        Value::Object(map) => {
+            let mut dropped: usize = map.values_mut().map(strip).sum();
+            if let Some(Value::Array(entries)) = map.get_mut(EXTRA) {
+                let before = entries.len();
+                entries.retain(|e| {
+                    let native = e.get("family").and_then(Value::as_str) == Some("native");
+                    let folded = e.get("key").and_then(Value::as_str).is_some_and(|k| k.starts_with(UNKNOWN_KEY) || k.starts_with(HEADER_KEY));
+                    !(native && folded)
+                });
+                let removed = before - entries.len();
+                dropped += removed;
+                if removed > 0 && entries.is_empty() {
+                    map.remove(EXTRA);
+                }
+            }
+            dropped
+        }
+        _ => 0,
+    }
+}
+
 // ── beside the font ────────────────────────────────────────────────────────────────────────────
 
 /// Keeps a key found beside `font` at the top of the file.

@@ -830,3 +830,87 @@ fn image_shapes_are_saved_as_the_layer_image_in_version_3_and_ufo() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A native file of format version 99 with a key beside `font` and one in it.
+fn newer_file(path: &Path) -> Vec<u8> {
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let text = std::fs::read_to_string(path).unwrap().replacen("\"version\": 3", "\"version\": 99", 1).replacen(
+        "\"font\": {",
+        "\"later\": 7,\n  \"font\": {\n    \"fromTheFuture\": [1],",
+        1,
+    );
+    std::fs::write(path, &text).unwrap();
+    text.into_bytes()
+}
+
+#[test]
+fn a_newer_native_file_opens_view_only_and_is_never_written_over() {
+    let dir = temp("newer");
+    let path = dir.join("Newer.glyphcraft");
+    let bytes = newer_file(&path);
+    let mut s = Session::new();
+    let reply = run(&mut s, "file.open", json!({ "path": path }));
+    assert_eq!((&reply["viewOnly"], &reply["newerVersion"], &reply["format"]), (&json!(true), &json!(99), &json!("glyphcraft")), "{reply}");
+    let warning = reply["warnings"][0].as_str().unwrap();
+    assert!(warning.contains("version 99") && warning.contains("up to 3"), "{warning}");
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 610 }));
+    for (id, p) in [("file.save", json!({})), ("file.save", json!({ "path": path, "force": true, "dropNewer": true }))] {
+        let e = s.execute(id, &p).unwrap_err().to_string();
+        assert!(e.contains("version 99"), "{e}");
+    }
+    let other = dir.join("Older.glyphcraft");
+    let e = s.execute("file.saveAs", &json!({ "path": other })).unwrap_err().to_string();
+    assert!(e.contains("dropNewer") && e.contains("2 keys"), "{e}");
+    assert!(!other.exists());
+    let e = s.execute("file.saveAs", &json!({ "path": other, "dropNewer": true, "strict": true })).unwrap_err().to_string();
+    assert!(!other.exists(), "{e}");
+    let saved = run(&mut s, "file.saveAs", json!({ "path": other, "dropNewer": true }));
+    assert_eq!(saved["losses"][0]["entries"], 2, "{saved}");
+    let text = std::fs::read_to_string(&other).unwrap();
+    assert!(text.contains("\"version\": 3") && !text.contains("later") && !text.contains("fromTheFuture"), "{text}");
+    // Accepted once: the document now saves as any other, and undo does not bring the keys into a file.
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "file.save", json!({}));
+    assert!(!std::fs::read_to_string(&other).unwrap().contains("fromTheFuture"));
+    assert!(s.execute("file.saveAs", &json!({ "path": path, "force": true })).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // Recovered work on it stays view-only.
+    let copy = dir.join("copy.glyphcraft");
+    std::fs::write(&copy, &bytes).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.openRecovered", json!({ "path": copy, "original": path }));
+    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // A known key of another shape keeps the refusal.
+    let changed = String::from_utf8(bytes).unwrap().replacen("\"units_per_em\": 1000", "\"units_per_em\": {\"x\": 1000}", 1);
+    std::fs::write(&path, changed).unwrap();
+    let e = Session::new().execute("file.open", &json!({ "path": path })).unwrap_err().to_string();
+    assert!(e.contains("version 99"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_new_native_file_over_the_set_size_is_compressed() {
+    let dir = temp("threshold");
+    let compressed = |p: &Path| std::fs::read(p).unwrap().starts_with(&[0x1f, 0x8b]);
+    let mut s = Session::new();
+    for (name, limit, want) in [("under", 10_000_000, false), ("over", 100, true), ("off", 0, false)] {
+        run(&mut s, "settings.set", json!({ "id": "files.compressNativeAbove", "value": limit }));
+        run(&mut s, "file.new", json!({}));
+        let path = dir.join(format!("{name}.glyphcraft"));
+        run(&mut s, "file.saveAs", json!({ "path": path }));
+        assert_eq!(compressed(&path), want, "{name}");
+    }
+    // A file keeps the state it had, whatever the setting says later.
+    run(&mut s, "settings.set", json!({ "id": "files.compressNativeAbove", "value": 100 }));
+    run(&mut s, "file.save", json!({}));
+    assert!(!compressed(&dir.join("off.glyphcraft")));
+    run(&mut s, "file.new", json!({}));
+    let path = dir.join("asked.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": path, "compress": false }));
+    assert!(!compressed(&path), "`compress` decides over the setting");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

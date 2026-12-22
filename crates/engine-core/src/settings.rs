@@ -193,6 +193,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
     SettingDef { id: "editing.powerNudge", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "export.ttfAutohintBinary", kind: Kind::Text, default: DefaultValue::Text("") },
+    SettingDef { id: "files.compressNativeAbove", kind: Kind::Number { min: 0.0, max: 536_870_912.0 }, default: DefaultValue::Number(0.0) },
     SettingDef { id: "sharing.enableExternalPreview", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "spacing.autoSpaceMethod", kind: Kind::Choice(&["optical", "tight", "custom"]), default: DefaultValue::Text("optical") },
     SettingDef { id: "spacing.autoSpacePercent", kind: Kind::Number { min: -100.0, max: 100.0 }, default: DefaultValue::Number(5.0) },

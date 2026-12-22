@@ -1277,6 +1277,23 @@ guesses = [
 ]
 
 [[setting]]
+id = "files.compressNativeAbove"
+label = "Compress native files above"
+kind = "number"
+section = "Saving"
+values = "0 to 536870912 bytes; 0 is off"
+area = "import-export"
+milestone = "M1"
+summary = "GlyphCraft: a new .glyphcraft file larger than this many bytes uncompressed is written gzip-compressed. A document that already has a .glyphcraft file keeps that file's state, and the compress parameter of Save As decides over the setting."
+ref = "docs/spec/30-source-formats.md › Recommended model"
+status = "inferred"
+notes = "GlyphCraft's own setting; the reference app has none. Set with settings.set."
+guesses = [
+  "The size counts bytes of the uncompressed file and the default is off; no source states either, and off keeps files diffable.",
+  "Only Save and Save As apply the threshold; commands that write font files of their own (subsetting, transforms) do not.",
+]
+
+[[setting]]
 id = "export.ttfAutohintBinary"
 label = "Trusted ttfautohint program"
 kind = "string"
