@@ -185,13 +185,13 @@ label = "Close"
 menu = ["File"]
 shortcut = "Cmd+W"
 kind = "engine"
-params = "{discard?: bool} → {closed: title}"
+params = "{discard?: bool | [document id]} → {closed: title}"
 area = "ui-chrome"
 milestone = "M0"
 summary = "Closes the active document. With unsaved changes the app asks Save, Don't Save or Cancel; headless, the command fails unless discard is true. With the user setting Use Versions on and a file for the document, closing saves it first without asking (`user.versionsAutosaveOnClose`)."
 ref = "platform convention"
 status = "memory"
-notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true."
+notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true or a list naming the document (`app.closePlan` lists what to ask about)."
 guesses = [
   "The Save, Don't Save and Cancel question and Cmd+W are recalled from the reference, not read in a source.",
 ]
@@ -859,4 +859,22 @@ notes = "A query (H11.file.1) that reads no file (`crates/engine/src/cmd/file_pi
 guesses = [
   "An SVG path classifies as an image, which a drop places on a glyph; File › Open… with an explicit path still reads it as an SVG font.",
   "A `.gz` file other than `.pcf.gz` or `.bdf.gz` is left alone rather than opened.",
+]
+
+[[command]]
+id = "app.closePlan"
+label = "Get Close Plan"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{purpose: quit|close, documents?: [id], projects?: [id]} → {ask: [{document, kind: font|project, title, needsPath}], free: [{document, kind}]}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "Which open documents a close or a quit asks about before closing, as a query: the fonts, then the projects, with unsaved changes, in the order they were opened, each saying whether saving needs a file chosen first (never saved, or a format Save cannot write back). Close covers the active font, quit every open font and project, unless the lists name others. The rest close without a question. The caller asks Save, Don't Save or Cancel; `file.close` takes the documents given up in its `discard` list."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "Fonts are asked about before projects, each in the order they were opened, as the window asks.",
+  "Font and project ids are separate numbers, so the plan names each entry's kind and takes the two lists apart.",
 ]
