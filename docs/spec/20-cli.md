@@ -1072,6 +1072,9 @@ What moves with the glyphs of a compiled font, beyond outlines, metrics, `cmap` 
 Every `cmap` format is rewritten, 8 and 10 included, where reorderGlyphs keeps the bytes of the formats
 it does not decode.
 
+`cmap`, `GDEF`, `GSUB` and `GPOS` may name glyph ids past the glyph count; those stay as they are, as in
+reorderGlyphs.
+
 A font with `morx`, `mort`, `kerx`, `just`, `Zapf`, `bloc`, `TSI0`, `TSI1` or another table known to index
 glyphs is refused, and nothing is written.
 
