@@ -184,6 +184,7 @@ mod hint_tt_more;
 mod hint_upkeep;
 mod hoi;
 mod hoi_describe;
+mod host_surfaces;
 mod hostile_params;
 mod image;
 mod import_naming;

@@ -14,7 +14,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::extensions::{LoadedMacro, MacroRun};
+use crate::extensions::{LoadedMacro, MacroRun, without_session_params};
 use crate::macros::text::{self as macro_text, ParsedText};
 use crate::macros::{
     self, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError, Recording,
@@ -51,6 +51,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{text: string (at most 4 MiB), first?: line, last?: line, header?: {args?}} read lines `first` to `last` of a macro text (counted from 1; default all of them) into steps, as script.runText reads them, without running anything. Each line that does not read, names an unknown command or an undeclared argument (of `header.args` or the built-in glyphs and layers) gives an error naming it; at most 100 errors are listed → {lines: count, first, last, steps: [{line, command, params}], errors: [{line, message}]}",
             always,
             parse_text
+        ),
+        cmd!(
+            query "script.readText",
+            "(macro as text)",
+            [],
+            None,
+            "{macro: name | path} a macro as editor text, the way back from script.parseText: `macro` as script.run names one, in the Macros folder or a `.fcmacro` file. Each step is one line, its command id then its parameters as JSON; `header` holds what the lines do not, to pass to script.parseText and script.runText → {text, header: {title, description, args, requires}, lines: count}",
+            always,
+            read_text_of
         ),
         cmd!(
             "script.rerunLast",
@@ -321,7 +330,12 @@ fn run_steps(s: &mut Session, steps: &[Step], lines: Option<&[usize]>) -> Result
             break;
         };
         run.steps_left = left;
-        match s.execute(&step.command, &step.params) {
+        let ran_step = s.execute(&step.command, &step.params);
+        if s.console_on() {
+            let logged = without_session_params(&step.command, &step.params);
+            s.extensions().console.write(&crate::log::command_line(&step.command, &logged, ran_step.as_ref().map_err(ToString::to_string)));
+        }
+        match ran_step {
             Ok(v) => results.push(v),
             Err(e) => {
                 let at = match lines.and_then(|l| l.get(i)) {
@@ -370,6 +384,22 @@ fn parse_text(_s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("script.parseText", value)?;
     let (parsed, _) = read_text(&p)?;
     Ok(json!({ "lines": parsed.lines, "first": parsed.first, "last": parsed.last, "steps": parsed.steps, "errors": parsed.errors }))
+}
+
+fn read_text_of(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("script.readText", value)?;
+    let name = p.str("macro")?;
+    let m = load(s, &p, &Value::String(name.to_string()))?.m;
+    let text = m.steps.iter().map(macro_text::line_of).collect::<Vec<_>>().join("\n");
+    // A step longer than a line may be would not read back.
+    if let Some(line) = text.lines().position(|l| l.len() > macro_text::MAX_LINE_BYTES) {
+        return Err(p.bad(format!("step {} is longer than the {} bytes a line may have", line + 1, macro_text::MAX_LINE_BYTES)));
+    }
+    if text.len() > macros::MAX_MACRO_BYTES {
+        return Err(p.bad(format!("the macro's text is longer than {} MiB", macros::MAX_MACRO_BYTES >> 20)));
+    }
+    let header = json!({ "title": m.title, "description": m.description, "args": m.args, "requires": m.requires });
+    Ok(json!({ "text": text, "header": header, "lines": m.steps.len() }))
 }
 
 fn macros_dir(s: &Session, p: &Params) -> Result<PathBuf> {

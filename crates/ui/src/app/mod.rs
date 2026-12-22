@@ -667,6 +667,7 @@ impl GlyphCraftApp {
         }
         // Last: it takes the whole app, so `cx` must be done.
         crate::canvas::overlays::refresh(self);
+        crate::shell::extensions::refresh(self);
         crate::canvas::reporters::refresh(self);
         crate::canvas::reference_font::refresh(self);
         crate::canvas::images::cells::refresh(self);

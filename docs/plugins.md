@@ -339,7 +339,7 @@ glyphcraft-cli run --in MyFont.glyphs \
 | `plugin.setEnabled` | turn a module on or off |
 | `pluginManager.remove` | uninstall a module |
 | `plugin.runFilter` | run a filter on glyphs and layers, with parameters and an optional node selection |
-| `view.showReporter` | show or hide a reporter (`{"id", "on": true}`), desktop app only |
+| `view.showReporter` | show or hide a reporter (`{"id", "on": true}`) |
 | `audit.run` | run the checks, check modules included |
 | `app.info` | the installed modules, the ones that failed to load, the folders, safe mode and the limits |
 | `app.loadExtensions` | leave safe mode for the session |

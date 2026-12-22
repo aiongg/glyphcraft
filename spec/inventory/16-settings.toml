@@ -1285,7 +1285,7 @@ milestone = "M13"
 summary = "Sends log output of scripts and plug-ins to the operating system's console instead of the Macro Panel console; meant for debugging when the Macro Panel cannot be reached."
 ref = "Settings › Addons › Console Output"
 status = "handbook"
-notes = "GlyphCraft (M13.9): Also Write Extension Log to Standard Error. Module log lines and macro step results always go to the Command Console; with this on they are also written to standard error, for debugging when the window cannot be reached. The desktop app writes each log entry once, as one line starting `glyphcraft: `, while the setting is on; entries logged while it is off are not written later."
+notes = "GlyphCraft (M13.9): Also Write Extension Log to Standard Error. Module log lines and macro step results always go to the Command Console; with this on they are also written to standard error, for debugging when the window cannot be reached. While the setting is on the engine writes each module line, and each step a macro runs with its result, to standard error as one line starting `glyphcraft: `, control characters as spaces; standard output is never used. A host may give the session its own writer. Lines logged while it is off are not written later."
 guesses = [
   "With the setting on, the log still shows in the Command Console as well as on standard error, where the handbook says the reference sends it to the system console instead; keeping both loses nothing and the switch stays off by default.",
 ]
@@ -1660,7 +1660,7 @@ milestone = "M13"
 summary = "Installed scripts appear as actions, so a script can be given a shortcut here."
 ref = "Extensions › Scripts › Run Scripts"
 status = "handbook"
-notes = "GlyphCraft: a macro is run by script.run with its name, and the shortcut editor (M14) lists each macro as such an entry; it needs shortcut entries that carry parameters, which the M14 plan has to provide."
+notes = "GlyphCraft: a shortcut entry carries `params`; `settings.listShortcuts` lists each macro under Script and each filter module under Filter, and `shortcuts.resolve` answers with the command and its `params`."
 
 [[behavior]]
 id = "shortcuts.oneRegistry"

@@ -379,6 +379,21 @@ guesses = [
 ]
 
 [[command]]
+id = "script.readText"
+label = "(macro as text)"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{macro: name | path}"
+area = "extensions"
+milestone = "M13"
+summary = "A macro as editor text: one line per step, the command id and its parameters as JSON, with the title, description, arguments and required modules beside it as script.parseText takes them."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "GlyphCraft: the way back from script.parseText, so a host's macro editor opens a macro file without reading its format. A step longer than a line may be (1 MiB) is refused."
+
+[[command]]
 id = "script.rerunLast"
 label = "Re-run Last Script"
 menu = ["Script"]
@@ -483,6 +498,10 @@ milestone = "M13"
 summary = "A script can be given a keyboard shortcut in Settings › Shortcuts. GlyphCraft: macros are commands, so they appear in the shortcut editor like any other."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
+notes = "GlyphCraft: a shortcut entry carries `params`, so each macro (`script.run {macro}`) and filter module (`plugin.runFilter {id}`) has its own; a shortcut whose macro or module is gone is kept and named in `problems`."
+guesses = [
+  "A macro's shortcut works in every view, and is stored by the macro's path, so renaming the file leaves the shortcut behind.",
+]
 
 [[behavior]]
 id = "script.requiresModules"
@@ -940,15 +959,16 @@ id = "view.showReporter"
 label = "Show (reporter name)"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{id: string, on?: bool}"
 area = "extensions"
 milestone = "M13"
 summary = "Each reporter plug-in of the reference has a Show entry at the foot of the View menu. GlyphCraft: one View menu entry per installed reporter module, switching its drawing in Edit View on or off; the switch is view state and is remembered per user."
 ref = "Extensions › Plug-ins; Edit View › Glyph Display › View Options"
 status = "inferred"
-notes = "Built in M13.6: the command has no fixed menu item; the View menu gets one entry per installed reporter module (\"Show\" and the module's name, checked while shown) that runs this command with the module's id. Only installed reporter modules can be switched on. Edit View draws each shown reporter on the edited layer, background primitives behind the outline and foreground primitives in front; a module that is turned off or in safe mode keeps its entry and draws nothing. The switches are kept between runs in the user's settings (`view.shownReporters`); a kept switch of a module no longer installed draws nothing until the module is installed again."
+notes = "Built in M13.6: the command has no fixed menu item; the View menu gets one entry per installed reporter module (\"Show\" and the module's name, checked while shown) that runs this command with the module's id. Only installed reporter modules can be switched on. Edit View draws each shown reporter on the edited layer, background primitives behind the outline and foreground primitives in front; a module that is turned off or in safe mode keeps its entry and draws nothing. The switches are kept between runs in the user's settings (`view.shownReporters`); a kept switch of a module no longer installed draws nothing until the module is installed again. The command is the engine's, so a host without the window switches reporters too; `menus.dynamicRows` and `preview.render` read the switches when `reporters` is left out."
 guesses = [
+  "A preview rendered without `reporters` draws the first 8 shown reporters that may run, as Edit View draws the shown ones.",
   "Which reporters are shown is kept between runs, as other view switches are; relaunching the reference with a reporter shown would settle it.",
   "Reporter entries are listed at the foot of the View menu in the order of their names, below a separator; the handbook does not give the order.",
   "Reporters draw only the glyph being edited (with `active` true), not the other glyphs of the Edit View text; observing a reporter plug-in on a line of several glyphs would settle it.",
@@ -984,7 +1004,7 @@ kind = "engine"
 params = "{reporters?: [id], strike?: {ppem, depth}|null, magnification?: int, targets?: [target object]} → {script: [node], filter: [row], view: [row], strikes: {menu, rows}}"
 area = "extensions"
 milestone = "M10"
-summary = "Query behind the menu rows that come from the Macros folder and the installed modules rather than from the command catalog: the Script menu's tree of macros (folders first as the listing has them, subfolders as submenus, the description as tooltip, a file that cannot be read greyed out with the error as tooltip), one Filter row per filter module by name (greyed with the reason when it cannot run now), one View row per reporter module with its shown flag taken from `reporters`, and the Font View Strike rows (Outlines, then each strike of the active font). Each row carries the fixed command and parameters it runs: script.run {macro}, plugin.runFilter {id}, view.showReporter {id, on}, view.setFontViewStrike {strike}. With `targets` (what a menu command acts on now, one object per layer) the rows carry them as the window adds them when a row is chosen: a macro takes the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`; a filter takes the one object, or runs once per object as one command.batch; with an empty list a macro runs without targets and a filter row is greyed out with `<label>: select a glyph first`. Script module kinds are not covered."
+summary = "Query behind the menu rows that come from the Macros folder and the installed modules rather than from the command catalog: the Script menu's tree of macros (folders first as the listing has them, subfolders as submenus, the description as tooltip, a file that cannot be read greyed out with the error as tooltip), one Filter row per filter module by name (greyed with the reason when it cannot run now), one View row per reporter module with its shown flag taken from `reporters` (left out: the switches view.showReporter keeps), and the Font View Strike rows (Outlines, then each strike of the active font). Each row carries the fixed command and parameters it runs: script.run {macro}, plugin.runFilter {id}, view.showReporter {id, on}, view.setFontViewStrike {strike}. With `targets` (what a menu command acts on now, one object per layer) the rows carry them as the window adds them when a row is chosen: a macro takes the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`; a filter takes the one object, or runs once per object as one command.batch; with an empty list a macro runs without targets and a filter row is greyed out with `<label>: select a glyph first`. Script module kinds are not covered."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true

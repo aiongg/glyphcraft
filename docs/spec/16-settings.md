@@ -211,7 +211,9 @@ Data: `shortcuts.custom`, a map from action to key combination (or none).
 - Actions are grouped in collapsible sections (`settings.toggleShortcutSection`).
 - Scripts can be given shortcuts here (stated in the Extensions chapter).
 - Ours: the list is generated from the command registry and keyed by command id
-  (`shortcuts.oneRegistry`); `settings.listShortcuts` and `settings.resetShortcut` are additions.
+  (`shortcuts.oneRegistry`); `settings.listShortcuts` and `settings.resetShortcut` are additions. An entry
+  may carry `params`, so each macro (`script.run {macro}`) and filter module (`plugin.runFilter {id}`) has a
+  shortcut of its own; one whose macro or module is gone is kept and named in `problems`.
 
 ## Open questions
 
