@@ -264,7 +264,7 @@ fn list_instructions_reports_every_field() {
                 {"index": 2, "type": "shift", "direction": "vertical", "origin": [0, 0], "target": [1, 0], "rounding": "none"},
                 {"index": 3, "type": "interpolate", "direction": "vertical", "references": [[0, 0], [0, 1]], "target": [1, 1], "rounding": "gdiOnly"},
                 {"index": 4, "type": "snap", "direction": "horizontal", "target": "lsb", "zone": "none", "rounding": "round"},
-                {"index": 5, "type": "delta", "direction": "vertical", "target": [1, 2], "deltas": bold},
+                {"index": 5, "type": "delta", "direction": "vertical", "target": [1, 2], "deltas": bold, "variableDrop": "delta"},
             ],
             "unmet": [],
         })
