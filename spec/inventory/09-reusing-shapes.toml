@@ -448,6 +448,8 @@ guesses = [
   "The anchors that decomposition brings in are the propagated anchors the layer lacks, so mark attachment is unchanged; decomposing a composite with propagated anchors in the reference app settles it.",
   "Decomposed paths take the component's place in the shape order and the layer's hints are renumbered to keep their nodes; a hinted composite in the reference app settles it.",
   "A corner, cap, segment component or brush of a base glyph that cannot be fitted is left out of the decomposition, as the editor draws it, with a warning that names it; the reference app with a broken corner settles it.",
+  "The `reversePaths` attribute of a component reverses the paths decomposition makes of it, and two nested reversals cancel. A stroked path is reversed as Reverse Contours does it, so a stroke beside its path changes sides.",
+  "The export writes a glyph with a reversed component as contours that run the other way, since a TrueType composite cannot say it.",
 ]
 
 [[command]]
@@ -467,6 +469,7 @@ notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 
 guesses = [
   "Decomposing one level adds no anchors to the layer; a smart component becomes its interpolated outline; corner, cap, segment and brush components inside the base glyph are applied before its paths are copied. Decomposing such components in the reference app settles it.",
   "A smart component that cannot be interpolated is decomposed from its base layer, as the editor draws it, with a warning; the reference app with incompatible pole layers settles it.",
+  "The `reversePaths` attribute of the component reverses the paths it becomes; a component inside its base glyph that stays a component takes the attribute on, or loses its own, since two reversals cancel.",
 ]
 
 [[behavior]]

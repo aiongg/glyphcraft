@@ -582,12 +582,51 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     assert!(FontRef::new(&otf.bytes).unwrap().cff().is_ok(), "either flavour, at any master");
 }
 
+/// A component with `reversePaths` is written as contours that run the other way, in both flavours, also through a glyph
+/// that does not export; two reversals cancel, and a composite of such a glyph stays a composite.
+#[test]
+fn a_reversed_component_is_written_as_turned_contours() {
+    let mut f = sample();
+    let mut put = |glyph: &str, base: &str, reversed: bool, mirrored: bool| {
+        let mut c = Component::new(base, 10.0, 0.0);
+        c.info.attrs.reverse_paths = reversed;
+        if mirrored {
+            c.transform = glyphcraft_model::Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 500.0, 0.0]);
+        }
+        f.glyph_mut(glyph).unwrap().layers[0].shapes = vec![Shape::Component(c)];
+    };
+    put("B", "A", true, false);
+    put("C", "B", true, false);
+    put("D", "B", false, false);
+    put("E", "A", true, true);
+    put("H", "A", true, false);
+    put("I", "H", false, false);
+    put("J", "H", true, false);
+    f.glyph_mut("H").unwrap().export = false;
+    let options = Options { remove_overlap: false, ..Options::default() };
+    for flavour in [Flavour::TrueType, Flavour::Cff] {
+        let out = compile(&f, &Target::Master("m01".into()), flavour, &options).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let ways = |name: &str| drawn(&font, gid_of(&out, name)).iter().map(|c| area(c) > 0.0).collect::<Vec<_>>();
+        let plain = ways("A");
+        let turned: Vec<bool> = plain.iter().map(|w| !w).collect();
+        assert!(!plain.is_empty());
+        for (name, expected) in [("B", &turned), ("C", &plain), ("D", &turned), ("E", &turned), ("I", &turned), ("J", &plain)] {
+            assert_eq!(&ways(name), expected, "{flavour:?} {name}");
+        }
+        if flavour == Flavour::TrueType {
+            assert!(matches!(raw(&font, gid_of(&out, "B")), Some(RawGlyph::Simple(_))));
+            assert!(matches!(raw(&font, gid_of(&out, "D")), Some(RawGlyph::Composite(_))));
+        }
+    }
+}
+
 // --- Preflight -----------------------------------------------------------------------------
 
 fn rg(name: &str, contours: Vec<BezPath>, components: Vec<(&str, Affine)>) -> ResolvedGlyph {
     let mut g = ResolvedGlyph::new(name, 500.0);
     g.contours = contours;
-    g.components = components.into_iter().map(|(base, transform)| ResolvedComponent { base: base.into(), transform }).collect();
+    g.components = components.into_iter().map(|(base, transform)| ResolvedComponent { base: base.into(), transform, reversed: false }).collect();
     g
 }
 

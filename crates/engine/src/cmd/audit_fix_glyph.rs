@@ -246,10 +246,11 @@ fn innermost(font: &Font, layer: &Layer, c: &Component, outer: Affine, depth: us
         *budget = budget.checked_sub(1)?;
         let m = outer * inner.affine();
         let deeper = font.glyph(&inner.glyph).and_then(|g| base_layer(font, g, layer, inner)).is_some_and(only_components);
+        let mut placed = inner.clone();
+        placed.reverse_within(c);
         if deeper {
-            innermost(font, layer, inner, m, depth + 1, budget, out)?;
+            innermost(font, layer, &placed, m, depth + 1, budget, out)?;
         } else {
-            let mut placed = inner.clone();
             placed.transform = transform_of(m);
             placed.info.alignment = Alignment::Disabled;
             out.push(placed);

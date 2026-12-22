@@ -2660,7 +2660,7 @@ ref = "Edit View › Paths"
 status = "inferred"
 notes = "H2.path.4: the attribute `reversePaths` was read and written by every format but nothing used it. The compiler's drawing step ([`drawing.rs`]) reverses a flagged path's contours before strokes and masks apply, so a layer with a flagged path is compiled as contours only, like a layer with a stroke or a mask. Not yet observed in the reference app."
 guesses = [
-  "The attribute reverses the path's own contour only; a component of a glyph that has flagged paths gets the reversed paths, and a flag on a component's shape is not read.",
+  "The attribute reverses the path's own contour only; a component of a glyph that has flagged paths gets the reversed paths. The same attribute on a component is read when it is decomposed or exported (`component.decompose`, `glyph.decomposeGlyph`); this command does not set it.",
   "A stroked path's stroke outline does not depend on the direction, so Reverse Paths changes nothing visible there.",
   "The canvas draws the stored direction; only export applies the flag.",
 ]

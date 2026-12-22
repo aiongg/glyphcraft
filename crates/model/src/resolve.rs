@@ -196,6 +196,9 @@ pub struct ResolvedGlyph {
 pub struct ResolvedComponent {
     pub base: String,
     pub transform: Affine,
+    /// Its contours run the other way ([`crate::Component::is_reversed`]), which `glyf` cannot
+    /// say: a glyph with such a component is written as contours.
+    pub reversed: bool,
 }
 
 impl ResolvedGlyph {
@@ -436,7 +439,7 @@ impl Font {
                             }
                             continue;
                         }
-                        out.components.push(ResolvedComponent { base: c.glyph.clone(), transform });
+                        out.components.push(ResolvedComponent { base: c.glyph.clone(), transform, reversed: c.is_reversed() });
                     }
                     Shape::Image(_) => {}
                     Shape::Raw(_) => undrawable += 1,
@@ -734,7 +737,7 @@ mod tests {
         let lines = a.contours[0].elements().iter().filter(|e| matches!(e, PathEl::LineTo(_))).count();
         assert_eq!(lines, 4);
         let b = r.glyphs.iter().find(|g| g.name == "B").unwrap();
-        assert_eq!(b.components, [ResolvedComponent { base: "A".into(), transform: Affine::translate((10.0, 20.0)) }]);
+        assert_eq!(b.components, [ResolvedComponent { base: "A".into(), transform: Affine::translate((10.0, 20.0)), reversed: false }]);
         assert!(r.notes.is_empty(), "{:?}", r.notes);
         assert!(matches!(f.resolve(&Target::Master("nope".into())), Err(ModelError::NoSuchMaster(_))));
     }

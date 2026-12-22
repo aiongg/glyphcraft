@@ -700,6 +700,7 @@ all five.
 | Contour direction | reversed for TTF | reversed for TTF | source direction | reversed for TTF |
 | Implied on-curve points (an on-curve point exactly between two off-curve points) | kept unless `--drop-implied-oncurves` | left out | n/a | left out, as fontc; the oracle harness passes the flag to fontmake |
 | Mixed contour+component glyph | decomposed | decomposed, or contours split off when preference is off | all decomposed (CFF) | decomposed; contours split off as fontc does with `preferSimpleGlyphs: false` |
+| A component with the reference's `reversePaths` attribute | attribute not read | attribute not read | n/a | the glyph is decomposed and the component's contours are reversed (`glyph.decomposeGlyph`) |
 | Flatten nested components | off, `-f` | source setting, flag overrides | n/a | off |
 | USE_MY_METRICS | static only, switchable | static only, no switch | n/a | static only |
 | IUP on gvar | on, `--no-optimize-gvar` | on, no switch, tolerance 0.5 | n/a | on, option |
