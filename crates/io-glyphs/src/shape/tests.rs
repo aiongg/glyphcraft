@@ -90,7 +90,10 @@ fn version_3_paths_and_nodes_are_fields() {
     assert_eq!(a.stroke_pos, Some(Dimension::Expression("-1".into())), "text stays text, counted as version 4 counts it");
     assert_eq!(a.line_cap_start, Some(3));
     assert_eq!(a.line_cap_end, None, "a number written as text stays as written");
-    assert!(a.extra.get(Family::Glyphs, "lineCapEnd").is_some() && a.extra.get(Family::Glyphs, "gradient").is_some());
+    assert!(a.extra.get(Family::Glyphs, "lineCapEnd").is_some());
+    let stops = &a.gradient.as_ref().unwrap().stops;
+    assert_eq!(stops.iter().map(|s| s.offset).collect::<Vec<_>>(), [0.0, 1.0], "a gradient with its stops on one line each is a field");
+    assert!(a.extra.get(Family::Glyphs, "gradient").is_none());
     assert_eq!(a.fill_color, Some(glyphcraft_model::Color::Rgba([1.0, 0.0, 0.0, 1.0])));
     // The format writes the start node last; the model keeps it first.
     let [last, first, second, third] = p.nodes.as_slice() else { panic!() };

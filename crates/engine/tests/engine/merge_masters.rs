@@ -315,12 +315,12 @@ fn cff_masters_make_a_cff2_font_that_draws_each_master() {
     let mut masters = Vec::new();
     for made in compile_masters(&family(), Flavour::Cff, &Options::default()).unwrap() {
         let (stem, wght) = match (made.source.master.as_str(), &made.source.intermediate) {
-            ("thin", None) => ("Thin", 100.0),
-            ("black", None) => ("Black", 900.0),
-            _ => ("Thin-{500}", 500.0),
+            ("thin", None) => ("Thin", Some(100.0)),
+            ("black", None) => ("Black", Some(900.0)),
+            _ => ("Thin-{500}", None),
         };
         std::fs::write(dir.join(format!("masters/{stem}.otf")), &made.compiled.bytes).unwrap();
-        masters.push((wght, made.compiled.bytes));
+        masters.extend(wght.map(|wght| (wght, made.compiled.bytes)));
     }
     let input = designspace(&dir, &[WEIGHT, SOURCES]);
     let finder = "masters/{stem}.otf";
@@ -336,15 +336,17 @@ fn cff_masters_make_a_cff2_font_that_draws_each_master() {
     let read = FontRef::new(&merged).unwrap();
     assert!(read.cff2().is_ok() && read.gvar().is_err() && read.hvar().is_ok());
     for (wght, master) in &masters {
-        // The layer's master has `b` alone.
-        let chars: &[char] = if *wght == 500.0 { &['b'] } else { &['a', 'o', 'b', 'd'] };
-        for c in chars {
-            let ((a, advance), (b, own_advance)) = (drawn(&merged, *c, *wght), drawn(master, *c, *wght));
+        for c in ['a', 'o', 'b', 'd'] {
+            let ((a, advance), (b, own_advance)) = (drawn(&merged, c, *wght), drawn(master, c, *wght));
             assert_eq!(a.len(), b.len(), "`{c}` at {wght}");
             let near = |x: f32, y: f32| (x - y).abs() <= 1.0;
             assert!(a.iter().zip(&b).all(|(p, q)| p.0 == q.0 && near(p.1, q.1) && near(p.2, q.2)), "`{c}` at {wght}: {a:?} and {b:?}");
             assert!(near(advance, own_advance), "`{c}` at {wght}: {advance} and {own_advance}");
         }
     }
+    // The layer's master is a sparse font without `cmap` and `hhea`; what it holds is the layer's `b`.
+    let (b, advance) = drawn(&merged, 'b', 500.0);
+    let corners: std::collections::BTreeSet<(i32, i32)> = b.iter().map(|p| (p.1 as i32, p.2 as i32)).collect();
+    assert_eq!((corners.into_iter().collect::<Vec<_>>(), advance), (vec![(0, 0), (0, 700), (250, 0), (250, 700)], 451.0), "{b:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

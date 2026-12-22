@@ -17,6 +17,7 @@ use write_fonts_052::tables::layout::{ClassDef, FeatureList, ScriptList};
 use write_fonts_052::types::F2Dot14;
 
 use crate::debug::Positions;
+use crate::dialect::Dialect;
 use crate::feature_variations::{settle_gpos, settle_gsub};
 use crate::lift::{Lifted, Scope};
 use crate::provider::{self, Provider};
@@ -36,6 +37,8 @@ struct Job<'a> {
     /// The files as written.
     sources: Loaded,
     lifted: Lifted,
+    /// What the tables fea-rs builds need after that.
+    dialect: Dialect,
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     names: &'a [String],
@@ -107,6 +110,9 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
     let mut lifted = crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
+    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits)
+        .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
+    lifted.settle(settled, &limits)?;
     if req.glyph_order.has_aliases() {
         let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, req.glyph_order, &limits)))?;
         lifted.replace_names(rewritten, &limits)?;
@@ -128,6 +134,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         files: lifted.files.clone(),
         sources: files,
         lifted,
+        dialect,
         resolved,
         names: req.glyph_order.names(),
         order: req.glyph_order,
@@ -327,11 +334,11 @@ impl Job<'_> {
         match self.mode {
             Mode::Validate | Mode::Unreachable => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
             Mode::FirstPass => {
-                return first_pass(tree, glyph_map, info, max, messages, convert, self.fixed.as_deref()).map(|f| Output::FirstPass(Box::new(f)));
+                return first_pass(tree, glyph_map, info, max, messages, convert, self).map(|f| Output::FirstPass(Box::new(f)));
             }
             Mode::Build => {}
         }
-        let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups);
+        let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups || self.dialect.extends());
         let provider = self.generated.map(|generated| Provider { generated });
         // One variation store for the code's variable values and the generated deltas.
         match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, provider.as_ref(), opts) {
@@ -373,8 +380,19 @@ impl Job<'_> {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
         }
-        let lookup_debug =
+        if let Some(gsub) = c.gsub.as_mut() {
+            self.dialect.finish_gsub(gsub).map_err(|why| not_written("GSUB", why))?;
+        }
+        if let Some(gpos) = c.gpos.as_mut() {
+            self.dialect.finish_gpos(gpos).map_err(|why| not_written("GPOS", why))?;
+        }
+        let mut lookup_debug =
             if self.debug_lookups { Some(crate::debug::build(tree, &c, &self.files, &self.sources, positions).map_err(|d| vec![d])?) } else { None };
+        for name in lookup_debug.iter_mut().flat_map(|d| d.gsub.iter_mut().chain(&mut d.gpos)).filter_map(|origin| origin.name.as_mut()) {
+            *name = self.dialect.lookup_name(name).to_string();
+        }
+        let recorded = self.dialect.recorded(&c, &self.files).ok_or_else(|| vec![crate::debug::unreadable()])?;
+        self.dialect.extend(&mut c, &recorded);
         if let (Some(generated), Some(gsub)) = (self.generated.filter(|g| !g.feature_variations.is_empty()), c.gsub.as_mut()) {
             crate::provider::order_feature_variations(gsub, generated);
         }
@@ -479,8 +497,8 @@ impl Job<'_> {
 
 /// The first pass fontc makes over the code before the feature writers run: `GSUB` alone, and
 /// what the writers read from the code (its language systems, its top-level features and their
-/// `# Automatic Code` markers, the classes of a `table GDEF` block). `fixed` is a static font's
-/// location, at which the code's feature variations are taken.
+/// `# Automatic Code` markers, the classes of a `table GDEF` block). For a static font the code's
+/// feature variations are taken at its location.
 fn first_pass(
     tree: &ParseTree,
     glyph_map: &GlyphMap,
@@ -488,7 +506,7 @@ fn first_pass(
     max: usize,
     mut messages: Vec<Diagnostic>,
     convert: &dyn Fn(&DiagnosticSet) -> Vec<Diagnostic>,
-    fixed: Option<&[F2Dot14]>,
+    job: &Job<'_>,
 ) -> Result<FirstPass, Vec<Diagnostic>> {
     let opts = Opts::new().compile_gpos(false).max_error_messages(max);
     let mut compilation = match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, None, opts) {
@@ -503,8 +521,11 @@ fn first_pass(
             return Err(messages);
         }
     };
-    if let Some(at) = fixed {
+    if let Some(at) = &job.fixed {
         settle_gsub(&mut compilation.gsub, at);
+    }
+    if let Some(gsub) = compilation.gsub.as_mut() {
+        job.dialect.finish_gsub(gsub).map_err(|why| not_written("GSUB", why))?;
     }
     let gsub = match compilation.gsub.as_mut().map(crate::overflow::dump_gsub).transpose() {
         Ok(bytes) => bytes,
@@ -519,7 +540,7 @@ fn first_pass(
     for statement in tree.typed_root().statements() {
         if let Some(system) = typed::LanguageSystem::cast(statement) {
             let system = (system.script().to_raw(), system.language().to_raw());
-            if !language_systems.contains(&system) {
+            if !language_systems.contains(&system) && !job.dialect.is_stand_in(system.1) {
                 language_systems.push(system);
             }
         } else if let Some(feature) = typed::Feature::cast(statement) {
@@ -531,6 +552,10 @@ fn first_pass(
         }
     }
     Ok(FirstPass { language_systems, features, gsub, gdef_classes, warnings: messages })
+}
+
+fn not_written(table: &str, why: String) -> Vec<Diagnostic> {
+    vec![Diagnostic::request(Severity::Error, format!("the {table} table could not be written: {why}"))]
 }
 
 fn glyph_class(class: GlyphClassDef) -> Option<GlyphClass> {
@@ -599,10 +624,14 @@ fn summarize(out: &mut Vec<FeatureSummary>, table: LayoutTable, scripts: &Script
     }
 }
 
+/// fea-rs's warning of a FontRevision without three decimals; [`crate::advice`] gives it with the value.
+const REVISION_DECIMALS: &str = "version number should have exactly three decimal places";
+
 /// fea-rs's messages with the path of the file each is in.
 fn convert(tree: &ParseTree, set: &DiagnosticSet, max: usize) -> Vec<Diagnostic> {
     set.diagnostics()
         .iter()
+        .filter(|d| d.text() != REVISION_DECIMALS)
         .take(max)
         .map(|d| {
             let file = tree.get_source(d.message.file).map(|s| s.path().to_string_lossy().into_owned()).unwrap_or_default();

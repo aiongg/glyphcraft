@@ -60,6 +60,8 @@ pub(crate) mod read_misc;
 pub mod read_otdata;
 pub mod read_var;
 pub mod var;
+#[cfg(test)]
+pub(crate) use var::tests::without_comments;
 
 use std::cell::Cell;
 use std::rc::Rc;

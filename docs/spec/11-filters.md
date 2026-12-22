@@ -300,8 +300,11 @@ How GlyphCraft runs it (our design, unconfirmed):
 
 - The map scales, then slants, about the origin, then translates.
 - The default origin is the baseline. A metrics origin sits at half the advance width.
-- `string` takes an export string in place of the other settings, so the dialog, an agent and
-  export run the same code. A missing `ScaleX` or `ScaleY` means 100; the writer writes each axis
+- `string` takes an export string in place of the other settings and gives what the export gives:
+  it slants, then scales, about x = 0 at the origin's height, leaves the points unrounded and
+  scales the advance (row `filter.customParameter.transformations`). A copied string therefore
+  lands elsewhere than the dialog's own settings when they scale horizontally, or scale
+  vertically and slant. A missing `ScaleX` or `ScaleY` means 100; the writer writes each axis
   that is not 100 and always writes `Origin`. `SlantCorrection:1` is Cursivy. `include` and
   `exclude` limit the glyphs; with neither `glyph` nor `glyphs`, every glyph is changed.
 - `LSB`, `RSB` and `Width` in a string change the metrics of each layer, as Transform Metrics

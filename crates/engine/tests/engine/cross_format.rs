@@ -15,8 +15,8 @@ use glyphcraft_io_ufo::designspace;
 use glyphcraft_io_ufo::ufo::{GLYPHS_LOST, SHAPE_LOSSES, ufo_layer_name};
 use glyphcraft_model::plist::{Array, Dict, Value};
 use glyphcraft_model::{
-    Anchor, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, Layer, Master, Param, Params, Properties, Settings,
-    Shape, UserData, axes, metric,
+    Anchor, Axis, AxisLabel, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, LangName, Layer, Master, Param, Params,
+    Properties, Settings, Shape, UserData, axes, metric,
 };
 
 include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
@@ -115,6 +115,19 @@ fn bent(pairs: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     if pairs.iter().all(|(u, d)| u == d) { Vec::new() } else { pairs }
 }
 
+/// Names in other languages by language: their order says nothing, and a designspace is written
+/// with them in designspaceLib's, by language.
+fn by_language(names: &[LangName]) -> Vec<LangName> {
+    let mut names = names.to_vec();
+    names.sort_by(|a, b| a.language.cmp(&b.language));
+    names
+}
+
+/// An axis's STAT labels, each with its names [`by_language`].
+fn axis_labels(a: &Axis) -> Vec<AxisLabel> {
+    a.labels.iter().map(|l| AxisLabel { names: by_language(&l.names), ..l.clone() }).collect()
+}
+
 /// The axes: names, tags, user ranges and maps, as the source states them or the reference's rules
 /// derive them.
 fn axes_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
@@ -131,8 +144,8 @@ fn axes_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
             diffs.push(format!("axis `{}`: range {before:?} → {after:?}", a.name));
         }
         for (what, same) in [
-            ("its name in other languages", a.label_names == b.label_names),
-            ("its STAT labels", a.labels == b.labels && a.ordering == b.ordering),
+            ("its name in other languages", by_language(&a.label_names) == by_language(&b.label_names)),
+            ("its STAT labels", axis_labels(a) == axis_labels(b) && a.ordering == b.ordering),
             ("its discrete values", a.values == b.values),
         ] {
             if !same {

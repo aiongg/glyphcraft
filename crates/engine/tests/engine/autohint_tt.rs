@@ -321,3 +321,54 @@ fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
         assert_eq!(counts(&s), [0, 0], "{command}");
     }
 }
+
+/// A brace layer halfway between masters whose top zones start at 700 and 600 is drawn 650 high: it
+/// reaches the top zone only when the zones are interpolated.
+#[test]
+fn hint_tt_autohint_glyph_interpolates_zones_only_between_masters_that_state_as_many() {
+    use glyphcraft_engine::model::plist::{Array, Dict, Number, Str};
+    let zones = |list: &[(&str, i64, i64)]| {
+        let items = list
+            .iter()
+            .map(|(name, position, size)| {
+                let mut d = Dict::new();
+                d.insert("name", Plist::String(Str::new(*name)));
+                d.insert("position", Plist::Number(Number::int(*position)));
+                d.insert("size", Plist::Number(Number::int(*size)));
+                Plist::Dict(d)
+            })
+            .collect();
+        Param::new("TTFZones", Plist::Array(Array { items, ..Default::default() }))
+    };
+    let (base, light_top, bold_top) = (("base", 0, -16), ("top", 700, 16), ("top", 600, 16));
+    for (bold_zones, snaps, warned) in [(vec![base, bold_top], 4, 0), (vec![base, bold_top, ("extra", 300, 10)], 2, 1)] {
+        let mut s = session();
+        s.edit("masters", |font| {
+            Arc::make_mut(&mut font.axes).push(Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() });
+            let masters = Arc::make_mut(&mut font.masters);
+            masters[0].location = vec![100.0];
+            let mut bold = masters[0].clone();
+            bold.id = "m02".into();
+            bold.name = "Bold".into();
+            bold.location = vec![900.0];
+            masters[0].params.0.push(zones(&[base, light_top]));
+            bold.params.0.push(zones(&bold_zones));
+            masters.push(bold);
+            let mut brace = Layer::new("m01", 300.0);
+            brace.id = "brace".into();
+            brace.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 220.0, 650.0))];
+            brace.info.attrs.coordinates = vec![Some(500.0)];
+            font.glyph_mut("l")?.layers.push(brace);
+            Ok(())
+        })
+        .unwrap();
+        let r = run(&mut s, "hint.tt.autohintGlyph", json!({"glyphs": ["l"], "layer": "brace"}));
+        let about =
+            r["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains("TTFZones and TTFStems differ in number")).count();
+        assert_eq!(about, warned, "{r}");
+        let glyph = s.font().unwrap().glyph("l").unwrap();
+        let hints = &glyph.layers.iter().find(|l| l.id == "brace").unwrap().info.hints;
+        // Two nodes at each edge that lies in a zone.
+        assert_eq!(hints.iter().filter(|h| h.kind() == Some("TTSnap")).count(), snaps, "{r}");
+    }
+}

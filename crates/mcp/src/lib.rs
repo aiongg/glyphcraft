@@ -896,7 +896,7 @@ mod tests {
         let mut s = server();
         let (is_error, text) = tool(&mut s, "interaction_begin", json!({"label": "Scale"}));
         assert!(!is_error, "{text}");
-        let (is_error, text) = tool(&mut s, "interaction_preview", json!({"command": "glyph.newGlyph", "params": {"name": "p"}}));
+        let (is_error, text) = tool(&mut s, "interaction_preview", json!({"command": "glyph.newGlyph", "params": {"name": "p.alt"}}));
         assert!(!is_error, "{text}");
         let (is_error, text) = tool(&mut s, "interaction_commit", json!({}));
         assert!(!is_error && text.contains("\"changed\":true"), "{text}");
@@ -1273,7 +1273,7 @@ mod tests {
         tool(&mut s, "run_command", json!({"command": "kerning.setPair", "params": {"left": "A", "right": "V", "value": -40}}));
         let by_id = format!("glyphcraft://kerning/{}", master["id"].as_str().unwrap());
         let kerning = read(&mut s, by_id.as_str());
-        assert_eq!(kerning["pairs"][0]["value"], -40);
+        assert_eq!(kerning["pairs"][0]["value"], -40.0);
         assert_eq!(kerning["truncated"], false);
         let name = master["name"].as_str().unwrap().replace(' ', "%20");
         assert_eq!(read(&mut s, format!("glyphcraft://kerning/{name}").as_str())["pairs"], kerning["pairs"]);

@@ -83,7 +83,7 @@ fn every_editor_kind_round_trips_its_value() {
     );
     round_trip(&mut s, "gasp Table", json!({"8": 2, "65535": 15}), |e| json!({"rows": e["rows"]}));
     round_trip(&mut s, "meta Table", json!([{"tag": "dlng", "data": "Latn"}]), |e| json!({"rows": e["rows"]}));
-    round_trip(&mut s, "Name Table Entry", json!("1 3 1 0x409; Trial"), |e| json!({"rows": e["rows"]}));
+    round_trip(&mut s, "Name Table Entry", json!("4 3 1 0x409; Trial"), |e| json!({"rows": e["rows"]}));
 
     // PANOSE names its values for Latin Text only.
     let panose = query(&mut s, "font.customParameters.editor", json!({"name": "panose", "value": [2, 0, 8]}));
@@ -92,7 +92,7 @@ fn every_editor_kind_round_trips_its_value() {
     let other = query(&mut s, "font.customParameters.editor", json!({"name": "panose", "value": [3]}));
     assert_eq!(other["digits"][2]["label"], "Digit 3");
     // A Name Table Entry with a gap in its words is refused.
-    let gap = json!({"name": "Name Table Entry", "rows": [{"nameId": "1", "platform": "", "encoding": "1", "language": "", "text": "x"}]});
+    let gap = json!({"name": "Name Table Entry", "rows": [{"nameId": "4", "platform": "", "encoding": "1", "language": "", "text": "x"}]});
     assert!(query(&mut s, "font.customParameters.encode", gap)["error"].is_string());
 }
 

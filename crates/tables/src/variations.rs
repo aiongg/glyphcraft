@@ -534,12 +534,13 @@ fn segment_maps_table(pairs: &[(f64, f64)]) -> SegmentMaps {
 
 /// The variation store and index map of the cross-axis mappings, following fontTools'
 /// `_add_avar`: deltas of `output − input` per axis at each normalised input location, the
-/// default location added when no mapping starts there.
+/// default location added when no mapping starts there. No index map when axis n's deltas are
+/// item n of the first subtable, where a reader looks without one.
 fn cross_axis_store(
     axes: &[FvarAxis],
     design_triples: &[(f64, f64, f64)],
     mappings: &[CrossAxisMapping],
-) -> Result<(write_fonts::tables::variations::ItemVariationStore, DeltaSetIndexMap)> {
+) -> Result<(write_fonts::tables::variations::ItemVariationStore, Option<DeltaSetIndexMap>)> {
     use glyphcraft_geom::variation::{VariationError, VariationModel};
     if mappings.len() > MAX_CROSS_AXIS_MAPPINGS {
         return Err(TablesError::TooLarge { what: "the cross-axis mapping count", limit: MAX_CROSS_AXIS_MAPPINGS });
@@ -606,11 +607,12 @@ fn cross_axis_store(
         ids.push(builder.add_deltas(row));
     }
     let (store, remap) = builder.build();
-    let map: DeltaSetIndexMap = ids
+    let indexes: Vec<u32> = ids
         .into_iter()
         .map(|id| remap.get(id).map_or(NO_VARIATION_INDEX, |v| (u32::from(v.delta_set_outer_index) << 16) | u32::from(v.delta_set_inner_index)))
         .collect();
-    Ok((store, map))
+    let implied = indexes.iter().zip(0u32..).all(|(index, axis)| *index == axis);
+    Ok((store, (!implied).then(|| indexes.into_iter().collect())))
 }
 
 /// The font with a new `avar` table.
@@ -654,7 +656,7 @@ pub fn build_avar(font: &SfntFont, options: &AvarOptions) -> Result<SfntFont> {
     let mut avar = Avar::new(segments);
     if !options.mappings.is_empty() {
         let (store, map) = cross_axis_store(&axes, &design_triples, &options.mappings)?;
-        avar.axis_index_map = NullableOffsetMarker::new(Some(map));
+        avar.axis_index_map = NullableOffsetMarker::new(map);
         avar.var_store = NullableOffsetMarker::new(Some(store));
     }
     let mut bytes = write_fonts::dump_table(&avar).map_err(|e| TablesError::invalid(format!("the avar table cannot be written: {e}")))?;

@@ -383,7 +383,9 @@ Output names and format lists: `compile.outputNaming`, `compile.outputFormats`.
 - Hinting: instructions travel as bytes (`compile.instructionBytes`).
 - Variable fonts and interpolatable masters refuse incompatible glyphs among those the export
   holds after Export, Keep and Remove Glyphs, read at the origin master, and among those they
-  draw as components at any depth, whose anchors may differ (`compatibility.exportBlocked`).
+  draw as components at any depth (`compatibility.exportBlocked`). Layers that differ only in
+  their anchors are no reason to refuse: the anchors vary over the layers that have them
+  (`compile.instanceLayoutInterpolation`).
 - A static instance between the masters refuses an incompatible glyph when the export holds it
   after those lists, uses it as a component at any depth, or reads it with a token of feature
   code or of a name. The glyph's own export flag does not matter. Any other glyph that does not
@@ -669,7 +671,7 @@ default for static export.
 | Which glyphs | Every glyph that has contours after decomposition. A composite keeps its components, so components that overlap each other stay (ufo2ft's `RemoveOverlapsFilter` skips glyphs without contours the same way). In CFF every glyph is decomposed first |
 | Where in the order | After decomposition, before cubic-to-quadratic conversion and the TrueType direction change (`compile.filterOrder`) |
 | Strokes and masks | Applied before, per layer, in shape order (`glyphcraft_compile::drawing`): such a glyph is contours only |
-| Result | The nonzero union of the closed contours, outer contours counter-clockwise; result points are not rounded until the glyph is written (rounding them first put intersection points a unit away from fontmake's in 22 more Oswald glyphs); points of the input that survive keep their exact place |
+| Result | The nonzero union of the closed contours, outer contours counter-clockwise; result points are not rounded until the glyph is written (rounding them first put intersection points a unit away from fontmake's in 22 more Oswald glyphs); points of the input that survive keep their exact place; where curves meet at their lowest point, nodes the engine adds at most a tenth of a unit from it are taken out again (a node where another segment crosses stays); a counter narrower than 1/512 unit is a gap from rounding the input and is filled |
 | Open paths | Left out, with a warning naming the glyph: the union takes closed paths only |
 | Failure and hangs | Each glyph runs on a worker thread with a 5 s limit (`glyphcraft_pathops::run_with_time_limit`; docs/plans/M3.md › M3.6, rule 8). A glyph that fails or runs out of time keeps its overlaps, and a warning names it. In the browser the union runs inline, without a limit. Two of the engine's endless loops are avoided before it runs: straight curves go in as lines, and a topology whose winding numbers do not fit together is built again from the input turned by a tiny angle. On a third kind the published engine's sweep never finishes: curves tangent at the start of a horizontal line, about once in 130,000 random cases on a coarse grid and never in the corpus. Our copy of the engine (`vendor/linesweeper`) stops it at a step limit, in the browser too, and the operation runs again on the input turned, as for winding numbers that do not fit; a glyph on which every turn stops fails as above (test `a_sweep_without_end_stops_and_runs_again_on_the_turned_input`) |
 | Oracle | Against fontc, GlyphCraft builds with overlaps kept. Against fontmake both sides remove them, and outlines that differ in their points are compared by rendered coverage ("coverage-equal", `docs/testing.md`) |
@@ -857,6 +859,16 @@ comparison allow-lists each difference for the corpus sources it shows in.
 | An automatic feature entry whose generator writes nothing for the font's glyphs (FeaLegacyName's `ss02`, which stores `sub a by a.ss01;` and has no `.ss02` glyph) | compiled as stored (both oracles) | regenerated at export and so left out | Update Features regenerates automatic entries at export (§ 2; the `font.features.update` guess on removed entries) |
 Macintosh name records stay off unless Export Mac Name Table Entries is on, as both oracles
 write them and against the handbook's default (the M2 decision, kept by M7 question 2).
+
+**Variable fonts against fontTools' `varLib` tests** (`crates/oracle/tests/varlib_expected.rs`, whose
+list of accepted differences names every case):
+
+- `STAT` is version 1.2, as fontc writes it; `varLib` writes 1.1. Only axis value format 4 needs 1.2, so
+  the table reads the same.
+- A source that cannot vary (one master, or every axis with one value) is refused as a variable font.
+  `varLib` writes an `fvar` axis of one value, and fontc builds a static font.
+- The default source of a designspace is the origin. A `Variable Font Origin` or `Variation Font Origin`
+  that glyphsLib left in a UFO's lib stays there and is not read.
 
 **Static instances against fontmake.** fontc builds no static instance, so fontmake is the oracle
 for their names. Over the corpus, the 135 instances that sit at a master and both compilers build (64 sources) give 1,678

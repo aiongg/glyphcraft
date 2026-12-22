@@ -12,7 +12,8 @@
 //! writes it with the shared name allocator. The font's location labels (a designspace's
 //! `<labels>`) are written as axis value format 4, each with a value for every axis; a label
 //! outside the variable font's region is left out, as fontTools' `varLib.stat.getStatLocations`
-//! does (MIT). No table when every variable font setting turns Export STAT Table off.
+//! does (MIT). The table is version 1.2, as fontc writes it; fontTools writes 1.1 where no value
+//! has format 4. No table when every variable font setting turns Export STAT Table off.
 //!
 //! Ported from fontc at commit 4504578c3f74c2739f7e55cae133bbfe773f6d8c (Apache-2.0, see
 //! `NOTICE`): the derivation from instances (`glyphs2fontir/src/stat.rs`, which follows

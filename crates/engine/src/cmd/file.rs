@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Recovered Document",
             [],
             None,
-            "{path: string, original?: string, title?: string, module?: id, params?: object, moduleSha256?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. module, params and moduleSha256: the format module original was opened through, its parameters and the SHA-256 of its file; original is read through it again, now and by file.reviewExternalChanges, and the document is view-only as it was. A warning says when original cannot be read, as when the module is gone or turned off or refuses the parameters (the work opens all the same, and the file is compared with nothing), and when the module is not the same file any more. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
+            "{path: string, original?: string, title?: string, module?: id, params?: object, moduleSha256?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. module, params and moduleSha256: the format module original was opened through, its parameters and the SHA-256 of its file; original is read through it again, now and by file.reviewExternalChanges, and the document is view-only as it was. A warning says when original cannot be read, as when the module is gone or turned off or refuses the parameters (the work opens all the same, and the file is compared with nothing), and when the module is not the same file any more. A copy of work on a file of a newer format version, or left by a newer version of the app, is view-only, as in file.open. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
             always,
             open_recovered
         ).files(const { &[FileParam::read("path"), FileParam::write("original")] }),
@@ -341,7 +341,7 @@ pub(super) fn changed_since_read(doc: &crate::DocState, path: &std::path::Path) 
     if doc.path.as_deref() != Some(path) {
         return false;
     }
-    let now = crate::io::document_stamp(path, &doc.saved, doc.file_format());
+    let now = doc.stamp_now();
     now.is_some() && (doc.recovered || now != doc.stamp)
 }
 
@@ -422,7 +422,20 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     let version_note = keep_version(s, &path, written);
     // The images first: a document written without them would name files that are not there.
     crate::image_carry::write(&writes)?;
-    let mut saved = io::save(written, &path, format)?;
+    let mut ufos = Vec::new();
+    let mut saved = match io::save_naming(written, &path, format, &mut ufos) {
+        Ok(saved) => saved,
+        Err(e) => {
+            // A save that failed halfway may have written some of them: the next one asks before it
+            // writes over them, as over the document's other files.
+            let doc = s.doc_mut()?;
+            if doc.path.as_ref() == Some(&path) && !ufos.is_empty() {
+                ufos.extend_from_slice(doc.written_ufos());
+                doc.set_ext(crate::WrittenUfos(ufos));
+            }
+            return Err(e);
+        }
+    };
     saved.losses.extend(left_out);
     saved.losses.extend(smart.dropped);
     saved.losses.extend(smart.losses);
@@ -433,6 +446,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     doc.font = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     doc.saved = font;
     let unsaved = doc.modified();
+    doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_file_format(format.source());
     if let Some(newer) = newer {
         doc.set_ext(crate::NewerFile { drop_accepted: newer.drop_accepted || format == io::SaveFormat::Native, ..newer });
@@ -1046,7 +1060,11 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     };
     // The native reader checks the font it returns; anything else in the recovery folder is refused.
     let bytes = crate::io::read_file(&copy)?;
-    let (font, mut warnings) = glyphcraft_format::load_reporting(&bytes)?;
+    // A copy a newer version of the app left is read as far as this build understands it.
+    let (font, mut warnings, copy_version) = glyphcraft_format::load_any_version(&bytes)?;
+    if let Some(version) = copy_version {
+        warnings.insert(0, format!("{}; it is view-only: Save As writes another file", crate::io::newer_than_this(version)));
+    }
     let free = original.filter(|path| super::shared::find_open(s, path).is_none());
     let mut through = through.filter(|_| free.is_some());
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.
@@ -1082,13 +1100,14 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
         _ => Vec::new(),
     };
     let beside = free.clone().filter(|p| crate::file_access::check_read(p).is_ok());
-    // The copy of work on a newer file holds that file's keys: it stays view-only, as it was.
+    // The copy of work on a newer file holds that file's keys: it stays view-only, as it was. So does
+    // a copy that is itself of a newer version.
     let newer = beside.as_deref().and_then(|p| glyphcraft_format::newer_version(&crate::io::read_file(p).ok()?));
     s.push_recovered(font, free, native, base, title.filter(|t| !t.trim().is_empty()));
     if let Some(through) = through {
         s.doc_mut()?.set_ext(through);
     }
-    if let Some(version) = newer {
+    if let Some(version) = newer.max(copy_version) {
         mark_newer(s.doc_mut()?, version);
     }
     if !glyph_data.is_empty() {

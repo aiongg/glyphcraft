@@ -443,6 +443,10 @@ impl KernSplitContext {
                 }
                 self.add_to(pair, &mut builder, &mut size, totals, budget)?;
             }
+            // Every rule was left out: no lookup, and no feature for the scripts.
+            if builder.glyph_pairs.is_empty() && builder.class_pairs.is_empty() {
+                continue;
+            }
             // The class tables are allocated when the lookup is built: their cells are counted
             // from the builder's subtables, before that.
             let cells = class_cells(&builder.builder, budget)?;

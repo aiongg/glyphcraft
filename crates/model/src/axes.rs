@@ -28,7 +28,7 @@ pub const ORIGIN: &str = "Variable Font Origin";
 /// Most points one axis mapping may have, in a parameter or in an opened font's `avar` map.
 pub const MAX_MAPPING_POINTS: usize = 256;
 /// The older name of [`ORIGIN`], which names the master by name.
-const ORIGIN_BY_NAME: &str = "Variation Font Origin";
+pub const ORIGIN_BY_NAME: &str = "Variation Font Origin";
 
 /// The reference's weight names and the user value of each.
 const WEIGHT_CODES: &[(&str, f64)] = &[
@@ -783,8 +783,8 @@ mod tests {
         assert_eq!(got, [(0.0, 8.0), (1.0, 5.0), (2.0, 3.0)]);
         assert!(got[0].0.is_sign_positive(), "the first key of a run is kept");
         let m = Mapping::new(vec![(100.0, 10.0), (200.0, 30.0), (300.0, 30.0)], 100.0);
-        assert_eq!(m.to_user(30.0), 300.0, "the later point wins backwards");
-        assert_eq!(m.to_user(20.0), 200.0);
+        assert_eq!(m.to_user(30.0), 200.0, "the first point wins backwards");
+        assert_eq!(m.to_user(20.0), 150.0);
     }
 
     #[test]

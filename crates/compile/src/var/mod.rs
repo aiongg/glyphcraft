@@ -949,29 +949,20 @@ fn drawn_into_masters(font: &Font, name: &str, base: &str) -> bool {
         })
 }
 
-/// The glyphs of `output` that are not compatible in every master of `designspace`, each with the
-/// differences found first. A glyph that is only drawn in others has to match in its outline; its
-/// anchors may differ, as they may in a static instance.
+/// The glyphs `output` draws whose shapes are not compatible in every master of `designspace`, each
+/// with the differences found first. Anchors may differ: each varies over the layers that have it.
 fn incompatible(
     font: &Font,
     designspace: &glyphcraft_interp::Designspace,
     output: &Output,
 ) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
-    use glyphcraft_interp::MismatchKind;
     let scope = glyphcraft_interp::MasterPairs { masters: designspace.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
     let mut out = Vec::new();
     for g in font.glyphs.iter().filter(|g| output.drawn.contains(&g.name)) {
         let sources = glyphcraft_interp::GlyphSources::of(font, designspace, &g.name)?;
-        let checked = glyphcraft_interp::compat::check_glyph(font, &sources, &scope);
-        let mut mismatches = checked.first_mismatch;
-        let stops = if output.exported.contains(&g.name) {
-            !checked.ok
-        } else {
-            mismatches.retain(|m| !matches!(m.kind, MismatchKind::AnchorCount { .. } | MismatchKind::AnchorName { .. }));
-            !mismatches.is_empty()
-        };
-        if stops {
-            out.push((g.name.clone(), mismatches));
+        let checked = glyphcraft_interp::compat::check_outlines(font, &sources, &scope);
+        if !checked.ok {
+            out.push((g.name.clone(), checked.first_mismatch));
         }
     }
     Ok(out)

@@ -16,6 +16,7 @@
 //! | `rsub … by NULL;`, `rsub …;` | refused, as fontTools' feaLib refuses it: a reverse substitution lookup has no way to delete a glyph |
 //! | a variable value `(…)` for a field of `hhea`, `vhea` or `OS/2` | written as spaces; the value is resolved by `var_values.rs` and set by [`Lifted::finish`], its deltas going to `MVAR` |
 //! | `VertOriginY g n;`, `VertAdvanceY g n;` in `table vmtx`, fixed or variable | written as spaces; [`Lifted::finish`] puts the value into [`Compiled::vmtx`] (a variable one resolved by `var_values.rs`) |
+//! | `pos base x a' y <anchor 250 450> mark @TOP;` | the same, the marks behind the marked base: `pos x a' @TOP' lookup inline_attachment_1 y;` |
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
@@ -51,20 +52,21 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::alias::Rewrites;
+use crate::dialect::{System, Systems};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::splice::{SpliceMap, Spliced};
 use crate::variations::Info;
 use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Location, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
-const MAX_STATEMENT_TOKENS: usize = 65_536;
+pub(crate) const MAX_STATEMENT_TOKENS: usize = 65_536;
 /// Most device tables in `LigatureCaretByDev` statements: each takes one of the placeholders.
 const MAX_DEVICE_CARETS: usize = 1_024;
 /// Most sizes (pixels per em) one device table spans.
 const MAX_DEVICE_SIZES: usize = 4_096;
 /// Most bytes of an anonymous block's text a warning quotes.
 const MAX_QUOTED: usize = 2_000;
-/// Most variable values in table blocks.
+/// Most variable values in table blocks, those a later statement replaces included.
 pub(crate) const MAX_TABLE_VARIABLES: usize = 4_096;
 /// Most locations one variable value lists.
 const MAX_SCALAR_LOCATIONS: usize = 1_024;
@@ -117,6 +119,8 @@ pub(crate) struct Lifted {
     spliced: SpliceMap,
     /// Per file whose production names were replaced, which happens last: where, in order.
     aliases: HashMap<String, Vec<Placed>>,
+    /// Per file [`crate::dialect`] rewrote, which happens before that: where, in order.
+    dialect: HashMap<String, Vec<Placed>>,
     /// Per file whose variable values were rewritten, which happens first: where, in order.
     values: HashMap<String, Vec<Placed>>,
     /// Per file whose text the statements changed after that: where, in order.
@@ -295,6 +299,7 @@ impl Lifted {
     /// `pos` in the rewritten text of `file` as an offset in the spliced text of `file`.
     fn unrewritten(&self, file: &str, pos: usize) -> usize {
         let pos = self.aliases.get(file).map_or(pos, |edits| source_of(edits, pos));
+        let pos = self.dialect.get(file).map_or(pos, |edits| source_of(edits, pos));
         let pos = self.edits.get(file).map_or(pos, |edits| source_of(edits, pos));
         self.values.get(file).map_or(pos, |edits| source_of(edits, pos))
     }
@@ -312,18 +317,31 @@ impl Lifted {
         Diagnostic { file, span, ..d }
     }
 
-    /// Replaces the text of some files by `rewritten`, keeping the places.
+    /// Replaces production names by the glyphs' own, keeping the places.
     pub(crate) fn replace_names(&mut self, rewritten: Rewrites, limits: &Limits) -> Result<(), Vec<Diagnostic>> {
+        self.aliases = self.rewrite_files(rewritten, limits)?;
+        Ok(())
+    }
+
+    /// Replaces what [`crate::dialect`] writes in another way, keeping the places.
+    pub(crate) fn settle(&mut self, rewritten: Rewrites, limits: &Limits) -> Result<(), Vec<Diagnostic>> {
+        self.dialect = self.rewrite_files(rewritten, limits)?;
+        Ok(())
+    }
+
+    /// Replaces the text of some files by `rewritten`; where each rewrite went, by file.
+    fn rewrite_files(&mut self, rewritten: Rewrites, limits: &Limits) -> Result<HashMap<String, Vec<Placed>>, Vec<Diagnostic>> {
         let mut texts = BTreeMap::new();
+        let mut places = HashMap::new();
         for (path, edits) in rewritten {
             let Some(text) = self.files.get(&path) else { continue };
             let edits = edits.into_iter().map(|(range, with)| Edit { range, with }).collect();
             let (text, placed) = rewrite(text, edits);
             texts.insert(path.clone(), Arc::from(text));
-            self.aliases.insert(path, placed);
+            places.insert(path, placed);
         }
         self.files = with_texts(&self.files, texts, limits)?;
-        Ok(())
+        Ok(places)
     }
 
     pub(crate) fn apply_hhea(&self, values: &mut MetricsValues) {
@@ -554,11 +572,11 @@ fn lift_spliced(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits,
 
 /// Where a statement stands in the code with its includes put in place: the position of the include
 /// statement in each file on the way from the root, then its own. These compare in code order.
-type Place = Vec<usize>;
+pub(crate) type Place = Vec<usize>;
 
 /// The place each file's text goes to: of the last include statement that names it, for a value stated
 /// twice is the later one's. The includes were followed once by the reader, so there is no circle.
-fn include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
+pub(crate) fn include_places(root: &str, files: &Loaded) -> HashMap<String, Place> {
     let mut places: HashMap<String, Place> = HashMap::from([(root.to_string(), Place::new())]);
     if files.len() < 2 {
         return places;
@@ -679,6 +697,19 @@ pub(crate) fn expand(from: &str, to: &str) -> Option<RangeNames> {
     let ends = RangeEnds::new(from, to)?;
     let counts = ends.first < ends.last && ends.width.is_some_and(|width| width > 0);
     Some(RangeNames { counts, digits: if counts { ends.differ } else { 0 }, names: ends.names().collect() })
+}
+
+/// The names a range written without spaces stands for: split at the hyphen with a glyph of
+/// the font on both sides, else at the first that gives two ends of one shape. `None` when it
+/// is no range, or could be more than one.
+pub(crate) fn split_range(order: &GlyphOrder, name: &str) -> Option<RangeNames> {
+    let splits = || name.match_indices('-').filter_map(|(at, _)| Some((name.get(..at)?, name.get(at + 1..)?)));
+    let known: Vec<(&str, &str)> = splits().filter(|(from, to)| order.has_name(from) && order.has_name(to)).take(2).collect();
+    match known.as_slice() {
+        [] => splits().find_map(|(from, to)| expand(from, to)),
+        [(from, to)] => expand(from, to),
+        _ => None,
+    }
 }
 
 /// The names of the glyph range from `from` to `to`, as the compiler reads it; `None` when the
@@ -842,8 +873,12 @@ struct Lifter<'a> {
     table_blocks: HashSet<&'static str>,
     /// The table fields given a variable value so far.
     variable_fields: HashSet<(Table, &'static str)>,
+    /// How many variable values the table blocks have given so far.
+    variables_read: usize,
     /// Where each file stands among the includes ([`include_places`]).
     places: HashMap<String, Place>,
+    /// The declared language systems, once looked for.
+    systems: Option<Systems>,
     /// Where the statement stands whose value each lifted table field has.
     field_places: HashMap<(Table, String), Place>,
     /// Where each `vmtx` statement stands, in the order they were read.
@@ -876,7 +911,7 @@ struct File<'a> {
     /// The `lookupflag` statement in force in each open block; empty for none.
     flags: Vec<Rc<str>>,
     /// The script and language the outermost open block's statements have set.
-    system: Option<(String, String)>,
+    system: Option<System>,
 }
 
 /// A glyph range in the tokens of a statement: those it takes, and what is written for it.
@@ -897,7 +932,9 @@ impl<'a> Lifter<'a> {
             anchors: HashMap::new(),
             table_blocks: HashSet::new(),
             variable_fields: HashSet::new(),
+            variables_read: 0,
             places: HashMap::new(),
+            systems: None,
             field_places: HashMap::new(),
             vmtx_places: Vec::new(),
             anonymous_places: Vec::new(),
@@ -912,6 +949,7 @@ impl<'a> Lifter<'a> {
                 files: files.clone(),
                 spliced: SpliceMap::default(),
                 aliases: HashMap::new(),
+                dialect: HashMap::new(),
                 values: HashMap::new(),
                 edits: HashMap::new(),
                 hhea: MetricsValues::default(),
@@ -1122,11 +1160,11 @@ impl Lifter<'_> {
     }
 
     /// Follows the statements that set the lookup flags in force: `lookupflag`, and `script`,
-    /// which clears them unless the block is at the script's default language already.
+    /// which clears them unless the script's default language is in force already.
     fn block_state(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
         let text = file.text;
         let Some((first, rest)) = tokens.split_first() else { return };
-        let tag = || rest.first().map_or("", |t| word(text, *t)).trim_end().to_string();
+        let tag = || rest.first().and_then(|t| crate::dialect::tag(word(text, *t)));
         match word(text, *first) {
             "lookupflag" if !file.flags.is_empty() => {
                 let flags = self.joined(file.path, text, tokens);
@@ -1135,18 +1173,29 @@ impl Lifter<'_> {
                 }
             }
             "script" => {
-                let system = Some((tag(), "dflt".to_string()));
-                if file.system != system {
-                    file.system = system;
+                let Some(system) = tag().map(|script| (script, Tag::new(b"dflt"))) else { return };
+                if self.system(file) != system {
                     file.flags.iter_mut().for_each(|flags| *flags = Rc::from(""));
                 }
+                file.system = Some(system);
             }
             "language" => {
-                let script = file.system.take().map_or_else(|| "DFLT".to_string(), |(script, _)| script);
-                file.system = Some((script, tag()));
+                let (script, _) = self.system(file);
+                file.system = tag().map(|language| (script, language)).or(file.system);
             }
             _ => {}
         }
+    }
+
+    /// The script and language in force in the open block: until a statement sets them, those of the
+    /// first language system declared before it.
+    fn system(&mut self, file: &File<'_>) -> System {
+        if let Some(system) = file.system {
+            return system;
+        }
+        let at = self.place(file.path, file.outer.unwrap_or(0));
+        let (files, places) = (self.files, &self.places);
+        self.systems.get_or_insert_with(|| Systems::read(files, places)).first_before(&at)
     }
 
     /// Whether `bytes` more of copied text fit; an error when they do not.
@@ -1395,7 +1444,7 @@ impl Lifter<'_> {
                     let (range, last) = match next(i) {
                         "-" => (expand(bare, next(i + 1).trim_start_matches('\\')), i + 1),
                         to if to.len() > 1 && to.starts_with('-') && !self.order.has_name(to) => (expand(bare, to.trim_start_matches('-')), i),
-                        _ if bare.contains('-') && !self.order.has_name(bare) => (self.split_range(bare), first),
+                        _ if bare.contains('-') && !self.order.has_name(bare) => (split_range(self.order, bare), first),
                         _ => continue,
                     };
                     let (Some(range), Some(end)) = (range, tokens.get(last).map(|t| t.end)) else { continue };
@@ -1433,19 +1482,6 @@ impl Lifter<'_> {
             }
         }
         out
-    }
-
-    /// The names a range written without spaces stands for: split at the hyphen with a glyph of
-    /// the font on both sides, else at the first that gives two ends of one shape. `None` when it
-    /// is no range, or could be more than one.
-    fn split_range(&self, name: &str) -> Option<RangeNames> {
-        let splits = || name.match_indices('-').filter_map(|(at, _)| Some((name.get(..at)?, name.get(at + 1..)?)));
-        let known: Vec<(&str, &str)> = splits().filter(|(from, to)| self.order.has_name(from) && self.order.has_name(to)).take(2).collect();
-        match known.as_slice() {
-            [] => splits().find_map(|(from, to)| expand(from, to)),
-            [(from, to)] => expand(from, to),
-            _ => None,
-        }
     }
 
     /// A field of `hhea`, `vhea` or `OS/2` given as a variable value: `keyword (…)`.
@@ -1541,7 +1577,8 @@ impl Lifter<'_> {
     }
 
     fn room_for_variable(&mut self, path: &str, span: Range<usize>) -> bool {
-        let room = self.out.variables.len() < MAX_TABLE_VARIABLES;
+        let room = self.variables_read < MAX_TABLE_VARIABLES;
+        self.variables_read = self.variables_read.saturating_add(1);
         if !room {
             self.error(path, span, format!("the code has more than {MAX_TABLE_VARIABLES} variable values in table blocks"));
         }
@@ -1639,7 +1676,14 @@ impl Lifter<'_> {
             coordinate.starts_with('@') || coordinate.ends_with(['+', '-'])
         });
         if !records && !named_or_nudged && scope.at.is_none() {
-            return Ok(None);
+            // One that is the same everywhere is a plain number, as for feaLib; fea-rs 1.0.0 gives
+            // it deltas of zero. What is wrong with a value is left for fea-rs to say.
+            let same = scope.info.and_then(|info| {
+                let scalar = parse_scalar(text, inner, &self.locations).ok()?;
+                let (_, value) = scalar.values.first()?;
+                (scalar.values.iter().all(|(_, v)| v == value) && info.resolve_scalar(&scalar).is_ok()).then(|| value.to_string())
+            });
+            return Ok(same);
         }
         let scalars =
             if records { parse_records(text, inner, per_location, &self.locations)? } else { vec![parse_scalar(text, inner, &self.locations)?] };
@@ -2391,7 +2435,10 @@ impl Lifter<'_> {
         let kind = word(text, keyword);
         let cursive = kind == "cursive";
         let (base, clauses_start) = sequence(body, 0);
-        let Some(target) = base.first().copied() else { return false };
+        // The glyph the mark attaches to is the marked one of several (`base x a' y`), the glyphs
+        // around it its context.
+        let marked_base = base.iter().rposition(|g| g.marked);
+        let Some(target) = base.get(marked_base.unwrap_or(0)).copied() else { return false };
 
         // The anchors, and for mark attachment the mark class after each.
         let mut classes: Vec<(Tok, bool)> = Vec::new();
@@ -2490,7 +2537,15 @@ impl Lifter<'_> {
         };
         file.edits.push(Edit { range: outer..outer, with: lookup });
         file.edits.push(Edit { range: keyword.start..keyword.end, with: blank(kind) });
-        file.edits.push(Edit { range: first_clause.start..last_clause.end, with: format!("{input}lookup {name}{}", line_breaks(replaced)) });
+        let applied = format!("{input}lookup {name}");
+        match marked_base.and_then(|i| base.get(i.saturating_add(1))) {
+            // The marks follow the glyph they attach to, before the rest of its context.
+            Some(next) => {
+                file.edits.push(Edit { range: next.first.start..next.first.start, with: format!("{applied} ") });
+                file.edits.push(Edit { range: first_clause.start..last_clause.end, with: format!(" {}", line_breaks(replaced)) });
+            }
+            None => file.edits.push(Edit { range: first_clause.start..last_clause.end, with: format!("{applied}{}", line_breaks(replaced)) }),
+        }
         true
     }
 }

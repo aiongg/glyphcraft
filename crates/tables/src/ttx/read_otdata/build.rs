@@ -207,7 +207,7 @@ pub(crate) struct Compiler<'a> {
 }
 
 /// Compiles table element `element` whose layout in the schema is named `class` (`GSUB`,
-/// `HVAR`…).
+/// `HVAR`…). An error names the table: the fields and values it speaks of occur in several.
 pub(crate) fn compile_layout(class: &str, element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Vec<u8>> {
     let compile = || {
         let mut c = Compiler::new(ctx, font);
@@ -220,6 +220,7 @@ pub(crate) fn compile_layout(class: &str, element: &Element, ctx: &ReadContext, 
     };
     compile().map_err(|e| match e {
         TablesError::Overflow(_) => TablesError::Overflow(format!("an offset in the '{class}' table does not fit its field")),
+        TablesError::Invalid(m) => TablesError::Invalid(format!("the '{class}' table cannot be compiled: {m}")),
         other => other,
     })
 }

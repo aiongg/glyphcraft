@@ -459,6 +459,7 @@ milestone = "M8"
 summary = "`script TAG;` inside a feature block switches the current script, resets the language to dflt and the lookup flag to 0, and lasts until the next script statement or the end of the feature. Not allowed in standalone lookups, aalt or size. fea-rs: yes (script_stmt_scope, repeated_script_stmt tests; errors for use in a standalone lookup)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.b.ii"
 status = "docs"
+notes = "A script statement that names the script and default language in force (from the start of the block, those of the first languagesystem by tag) keeps the lookup flag and still ends the lookup, as feaLib has it; fea-rs 1.0.0 does neither, crates/fea/src/dialect.rs makes up for it. Inside a lookup block of a feature, `script` and `language` begin a new lookup, and the block's name is that of its last rules."
 
 [[behavior]]
 id = "fea.language"
@@ -467,6 +468,7 @@ milestone = "M8"
 summary = "`language TAG;` switches the current language within the current script; following rules are registered only there. By default the language also inherits the default lookups collected so far. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.b.ii"
 status = "docs"
+notes = "Several languages in one statement (`language DEU FRA;`, an extension of the reference app) get the same rules; `dflt` stands alone. A language takes the default lookups there are by then, those before any script or language statement too when the script's default language is declared, and again when it is named again; `exclude_dflt` also takes out what an earlier statement of the block took. Without a script statement the script is that of the first languagesystem by tag. All as feaLib has it but one case: `exclude_dflt` for a declared language whose script has no declared default language (`languagesystem DFLT dflt; languagesystem latn DEU;`) leaves out the rules before any script statement, which feaLib keeps."
 
 [[behavior]]
 id = "fea.language.defaultInheritance"
@@ -580,6 +582,7 @@ milestone = "M8"
 summary = "`lookup LABEL useExtension { ... }` wraps the lookup in the GSUB or GPOS extension type so 32-bit offsets are used and its data is kept together; references to it need no keyword. fea-rs: yes (lookup_extension, useExtension tests)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.e"
 status = "docs"
+notes = "The rules of an extension lookup count for `aalt` and for the inferred GDEF classes, which fea-rs 1.0.0 leaves out."
 
 [[behavior]]
 id = "fea.lookupReference"
@@ -604,6 +607,7 @@ milestone = "M8"
 summary = "All markClass statements must come before the first rule that uses any mark class, and mark classes used in one lookup must not share glyphs. Classes are numbered in order of their first definition. fea-rs: yes for the disjointness check; a rule before the markClass statement that defines its class is an error (undefined mark class) (tests in crates/fea)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.f"
 status = "docs"
+notes = "GlyphCraft refuses a markClass statement that adds to a class an earlier rule or lookupflag uses: fea-rs gives that rule the marks defined so far, feaLib all of them. A statement for a class not used yet may follow a rule."
 
 [[behavior]]
 id = "fea.markClass.gdefInference"
@@ -642,6 +646,7 @@ milestone = "M8"
 summary = "`sub [a b c] by x;` replaces every member of the class with the same glyph. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §5.a format B"
 status = "docs"
+notes = "A replacement class of one glyph is that glyph, for a single target too."
 
 [[behavior]]
 id = "fea.gsub1.classByClass"
@@ -730,6 +735,7 @@ milestone = "M8"
 summary = "`sub [a e n] d' by d.alt;` with exactly one marked glyph or class creates the single substitution lookup implicitly. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §5.f.i examples 2-3"
 status = "docs"
+notes = "A rule for a class or several ligatures of which an earlier in-line rule of the lookup makes something else gets an in-line lookup of its own, as in feaLib; fea-rs 1.0.0 would apply one that does not fit (crates/fea/src/dialect.rs). Rules in a file included in the block are not compared with those around the include statement. `sub x a' from [b c];`, for one glyph, makes an in-line alternate lookup, as in feaLib; `aalt` does not collect its glyphs."
 
 [[behavior]]
 id = "fea.gsub6.inlineLigature"
@@ -771,6 +777,7 @@ milestone = "M8"
 summary = "`rsub [a e n] d' by d.alt;` (`reversesub` is the long spelling) uses the chaining syntax but allows exactly one marked glyph or class and only a single substitution; it is applied from the end of the run backwards. fea-rs: yes for the in-line form (rsub tests); explicit lookup references in rsub rules are rejected."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §5.h"
 status = "docs"
+notes = "A rule without context may leave out the mark (`rsub a by b;`), as in feaLib."
 
 [[behavior]]
 id = "fea.gsub8.null"
@@ -938,7 +945,8 @@ milestone = "M8"
 summary = "Mark-to-base, mark-to-ligature and mark-to-mark rules become contextual by adding glyphs before the leading keyword, after the base, or after the last mark clause. At least one mark class must be marked; all marked mark classes merge into one input class. fea-rs: no, a parse error; GlyphCraft writes the attachment as a named lookup before the enclosing block and applies it from a chaining rule at the merged class (H2.ot.3, crates/fea/src/lift.rs)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §6.h.v"
 status = "docs"
-guesses = ["A rule that marks the base or another glyph but no mark class (§6.h.iii example 4) takes all its mark classes as the input class.", "Each contextual mark rule gets its own lookup holding every mark clause, marked or not, written before the enclosing feature or lookup block with the lookupflag in force at the rule.", "A lookup block inside a feature block starts with the feature's lookupflag."]
+notes = "With the whole context behind the keyword (`pos base x a' y <anchor 0 0> mark @TOP;`, from AFDKO's own test files) the marked glyph is the base."
+guesses = ["The marks of a rule with its context behind `base` come right behind the marked base, before the glyphs written after it: anywhere else the attachment could never apply.", "A rule that marks the base or another glyph but no mark class (§6.h.iii example 4) takes all its mark classes as the input class.", "Each contextual mark rule gets its own lookup holding every mark clause, marked or not, written before the enclosing feature or lookup block with the lookupflag in force at the rule.", "A lookup block inside a feature block starts with the feature's lookupflag."]
 
 [[behavior]]
 id = "fea.gpos8.ignore"

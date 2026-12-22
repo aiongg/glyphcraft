@@ -965,10 +965,10 @@ mod single {
         Ok(out.iter().map(Single::write).collect())
     }
 
-    /// otlLib's `buildSinglePos` on the merged values: one format 1 subtable per value shared by
-    /// enough glyphs, one format 2 subtable for the rest, each glyph left alone in a subtable of
-    /// its own; largest first. (fontTools keeps only the last glyph of a lone leftover value;
-    /// every glyph is kept here.)
+    /// otlLib's `buildSinglePos` on the merged values: one format 1 subtable per value large
+    /// enough or shared by enough glyphs, one format 2 subtable for the rest of each value format,
+    /// each glyph left alone in a subtable of its own; largest first. (fontTools keeps only the
+    /// last glyph of a lone leftover value; every glyph is kept here.)
     fn rebuild(merged: &Single) -> Vec<Single> {
         let mut keys: Vec<Vr> = Vec::new();
         let mut by_key: HashMap<Vr, Vec<u16>> = HashMap::new();
@@ -983,22 +983,25 @@ mod single {
         let mut handled = std::collections::HashSet::new();
         for k in &keys {
             let glyphs = by_key.get(k).cloned().unwrap_or_default();
-            if glyphs.len() * (k.mask & 0x000F).count_ones() as usize > 5 {
+            // In 16-bit words: one per number, three more per variation index.
+            let size = (k.mask & 0x000F).count_ones() + 3 * (k.mask & DEVICE_BITS).count_ones();
+            if glyphs.len().saturating_mul(size as usize) > 5 {
                 result.push(subtable(&glyphs.iter().map(|g| (*g, *k)).collect::<Vec<_>>()));
                 handled.insert(*k);
             }
         }
-        // Every key shares the one value format of the merged subtable.
-        let rest: Vec<Vr> = keys.iter().filter(|k| !handled.contains(*k)).copied().collect();
-        if rest.len() > 1 {
+        // The fields that vary are part of a value's format.
+        let mut by_format: BTreeMap<u16, Vec<Vr>> = BTreeMap::new();
+        for k in keys.iter().filter(|k| !handled.contains(*k)) {
+            by_format.entry(k.mask).or_default().push(*k);
+        }
+        for rest in by_format.values() {
             let mut items: Vec<(u16, Vr)> = rest.iter().flat_map(|k| by_key.get(k).into_iter().flatten().map(|g| (*g, *k))).collect();
-            items.sort_by_key(|(g, _)| *g);
-            result.push(subtable(&items));
-        } else {
-            for k in &rest {
-                for g in by_key.get(k).into_iter().flatten() {
-                    result.push(subtable(&[(*g, *k)]));
-                }
+            if rest.len() > 1 {
+                items.sort_by_key(|(g, _)| *g);
+                result.push(subtable(&items));
+            } else {
+                result.extend(items.iter().map(|item| subtable(std::slice::from_ref(item))));
             }
         }
         result.sort_by_key(|s| (std::cmp::Reverse(s.glyphs.len()), s.glyphs.first().copied().unwrap_or(0)));

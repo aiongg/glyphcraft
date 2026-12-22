@@ -16,12 +16,10 @@ use glyphcraft_model::{Font, Instance, Master, Param, Params};
 
 use crate::{InterpError, MAX_AXES, MAX_MAPPING_POINTS, MAX_SOURCES, MAX_VIRTUAL_MASTERS};
 
-pub use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, ORIGIN, VIRTUAL_MASTER};
+pub use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, VIRTUAL_MASTER};
 
 /// The variable font setting parameter that lists the masters left out of that font, by name.
 pub const DISABLE_MASTERS: &str = "Disable Masters";
-/// The older name of [`ORIGIN`], which names the master by name.
-pub const ORIGIN_BY_NAME: &str = "Variation Font Origin";
 /// The font parameter that leaves instances outside the axis ranges out of the export.
 pub const IGNORE_OUT_OF_BOUNDS: &str = "Ignore out of bounds instances";
 /// The font parameter that widens the compatibility check to every master (on) or hides the

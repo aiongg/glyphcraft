@@ -268,7 +268,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
     (&["Color Palettes"], split(Use::First(FONT_MASTER), Use::First(EVERY_LEVEL))),
     (&["Master Color"], when(both(Use::First(MASTER)), "while a Color Layers parameter is on; otherwise only the editor shows it")),
     (&["Link Metrics With First Master", "Link Metrics With Master", "opticalOffset"], both(Use::First(MASTER))),
-    (&["glyphOrder", "Propagate Anchors"], split(Use::First(FONT), Use::First(FONT_EXPORT))),
+    (&["glyphOrder", "Propagate Anchors", "unfilledLoops"], split(Use::First(FONT), Use::First(FONT_EXPORT))),
     // Interpolation and variable fonts.
     (&["Axis Location"], split(Use::Every(MASTER.with(EXPORT)), Use::Every(MASTER))),
     (&["Axis Mappings", "Variable Font Origin", "Variation Font Origin"], split(Use::First(FONT), Use::First(FONT_EXPORT))),

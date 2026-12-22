@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use crate::merge::{MergeOptions, merge};
 use crate::sfnt::{Flavour, SfntFont};
 use crate::transform::{TransformOptions, transform};
-use crate::ttx::{DumpOptions, ImportOptions, dump, import};
+use crate::ttx::{DumpOptions, ImportOptions, dump, import, without_comments};
 
 fn corpus() -> Option<PathBuf> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../corpus/fonttools/Tests");
@@ -59,10 +59,11 @@ fn tables_of(text: &str) -> BTreeMap<String, String> {
     out
 }
 
-/// The names of the tables of `expected` (but `skip`) that `font` dumps differently.
+/// The names of the tables of `expected` (but `skip`) that `font` dumps differently, comments
+/// aside: a dump may leave them out (`docs/spec/20-cli.md`, how `dump` is checked).
 fn differing(font: &SfntFont, expected: &str, skip: &[&str]) -> Vec<String> {
-    let got = tables_of(&dump(font, &DumpOptions::default()).unwrap());
-    let want = tables_of(expected);
+    let got = tables_of(&without_comments(&dump(font, &DumpOptions::default()).unwrap()));
+    let want = tables_of(&without_comments(expected));
     assert!(!want.is_empty(), "no tables read from the expected dump");
     want.iter().filter(|(name, body)| !skip.contains(&name.as_str()) && got.get(*name) != Some(*body)).map(|(name, _)| name.clone()).collect()
 }
@@ -119,7 +120,10 @@ fn header_extremes_are_recalculated_for_truetype_cff_and_empty_glyphs() {
 fn merging_the_two_cff_fonts_gives_the_reference_font() {
     let Some(root) = corpus() else { return };
     let font = |name: &str| from_ttx(Flavour::Cff, &text_of(&root, &format!("merge/data/{name}.ttx"))).unwrap();
-    let merged = merge(&[font("CFFFont1"), font("CFFFont2")], &MergeOptions::default()).unwrap();
+    let mut merged = merge(&[font("CFFFont1"), font("CFFFont2")], &MergeOptions::default()).unwrap();
+    // The merged table is subroutinised again (`merge/cff.rs`); the reference leaves it expanded.
+    let expanded = glyphcraft_cff::subr::desubroutinize_table(merged.get(*b"CFF ").unwrap(), false).unwrap();
+    merged.insert(*b"CFF ", expanded);
     // `head` carries the time of the merge and the checksum of the reference's file.
     let differences = differing(&merged, &text_of(&root, "merge/data/CFFFont_expected.ttx"), &["head"]);
     assert_eq!(differences, Vec::<String>::new());

@@ -16,7 +16,8 @@
 //! Drawing attributes ([`ShapeAttrs`]): `strokeWidth`, `strokeHeight` and `strokePos` (a number,
 //! or text), `lineCapStart`, `lineCapEnd`, `lineJoin`, `fill`, `fillColor` and `strokeColor`
 //! (red, green, blue, alpha), `color` (a label), `mask`, `reversePaths`, `hidden`, `opacity`.
-//! Gradients, shadows, compositing, shape-group membership and unknown keys stay as stored values.
+//! `gradient`, `shadow` and `shadowIn` are fields too (the `paint` module). Compositing,
+//! shape-group membership and unknown keys stay as stored values.
 //!
 //! As elsewhere, a key becomes a field only when writing the field back says the same
 //! ([`crate::same_value`]); a key at its default (`alignment = 0`, `locked = 0`) stays in `Extra` and is

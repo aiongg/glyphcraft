@@ -422,6 +422,7 @@ guesses = [
   "A variable export checks compatibility only for the glyphs left after Export, Keep and Remove Glyphs, so a work-in-progress glyph listed in Remove Glyphs does not stop it; the handbook applies the lists to the export without saying whether the check runs before or after them.",
   "A static instance between the masters is refused for an incompatible glyph that Remove Glyphs leaves out only when an exported glyph has it as a component or a token reads it.",
   "An incompatible glyph that does not export stops an export in which an exported glyph has it as a component, where fontmake's instancer draws it from one source; settle by exporting an instance of such a composite from the reference app.",
+  "Layers whose shapes match and whose anchors differ do not stop an export: a static instance gets the anchors every layer has, a variable font varies each over the layers that have it, with a warning. An export from the reference app of a font with an anchor missing in one master would settle it.",
 ]
 
 [[command]]

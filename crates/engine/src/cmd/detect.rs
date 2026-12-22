@@ -34,6 +34,7 @@ use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::Rc;
 
 use glyphcraft_components::AnchorCache;
 use glyphcraft_components::compose;
@@ -142,6 +143,15 @@ fn suffix_case(name: &str) -> Option<Case> {
     })
 }
 
+/// The suffixes of `name`, each once with how often it comes.
+fn suffix_counts(name: &str) -> Vec<(&str, usize)> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for suffix in name.split('.').skip(1) {
+        *counts.entry(suffix).or_default() += 1;
+    }
+    counts.into_iter().collect()
+}
+
 /// Components a base must hold itself before it stops serving as part of a larger glyph.
 const COMPOSITE_PARTS: usize = 2;
 
@@ -152,13 +162,19 @@ struct Base<'f> {
     order: usize,
     layer: &'f Layer,
     contours: Vec<Contour>,
+    /// The same number for every base with these very contours: they match the same paths.
+    outline: usize,
     nodes: usize,
     /// The signature of every contour, sorted.
     sigs: Vec<Signature>,
+    /// [`suffix_counts`] of the name.
+    suffixes: Vec<(&'f str, usize)>,
     comb: bool,
     /// The glyph database calls it a mark (a spacing one such as `psilivaria` too).
     mark: bool,
     case: Option<Case>,
+    /// A suffix gives `case` ([`suffix_case`]), not the glyph database.
+    case_by_suffix: bool,
     unicodes: &'f [u32],
     /// The glyph database gives the glyph a canonical decomposition.
     decomposes: bool,
@@ -199,6 +215,13 @@ fn sorted_sigs(contours: &[Contour]) -> Vec<Signature> {
     sigs
 }
 
+/// What the matcher reads of a contour: whether it is closed, and each node's position and kind.
+type OutlineKey = Vec<(bool, Vec<(u64, u64, PKind)>)>;
+
+fn outline_key(contours: &[Contour]) -> OutlineKey {
+    contours.iter().map(|c| (c.closed, c.nodes.iter().map(|n| (n.point.x.to_bits(), n.point.y.to_bits(), n.kind)).collect())).collect()
+}
+
 /// The signature of the contour the matcher places first: the one with the most nodes.
 fn key_sig(contours: &[Contour]) -> Option<Signature> {
     let (_, c) = contours.iter().enumerate().max_by_key(|(i, c)| (c.nodes.len(), Reverse(*i)))?;
@@ -228,6 +251,7 @@ impl<'f> Bases<'f> {
         let mut by_key: HashMap<Signature, Vec<usize>> = HashMap::new();
         let mut by_name: HashMap<&'f str, usize> = HashMap::new();
         let mut by_unicode: HashMap<u32, Vec<usize>> = HashMap::new();
+        let mut outlines: HashMap<OutlineKey, usize> = HashMap::new();
         for (order, g) in font.glyphs.iter().enumerate() {
             let Some(layer) = g.layers.iter().find(|l| l.id == id) else { continue };
             let Some((contours, nodes)) = base_outline(layer) else { continue };
@@ -240,16 +264,22 @@ impl<'f> Bases<'f> {
             let name = g.name.as_str();
             let unicodes = g.unicodes.as_slice();
             let info = data.lookup(name, unicodes);
+            let by_suffix = suffix_case(name);
+            let next = outlines.len();
+            let outline = *outlines.entry(outline_key(&contours)).or_insert(next);
             list.push(Base {
                 name,
                 order,
                 layer,
                 sigs: sorted_sigs(&contours),
                 contours,
+                outline,
+                suffixes: suffix_counts(name),
                 nodes,
                 comb: is_comb(data, name),
                 mark: info.category.as_ref().is_some_and(|c| c.value == Category::Mark),
-                case: suffix_case(name).or(info.case.as_ref().map(|c| c.value)),
+                case: by_suffix.or(info.case.as_ref().map(|c| c.value)),
+                case_by_suffix: by_suffix.is_some(),
                 unicodes,
                 decomposes: decomposition(data, name, unicodes, &info, true).is_some(),
                 rank: rank(data, name, nodes, order),
@@ -773,10 +803,10 @@ fn preference(base: &Base, latin_copy: bool, anchors: u8, target: &str, suffixes
     // is lowercase and would beat `macronsubcomb` in `blinebelow`.
     let case_fit = match (base.case, recipe.case) {
         (Some(a), Some(b)) if a != b => 2,
-        (Some(_), Some(_)) if suffix_case(base.name).is_some() => 0,
+        (Some(_), Some(_)) if base.case_by_suffix => 0,
         _ => 1,
     };
-    let extra = base.name.split('.').skip(1).filter(|s| !suffixes.contains(s)).count();
+    let extra: usize = base.suffixes.iter().filter(|(s, _)| !suffixes.contains(s)).map(|(_, n)| n).sum();
     (latin_copy, anchors, !recipe.holds(base), Reverse(named_len(base.name, target)), case_fit, extra, !base.comb, at.hypot().round(), base.rank)
 }
 
@@ -1072,7 +1102,7 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
     let Target { slots, contours, nodes, rank, candidates } = t;
     let mut list: Vec<&Base> = candidates.iter().filter(|&&b| !bases.composite_for(b, nodes)).filter_map(|&b| bases.list.get(b)).collect();
     let mut recipe_of: Option<Recipe> = None;
-    list.sort_by_key(|b| (Reverse(b.nodes), Reverse(named_len(b.name, name)), !b.comb, b.rank));
+    list.sort_by_cached_key(|b| (Reverse(b.nodes), Reverse(named_len(b.name, name)), !b.comb, b.rank));
     let mut tried = vec![false; list.len()];
 
     // The contours not claimed yet, and their positions in `contours`.
@@ -1080,6 +1110,8 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
     let mut alive: Vec<Contour> = contours.clone();
     let mut alive_at: Vec<usize> = (0..contours.len()).collect();
     let mut entries: Vec<(Vec<usize>, Component)> = Vec::new();
+    // Where each outline ([`Base::outline`]) lies in `alive`: many glyphs may be drawn alike.
+    let mut matches: HashMap<usize, Rc<Vec<Match>>> = HashMap::new();
     for k in 0..list.len() {
         if *work == 0 || alive.is_empty() {
             break;
@@ -1088,10 +1120,13 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
         if !spend(work, sigs.len()) || !sub_multiset(&base.sigs, &sigs) {
             continue;
         }
-        let found = match_outline_within(&base.contours, &alive, opts, work);
+        let mut find = |b: &Base, work: &mut usize| {
+            Rc::clone(matches.entry(b.outline).or_insert_with(|| Rc::new(match_outline_within(&b.contours, &alive, opts, work))))
+        };
+        let found = find(base, work);
         let Some(first) = found.first() else { continue };
         let paths = covered(first);
-        let mut twins: Vec<(&Base, Vec<Match>)> = vec![(base, found)];
+        let mut twins: Vec<(&Base, Rc<Vec<Match>>)> = vec![(base, Rc::clone(&found))];
         for j in k.saturating_add(1)..list.len() {
             let (Some(&twin), Some(false)) = (list.get(j), tried.get(j).copied()) else { continue };
             if twin.sigs != base.sigs {
@@ -1100,7 +1135,7 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
             if !spend(work, 1) {
                 break;
             }
-            let theirs = match_outline_within(&twin.contours, &alive, opts, work);
+            let theirs = find(twin, work);
             if !theirs.first().is_some_and(|m| covered(m) == paths) {
                 continue;
             }
@@ -1110,8 +1145,8 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
             twins.push((twin, theirs));
         }
         let mut best = 0;
-        // Each twin's suffixes are compared with the glyph's below.
-        let compares = twins.iter().fold(0usize, |n, (b, _)| n.saturating_add(b.name.matches('.').count()));
+        // Each twin's suffixes are looked up among the glyph's below.
+        let compares = twins.iter().fold(0usize, |n, (b, _)| n.saturating_add(b.suffixes.len()));
         if twins.len() > 1 && spend(work, compares) {
             let r = recipe_of.get_or_insert_with(|| recipe(bases.font, bases.data, name));
             let suffixes: HashSet<&str> = name.split('.').skip(1).collect();
@@ -1134,7 +1169,7 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
         }
         let Some((base, found)) = twins.into_iter().nth(best) else { continue };
         let mut claimed: HashSet<usize> = HashSet::new();
-        for m in &found {
+        for m in found.iter() {
             let affine = rounded(m, &base.contours, &alive, grid, opts.tolerance, work);
             let shapes: Vec<usize> = m.runs.iter().filter_map(|r| alive_at.get(r.contour).and_then(|&c| slots.get(c)).copied()).collect();
             claimed.extend(m.runs.iter().map(|r| r.contour));
@@ -1149,6 +1184,7 @@ fn finish(layer: &Layer, name: &str, t: Target, bases: &Bases, opts: &MatchOptio
             }
         }
         (alive, alive_at) = (keep, keep_at);
+        matches.clear();
         sigs = sorted_sigs(&alive);
     }
     // Attachments that overlap removal fused into a base's outline.

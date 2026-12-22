@@ -330,7 +330,8 @@ fn a_cursive_lookup_against_its_glyphs_script_stays_code() {
     assert_eq!(anchors_of(&direction("IgnoreMarks"), "a"), [("exit".to_string(), 500.0, 100.0)]);
 }
 
-/// The anchor moves to 340 at wght 500, where the two masters give 300.
+/// The anchor moves to 340 at wght 500, where the two masters give 300. `b` alone has an
+/// intermediate layer there, so the location is no master.
 #[test]
 fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
     use glyphcraft_compile::var::{VariableOptions, compile_variable};
@@ -355,7 +356,13 @@ fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
                 .to_vec();
             Arc::new(g)
         };
-        f.glyphs = GlyphTable::from_glyphs(vec![glyph("a", 0x61), glyph("acutecomb", 0x0301)]);
+        let mut b = Glyph::clone(&glyph("b", 0x62));
+        let mut brace = Layer::new("thin", 600.0);
+        brace.id = "b-500".into();
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        brace.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 280.0, 700.0))];
+        b.layers.push(brace);
+        f.glyphs = GlyphTable::from_glyphs(vec![glyph("a", 0x61), Arc::new(b), glyph("acutecomb", 0x0301)]);
         let features = Arc::make_mut(&mut f.features);
         features.prefixes.push(entry("classes", "markClass acutecomb <anchor 0 500> @TOP;"));
         features.features.push(entry("mark", &format!("pos base a <anchor {anchor} 500> mark @TOP;")));

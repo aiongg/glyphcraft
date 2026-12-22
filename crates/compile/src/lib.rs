@@ -644,8 +644,9 @@ pub(crate) fn interpolated_source(
     warnings: &mut Vec<String>,
 ) -> Result<(Font, Vec<glyphcraft_interp::instance::StandIn>), CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
-    let staged = tt_hints::with_tt_values(font);
-    warnings.extend(tt_hints::tt_count_note(font, index, &options));
+    let differing = tt_hints::tt_count_note(font, index, &options);
+    let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
+    warnings.extend(differing);
     let staged = staged.as_ref().unwrap_or(font);
     let (mut out, notes, stand_ins) = glyphcraft_interp::instance::instance_font_with_stand_ins(staged, index, &options)?;
     warnings.extend(notes);
@@ -666,8 +667,9 @@ pub fn hinted_instance_font(
     index: usize,
     options: &glyphcraft_interp::InterpOptions,
 ) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
-    let staged = tt_hints::with_tt_values(font);
-    let mut notes: Vec<String> = tt_hints::tt_count_note(font, index, options).into_iter().collect();
+    let differing = tt_hints::tt_count_note(font, index, options);
+    let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
+    let mut notes: Vec<String> = differing.into_iter().collect();
     let (mut out, interpolated) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, options)?;
     notes.extend(interpolated);
     tt_hints::finish_instance_source(font, index, &mut out, &mut notes);

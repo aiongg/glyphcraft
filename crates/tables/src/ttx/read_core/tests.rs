@@ -61,6 +61,18 @@ fn one_table_merges_into_a_font_and_keeps_the_rest() {
     }
 }
 
+/// fontTools' own subset fixtures still hold these names.
+#[test]
+fn the_misspelled_os2_names_of_older_dumps_are_read() {
+    let read = |text: &str| import(SfntFont::new(Flavour::TrueType), text, &ImportOptions::default()).unwrap();
+    let mut old = core_ttx();
+    for (name, misspelled) in [("usFirstCharIndex", "fsFirstCharIndex"), ("usLastCharIndex", "fsLastCharIndex"), ("usMaxContext", "usMaxContex")] {
+        assert!(old.contains(&format!("<{name} ")), "{name}");
+        old = old.replace(&format!("<{name} "), &format!("<{misspelled} "));
+    }
+    assert_eq!(read(&old).get(*b"OS/2"), read(&core_ttx()).get(*b"OS/2"));
+}
+
 #[test]
 fn kept_bounds_are_not_recalculated() {
     let text = core_ttx().replace(

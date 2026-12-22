@@ -114,13 +114,14 @@ mod tests {
         ))
     }
 
+    /// A new font, which has a glyph `A`, with these shapes and this width in it.
     fn font_with(shapes: Vec<Shape>, width: f64) -> Font {
         let mut font = Font::new("T");
-        font.add_glyph("A", vec![], width).unwrap();
-        if let Ok(mut glyph) = font.glyph_mut("A")
-            && let Some(layer) = glyph.layers.first_mut()
         {
+            let mut glyph = font.glyph_mut("A").unwrap();
+            let layer = glyph.layers.first_mut().unwrap();
             layer.shapes = shapes;
+            layer.width = width;
         }
         font
     }

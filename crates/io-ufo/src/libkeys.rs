@@ -34,7 +34,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN};
+use glyphcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME};
 use glyphcraft_model::{Family, Font, Master, Param, Params, UserData};
 use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
@@ -105,8 +105,9 @@ const ONE_WAY: [&str; 9] = [
     "UFO Filename",
     "Name Table Entry",
 ];
-/// Font parameters a designspace document holds, not repeated in its UFOs.
-const IN_DOCUMENT: [&str; 2] = [AXIS_MAPPINGS, ORIGIN];
+/// Font parameters a designspace document holds, not repeated in its UFOs. A key for one in a UFO's
+/// lib stays user data: the document's axis maps and default source win over it.
+const IN_DOCUMENT: [&str; 3] = [AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME];
 /// Passes [`read`] makes before it gives up typing.
 const MAX_PASSES: usize = 8;
 
@@ -751,6 +752,10 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
     if !gone.is_empty() && !whole.settings {
         out.push(format!("the font's settings: {}", gone.join(", ")));
     }
+    // The designspace states the default source, not this older name for it.
+    if designspace && font.info.params.get(ORIGIN_BY_NAME).is_some() {
+        out.push(format!("parameter `{ORIGIN_BY_NAME}`"));
+    }
     let default_id = default_id(font);
     let lib_of = |m: &Master| m.extra.get(Family::Ufo, "lib.plist").and_then(Value::as_dict).cloned().unwrap_or_default();
     let mut conflicts = glyphkeys::Conflicts::default();
@@ -987,6 +992,16 @@ mod tests {
         assert_eq!(back.masters[1].icon, None);
         assert_eq!(back.masters[1].params.get("Color Palettes"), font.masters[1].params.get("Color Palettes"), "a master's own value");
         assert!(back.masters.iter().all(|m| m.user_data.get(FONT_PARAM.trim_end_matches('.')).is_none() && m.user_data.0.len() == 1));
+        // A lib that names an origin from the source it was once exported from: the document's default source counts.
+        let mut ufos = out.ufos.clone();
+        let key = format!("{FONT_PARAM}{ORIGIN_BY_NAME}");
+        for files in ufos.values_mut() {
+            let lib = text(files, "lib.plist").replacen("<dict>", &format!("<dict>\n    <key>{key}</key>\n    <string>Gone</string>"), 1);
+            files.insert("lib.plist".into(), lib.into_bytes());
+        }
+        let named = designspace::read(&out.document, &ufos).unwrap();
+        assert!(named.info.params.get(ORIGIN_BY_NAME).is_none());
+        assert!(designspace::write(&named).unwrap().ufos.values().all(|f| text(f, "lib.plist").contains(&key)), "the lib keeps the key");
         let again = designspace::write(&back).unwrap();
         assert_eq!((again.document, again.ufos), (out.document, out.ufos), "it comes back unchanged");
     }

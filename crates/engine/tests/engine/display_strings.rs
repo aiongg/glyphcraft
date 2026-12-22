@@ -65,7 +65,8 @@ fn the_write_display_strings_parameter_keeps_them_out_of_the_file() {
 
     let flat = dir.join("Flat.glyphs");
     run(&mut s, "file.saveAs", json!({ "path": flat }));
-    assert!(!std::fs::read_to_string(&flat).unwrap().contains("DisplayStrings"));
+    // The parameter's own name is in the file; the key is not.
+    assert!(!std::fs::read_to_string(&flat).unwrap().contains("DisplayStrings = "));
     let package = dir.join("Package.glyphspackage");
     run(&mut s, "file.saveAs", json!({ "path": package }));
     assert!(!package.join("UIState.plist").exists());
