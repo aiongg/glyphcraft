@@ -21,50 +21,11 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use glyphcraft_features::glyph_refs::{KEYWORDS, Kind, RULES, Tok, close_of, name_text, text, tokenize};
+
 /// Most glyph names ranges may expand to in one run; past it a range is left as it is, with a
 /// warning.
 pub(super) const MAX_RANGE_MEMBERS: usize = 1_000_000;
-
-/// Statements whose glyph names are checked; any other statement is left as it is.
-const RULES: [&str; 13] = [
-    "sub",
-    "substitute",
-    "rsub",
-    "reversesub",
-    "pos",
-    "position",
-    "enum",
-    "enumerate",
-    "ignore",
-    "markClass",
-    "LigatureCaretByPos",
-    "LigatureCaretByIndex",
-    "Attach",
-];
-
-/// Words of a rule that are never glyph names.
-const KEYWORDS: [&str; 11] = ["by", "from", "NULL", "mark", "base", "ligature", "ligComponent", "cursive", "anchor", "lookup", "useExtension"];
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    /// A glyph name, keyword, number, tag or range; a leading `\` is part of the token.
-    Word,
-    /// `@name`.
-    Class,
-    /// `$…`: a glyph token the compiler expands.
-    Token,
-    /// A quoted string.
-    Str,
-    /// One of `; { } [ ] ( ) < > ' , =`.
-    Punct(u8),
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Tok {
-    kind: Kind,
-    start: usize,
-    end: usize,
-}
 
 /// One member of a glyph class as written.
 #[derive(Clone, Debug)]
@@ -444,11 +405,6 @@ fn member_text(m: &Member) -> String {
     }
 }
 
-/// A glyph name as feature code writes it: escaped when it would read as a keyword.
-fn name_text(n: &str) -> String {
-    if KEYWORDS.contains(&n) || RULES.contains(&n) { format!("\\{n}") } else { n.to_string() }
-}
-
 /// The names a range from `a` to `b` stands for, as the feature file specification defines it:
 /// the two names differ in one place only, a single letter of the same case or a run of up to
 /// three digits of the same length. `None` when they do not.
@@ -493,84 +449,4 @@ fn removal(code: &str, start: usize, end: usize) -> (Range<usize>, String) {
     let line_end = after.find('\n').map_or(code.len(), |i| end + i + 1);
     let trail_blank = code.get(end..line_end).is_some_and(|s| s.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r')));
     if trail_blank { (line_start..line_end, String::new()) } else { (start..end, String::new()) }
-}
-
-/// The index of the `]` that closes the `[` at `open`.
-fn close_of(toks: &[Tok], open: usize) -> Option<usize> {
-    toks.iter().skip(open + 1).position(|t| t.kind == Kind::Punct(b']')).map(|p| open + 1 + p)
-}
-
-fn text<'c>(code: &'c str, t: &Tok) -> &'c str {
-    code.get(t.start..t.end).unwrap_or_default()
-}
-
-/// Bytes that end a word.
-fn delimiter(b: u8) -> bool {
-    b.is_ascii_whitespace() || b"#\";{}[]()<>',=@$".contains(&b)
-}
-
-/// The tokens of `code`; spaces and comments are left out.
-fn tokenize(code: &str) -> Vec<Tok> {
-    let bytes = code.as_bytes();
-    let mut toks = Vec::new();
-    let mut i = 0;
-    while let Some(&b) = bytes.get(i) {
-        let start = i;
-        let kind = match b {
-            b if b.is_ascii_whitespace() => {
-                i += 1;
-                continue;
-            }
-            b'#' => {
-                i = bytes.iter().skip(i).position(|&c| c == b'\n').map_or(bytes.len(), |p| i + p);
-                continue;
-            }
-            b'"' => {
-                i = bytes.iter().skip(i + 1).position(|&c| c == b'"').map_or(bytes.len(), |p| i + 1 + p + 1);
-                Kind::Str
-            }
-            b'$' => {
-                i += 1;
-                match bytes.get(i) {
-                    Some(&open @ (b'[' | b'{')) => {
-                        let close = if open == b'[' { b']' } else { b'}' };
-                        let mut depth = 0usize;
-                        while let Some(&c) = bytes.get(i) {
-                            i += 1;
-                            if c == open {
-                                depth += 1;
-                            } else if c == close {
-                                depth = depth.saturating_sub(1);
-                                if depth == 0 {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    _ => i = word_end(bytes, i),
-                }
-                Kind::Token
-            }
-            b'@' => {
-                i = word_end(bytes, i + 1);
-                Kind::Class
-            }
-            b';' | b'{' | b'}' | b'[' | b']' | b'(' | b')' | b'<' | b'>' | b'\'' | b',' | b'=' => {
-                i += 1;
-                Kind::Punct(b)
-            }
-            _ => {
-                i = word_end(bytes, i + 1);
-                Kind::Word
-            }
-        };
-        toks.push(Tok { kind, start, end: i.min(bytes.len()) });
-    }
-    toks
-}
-
-/// The end of the word that runs from `i`. Every delimiter is ASCII, so the end is on a
-/// character boundary.
-fn word_end(bytes: &[u8], i: usize) -> usize {
-    bytes.iter().skip(i).position(|&c| delimiter(c)).map_or(bytes.len(), |p| i + p)
 }

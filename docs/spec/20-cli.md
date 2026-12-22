@@ -960,6 +960,10 @@ Engine command: `font.listGlyphs`.
 
 Renames glyphs everywhere they are referenced: outline table, post or CFF names, and for sources also components, kerning, groups and feature code. Names come from a GOADB (source name to final name), a two-column map, the production-name rules, or pairs on the command line. Renaming two glyphs to the same name is an error.
 
+In a source's feature code the glyph names are rewritten by their tokens: class members, range ends, rules, `markClass` and
+GDEF statements. A range whose new ends no longer stand for the same glyphs is written out. Comments, tags, lookup names and
+`$` tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
+
 ```
 glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
 ```

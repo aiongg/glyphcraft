@@ -522,35 +522,45 @@ fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
 /// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or the last run
 /// of digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
 fn expand(from: &str, to: &str) -> Option<Vec<String>> {
+    glyph_range(from, to).map(Iterator::collect)
+}
+
+/// The names of the glyph range from `from` to `to`, as the compiler reads it; `None` when the
+/// two ends make no range, or one of more than 65,536 names. The names are made as they are
+/// taken, so asking whether a range exists, or how long it is, costs no more than reading the ends.
+pub fn glyph_range<'a>(from: &'a str, to: &str) -> Option<impl ExactSizeIterator<Item = String> + use<'a>> {
     let prefix = from.bytes().zip(to.bytes()).take_while(|(a, b)| a == b).count();
     let (f, t) = (from.get(prefix..)?, to.get(prefix..)?);
     let suffix = f.bytes().rev().zip(t.bytes().rev()).take_while(|(a, b)| a == b).count();
     let (fm, tm) = (f.get(..f.len().checked_sub(suffix)?)?, t.get(..t.len().checked_sub(suffix)?)?);
-    if let ([a], [b]) = (fm.as_bytes(), tm.as_bytes())
-        && a.is_ascii_alphabetic()
-        && b.is_ascii_alphabetic()
-        && a.is_ascii_lowercase() == b.is_ascii_lowercase()
-        && a <= b
-    {
-        let (head, tail) = (from.get(..prefix)?, f.get(f.len() - suffix..)?);
-        return Some((*a..=*b).map(|c| format!("{head}{}{tail}", char::from(c))).collect());
-    }
-    // Numbers: split each end at its last run of digits.
-    let split = |s: &str| {
-        let end = s.trim_end_matches(|c: char| !c.is_ascii_digit()).len();
-        let start = s.get(..end)?.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-        Some((s.get(..start)?.to_string(), s.get(start..end)?.to_string(), s.get(end..)?.to_string()))
+    // The text before and after what counts, the two ends of the count, and the digits' width
+    // (`None`: letters).
+    let (head, tail, first, last, width) = match (fm.as_bytes(), tm.as_bytes()) {
+        ([a], [b]) if a.is_ascii_alphabetic() && b.is_ascii_alphabetic() && a.is_ascii_lowercase() == b.is_ascii_lowercase() && a <= b => {
+            (from.get(..prefix)?, f.get(f.len() - suffix..)?, usize::from(*a), usize::from(*b), None)
+        }
+        _ => {
+            // Numbers: split each end at its last run of digits.
+            fn split(s: &str) -> Option<(&str, &str, &str)> {
+                let end = s.trim_end_matches(|c: char| !c.is_ascii_digit()).len();
+                let start = s.get(..end)?.trim_end_matches(|c: char| c.is_ascii_digit()).len();
+                Some((s.get(..start)?, s.get(start..end)?, s.get(end..)?))
+            }
+            let ((hf, nf, sf), (ht, nt, st)) = (split(from)?, split(to)?);
+            if nf.is_empty() || hf != ht || sf != st || nf.len() > 9 || nt.len() > 9 {
+                return None;
+            }
+            let (a, b) = (nf.parse::<usize>().ok()?, nt.parse::<usize>().ok()?);
+            if a > b || b - a >= MAX_RANGE_MEMBERS {
+                return None;
+            }
+            (hf, sf, a, b, Some(if nf.len() == nt.len() { nf.len() } else { 0 }))
+        }
     };
-    let ((hf, nf, sf), (ht, nt, st)) = (split(from)?, split(to)?);
-    if nf.is_empty() || hf != ht || sf != st || nf.len() > 9 || nt.len() > 9 {
-        return None;
-    }
-    let (a, b) = (nf.parse::<u32>().ok()?, nt.parse::<u32>().ok()?);
-    if a > b || usize::try_from(b - a).ok()? >= MAX_RANGE_MEMBERS {
-        return None;
-    }
-    let width = if nf.len() == nt.len() { nf.len() } else { 0 };
-    Some((a..=b).map(|n| format!("{hf}{n:0width$}{sf}")).collect())
+    Some((first..last + 1).map(move |n| match width {
+        Some(width) => format!("{head}{n:0width$}{tail}"),
+        None => format!("{head}{}{tail}", u8::try_from(n).map_or('?', char::from)),
+    }))
 }
 
 /// An anonymous block in feature code: byte ranges in the code.
