@@ -302,7 +302,7 @@ fn listed(report: &mut Report, name: &str, font: &SfntFont) {
         }
         for wanted in views {
             // spot stops with an error on these formats, and so does the raw listing.
-            let unlisted = *tag == b"cmap" && *wanted == "raw" && mappings(font).is_ok_and(|m| m.iter().any(|s| matches!(s.format, 8 | 10 | 13)));
+            let unlisted = *tag == *b"cmap" && *wanted == "raw" && mappings(font).is_ok_and(|m| m.iter().any(|s| matches!(s.format, 8 | 10 | 13)));
             if unlisted {
                 continue;
             }

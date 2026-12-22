@@ -353,7 +353,9 @@ fn instances_keep_the_class_a_map_leaves_out() {
     let masters = [At("Regular", 80.0, None, None), At("Bold", 200.0, None, None)];
     let mut located = masters;
     (located[0].2, located[1].2) = (Some("400"), Some("700"));
-    let cases: [(&str, &[At<'_>], &[At<'_>], &[f64]); 4] = [
+    // What the case is about, the masters, the instances, and the locations expected.
+    type Case<'a> = (&'a str, &'a [At<'a>], &'a [At<'a>], &'a [f64]);
+    let cases: [Case<'_>; 4] = [
         (
             "beyond the masters",
             &masters,

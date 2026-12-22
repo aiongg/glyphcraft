@@ -116,11 +116,12 @@ fn shape_data_comes_back_and_nothing_is_reported_lost() {
 /// `glif` without the `<point>` that has the identifier `id`, or with a new point before it.
 fn edit_point(glif: &str, id: &str, remove: bool) -> String {
     let at = glif.find(&format!("identifier=\"{id}\"")).unwrap();
-    let start = glif[..at].rfind("<point").unwrap();
-    let end = at + glif[at..].find("/>").unwrap() + 2;
+    let (before, after) = glif.split_at(at);
+    let start = before.rfind("<point").unwrap();
+    let end = at + after.find("/>").unwrap() + 2;
     let new = if remove { "" } else { "<point x=\"1\" y=\"2\" type=\"line\"/>\n      " };
-    let keep = if remove { &glif[end..] } else { &glif[start..] };
-    format!("{}{new}{keep}", &glif[..start])
+    let keep = glif.get(if remove { end } else { start }..).unwrap();
+    format!("{}{new}{keep}", glif.get(..start).unwrap())
 }
 
 #[test]

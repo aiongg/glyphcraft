@@ -299,6 +299,9 @@ fn tx_type1_and_bare_cff_cases() {
     let dir = dir.as_path();
     let read = |name: &str| -> std::result::Result<PsFont, String> { text(read_type1(&bytes_of(&dir.join("input").join(name))?, &mut Vec::new())) };
     let read = &read;
+    let wrapped =
+        |name: &str| -> std::result::Result<SfntFont, String> { Ok(text(read_postscript(&bytes_of(&dir.join("input").join(name))?))?.font) };
+    let wrapped = &wrapped;
     let mut cases = Vec::new();
     // The same font as hexadecimal and binary PFA and as PFB.
     for name in ["type1.pfa", "type1.pfabin", "type1.pfb"] {
@@ -330,9 +333,6 @@ fn tx_type1_and_bare_cff_cases() {
         }));
     }
     // bug 618: the FontBBox a font states is wrong; the converted font has the real one.
-    let wrapped =
-        |name: &str| -> std::result::Result<SfntFont, String> { Ok(text(read_postscript(&bytes_of(&dir.join("input").join(name))?))?.font) };
-    let wrapped = &wrapped;
     cases.push(case("FontBBox bug618.pfa", move || {
         let dump = font_view(&wrapped("bug618.pfa")?)?;
         let ours: String = dump.lines().filter(|l| l.starts_with("FontBBox")).collect();

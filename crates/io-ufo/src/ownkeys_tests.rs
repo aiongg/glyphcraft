@@ -400,9 +400,8 @@ fn files_that_hold_everything_get_no_key() {
 
 /// The text from `from` to the end of the next `to`.
 fn part<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
-    let start = text.find(from).unwrap_or_else(|| panic!("{from} in {text}"));
-    let end = start + text[start..].find(to).unwrap() + to.len();
-    &text[start..end]
+    let rest = text.find(from).and_then(|start| text.get(start..)).unwrap_or_else(|| panic!("{from} in {text}"));
+    rest.get(..rest.find(to).unwrap() + to.len()).unwrap()
 }
 
 #[test]

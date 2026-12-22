@@ -30,8 +30,11 @@ fn font(version: u32) -> Font {
     font
 }
 
-/// Name, cap axis, mask and mask mode of the paths of `A`, then of its background.
-fn said(font: &Font) -> Vec<(Option<String>, Option<String>, Option<u8>, bool)> {
+/// Name, cap axis, mask mode and mask of a path.
+type Said = (Option<String>, Option<String>, Option<u8>, bool);
+
+/// What is said of the paths of `A`, then of its background.
+fn said(font: &Font) -> Vec<Said> {
     let l = &font.glyph("A").unwrap().layers[0];
     let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
     l.shapes
