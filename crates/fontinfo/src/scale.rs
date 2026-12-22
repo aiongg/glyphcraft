@@ -6,7 +6,7 @@
 //! |---|---|
 //! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
-//! | anchors, layer and master guides (their positions) | guide angles |
+//! | anchors, layer and master guides (their positions, thickness and markers) | guide angles and magnetism (screen points) |
 //! | hint positions and widths (`place`) | hint node references |
 //! | annotation positions and widths | number values (`Font::numbers`) |
 //! | placed images (position and size) | image crops (in image pixels) |
@@ -41,7 +41,7 @@ use std::sync::Arc;
 use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::{
     Anchor, Annotation, Dimension, Family, Font, Glyph, Guide, Hint, HoiCenter, HoiCurve, Image, KernTable, Layer, Node, Params, RawShape, Shape,
-    ShapeAttrs, Transform, metric,
+    ShapeAttrs, Transform, guide_data, metric,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
@@ -495,6 +495,8 @@ impl Scaler {
         for g in guides {
             g.x = self.len(g.x, what)?;
             g.y = self.len(g.y, what)?;
+            guide_data::scale_lengths(g, self.factor, self.factor, |v| round_to_grid(v, self.grid))
+                .map_err(|_| ScaleError::OutOfRange { what: what.to_string() })?;
         }
         Ok(())
     }
@@ -685,6 +687,36 @@ mod tests {
         assert_eq!(big.masters[0].user_data.get(POST_UNDERLINE_POSITION).and_then(Value::as_num).map(|n| n.as_f64()), Some(-150.0));
         assert_eq!(big.masters[0].metric_values[0].pos, 1600.0);
         assert_eq!(big.kerning.ltr.get("m01", "A", "B"), Some(-74.0));
+    }
+
+    #[test]
+    fn scale_font_scales_a_guides_thickness_and_markers() {
+        let mut font = font();
+        {
+            let mut g = font.glyph_mut("A").unwrap();
+            let guide = &mut g.layer_mut("m01").unwrap().info.guides[0];
+            guide_data::set_thickness(guide, Some(-20.0)).unwrap();
+            guide_data::set_markers(guide, &[-50.0, 125.0]).unwrap();
+            guide_data::set_magnetism(guide, Some(8.0)).unwrap();
+        }
+        let mut thin = Guide { y: 100.0, ..Default::default() };
+        guide_data::set_thickness(&mut thin, Some(3.0)).unwrap();
+        Arc::make_mut(&mut font.masters)[0].guides = vec![thin, Guide::default()];
+        let of = |font: &Font| {
+            let local = font.glyph("A").unwrap().layer("m01").unwrap().info.guides[0].clone();
+            (guide_data::thickness(&local), guide_data::markers(&local), guide_data::magnetism(&local))
+        };
+        let big = scale_font(&font, 2000).unwrap();
+        assert_eq!(of(&big), (Some(-40.0), vec![-100.0, 250.0], Some(8.0)));
+        assert_eq!(guide_data::thickness(&big.masters[0].guides[0]), Some(6.0));
+        assert_eq!(big.masters[0].guides[1], Guide::default(), "a plain guide gets no data");
+        assert!(scale_font(&big, 1000).unwrap() == font);
+        // A band of 0.3 units stays a band.
+        let small = scale_font(&font, 100).unwrap();
+        assert!(guide_data::thickness(&small.masters[0].guides[0]).is_some_and(|t| (t - 0.3).abs() < 1e-9));
+        // A band wider than a guide may have is refused, as a coordinate past its limit is.
+        guide_data::set_thickness(&mut Arc::make_mut(&mut font.masters)[0].guides[1], Some(6000.0)).unwrap();
+        assert!(matches!(scale_font(&font, 2000), Err(ScaleError::OutOfRange { .. })));
     }
 
     #[test]

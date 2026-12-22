@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Guide, LayerSide, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Guide, LayerSide, Path, Shape, guide_data};
 use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
@@ -325,6 +325,32 @@ fn align_buttons_line_objects_up_on_the_selection_box() {
 
 /// `transform.supportedObjects`: a guide aligns by the point it passes through and keeps its
 /// angle; an annotation aligns by its position; a global guide moves on the master.
+#[test]
+fn a_transformed_guides_band_and_markers_go_with_it() {
+    let mut s = curvy();
+    s.edit("setup", |font| {
+        let master = font.default_master()?.id.clone();
+        let mut guide = Guide { x: 20.0, y: 100.0, ..Guide::default() };
+        guide_data::set_thickness(&mut guide, Some(30.0)).unwrap();
+        guide_data::set_markers(&mut guide, &[40.0]).unwrap();
+        font.glyph_mut("A")?.layer_mut(&master).unwrap().info.guides.push(guide);
+        Ok(())
+    })
+    .unwrap();
+    let of = |s: &Session| {
+        let g = s.font().unwrap().glyph("A").unwrap().layers[0].info.guides[0].clone();
+        (g.y, guide_data::thickness(&g), guide_data::markers(&g))
+    };
+    let guides = json!([{"scope": "local", "index": 0}]);
+    run(&mut s, "transform.scale", json!({"glyph": "A", "guides": guides, "x": 200, "y": 300, "origin": [0, 0]}));
+    assert_eq!(of(&s), (300.0, Some(90.0), vec![80.0]));
+    // The band above the guide lies below it once mirrored.
+    run(&mut s, "transform.mirrorVertical", json!({"glyph": "A", "guides": guides, "origin": [0, 0]}));
+    assert_eq!(of(&s), (-300.0, Some(-90.0), vec![80.0]));
+    run(&mut s, "transform.rotateCounterclockwise", json!({"glyph": "A", "guides": guides, "angle": 90, "origin": [0, 0]}));
+    assert_eq!((of(&s).1, of(&s).2), (Some(-90.0), vec![80.0]));
+}
+
 #[test]
 fn align_buttons_move_guides_and_annotations() {
     let mut s = two_rects();
