@@ -65,8 +65,14 @@ enum Key {
     Offset(u8, usize),
 }
 
+/// An offset that does not fit its field; the `overflow` module matches it to restructure the lookups.
 fn overflow() -> TablesError {
-    TablesError::invalid("an offset does not fit its field; the reference compiler would restructure the lookups, which this reader does not do")
+    TablesError::Overflow("an offset does not fit its field".into())
+}
+
+/// A writer the tree names but does not hold.
+fn missing() -> TablesError {
+    TablesError::invalid("a writer that does not exist")
 }
 
 impl Graph {
@@ -125,7 +131,7 @@ impl Graph {
         let mut at = 0usize;
         for &id in tables.iter().chain(&ext) {
             pos.insert(id, at);
-            let node = self.nodes.get(id).ok_or_else(overflow)?;
+            let node = self.nodes.get(id).ok_or_else(missing)?;
             let len: usize = node
                 .items
                 .iter()
@@ -141,14 +147,14 @@ impl Graph {
         }
         let mut out = Vec::with_capacity(at);
         for &id in tables.iter().chain(&ext) {
-            let node = self.nodes.get(id).ok_or_else(overflow)?;
+            let node = self.nodes.get(id).ok_or_else(missing)?;
             let here = pos.get(&id).copied().unwrap_or(0);
             for item in &node.items {
                 match item {
                     Item::Data(d) => out.extend_from_slice(d),
                     Item::Count { .. } => return Err(TablesError::invalid("a count left unfilled")),
                     Item::Offset { size, node } => {
-                        let there = pos.get(node).copied().ok_or_else(overflow)?;
+                        let there = pos.get(node).copied().ok_or_else(missing)?;
                         let v = there.checked_sub(here).ok_or_else(overflow)?;
                         let v = u32::try_from(v).map_err(|_| overflow())?;
                         match size {
@@ -170,14 +176,14 @@ impl Graph {
         if depth > MAX_WRITER_DEPTH {
             return Err(TablesError::TooLarge { what: "the nesting of subtables", limit: MAX_WRITER_DEPTH });
         }
-        let node = self.nodes.get(id).ok_or_else(overflow)?;
+        let node = self.nodes.get(id).ok_or_else(missing)?;
         let (extension, dont_share) = (node.extension, node.dont_share);
         let count = node.items.len();
         let mut fresh = HashMap::new();
         let scope = if extension { &mut fresh } else { scope };
         let mut key = Vec::with_capacity(count);
         for i in 0..count {
-            let item = self.nodes.get(id).and_then(|n| n.items.get(i)).cloned().ok_or_else(overflow)?;
+            let item = self.nodes.get(id).and_then(|n| n.items.get(i)).cloned().ok_or_else(missing)?;
             match item {
                 Item::Data(d) => key.push(Key::Data(d)),
                 Item::Count { slot, size } => {
@@ -213,7 +219,7 @@ impl Graph {
             return Err(TablesError::TooLarge { what: "the nesting of subtables", limit: MAX_WRITER_DEPTH });
         }
         seen.insert(id);
-        let node = self.nodes.get(id).ok_or_else(overflow)?;
+        let node = self.nodes.get(id).ok_or_else(missing)?;
         let mut fresh = HashSet::new();
         let (inner, mut inner_ext, inner_seen): (&mut Vec<usize>, Option<&mut Vec<usize>>, &mut HashSet<usize>) = if node.extension {
             let ext = ext.ok_or_else(|| TablesError::invalid("an extension subtable inside an extension subtable"))?;

@@ -16,6 +16,10 @@ pub enum TablesError {
     /// [`crate::limits`].
     #[error("{what} is larger than the limit of {limit}")]
     TooLarge { what: &'static str, limit: usize },
+    /// A compiled table needs an offset larger than its field holds. The text names the table
+    /// once the compiler has given up restructuring it.
+    #[error("{0}")]
+    Overflow(String),
     /// The tool needs a table the font does not have.
     #[error("the font has no '{0}' table")]
     MissingTable(String),
