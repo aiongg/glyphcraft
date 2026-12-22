@@ -82,7 +82,9 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
         ss01.labels.iter().map(|l| (l.language.as_str(), l.value.as_str())).collect::<Vec<_>>(),
         [("dflt", "Small a and b"), ("DEU", "Kleine a und b")]
     );
-    assert!(!d.warnings.iter().any(|w| w.contains("GSUB") || w.contains("GDEF") || w.contains("feature code")), "{:?}", d.warnings);
+    // Only the attachment whose flag no anchor can give back is reported.
+    let about: Vec<&String> = d.warnings.iter().filter(|w| ["GSUB", "GDEF", "GPOS", "feature code"].iter().any(|t| w.contains(t))).collect();
+    assert!(matches!(about.as_slice(), [w] if w.contains("GPOS lookup 0 (its lookup flag 0x0004")), "{:?}", d.warnings);
 
     // Compiled again: the same lookups, at the same indices, in the same features.
     assert_eq!(summary(&again), summary(&bytes));
