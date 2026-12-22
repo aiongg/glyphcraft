@@ -23,7 +23,7 @@ use skrifa::string::StringId;
 
 use super::components::Names;
 use crate::profile::ProjectValue;
-use crate::services::{ShapeRequest, ShapedGlyph};
+use crate::services::{MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph};
 use crate::{BinaryCtx, Hit, Params, Sink};
 
 /// Most tests one font runs, over all the files.
@@ -34,10 +34,13 @@ const MAX_COLLISION_GLYPHS: usize = 256;
 const MAX_GLYPH_EDGES: usize = 20_000;
 /// Most edge and scanline steps the collision tests of one font take.
 const MAX_OVERLAP_WORK: usize = 200_000_000;
+/// Most outline edges kept between tests; past it the kept outlines are dropped and read again.
+const MAX_KEPT_EDGES: usize = 2_000_000;
 /// Scanlines across the height two outlines share.
 const SCANLINES: u16 = 128;
 /// Overlap smaller than this, in square font units, is two outlines that only touch.
 const MIN_OVERLAP_AREA: f64 = 1.0;
+const NOTDEF: &str = ".notdef";
 /// Characters of an input, expectation or name a message quotes.
 const MAX_QUOTED: usize = 200;
 
@@ -58,7 +61,7 @@ pub(crate) fn shaping_regression(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut
         return;
     }
     // Shaping no text tells whether the run has a shaper at all.
-    if let Err(e) = ctx.services.shape(ctx.bytes, &ShapeRequest::default()) {
+    if let Err(e) = ctx.services.shape(ctx.shaper_bytes(), &ShapeRequest::default()) {
         sink.skip(e.reason);
         return;
     }
@@ -239,9 +242,18 @@ fn spans(outline: &Outline, origin: [f64; 2], y: f64) -> Vec<(f64, f64)> {
     out
 }
 
-/// The length two sets of stretches share.
-fn shared(a: &[(f64, f64)], b: &[(f64, f64)]) -> f64 {
-    a.iter().map(|(a0, a1)| b.iter().map(|(b0, b1)| (a1.min(*b1) - a0.max(*b0)).max(0.0)).sum::<f64>()).sum()
+/// The length two sets of stretches share. The stretches of each set are in order and apart.
+fn shared(mut a: &[(f64, f64)], mut b: &[(f64, f64)]) -> f64 {
+    let mut length = 0.0;
+    while let (Some((&(a0, a1), after_a)), Some((&(b0, b1), after_b))) = (a.split_first(), b.split_first()) {
+        length += (a1.min(b1) - a0.max(b0)).max(0.0);
+        if a1 < b1 {
+            a = after_a;
+        } else {
+            b = after_b;
+        }
+    }
+    length
 }
 
 /// The area of `outline`, from its own scanlines.
@@ -280,6 +292,8 @@ struct Run<'a, 'c> {
     names: Names,
     cursive: Option<HashSet<u32>>,
     outlines: std::collections::BTreeMap<(u32, String), Option<std::rc::Rc<Outline>>>,
+    /// The edges `outlines` holds.
+    kept_edges: usize,
     tests: usize,
     work: usize,
     /// Why no more tests can run.
@@ -287,9 +301,18 @@ struct Run<'a, 'c> {
 }
 
 /// One test's input, shaped.
-struct Shaped<'t> {
-    text: &'t str,
+struct Shaped {
+    /// The byte offset of each character of the input: clusters in test files count characters.
+    starts: Vec<usize>,
     glyphs: Vec<ShapedGlyph>,
+}
+
+impl Shaped {
+    /// The number of the character at the byte offset `cluster`.
+    fn character(&self, cluster: u32) -> u32 {
+        let byte = usize::try_from(cluster).unwrap_or(usize::MAX);
+        u32::try_from(self.starts.partition_point(|s| *s < byte)).unwrap_or(u32::MAX)
+    }
 }
 
 impl<'a, 'c> Run<'a, 'c> {
@@ -300,6 +323,7 @@ impl<'a, 'c> Run<'a, 'c> {
             names: Names::new(&ctx.font),
             cursive: None,
             outlines: Default::default(),
+            kept_edges: 0,
             tests: 0,
             work: 0,
             stopped: None,
@@ -385,11 +409,14 @@ impl<'a, 'c> Run<'a, 'c> {
             return Ok(());
         }
         let request = request(text, &get)?;
-        let glyphs = match self.ctx.services.shape(self.ctx.bytes, &request) {
+        let glyphs = match self.ctx.services.shape(self.ctx.shaper_bytes(), &request) {
             Ok(glyphs) => glyphs,
             Err(e) => return Err(format!("the input cannot be shaped: {}", e.reason)),
         };
-        let shaped = Shaped { text, glyphs };
+        if glyphs.len() >= MAX_SHAPED_GLYPHS {
+            return Err(format!("the input shapes to more than {MAX_SHAPED_GLYPHS} glyphs"));
+        }
+        let shaped = Shaped { starts: text.char_indices().map(|(i, _)| i).collect(), glyphs };
         let place = || format!("{}: shaping `{}`", quoted(file), quoted(text));
 
         if let Some(expected) = expectation {
@@ -399,7 +426,10 @@ impl<'a, 'c> Run<'a, 'c> {
                 sink.push(Hit::new("shaping-differs", message));
             }
         }
-        let found: BTreeSet<String> = shaped.glyphs.iter().map(|g| self.name(g.glyph_id)).filter(|n| forbidden.contains(&n.as_str())).collect();
+        // Glyph 0 is .notdef in a font that stores no names too.
+        let nameless = self.names.synthesized;
+        let name = |g: &ShapedGlyph| if nameless && g.glyph_id == 0 { NOTDEF.to_string() } else { self.name(g.glyph_id) };
+        let found: BTreeSet<String> = shaped.glyphs.iter().map(name).filter(|n| forbidden.contains(&n.as_str())).collect();
         for name in found {
             sink.push(Hit::new("forbidden-glyph", format!("{} gives the forbidden glyph {name}.", place())));
         }
@@ -413,12 +443,15 @@ impl<'a, 'c> Run<'a, 'c> {
                 sink.push(Hit::new("collision", format!("{} makes glyphs collide: {}.", place(), quoted(&pairs.join(", ")))));
             }
         }
+        if nameless && let Some(name) = forbidden.iter().find(|n| **n != NOTDEF && !n.starts_with("gid")) {
+            return Err(format!("the font stores no glyph names, so the forbidden glyph {} cannot be looked for", quoted(name)));
+        }
         Ok(())
     }
 
     /// The buffer as HarfBuzz serialises it: `name=cluster@x,y+advance` joined with `|`, the
     /// cluster counting characters and the offset left out when zero; or the names alone.
-    fn serialise(&self, shaped: &Shaped<'_>, names_only: bool) -> String {
+    fn serialise(&self, shaped: &Shaped, names_only: bool) -> String {
         let parts: Vec<String> = shaped
             .glyphs
             .iter()
@@ -427,7 +460,7 @@ impl<'a, 'c> Run<'a, 'c> {
                 if names_only {
                     return name;
                 }
-                let cluster = character(shaped.text, g.cluster);
+                let cluster = shaped.character(g.cluster);
                 let offset = if g.x_offset != 0 || g.y_offset != 0 { format!("@{},{}", g.x_offset, g.y_offset) } else { String::new() };
                 format!("{name}={cluster}{offset}+{}", g.x_advance)
             })
@@ -464,29 +497,40 @@ impl<'a, 'c> Run<'a, 'c> {
     }
 
     fn outline(&mut self, glyph: u32, location: &VarLocation, key: &str) -> Option<std::rc::Rc<Outline>> {
-        let font = &self.ctx.font;
-        self.outlines
-            .entry((glyph, key.to_string()))
-            .or_insert_with(|| {
-                let drawn = font.outline_glyphs().get(GlyphId::new(glyph))?;
-                let mut pen = Flatten::default();
-                drawn.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen).ok()?;
-                pen.close();
-                if pen.overflow || pen.edges.is_empty() {
-                    return None;
-                }
-                let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-                for [x, y] in pen.edges.iter().flatten() {
-                    min = [min[0].min(*x), min[1].min(*y)];
-                    max = [max[0].max(*x), max[1].max(*y)];
-                }
-                Some(std::rc::Rc::new(Outline { edges: pen.edges, min, max }))
-            })
-            .clone()
+        let key = (glyph, key.to_string());
+        if let Some(kept) = self.outlines.get(&key) {
+            return kept.clone();
+        }
+        let outline = self.draw(glyph, location).map(std::rc::Rc::new);
+        // An outline that is not there takes room too.
+        let edges = outline.as_ref().map_or(1, |o| o.edges.len());
+        if self.kept_edges.saturating_add(edges) > MAX_KEPT_EDGES {
+            self.outlines.clear();
+            self.kept_edges = 0;
+        }
+        self.kept_edges = self.kept_edges.saturating_add(edges);
+        self.outlines.insert(key, outline.clone());
+        outline
+    }
+
+    fn draw(&self, glyph: u32, location: &VarLocation) -> Option<Outline> {
+        let drawn = self.ctx.font.outline_glyphs().get(GlyphId::new(glyph))?;
+        let mut pen = Flatten::default();
+        drawn.draw(DrawSettings::unhinted(Size::unscaled(), location), &mut pen).ok()?;
+        pen.close();
+        if pen.overflow || pen.edges.is_empty() {
+            return None;
+        }
+        let (mut min, mut max) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for [x, y] in pen.edges.iter().flatten() {
+            min = [min[0].min(*x), min[1].min(*y)];
+            max = [max[0].max(*x), max[1].max(*y)];
+        }
+        Some(Outline { edges: pen.edges, min, max })
     }
 
     /// The pairs of glyph names that overlap, of the pairs the rules select.
-    fn colliding(&mut self, shaped: &Shaped<'_>, rules: &Collisions, request: &ShapeRequest) -> Result<BTreeSet<String>, String> {
+    fn colliding(&mut self, shaped: &Shaped, rules: &Collisions, request: &ShapeRequest) -> Result<BTreeSet<String>, String> {
         let mut out = BTreeSet::new();
         if shaped.glyphs.len() > MAX_COLLISION_GLYPHS {
             return Err(format!("the input shapes to more than {MAX_COLLISION_GLYPHS} glyphs, too many to test for collisions"));
@@ -496,7 +540,7 @@ impl<'a, 'c> Run<'a, 'c> {
         let (mut pen, mut placed) = ([0.0f64; 2], Vec::with_capacity(shaped.glyphs.len()));
         for g in &shaped.glyphs {
             let origin = [pen[0] + f64::from(g.x_offset), pen[1] + f64::from(g.y_offset)];
-            placed.push((g.glyph_id, character(shaped.text, g.cluster), origin, self.is_mark(g.glyph_id)));
+            placed.push((g.glyph_id, shaped.character(g.cluster), origin, self.is_mark(g.glyph_id)));
             pen = [pen[0] + f64::from(g.x_advance), pen[1] + f64::from(g.y_advance)];
         }
         if rules.right_to_left {
@@ -540,12 +584,6 @@ impl<'a, 'c> Run<'a, 'c> {
     }
 }
 
-/// The character a byte offset of `text` falls on: clusters in test files count characters.
-fn character(text: &str, byte: u32) -> u32 {
-    let byte = usize::try_from(byte).unwrap_or(usize::MAX);
-    u32::try_from(text.char_indices().take_while(|(i, _)| *i < byte).count()).unwrap_or(u32::MAX)
-}
-
 /// The shaping settings of a test, each its own or the file's default.
 fn request<'v>(text: &str, get: &impl Fn(&str) -> Option<&'v Value>) -> Result<ShapeRequest, String> {
     let word = |key: &str| get(key).map(|v| v.as_str().map(str::to_string).ok_or_else(|| format!("`{key}` is not a text"))).transpose();
@@ -568,4 +606,18 @@ fn request<'v>(text: &str, get: &impl Fn(&str) -> Option<&'v Value>) -> Result<S
         features,
         location,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shared;
+
+    #[test]
+    fn stretches_share_what_every_pair_of_them_shares() {
+        let a = [(0.0, 10.0), (20.0, 30.0), (40.0, 41.0)];
+        let b = [(5.0, 25.0), (26.0, 28.0), (29.0, 45.0)];
+        assert_eq!(shared(&a, &b), 5.0 + 5.0 + 2.0 + 1.0 + 1.0);
+        assert_eq!(shared(&b, &a), shared(&a, &b));
+        assert_eq!(shared(&a, &[]), 0.0);
+    }
 }
