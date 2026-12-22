@@ -4,6 +4,8 @@
 //! The window's models (`app/models/font_info.rs`, `font_masters.rs`, `font_exports.rs`) draw what
 //! this answers. The editor kinds come from `glyphcraft_fontinfo::editor`.
 
+use std::collections::HashSet;
+
 use glyphcraft_fontinfo::editor::{self, EditorKind, EditorSpec};
 use glyphcraft_fontinfo::rows::{self, Row, RowKind};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS, Names, Scope, catalog, fields, names, value as fv, warnings as warn};
@@ -12,7 +14,7 @@ use glyphcraft_model::plist::{Num, Value as PlistValue};
 use glyphcraft_model::{Font, Instance, metric};
 use serde_json::{Map, Value, json};
 
-use super::font_fields::{scope_of, targets_of};
+use super::font_fields::{localized_value, scope_of, targets_of};
 use super::*;
 use crate::params::Params;
 
@@ -74,11 +76,16 @@ fn rows_query(s: &mut Session, p: &Value) -> Result<Value> {
         rows.into_iter().take(MAX_SHOWN).collect()
     };
     // The Masters tab shows a master's name and its parameters, not the properties a file may store.
+    let mut cut = 0usize;
     if scope != Scope::Master {
-        general.extend(shared_rows(font, scope, &targets, RowKind::Field));
+        let (rows, left_out) = shared_rows(font, scope, &targets, RowKind::Field);
+        general.extend(rows);
+        cut += left_out;
     }
     let general = shown(general);
-    let params = shown(shared_rows(font, scope, &targets, RowKind::Param));
+    let (params, left_out) = shared_rows(font, scope, &targets, RowKind::Param);
+    let params = shown(params);
+    more += cut + left_out;
     let mut out = Map::new();
     out.insert("scope".into(), json!(scope.name()));
     out.insert("targets".into(), json!(targets));
@@ -120,9 +127,10 @@ struct Shared {
 }
 
 /// The rows of `kind` any target holds, in stored order: the first target's, then those only a later
-/// one holds.
-fn shared_rows(font: &Font, scope: Scope, targets: &[usize], kind: RowKind) -> Vec<Value> {
+/// one holds; and how many rows past the most it compares it left out.
+fn shared_rows(font: &Font, scope: Scope, targets: &[usize], kind: RowKind) -> (Vec<Value>, usize) {
     let mut found: Vec<Shared> = Vec::new();
+    let mut left_out: HashSet<(String, usize)> = HashSet::new();
     for &row_target in targets {
         let mut seen: Vec<(String, usize)> = Vec::new();
         for row in rows::rows_of(font, scope, row_target).into_iter().filter(|r| r.kind == kind) {
@@ -144,11 +152,13 @@ fn shared_rows(font: &Font, scope: Scope, targets: &[usize], kind: RowKind) -> V
                     }
                 }
                 None if found.len() < MAX_SHOWN * 2 => found.push(Shared { row, occurrence, holders: vec![row_target], mixed: false }),
-                None => {}
+                None => {
+                    left_out.insert((row.key, occurrence));
+                }
             }
         }
     }
-    found.iter().map(|f| row_json(font, scope, f, targets.len())).collect()
+    (found.iter().map(|f| row_json(font, scope, f, targets.len())).collect(), left_out.len())
 }
 
 fn row_json(font: &Font, scope: Scope, f: &Shared, of: usize) -> Value {
@@ -539,7 +549,7 @@ fn refusal_of(p: &Params, scope: Scope, entry: &Value) -> Result<Value> {
             Some(f) => match candidate {
                 Value::String(t) => fields::check_text(f, t).err().map(|e| e.to_string()),
                 Value::Number(n) => fields::check_text(f, &n.to_string()).err().map(|e| e.to_string()),
-                Value::Array(_) if f.localizable => None,
+                Value::Array(entries) if f.localizable => localized_value(f.key, entries).err(),
                 _ => Some(format!("`{key}` takes a text")),
             },
         }
