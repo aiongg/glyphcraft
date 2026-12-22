@@ -50,11 +50,11 @@ kind = "engine"
 params = "{}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Read-only query describing every preference for a settings screen: its id, section, kind (bool, choice, number, text, colour), choices or range, default, current value and whether it is set, and which commands write each id that settings.set refuses."
+summary = "Read-only query describing every preference for a settings screen: its sections, and for each preference its id, label, help line, section, group, order, whether a change needs a restart or has no effect, kind (bool, choice, number, text, colour), choices or range, default, current value and whether it is set, and which commands write each id that settings.set refuses."
 ref = "GlyphCraft design (headless access)"
 status = "inferred"
 own = true
-notes = "GlyphCraft (H9.api.3): built from the table of live settings (crates/engine-core/src/settings.rs, SETTINGS) and the reserved ids. A preference whose default is the value of another (the guide opacity of one item type) names it in defaultFrom."
+notes = "GlyphCraft (H9.api.3): built from the table of live settings (crates/engine-core/src/settings.rs, SETTINGS) and the reserved ids. A preference whose default is the value of another (the guide opacity of one item type) names it in defaultFrom. Labels, help, groups, order and sections come from the screen table beside it (SCREEN, SECTIONS). The sections are the reference's seven in the handbook's order, then Other. inert marks Disable Localization and the three crash-report preferences."
 guesses = [
   "The section of a preference is the first part of its id (appearance, addons, editing…); the reference's Settings window groups them in its own tabs, which the section names do not claim to match.",
 ]
@@ -124,7 +124,7 @@ milestone = "M14"
 summary = "Application-wide preferences window with seven sections, shown in the order listed."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed."
+notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed. settings.schema lists the sections and what each holds."
 guesses = [
   "Sections that are not built yet stay in the switcher, greyed with the reason, so the order matches the reference; the reference has no such state.",
 ]
@@ -696,6 +696,36 @@ guesses = [
 ]
 
 [[command]]
+id = "appearance.resolve"
+label = "Resolve Appearance"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{view: \"fontView\"|\"editView\", dark?: bool, master?: ref}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "Read-only query giving what a view is drawn with: light or dark after Always use Light Mode, that colour set, the canvas colour with the master's background, the handle size and the guide opacities."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+notes = "GlyphCraft (crates/engine/src/cmd/appearance.rs). dark says the system is in dark mode. Edit View's canvas takes Master Background Color, or its Dark form when drawn dark, painted over the canvas colour; a value that is no colour is ignored. Font View takes no master background. Without master, the first master."
+
+[[command]]
+id = "app.licences"
+label = "Get Licences"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "Read-only query giving the paragraphs of NOTICE and, for each asset GlyphCraft ships, its path, author and licence."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+notes = "GlyphCraft (crates/engine/src/cmd/licences.rs): NOTICE and the table of ASSETS.md, read in at compile time."
+
+[[command]]
 id = "settings.resetColors"
 label = "Standard"
 menu = []
@@ -716,7 +746,7 @@ milestone = "M14"
 summary = "Each customisable colour is stored twice, once for the light and once for the dark appearance; the set in use follows the appearance the view is actually drawn in (including the Always use Light Mode overrides)."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "GlyphCraft (M14.2, app/appearance.rs): the window follows the system's light or dark mode through the theme; the canvas takes the dark set while it is drawn dark and the light set otherwise, Always use Light Mode for Edit View included. The dark defaults of the canvas (#1e1e1e) and the foreground stroke (#e6e6e6) differ from the light ones; the other items share one default."
+notes = "GlyphCraft (M14.2, app/appearance.rs): the window follows the system's light or dark mode through the theme; the canvas takes the dark set while it is drawn dark and the light set otherwise, Always use Light Mode for Edit View included. The dark defaults of the canvas (#1e1e1e) and the foreground stroke (#e6e6e6) differ from the light ones; the other items share one default. Headless, appearance.resolve gives the set in use."
 
 [[behavior]]
 id = "appearance.markCloudOnAnchorSelection"
@@ -755,7 +785,7 @@ milestone = "M14"
 summary = "Section with import behaviour, interface language, file-saving and crash-report preferences."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default."
+notes = "GlyphCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default. settings.schema marks the preferences stored without effect."
 guesses = [
   "Every checkbox is off by default; the handbook gives no defaults.",
 ]
@@ -871,7 +901,7 @@ milestone = "M14"
 summary = "Changing Disable Localization shows no effect until the next launch; the UI should say so next to the option."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): the line under the checkbox says the change takes effect after GlyphCraft restarts."
+notes = "GlyphCraft (M14.1): the line under the checkbox says the change takes effect after GlyphCraft restarts. settings.schema marks the preference with restart."
 
 [[behavior]]
 id = "user.versionsAutosaveOnClose"

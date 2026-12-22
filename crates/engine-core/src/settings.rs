@@ -204,6 +204,308 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "user.useVersions", kind: Kind::Bool, default: DefaultValue::Bool(false) },
 ];
 
+/// A section of the settings screen.
+#[derive(Clone, Copy, Debug)]
+pub struct SectionDef {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Why GlyphCraft has no such section; `None` when it has.
+    pub unbuilt: Option<&'static str>,
+}
+
+/// The sections in the reference's order, then one for the preferences its window has no section for.
+pub const SECTIONS: &[SectionDef] = &[
+    SectionDef { id: "updates", label: "Updates", unbuilt: Some("GlyphCraft does not look for new versions by itself.") },
+    SectionDef { id: "appearance", label: "Appearance", unbuilt: None },
+    SectionDef { id: "userSettings", label: "User Settings", unbuilt: None },
+    SectionDef { id: "sampleStrings", label: "Sample Strings", unbuilt: None },
+    SectionDef { id: "sharing", label: "Sharing", unbuilt: None },
+    SectionDef { id: "addons", label: "Extensions", unbuilt: None },
+    SectionDef { id: "shortcuts", label: "Shortcuts", unbuilt: None },
+    SectionDef { id: "other", label: "Other", unbuilt: None },
+];
+
+/// How a settings screen presents one live setting.
+#[derive(Clone, Copy, Debug)]
+pub struct ScreenDef {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub help: &'static str,
+    /// A heading within the section.
+    pub group: &'static str,
+    /// An id of [`SECTIONS`].
+    pub section: &'static str,
+    /// A change shows after the app restarts.
+    pub restart: bool,
+    /// Why the stored value changes nothing.
+    pub inert: Option<&'static str>,
+}
+
+impl ScreenDef {
+    const fn restart(mut self) -> Self {
+        self.restart = true;
+        self
+    }
+
+    const fn inert(mut self, reason: &'static str) -> Self {
+        self.inert = Some(reason);
+        self
+    }
+}
+
+const fn screen(id: &'static str, label: &'static str, help: &'static str, group: &'static str, section: &'static str) -> ScreenDef {
+    ScreenDef { id, label, help, group, section, restart: false, inert: None }
+}
+
+/// Every live setting once, in the order a screen lists them.
+pub const SCREEN: &[ScreenDef] = &[
+    screen(
+        "appearance.displayUnicodeValue",
+        "Display Unicode Value",
+        "Shows each encoded glyph's code point in its Font View cell.",
+        "Views",
+        "appearance",
+    ),
+    screen(
+        "appearance.alwaysLightModeFontView",
+        "Always use Light Mode, Font View",
+        "Keeps Font View light while the system is dark.",
+        "Views",
+        "appearance",
+    ),
+    screen(
+        "appearance.alwaysLightModeEditView",
+        "Always use Light Mode, Edit View",
+        "Keeps Edit View light while the system is dark.",
+        "Views",
+        "appearance",
+    ),
+    screen("appearance.textViewWidth", "Text View Width", "Where text in Edit View wraps, in thousandths of an em.", "Views", "appearance"),
+    screen("appearance.handleSize", "Handle Size", "How large nodes, handles and anchors are drawn.", "Views", "appearance"),
+    screen("appearance.displayMarkCloud", "Display Mark Cloud", "Shows the marks that attach to the selected anchor.", "Views", "appearance"),
+    screen("appearance.color.cornerNodes.light", "Corner Nodes, Light", "Colour of corner nodes in the light appearance.", "Colours", "appearance"),
+    screen("appearance.color.cornerNodes.dark", "Corner Nodes, Dark", "Colour of corner nodes in the dark appearance.", "Colours", "appearance"),
+    screen("appearance.color.smoothNodes.light", "Smooth Nodes, Light", "Colour of smooth nodes in the light appearance.", "Colours", "appearance"),
+    screen("appearance.color.smoothNodes.dark", "Smooth Nodes, Dark", "Colour of smooth nodes in the dark appearance.", "Colours", "appearance"),
+    screen(
+        "appearance.color.alignmentZones.light",
+        "Alignment Zones, Light",
+        "Colour of alignment zones in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.alignmentZones.dark",
+        "Alignment Zones, Dark",
+        "Colour of alignment zones in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.foregroundStroke.light",
+        "Foreground Stroke, Light",
+        "Colour of the outline of the edited layer in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.foregroundStroke.dark",
+        "Foreground Stroke, Dark",
+        "Colour of the outline of the edited layer in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.backgroundStroke.light",
+        "Background Stroke, Light",
+        "Colour of the outline of the background in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.backgroundStroke.dark",
+        "Background Stroke, Dark",
+        "Colour of the outline of the background in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.otherLayersStroke.light",
+        "Other Layers Stroke, Light",
+        "Colour of the outlines of other visible layers in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.otherLayersStroke.dark",
+        "Other Layers Stroke, Dark",
+        "Colour of the outlines of other visible layers in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen("appearance.color.canvas.light", "Canvas, Light", "Colour of the Edit View canvas in the light appearance.", "Colours", "appearance"),
+    screen("appearance.color.canvas.dark", "Canvas, Dark", "Colour of the Edit View canvas in the dark appearance.", "Colours", "appearance"),
+    screen(
+        "appearance.color.kerningNegative.light",
+        "Negative Kerning, Light",
+        "Colour of a gap that kerning closes in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningNegative.dark",
+        "Negative Kerning, Dark",
+        "Colour of a gap that kerning closes in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningPositive.light",
+        "Positive Kerning, Light",
+        "Colour of a gap that kerning opens in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningPositive.dark",
+        "Positive Kerning, Dark",
+        "Colour of a gap that kerning opens in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningGroupText.light",
+        "Kerning Group Names, Light",
+        "Colour of group names in the Kerning window in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningGroupText.dark",
+        "Kerning Group Names, Dark",
+        "Colour of group names in the Kerning window in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningGlyphText.light",
+        "Kerning Glyph Names, Light",
+        "Colour of glyph names in the Kerning window in the light appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen(
+        "appearance.color.kerningGlyphText.dark",
+        "Kerning Glyph Names, Dark",
+        "Colour of glyph names in the Kerning window in the dark appearance.",
+        "Colours",
+        "appearance",
+    ),
+    screen("appearance.guideOpacity", "Guide Opacity", "Opacity of metric lines, zones, guides and hint bands, in percent.", "Opacity", "appearance"),
+    screen(
+        "appearance.guideOpacity.metricLines",
+        "Metric Line Opacity",
+        "Opacity of metric lines, in percent; unset, it follows Guide Opacity.",
+        "Opacity",
+        "appearance",
+    ),
+    screen(
+        "appearance.guideOpacity.zones",
+        "Zone Opacity",
+        "Opacity of alignment zones, in percent; unset, it follows Guide Opacity.",
+        "Opacity",
+        "appearance",
+    ),
+    screen(
+        "appearance.guideOpacity.localGuides",
+        "Glyph Guide Opacity",
+        "Opacity of guides of one glyph, in percent; unset, it follows Guide Opacity.",
+        "Opacity",
+        "appearance",
+    ),
+    screen(
+        "appearance.guideOpacity.globalGuides",
+        "Font Guide Opacity",
+        "Opacity of guides of the whole font, in percent; unset, it follows Guide Opacity.",
+        "Opacity",
+        "appearance",
+    ),
+    screen(
+        "appearance.guideOpacity.hintBands",
+        "Hint Band Opacity",
+        "Opacity of hint bands, in percent; unset, it follows Guide Opacity.",
+        "Opacity",
+        "appearance",
+    ),
+    screen(
+        "user.keepGlyphNamesFromImportedFiles",
+        "Keep Glyph Names from Imported Files",
+        "Opened files keep their own glyph names.",
+        "Import",
+        "userSettings",
+    ),
+    screen(
+        "user.disableAutomaticAlignmentForImportedFiles",
+        "Disable Automatic Alignment for Imported Files",
+        "Components of imported fonts stay where the file puts them.",
+        "Import",
+        "userSettings",
+    ),
+    screen(
+        "user.disableLocalization",
+        "Disable Localization",
+        "Keeps the interface in English. Takes effect after a restart.",
+        "Interface",
+        "userSettings",
+    )
+    .restart()
+    .inert("The interface is in English only."),
+    screen(
+        "user.useVersions",
+        "Use Versions",
+        "Keeps earlier versions of saved documents and saves a document when it is closed.",
+        "Files",
+        "userSettings",
+    ),
+    screen("user.sendCrashReports", "Send Crash Reports", "Sends diagnostic data to the developers after a crash.", "Crash Reports", "userSettings")
+        .inert("GlyphCraft sends no crash reports."),
+    screen("user.crashReportName", "Name", "The name sent with a crash report.", "Crash Reports", "userSettings")
+        .inert("GlyphCraft sends no crash reports."),
+    screen("user.crashReportEmail", "Email", "The address sent with a crash report.", "Crash Reports", "userSettings")
+        .inert("GlyphCraft sends no crash reports."),
+    screen(
+        "sharing.enableExternalPreview",
+        "Enable External Preview",
+        "Lets a device on the local network watch the open font in a browser.",
+        "External Preview",
+        "sharing",
+    ),
+    screen(
+        "addons.alternatePluginRepos",
+        "Alternate Extension Repositories",
+        "More extension indexes, one HTTPS address or full file path per line.",
+        "Repositories",
+        "addons",
+    ),
+    screen(
+        "addons.useSystemConsoleForScriptOutput",
+        "Also Write Extension Log to Standard Error",
+        "Writes script and module output to standard error too.",
+        "Console Output",
+        "addons",
+    ),
+    screen("start.showAtLaunch", "Show Start Window on Startup", "Shows the Start Window at launch when no document is open.", "Startup", "other"),
+    screen("editing.leverRatio", "Lever Ratio", "How much lever dragging slows the pointer; 1 switches it off.", "Editing", "other"),
+    screen("editing.powerNudge", "Power Nudge", "Nudging a node adjusts the neighbouring handles with it.", "Editing", "other"),
+    screen(
+        "export.ttfAutohintBinary",
+        "Trusted ttfautohint Program",
+        "Full path of the one ttfautohint program that exports may run.",
+        "Export",
+        "other",
+    ),
+];
+
 /// Ids that hold other commands' data. `settings.set` refuses them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Reserved {
@@ -775,6 +1077,20 @@ mod tests {
         assert_eq!(s.get("appearance.displayUnicodeValue").unwrap(), json!(false));
         assert_eq!(s.get_bool("start.showAtLaunch"), Some(false));
         assert!(String::from_utf8(s.to_json()).unwrap().contains("later.setting"));
+    }
+
+    #[test]
+    fn every_live_setting_has_a_place_on_the_screen() {
+        for def in SETTINGS {
+            let found: Vec<&ScreenDef> = SCREEN.iter().filter(|s| s.id == def.id).collect();
+            assert_eq!(found.len(), 1, "{}", def.id);
+        }
+        for s in SCREEN {
+            assert!(setting(s.id).is_some(), "{} is no live setting", s.id);
+            assert!(!s.label.is_empty() && !s.help.is_empty() && !s.group.is_empty(), "{}", s.id);
+            assert!(SECTIONS.iter().any(|x| x.id == s.section && x.unbuilt.is_none()), "{} is in no built section", s.id);
+            assert_eq!(SCREEN.iter().filter(|o| o.section == s.section && o.label == s.label).count(), 1, "{}", s.label);
+        }
     }
 
     #[test]

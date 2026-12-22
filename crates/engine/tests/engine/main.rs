@@ -12,6 +12,7 @@ mod anchor_amend;
 mod anchor_context;
 mod anchors;
 mod annotation;
+mod appearance;
 mod attach_cap;
 mod attach_segment;
 mod attributes;
