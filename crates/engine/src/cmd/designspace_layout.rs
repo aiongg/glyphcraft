@@ -129,7 +129,8 @@ pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Resu
         let masters: Vec<_> = font.masters.iter().cloned().collect();
         let mut named: Vec<Option<String>> = Vec::with_capacity(masters.len());
         for m in &masters {
-            let old = m.extra.get(Family::Designspace, "filename").and_then(Value::as_str).map(str::to_string);
+            // A layer source goes with the UFO it is a layer of, however it spells its name.
+            let old = glyphcraft_io_ufo::designspace::ufo_of(font, m).map(str::to_string);
             // Masters that share a UFO share the new name too.
             let known = old.as_ref().and_then(|o| assigned.iter().find(|(from, _)| from == o)).map(|(_, to)| to.clone());
             let new = match (known, &old) {
