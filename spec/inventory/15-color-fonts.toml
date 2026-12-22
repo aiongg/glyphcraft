@@ -796,7 +796,7 @@ observe = [
   "Palette font: select a palette layer of A and type AB in the Edit View tab; note whether B is drawn in colour and with which palette.",
   "svg layer whose file has an feDropShadow: select the layer and note whether Edit View draws the shadow.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Drawn by `crates/ui/src/canvas/color/paint.rs` from the paint graph the COLR writer reads (`glyphcraft_engine::color_drawing`). svg layers are drawn from their file's paths and strokes; clip paths, masks, filters, patterns, text and embedded images are not drawn, and even-odd fills are filled non-zero. An svg layer whose file has SVG filters is drawn as Text Preview draws an SVG glyph (`glyphcraft_render::color::SvgFile`): with its filters, clip paths, masks, patterns and embedded images, rasterised only within the canvas and a margin of 256 pixels around it; a glyph wholly outside that is not rasterised. When that drawing is refused (its part within the canvas past 2,097,152 pixels or 4,096 on a side, or its work budget) the file is drawn from its paths and strokes, and is not tried again until the zoom, the file or the glyph changes; a group whose filters would paint more than 1,048,576 pixels of that part is drawn unfiltered. A line at the canvas's bottom left names the first such glyph, the reason and how many others there are."
+notes = "Documented in the handbook; not yet observed in the reference app. Drawn by `crates/ui/src/canvas/color/paint.rs` from the paint graph the COLR writer reads (`glyphcraft_engine::color_drawing`). svg layers are drawn from their file's paths and strokes; clip paths, masks, filters, patterns, text and embedded images are not drawn, and even-odd fills are filled non-zero. An svg layer whose file has SVG filters is drawn as Text Preview draws an SVG glyph (`glyphcraft_render::color::SvgFile`): with its filters, clip paths, masks, patterns and embedded images, rasterised only within the canvas and a margin of 256 pixels around it; a glyph wholly outside that is not rasterised. When that drawing is refused (its part within the canvas past 2,097,152 pixels or 4,096 on a side, or its work budget) the file is drawn from its paths and strokes, and is not tried again until the zoom, the file or the glyph changes; a group whose filters would paint more than 1,048,576 pixels of that part is drawn unfiltered. A line at the canvas's bottom left names the first such glyph, the reason and how many others there are. Without a window, `font.glyphArtwork` with `layer` gives the drawings of the tab's glyphs, and `file.exportWindowContents` with `color` draws them into the file."
 
 [[behavior]]
 id = "color.preview.previewArea"
@@ -857,7 +857,7 @@ milestone = "M11"
 summary = "Once the Color Palettes parameter exists, glyphs with palette layers are previewed in colour in Font View cells as well as in Edit View."
 ref = "Appendix › Custom Parameters › Color Palettes"
 status = "handbook"
-notes = "Documented, not yet observed. A cell draws a glyph with colour layers in Font View's master in colour, in place of its outline, through the same paint graph as Edit View: palette and full-colour layers, else an svg layer, else an iColor image. When the master has a Master Color, every glyph is drawn with the layers of each master that has one, in its colour."
+notes = "Documented, not yet observed. A cell draws a glyph with colour layers in Font View's master in colour, in place of its outline, through the same paint graph as Edit View: palette and full-colour layers, else an svg layer, else an iColor image. When the master has a Master Color, every glyph is drawn with the layers of each master that has one, in its colour. Without a window, `font.glyphArtwork` gives the cells' drawings for a master and a palette."
 guesses = [
   "Cells use palette 0 of the master's palettes, as Edit View does. Settled by the palette font with two palettes in Font View in the reference.",
   "Of several iColor layers, a cell draws the largest size. Settled by a glyph with iColor 64 and iColor 128 layers in Font View in the reference.",
@@ -911,7 +911,7 @@ observe = ["Layered font: show all masters in Edit View; note whether each maste
 guesses = [
   "The other glyphs of the tab are filled in the same masters' colours as the edited glyph. Settled by typing several glyphs in a tab of a layered font with all masters shown in the reference.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Edit View fills every glyph of the tab in the colours of the shown masters while the active layer is a master layer whose master has a Master Color."
+notes = "Documented in the handbook; not yet observed in the reference app. Edit View fills every glyph of the tab in the colours of the shown masters while the active layer is a master layer whose master has a Master Color. Without a window, `font.glyphArtwork` gives these drawings, with `dark` taking Master Color Dark."
 
 [[behavior]]
 id = "color.layered.masterColorDark"

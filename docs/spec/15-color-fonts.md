@@ -62,6 +62,9 @@ names its source master) to follow some other master. Rows: `color.metrics.linkW
   reads the font file given.
 - Font View cells show palette colours once `Color Palettes` exists (appendix;
   `color.preview.paletteDrivesFontView`).
+- Without a window, `font.glyphArtwork` gives these drawings as SVG in font units, for a master or
+  location, or for the tab of a shown layer; `preview.line` with `color` names each glyph's drawing by
+  its key; `file.exportWindowContents` with `color` draws them into SVG and PDF.
 
 **Export flavours.** Colour tables are independent of outline flavour and container: CFF `.otf`,
 TrueType `.ttf`, WOFF and WOFF2 all accept them (`color.export.anyFlavour`).
