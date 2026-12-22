@@ -26,8 +26,13 @@
 //! a value equal to the reference's default is no parameter, and writing does the reverse.
 //!
 //! **Reading is checked by writing.** A key whose model form would not write back to the same
-//! value (an unusual order, a malformed value) is kept as a parameter under its UFO name, marked
-//! [`RAW`], and written as it is.
+//! value (an unusual order) is kept as a parameter under its UFO name, marked [`RAW`], and written
+//! as it is. The order of a list of bits and the sign of a UFO 2's `winDescent` do not make a value
+//! unusual: the writer gives the file's own form while it means the same.
+//!
+//! **A value the format does not allow** ([`crate::valid`]) is kept the same way and switched off,
+//! so no compile uses it: a compile takes the default of a key the file does not have. It is
+//! written back until the model gets another value for its key.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -47,7 +52,7 @@ pub(crate) const RAW: &str = "raw";
 
 /// How a UFO font-info value is typed, by the UFO specification.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Str,
     Int,
     Num,
@@ -169,7 +174,7 @@ const UFO_KEYS: &[(&str, Kind)] = &[
     ("woffMetadataExtensions", Kind::Any),
 ];
 
-fn kind_of(ufo_key: &str) -> Option<Kind> {
+pub(crate) fn kind_of(ufo_key: &str) -> Option<Kind> {
     UFO_KEYS.iter().find(|(k, _)| *k == ufo_key).map(|(_, kind)| *kind)
 }
 
@@ -368,6 +373,11 @@ pub(crate) fn raw_param(key: &str, v: &Value) -> Param {
     p
 }
 
+/// [`raw_param`], switched off when `key` is one of `bad`.
+fn kept_param(key: &str, v: &Value, bad: &[String]) -> Param {
+    Param { disabled: bad.iter().any(|b| b == key), ..raw_param(key, v) }
+}
+
 pub(crate) fn is_raw(p: &Param) -> bool {
     p.extra.get(Family::Ufo, RAW).is_some()
 }
@@ -380,21 +390,36 @@ enum Records {
     Entries,
 }
 
-/// Reads one `fontinfo.plist` (the keys not in [`ELSEWHERE`]). `upm` is the font's units per em.
+/// [`read_checked`] for a UFO 3.
+#[cfg(test)]
 pub(crate) fn read(info: &Dict, upm: f64) -> Info {
-    let mut raw: Vec<String> = Vec::new();
+    read_checked(info, upm, &crate::valid::bad_keys(info, 3))
+}
+
+/// Reads one `fontinfo.plist` (the keys not in [`ELSEWHERE`]). `upm` is the font's units per em,
+/// `bad` the keys whose values the format does not allow ([`crate::valid::bad_keys`]).
+pub(crate) fn read_checked(info: &Dict, upm: f64, bad: &[String]) -> Info {
+    let mut raw: Vec<String> = bad.iter().filter(|k| !ELSEWHERE.contains(&k.as_str())).cloned().collect();
+    // One list of zones makes both blue keys, so they are kept as written together.
+    if raw.iter().any(|k| k == design::BLUES || k == design::OTHER_BLUES) {
+        for k in [design::BLUES, design::OTHER_BLUES] {
+            if !raw.iter().any(|r| r == k) {
+                raw.push(k.to_string());
+            }
+        }
+    }
     let mut records = Records::Fold;
     // Each pass turns at least one more key raw, so this ends; the bound is a backstop.
     for _ in 0..=info.len() + 2 {
-        let mut built = assemble(derive(info, upm, &raw, records));
+        let mut built = assemble(derive(info, upm, &raw, bad, records));
         built.design = design::read(info, &raw);
         let (written, _) = write(&built, upm, Some(info));
-        let bad = mismatches(info, &written);
-        if bad.is_empty() {
+        let differing = mismatches(info, &written);
+        if differing.is_empty() {
             return built;
         }
         let known = (raw.len(), records == Records::Fold);
-        for key in bad {
+        for key in differing {
             if key == RECORDS && records == Records::Fold {
                 records = Records::Entries;
                 continue;
@@ -412,7 +437,7 @@ pub(crate) fn read(info: &Dict, upm: f64) -> Info {
         }
     }
     // Every key written as it is.
-    let params = info.entries.iter().filter(|(k, _)| !ELSEWHERE.contains(&k.as_str())).map(|(k, v)| raw_param(k.as_str(), v)).collect();
+    let params = info.entries.iter().filter(|(k, _)| !ELSEWHERE.contains(&k.as_str())).map(|(k, v)| kept_param(k.as_str(), v, bad)).collect();
     Info { params: Params(params), ..Default::default() }
 }
 
@@ -445,7 +470,7 @@ fn whole_numbers(kind: Kind, v: &Value) -> Option<Value> {
     }
 }
 
-fn derive(info: &Dict, upm: f64, raw: &[String], records: Records) -> Vec<Item> {
+fn derive(info: &Dict, upm: f64, raw: &[String], bad: &[String], records: Records) -> Vec<Item> {
     let mut items: Vec<Item> = Vec::new();
     for (key, v) in &info.entries {
         let key = key.as_str();
@@ -453,7 +478,7 @@ fn derive(info: &Dict, upm: f64, raw: &[String], records: Records) -> Vec<Item> 
             continue;
         }
         if raw.iter().any(|r| r == key) {
-            items.push(Item::Param(raw_param(key, v)));
+            items.push(Item::Param(kept_param(key, v, bad)));
             continue;
         }
         if design::KEYS.contains(&key) {
@@ -531,9 +556,9 @@ fn derive(info: &Dict, upm: f64, raw: &[String], records: Records) -> Vec<Item> 
             }
         }
     }
-    // A key the file does not have means ufo2ft's default.
+    // A key the file does not have, or has no usable value for, means ufo2ft's default.
     for key in DEFAULTED {
-        if info.get(key).is_none()
+        if (info.get(key).is_none() || bad.iter().any(|b| b == key))
             && let Some((reference, ufo2ft)) = defaults(key, upm)
             && reference != ufo2ft
         {
@@ -597,11 +622,12 @@ pub(crate) fn overrides(info: &Dict, upm: f64) -> (Info, Vec<String>) {
             _ => true,
         });
         match value {
+            Some(value) if !crate::valid::font_info(key, &value, 3) => left_out.push(format!("`{key}` has a value the UFO format does not allow")),
             Some(value) => clean.insert(key, value),
             None => left_out.push(format!("`{key}` has a value of the wrong type")),
         }
     }
-    let mut out = assemble(derive(&clean, upm, &[], Records::Entries));
+    let mut out = assemble(derive(&clean, upm, &[], &[], Records::Entries));
     // `derive` reads a whole file: a missing key means ufo2ft's default there, and the
     // reference's default is no parameter. Here a missing key changes nothing.
     for key in DEFAULTED {
@@ -810,9 +836,16 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
     let mut out: BTreeMap<String, Value> = BTreeMap::new();
     let mut lost: Vec<String> = Vec::new();
     let mut raw_keys: Vec<String> = Vec::new();
-    // Raw values first: they stand for exactly what the file had.
+    // Raw values first: they stand for exactly what the file had. One that is switched off (the
+    // format does not allow it) gives way to what the model holds for its key; the design values
+    // settle that below ([`design::replaced`]).
+    let mut unusable: Vec<&Param> = Vec::new();
     for p in info.params.0.iter().filter(|p| is_raw(p)) {
         raw_keys.push(p.name.clone());
+        if p.disabled && !design::KEYS.contains(&p.name.as_str()) {
+            unusable.push(p);
+            continue;
+        }
         set(&mut out, &mut lost, &p.name, p.value.without_spellings(), &format!("parameter `{}`", p.name));
     }
     let mut records: Vec<Record> = Vec::new();
@@ -937,7 +970,12 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
                     gasp_to_ufo(&p.value)
                 } else {
                     coerce(kind_of(ufo).unwrap_or(Kind::Any), &p.value).map(|v| match (ufo, v.as_num()) {
-                        ("openTypeOS2WinAscent" | "openTypeOS2WinDescent", Some(n)) => number(n.as_f64().abs()),
+                        ("openTypeOS2WinAscent" | "openTypeOS2WinDescent", Some(n)) => {
+                            let size = n.as_f64().abs();
+                            // A UFO 2 may give it below zero; the file's own sign stays.
+                            let same = |v: &&Value| v.as_num().is_some_and(|m| m.as_f64().abs() == size);
+                            mine.and_then(|m| m.get(ufo)).filter(same).map_or_else(|| number(size), Value::without_spellings)
+                        }
                         _ => v,
                     })
                 };
@@ -967,13 +1005,13 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
         selection.extend(selection_rest.unwrap_or_default());
         selection.sort_unstable();
         selection.dedup();
-        set(&mut out, &mut lost, SELECTION, int_list(&selection), "parameter `Use Typo Metrics`");
+        set(&mut out, &mut lost, SELECTION, bits_as_read(mine, SELECTION, &selection), "parameter `Use Typo Metrics`");
     }
     if code_pages.is_some() || !code_page_rest.is_empty() {
         let mut bits = code_pages.unwrap_or_default();
         bits.extend(code_page_rest);
         bits.sort_unstable();
-        set(&mut out, &mut lost, CODE_PAGES, int_list(&bits), "parameter `codePageRanges`");
+        set(&mut out, &mut lost, CODE_PAGES, bits_as_read(mine, CODE_PAGES, &bits), "parameter `codePageRanges`");
     }
     if !records.is_empty() {
         let items = records.iter().map(record_value).collect();
@@ -1019,7 +1057,22 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
             out.insert(key.to_string(), value);
         }
     }
+    for p in unusable {
+        let default = defaults(&p.name, upm).map(|(_, ufo2ft)| ufo2ft);
+        if out.get(&p.name).is_none_or(|v| Some(v) == default.as_ref()) {
+            out.insert(p.name.clone(), p.value.without_spellings());
+        } else {
+            lost.push(format!("`{}` as the file had it, which the values set since replace", p.name));
+        }
+    }
     (out, lost)
+}
+
+/// The list of `bits` as the file read had it (its order, a bit stated twice) while it names the
+/// same bits, else as given.
+fn bits_as_read(mine: Option<&Dict>, key: &str, bits: &[i64]) -> Value {
+    let same = |v: &&Value| ints_of(v).is_some_and(|m| m.iter().collect::<HashSet<&i64>>() == bits.iter().collect::<HashSet<&i64>>());
+    mine.and_then(|m| m.get(key)).filter(same).map_or_else(|| int_list(bits), Value::without_spellings)
 }
 
 fn set(out: &mut BTreeMap<String, Value>, lost: &mut Vec<String>, key: &str, v: Value, what: &str) {
@@ -1106,6 +1159,11 @@ fn format_stamp(t: i64, sep: char) -> Option<String> {
 /// A UFO date (`2026/10/08 12:00:00`) as the reference writes one (`2026-10-08 12:00:00 +0000`).
 fn ufo_date_to_model(s: &str) -> Option<String> {
     format_stamp(parse_stamp(s, '/')?, '-').map(|t| format!("{t} +0000"))
+}
+
+/// Whether `s` is a date as `openTypeHeadCreated` holds one.
+pub(crate) fn is_ufo_date(s: &str) -> bool {
+    parse_stamp(s, '/').is_some()
 }
 
 /// The reference's date as a UFO date. As glyphsLib does, a time-zone offset is added to the time,
@@ -1237,14 +1295,13 @@ mod tests {
     #[test]
     fn values_that_would_not_come_back_are_kept_as_written() {
         let info = dict(
-            "<key>openTypeOS2Selection</key><array><integer>8</integer><integer>7</integer></array>\
-             <key>openTypeOS2WinDescent</key><integer>-250</integer>\
+            "<key>openTypeOS2WinDescent</key><integer>-250</integer>\
              <key>postscriptIsFixedPitch</key><integer>1</integer>\
              <key>openTypeHeadCreated</key><string>yesterday</string>",
         );
         let i = read(&info, 1000.0);
-        for key in ["openTypeOS2Selection", "openTypeOS2WinDescent", "postscriptIsFixedPitch", "openTypeHeadCreated"] {
-            assert!(i.params.0.iter().any(|p| p.name == key && is_raw(p)), "{key}: {:?}", i.params);
+        for key in ["openTypeOS2WinDescent", "postscriptIsFixedPitch", "openTypeHeadCreated"] {
+            assert!(i.params.0.iter().any(|p| p.name == key && is_raw(p) && p.disabled), "{key}: {:?}", i.params);
         }
         assert!(mismatches(&info, &write(&i, 1000.0, Some(&info)).0).is_empty());
     }
@@ -1267,3 +1324,7 @@ mod tests {
         assert_eq!(ufo_date_to_model("1999/01/02 03:04:05").as_deref(), Some("1999-01-02 03:04:05 +0000"));
     }
 }
+
+#[cfg(test)]
+#[path = "fontinfo_validation_tests.rs"]
+mod validation_tests;
