@@ -509,3 +509,40 @@ fn removing_nested_glyphs_decomposes_them_with_their_corner_components() {
     assert!(paths[0].nodes.len() > 4, "the corner component is part of the outline: {:?}", paths[0].nodes);
     assert!(paths[0].nodes.iter().all(|n| n.x >= 50.0), "moved with B's component");
 }
+
+#[test]
+fn paste_special_can_leave_the_background_out() {
+    let mut source = Fixture::Drawn.session();
+    run(&mut source, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 10.0, 10.0), "side": "background"}));
+    let text = run(&mut source, "edit.copy", json!({"glyphs": ["A"]}))["json"].as_str().unwrap().to_string();
+    let target = || {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "H", "nodes": rect(0.0, 0.0, 30.0, 30.0), "side": "background"}));
+        s
+    };
+    let background = |s: &Session, g: &str| glyph(s, g).layers[0].info.background.clone();
+    let own = background(&target(), "H");
+    let copied = background(&source, "A");
+    assert!(own.is_some() && copied.is_some() && own != copied);
+
+    for parts in ["all", "activeLayer"] {
+        let mut s = target();
+        let p = json!({"json": text, "mode": "selected", "targets": ["H"], "parts": [parts], "background": false});
+        run(&mut s, "edit.pasteSpecial", p);
+        assert_eq!(background(&s, "H"), own, "{parts}");
+        assert_eq!(xs(&s, "H"), xs(&source, "A"), "{parts}: the outline is still pasted");
+
+        let mut s = target();
+        run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["H"], "parts": [parts]}));
+        assert_eq!(background(&s, "H"), copied, "{parts}: pasted by default");
+    }
+    let mut s = target();
+    run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["H"], "parts": ["width"], "background": false}));
+    assert_eq!(background(&s, "H"), own);
+
+    // An added glyph gets none.
+    let mut s = target();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
+    run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "sameName", "background": false}));
+    assert_eq!(background(&s, "A"), None);
+}

@@ -376,7 +376,7 @@ milestone = "M4"
 summary = "Opens the Glyph Info window: a searchable, sortable table of every entry in the glyph database."
 ref = "Font View › Names & Unicode › Glyph Info Database"
 status = "handbook"
-notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) lists the columns: glyph name, Unicode value, category, subcategory, script and composition. Multiple rows are selected with Shift or Cmd. The composition column is left out until M6 provides decomposition data. Documented, not yet observed. GlyphCraft: crates/ui/src/shell/glyph_info.rs; the table shows what glyphData.search returns for the search field and the sorted column, so the window and the headless query agree. Add to Font runs glyphInfo.addToFont with the selected names. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): Next and Previous buttons (version 3, build 3169). Version 4 redesigned the window: better search, more information and the character shown in any installed font (news page \"Glyphs 4: Create. Love the process.\")."
+notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) lists the columns: glyph name, Unicode value, category, subcategory, script and composition. Multiple rows are selected with Shift or Cmd. glyphData.search gives each record its composition and sorts by it; the window has no composition column. Documented, not yet observed. GlyphCraft: crates/ui/src/shell/glyph_info.rs; the table shows what glyphData.search returns for the search field and the sorted column, so the window and the headless query agree. Add to Font runs glyphInfo.addToFont with the selected names. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): Next and Previous buttons (version 3, build 3169). Version 4 redesigned the window: better search, more information and the character shown in any installed font (news page \"Glyphs 4: Create. Love the process.\")."
 guesses = [
   "The table adds a Description column (ours). Settled by observing the window.",
   "With an empty search field the table lists the whole database in the sorted order, up to the search's limit of 10,000 rows (the CJK ideographs past it are reached by searching). Settled by observing the window when it opens.",
@@ -456,13 +456,14 @@ label = "Paste Special"
 menu = ["Edit"]
 shortcut = "Cmd+Alt+V"
 kind = "engine"
-params = "{json | text: string, mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"], allMasters?: bool, targets?: [names], master?: id} → {mode, glyphs, added, skipped}"
+params = "{json | text: string, mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"], allMasters?: bool, targets?: [names], master?: id, background?: bool} → {mode, glyphs, added, skipped}"
 area = "font-view"
 milestone = "M4"
 summary = "Pastes copied glyphs over existing ones through a dialog with three modes (Glyphs With Same Name, Selected Glyphs, As Components) and, for the first two, a choice of which parts of each glyph to transfer. The menu item appears in place of Paste while Option is held."
 ref = "Font View › Copying Glyphs Between Files"
 status = "handbook"
 guesses = [
+  "Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.",
   "Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).",
   "Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).",
   "Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.",
@@ -868,7 +869,7 @@ label = "Search Glyph Data"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query: string, sortBy?: string, limit?: number}"
+params = "{query: string, sortBy?: string, limit?: number} → {results: [{…, composition, anchors, marks}], count}"
 area = "font-view"
 milestone = "M4"
 summary = "Our query behind the Glyph Info window's search field: returns database entries matching the text, optionally sorted by one field."
@@ -878,10 +879,28 @@ notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) says 
 guesses = [
   "A query matches as a case-insensitive substring of the name, the description, the hex code point, or equals the character. Settled by observation.",
   "Results are sorted by name unless another field is asked for, and at most 10,000 are returned. An empty query matches every record.",
+  "A record's composition is its decompose list, else the parts Create Composite would use in the open font, by their default names where the font lacks them. Sorting by it compares the part names joined by commas, records without a composition last.",
 ]
 observe = [
   "In Glyph Info search `ACUTE`, `00C1`, `Á` and `with acute`: note what each finds.",
   "Note the order of the results and whether the list is cut off when the term is empty.",
+]
+
+[[command]]
+id = "glyphData.characterInfo"
+label = "Get Character Information"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{char?: string, unicode?: hex | number, glyph?: name}"
+area = "font-view"
+milestone = "M4"
+summary = "Our query behind the Unicode information popover: a character's code point, Unicode name, block, general category, script and decompositions, and the glyphs of the font that carry it."
+ref = "Font View › Names & Unicode; release notes, build 3841"
+status = "inferred"
+guesses = [
+  "A glyph with several code points is described by its first; the others are listed and can be asked for. Settled by opening the popover on such a glyph.",
+  "Only canonical decompositions are given, and Hangul syllables have neither a name nor a decomposition. Settled by opening the popover on a ligature character and a Hangul syllable.",
 ]
 
 [[command]]

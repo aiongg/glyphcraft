@@ -300,6 +300,22 @@ impl GlyphData {
         }
     }
 
+    /// The Unicode character name of `cp`: the built-in data's description, which custom files do
+    /// not change, or the formed name of a CJK ideograph. `None` for a code point neither covers.
+    pub fn unicode_name(&self, cp: u32) -> Option<String> {
+        if let Some(i) = self.tables.find_code_point(cp) {
+            return self.tables.record_description(i).map(str::to_string);
+        }
+        let block = crate::block_of(cp).filter(|_| self.is_assigned(cp))?.name;
+        if block.starts_with("CJK Unified Ideographs") {
+            Some(format!("CJK UNIFIED IDEOGRAPH-{cp:04X}"))
+        } else if block.starts_with("CJK Compatibility Ideographs") {
+            Some(format!("CJK COMPATIBILITY IDEOGRAPH-{cp:04X}"))
+        } else {
+            None
+        }
+    }
+
     /// The record whose `unicodeLegacy` is `cp` (custom first). Lookup never uses legacy code
     /// points; this is for adding a glyph by a legacy character (`glyphData.legacyUnicode`).
     pub fn by_legacy_code_point(&self, cp: u32) -> Option<Record> {
