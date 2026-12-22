@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Test Installs",
             [],
             None,
-            "{} delete the fonts Test Install put in the user's font folder, for every document. A file that changed since is kept and named in `kept`. Refused for a caller confined to automation folders unless the setting export.testInstallFromAutomation is on → {removed: [path], kept: [path]}",
+            "{} delete the fonts Test Install put in the user's font folder, for every document. A file that changed since, or that cannot be read or deleted, is kept and named in `kept`. Refused for a caller confined to automation folders unless the setting export.testInstallFromAutomation is on → {removed: [path], kept: [path]}",
             has_doc_or_not,
             remove
         )
@@ -278,24 +278,14 @@ impl TestInstall {
             return Err(format!("Test Install already holds {MAX_FILES} files: remove the test installs first"));
         }
         let mut staged = Vec::with_capacity(wanted.len());
-        for (name, data) in &wanted {
-            let path = self.folder.join(name);
-            match stage(&path, data) {
-                Ok(temp) => staged.push((temp, path)),
-                Err(e) => {
-                    for (temp, _) in &staged {
-                        let _ = std::fs::remove_file(temp);
-                    }
-                    return Err(e);
-                }
+        let installed = self.replace(&wanted, both, &mut staged);
+        if installed.is_err() {
+            // One that took its place is no longer under this name.
+            for (temp, _) in &staged {
+                let _ = std::fs::remove_file(temp);
             }
         }
-        write_record(&self.folder, both)?;
-        let mut installed = Vec::with_capacity(staged.len());
-        for (temp, path) in staged {
-            std::fs::rename(&temp, &path).map_err(|e| format!("`{}`: {e}", path.display()))?;
-            installed.push(path);
-        }
+        let installed = installed?;
         // The rest of the document's earlier copy goes.
         let mut left: Vec<Entry> = new;
         for entry in &record.files {
@@ -307,11 +297,38 @@ impl TestInstall {
                 continue;
             }
             let path = self.folder.join(&entry.name);
-            if matches!(unchanged(&path, &entry.name, &record), Ok(Some(true))) && std::fs::remove_file(&path).is_err() {
+            let gone = match unchanged(&path, &entry.name, &record) {
+                Ok(Some(true)) => std::fs::remove_file(&path).is_ok(),
+                Ok(_) => true,
+                // It cannot be read now, which does not make it another program's.
+                Err(_) => false,
+            };
+            if !gone {
                 left.push(entry.clone());
             }
         }
         write_record(&self.folder, left)?;
+        Ok(installed)
+    }
+
+    /// Writes `wanted` beside their places, then the record `both`, then moves each file to its
+    /// place. `staged` lists the files written, for the caller to remove after a failure.
+    fn replace(
+        &self,
+        wanted: &BTreeMap<String, Vec<u8>>,
+        both: Vec<Entry>,
+        staged: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> std::result::Result<Vec<PathBuf>, String> {
+        for (name, data) in wanted {
+            let path = self.folder.join(name);
+            staged.push((stage(&path, data)?, path));
+        }
+        write_record(&self.folder, both)?;
+        let mut installed = Vec::with_capacity(staged.len());
+        for (temp, path) in staged.iter() {
+            std::fs::rename(temp, path).map_err(|e| format!("`{}`: {e}", path.display()))?;
+            installed.push(path.clone());
+        }
         Ok(installed)
     }
 }
@@ -329,17 +346,22 @@ fn remove(s: &mut Session, raw: &Value) -> Result<Value> {
             continue;
         }
         let path = folder.join(&entry.name);
-        match unchanged(&path, &entry.name, &record) {
-            Ok(None) => {}
-            Ok(Some(true)) => match std::fs::remove_file(&path) {
-                Ok(()) => removed.push(path.to_string_lossy().into_owned()),
-                Err(_) => {
-                    kept.push(path.to_string_lossy().into_owned());
-                    left.push(entry.clone());
-                }
-            },
+        let shown = path.to_string_lossy().into_owned();
+        let known = match unchanged(&path, &entry.name, &record) {
+            Ok(None) => continue,
+            Ok(Some(true)) if std::fs::remove_file(&path).is_ok() => {
+                removed.push(shown);
+                continue;
+            }
             // Someone else's file now: it leaves the record and stays.
-            Ok(Some(false)) | Err(_) => kept.push(path.to_string_lossy().into_owned()),
+            Ok(Some(false)) => false,
+            // It cannot be removed or read now: a later call may.
+            Ok(Some(true)) | Err(_) => true,
+        };
+        kept.push(shown);
+        if known {
+            // Every content on record for the name, as a stopped install leaves two.
+            left.extend(record.files.iter().filter(|f| f.name == entry.name).cloned());
         }
     }
     if !record.files.is_empty() {
