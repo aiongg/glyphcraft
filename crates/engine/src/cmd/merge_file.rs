@@ -10,6 +10,7 @@
 //! names or a CID-keyed first font make a CFF result CID-keyed. `importTtx` is compiled into the
 //! result; `to` (or a font program as the first font) hands the result to the converter.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_tables::convert::{PsSource, read_postscript};
@@ -37,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Merge Fonts",
         [],
         None,
-        "{fonts: [{path: path, face?: int|name, map?: path, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int]}], output: path, layout?: \"merge\"|\"base\"|\"drop\", duplicates?: \"first\"|\"last\"|\"error\"|\"rename\", dropTables?: [tag], importTtx?: path, cidInfo?: path, hintDictFrom?: path, psName?: string, languageGroup?: 0|1, to?: string}",
+        "{fonts: [{path: path, face?: int|name, map?: path, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int]}], output: path, layout?: \"merge\"|\"base\"|\"drop\", duplicates?: \"first\"|\"last\"|\"error\"|\"rename\", dropTables?: [tag], importTtx?: path, cidInfo?: path, hintDictFrom?: path, psName?: string, languageGroup?: 0|1, to?: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\", noClobber?: bool} → {output, bytes, glyphCount, glyphs: [{name, font, source}], conflicts, warnings: [string]}",
         always,
         merge_fonts
     )
@@ -150,6 +151,16 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
     });
     let first_input = item_path(&p, items.first().unwrap_or(&Value::Null))?;
     let path = file_io::output_path(&first_input, &request, ".merged", extension)?;
+    for item in items {
+        if item_path(&p, item)? == path {
+            return Err(p.bad(format!("the output {} is one of the fonts to merge", path.display())));
+        }
+    }
+    for key in ["importTtx", "cidInfo", "hintDictFrom"] {
+        if p.opt_str(key)?.is_some_and(|input| Path::new(input) == path) {
+            return Err(p.bad(format!("the output {} is the `{key}` file", path.display())));
+        }
+    }
     file_io::write_output(&path, &bytes, &request)?;
     let mut warnings = notes;
     warnings.extend(result.warnings);
@@ -213,11 +224,15 @@ fn read_item(p: &Params<'_>, index: usize, item: &Value, notes: &mut Vec<String>
     let names = glyph_names(&font)?;
     let font_dicts = glyph_font_dicts(&font)?;
     // A CID-keyed font's glyphs are also found by their CIDs.
+    let mut places: HashMap<&str, usize> = HashMap::with_capacity(names.len());
+    for (at, name) in names.iter().enumerate() {
+        places.entry(name.as_str()).or_insert(at);
+    }
     let find = |name: &str| -> Option<usize> {
-        names.iter().position(|n| n == name).or_else(|| {
+        places.get(name).copied().or_else(|| {
             let cid = name.parse::<u16>().ok().filter(|_| font_dicts.is_some())?;
             let canonical = if cid == 0 { ".notdef".to_string() } else { format!("cid{cid:05}") };
-            names.iter().position(|n| *n == canonical)
+            places.get(canonical.as_str()).copied()
         })
     };
 
@@ -237,11 +252,16 @@ fn read_item(p: &Params<'_>, index: usize, item: &Value, notes: &mut Vec<String>
     if include.is_none() && exclude.is_none() && fd.is_none() && exclude_fd.is_none() {
         return Ok(Item { font, map, header, program });
     }
-    let code_points = glyph_code_points(&font)?;
+    let mut mapped: HashMap<u32, usize> = HashMap::new();
+    for (at, list) in glyph_code_points(&font)?.iter().enumerate() {
+        for cp in list {
+            mapped.entry(*cp).or_insert(at);
+        }
+    }
     let resolve = |items: &[String]| -> Result<Vec<bool>> {
         let mut set = vec![false; names.len()];
         for item in items {
-            select(item, &names, &code_points, &mut set).map_err(|m| p.bad(format!("font {}: {m}", index + 1)))?;
+            select(item, &places, &mapped, &mut set).map_err(|m| p.bad(format!("font {}: {m}", index + 1)))?;
         }
         Ok(set)
     };
@@ -307,27 +327,28 @@ fn selector_items(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
 
 /// Marks the glyphs one selector item names: `*`, a glyph id (`gid12`), a code point (`U+0041`)
 /// or a glyph name.
-fn select(item: &str, names: &[String], code_points: &[Vec<u32>], set: &mut [bool]) -> std::result::Result<(), String> {
+fn select(item: &str, places: &HashMap<&str, usize>, mapped: &HashMap<u32, usize>, set: &mut [bool]) -> std::result::Result<(), String> {
     if item == "*" {
         set.iter_mut().for_each(|s| *s = true);
         return Ok(());
     }
-    if let Some(at) = names.iter().position(|n| n == item) {
-        if let Some(s) = set.get_mut(at) {
+    if let Some(at) = places.get(item) {
+        if let Some(s) = set.get_mut(*at) {
             *s = true;
         }
         return Ok(());
     }
     if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
         let cp = u32::from_str_radix(hex, 16).map_err(|_| format!("`{item}` is not a code point"))?;
-        let at = code_points.iter().position(|list| list.contains(&cp)).ok_or_else(|| format!("no glyph is mapped to {item}"))?;
-        if let Some(s) = set.get_mut(at) {
+        let at = mapped.get(&cp).ok_or_else(|| format!("no glyph is mapped to {item}"))?;
+        if let Some(s) = set.get_mut(*at) {
             *s = true;
         }
         return Ok(());
     }
     if let Some(g) = item.strip_prefix("gid").and_then(|t| t.parse::<usize>().ok()) {
-        let s = set.get_mut(g).ok_or_else(|| format!("glyph {g} does not exist: the font has {} glyphs", names.len()))?;
+        let count = set.len();
+        let s = set.get_mut(g).ok_or_else(|| format!("glyph {g} does not exist: the font has {count} glyphs"))?;
         *s = true;
         return Ok(());
     }
@@ -409,6 +430,12 @@ mod tests {
             .execute("font.merge", &json!({"fonts": [{"path": b.display().to_string(), "glyphs": "nosuch"}], "output": out.display().to_string()}))
             .unwrap_err();
         assert!(e.to_string().contains("nosuch"), "{e}");
+        // The output may not replace a font that is merged, whichever place it has in the list.
+        let e = session
+            .execute("font.merge", &json!({"fonts": [a.display().to_string(), b.display().to_string()], "output": b.display().to_string()}))
+            .unwrap_err();
+        assert!(e.to_string().contains("one of the fonts"), "{e}");
+        assert_eq!(std::fs::read(&b).unwrap(), bytes_b, "the inputs are never changed");
         std::fs::remove_dir_all(&dir).ok();
     }
 
