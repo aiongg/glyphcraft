@@ -1516,6 +1516,10 @@ notes = "Documented, not yet observed. M6.9: `cmd/corner.rs`. The hint stores th
 guesses = [
   "A scale of 0 percent is refused with a message, because it collapses the corner to a point; typing 0 in the reference app's scale field settles it.",
 ]
+observe = [
+  "Put a serif corner at -100 % horizontally on the right foot of an upright stem with no alignment, and note whether it is drawn unturned; both reference compilers turn it by a quarter.",
+  "Put a serif corner at -100 % vertically on the top left node of an upright stem with the middle alignment, and note whether it points along the stem; both reference compilers turn it by half a turn.",
+]
 
 [[command]]
 id = "cornerComponent.setAlignment"
@@ -1672,7 +1676,7 @@ notes = "Documented, not yet observed. Neither oracle uses the left and right an
 guesses = [
   "The entry anchor slides the fitted corner along its own baseline until the anchor lies on the incoming stroke, and the corner is then fitted as without it; the reference app's output for `av_left_anchoroffpath` agrees, and a left anchor on a curved stem in the reference app settles the rest.",
   "A corner path faces right when its second node lies right of its start node; it then takes `right` as its entry anchor and `left` as its exit anchor. A right-facing corner glyph with both anchors in the reference app settles it.",
-  "A mirrored corner (one negative scale) ignores its entry and exit anchors; a mirrored corner with a left anchor in the reference app settles it.",
+  "On a mirrored corner (one negative scale) the entry anchor slides the corner along its baseline until the anchor lies on the outgoing stroke, where the mirrored path's start node ends up; a mirrored corner with a left anchor on a slanted stem in the reference app settles it.",
 ]
 
 [[behavior]]
@@ -1685,6 +1689,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Neither oracle uses it yet."
 guesses = [
   "The exit anchor stands in for the end node when the corner is rotated and when the outgoing segment is cut (where it is nearest to the anchor); the end node stays where it is drawn and the outgoing segment runs on from it. A cupped serif in the reference app settles it.",
+  "On a mirrored corner (one negative scale) the exit anchor does the same at the incoming stroke, so a corner whose first segment is straight is the mirror image of the plain one with left and right alignment exchanged. A cupped serif on both sides of a slanted stem in the reference app settles it.",
 ]
 
 [[behavior]]
@@ -1705,7 +1710,9 @@ ref = "Reusing Shapes › Corner Components › Adjusting the Width and Height"
 status = "handbook"
 notes = "Documented, not yet observed. Neither oracle handles these layers; the file format does not say how the Width and Height percentages are stored. M6.35: Intermediate on a layer of a corner glyph opens `popover.cornerLayerSize`, which writes the name."
 guesses = [
-  "The percentages are read from the intermediate layer's name (for example `Width 150 Height 100`, a missing one is 100); on each axis the layers that vary it with the other axis at 100 % are interpolated piecewise linearly with the master layer at 100 %, scales beyond them are extrapolated, negative scales mirror after interpolation, and layers that vary both axes are not used. A corner glyph saved by the reference app with such a layer settles it.",
+  "The percentages are read from the intermediate layer's name (for example `Width 150 Height 100`, a missing one is 100); on each axis the layers that vary it with the other axis at 100 % are interpolated piecewise linearly with the master layer at 100 %, scales beyond them are extrapolated, and negative scales mirror after interpolation. A corner glyph saved by the reference app with such a layer settles it.",
+  "The differences the width layers and the height layers make are added, as for smart components (`smart.cornerLayersInferred`). A layer that varies both axes overrides that sum at its size; its share fades linearly to nothing towards 100 % on either axis, so with a 150 % by 150 % layer alone, 125 % by 125 % is halfway to it, while 150 % by 100 % is stretched.",
+  "The origin, entry and exit anchors of the corner glyph are interpolated with its nodes, each layer measured from its own origin anchor; an anchor missing on an intermediate layer is where the master layer has it, and one the master layer lacks is ignored.",
 ]
 observe = [
   "In a corner glyph, make an Intermediate layer with a Width of 150 % and a Height of 100 %: note the fields of its editor (are the font's axes among them?) and the keys of the layer in the saved file.",
