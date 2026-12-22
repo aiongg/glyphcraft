@@ -140,7 +140,7 @@ fn face(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
     let Some(Value::String(name)) = p.get("face") else {
         return Ok(p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0));
     };
-    let members = glyphcraft_tables::collection::list(bytes)?;
+    let members = glyphcraft_tables::collection::list(bytes).map_err(file_io::input_error)?;
     let found = members.iter().find(|m| m.postscript_name.as_deref() == Some(name.as_str()));
     found.map(|m| m.index).ok_or_else(|| p.bad(format!("the file has no font with the PostScript name `{name}`")))
 }

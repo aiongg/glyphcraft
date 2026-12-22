@@ -222,7 +222,7 @@ fn convert_fonts(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn in_input(e: EngineError, input: &str) -> EngineError {
     match e {
-        EngineError::Io(m) => EngineError::Io(m),
+        EngineError::Input(m) if !m.contains(input) => EngineError::Input(format!("{input}: {m}")),
         EngineError::Unsupported(m) => EngineError::Unsupported(format!("{input}: {m}")),
         other => other,
     }
@@ -787,8 +787,9 @@ fn font_file_name(p: &Params<'_>, input: &Path) -> Result<String> {
     let file = file_io::read_input(input)?;
     let font = match file.kind {
         k if k.is_font() => crate::cmd::file_io::input_font(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
-        InputKind::Ttx => import_tree(SfntFont::new(Flavour::TrueType), &super::tables_import::read_dump(input)?, &ImportOptions::default())?,
-        _ if PsSource::sniff(&file.bytes).is_some() => read_postscript(&file.bytes)?.font,
+        InputKind::Ttx => import_tree(SfntFont::new(Flavour::TrueType), &super::tables_import::read_dump(input)?, &ImportOptions::default())
+            .map_err(file_io::input_error)?,
+        _ if PsSource::sniff(&file.bytes).is_some() => read_postscript(&file.bytes).map_err(file_io::input_error)?.font,
         _ => return Err(EngineError::Unsupported("nameBy postscript-name needs a compiled font, TTX, a Type 1 font or a bare CFF table".into())),
     };
     // The name is printable ASCII without PostScript delimiters; a backslash or colon would
@@ -853,7 +854,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
     };
     let converted = match file.kind {
         k if k.is_font() => {
-            if p.bool_or("inPlace", false)? && glyphcraft_tables::sfnt::face_count(&file.bytes)? > 1 {
+            if p.bool_or("inPlace", false)? && file_io::input_face_count(&file.bytes)? > 1 {
                 return Err(
                     p.bad(format!("{} is a collection: inPlace would replace all its fonts with one; give output or outputDir", input.display()))
                 );
@@ -867,7 +868,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
             no_face()?;
             let root = super::tables_import::read_dump(input)?;
             let options = ImportOptions { keep_bounds: settings.keep_bounds, ..ImportOptions::default() };
-            let font = import_tree(SfntFont::new(Flavour::TrueType), &root, &options)?;
+            let font = import_tree(SfntFont::new(Flavour::TrueType), &root, &options).map_err(file_io::input_error)?;
             settings.run(p, &font)?
         }
         _ if PsSource::sniff(&file.bytes).is_some() => {
@@ -877,7 +878,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
                     "glyph selection, a GOADB, a location or overlap removal on a Type 1 font or bare CFF table: convert it to otf first".into(),
                 ));
             }
-            let ps = read_postscript_with(&file.bytes, &settings.ps_read)?;
+            let ps = read_postscript_with(&file.bytes, &settings.ps_read).map_err(file_io::input_error)?;
             if settings.to == "ufo" {
                 ufo(&ps.font, PrepareOptions::default())?
             } else if settings.to == "svg-font" {
@@ -888,7 +889,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
             }
         }
         _ => {
-            return Err(EngineError::Unsupported(
+            return Err(EngineError::Input(
                 "font.convert takes compiled fonts, TTX, Type 1 fonts and bare CFF tables; a source is converted with file.saveAs or compiled with file.exportStatic".into(),
             ));
         }

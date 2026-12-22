@@ -335,7 +335,7 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
             if p.get("layer").is_some() {
                 return Err(p.bad(format!("`layer` applies to UFO sources; {} is a compiled font", input.display())));
             }
-            let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+            let font = file_io::input_font(&read.bytes, face.unwrap_or(0))?;
             let (glyphs, exclude_glyphs) = chosen_in_font(p, &font)?;
             let mut report = outlines::repair_report(&font, &OutlineOptions { glyphs, exclude_glyphs, ..o.clone() })?;
             Stamp::from_params(p)?.apply(&font, &mut report.result.font);
@@ -743,7 +743,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
             if p.get("layer").is_some() {
                 return Err(p.bad(format!("`layer` applies to UFO sources; {} is a compiled font", input.display())));
             }
-            let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+            let font = file_io::input_font(&read.bytes, face.unwrap_or(0))?;
             let max_error = r.max_error_em * units_per_em(&font)?;
             let target = if r.to_cubic { CurveTarget::Cubic { max_error } } else { CurveTarget::Quadratic { max_error, reverse_direction: false } };
             let mut o = CurveOptions::new(target);
@@ -983,7 +983,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
         _ => return Err(p.bad(format!("{} is not a TrueType font", input.display()))),
     };
     file_io::check_in_place(&read, &request)?;
-    let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+    let font = file_io::input_font(&read.bytes, face.unwrap_or(0))?;
     let (glyphs, exclude_glyphs) = chosen_in_font(&p, &font)?;
     let mut options = ComponentizeOptions { allow_transforms, glyphs, exclude_glyphs, ..ComponentizeOptions::default() };
     let mut reference_path = None;

@@ -194,7 +194,7 @@ fn read_source(p: &Params<'_>) -> Result<(Source, Vec<String>)> {
     let Some(program) = program else {
         return Ok((Source::Compiled(Box::new(load(p, "font", "face")?)), Vec::new()));
     };
-    let read = read_postscript(&input.bytes).map_err(tables_err)?;
+    let read = read_postscript(&input.bytes).map_err(file_io::input_error)?;
     match p.get("face") {
         None => {}
         Some(v) if v.as_u64() == Some(0) || v.as_str() == Some("0") => {}
