@@ -6,6 +6,9 @@
 //! one undo step. AFM names glyphs; PFM gives character codes, which are found in the font by the
 //! Unicode values its character set gives them, and its amounts are scaled from the file's units
 //! per em to the font's. Pairs naming a glyph or code the font lacks are left out and listed.
+//!
+//! Opening a Type 1 font reads the AFM or PFM beside it the same way ([`import_beside`]): rows
+//! `type1` and `pfm`.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -180,6 +183,62 @@ fn plan_pfm(p: &Params, font: &Font, doc: &pfm::Pfm) -> Result<Plan> {
     }
     out.unknown_codes.sort_unstable();
     Ok(out)
+}
+
+/// The AFM, else the PFM, beside the font at `path`: the same name with that extension in either
+/// letter case, a regular file the read roots allow.
+fn companion(path: &std::path::Path) -> Option<std::path::PathBuf> {
+    for ext in ["afm", "AFM", "pfm", "PFM"] {
+        let candidate = path.with_extension(ext);
+        if candidate == path || !candidate.is_file() || crate::file_access::check_read(&candidate).is_err() {
+            continue;
+        }
+        return Some(candidate);
+    }
+    None
+}
+
+/// Reads the AFM or PFM beside the Type 1 font at `path` into the default master of `font`, the
+/// font just read from `path`: its kerning pairs as glyph pairs, as `file.importMetricsFile`
+/// reads them. Widths and other data in the file are ignored, so the font's own win. Returns the
+/// file's name when one was read; a file that cannot be read or names glyphs the font lacks is
+/// reported in `warnings` and does not stop the font from opening.
+pub(crate) fn import_beside(path: &std::path::Path, font: &mut Font, warnings: &mut Vec<String>) -> Option<String> {
+    let file = companion(path)?;
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    let skipped = |why: String, warnings: &mut Vec<String>| {
+        warnings.push(format!("the metrics file `{}` beside the font was not read: {why}", clip(&name)));
+    };
+    let params = Params::new("file.open", &Value::Null).ok()?;
+    let bytes = match load(file.to_str()?) {
+        Ok(b) => b,
+        Err(e) => {
+            skipped(e.to_string(), warnings);
+            return None;
+        }
+    };
+    let plan = match plan(&params, font, &bytes) {
+        Ok(plan) => plan,
+        Err(e) => {
+            let why = match e {
+                crate::EngineError::BadParams { message, .. } => message,
+                other => other.to_string(),
+            };
+            skipped(why, warnings);
+            return None;
+        }
+    };
+    let master = font.default_master().ok()?.id.clone();
+    let direction = Direction::Ltr;
+    let paste = pairs::plan_paste(font, direction, &master, &plan.pairs);
+    if !paste.added.is_empty() || !paste.conflicts.is_empty() {
+        pairs::apply_paste(direction.table_mut(Arc::make_mut(&mut font.kerning)), direction, &master, &plan.pairs, &paste, true);
+    }
+    let missing = plan.unknown_glyphs.len() + plan.unknown_codes.len();
+    if missing > 0 {
+        warnings.push(format!("{missing} glyphs or codes of the kerning in `{}` are not in the font, so their pairs were left out", clip(&name)));
+    }
+    Some(name)
 }
 
 fn import_metrics_file(s: &mut Session, v: &Value) -> Result<Value> {

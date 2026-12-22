@@ -271,6 +271,17 @@ pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<S
 /// [`open`], which sets `native` when the file is a native one, whatever its name and whatever
 /// format its font was first read from ([`Font::source`]).
 pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> Result<(Font, Vec<String>)> {
+    open_source_reporting(path, face, native, &mut None)
+}
+
+/// [`open_source`], which also sets `metrics_from` to the name of the AFM or PFM file beside a
+/// Type 1 font whose kerning was read into it.
+pub(crate) fn open_source_reporting(
+    path: &Path,
+    face: Option<u32>,
+    native: &mut bool,
+    metrics_from: &mut Option<String>,
+) -> Result<(Font, Vec<String>)> {
     let held = glyphcraft_format::output::held(path).is_some();
     if !held && std::fs::metadata(path).map_err(|e| io_err("open", path, e))?.is_dir() {
         if path.join("metainfo.plist").is_file() {
@@ -301,13 +312,17 @@ pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> 
         *native = true;
         return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
     }
-    if glyphcraft_decompile::sniff(&bytes).is_some() {
+    if let Some(kind) = glyphcraft_decompile::sniff(&bytes) {
         // A WOFF or WOFF2 is unwrapped once, for the decompiler and for the stored tables. One
         // that cannot be unwrapped goes to the decompiler as it is, which says why.
         let sfnt = glyphcraft_decompile::to_sfnt(&bytes).ok();
         let mut d = glyphcraft_decompile::decompile(sfnt.as_deref().unwrap_or(&bytes), face)?;
         if let Some(sfnt) = &sfnt {
             keep_stored_tables(&mut d.font, sfnt, face);
+        }
+        // A Type 1 font carries no kerning of its own: the AFM or PFM beside it does.
+        if kind == "Type 1" {
+            *metrics_from = crate::cmd::metrics_files::import_beside(path, &mut d.font, &mut d.warnings);
         }
         return Ok((d.font, d.warnings));
     }
