@@ -939,24 +939,6 @@ impl Selection {
         Ok(Some(Selection { exclude: false, entries }))
     }
 
-    /// The glyph names the selection resolves to in `order` (a font's glyph order): the entries
-    /// in the order given without repeats, or for an exclusion every other glyph in glyph
-    /// order. Entries the font cannot resolve are reported for `input` and left out.
-    pub(super) fn names_in(&self, order: &[String], input: &str) -> Vec<String> {
-        let (names, unresolved) = resolve_entries(&self.entries, order);
-        for warning in unresolved.iter().take(MAX_SELECTOR_WARNINGS) {
-            warn(&format!("{input}: {warning}"));
-        }
-        if unresolved.len() > MAX_SELECTOR_WARNINGS {
-            warn(&format!("{input}: {} more glyph selector entries not in the font", unresolved.len() - MAX_SELECTOR_WARNINGS));
-        }
-        if !self.exclude {
-            return names;
-        }
-        let excluded: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
-        order.iter().filter(|n| !excluded.contains(n.as_str())).cloned().collect()
-    }
-
     /// The parameter (`glyphs` or `excludeGlyphs`) and the glyph names the selection resolves
     /// to in the open document, in the order given, without repeats. Entries the font cannot
     /// resolve are reported and left out.

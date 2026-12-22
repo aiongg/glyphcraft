@@ -3,9 +3,8 @@
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
 //!
-//! A compiled font takes every option. A source takes `unitsPerEm` only, through the
-//! document-level scaling of `font.info.scaleToUnitsPerEm` (one implementation per action);
-//! its glyph transforms belong to `path.transformations` in the editor. `to` converts the
+//! A compiled font takes every option. A source ([`source`]) takes all but `fd`, `excludeFd` and
+//! `to`, and scales its units per em as `font.info.scaleToUnitsPerEm` does. `to` converts the
 //! transformed font's outlines as `font.convert` does with its defaults. `glyphTable` reads a
 //! per-glyph table, from a file or given inline: the listed glyphs take their own shifts and advances, then the font keeps
 //! only them (a subset with the subsetter's defaults, glyph names kept) and the glyphs whose
@@ -31,6 +30,9 @@ use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod source;
+
 /// Most names one glyph list may hold.
 const MAX_GLYPH_NAMES: usize = 65_536;
 
@@ -41,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Transform Font",
         [],
         None,
-        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: [names], excludeGlyphs?: [names], fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source takes unitsPerEm only. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
+        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: [names], excludeGlyphs?: [names], fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source (no fd, excludeFd or to; a glyph table names glyphs, not CIDs) takes the matrix on every layer of the selected glyphs: points, components (a base transformed too is not transformed twice), anchors, guides and advances; kerning scales and master guides move when the whole font is transformed; PostScript hints stay under a shift or positive scale, other hints are removed; master metrics and zones stay; locked glyphs are skipped, or refused when named; then unitsPerEm as font.info.scaleToUnitsPerEm. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
         always,
         transform_font
     )
@@ -61,12 +63,12 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         if to.is_some() {
             return Err(source_to());
         }
-        return transform_source(&p, &input, &options, &request);
+        return transform_source(&p, &input, &options, table.as_deref(), &request);
     }
     let file = file_io::read_input(&input)?;
     match file.kind {
         InputKind::Other if to.is_some() => return Err(source_to()),
-        InputKind::Other => return transform_source(&p, &input, &options, &request),
+        InputKind::Other => return transform_source(&p, &input, &options, table.as_deref(), &request),
         InputKind::Ttx => return Err(EngineError::Unsupported("transforming TTX files: compile the TTX first".into())),
         _ => {}
     }
@@ -388,20 +390,12 @@ fn keep_listed(
     Ok(renamed.font)
 }
 
-fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request: &OutputRequest) -> Result<Value> {
+fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: Option<&[GlyphTableEntry]>, request: &OutputRequest) -> Result<Value> {
     use crate::io::SaveFormat;
-    let named = o.matrix.is_some() || o.scale.is_some() || o.slant.is_some() || o.rotate.is_some() || o.translate.is_some() || o.scale_em;
-    let narrowed = ["glyphs", "excludeGlyphs", "glyphTable", "fd", "excludeFd"].iter().any(|k| p.get(k).is_some());
-    if named || narrowed {
-        return Err(EngineError::Unsupported("transforming the glyphs of a source in font.transform: use path.transformations on its glyphs".into()));
-    }
-    let upm = o.units_per_em.ok_or_else(|| p.bad("a source takes `unitsPerEm`"))?;
     let (font, _) = crate::io::open(input, None)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
-    let previous = font.units_per_em;
-    let scaled = glyphcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| p.bad(e.to_string()))?;
     let output = file_io::output_path(input, request, ".transformed", None)?;
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
@@ -409,11 +403,14 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request:
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
-    crate::io::save(&scaled, &output, format)?;
+    let done = source::transform(p, font, o, table)?;
+    crate::io::save(&done.font, &output, format)?;
     let report = TransformReport {
-        units_per_em: (previous != upm).then_some((previous, upm)),
-        hints_kept: true,
-        glyphs_changed: if previous != upm { scaled.glyphs.len() } else { 0 },
+        matrix: done.matrix,
+        units_per_em: done.units_per_em,
+        hints_kept: done.hints_kept,
+        glyphs_changed: done.glyphs_changed,
+        warnings: done.warnings,
         ..TransformReport::default()
     };
     Ok(result(&output, &report))
@@ -422,3 +419,8 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request:
 #[cfg(test)]
 #[path = "transform_file_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "transform_file_source_tests.rs"]
+mod source_tests;

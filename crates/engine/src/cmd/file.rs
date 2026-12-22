@@ -219,7 +219,7 @@ pub(super) fn ufo_layer_name(name: &str) -> &str {
 
 /// `font`, read from a UFO, with the outlines, anchors, advances and PostScript hints of its layer
 /// `name` on the master layers of the glyphs that have it.
-fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
+pub(super) fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     if !matches!(
         font.source.format,
         glyphcraft_model::SourceFormat::Ufo | glyphcraft_model::SourceFormat::Ufoz | glyphcraft_model::SourceFormat::Designspace
