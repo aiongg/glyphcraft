@@ -880,7 +880,7 @@ summary = "While a handle is dragged, offers snap targets that make it horizonta
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft: a View › Suggest switch; while the Select tool drags one handle, the handle snaps to the horizontal or vertical through its node, to the direction of the segment's other handle, or to the right angle to it. Plain snap targets (nodes, handles, guides, metric lines) win over suggestions; suggestions win over alignment with other nodes. Holding Cmd to suppress suggestions belongs to the snapping.suggestActivation setting (M14). The View › Suggest item shows a check mark while the switch is on."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft: a View › Suggest switch; while the Select tool drags one handle, the handle snaps to the horizontal or vertical through its node, to the direction of the segment's other handle, or to the right angle to it. Plain snap targets (nodes, handles, guides, metric lines) win over suggestions; suggestions win over alignment with other nodes. When they start during a drag is the snapping.suggestActivation setting; holding Cmd leaves them out. The View › Suggest item shows a check mark while the switch is on."
 guesses = [
   "Every suggestion switch starts off; the reference's defaults are not documented, and a fresh install of the reference app would settle it.",
   "Nodes, handles, guides and metric lines within reach win over a suggestion, and a suggestion wins over alignment with another node; dragging a handle near both in the reference app would settle it.",
@@ -983,6 +983,13 @@ summary = "When snapping suggestions appear during a drag. Holding Cmd during th
 ref = "FontLab 8 What's new › Consistency & precision › Suggestion timing; Draft & draw › Working with stroke"
 status = "docs"
 origin = "fontlab"
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft: values `immediately` (default), `onPointerIdle`, `afterDelay`, read by the Select tool's drags. The time comes from each pointer event (`edit.pointer`'s `time`); a pointer rests only as far as events report it, so a caller sends another drag event at the same place with the later time. A caller that gives no times gets suggestions at once. Cmd held in a drag leaves suggestions out and keeps plain snapping (`glyphcraft_tools::suggestions`)."
+guesses = [
+  "The delay is 500 ms from the press and the rest is 300 ms within one screen point; the source states neither.",
+  "The default is immediately.",
+  "The release keeps what the last drag event showed, so a rest that no drag event reported does not move the point at the release.",
+  "Cmd also works the lever, so a Cmd drag both scales the movement and leaves suggestions out.",
+]
 
 # --- guides ------------------------------------------------------------------------------------------
 
@@ -997,6 +1004,9 @@ gestures = [
   "double-click a guide: make it a power guide; double-click a power guide: unlink all its nodes",
   "Shift+click a node: add a ghost hint at that node",
   "Shift+drag between two nodes: add a stem hint linked to both",
+  "Shift+drag from a guide: pull out its band",
+  "Alt+click on a guide: add a marker there",
+  "Alt+double-click on a guide: add markers where it crosses the outline",
 ]
 area = "guides-metrics"
 milestone = "M13"
@@ -1114,10 +1124,11 @@ summary = "Gives a guide a second edge at the given distance so it shows as a ba
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Centerline snapping); Ghost hints (Guide conversion)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The conversion to a hint and the Shift+drag gesture on the canvas are not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The Magnet tool's Shift+drag from a guide sets the thickness to the pointer's distance from it. The conversion to a hint is not built yet."
 guesses = [
   "A positive thickness puts the second edge on the left of the guide's direction, a negative one on the right.",
   "The second edge snaps as well as the centre line, each with the guide's own snap distance.",
+  "Shift+drag works in the Magnet tool only, since Shift has the primary reference's meaning in the Select tool; the thickness is a whole number of units, and a node under the pointer goes before the guide.",
 ]
 
 
@@ -1134,10 +1145,11 @@ summary = "Places measurement markers along a guide, either at given positions o
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Guide markers); Guides and hints in the Glyph window"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the markers as distances from the guide's knob in its `.glyphs` user data (`com.glyphcraft.guideMarkers`), at most 256, and draws a tick across the guide at each. `auto` finds where the guide crosses the layer side's paths. Each marker offers a snap line across the guide through it; a point snapped to one reports a line from the marker to where it landed, and a drag held to an axis stops where it meets one (`glyphcraft_tools::snap_guides`). The Alt-click and double-click gestures are not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the markers as distances from the guide's knob in its `.glyphs` user data (`com.glyphcraft.guideMarkers`), at most 256, and draws a tick across the guide at each. `auto` finds where the guide crosses the layer side's paths. Each marker offers a snap line across the guide through it; a point snapped to one reports a line from the marker to where it landed, and a drag held to an axis stops where it meets one (`glyphcraft_tools::snap_guides`). The Magnet tool's Alt+click adds a marker at the place clicked and Alt+double-click adds the automatic ones."
 guesses = [
   "Marker positions are measured along the guide from its knob, in the guide's direction; `clear: true` removes them all.",
   "The snap line at a marker is infinite, like a guide, rather than a short segment near the guide.",
+  "The gestures work in the Magnet tool only; the clicks that make an Alt+double-click also add a marker where they land, a whole number of units from the knob.",
 ]
 
 

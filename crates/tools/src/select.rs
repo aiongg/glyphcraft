@@ -45,7 +45,7 @@ use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_bad
 use crate::scene::Scene;
 use crate::selection::{Selection, in_region, path_points};
 use crate::snap::{HoldAxis, Moving, Snap, SnapKind, snap, snap_along};
-use crate::tool::{Context, Tool};
+use crate::tool::{Context, Tool, ToolSettings};
 
 /// How a drag moves points (`selection.move`'s `mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +88,8 @@ struct Press {
     grab: Point,
     hit: HitResult,
     mods: Modifiers,
+    /// The press's event time.
+    time: Option<f64>,
     selection: Selection,
     /// What the release selects, unless the press becomes a drag: a plain click on an object of a
     /// larger selection selects only that object, a `Shift` click on a selected one drops it.
@@ -121,6 +123,7 @@ struct Drag {
     lever: crate::drag_aids::Lever,
     followers: crate::drag_aids::Followers,
     magnetic: Magnetic,
+    timing: crate::suggestions::Timing,
 }
 
 #[derive(Clone, Debug)]
@@ -362,7 +365,8 @@ impl SelectTool {
             }
             _ => None,
         };
-        self.state = State::Pressed(Box::new(Press { down: ev.pos, grab, hit, mods: ev.mods, selection, on_click, guide }));
+        self.state =
+            State::Pressed(Box::new(Press { down: ev.pos, grab, hit, mods: ev.mods, time: cx.settings.event_time, selection, on_click, guide }));
         out
     }
 
@@ -425,6 +429,7 @@ impl SelectTool {
                 };
                 let drag = Drag {
                     magnetic,
+                    timing: crate::suggestions::Timing::new(press.time),
                     down: press.down,
                     grab: press.grab,
                     handle_node: crate::suggestions::single_handle_node(cx.scene, &press.selection),
@@ -500,7 +505,9 @@ impl SelectTool {
                 }
             }
             State::Dragging(mut drag) => {
-                let preview = drag.update(cx, ev.pos, ev.mods);
+                // Without its time, so that the release lands where the last drag event showed.
+                let untimed = Context { settings: ToolSettings { event_time: None, ..cx.settings }, ..*cx };
+                let preview = drag.update(&untimed, ev.pos, ev.mods);
                 let target = drag.snap.as_ref().filter(|s| s.kind == Some(SnapKind::Node)).and_then(|s| s.node);
                 match (drag.end, target) {
                     (Some(a), Some(b)) if a != b && cx.scene.is_open_end(b.0, b.1) => {
@@ -591,6 +598,7 @@ impl Drag {
             return None;
         }
         self.last_pos = pos;
+        let suggesting = self.timing.ready(cx.settings.suggest_activation, cx.settings.event_time, cx.view.to_screen(pos));
         let pos = self.lever.apply(cx, pos, mods);
         let target = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
         // A handle that keeps its angle has no axis to follow.
@@ -613,7 +621,11 @@ impl Drag {
                 _ => (0.0, 0.0),
             };
             let dragged = crate::suggestions::Dragged { selection: &self.selection, moving: &self.moving, grab: self.grab, shown };
-            Some(crate::suggestions::refine(cx.scene, &cx.view, dragged, target, plain, cx.settings.snap_distance))
+            Some(if suggesting && !mods.cmd {
+                crate::suggestions::refine(cx.scene, &cx.view, dragged, target, plain, cx.settings.snap_distance)
+            } else {
+                plain
+            })
         };
         if let Some(s) = &mut self.snap {
             self.magnetic.apply(s, target, axis.map(|a| a.0), cx.view.units(cx.settings.snap_distance));

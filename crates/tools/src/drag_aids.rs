@@ -86,6 +86,10 @@ impl ToolSettings {
         if let Some(on) = get(POWER_NUDGE_SETTING).and_then(|v| v.as_bool()) {
             self.power_nudge = on;
         }
+        if let Some(a) = get(crate::suggestions::ACTIVATION_SETTING).and_then(|v| v.as_str().and_then(crate::suggestions::SuggestActivation::from_id))
+        {
+            self.suggest_activation = a;
+        }
         self
     }
 }
