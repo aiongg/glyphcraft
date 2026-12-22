@@ -459,3 +459,90 @@ fn audit_fix_on_a_file_recompiles_the_cff_table_without_unique_ids() {
     };
     assert_eq!(draw(&fixed), draw(&original));
 }
+
+/// The format 0 pairs of the `kern` table of `bytes`, as glyph names.
+fn kern_pairs(bytes: &[u8]) -> Vec<(String, String, i16)> {
+    use skrifa::raw::TableProvider;
+    use skrifa::raw::tables::kern::SubtableKind;
+    let font = skrifa::raw::FontRef::new(bytes).unwrap();
+    let post = font.post().unwrap();
+    let name = |g: skrifa::raw::types::GlyphId16| post.glyph_name(g).unwrap().to_string();
+    let mut out = Vec::new();
+    for subtable in font.kern().unwrap().subtables() {
+        if let Ok(SubtableKind::Format0(t)) = subtable.unwrap().kind() {
+            out.extend(t.pairs().iter().map(|p| (name(p.left()), name(p.right()), p.value())));
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn audit_fix_regenerate_kern_rebuilds_the_kern_table_from_gpos() {
+    let dir = scratch("regenerate-kern");
+    let mut s = Session::with_document();
+    for (g, x) in [("A", 60.0), ("V", 40.0), ("T", 30.0), ("o", 50.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": g, "nodes": rect(x, 0.0, 500.0, 700.0)}));
+    }
+    run(&mut s, "glyph.newGlyph", json!({"name": "A.alt"}));
+    run(&mut s, "path.addPath", json!({"glyph": "A.alt", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "kerning.setPair", json!({"left": "A", "right": "V", "value": -80}));
+    run(&mut s, "kerning.setPair", json!({"left": "T", "right": "o", "value": -60}));
+    run(&mut s, "kerning.setPair", json!({"left": "A", "right": "A.alt", "value": -30}));
+    let ttf = dir.join("Font.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
+
+    // A kern table that kerns A.alt, which has no cmap entry.
+    let bytes = std::fs::read(&ttf).unwrap();
+    let sk = skrifa::FontRef::new(&bytes).unwrap();
+    let a = skrifa::MetadataProvider::charmap(&sk).map('A').unwrap().to_u32() as u16;
+    let post = skrifa::raw::TableProvider::post(&sk).unwrap();
+    let alt = (0..u16::MAX).find(|&g| post.glyph_name(skrifa::raw::types::GlyphId16::new(g)) == Some("A.alt")).unwrap();
+    let mut font = read(&ttf);
+    font.insert(*b"kern", glyphcraft_compile::kern_table::encode(&[((a, alt), -30i16)].into_iter().collect()));
+    save(&ttf, &font);
+    let check = "check.kerning.kernTable";
+
+    // The check offers the delete first and regeneration second.
+    let doc = run(&mut s, "audit.run", json!({"target": ttf, "profile": "strict", "checks": [check]}));
+    let result = doc["results"].as_array().unwrap().iter().find(|r| r["code"] == "kern-non-character-glyphs").expect("the stray pair is reported");
+    assert_eq!(result["fix"]["id"], "dropTables");
+    let alternative = &result["fix"]["alternatives"][0];
+    assert_eq!(alternative["id"], "regenerateKern");
+    assert_eq!(alternative["available"], true);
+    assert_eq!(alternative["params"]["fixes"], json!(["regenerateKern"]));
+
+    // Without `fixes` the first fix is planned; a list naming none of them skips the result.
+    let dry = run(&mut s, "audit.fix", json!({"target": ttf, "profile": "strict", "checks": [check], "safeOnly": false, "dryRun": true}));
+    assert_eq!(dry["planned"][0]["fix"], "dropTables");
+    let none = run(
+        &mut s,
+        "audit.fix",
+        json!({"target": ttf, "profile": "strict", "checks": [check], "safeOnly": false, "dryRun": true, "fixes": ["patchTable"]}),
+    );
+    assert_eq!(none["planned"], json!([]));
+    assert_eq!(none["skipped"][0]["check"], check);
+
+    let r = run(&mut s, "audit.fix", json!({"target": ttf, "profile": "strict", "checks": [check], "safeOnly": false, "fixes": ["regenerateKern"]}));
+    let commands: Vec<&str> = r["applied"].as_array().unwrap().iter().map(|a| a["command"].as_str().unwrap()).collect();
+    assert_eq!(commands, ["tables.regenerateKern"]);
+    assert_eq!(r["applied"][0]["result"]["pairs"], 2);
+    assert_eq!(r["applied"][0]["result"]["unencoded"], 1);
+    let output = PathBuf::from(r["output"].as_str().unwrap());
+    let expected = vec![("A".to_string(), "V".to_string(), -80i16), ("T".to_string(), "o".to_string(), -60)];
+    assert_eq!(kern_pairs(&std::fs::read(&output).unwrap()), expected, "the GPOS pairs of encoded glyphs");
+    assert_eq!(pairs(&r["remaining"]), Vec::<(String, String)>::new(), "the check passes after the fix");
+    let codes: Vec<&str> = r["remaining"]["results"].as_array().unwrap().iter().map(|r| r["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["kern-found"]);
+}
+
+#[test]
+fn tables_regenerate_kern_refuses_a_font_without_gpos_kerning() {
+    let dir = scratch("regenerate-kern-none");
+    let (mut s, ttf) = exported(&dir);
+    let before = std::fs::read(&ttf).unwrap();
+    let err = s.execute("tables.regenerateKern", &json!({"font": ttf})).unwrap_err().to_string();
+    assert!(err.contains("no GPOS pair kerning"), "{err}");
+    assert!(!dir.join("Font.edited.ttf").exists(), "nothing is written");
+    assert_eq!(std::fs::read(&ttf).unwrap(), before);
+}

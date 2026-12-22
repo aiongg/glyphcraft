@@ -49,7 +49,7 @@ pub mod type1;
 pub mod variable;
 mod vertical;
 pub use anchors::MAX_ANCHOR_RULES;
-pub use gpos_kern::{MAX_CLASS_RECORDS, MAX_KERN_PAIRS};
+pub use gpos_kern::{MAX_CLASS_RECORDS, MAX_KERN_PAIRS, LegacyPairs, legacy_pairs};
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
 use glyphcraft_model::{
