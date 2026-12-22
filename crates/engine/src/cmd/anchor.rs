@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 use glyphcraft_geom::{Affine, Point, Vec2, round_to_grid};
-use glyphcraft_model::{Anchor, Font, LayerSide, MAX_COORDINATE, Shape};
+use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range, master_metrics};
@@ -532,7 +532,8 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     }
     let pinned = font.glyph(&c.glyph).and_then(|g| c.pinned_layer(g));
     let master = pinned.map_or(r.layer.master.as_str(), |l| l.master.as_str());
-    let origin = c.affine() * component_origin(font, &c.glyph, master);
+    let base = pinned.or_else(|| font.glyph(&c.glyph).and_then(|g| g.layer(master)));
+    let origin = c.affine() * component_origin(font, base, master);
     let to = node.point();
     let d: Vec2 = to - origin;
     if !(d.x.is_finite() && d.y.is_finite()) {
@@ -546,17 +547,13 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     Ok(json!({"glyph": t.glyph, "moved": 1, "component": shape, "origin": [to.x, to.y]}))
 }
 
-/// A component's origin point in its base glyph's coordinates: the base layer's `origin` anchor
+/// A component's origin point in its base glyph's coordinates: the `origin` anchor of `base`, the layer it draws,
 /// when it has one. Otherwise the point where the baseline meets the left sidebearing line,
 /// x = 0. On a slanted master the left sidebearing line leans at the italic angle from the
 /// baseline at x = 0, and the origin point is on the baseline below where that line reaches half
 /// the x-height, as Align Selection slants anchors.
-fn component_origin(font: &Font, base: &str, master: &str) -> Point {
-    let anchor = font
-        .glyph(base)
-        .and_then(|g| g.layer(master))
-        .and_then(|l| l.anchors.iter().find(|a| a.name == ORIGIN_ANCHOR))
-        .filter(|a| in_range(a.x) && in_range(a.y));
+fn component_origin(font: &Font, base: Option<&Layer>, master: &str) -> Point {
+    let anchor = base.and_then(|l| l.anchors.iter().find(|a| a.name == ORIGIN_ANCHOR)).filter(|a| in_range(a.x) && in_range(a.y));
     if let Some(a) = anchor {
         return Point::new(a.x, a.y);
     }
