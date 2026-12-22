@@ -281,8 +281,8 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 300 MB)
 
 | Corpus | Use |
 |---|---|
-| `fontc` (`resources/testdata`) | 353 small sources (`.glyphs`, packages, designspace, UFO), each isolating one compiler behaviour: with Oswald, the oracle harness's comparison set |
-| `fonttools` (`Tests/`) | feature files with expected output, designspace and variation-model cases, subset and merge fixtures |
+| `fontc` (`resources/testdata`) | 353 small sources (`.glyphs`, packages, designspace, UFO), each isolating one compiler behaviour: with Oswald, the oracle harness's comparison set. `fea-rs/test-data`: valid and invalid feature files with their expected tables and errors (`crates/engine/tests/engine/fea_expected.rs`) |
+| `fonttools` (`Tests/`) | feature files with expected output (compared by the same test), designspace and variation-model cases, subset and merge fixtures |
 | `oswald` | one real variable family in `.glyphs`: the first whole-family comparison |
 | `inter` | a large real family in package form: performance budgets and round-trip stress |
 | `glyphssdk` | the format documents' own sample files for versions 2 and 3, single file and package |
