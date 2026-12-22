@@ -841,7 +841,7 @@ fn remedies(font: &Font, d: &EntryDiagnostic, names: &Names) -> Vec<Remedy> {
 
 /// The fix labels of each diagnostic that has fixes, by id; none when the font changed since
 /// the compile (`current` false), as the places no longer fit the code.
-fn fix_labels(font: &Font, state: &FeatureState, current: bool) -> BTreeMap<usize, Vec<String>> {
+pub(super) fn fix_labels(font: &Font, state: &FeatureState, current: bool) -> BTreeMap<usize, Vec<String>> {
     let mut out = BTreeMap::new();
     if !current || !state.diagnostics.iter().any(|d| d.diagnostic.is_error() && d.place.is_some()) {
         return out;

@@ -3632,6 +3632,72 @@ guesses = [
 ]
 
 [[command]]
+id = "text.codeEdit"
+label = "Code Editor Key"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, selection: [start, end], op: 'indent'|'outdent'|'toggleComment'|'newLine'}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: what Tab, Shift+Tab, the comment key and Return do to feature code (the edit to make and the selection after it), with offsets in Unicode scalar indexes and UTF-16 units."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); it changes nothing. GlyphCraft: crates/features/src/code_edit.rs, crates/engine/src/cmd/feature_code_edit.rs."
+guesses = [
+  "Indent adds a tab; Outdent takes a tab, else up to four spaces; comments are `# `; observing the reference app's editor on a three-line block would settle each.",
+]
+
+[[command]]
+id = "text.bracketPair"
+label = "Bracket Pair"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, caret: integer}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: the bracket beside the caret and its partner among ( ), [ ] and { }, as the editor highlights them."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); scalar indexes with UTF-16 alongside; the scan stops after 100,000 characters."
+
+[[command]]
+id = "font.features.findStep"
+label = "Step Through Feature Code Matches"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{query: string, matchCase?: bool, wholeWord?: bool, regex?: bool, kind, name, index?: integer, code?: string, selection: [start, end], direction: 'next'|'previous', allEntries?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: the match Find Next or Previous goes to, moving on to the next entry that has one in the all-entries scope and wrapping at the end."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); matching is font.features.find's. GlyphCraft: crates/engine/src/cmd/feature_code_edit.rs."
+guesses = [
+  "Next goes to the first match starting at or after the selection's end and Previous to the last one ending at or before its start; in the all-entries scope entries are visited in sidebar order and wrap round.",
+]
+
+[[command]]
+id = "font.features.gutterMarks"
+label = "Feature Code Gutter Marks"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind, name, index?: integer}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: the editor's gutter marks, one per line with diagnostics (error or warning, fixable, first message), from the last compile."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); empty while the last compile no longer describes the font."
+
+[[command]]
 id = "font.features.find"
 label = "Find in Feature Code"
 menu = []

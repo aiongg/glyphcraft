@@ -58,6 +58,7 @@ mod dimensions;
 mod edit;
 mod edit_view_input;
 mod edit_view_layout;
+mod feature_code_edit;
 mod features;
 pub mod features_check;
 pub(crate) mod features_compile;
@@ -546,6 +547,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_entries::specs,
     features_find::specs,
     features_highlight::specs,
+    feature_code_edit::specs,
     numbers::specs,
     features_compile::specs,
     features_check::specs,
