@@ -153,6 +153,32 @@ fn moving_a_power_guide_is_one_undo_step_and_the_distance_is_reported() {
 }
 
 #[test]
+fn nodes_moved_by_a_power_guide_are_rounded_to_the_grid() {
+    let mut s = Session::with_document();
+    add_path(&mut s, "A", &[(100.0, 0.0), (100.0, 100.0), (150.0, 100.0), (300.0, 100.0), (300.0, 0.0), (150.0, 0.0)]);
+    let left = vertical(&mut s, "A", 100.0);
+    let right = vertical(&mut s, "A", 300.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [left, right]}));
+    // The nodes at 150 move by a quarter of 3 units, to 150.75.
+    run(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": right, "x": 303}));
+    assert_eq!(xs(&s, "A"), vec![100.0, 100.0, 151.0, 303.0, 303.0, 151.0]);
+    assert_eq!(ys(&s, "A"), vec![0.0, 100.0, 100.0, 100.0, 0.0, 0.0], "an upright guide moves nothing up or down");
+}
+
+#[test]
+fn unlinking_named_nodes_takes_one_layer_and_long_node_lists() {
+    let mut s = session_with_bar();
+    let left = vertical(&mut s, "A", 100.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [left]}));
+    let master = s.font().unwrap().default_master().unwrap().id.clone();
+    // Named guides and nodes are of one layer: a list of layers is not read as the first master's.
+    refused(&mut s, "guide.unlinkPowerGuides", json!({"glyph": "A", "guides": [left], "layers": [master]}), "`layer`");
+    let nodes: Vec<Value> = (0..100_000).map(|n| json!([0, n])).collect();
+    let out = one_step(&mut s, "guide.unlinkPowerGuides", json!({"glyph": "A", "nodes": nodes}));
+    assert_eq!(out["unlinked"], 2, "{out}");
+}
+
+#[test]
 fn a_global_power_guide_reshapes_all_linked_glyphs_in_one_undo_step() {
     let mut s = Session::with_document();
     for glyph in ["A", "B"] {
