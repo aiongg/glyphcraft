@@ -183,25 +183,13 @@ fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mu
     {
         let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();
         match glyphcraft_features::auto::AutoContext::from_font(font, data, Some(&names))
-            .and_then(|cx| glyphcraft_features::auto::update(&entries, &cx))
+            .and_then(|cx| glyphcraft_features::auto::refresh(&entries, &cx))
         {
-            Ok(report) => entries = refreshed(&entries, report.features),
+            Ok(report) => entries = report.features,
             Err(e) => warnings.push(format!("the automatic feature code was compiled as stored: it could not be regenerated: {e}")),
         }
     }
     glyphcraft_features::params::apply_instance_params(&entries, &resolved.params).map_err(|e| request_error(e.to_string()))
-}
-
-/// `updated` without the entries Update added: at export only the entries the font has are
-/// regenerated.
-fn refreshed(stored: &Features, mut updated: Features) -> Features {
-    let keep = |list: &mut Vec<glyphcraft_model::Snippet>, stored: &[glyphcraft_model::Snippet]| {
-        list.retain(|e| stored.iter().any(|s| s.name == e.name));
-    };
-    keep(&mut updated.prefixes, &stored.prefixes);
-    keep(&mut updated.classes, &stored.classes);
-    keep(&mut updated.features, &stored.features);
-    updated
 }
 
 /// A tag's four bytes, padded with spaces.

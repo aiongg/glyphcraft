@@ -1618,6 +1618,14 @@ impl GlyphControl {
                     None => warnings.push(format!("control instructions, line {}: glyph `{}` has no point {i}", line.line, input.glyph)),
                 }
             }
+            if let Some(from) = line.open_from {
+                let mut open: Vec<u32> = by_point.keys().copied().filter(|n| *n >= from).collect();
+                if open.is_empty() {
+                    warnings.push(format!("control instructions, line {}: glyph `{}` has no point {from}", line.line, input.glyph));
+                }
+                open.sort_unstable();
+                nodes.extend(open.iter().filter_map(|n| by_point.get(n)).copied());
+            }
             match &line.kind {
                 // A point has one direction, or none: the last line that names it decides.
                 ControlKind::NoDir => {
@@ -1944,6 +1952,17 @@ mod tests {
         let t = on(&h.instructions, tip);
         assert_eq!(t.len(), 1, "{:?}", h.instructions);
         assert_eq!(t[0].kind, TtKind::Snap { zone: ZoneRef::NoZone });
+    }
+
+    /// The glyph's points are 0 to 6.
+    #[test]
+    fn a_range_without_an_end_takes_the_points_the_glyph_has() {
+        let (font, settings) = slab_and_wedge();
+        let open = hints_for(&font, &settings, "x point 4- yshift 0.5 @ 12");
+        let closed = hints_for(&font, &settings, "x point 4-6 yshift 0.5 @ 12");
+        assert!(!open.shifts.is_empty() && open.warnings.is_empty(), "{open:?}");
+        assert_eq!(open.shifts, closed.shifts);
+        assert!(hints_for(&font, &settings, "x point 7- yshift 0.5 @ 12").warnings.iter().any(|w| w.contains("has no point 7")));
     }
 
     #[test]

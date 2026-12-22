@@ -1,10 +1,12 @@
-//! `GDEF`, `GPOS` and `GSUB` of a full instance, as fontTools' `instantiateOTL` and
+//! `GDEF`, `GPOS`, `MATH` and `GSUB` of a full instance, as fontTools' `instantiateOTL` and
 //! `instantiateFeatureVariations` make them (MIT, Copyright (c) 2019 Google LLC and the
 //! fontTools authors):
 //!
 //! - every variation-index device of a `GPOS` value record or anchor, and of a `GDEF` ligature
 //!   caret, adds its rounded delta to the value it varies and goes away; a value the record did
 //!   not hold becomes present; the records of a subtable then share the union of their fields;
+//! - so does every variation-index device of a `MATH` value ([`instantiate_math`]); `JSTF`, which
+//!   may hold such devices too, is left as it is;
 //! - an anchor or caret left without device tables becomes format 1;
 //! - `GDEF` loses its variation store (and with it version 1.3), and goes away when nothing is
 //!   left in it;
@@ -23,6 +25,8 @@ use write_fonts::tables::gpos::{
 };
 use write_fonts::tables::gsub::Gsub;
 use write_fonts::tables::layout::{Condition, DeviceOrVariationIndex, FeatureList, FeatureVariations};
+use write_fonts::tables::math::Math;
+use write_fonts::types::FWord;
 use write_fonts::{NullableOffsetMarker, OffsetMarker};
 
 use super::ivs::StoreDeltas;
@@ -86,6 +90,9 @@ pub(super) fn instantiate_layout(font: &mut SfntFont, coords: &[f64]) -> Result<
             font.insert(*b"GPOS", bytes);
         }
     }
+    if let Some(deltas) = &deltas {
+        instantiate_math(font, Fold { deltas, keep_devices: false })?;
+    }
     if let Some(data) = font.get(*b"GSUB") {
         let read = read_fonts::tables::gsub::Gsub::read(FontData::new(data)).map_err(|e| bad(format!("the GSUB table cannot be read: {e}")))?;
         if read.feature_variations_offset().is_some_and(|o| !o.is_null()) {
@@ -95,6 +102,31 @@ pub(super) fn instantiate_layout(font: &mut SfntFont, coords: &[f64]) -> Result<
             let bytes = write_fonts::dump_table(&gsub).map_err(|e| bad(format!("the GSUB table could not be written again: {e}")))?;
             font.insert(*b"GSUB", bytes);
         }
+    }
+    Ok(())
+}
+
+/// Adds the deltas of the variation-index devices to the values of `MATH`, and removes those
+/// devices unless `fold` keeps them. A table without any stays as it is.
+pub(super) fn instantiate_math(font: &mut SfntFont, fold: Fold<'_>) -> Result<()> {
+    let Some(data) = font.get(*b"MATH") else { return Ok(()) };
+    crate::layout_budget::check_math(data)?;
+    let read = read_fonts::tables::math::Math::read(FontData::new(data)).map_err(|e| bad(format!("the MATH table cannot be read: {e}")))?;
+    let mut math: Math = read.to_owned_table();
+    let mut varies = false;
+    crate::math_values::each_value(&mut math, &mut |v| {
+        if let Some(delta) = device_delta(&v.device, fold.deltas) {
+            varies = true;
+            v.value = FWord::new(clamp_i16(f64::from(v.value.to_i16()) + delta));
+            if !fold.keep_devices {
+                v.device = NullableOffsetMarker::new(None);
+            }
+        }
+        Ok(())
+    })?;
+    if varies {
+        let bytes = write_fonts::dump_table(&math).map_err(|e| bad(format!("the MATH table could not be written again: {e}")))?;
+        font.insert(*b"MATH", bytes);
     }
     Ok(())
 }

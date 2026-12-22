@@ -345,6 +345,16 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
 ///   cpsp), which Update only refreshes;
 /// - aalt and the Languagesystems prefix are computed last, from the merged features.
 pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
+    regenerate(entries, cx, true)
+}
+
+/// [`update`] of the entries the font has, adding none, as an export refreshes them: aalt and the
+/// Languagesystems prefix are computed from what is there, so they name no feature the font lacks.
+pub fn refresh(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
+    regenerate(entries, cx, false)
+}
+
+fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateReport, FeatureError> {
     let mut generated = Vec::new();
     for generator in generators() {
         if generator.names().iter().any(|n| DERIVED.contains(n)) {
@@ -367,15 +377,23 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
             stays
         });
     }
+    let wanted = |merged: &Features, entry: &AutoEntry| add || list(merged, entry.kind).iter().any(|s| s.name == entry.name);
     for entry in generated {
-        merge_one(&mut merged, entry, &mut report);
+        if wanted(&merged, &entry) {
+            merge_one(&mut merged, entry, &mut report);
+        }
     }
 
     let features = merged.features.iter().map(|s| (s.name.as_str(), s.code.as_str(), s.disabled));
     let aalt = aalt::code_for(features)?;
     let aalt_manual = merged.features.iter().any(|s| s.name == "aalt" && !s.automatic);
     match aalt {
-        Some(code) => merge_one(&mut merged, AutoEntry { kind: EntryKind::Feature, name: "aalt".into(), code, optional: false }, &mut report),
+        Some(code) => {
+            let entry = AutoEntry { kind: EntryKind::Feature, name: "aalt".into(), code, optional: false };
+            if wanted(&merged, &entry) {
+                merge_one(&mut merged, entry, &mut report);
+            }
+        }
         None if !aalt_manual && merged.features.iter().any(|s| s.name == "aalt") => {
             merged.features.retain(|s| s.name != "aalt");
             report.removed.push((EntryKind::Feature, "aalt".into()));
@@ -383,7 +401,10 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
         None => {}
     }
     let code = langsys::code_for(&merged, cx.glyphs());
-    merge_one(&mut merged, AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false }, &mut report);
+    let entry = AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false };
+    if wanted(&merged, &entry) {
+        merge_one(&mut merged, entry, &mut report);
+    }
 
     report.features = merged;
     Ok(report)
@@ -457,6 +478,15 @@ mod tests {
         assert!(report.added.contains(&(EntryKind::Feature, "liga".to_string())), "{:?}", report.added);
         assert!(report.updated.contains(&(EntryKind::Feature, "smcp".to_string())));
         assert!(report.not_generated.is_empty());
+
+        // A refresh adds nothing, and aalt lists only the features that are there.
+        let mut stored = entries.clone();
+        stored.features.insert(0, entry("aalt", "", true));
+        let refreshed = refresh(&stored, &cx).unwrap().features;
+        assert_eq!(names(&refreshed.features), ["aalt", "calt", "smcp", "case"]);
+        assert_eq!(refreshed.features.first().map(|s| s.code.as_str()), Some("feature calt;\nfeature smcp;\n"));
+        assert_eq!(refreshed.features.get(2).map(|s| s.code.as_str()), Some("sub a by a.sc;\nsub b by b.sc;\n"));
+        assert!(refreshed.prefixes.is_empty());
 
         // Update Entry: one entry, nothing else.
         let one = update_entry(&entries, EntryRef { kind: EntryKind::Feature, index: 1 }, &cx).unwrap();
