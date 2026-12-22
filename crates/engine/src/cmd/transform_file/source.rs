@@ -253,7 +253,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         let mut negative = 0usize;
         let mut left = 0usize;
         for i in 0..font.glyphs.len() {
-            let Some(glyph) = before.glyphs.iter().nth(i) else { continue };
+            let Some(glyph) = before.glyphs.as_arcs().get(i) else { continue };
             let selected = own.get(&glyph.name).copied();
             let uses_transformed = glyph.layers.iter().any(|l| {
                 let background = l.info.background.iter().flat_map(|b| &b.shapes);
