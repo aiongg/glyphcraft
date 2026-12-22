@@ -121,6 +121,24 @@ fn every_pair_keeps_its_kerning_in_any_order() {
     }
 }
 
+/// The stored length of a subtable with padding after its pairs places the next one; a length past the table, or one
+/// that wrapped, does not.
+#[test]
+fn padding_after_the_pairs_belongs_to_their_subtable() {
+    let mut padded = pair_list();
+    padded.extend([0; 4]);
+    let table = opentype(&[(0, padded), (2, class_array(6))]);
+    let wanted = kerning(&table, &identity());
+    assert_eq!(wanted.len(), 7, "the fixture");
+    for order in orders() {
+        let out = kern(&table, &order).unwrap();
+        assert_eq!(kerning(&out, &order), wanted, "{:?}", order.new_to_old);
+    }
+    let length = kern_pairs_length;
+    assert_eq!([length(100, 4, 36, 3), length(100, 4, 32, 3), length(30, 4, 36, 3)], [36, 32, 32]);
+    assert_eq!(length(70_000, 4, 16, 10_923), 65_552, "65,552 is stored as 16");
+}
+
 #[test]
 fn an_order_that_keeps_class_ranges_whole_is_undone_by_its_inverse() {
     let table = apple(&[(0, pair_list()), (2, class_array(8)), (3, class_bytes(GLYPHS))]);

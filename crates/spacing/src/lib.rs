@@ -78,6 +78,7 @@
 //! metric(font: &Font, layer: &Layer, field: Field) -> Result<Option<f64>, EvalError>
 //! sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError>
+//! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
 //! evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
@@ -126,7 +127,7 @@ pub use eval::{
 };
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
-pub use measure::{metric, sidebearings_at_height};
+pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, sidebearings_at_height};
 pub use sync::{
     Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
     update_order_with,

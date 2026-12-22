@@ -234,3 +234,28 @@ fn a_reference_run_skips_a_glyph_only_when_every_font_has_its_hints_on_the_layer
     assert_eq!((hinted_in(&r, 0), hinted_in(&r, 1)), (vec!["S".to_string()], vec!["S".to_string()]), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_layer_with_another_outline_and_no_hints_opens_without_the_default_layers_hints() {
+    let dir = scratch("other-outline");
+    let ufo = source(&dir);
+    let (mut s, _) = open(&ufo, None);
+    run(&mut s, "file.save", json!({"layer": "drafts"}));
+    run(&mut s, "autohint.ps.run", json!({"glyphs": ["I", "S"]}));
+    run(&mut s, "file.save", json!({}));
+    // `I` is the same on both layers; `S` has another width of its last bar on `drafts`.
+    let file = other_layer(&ufo).join("S_.glif");
+    let changed = std::fs::read_to_string(&file).unwrap().replace("x=\"390\"", "x=\"380\"");
+    std::fs::write(&file, changed).unwrap();
+
+    let hints = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().layers[0].info.hints.len();
+    let (default, opened) = open(&ufo, None);
+    assert!(!opened["warnings"].to_string().contains("hints were left out"), "{opened}");
+    let (mut s, opened) = open(&ufo, Some("drafts"));
+    assert!(opened["warnings"].to_string().contains("hints were left out of 1 glyphs"), "{opened}");
+    assert_eq!((hints(&s, "I"), hints(&s, "S")), (hints(&default, "I"), 0));
+    assert!(hints(&default, "I") > 0 && hints(&default, "S") > 0);
+    let r = run(&mut s, "autohint.ps.run", json!({"glyphs": ["I", "S"]}));
+    assert_eq!(hinted(&r), ["S"], "the new outline is hinted: {r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

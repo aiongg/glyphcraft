@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape, guide_data};
 use serde_json::json;
 
 use crate::Session;
@@ -253,6 +253,55 @@ fn a_source_moves_guides_by_what_they_count_from() {
     let (after, _) = crate::io::open(&out, None).unwrap();
     let master = &after.master("m01").unwrap().guides;
     assert_eq!(master.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(20.0, 50.0), (-20.0, 50.0), (-40.0, 50.0)]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_masters_guide_with_no_one_right_place_is_reported() {
+    let dir = scratch("guides-kept");
+    let mut font = two_masters();
+    let guide = |orientation: Option<&str>, x: f64| Guide { x, y: 20.0, orientation: orientation.map(Into::into), ..Default::default() };
+    Arc::make_mut(&mut font.masters)[0].guides = vec![guide(None, 10.0), guide(Some("center"), -30.0), guide(Some("right"), -50.0)];
+    let out = dir.join("out.glyphcraft");
+    let go = |font: &Font, params: serde_json::Value| {
+        let report = run(&saved(&dir, font), &out, params).unwrap();
+        let told = report["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with("2 of the masters' guides"));
+        let (after, _) = crate::io::open(&out, None).unwrap();
+        (told, after.master("m01").unwrap().guides.iter().map(|g| g.x).collect::<Vec<_>>())
+    };
+    // Twice as wide in the old widths, each glyph's right edge and middle lie somewhere else.
+    let twice = json!({"scale": [2, 1], "translate": [10, 0], "widths": "keep"});
+    assert_eq!(go(&font, twice.clone()), (true, vec![30.0, -50.0, -90.0]));
+    // Following widths and a plain shift have one place for all glyphs.
+    assert!(!go(&font, json!({"scale": [2, 1]})).0);
+    assert!(!go(&font, json!({"translate": [10, 0], "widths": "keep"})).0);
+    // So has a master whose glyphs are all 600 wide: the middle, 300 - 30, goes to 550, and the
+    // guide 50 left of the right edge to 1110.
+    for i in 0..font.glyphs.len() {
+        for l in &mut font.glyphs.get_mut_at(i).unwrap().layers {
+            l.width = 600.0;
+        }
+    }
+    assert_eq!(go(&font, twice), (false, vec![30.0, 250.0, 510.0]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_scales_the_thickness_and_markers_of_its_guides() {
+    let dir = scratch("guide-data");
+    let mut font = two_masters();
+    let mut guide = Guide { x: 10.0, y: 20.0, ..Default::default() };
+    guide_data::set_thickness(&mut guide, Some(20.0)).unwrap();
+    guide_data::set_markers(&mut guide, &[-10.0, 30.0]).unwrap();
+    font.glyph_mut("A").unwrap().layers[0].info.guides = vec![guide.clone()];
+    Arc::make_mut(&mut font.masters)[0].guides = vec![guide];
+    let out = dir.join("out.glyphcraft");
+    // Along the horizontal guide lengths grow by 3, across it by 2, and the mirror turns the band over.
+    run(&saved(&dir, &font), &out, json!({"scale": [3, -2]})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    for g in [&layer(&after, "A", "m01").info.guides[0], &after.master("m01").unwrap().guides[0]] {
+        assert_eq!((g.y, guide_data::thickness(g), guide_data::markers(g)), (-40.0, Some(-40.0), vec![-30.0, 90.0]));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

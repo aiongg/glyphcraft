@@ -111,6 +111,9 @@ pub struct Fragment {
     /// The units per em of the source font, as the text states it: not checked, and `None` when
     /// it states none.
     pub units_per_em: Option<u16>,
+    /// The file format version of the source font, which says how a shape's `mask` 2 reads: not
+    /// checked, and `None` when the text states none.
+    pub glyphs_version: Option<u32>,
 }
 
 impl Fragment {
@@ -130,6 +133,8 @@ struct WireOut<'a> {
     version: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
     units_per_em: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    glyphs_version: Option<u32>,
     #[serde(skip_serializing_if = "empty")]
     shapes: &'a [FragmentShape],
     #[serde(skip_serializing_if = "empty")]
@@ -154,6 +159,8 @@ struct WireIn {
     #[serde(default)]
     units_per_em: Option<u16>,
     #[serde(default)]
+    glyphs_version: Option<u32>,
+    #[serde(default)]
     shapes: Vec<FragmentShape>,
     #[serde(default)]
     anchors: Vec<Anchor>,
@@ -167,6 +174,7 @@ pub fn encode(fragment: &Fragment) -> Result<String, ClipboardError> {
         format: FRAGMENT_FORMAT,
         version: FRAGMENT_VERSION,
         units_per_em: fragment.units_per_em,
+        glyphs_version: fragment.glyphs_version,
         shapes: &fragment.shapes,
         anchors: &fragment.anchors,
         guides: &fragment.guides,
@@ -198,7 +206,13 @@ pub fn decode(text: &str) -> Result<Fragment, ClipboardError> {
         Some(_) => {}
     }
     let wire: WireIn = serde_json::from_str(text).map_err(|e| ClipboardError::Invalid(e.to_string()))?;
-    let fragment = Fragment { shapes: wire.shapes, anchors: wire.anchors, guides: wire.guides, units_per_em: wire.units_per_em };
+    let fragment = Fragment {
+        shapes: wire.shapes,
+        anchors: wire.anchors,
+        guides: wire.guides,
+        units_per_em: wire.units_per_em,
+        glyphs_version: wire.glyphs_version,
+    };
     check(&fragment)?;
     Ok(fragment)
 }

@@ -68,17 +68,29 @@ pub fn kept_map(extra: &crate::Extra) -> Option<&Dict> {
 
 /// The effective stated class of each glyph of a font read from a UFO, for the master `master`:
 /// the glyph's stored class, else the rules' class (`rules`, from [`rule_classes`]) where the
-/// master's kept map or the default master's says that class.
+/// master's kept map or the default master's says that class. The glyphs hold the classes of the
+/// font's origin ([`crate::axes::origin`]), so a master whose map says something else, as the
+/// default source of another part of the discrete axes can, gives its own classes to the glyphs
+/// whose class was not changed since the file was read.
 pub fn stated(font: &Font, master: &str, rules: &HashMap<String, &'static str>) -> HashMap<String, String> {
-    let maps: Vec<&Dict> = [font.master(master).ok(), font.default_master().ok()].into_iter().flatten().filter_map(|m| kept_map(&m.extra)).collect();
+    let says = |map: &Dict, glyph: &Glyph| map.get(&glyph.name).and_then(Value::as_str).map(str::to_string);
+    let own = font.master(master).ok().and_then(|m| kept_map(&m.extra));
+    let read = crate::axes::origin(font).and_then(|m| kept_map(&m.extra));
+    let other = own.filter(|m| !m.is_empty() && read != Some(*m));
+    let maps: Vec<&Dict> = [own, font.default_master().ok().and_then(|m| kept_map(&m.extra))].into_iter().flatten().collect();
     let mut out = HashMap::new();
     for g in font.glyphs.iter() {
-        let class = match g.info.opentype_category.as_deref() {
-            Some(c) => Some(c),
-            None => rules.get(&g.name).copied().filter(|class| maps.iter().any(|m| m.get(&g.name).and_then(Value::as_str) == Some(*class))),
+        let stored = g.info.opentype_category.clone();
+        let as_read = || stored.is_none() || read.and_then(|m| says(m, g)) == stored;
+        let class = match other.filter(|_| as_read()) {
+            Some(map) => says(map, g),
+            None => stored.or_else(|| {
+                let class = rules.get(&g.name).copied()?;
+                maps.iter().any(|m| says(m, g).as_deref() == Some(class)).then(|| class.to_string())
+            }),
         };
         if let Some(class) = class {
-            out.insert(g.name.clone(), class.to_string());
+            out.insert(g.name.clone(), class);
         }
     }
     out

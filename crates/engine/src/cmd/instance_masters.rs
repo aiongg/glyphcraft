@@ -412,6 +412,9 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
             crate::assets::carry_image_paths(&mut copy, from.path.as_deref(), into.path.as_deref());
             other = Arc::new(copy);
         }
+        if super::paste_scale::mask_version(&other) != super::paste_scale::mask_version(&into.font) {
+            super::paste_scale::keep_masks(Arc::make_mut(&mut other), &into.font);
+        }
         let master_ref = obj.get("master").ok_or_else(|| p.bad(format!("`sources[{n}].master` is required")))?;
         let r = target::parse(master_ref).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let mi = target::master(&other, &r).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;

@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Font, Master, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Family, Font, Master, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -348,5 +348,37 @@ fn compare_fonts_use_left_keeps_a_copied_layers_image_file() {
         let font = font_of(&s, document);
         let layer = font.glyph("A").unwrap().layers.iter().find(|l| l.info.attrs.svg).unwrap().clone();
         assert_eq!(layer.info.image.as_ref().unwrap().path.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn masks_keep_what_they_do_between_documents_of_other_format_versions() {
+    let masked = |version: u32| {
+        let mut font = Font::new("Masked");
+        font.source.glyphs_version = Some(version);
+        let mut path = Path::rect(0.0, 0.0, 100.0, 100.0);
+        path.info.attrs.mask = Some(2);
+        font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(path));
+        font
+    };
+    let mask = |font: &Font, master: &str| {
+        let l = font.glyph("A").unwrap().layer(master).unwrap().clone();
+        let Some(Shape::Path(p)) = l.shapes.last() else { panic!("{l:?}") };
+        (p.info.attrs.mask, p.info.attrs.extra.get(Family::Native, "maskMode").is_some())
+    };
+    for (from, to, want) in [(4, 3, (Some(2), true)), (3, 4, (Some(1), false))] {
+        let mut s = Session::new();
+        s.add_document(masked(from), None).unwrap();
+        s.add_document(masked(to), None).unwrap();
+        let glyphs = with(sides(), "categories", json!(["glyph"]));
+        let rows = run(&mut s, "compareFonts.diff", glyphs.clone())["rows"].clone();
+        assert!(row(rows.as_array().unwrap(), "glyph", "A").is_some(), "one intersects, the other subtracts");
+        run(&mut s, "compareFonts.useLeft", with(sides(), "row", json!({"category": "glyph", "key": "A"})));
+        assert_eq!(mask(&font_of(&s, 1), "m01"), want, "version {from} to {to}");
+        assert_eq!(run(&mut s, "compareFonts.diff", glyphs)["rows"], json!([]));
+
+        run(&mut s, "document.activate", json!({"index": 1}));
+        let added = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 0, "master": 0}]}));
+        assert_eq!(mask(&font_of(&s, 1), added["masters"][0]["id"].as_str().unwrap()), want, "version {from} to {to}: an added master");
     }
 }

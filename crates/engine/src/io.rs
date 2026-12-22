@@ -1042,14 +1042,24 @@ pub fn export_losses(font: &Font) -> Vec<Value> {
     export_losses_with(font, None)
 }
 
-/// [`export_losses`] for an export that reads the image files in `assets`.
-pub(crate) fn export_losses_with(font: &Font, assets: Option<&dyn AssetStore>) -> Vec<Value> {
+/// The image files an export to UFO reads.
+#[derive(Clone, Copy)]
+pub struct ImageFiles<'a> {
+    /// Where they are read.
+    pub assets: &'a dyn AssetStore,
+    /// The font is in the document of a UFO, whose bare image names are files of its own
+    /// `images/` folder: only paths that name a folder are read.
+    pub in_ufo: bool,
+}
+
+/// [`export_losses`] for an export that reads the image files `images` gives.
+pub(crate) fn export_losses_with(font: &Font, images: Option<ImageFiles<'_>>) -> Vec<Value> {
     let mut font = font.clone();
     font.source.ufo_version = Some(3);
     let converted = ufo_images_as_png_by_header(&font, FilesFrom::PerMaster);
     let font = converted.as_ref().unwrap_or(&font);
-    match assets {
-        Some(assets) => export_report_with_images(font, assets),
+    match images {
+        Some(images) => export_report_with_images(font, images),
         None => export_loss_report(font),
     }
 }
@@ -1057,17 +1067,19 @@ pub(crate) fn export_losses_with(font: &Font, assets: Option<&dyn AssetStore>) -
 /// [`export_loss_report`] with the image files the layers name counted as files of a UFO, so that
 /// only those that cannot be read or decoded are losses. The files beside a source of another
 /// kind are a loss all the same.
-fn export_report_with_images(font: &Font, assets: &dyn AssetStore) -> Vec<Value> {
+fn export_report_with_images(font: &Font, images: ImageFiles<'_>) -> Vec<Value> {
     let mut out = font.clone();
     let beside = (!out.files.is_empty() && !glyphcraft_model::is_ufo_family(out.source.format)).then(|| side_files(&out.files, out.source.format));
     if beside.is_some() {
         out.files = Default::default();
     }
     let folder = |_: &str| None;
-    let to = crate::image_carry::IntoUfo { files: FilesFrom::PerMaster, only: None, folder: &folder, decode: true };
-    let made = crate::image_carry::into_ufo(&mut out, &to, assets);
+    let to = crate::image_carry::IntoUfo { files: FilesFrom::PerMaster, only: None, folder: &folder, decode: true, in_ufo: images.in_ufo };
+    let made = crate::image_carry::into_ufo(&mut out, &to, images.assets);
     if !made.is_empty() {
-        out.source.format = SourceFormat::Ufo;
+        if !glyphcraft_model::is_ufo_family(out.source.format) {
+            out.source.format = SourceFormat::Ufo;
+        }
         Arc::make_mut(&mut out.files).0.extend(made);
     }
     let mut losses = export_loss_report(&out);
@@ -1094,17 +1106,17 @@ fn ufo_strike_losses(font: &Font) -> Option<Value> {
         .then(|| json!({ "family": "glyphcraft", "entries": items.len(), "what": "bitmap strikes a UFO holds only in part", "items": items }))
 }
 
-/// Writes each of `masters` as its own UFO 3 into the folder `destination`. With `assets`, the
+/// Writes each of `masters` as its own UFO 3 into the folder `destination`. With `images`, the
 /// image files the master's layers name outside a UFO go into its `images/` folder
 /// ([`crate::image_carry::into_ufo`]).
-pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: Option<&dyn AssetStore>) -> Result<Exported> {
+pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, images: Option<ImageFiles<'_>>) -> Result<Exported> {
     let mut font = font.clone();
     font.source.ufo_version = Some(3);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }
-    let losses = match assets {
-        Some(assets) => export_report_with_images(&font, assets),
+    let losses = match images {
+        Some(images) => export_report_with_images(&font, images),
         None => export_loss_report(&font),
     };
     let paths = export_ufo_paths(&font, masters, destination)?;
@@ -1116,17 +1128,18 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: 
     let mut ufos = Vec::with_capacity(paths.len());
     for (id, path) in masters.iter().zip(paths) {
         let mut one = font.clone();
-        let images = match assets {
-            Some(assets) => {
+        let carried = match images {
+            Some(images) => {
                 let folder = |_: &str| Some(path.clone());
-                let to = crate::image_carry::IntoUfo { files: FilesFrom::PerMaster, only: Some(id), folder: &folder, decode: true };
-                crate::image_carry::into_ufo(&mut one, &to, assets)
+                let to =
+                    crate::image_carry::IntoUfo { files: FilesFrom::PerMaster, only: Some(id), folder: &folder, decode: true, in_ufo: images.in_ufo };
+                crate::image_carry::into_ufo(&mut one, &to, images.assets)
             }
             None => Default::default(),
         };
         let mut ufo = glyphcraft_io_ufo::ufo::write_one(&one, id)?;
         ufo.extend(strikes.clone());
-        for (key, bytes) in images {
+        for (key, bytes) in carried {
             if let Some(file) = key.rsplit('/').next() {
                 ufo.insert(format!("images/{file}"), bytes.to_vec());
             }

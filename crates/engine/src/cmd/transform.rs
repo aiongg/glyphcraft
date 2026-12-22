@@ -18,7 +18,8 @@ use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
 use glyphcraft_model::{
-    Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Shape, Transform, metric,
+    Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Shape, Transform, guide_data,
+    metric,
 };
 use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
@@ -743,7 +744,8 @@ fn follow_base(p: &Params, t: &Transform, m: Affine, base: Affine) -> Result<Tra
     Ok(out)
 }
 
-/// A guide through the mapped point, along the mapped direction, in a layer `width` wide.
+/// A guide through the mapped point, along the mapped direction, in a layer `width` wide, its
+/// thickness and markers mapped with it.
 fn map_guide(p: &Params, g: &mut Guide, m: Affine, holder: Holder, width: f64) -> Result<()> {
     let mut to = placed(g, holder, width);
     map_placed(p, &mut to, m)?;
@@ -763,6 +765,8 @@ fn map_placed(p: &Params, g: &mut Guide, m: Affine) -> Result<()> {
     if !(in_range(q.x) && in_range(q.y)) {
         return Err(p.bad(format!("the result puts a guide at ({}, {}), beyond ±{MAX_COORDINATE}", q.x, q.y)));
     }
+    let (along, across) = guide_data::length_factors(g.angle, m);
+    guide_data::scale_lengths(g, along, across, |v| v).map_err(|e| p.bad(e))?;
     let [a, b, c, d, _, _] = m.as_coeffs();
     let r = g.angle.to_radians();
     let (dx, dy) = (r.cos(), r.sin());

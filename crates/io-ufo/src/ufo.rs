@@ -1765,17 +1765,14 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         .collect();
     // The font-wide colour layer list, from the listed layers and the entries the user data keeps.
     let writes_list = crate::colorkeys::writes_list(font, master);
+    let gradients = if writes_list { crate::colorkeys::gradients(font, master) } else { None };
+    let from_layers = |k: &str| (k == crate::colorkeys::COLOR_LAYERS && writes_list) || (k == crate::colorkeys::GRADIENTS && gradients.is_some());
     let stale: Vec<String> = lib
         .entries
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| {
-            !TYPED_LIB.contains(k)
-                && *k != glyphcraft_model::VARIATION_SEQUENCES_KEY
-                && (master.user_data.get(k).is_none() || in_layer(k))
-                && !glyphs_keys.contains_key(*k)
-                && !(*k == crate::colorkeys::COLOR_LAYERS && writes_list)
-        })
+        .filter(|k| !TYPED_LIB.contains(k) && *k != glyphcraft_model::VARIATION_SEQUENCES_KEY
+                && (master.user_data.get(k).is_none() || in_layer(k)) && !glyphs_keys.contains_key(*k) && !from_layers(k))
         .map(str::to_string)
         .collect();
     for k in stale {
@@ -1785,7 +1782,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     for (k, v) in &master.user_data.0.entries {
         if !TYPED_LIB.contains(&k.as_str())
             && !in_layer(k.as_str())
-            && !(k.as_str() == crate::colorkeys::COLOR_LAYERS && writes_list)
+            && !from_layers(k.as_str())
             && !edited.contains(k.as_str())
             && !crate::ttkeys::folded_master_key(k.as_str(), &glyphs_keys)
         {
@@ -1808,6 +1805,11 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             let palettes = crate::colorkeys::with_added(lib.get(crate::colorkeys::COLOR_PALETTES), &added);
             patch(&mut lib, crate::colorkeys::COLOR_PALETTES, Some(palettes));
         }
+    }
+    if let Some(v) = gradients
+        && lib.get(crate::colorkeys::GRADIENTS).is_none_or(|k| !crate::colorkeys::close(k, &v))
+    {
+        patch(&mut lib, crate::colorkeys::GRADIENTS, Some(v));
     }
     // The kept list stays while it names the same glyphs, in whatever order, and in a master that
     // read a list of its own (often none) while the default master's is unchanged. A glyph whose
@@ -2758,11 +2760,15 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
                     counts[5] += usize::from(data && !(kept && crate::shapedata::keeps_attrs(&i.attrs)));
                     counts[9] += usize::from(ufo2 && i.identifier.is_some());
                 }
-                // Their lib key needs no identifiers.
+                // Their lib key needs no identifiers; what it cannot hold is counted below.
                 Shape::Image(_) => counts[8] += usize::from(split && !in_background),
                 Shape::Raw(_) => {}
             }
         }
+        if !split {
+            counts[8] += crate::shapedata::images_left_out(&l.shapes);
+        }
+        counts[8] += background.map_or(0, |b| crate::shapedata::images_left_out(&b.shapes));
         for a in l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter())) {
             counts[6] += usize::from(!libs && (a.info.locked || !a.info.orientation.is_left()));
             counts[9] += usize::from(ufo2 && (a.info.identifier.is_some() || a.info.color.is_some()));

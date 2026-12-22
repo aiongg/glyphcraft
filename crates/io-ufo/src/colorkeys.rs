@@ -41,6 +41,13 @@
 //! in UFO layers, as long as each still holds one component of a glyph of the font, unmoved for a
 //! palette layer.
 //!
+//! What a paint of the list cannot say of a gradient (the ellipse and the turn of a radial one, the
+//! knob radius of a sweep) is in the master's lib key [`GRADIENTS`]: base glyph → a list of
+//! `{index, geometry}`, the place of the paint in the glyph's entry and the gradient's geometry as
+//! JSON. Reading takes it for the gradient of that paint while the writer still gives the paint
+//! the file has, so another tool's edit of the list wins; what no longer fits is dropped with a
+//! warning. The list itself paints the ellipse as a circle for other tools.
+//!
 //! Gradients need the box of their layer glyph's outline. While a [`Scope`] is open each box is
 //! measured once per glyph and master, and the measuring shares [`MAX_BOX_SEGMENTS`]; the reader
 //! and the writer's entry points open one, the writer one per master. A layer whose box is past
@@ -49,7 +56,7 @@
 //! ([`losses`]).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{
@@ -62,6 +69,10 @@ use crate::glyphkeys::{array, coordinate, dict, int, number, string, synthetic_i
 
 pub(crate) const COLOR_LAYERS: &str = "com.github.googlei18n.ufo2ft.colorLayers";
 pub(crate) const COLOR_PALETTES: &str = "com.github.googlei18n.ufo2ft.colorPalettes";
+/// The geometry of the listed layers' gradients that the list's paints cannot say.
+pub(crate) const GRADIENTS: &str = "com.glyphcraft.colorGradients";
+/// Longest JSON text read for one gradient's geometry.
+const MAX_GEOMETRY: usize = 1 << 12;
 /// The mark in a layer's UFO data. Its value is the form of the glyph's entry: `true` for pairs
 /// or a `PaintColrLayers`, `"list"` for a list of paints, `"single"` for one paint alone. A master
 /// layer painted by its own glyph's entry keeps the form there ([`crate::colorglyphs`]).
@@ -307,7 +318,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                 unmeasured += 1;
             }
             let Some(Item::Paint(c)) = item else { continue };
-            paint_losses(font, &master.id, c, &mut added, &mut other);
+            paint_losses(c, &mut added, &mut other);
         }
     }
     let mut out = Vec::new();
@@ -323,14 +334,14 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     if other > 0 {
         out.push(format!(
-            "the attributes of components on full-colour layers in the colour layer list other than a fill colour or gradient, and their gradients' ellipses, painted as circles, and sweep knob radii ({other})"
+            "the attributes of components on full-colour layers in the colour layer list other than a fill colour or gradient ({other})"
         ));
     }
     out
 }
 
-/// Counts what the list leaves out of one listed full-colour layer's component `c` in `master`.
-fn paint_losses(font: &Font, master: &str, c: &Component, added: &mut usize, other: &mut usize) {
+/// Counts what the list leaves out of one listed full-colour layer's component `c`.
+fn paint_losses(c: &Component, added: &mut usize, other: &mut usize) {
     let a = &c.info.attrs;
     let colors: Vec<Color> = match &a.gradient {
         Some(g) => g.stops.iter().map(|s| s.color).collect(),
@@ -341,23 +352,164 @@ fn paint_losses(font: &Font, master: &str, c: &Component, added: &mut usize, oth
         Some(g) => ShapeAttrs { gradient: Some(g.clone()), ..Default::default() },
         None => ShapeAttrs { fill_color: a.fill_color, ..Default::default() },
     };
-    let geometry = a.gradient.as_ref().is_some_and(|g| match g.kind {
-        // The list's radial paints are circles; a radial gradient of the model is as wide and high as its shape's box.
+    let info = ComponentInfo { attrs: kept, ..Default::default() };
+    *other += usize::from(*c.info != info);
+}
+
+/// Whether the list's paint of the gradient geometry `kind`, of component `c` in `master`, reads
+/// back as another one: a radial paint's circles are circles, where a radial gradient of the model
+/// is as wide and high as its shape's box, and a sweep has no knob.
+fn beyond_list(font: &Font, master: &str, c: &Component, kind: &GradientKind) -> bool {
+    match *kind {
         GradientKind::Radial { start_radius, end_radius, angle, circle, .. } => {
             let sized = start_radius != 0.0 || end_radius != 0.0;
             angle != 0.0 || (sized && !circle && bounds(font, master, &c.glyph, &c.transform.affine().as_coeffs()).is_some_and(|b| !square(b)))
         }
         GradientKind::Conic { control_radius, .. } => control_radius != 0.0,
         GradientKind::Linear { .. } => false,
-    });
-    let info = ComponentInfo { attrs: kept, ..Default::default() };
-    *other += usize::from(*c.info != info || geometry);
+    }
+}
+
+/// The [`GRADIENTS`] entry of glyph `g` in `master`; `None` when the list says all its gradients.
+fn glyph_gradients(font: &Font, g: &Glyph, master: &str) -> Option<Value> {
+    let items = g.layers.iter().filter(|l| l.master == master).filter_map(|l| listed(font, l)).enumerate();
+    let entries: Vec<Value> = items
+        .filter_map(|(index, item)| {
+            let Item::Paint(c) = item else { return None };
+            let kind = c.info.attrs.gradient.as_ref().map(|g| g.kind).filter(|kind| beyond_list(font, master, c, kind))?;
+            let geometry = serde_json::to_string(&kind).ok()?;
+            Some(dict(vec![("geometry", string(&geometry)), ("index", int(i64::try_from(index).ok()?))]))
+        })
+        .collect();
+    (!entries.is_empty()).then(|| array(entries))
+}
+
+/// The [`GRADIENTS`] value of `master`: what its user data keeps, with the entries of the glyphs
+/// that have listed layers. `None` when no glyph has one.
+pub(crate) fn gradients(font: &Font, master: &Master) -> Option<Value> {
+    let _boxes = Scope::enter();
+    let mut d = match master.user_data.get(GRADIENTS).map(Value::without_spellings) {
+        Some(Value::Dict(d)) => d,
+        _ => Dict::new(),
+    };
+    let mut any = false;
+    for g in font.glyphs.iter() {
+        if let Some(v) = glyph_gradients(font, g, &master.id) {
+            d.insert(g.name.as_str(), v);
+            any = true;
+        }
+    }
+    any.then_some(Value::Dict(d))
+}
+
+/// Gives the gradients of the layers just read from the lists the geometry [`GRADIENTS`] keeps.
+/// An entry of a glyph whose list entry stayed user data stays with it.
+fn read_gradients(font: &mut Font) -> Vec<String> {
+    let kept: Vec<(String, Value)> = font.masters.iter().filter_map(|m| m.user_data.get(GRADIENTS).map(|v| (m.id.clone(), v.clone()))).collect();
+    let (mut dropped, mut unread) = (BTreeSet::new(), BTreeSet::new());
+    for (master, v) in kept {
+        let Value::Dict(d) = v else {
+            unread.insert(GRADIENTS.to_string());
+            continue;
+        };
+        let untyped: HashSet<String> = font
+            .masters
+            .iter()
+            .find(|m| m.id == master)
+            .and_then(|m| m.user_data.get(COLOR_LAYERS))
+            .and_then(Value::as_dict)
+            .map(|list| list.entries.iter().map(|(k, _)| k.as_str().to_string()).collect())
+            .unwrap_or_default();
+        let mut left = Dict { layout: d.layout, ..Default::default() };
+        for (base, entry) in d.entries {
+            if untyped.contains(base.as_str()) {
+                left.entries.push((base, entry));
+                continue;
+            }
+            match restore_gradients(font, &master, base.as_str(), &entry) {
+                Some(true) => {}
+                Some(false) => {
+                    dropped.insert(base.as_str().to_string());
+                }
+                None => {
+                    unread.insert(base.as_str().to_string());
+                    left.entries.push((base, entry));
+                }
+            }
+        }
+        if let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == master) {
+            if left.entries.is_empty() {
+                m.user_data.0.entries.retain(|(k, _)| k.as_str() != GRADIENTS);
+            } else if let Some(v) = m.user_data.0.get_mut(GRADIENTS) {
+                *v = Value::Dict(left);
+            }
+        }
+    }
+    let line = |what: &str, names: BTreeSet<String>| {
+        let names: Vec<String> = names.into_iter().collect();
+        (!names.is_empty()).then(|| format!("{what}: {}", crate::ufo::listed(&names)))
+    };
+    let dropped = line("GlyphCraft's geometry of gradients that no longer fits the colour layer list was dropped", dropped);
+    let unread = line("GlyphCraft's geometry of gradients that could not be read was left in the lib", unread);
+    dropped.into_iter().chain(unread).collect()
+}
+
+/// Gives the gradients of `base`'s listed layers in `master` the geometry the [`GRADIENTS`] entry
+/// `entry` states, and says whether all of it fits; `None` when the entry does not read.
+fn restore_gradients(font: &mut Font, master: &str, base: &str, entry: &Value) -> Option<bool> {
+    let items = &entry.as_array()?.items;
+    if items.len() > MAX_LIST_LAYERS {
+        return None;
+    }
+    let kinds = items
+        .iter()
+        .map(|e| {
+            let e = e.as_dict()?;
+            let index = match e.get("index")?.as_num()? {
+                Num::Int(i) => usize::try_from(i).ok()?,
+                Num::Float(_) => return None,
+            };
+            let text = e.get("geometry")?.as_str().filter(|t| t.len() <= MAX_GEOMETRY)?;
+            Some((index, serde_json::from_str::<GradientKind>(text).ok()?))
+        })
+        .collect::<Option<HashMap<usize, GradientKind>>>()?;
+    let Some(g) = font.glyph(base) else { return Some(false) };
+    let items = g.layers.iter().filter(|l| l.master == master).filter_map(|l| listed(font, l).map(|item| (l, item))).enumerate();
+    let mut made: HashMap<String, Component> = items
+        .filter_map(|(index, (l, item))| {
+            let Item::Paint(c) = item else { return None };
+            Some((l.id.clone(), with_geometry(font, master, c, *kinds.get(&index)?)?))
+        })
+        .collect();
+    let all = made.len() == kinds.len();
+    if made.is_empty() {
+        return Some(all);
+    }
+    let Ok(mut g) = font.glyph_mut(base) else { return Some(false) };
+    for l in g.layers.iter_mut() {
+        if let Some(c) = made.remove(&l.id) {
+            l.shapes = vec![Shape::Component(c)];
+        }
+    }
+    Some(all)
+}
+
+/// `c` with its gradient of the geometry `kind`, when the writer gives it the paint it gives `c`.
+fn with_geometry(font: &Font, master: &str, c: &Component, kind: GradientKind) -> Option<Component> {
+    let mut new = c.clone();
+    let g = new.info.attrs.gradient.as_mut()?;
+    g.kind = kind;
+    if !g.numbers().all(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) {
+        return None;
+    }
+    let paint = |c: &Component| leaf(font, master, c, 0, &mut Vec::new());
+    close(&paint(&new)?, &paint(c)?).then_some(new)
 }
 
 /// Turns the entries of each master's list into colour layers, where the writer gives the entry
-/// back; the other entries stay user data. A warning when some entries stayed user data because
-/// their boxes were past the budget.
-pub(crate) fn read(font: &mut Font) -> Option<String> {
+/// back; the other entries stay user data. Warnings when some entries stayed user data because
+/// their boxes were past the budget, and for what [`GRADIENTS`] keeps that does not fit.
+pub(crate) fn read(font: &mut Font) -> Vec<String> {
     // Adding colour layers leaves the master layers, and so the outlines, as they are.
     let _boxes = Scope::enter();
     let before = Scope::refused();
@@ -397,12 +549,14 @@ pub(crate) fn read(font: &mut Font) -> Option<String> {
         }
     }
     let refused = Scope::refused().saturating_sub(before);
+    let mut warnings = read_gradients(font);
     crate::colorglyphs::fold(font);
-    (refused > 0).then(|| {
-        format!(
+    if refused > 0 {
+        warnings.push(format!(
             "some entries of the colour layer list stay user data, not colour layers: measuring their outlines' boxes went past {MAX_BOX_SEGMENTS} outline segments"
-        )
-    })
+        ));
+    }
+    warnings
 }
 
 /// Adds the colour layers `entry` describes to `base` in `master` when the writer gives `entry`
@@ -431,6 +585,7 @@ fn add_glyph(font: &mut Font, master: &str, base: &str, entry: &Value) -> bool {
 pub(crate) fn unread(font: &mut Font, master: &str, base: &str) {
     let mut added = Vec::new();
     let Some(entry) = font.glyph(base).and_then(|g| glyph_value(font, g, master, 0, &mut added)) else { return };
+    let geometry = font.glyph(base).and_then(|g| glyph_gradients(font, g, master));
     if let Ok(mut g) = font.glyph_mut(base) {
         g.layers.retain(|l| l.master != master || l.is_master_layer() || l.extra.get(Family::Ufo, MARK).is_none());
     }
@@ -438,6 +593,12 @@ pub(crate) fn unread(font: &mut Font, master: &str, base: &str) {
         match m.user_data.0.get_mut(COLOR_LAYERS) {
             Some(Value::Dict(d)) => d.insert(base, entry),
             _ => m.user_data.0.insert(COLOR_LAYERS, dict(vec![(base, entry)])),
+        }
+        if let Some(v) = geometry {
+            match m.user_data.0.get_mut(GRADIENTS) {
+                Some(Value::Dict(d)) => d.insert(base, v),
+                _ => m.user_data.0.insert(GRADIENTS, dict(vec![(base, v)])),
+            }
         }
     }
 }

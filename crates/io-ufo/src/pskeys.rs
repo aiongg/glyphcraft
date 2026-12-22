@@ -34,7 +34,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use glyphcraft_hinting::imported::remove_imported_program;
 use glyphcraft_hinting::ps::{has_ps_hints, stem_hint};
+use glyphcraft_hinting::settings::{IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY};
 use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
 use glyphcraft_model::{Font, Layer, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use glyphcraft_plist::{Dict, Value};
@@ -464,17 +466,45 @@ pub fn take_autohint(to: &mut Layer, from: &Layer) -> bool {
     true
 }
 
-/// Puts `from`'s PostScript hints and record on `to`, whose shapes are `from`'s, in place of all
-/// the hints `to` has. Nothing changes when `from` has no PostScript hints.
-pub fn copy_hints(to: &mut Layer, from: &Layer) {
-    if !has_ps_hints(from) {
-        return;
+/// Puts `from`'s hints, record and imported TrueType program on `to`, which is about to get
+/// `from`'s shapes, in place of those `to` has: they name nodes and places of the shapes that go.
+/// Nothing changes when `from` has no PostScript hints and both layers have the same shapes, which
+/// `to`'s hints then still fit. Whether `to` lost hints without getting any.
+pub fn copy_hints(to: &mut Layer, from: &Layer) -> bool {
+    let same = same_shapes(to, from);
+    if same && !has_ps_hints(from) {
+        return false;
     }
+    let lost = !to.info.hints.is_empty() && from.info.hints.is_empty();
     clear(to);
-    to.info.hints = from.info.hints.clone();
-    if let Some(v) = from.info.user_data.get(RECORD_KEY) {
-        to.info.user_data.0.insert(RECORD_KEY, v.clone());
+    if to.info.hints != from.info.hints {
+        to.info.hints = from.info.hints.clone();
     }
+    let program: &[&str] = if same { &[] } else { &[IMPORTED_GLYPH_PROGRAM_KEY, IMPORTED_OUTLINE_KEY] };
+    if !same {
+        remove_imported_program(to);
+    }
+    for key in program.iter().copied().chain([RECORD_KEY]) {
+        if let Some(v) = from.info.user_data.get(key) {
+            to.info.user_data.0.insert(key, v.clone());
+        }
+    }
+    to.info.tidy();
+    lost
+}
+
+/// Whether two layers have the same shapes, node for node.
+fn same_shapes(a: &Layer, b: &Layer) -> bool {
+    let same_node = |a: &Node, b: &Node| a.kind == b.kind && a.x == b.x && a.y == b.y;
+    a.shapes.len() == b.shapes.len()
+        && a.shapes.iter().zip(&b.shapes).all(|(a, b)| match (a, b) {
+            (Shape::Path(a), Shape::Path(b)) => {
+                a.closed == b.closed && a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(a, b)| same_node(a, b))
+            }
+            (Shape::Component(a), Shape::Component(b)) => a.glyph == b.glyph && a.transform.affine().as_coeffs() == b.transform.affine().as_coeffs(),
+            (Shape::Image(_), Shape::Image(_)) => true,
+            _ => false,
+        })
 }
 
 #[cfg(test)]

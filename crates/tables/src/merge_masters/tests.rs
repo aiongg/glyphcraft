@@ -411,13 +411,19 @@ fn rules_join_the_default_masters_substitutions() {
         let mut f = font(&[("A", a, 600.0), ("B", a, 600.0), ("D", a, 600.0)]);
         let gsub = contextual_gsub(&f);
         f.insert(GSUB, gsub);
+        // Justification that turns the context, lookup 1, off when a line shrinks: a script at 12, its language system
+        // at 18, the priority at 22 and the list at 42.
+        let jstf = [1, 0, 1, 0x6C61, 0x746E, 12, 0, 6, 0, 1, 4, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1u16];
+        f.insert(*b"JSTF", jstf.iter().flat_map(|v| v.to_be_bytes()).collect());
         f
     };
     let masters = [master("Light", with(200.0), 0.0), master("Bold", with(500.0), 1.0)];
     let rule = |to: &str| RuleRecord { conditions: vec![(0, 0.5, 1.0)], substitutions: vec![vec![("A".into(), to.into())]] };
     let rules = [rule("D")];
-    let build =
-        |features: &[OtTag]| gsub_of(&merge_masters(&masters, &MergePlan { rules: &rules, rule_features: features, ..plan(&axes) }).unwrap().font);
+    let build = |features: &[OtTag]| {
+        let font = merge_masters(&masters, &MergePlan { rules: &rules, rule_features: features, ..plan(&axes) }).unwrap().font;
+        (gsub_of(&font), font.get(*b"JSTF").unwrap()[44..].to_vec())
+    };
     let called = |gsub: &Gsub, i: usize| match &*gsub.lookup_list.lookups[i] {
         SubstitutionLookup::Contextual(l) => {
             let context: &SequenceContext = &l.subtables[0];
@@ -430,7 +436,8 @@ fn rules_join_the_default_masters_substitutions() {
     };
 
     // `rvrn` runs first, so its lookup moves the others up, the one the context calls too.
-    let gsub = build(&[OtTag::new(b"rvrn")]);
+    let (gsub, justified) = build(&[OtTag::new(b"rvrn")]);
+    assert_eq!(justified, [0, 2], "justification still turns the context off");
     let tags: Vec<String> = gsub.feature_list.feature_records.iter().map(|r| r.feature_tag.to_string()).collect();
     assert_eq!(tags, ["calt", "rvrn"]);
     assert_eq!(gsub.feature_list.feature_records[0].feature.lookup_list_indices, [2]);
@@ -446,7 +453,8 @@ fn rules_join_the_default_masters_substitutions() {
     }
 
     // Any other feature runs its lookup last, after the ones it has.
-    let gsub = build(&[OtTag::new(b"calt"), OtTag::new(b"rclt")]);
+    let (gsub, justified) = build(&[OtTag::new(b"calt"), OtTag::new(b"rclt")]);
+    assert_eq!(justified, [0, 1]);
     assert_eq!(gsub.feature_list.feature_records[0].feature.lookup_list_indices, [1]);
     assert_eq!(called(&gsub, 1), 0);
     assert_eq!(varied(&gsub), [("calt".to_string(), vec![1, 2]), ("rclt".to_string(), vec![2])]);

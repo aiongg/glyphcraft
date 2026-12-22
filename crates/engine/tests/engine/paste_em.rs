@@ -1,6 +1,7 @@
 //! Pasting between fonts of different units per em: `edit.paste`, `edit.pasteSpecial`,
 //! `edit.pasteAfter` and `edit.pasteAttributes` scale every length to the target's em, and
-//! `scale: false` keeps the numbers.
+//! `scale: false` keeps the numbers. A pasted mask does what it did, in whatever format version the
+//! two fonts are.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -260,4 +261,58 @@ fn a_scaling_out_of_range_is_refused_and_changes_nothing() {
 
     run(&mut s, "edit.paste", json!({"glyph": "D", "json": drawing, "scale": false}));
     assert_eq!(span(&layer(&s, "D").shapes[0]), (0.0, 20_000.0));
+}
+
+/// A document of format `version` whose `A` is a box with a mask of value 2, which intersects in version 4 and
+/// subtracts before it.
+fn masked(version: u32) -> Session {
+    let mut s = Session::with_document();
+    s.edit("setup", |font| {
+        font.source.glyphs_version = Some(version);
+        let mut g = font.glyph_mut("A")?;
+        let mut path = Path::rect(0.0, 0.0, 100.0, 100.0);
+        path.info.attrs.mask = Some(2);
+        g.layer_mut("m01").unwrap().shapes.push(Shape::Path(path));
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The mask value and the mode entry of the last shape of `glyph`.
+fn mask(s: &Session, glyph: &str) -> (Option<u8>, Option<String>) {
+    let l = layer(s, glyph);
+    let attrs = &path(l.shapes.last().unwrap()).info.attrs;
+    (attrs.mask, attrs.extra.get(Family::Native, "maskMode").and_then(Plist::as_str).map(str::to_string))
+}
+
+#[test]
+fn a_pasted_mask_does_what_it_did_in_the_other_format_version() {
+    let intersects = || (Some(2), Some("intersect".to_string()));
+    for (from, to, want) in [(4, 3, intersects()), (3, 4, (Some(1), None)), (3, 2, (Some(2), None)), (4, 4, (Some(2), None))] {
+        let mut source = masked(from);
+        let drawing = copied(&mut source, json!({"glyph": "A"}));
+        let glyphs = copied(&mut source, json!({"glyphs": ["A"]}));
+        let attributes = run(&mut source, "edit.copyAttributes", json!({"glyph": "A", "shapes": [0]}))["text"].clone();
+        let mut s = Session::with_document();
+        s.edit("version", |font| {
+            font.source.glyphs_version = Some(to);
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "edit.paste", json!({"glyph": "C", "json": drawing}));
+        run(&mut s, "edit.paste", json!({"json": glyphs}));
+        run(&mut s, "edit.pasteAfter", json!({"glyph": "D", "json": glyphs}));
+        run(&mut s, "edit.pasteSpecial", json!({"json": glyphs, "mode": "sameName"}));
+        run(&mut s, "path.addRectangle", json!({"glyph": "E", "x": 0, "y": 0, "width": 50, "height": 50}));
+        run(&mut s, "edit.pasteAttributes", json!({"glyph": "E", "shapes": [0], "text": attributes}));
+        for glyph in ["C", "A.001", "D", "A", "E"] {
+            assert_eq!(mask(&s, glyph), want, "version {from} to {to}: {glyph}");
+        }
+        // Text that names no version keeps the value.
+        let nameless = drawing.replace(&format!("\"glyphsVersion\":{from},"), "");
+        assert_ne!(nameless, drawing);
+        run(&mut s, "edit.paste", json!({"glyph": "F", "json": nameless}));
+        assert_eq!(mask(&s, "F"), (Some(2), None));
+    }
 }

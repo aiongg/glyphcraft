@@ -43,7 +43,7 @@ mod ufo_records;
 mod uvs;
 mod v2;
 
-pub use convert::{convert, images_to_layer_images, keep_mask_modes};
+pub use convert::{convert, images_to_layer_images, keep_attrs_mask_mode, keep_layer_mask_modes, keep_mask_modes};
 pub use kept::without_stale_layouts;
 pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, write_package};
 

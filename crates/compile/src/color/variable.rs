@@ -126,7 +126,10 @@ pub fn interpolate_color_layers(
     let Some(instance) = font.instances.get(index) else { return Ok(()) };
     // The instance font is made in the sub-space of the discrete axes the instance is in.
     let (designspace, declared) = Designspace::for_static(font, &instance.location)?;
-    let origin = declared.or_else(|| designspace.origin().map(|m| m.id.clone()));
+    // The declared origin's own, for the colour layers the master the model starts from does not have.
+    let from_declared = declared.is_some().then(|| Designspace::for_discrete(font, &instance.location)).transpose()?;
+    let anchor = designspace.origin().map(|m| m.id.clone());
+    let origin = declared.or_else(|| anchor.clone());
     let (Some(origin), Some(target)) = (origin, out.masters.first().map(|m| m.id.clone())) else {
         return Ok(());
     };
@@ -181,8 +184,12 @@ pub fn interpolate_color_layers(
         }
     }
     for job in jobs {
-        let interpolated = GlyphSources::of(&probe, &designspace, &job.probe)
-            .and_then(|sources| interpolate_layer_in(&probe, &designspace, &sources, &location, options));
+        let anchored = probe.glyph(&job.probe).is_some_and(|g| anchor.as_deref().is_some_and(|m| g.layer(m).is_some()));
+        let space = from_declared.as_ref().filter(|_| !anchored).unwrap_or(&designspace);
+        let interpolated = GlyphSources::of(&probe, space, &job.probe).and_then(|sources| {
+            let location = space.instance_location(&probe, index)?;
+            interpolate_layer_in(&probe, space, &sources, &location, options)
+        });
         let mut layer = match interpolated {
             Ok(layer) => layer,
             Err(e) => {

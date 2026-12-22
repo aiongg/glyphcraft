@@ -72,8 +72,9 @@ pub(crate) fn resolve(font: &Font, path: Option<&Path>, warnings: &mut Vec<Strin
             warnings.push(format!("{IMPORT_FONT}: the parameter names no file"));
             continue;
         };
-        if let Some(linked) = files.read(IMPORT_FONT, rel, path, warnings) {
+        if let Some(mut linked) = files.read(IMPORT_FONT, rel, path, warnings) {
             check_upm(&out, &linked, IMPORT_FONT, rel, warnings);
+            crate::cmd::paste_scale::keep_masks(&mut linked, &out);
             link_glyphs(&mut out, &linked, rel, warnings);
         }
     }
@@ -85,8 +86,9 @@ pub(crate) fn resolve(font: &Font, path: Option<&Path>, warnings: &mut Vec<Strin
             warnings.push(format!("{IMPORT_MASTER}: the parameter names no file"));
             continue;
         };
-        if let Some(linked) = files.read(IMPORT_MASTER, rel, path, warnings) {
+        if let Some(mut linked) = files.read(IMPORT_MASTER, rel, path, warnings) {
             check_upm(&out, &linked, IMPORT_MASTER, rel, warnings);
+            crate::cmd::paste_scale::keep_masks(&mut linked, &out);
             link_master(&mut out, &linked, which, rel, warnings);
         }
     }

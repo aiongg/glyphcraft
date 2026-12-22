@@ -119,16 +119,31 @@ pub fn keep_mask_modes(font: &mut Font, from: u32, to: u32) {
         }
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
         for l in g.layers.iter_mut() {
-            let bg = l.info.background.iter_mut().flat_map(|b| b.shapes.iter_mut());
-            for s in l.shapes.iter_mut().chain(bg) {
-                let Some(change) = mask_change(s, from, to) else { continue };
-                match s {
-                    Shape::Path(p) => change.apply(&mut p.info.attrs),
-                    Shape::Component(c) => change.apply(&mut c.info.attrs),
-                    Shape::Image(_) | Shape::Raw(_) => {}
-                }
-            }
+            keep_layer_mask_modes(l, from, to);
         }
+    }
+}
+
+/// [`keep_mask_modes`] for a layer that goes from a document of version `from` into one of version
+/// `to`.
+pub fn keep_layer_mask_modes(l: &mut Layer, from: u32, to: u32) {
+    // A layer without a mask to change is not written to: its shapes may be shared.
+    let bg = l.info.background.as_ref().is_some_and(|b| b.shapes.iter().any(|s| mask_change(s, from, to).is_some()));
+    let bg = if bg { l.info.background.as_mut() } else { None };
+    for s in l.shapes.iter_mut().chain(bg.into_iter().flat_map(|b| b.shapes.iter_mut())) {
+        let Some(change) = mask_change(s, from, to) else { continue };
+        match s {
+            Shape::Path(p) => change.apply(&mut p.info.attrs),
+            Shape::Component(c) => change.apply(&mut c.info.attrs),
+            Shape::Image(_) | Shape::Raw(_) => {}
+        }
+    }
+}
+
+/// [`keep_mask_modes`] for the attributes of one shape.
+pub fn keep_attrs_mask_mode(attrs: &mut ShapeAttrs, from: u32, to: u32) {
+    if let Some(change) = attrs_mask_change(attrs, from, to) {
+        change.apply(attrs);
     }
 }
 
@@ -156,6 +171,10 @@ fn mask_change(s: &Shape, from: u32, to: u32) -> Option<MaskChange> {
         Shape::Component(c) => &c.info.attrs,
         Shape::Image(_) | Shape::Raw(_) => return None,
     };
+    attrs_mask_change(a, from, to)
+}
+
+fn attrs_mask_change(a: &ShapeAttrs, from: u32, to: u32) -> Option<MaskChange> {
     let code = a.mask.filter(|m| *m != 0)?;
     let named = a.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str);
     let intersects = match named {

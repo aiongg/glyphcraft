@@ -4,7 +4,7 @@
 //! change them all in one undo step. Behaviour notes: `docs/spec/08-spacing-kerning.md` § 1.2.
 
 use glyphcraft_model::{Glyph, KernGroups, Layer};
-use glyphcraft_spacing::{Field, derived_field, metric};
+use glyphcraft_spacing::{Field, derived_field, glyph_metric};
 use serde_json::{Map, Value, json};
 
 use super::metrics_keys::shown_key;
@@ -82,7 +82,7 @@ pub(super) fn get_shared(s: &mut Session, v: &Value) -> Result<Value> {
         let mut values = Vec::with_capacity(layers.len());
         for &(g, l) in &layers {
             keys.push(shown_key(font, g, l, f).map(|(_, _, shown)| shown));
-            let measured = metric(font, l, f).map_err(|e| p.bad(format!("glyph `{}`: {e}", g.name)))?;
+            let measured = glyph_metric(font, g, l, f).map_err(|e| p.bad(format!("glyph `{}`: {e}", g.name)))?;
             values.push(measured.map(|x| (x * PARTS).round() / PARTS));
         }
         let key = common(&keys);

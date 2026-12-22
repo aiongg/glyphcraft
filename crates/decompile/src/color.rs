@@ -1564,13 +1564,15 @@ mod tests {
         let colour: Vec<&Layer> = back.layers.iter().filter(|l| !l.is_master_layer()).collect();
         assert_eq!(colour.len(), 1, "one full-colour layer: {:?}", d.warnings);
         let Shape::Path(p) = &colour[0].shapes[0] else { panic!("a path") };
-        let Some(GradientKind::Radial { start, end, start_radius, end_radius, angle }) = p.info.attrs.gradient.as_ref().map(|g| g.kind) else {
+        let Some(GradientKind::Radial { start, end, start_radius, end_radius, angle, circle }) = p.info.attrs.gradient.as_ref().map(|g| g.kind)
+        else {
             panic!("{:?}", p.info.attrs)
         };
         let near = |a: f64, b: f64| (a - b).abs() < 0.01;
         assert!(near(start.x, 0.5) && near(start.y, 0.5) && near(end.x, 0.6) && near(end.y, 0.5), "{start:?} {end:?}");
         assert!(near(start_radius, 0.05) && near(end_radius, 0.4), "{start_radius} {end_radius}");
         assert!((angle - 30.0).abs() < 0.5, "{angle}");
+        assert!(!circle, "an ellipse of the box");
     }
 
     #[test]

@@ -263,3 +263,23 @@ fn a_ufo_without_shape_data_gains_no_identifiers_and_a_deleted_object_no_entry()
     let glif = text(&ufo::write(&font).unwrap(), GLIF);
     assert!(!glif.contains(COMPONENT) && !glif.contains(ANCHOR) && !glif.contains(IMAGE_SHAPES), "{glif}");
 }
+
+#[test]
+fn images_past_the_limit_are_left_out_and_reported() {
+    let mut font = Font::new("Many images");
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let l = a.layers.get_mut(0).unwrap();
+        l.shapes = vec![image("a.png"); MAX_IMAGES + 2];
+        // One more, whose JSON is too long to keep.
+        l.info.background = Some(Background { shapes: vec![image("b.png"), image(&"a".repeat(MAX_JSON))], ..Default::default() });
+    }
+    let lost = |font: &Font| ufo::shape_losses(font, false).into_iter().find(|l| l.starts_with("images among the shapes"));
+    assert_eq!(lost(&font).as_deref(), Some("images among the shapes (3)"));
+
+    let back = ufo::read(&ufo::write(&font).unwrap()).unwrap();
+    let l = back.glyph("A").unwrap().layers[0].clone();
+    let images = |shapes: &[Shape]| shapes.iter().filter(|s| matches!(s, Shape::Image(_))).count();
+    assert_eq!((images(&l.shapes), images(&l.info.background.as_ref().unwrap().shapes)), (MAX_IMAGES, 1));
+    assert_eq!(lost(&back), None, "nothing more is lost on the next save");
+}
