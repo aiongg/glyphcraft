@@ -49,6 +49,8 @@ mod mask;
 pub mod matcher;
 mod open_corners;
 mod quadratic;
+#[cfg(test)]
+mod reference_tests;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
