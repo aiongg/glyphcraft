@@ -211,6 +211,132 @@ fn a_variation_block_compiles_as_a_feature_block_does() {
     assert_eq!(c.gsub, written.gsub);
 }
 
+/// The lookups `ss01` lists for each language system of the `GSUB` table `bytes` that has it, first
+/// without conditions, then in the first feature variation record.
+fn by_system(bytes: &[u8]) -> std::collections::BTreeMap<String, [Vec<u16>; 2]> {
+    use read_fonts::{FontData, FontRead};
+    let gsub = read_fonts::tables::gsub::Gsub::read(FontData::new(bytes)).unwrap();
+    let (scripts, features) = (gsub.script_list().unwrap(), gsub.feature_list().unwrap());
+    let mut varied = std::collections::BTreeMap::new();
+    if let Some(variations) = gsub.feature_variations().transpose().unwrap() {
+        let record = &variations.feature_variation_records()[0];
+        let table = record.feature_table_substitution(variations.offset_data()).unwrap().unwrap();
+        for s in table.substitutions() {
+            let feature = s.alternate_feature(table.offset_data()).unwrap();
+            varied.insert(s.feature_index(), feature.lookup_list_indices().iter().map(|i| i.get()).collect::<Vec<u16>>());
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for record in scripts.script_records() {
+        let script = record.script(scripts.offset_data()).unwrap();
+        let mut systems = Vec::new();
+        if let Some(system) = script.default_lang_sys() {
+            systems.push(("dflt".to_string(), system.unwrap()));
+        }
+        for language in script.lang_sys_records() {
+            systems.push((language.lang_sys_tag().to_string().trim_end().to_string(), language.lang_sys(script.offset_data()).unwrap()));
+        }
+        for (language, system) in systems {
+            let required = Some(system.required_feature_index()).filter(|i| *i != u16::MAX);
+            for index in system.feature_indices().iter().map(|i| i.get()).chain(required) {
+                let feature = &features.feature_records()[usize::from(index)];
+                assert_eq!(feature.feature_tag().to_string(), "ss01");
+                let plain: Vec<u16> = feature.feature(features.offset_data()).unwrap().lookup_list_indices().iter().map(|i| i.get()).collect();
+                let there = varied.get(&index).unwrap_or(&plain).clone();
+                out.insert(format!("{}/{language}", record.script_tag()), [plain, there]);
+            }
+        }
+    }
+    out
+}
+
+/// Each language system has in a condition what the same rules in a feature block give it, whatever
+/// the others have.
+#[test]
+fn each_language_of_a_variation_block_has_its_own_lookups() {
+    let systems = "languagesystem DFLT dflt; languagesystem latn dflt; languagesystem latn DEU;";
+    let bodies = [
+        "script latn; language DEU; sub a by b; language TRK; sub a by c;",
+        "script latn; language DEU TRK; sub a by b; language FRA; sub a by c;",
+        "script latn; language DEU TRK exclude_dflt; sub a by b;",
+        "sub x by y; script latn; sub y by x; language DEU; sub a by b; language TRK exclude_dflt; sub a by c;",
+        // A language that is not declared takes the rules before any statement; one named twice.
+        "sub x by y; language TRK; sub a by b;",
+        "script latn; language TRK; sub a by b; language DEU; sub a by c; language TRK; sub c by d;",
+        "script latn; language DEU required; sub a by b; language TRK; sub a by c;",
+        "script cyrl; sub a by b; script latn; language DEU; lookup L { sub a by c; } L; language TRK; lookup L;",
+    ];
+    // Before the block: nothing, rules every language system has, and rules that one has more of.
+    let before = ["", "feature ss01 { sub d by a; } ss01;", "feature ss01 { sub d by a; script latn; language TRK; sub b by d; } ss01;"];
+    for body in bodies {
+        for before in before {
+            let varied = format!("{systems}\n{HEAVY}{before}\nvariation ss01 heavy {{ {body} }} ss01;");
+            let plain = format!("{systems}\n{before}\nfeature ss01 {{ {body} }} ss01;");
+            same(&varied, 700.0, &plain);
+            let want = by_system(&good(at(&plain, None)).gsub.unwrap());
+            let ordinary = good(at(&format!("{systems}\n{before}"), None)).gsub.map(|b| by_system(&b)).unwrap_or_default();
+            let made = by_system(&good(variable(&varied)).gsub.unwrap());
+            for (system, [_, there]) in &made {
+                assert_eq!(Some(there), want.get(system).map(|[plain, _]| plain), "{system} of {varied}");
+            }
+            assert_eq!(made.keys().collect::<Vec<_>>(), want.keys().collect::<Vec<_>>(), "{varied}");
+            for (system, [plain, _]) in &made {
+                let alone = ordinary.get(system).map(|[plain, _]| plain.clone()).unwrap_or_default();
+                assert_eq!(plain, &alone, "{system} of {varied}");
+            }
+        }
+    }
+}
+
+#[test]
+fn language_systems_are_kept_apart_without_a_trace() {
+    let body = "script latn; language DEU; pos a 10; language TRK; pos a 20;";
+    let code = |tag: &str, body: &str| format!("{HEAVY}variation {tag} heavy {{ {body} }} {tag};");
+    // Positioning alone makes no `GSUB`, and nothing in the features has a tag or lookup made here.
+    let c = good(variable(&code("kern", body)));
+    assert!(c.gsub.is_none());
+    assert_eq!(c.features.iter().map(|f| f.tag.to_string()).collect::<Vec<_>>(), ["kern", "kern"]);
+    same(&code("kern", body), 700.0, &format!("feature kern {{ {body} }} kern;"));
+    // One number is a vertical advance in these, but not in a lookup block of theirs.
+    for body in [body, "script latn; language DEU; enum pos [a b] c -10; pos c' 5 d; language TRK; lookup L { pos a 20; } L; pos a <1 2 3 4>;"] {
+        same(&code("vkrn", body), 700.0, &format!("feature vkrn {{ {body} }} vkrn;"));
+    }
+    // At a location where nothing applies the languages are still there, without the feature.
+    assert!(good(at(&code("kern", body), Some(400.0))).gpos.is_none());
+    let both = format!("feature ss01 {{ sub a by b; }} ss01;\n{}", code("ss02", "script latn; language DEU; sub a by c;"));
+    let c = good(at(&both, Some(400.0)));
+    assert_eq!(count(c.gsub.as_deref().unwrap(), b"DEU "), 1);
+    assert_eq!(lookups(&c), [("ss01".to_string(), 1)]);
+    // The names and tags made here are ones the code does not have; the debug information has none.
+    let taken = format!(
+        "lookup keeps_apart_s0 {{ sub c by d; }} keeps_apart_s0;\nfeature x000 {{ sub a by b; }} x000;\n{}",
+        code("ss01", "language DEU; sub a by c; language TRK; sub a by d;")
+    );
+    let files = VirtualFiles::new("features.fea", &taken).unwrap();
+    let (order, variations) = (order(), Wght::new());
+    let c = good(compile(&CompileRequest { variations: Some(&variations), debug_lookups: true, ..CompileRequest::new(&files, &order) }));
+    let names: Vec<_> = c.lookup_debug.unwrap().gsub.into_iter().map(|origin| origin.name).collect();
+    assert_eq!(names, [Some("keeps_apart_s0".to_string()), None, None, None]);
+    assert_eq!(c.features.iter().map(|f| f.tag.to_string()).collect::<Vec<_>>(), ["ss01", "ss01", "x000"]);
+}
+
+#[test]
+fn what_keeps_language_systems_apart_counts_against_the_size_of_the_code() {
+    let code = format!("{HEAVY}variation ss01 heavy {{ script latn; language DEU; sub a by b; language TRK; sub a by c; }} ss01;");
+    let files = VirtualFiles::new("features.fea", &code).unwrap();
+    let (order, variations) = (order(), Wght::new());
+    let limited = |room: usize| {
+        let limits = Limits { text_bytes: code.len() + room, ..Limits::default() };
+        compile(&CompileRequest { variations: Some(&variations), limits, ..CompileRequest::new(&files, &order) })
+    };
+    fails_with(limited(300), "grows too large");
+    good(limited(10_000));
+}
+
+fn count(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack.windows(needle.len()).filter(|w| *w == needle).count()
+}
+
 #[test]
 fn the_first_condition_set_that_holds_is_the_one_applied() {
     // As a shaper reads the variable font's records, in the order the code uses the sets.

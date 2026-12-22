@@ -16,7 +16,7 @@ use write_fonts_052::tables::gdef::GlyphClassDef;
 use write_fonts_052::tables::layout::{ClassDef, FeatureList, ScriptList};
 use write_fonts_052::types::F2Dot14;
 
-use crate::debug::Positions;
+use crate::debug::{LookupOrigin, Positions};
 use crate::dialect::Dialect;
 use crate::feature_variations::{settle_gpos, settle_gsub};
 use crate::lift::{Lifted, Scope};
@@ -110,7 +110,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
     let mut lifted = crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
-    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits)
+    let varied = req.generated.into_iter().flat_map(|g| g.feature_variations.iter().map(|v| v.tag));
+    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits, varied)
         .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     lifted.settle(settled, &limits)?;
     if req.glyph_order.has_aliases() {
@@ -376,20 +377,21 @@ impl Job<'_> {
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
         }
+        // Before the conditions go: a language system without lookups at the location stays one.
+        self.dialect.finish_gsub(&mut c.gsub).map_err(|why| not_written("GSUB", why))?;
+        self.dialect.finish_gpos(&mut c.gpos).map_err(|why| not_written("GPOS", why))?;
         if let Some(at) = &self.fixed {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
         }
-        if let Some(gsub) = c.gsub.as_mut() {
-            self.dialect.finish_gsub(gsub).map_err(|why| not_written("GSUB", why))?;
-        }
-        if let Some(gpos) = c.gpos.as_mut() {
-            self.dialect.finish_gpos(gpos).map_err(|why| not_written("GPOS", why))?;
-        }
         let mut lookup_debug =
             if self.debug_lookups { Some(crate::debug::build(tree, &c, &self.files, &self.sources, positions).map_err(|d| vec![d])?) } else { None };
-        for name in lookup_debug.iter_mut().flat_map(|d| d.gsub.iter_mut().chain(&mut d.gpos)).filter_map(|origin| origin.name.as_mut()) {
-            *name = self.dialect.lookup_name(name).to_string();
+        for origin in lookup_debug.iter_mut().flat_map(|d| d.gsub.iter_mut().chain(&mut d.gpos)) {
+            if origin.name.as_deref().is_some_and(|name| self.dialect.is_apart(name)) {
+                *origin = LookupOrigin::default();
+            } else if let Some(name) = origin.name.as_mut() {
+                *name = self.dialect.lookup_name(name).to_string();
+            }
         }
         let recorded = self.dialect.recorded(&c, &self.files).ok_or_else(|| vec![crate::debug::unreadable()])?;
         self.dialect.extend(&mut c, &recorded);
@@ -521,11 +523,9 @@ fn first_pass(
             return Err(messages);
         }
     };
+    job.dialect.finish_gsub(&mut compilation.gsub).map_err(|why| not_written("GSUB", why))?;
     if let Some(at) = &job.fixed {
         settle_gsub(&mut compilation.gsub, at);
-    }
-    if let Some(gsub) = compilation.gsub.as_mut() {
-        job.dialect.finish_gsub(gsub).map_err(|why| not_written("GSUB", why))?;
     }
     let gsub = match compilation.gsub.as_mut().map(crate::overflow::dump_gsub).transpose() {
         Ok(bytes) => bytes,
@@ -545,6 +545,9 @@ fn first_pass(
             }
         } else if let Some(feature) = typed::Feature::cast(statement) {
             let (tag, marker) = (feature.tag().to_raw(), feature.has_insert_marker());
+            if job.dialect.own.contains_key(&tag) {
+                continue;
+            }
             match features.iter_mut().find(|(t, _)| *t == tag) {
                 Some(found) => found.1 |= marker,
                 None => features.push((tag, marker)),
