@@ -346,6 +346,22 @@ fn a_picture_is_drawn_from_the_compiled_master_or_instance() {
     assert!(target_of(&font, &PreviewPlace::Instance(3)).is_err());
 }
 
+/// A build that was stopped is no answer: the same request shapes once it may run to its end.
+#[test]
+fn a_cancelled_request_keeps_no_unshaped_text() {
+    let mut s = palette_font();
+    for place in [json!({"master": "low"}), json!({"instance": "Middle"})] {
+        let mut p = json!({"text": "AV"});
+        p.as_object_mut().unwrap().extend(place.as_object().unwrap().clone());
+        let stopped = glyphcraft_compile::stop::with(Some(std::rc::Rc::new(|| true)), || s.execute("textPreview.layout", &p));
+        // A build may end before it asks whether to stop; it is then a whole one.
+        if let Err(e) = &stopped {
+            assert!(matches!(e, glyphcraft_engine::EngineError::Cancelled), "{e}");
+        }
+        assert_eq!(run(&mut s, "textPreview.layout", p.clone())["shaped"], true, "{p}");
+    }
+}
+
 /// A right-to-left line ends at the right edge and a column runs down; a character without a glyph is named; a text
 /// too tall for one picture goes on at `nextLine`; an exported file draws without the document.
 #[test]
