@@ -8,7 +8,7 @@ use glyphcraft_engine::io::SaveFormat;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, face_number, layer, out, out_json_line, set_json, usage, note};
+use crate::io::{Failure, Outcome, batch, batch_outcome, execute, face_number, layer, note, out, out_json_line, set_json, usage};
 
 use super::Subcommand;
 use super::autohint::{derived_output, judged, one_of, place, refuse_shared_outputs, refuse_unnamed_output, refuse_unused};
