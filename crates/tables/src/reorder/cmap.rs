@@ -52,14 +52,9 @@ pub(crate) fn remap(table: &[u8], map: &dyn Fn(u16) -> Result<u16>, keep_unfit: 
         let index = match placed.get(at) {
             Some(index) => *index,
             None => {
-                let sub = subtable(d, *at, map, keep_unfit, &mut budget)?;
-                let new_at = header_len + body.len();
-                body.extend(sub);
-                while !body.len().is_multiple_of(4) {
-                    body.push(0);
-                }
-                placed.insert(*at, new_at);
-                new_at
+                subs.push(subtable(d, *at, map, keep_unfit, &mut budget)?);
+                placed.insert(*at, subs.len() - 1);
+                subs.len() - 1
             }
         };
         let &[p0, p1, e0, e1] = *ids else { return Err(d.bad("has a cut encoding record")) };
@@ -111,7 +106,30 @@ pub(crate) fn remap(table: &[u8], map: &dyn Fn(u16) -> Result<u16>, keep_unfit: 
     Ok(out)
 }
 
-fn subtable(d: Data<'_>, at: usize, map: &dyn Fn(u16) -> Result<u16>, keep_unfit: bool, budget: &mut Budget) -> Result<Vec<u8>> {
+/// An encoding record's platform and encoding.
+pub(crate) type Ids = (u16, u16);
+
+const FORMAT_4: &str = "a format 4 cmap subtable";
+
+/// A subtable written again.
+enum Sub {
+    Table(Vec<u8>),
+    /// The mappings of a format 4 subtable that its lengths cannot hold, in format 12.
+    Full(Vec<u8>),
+}
+
+/// The encoding record under which format 12 holds what a format 4 subtable under `ids` held:
+/// Windows Unicode, or the Unicode platform's full repertoire. `None` for an encoding that has no
+/// format 12 (symbol fonts, the legacy ones).
+pub(crate) fn format12_encoding(ids: Ids) -> Option<Ids> {
+    match ids {
+        (3, 1) => Some((3, 10)),
+        (0, 0..=4) => Some((0, 4)),
+        _ => None,
+    }
+}
+
+fn subtable(d: Data<'_>, at: usize, map: &dyn Fn(u16) -> Result<u16>, keep_unfit: bool, budget: &mut Budget) -> Result<Sub> {
     let format = d.u16(at)?;
     match format {
         0 => {
