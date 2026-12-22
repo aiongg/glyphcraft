@@ -22,8 +22,11 @@
 //! width class (`wdth`, the percentage the class stands for). An axis is made only for a class
 //! the fonts differ in. The new font is a copy of the first font with the masters, metric, stem
 //! and number definitions, glyph layers and kerning of all of them, and one instance per font at
-//! its master.
+//! its master. What a font says of its own axes and of its designspace does not come along, except on
+//! an axis that carries over ([`super::merged_layers`]); a glyph has the kerning groups of the first font that has it,
+//! and the kerning of the others is made to fit them ([`super::kern_carry`]).
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -35,14 +38,15 @@ use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS, AxisLocationEntr
 use glyphcraft_model::axes::{self, Mapping};
 use glyphcraft_model::plist::{Num, Str, Value as PValue};
 use glyphcraft_model::{
-    Axis, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef, NumberDef,
-    Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
+    Axis, Family, Font, Glyph, GlyphTable, KernContext, KernTable, Kerning, Layer, MAX_COORDINATE, MAX_GLYPHS, Master, MasterKerning, MetricDef,
+    NumberDef, Params as ModelParams, Shape, Source, StemDef, StyleClass, fc_keys, guide_data,
 };
 use serde_json::{Map, Value, json};
 
 use super::common::{LOCKED, in_range, only_locked};
 use super::*;
 use crate::EngineError;
+use crate::assets::ImageBase;
 use crate::params::{Params, kind};
 
 /// Most points a `map` table holds.
@@ -98,7 +102,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Fonts to Masters",
             ["Font"],
             None,
-            "{fonts: [document title | path] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number}",
+            "{fonts: [document title | path] (2 to 256), family?: string} open a new font with one master for each font given. Each font needs one master and the same units per em. Each is placed by its weight class (the `weightClass` parameter of its master or font, else its first static instance's class; 400 when it has none) on a `wght` axis and by its width class (as a percentage: 100 is normal) on a `wdth` axis; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font is a copy of the first one with every font's master (metric, stem and number values matched by definition), glyph layers (background and special layers included; an intermediate or alternate layer on an axis the new font does not have, or has at another place for its font, becomes a backup layer), kerning and one static instance at its master; a glyph some fonts lack has no layer for their masters. A glyph is in the kerning groups it has in the first font that has it: where another font groups it differently, that font's group kerning becomes pairs of glyphs with the same values. Images name the same files on disk. The rules and location labels of a designspace and every Axis Location are left out → {title, axes: [tag], masters: [{id, name, location: {tag: number}}], instances: number, glyphs: number, warnings: [string]}",
             always,
             merge_fonts_to_masters
         )
@@ -726,18 +730,29 @@ fn add_variation(s: &mut Session, v: &Value) -> Result<Value> {
 
 // ── font.mergeFontsToMasters ────────────────────────────────────────────────────────────────────
 
-/// An open document named by title or path, else a font file read from `r`.
-fn font_ref(s: &Session, r: &str) -> Result<Arc<Font>> {
+/// The font of an open document named by title or path, else of the font file `r`, for a document
+/// that was never saved: its images name their files on disk. The second is how many image files
+/// have no place on disk.
+fn font_ref(s: &Session, r: &str) -> Result<(Arc<Font>, usize)> {
     if let Some(d) = s.documents().iter().find(|d| d.title == r || d.path.as_deref().is_some_and(|p| p == std::path::Path::new(r))) {
-        return Ok(d.font.clone());
+        return Ok(with_images_on_disk(&d.font, ImageBase::of(d)));
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let (font, _) = crate::io::open(std::path::Path::new(r), None)?;
-        Ok(Arc::new(font))
+        let path = std::path::Path::new(r);
+        let (font, _) = crate::io::open(path, None)?;
+        let from = ImageBase { path: Some(path), in_ufo: glyphcraft_model::is_ufo_family(font.source.format) };
+        Ok(with_images_on_disk(&font, from))
     }
     #[cfg(target_arch = "wasm32")]
     Err(crate::EngineError::Io(format!("no open document is called `{r}`")))
+}
+
+fn with_images_on_disk(font: &Font, from: ImageBase<'_>) -> (Arc<Font>, usize) {
+    let mut out = crate::image_carry::keyed(font).unwrap_or_else(|| font.clone());
+    let unfiled = crate::image_carry::settle_on_disk(&mut out, from.path);
+    crate::assets::carry_image_paths(&mut out, from, ImageBase { path: None, in_ufo: false });
+    (Arc::new(out), unfiled)
 }
 
 fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
@@ -753,17 +768,25 @@ fn merge_fonts_to_masters(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let family = p.opt_str("family")?.map(str::trim).filter(|f| !f.is_empty()).map(str::to_string);
     let mut fonts = Vec::with_capacity(refs.len());
+    let mut warnings = Vec::new();
     for r in &refs {
-        fonts.push((r.to_string(), font_ref(s, r)?));
+        let (font, unfiled) = font_ref(s, r)?;
+        if unfiled > 0 {
+            warnings.push(format!(
+                "`{r}`: {unfiled} image files are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first"
+            ));
+        }
+        fonts.push((r.to_string(), font));
     }
-    let mut merged = merge_fonts(&fonts).map_err(|e| p.bad(e))?;
+    let (mut merged, notes) = merge_with_notes(&fonts).map_err(|e| p.bad(e))?;
+    warnings.extend(notes);
     if let Some(f) = family {
         merged.family_name = f;
     }
     let axes: Vec<&str> = merged.axes.iter().map(|a| a.tag.as_str()).collect();
     let masters: Vec<Value> =
         merged.masters.iter().map(|m| json!({"id": m.id, "name": m.name, "location": location_json(&merged, &m.location)})).collect();
-    let mut out = json!({"axes": axes, "masters": masters, "instances": merged.instances.len(), "glyphs": merged.glyphs.len()});
+    let mut out = json!({"axes": axes, "masters": masters, "instances": merged.instances.len(), "glyphs": merged.glyphs.len(), "warnings": warnings});
     s.add_document(merged, None)?;
     let title = s.doc()?.title.clone();
     if let Some(o) = out.as_object_mut() {
@@ -872,19 +895,25 @@ fn kern_direction(k: &Kerning, i: usize) -> &KernTable {
 /// One multi-master font from single-master fonts (`(label, font)`, the label naming the font in
 /// messages), as Merge Fonts to Masters builds it; the first problem when they cannot merge.
 pub fn merge_fonts(fonts: &[(String, Arc<Font>)]) -> std::result::Result<Font, String> {
+    merge_with_notes(fonts).map(|(font, _)| font)
+}
+
+/// [`merge_fonts`], with what the caller should tell the user.
+fn merge_with_notes(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(Font, Vec<String>), String> {
     let (base, sources) = merge_sources(fonts)?;
     merge_by_style(base, sources)
 }
 
 /// [`merge_fonts`] for fonts that nothing but their order places: one axis, the masters at 1, 2,
-/// 3…, each with the id and name `names` gives it.
+/// 3…, each with the id and name `names` gives it. The layers and the kerning stay as each font has
+/// them: the caller compares the outlines, or writes them back.
 pub(super) fn merge_in_order(fonts: &[(String, Arc<Font>)], names: &[String]) -> std::result::Result<Font, String> {
     let (base, mut sources) = merge_sources(fonts)?;
     for (i, s) in sources.iter_mut().enumerate() {
         s.weight = (i + 1) as f64;
     }
     let axes = vec![Axis { name: "Order".into(), tag: "ORDR".into(), ..Default::default() }];
-    assemble(base, &sources, axes, |s| vec![s.weight], Some(names))
+    assemble(base, &sources, axes, |s| vec![s.weight], Some(names)).map(|(font, _)| font)
 }
 
 /// The fonts as merge sources, placed by their style classes, and the first of them.
@@ -908,7 +937,7 @@ fn merge_sources(fonts: &[(String, Arc<Font>)]) -> std::result::Result<(&Font, V
     Ok((base.as_ref(), sources))
 }
 
-fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Result<Font, String> {
+fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Result<(Font, Vec<String>), String> {
     let differ = |f: fn(&MergeSource<'_>) -> f64| sources.iter().any(|s| sources.first().is_some_and(|first| f(s) != f(first)));
     let (has_weight, has_width) = (differ(|s| s.weight), differ(|s| s.width));
     if !has_weight && !has_width {
@@ -936,18 +965,100 @@ fn merge_by_style(base: &Font, sources: Vec<MergeSource<'_>>) -> std::result::Re
         }
         l
     };
-    assemble(base, &sources, axes, location, None)
+    let mut notes = Vec::new();
+    let mut fitted = Vec::with_capacity(sources.len());
+    for s in &sources {
+        let label = s.label;
+        let own = super::merged_layers::fit(s.font, &axes, &location(s));
+        if own.set_aside > 0 {
+            notes.push(format!(
+                "`{label}`: {} intermediate and alternate layers are on an axis the merged font does not have, or has at another place for this font; they are backup layers now",
+                own.set_aside
+            ));
+        }
+        if own.moved_components > 0 {
+            notes.push(format!(
+                "`{label}`: components of {} layers were drawn at a location on such an axis; they are drawn at the master now",
+                own.moved_components
+            ));
+        }
+        if glyphcraft_interp::doc_rules::document_rules(s.font).is_some() {
+            notes.push(format!("`{label}`: the rules of its designspace are left out"));
+        }
+        fitted.push(own.font);
+    }
+    let mut on_axes = Vec::with_capacity(sources.len());
+    for (s, font) in sources.iter().zip(&fitted) {
+        let master = font.masters.first().ok_or_else(|| format!("`{}` has no master", s.label))?;
+        on_axes.push(MergeSource { label: s.label, font, master, weight: s.weight, width: s.width });
+    }
+    let (mut out, kerned) = assemble(fitted.first().unwrap_or(base), &on_axes, axes, location, None)?;
+    notes.extend(kerned);
+    leave_designspaces(&mut out);
+    Ok((out, notes))
 }
 
-/// The sources as the masters of one font with these axes, each at `location`; `names` renames
-/// the masters.
+/// Takes out what the merged fonts say of the designspaces they come from: the first font's kept
+/// document, its location labels and the default source it gave, the masters' files there, and
+/// the external coordinates of masters and instances on the fonts' own axes. The glyphs hold the
+/// kerning groups of every master, so the groups file of a later font goes too.
+fn leave_designspaces(out: &mut Font) {
+    let read_origin = out.extra.get(Family::Designspace, axes::ORIGIN_READ).is_some();
+    Arc::make_mut(&mut out.extra).retain(|e| e.family != Family::Designspace);
+    let info = Arc::make_mut(&mut out.info);
+    if read_origin {
+        info.params.remove(axes::ORIGIN);
+    }
+    info.location_labels.clear();
+    for (i, m) in Arc::make_mut(&mut out.masters).iter_mut().enumerate() {
+        m.extra.retain(|e| e.family != Family::Designspace);
+        if i > 0 {
+            m.extra.remove(Family::Ufo, "groups.plist");
+        }
+        m.params.remove(axes::AXIS_LOCATION);
+    }
+    for inst in Arc::make_mut(&mut out.instances).iter_mut() {
+        inst.params.remove(axes::AXIS_LOCATION);
+    }
+}
+
+/// The kerning of each font for the merged font's `glyphs`, and what the caller should tell the user.
+fn kerning_of<'f>(sources: &[MergeSource<'f>], glyphs: &GlyphTable) -> (Vec<Cow<'f, Kerning>>, Vec<String>) {
+    let mut notes = Vec::new();
+    let tables = sources
+        .iter()
+        .map(|src| {
+            let label = src.label;
+            match super::kern_carry::kerning_for(src.font, &src.master.id, glyphs) {
+                Some((kerning, flattened)) => {
+                    if flattened {
+                        notes.push(format!(
+                            "`{label}`: its kerning groups differ from those of the fonts before it; the kerning of the groups that differ is in pairs of their glyphs now"
+                        ));
+                    }
+                    Cow::Owned(kerning)
+                }
+                None => {
+                    notes.push(format!(
+                        "`{label}`: its kerning groups differ from those of the fonts before it, and have too many glyphs to make pairs of: check the group kerning of its master"
+                    ));
+                    Cow::Borrowed(src.font.kerning.as_ref())
+                }
+            }
+        })
+        .collect();
+    (tables, notes)
+}
+
+/// The sources as the masters of one font with these axes, each at `location`, and what the caller
+/// should tell the user. `names` renames the masters, and leaves the kerning as each font has it.
 fn assemble(
     base: &Font,
     sources: &[MergeSource<'_>],
     axes: Vec<Axis>,
     location: impl Fn(&MergeSource<'_>) -> Vec<f64>,
     names: Option<&[String]>,
-) -> std::result::Result<Font, String> {
+) -> std::result::Result<(Font, Vec<String>), String> {
     let metrics = merged_defs(sources, |f| f.metrics.as_slice(), same_metric);
     let stems = merged_defs(sources, |f| f.stems.as_slice(), same_stem);
     let numbers = merged_defs(sources, |f| f.numbers.as_slice(), same_number);
@@ -1027,13 +1138,19 @@ fn assemble(
         }
     }
 
+    let glyphs = GlyphTable::from_glyphs(glyphs);
+    let (tables, notes): (Vec<Cow<'_, Kerning>>, Vec<String>) = match names {
+        Some(_) => (sources.iter().map(|src| Cow::Borrowed(src.font.kerning.as_ref())).collect(), Vec::new()),
+        None => kerning_of(sources, &glyphs),
+    };
     let mut kerning = Kerning::default();
     for (i, slot) in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical].into_iter().enumerate() {
         let entries: Vec<MasterKerning> = sources
             .iter()
             .zip(&ids)
-            .flat_map(|(src, id)| {
-                kern_direction(&src.font.kerning, i)
+            .zip(&tables)
+            .flat_map(|((src, id), table)| {
+                kern_direction(table, i)
                     .0
                     .iter()
                     .filter(move |m| m.master == src.master.id)
@@ -1105,7 +1222,7 @@ fn assemble(
     if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == fc_keys::CROSS_AXIS_MAPPINGS) {
         data.remove_at(i);
     }
-    out.glyphs = GlyphTable::from_glyphs(glyphs);
+    out.glyphs = glyphs;
     out.kerning = Arc::new(kerning);
-    Ok(out)
+    Ok((out, notes))
 }

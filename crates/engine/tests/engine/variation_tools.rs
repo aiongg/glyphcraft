@@ -16,7 +16,7 @@ use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_interp::params::{AxisLocationEntry, set_axis_location, set_axis_mappings};
 use glyphcraft_model::axes::master_user_value;
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Params, Path, Shape, Target};
+use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, LocationLabel, Params, Path, Shape, Target};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -361,4 +361,124 @@ fn a_merged_font_leaves_out_what_the_first_font_says_of_its_old_axes() {
     let ds = Designspace::new(&merged).unwrap();
     let range = &ds.axes()[0].external;
     assert_eq!((range.minimum, range.maximum), (300.0, 700.0));
+}
+
+#[test]
+fn special_layers_of_merged_fonts_follow_the_new_axes() {
+    // Light has two axes in another order than the merged font, which has Weight only.
+    let mut light = static_font("Light", 300, 160.0, 260.0);
+    let axis = |name: &str, tag: &str| Axis { name: name.into(), tag: tag.into(), ..Default::default() };
+    light.axes = Arc::new(vec![axis("Width", "wdth"), axis("Weight", "wght")]);
+    Arc::make_mut(&mut light.masters)[0].location = vec![100.0, 300.0];
+    let layer = |id: &str, coordinates: &[Option<f64>], rules: &[(Option<f64>, Option<f64>)]| {
+        let mut l = stem("m01", 200.0, 300.0);
+        l.id = id.into();
+        l.info.attrs.coordinates = coordinates.to_vec();
+        l.info.attrs.axis_rules = rules.iter().map(|&(min, max)| AxisRule { min, max }).collect();
+        l
+    };
+    let mut drawn = layer("drawn", &[None, Some(600.0)], &[]);
+    let mut part = Component::new(".notdef");
+    part.set_location(&BTreeMap::from([("wdth".to_string(), 75.0), ("wght".to_string(), 600.0)]));
+    drawn.shapes.push(Shape::Component(part));
+    light.glyph_mut("I").unwrap().layers.extend([
+        layer("weight", &[None, Some(500.0)], &[]),
+        layer("both", &[Some(100.0), Some(400.0)], &[]),
+        layer("width", &[Some(75.0), Some(500.0)], &[]),
+        layer("heavy", &[], &[(None, None), (Some(600.0), None)]),
+        layer("narrow", &[], &[(None, Some(80.0)), (Some(600.0), None)]),
+        drawn,
+    ]);
+    let mut s = Session::new();
+    s.add_document(light, None).unwrap();
+    s.add_document(static_font("Bold", 700, 320.0, 420.0), None).unwrap();
+    let r = run(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled 2"]}));
+
+    let f = s.font().unwrap();
+    let i = f.glyph("I").unwrap();
+    let attrs = |id: &str| {
+        let a = &i.layers.iter().find(|l| l.id == id).unwrap().info.attrs;
+        (a.coordinates.clone(), a.axis_rules.iter().map(|r| (r.min, r.max)).collect::<Vec<_>>())
+    };
+    assert_eq!(attrs("weight"), (vec![Some(500.0)], vec![]));
+    assert_eq!(attrs("both"), (vec![Some(400.0)], vec![]), "at the master's own width");
+    assert_eq!(attrs("heavy"), (vec![], vec![(Some(600.0), None)]));
+    for id in ["width", "narrow"] {
+        assert_eq!(attrs(id), (vec![], vec![]), "{id} is a backup layer");
+    }
+    let drawn = i.layers.iter().find(|l| l.id == "drawn").unwrap();
+    let Some(Shape::Component(part)) = drawn.shapes.last() else { panic!("the component is gone") };
+    assert_eq!(part.location(), Some(BTreeMap::from([("wght".to_string(), 600.0)])));
+    let warnings = r["warnings"].to_string();
+    assert!(warnings.contains("2 intermediate and alternate layers") && warnings.contains("components of 1 layers"), "{warnings}");
+
+    // On a Weight axis with other coordinates, 130 is no place on the new one.
+    let mut other = static_font("Light", 300, 160.0, 260.0);
+    other.axes = Arc::new(vec![axis("Weight", "wght")]);
+    Arc::make_mut(&mut other.masters)[0].location = vec![40.0];
+    other.glyph_mut("I").unwrap().layers.push(layer("weight", &[Some(130.0)], &[]));
+    let merged = merge_fonts(&[("Light".into(), Arc::new(other)), ("Bold".into(), Arc::new(static_font("Bold", 700, 320.0, 420.0)))]).unwrap();
+    assert!(merged.glyph("I").unwrap().layers.iter().find(|l| l.id == "weight").unwrap().info.attrs.coordinates.is_empty());
+}
+
+#[test]
+fn kerning_of_merged_fonts_with_other_groups_keeps_its_values() {
+    let font = |name: &str, weight: i64, groups: [&str; 2]| {
+        let mut f = static_font(name, weight, 160.0, 260.0);
+        let mut j = Glyph::new("J");
+        j.layers.push(stem("m01", 160.0, 260.0));
+        f.glyphs.push(j);
+        for (glyph, group) in ["I", "J"].into_iter().zip(groups) {
+            f.glyph_mut(glyph).unwrap().kern_groups.right = Some(group.into());
+        }
+        f
+    };
+    let mut light = font("Light", 300, ["stem", "stem"]);
+    Arc::make_mut(&mut light.kerning).ltr.set("m01", "@MMK_L_stem", "I", -30.0);
+    // `stem` holds I alone here.
+    let mut bold = font("Bold", 700, ["stem", "round"]);
+    let kerning = Arc::make_mut(&mut bold.kerning);
+    kerning.ltr.set("m01", "@MMK_L_stem", "I", -50.0);
+    kerning.ltr.set("m01", "@MMK_L_round", "I", -20.0);
+    // The same two glyphs under another name.
+    let mut black = font("Black", 900, ["upright", "upright"]);
+    Arc::make_mut(&mut black.kerning).ltr.set("m01", "@MMK_L_upright", "I", -70.0);
+
+    let mut s = Session::new();
+    for f in [light, bold, black] {
+        s.add_document(f, None).unwrap();
+    }
+    let r = run(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled 2", "Untitled 3"]}));
+    let f = s.font().unwrap();
+    let value = |master: usize, first: &str| f.kerning.ltr.get(&f.masters[master].id, first, "I");
+    assert_eq!(value(0, "@MMK_L_stem"), Some(-30.0));
+    assert_eq!([value(1, "I"), value(1, "J"), value(1, "@MMK_L_stem")], [Some(-50.0), Some(-20.0), None]);
+    assert_eq!([value(2, "@MMK_L_stem"), value(2, "@MMK_L_upright")], [Some(-70.0), None]);
+    let warnings = r["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].as_str().unwrap().contains("`Untitled 2`"), "{warnings:?}");
+}
+
+#[test]
+fn a_merged_font_leaves_the_designspace_of_the_first_font_behind() {
+    let mut light = static_font("Light", 300, 160.0, 260.0);
+    light.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    let document = "<designspace format=\"5.0\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"1\" maximum=\"9\" default=\"1\"/></axes>\
+         <rules><rule name=\"heavy\"><conditionset><condition name=\"Weight\" minimum=\"5\"/></conditionset><sub name=\"I\" with=\"space\"/></rule>\
+         </rules></designspace>";
+    Arc::make_mut(&mut light.extra).insert(Family::Designspace, "document", Plist::String(Str::new(document)));
+    Arc::make_mut(&mut light.info).location_labels = vec![LocationLabel { name: "Text".into(), ..Default::default() }];
+    let master = &mut Arc::make_mut(&mut light.masters)[0];
+    master.extra.insert(Family::Designspace, "filename", Plist::String(Str::new("Light.ufo")));
+    master.params = set_axis_location(&master.params, &[AxisLocationEntry { axis: "Weight".into(), location: 5.0 }]).unwrap();
+    let mut s = Session::new();
+    s.add_document(light, None).unwrap();
+    s.add_document(static_font("Bold", 700, 320.0, 420.0), None).unwrap();
+    let r = run(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled 2"]}));
+    assert!(r["warnings"].to_string().contains("rules of its designspace"), "{r}");
+    let f = s.font().unwrap();
+    assert!(document_rules(f).is_none(), "the rule would swap I on the new axis");
+    assert!(f.extra.of(Family::Designspace).next().is_none() && f.info.location_labels.is_empty());
+    assert!(f.masters[0].extra.get(Family::Designspace, "filename").is_none());
+    assert!(f.masters[0].params.get("Axis Location").is_none());
 }

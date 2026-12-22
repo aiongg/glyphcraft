@@ -386,3 +386,26 @@ fn a_master_added_to_a_ufo_names_a_file_on_disk_with_its_folder() {
     let added = s.font().unwrap().glyph("a").unwrap().layers.last().unwrap().info.image.clone().unwrap();
     assert_eq!(added.path.as_deref(), Some("./scan.png"));
 }
+
+#[test]
+fn merged_fonts_name_the_images_of_their_ufos_on_disk() {
+    use glyphcraft_engine::model::plist::{Number, Value as Plist};
+    let dir = folder("merge");
+    ufo(&dir.join("Light.ufo"), &picture(200));
+    ufo(&dir.join("Bold.ufo"), &picture(50));
+    let mut s = Session::new();
+    for (name, weight) in [("Light.ufo", 300), ("Bold.ufo", 700)] {
+        run(&mut s, "file.open", json!({"path": dir.join(name)}));
+        s.edit("weight", |f| {
+            std::sync::Arc::make_mut(&mut f.info).params.set("weightClass", Plist::Number(Number::int(weight)));
+            Ok(())
+        })
+        .unwrap();
+    }
+    let paths: Vec<_> = s.documents().iter().map(|d| d.path.clone().unwrap()).collect();
+    let made = run(&mut s, "font.mergeFontsToMasters", json!({"fonts": paths}));
+    assert_eq!(made["warnings"], json!([]));
+    let layers = &s.font().unwrap().glyph("a").unwrap().layers;
+    let shown: Vec<_> = layers.iter().map(|l| std::fs::read(l.info.image.as_ref().unwrap().path.as_ref().unwrap()).unwrap()).collect();
+    assert_eq!(shown, [picture(200), picture(50)]);
+}

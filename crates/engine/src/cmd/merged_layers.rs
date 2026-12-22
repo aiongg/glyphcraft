@@ -1,0 +1,90 @@
+//! The layers of a single-master font on the axes of the font it is merged into
+//! (`font.mergeFontsToMasters`).
+//!
+//! Intermediate coordinates and alternate ranges are stored in the order of the font's own axes, and
+//! component locations and interpolation curves by axis tag. An axis carries over when the merged
+//! font has one of its tag and the font's master is at the same design coordinate on it: only then
+//! do the other coordinates mean the same there.
+
+use glyphcraft_model::alternates::in_plain_form;
+use glyphcraft_model::axes::design_value;
+use glyphcraft_model::{Axis, AxisRule, Font, Layer, LayerAttrs, Shape};
+
+use super::axes::Remap;
+use super::axis_refs::{TagEdit, edit_glyphs};
+
+/// Two design coordinates this close are one.
+const SAME_COORDINATE: f64 = 1e-9;
+
+/// A font fitted to the merged font's axes.
+pub(super) struct Fitted {
+    pub font: Font,
+    /// How many intermediate and alternate layers became backup layers.
+    pub set_aside: usize,
+    /// How many layers have a component that was drawn at a location the merged font cannot state.
+    pub moved_components: usize,
+}
+
+/// `font` with what its layers say on its own axes said on `axes`, where its master sits at
+/// `location`. A layer that sits, or applies, somewhere on an axis that does not carry over becomes a
+/// backup layer.
+pub(super) fn fit(font: &Font, axes: &[Axis], location: &[f64]) -> Fitted {
+    // Each master layer holds the main design, so that only alternate layers have ranges to lose.
+    let mut out = in_plain_form(font).unwrap_or_else(|| font.clone());
+    let own: Vec<f64> = font.masters.first().map(|m| m.location.clone()).unwrap_or_default();
+    let from: Vec<Option<usize>> = axes
+        .iter()
+        .zip(location)
+        .map(|(axis, at)| font.axes.iter().position(|a| a.tag == axis.tag).filter(|&i| (design_value(&own, i) - at).abs() <= SAME_COORDINATE))
+        .collect();
+    let carries = |i: usize| from.contains(&Some(i));
+
+    let leaves = |attrs: &LayerAttrs| {
+        (0..font.axes.len()).filter(|&i| !carries(i)).any(|i| {
+            let away = attrs.coordinates.get(i).copied().flatten().is_some_and(|v| (v - design_value(&own, i)).abs() > SAME_COORDINATE);
+            away || attrs.axis_rules.get(i).is_some_and(|r| r.min.is_some() || r.max.is_some())
+        })
+    };
+    let remap = Remap(from.clone());
+    let mut set_aside = 0usize;
+    for gi in 0..out.glyphs.len() {
+        let special = |l: &Layer| !l.info.attrs.coordinates.is_empty() || !l.info.attrs.axis_rules.is_empty();
+        if !out.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(special)) {
+            continue;
+        }
+        let Some(mut g) = out.glyphs.get_mut_at(gi) else { continue };
+        for layer in g.layers.iter_mut().filter(|l| special(l)) {
+            let main = layer.is_master_layer();
+            let attrs = &mut layer.info.attrs;
+            let (coordinates, rules): (Vec<Option<f64>>, Vec<AxisRule>) = if leaves(attrs) {
+                set_aside = set_aside.saturating_add(usize::from(!main));
+                (Vec::new(), Vec::new())
+            } else {
+                (remap.coordinates(&attrs.coordinates), remap.rules(&attrs.axis_rules))
+            };
+            attrs.coordinates = coordinates;
+            attrs.axis_rules = rules;
+        }
+    }
+
+    let mut tags: Vec<(&str, Option<usize>)> = Vec::new();
+    for (i, axis) in font.axes.iter().enumerate().filter(|(i, _)| !carries(*i)) {
+        tags.push((&axis.tag, Some(i)));
+    }
+    // A location left over on an axis the font does not have starts to count on a new one.
+    for axis in axes.iter().filter(|a| font.axes.iter().all(|o| o.tag != a.tag)) {
+        tags.push((&axis.tag, None));
+    }
+    let elsewhere = |layer: &Layer| {
+        layer.shapes.iter().any(|shape| {
+            let Shape::Component(c) = shape else { return false };
+            let Some(at) = c.location() else { return false };
+            tags.iter().any(|(tag, i)| i.is_some_and(|i| at.get(*tag).is_some_and(|v| (v - design_value(&own, i)).abs() > SAME_COORDINATE)))
+        })
+    };
+    let moved_components = out.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| elsewhere(l)).count();
+    for (tag, _) in &tags {
+        edit_glyphs(&mut out, TagEdit::Remove { tag });
+    }
+    Fitted { font: out, set_aside, moved_components }
+}

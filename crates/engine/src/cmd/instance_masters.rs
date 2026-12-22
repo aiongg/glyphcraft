@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -395,6 +395,8 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
     // Its place among the files of the other font's designspace.
     out.extra.remove(Family::Designspace, "filename");
     out.extra.remove(Family::Designspace, "layer");
+    // The glyphs hold the kerning groups its kerning is made to fit.
+    out.extra.remove(Family::Ufo, "groups.plist");
     Ok(out)
 }
 
@@ -409,8 +411,8 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
     let mut taken = taken_ids(font);
-    // (other font, master id there, document index, new master)
-    let mut plan: Vec<(Arc<Font>, String, usize, Master)> = Vec::with_capacity(list.len());
+    // (other font, master id there, document index, new master, its kerning under the id there)
+    let mut plan: Vec<(Arc<Font>, String, usize, Master, Kerning)> = Vec::with_capacity(list.len());
     let mut warnings = Vec::new();
     for (n, entry) in list.iter().enumerate() {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
@@ -457,18 +459,36 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         if extra > 0 {
             warnings.push(format!("master `{}`: {extra} glyphs only its font has were not added", m.name));
         }
+        let kerning = match super::kern_carry::kerning_for(&other, &m.id, &font.glyphs) {
+            Some((kerning, flattened)) => {
+                if flattened {
+                    warnings.push(format!(
+                        "master `{}`: its font has other kerning groups; the kerning of the groups that differ is in pairs of their glyphs now",
+                        m.name
+                    ));
+                }
+                kerning
+            }
+            None => {
+                warnings.push(format!(
+                    "master `{}`: its font has other kerning groups, with too many glyphs to make pairs of: check the group kerning of the new master",
+                    m.name
+                ));
+                Kerning::clone(&other.kerning)
+            }
+        };
         let other_id = m.id.clone();
-        plan.push((other, other_id, doc, master));
+        plan.push((other, other_id, doc, master, kerning));
     }
     let first_id = s.font()?.default_master()?.id.clone();
     let start = s.font()?.masters.len();
     let made: Vec<Value> = plan
         .iter()
         .enumerate()
-        .map(|(n, (_, from, doc, m))| json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}}))
+        .map(|(n, (_, from, doc, m, _))| json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}}))
         .collect();
     s.edit("Add Other Font", |font| {
-        for (other, from, _, master) in plan {
+        for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {
@@ -487,7 +507,7 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 };
                 g.layers.push(layer);
             }
-            copy_kerning(&other.kerning, &from, Arc::make_mut(&mut font.kerning), &id);
+            copy_kerning(&kerning, &from, Arc::make_mut(&mut font.kerning), &id);
             crate::image_carry::settle(font, &other.files);
         }
         Ok(())
