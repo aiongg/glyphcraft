@@ -5796,7 +5796,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: T3: select a Snap and a Delta instruction together; note which controls the Info box shows and what the rounding buttons then change.
 - [ ] `preview.ttHintingWaterfall` (panel, M10, handbook): Hinting Preview
   - Guess: Each waterfall row is one PPM from 8 to 80 with the tab's text set in the current instance at that size; the reference app would settle spacing and labels.
-  - Guess: The rows set the tab's master, since choosing a preview instance (preview.setInstance) is not built yet; the reference app's instance pop-up would settle what the waterfall follows when an instance is picked.
+  - Guess: The rows are drawn in the current master and do not follow the tab's preview instance (preview.setInstance); the reference app's instance pop-up would settle what the waterfall follows when an instance is picked.
   - Guess: A row holds at most 32 of the tab's glyphs, centred on the edited one, and leaves out glyphs that do not export; a long text in the reference app would settle how much of the line it shows.
   - Guess: The rows are rebuilt at most four times a second while the font changes and not while the mouse button is down; the reference app would settle whether its waterfall follows a node drag live.
   - Observe: T3: open the Hinting Preview and switch through each scale; note the row labels and the spacing between rows.
