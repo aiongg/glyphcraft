@@ -29,6 +29,22 @@ impl Budget {
         self.left = self.left.saturating_sub(data.len());
         Ok(data)
     }
+
+    /// An image's `stream` decoded, allowed at least `declared` bytes (the size its dictionary
+    /// gives it, which a flat colour can compress far beyond the usual expansion). `Ok(None)` when
+    /// it expands past its own allowance, so the image is left out and the page still draws; an
+    /// error only when the file's total runs out.
+    pub(crate) fn decode_image(&mut self, stream: &Stream, declared: usize) -> Result<Option<Vec<u8>>, PdfError> {
+        let own = allowance(stream.content.len(), usize::MAX).max(declared);
+        match decode_bounded(stream, own.min(self.left)) {
+            Ok(data) => {
+                self.left = self.left.saturating_sub(data.len());
+                Ok(Some(data))
+            }
+            Err(PdfError::StreamTooLarge) if own < self.left => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 fn allowance(stored: usize, left: usize) -> usize {
@@ -285,13 +301,24 @@ fn rotation(page_box: [f64; 4], rotate: i64) -> (Matrix, [f64; 4]) {
     }
 }
 
-/// The painted paths of the first page, in the page's shown space (its rotation applied).
+/// The first page's paths, images and shadings, in the page's shown space (its rotation
+/// applied).
 pub(crate) fn first_page_drawing(data: &[u8]) -> Result<PageDrawing, PdfError> {
     page_drawing(data, 0)
 }
 
-/// The painted paths of page `index` (from 0), in the page's shown space (its rotation applied).
+/// The painted paths of the first page alone, as [`first_page_drawing`] gives them.
+pub(crate) fn first_page_outlines(data: &[u8]) -> Result<PageDrawing, PdfError> {
+    page_drawing_with(data, 0, false)
+}
+
+/// The paths, images and shadings of page `index` (from 0), in the page's shown space (its
+/// rotation applied).
 pub(crate) fn page_drawing(data: &[u8], index: usize) -> Result<PageDrawing, PdfError> {
+    page_drawing_with(data, index, true)
+}
+
+fn page_drawing_with(data: &[u8], index: usize, pictures: bool) -> Result<PageDrawing, PdfError> {
     let (doc, budget) = load(data)?;
     let catalog = doc.trailer.get(b"Root").ok().and_then(|r| dict(&doc, r)).ok_or(PdfError::NoPage)?;
     let root = catalog.get(b"Pages").ok().and_then(|p| dict(&doc, p)).ok_or(PdfError::NoPage)?;
@@ -307,6 +334,9 @@ pub(crate) fn page_drawing(data: &[u8], index: usize) -> Result<PageDrawing, Pdf
     };
 
     let mut interp = Interp::new(&doc, budget, ctm);
+    if !pictures {
+        interp.outlines_only();
+    }
     let contents = match page.get(b"Contents").ok().map(|c| deref(&doc, c)).transpose()? {
         Some(Object::Array(parts)) => parts.iter().collect(),
         Some(single) => vec![single],
@@ -322,6 +352,6 @@ pub(crate) fn page_drawing(data: &[u8], index: usize) -> Result<PageDrawing, Pdf
         }
     }
     interp.run_page(&bytes, inherited.resources)?;
-    let (painted, dropped) = interp.finish();
-    Ok(PageDrawing { painted, frame, page_box, dropped })
+    let done = interp.finish();
+    Ok(PageDrawing { painted: done.painted, pictures: done.pictures, undrawn: done.undrawn, frame, page_box, dropped: done.dropped })
 }
