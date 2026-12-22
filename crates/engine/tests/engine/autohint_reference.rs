@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::openstep::parse_value;
-use glyphcraft_engine::model::{AlignmentZone, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_engine::model::{AlignmentZone, Node, NodeKind, Param, Path, Shape, SourceFormat};
 use serde_json::{Value, json};
 
 fn scratch(name: &str) -> PathBuf {
@@ -83,6 +83,36 @@ fn fonts_are_hinted_with_the_reference_and_a_mismatched_glyph_is_reported() {
     assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "l"), json!(3));
     assert_eq!(stems_of(&dir.join("Other.autohinted.ufo"), "I"), json!(0));
     assert_eq!(std::fs::read_dir(&other).unwrap().count(), before, "the input is untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn fonts_first_opened_from_truetype_are_hinted_by_their_ink() {
+    // Native files that hold a TrueType font's outlines, clockwise around the ink.
+    let dir = scratch("clockwise");
+    let write = |name: &str, x: f64, w: f64| {
+        let (ufo, native) = (dir.join(format!("{name}.ufo")), dir.join(format!("{name}.glyphcraft")));
+        write_source(&ufo, x, w, Vec::new(), false);
+        let mut s = Session::new();
+        s.execute("file.open", &json!({"path": ufo, "keepGlyphNames": true})).unwrap();
+        s.edit("clockwise", |font| {
+            let mut g = font.glyph_mut("l")?;
+            let Shape::Path(p) = &mut g.layer_mut("m01").unwrap().shapes[0] else { panic!() };
+            p.nodes.reverse();
+            drop(g);
+            font.source.format = SourceFormat::Binary;
+            Ok(())
+        })
+        .unwrap();
+        s.execute("file.saveAs", &json!({"path": native})).unwrap();
+        native
+    };
+    let (reference, other) = (write("Ref", 100.0, 80.0), write("Other", 120.0, 90.0));
+    let mut s = Session::new();
+    let r = s.execute("autohint.ps.referenceFont", &json!({"reference": reference, "fonts": [other], "glyphs": ["l"]})).unwrap();
+    for f in r["files"].as_array().unwrap() {
+        assert_eq!(f["hinted"][0]["vertical"], json!(1), "{r}");
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
