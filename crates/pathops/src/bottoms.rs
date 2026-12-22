@@ -3,16 +3,29 @@
 //! linesweeper sweeps from low `y` to high and works to a tolerance measured across the curves.
 //! Where several curves leave one point upwards along the horizontal (two identical ovals at their
 //! bottom, a corner on the bottom of an oval), it takes them apart only once they are half the
-//! tolerance higher. Along such a curve that height is reached a few thousandths of a unit to
-//! several hundredths away from the point, so a result can have
+//! tolerance higher. Along such a curve that height is reached some way from the point: a
+//! hundredth of a unit where the curve has a radius of 100 units, a tenth at 10,000. So a result
+//! can have
 //!
 //! - an extra node beside the bottom point on each curve;
 //! - a node at the bottom point itself, for a place further along the curve, with the curve bent
 //!   to start there: two results that should run along one curve then enclose a sliver;
 //! - a contour that passes the bottom point twice.
 //!
-//! [`Bottoms::repair`] moves such nodes to the bottom point, drops the pieces left between them,
-//! and takes the curves that end there from the input again.
+//! # The rule
+//!
+//! A spot is an end of an input curve or the lowest point within one. A node is *beside* it when it
+//! is within the tolerance band of its height and no farther away than a curve that rises from the
+//! spot is when it leaves the band. [`Bottoms::repair`] looks at each run of nodes beside a spot:
+//!
+//! - A node stays when an input segment ends there, or when one of its two neighbouring pieces does
+//!   not lie on an input segment through the spot: something else crosses there. Pieces of at most
+//!   [`MERGE_DISTANCE`] are skipped to find the neighbours, as the engine can return a crossing
+//!   twice.
+//! - Every other node is the engine's own and goes. When no node of the run stays, the spot itself
+//!   takes their place. Otherwise the curve that enters or leaves the run is drawn to the first
+//!   node that stays, if that lies on it.
+//! - A curve whose end changed is taken from the input again.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,15 +34,19 @@ use glyphcraft_geom::{BezPath, ParamCurve, ParamCurveNearest, PathSeg, Point};
 use crate::MERGE_DISTANCE;
 use crate::contour::unit_roots;
 
-/// Farthest from a bottom point, in units, that a result node is moved to it. The bottom of a
-/// circle with a radius of 60,000 units is this wide at the height the engine works to.
-const MAX_REACH: f64 = 0.5;
+/// Farthest from a spot, in units, that a node is beside it. The engine's own nodes are this far
+/// from the bottom of a curve with a radius of 10,000 units, ten times the em of most fonts.
+const MAX_REACH: f64 = 0.1;
 /// Height of a row of [`Bottoms::cells`], in units: the inputs' grid.
 const ROW: f64 = 1.0 / crate::SNAP;
-/// Halvings that find where a curve has risen: 2⁻⁶⁰ of a curve is no length.
+/// Halvings that find where a curve leaves the band, to the precision of its parameter.
 const HALVINGS: usize = 60;
-/// Curves tried for one piece of a result. More than a few meet at a point only in made-up input.
-const MAX_TRIES: usize = 64;
+/// Curves looked at per spot. More than a few meet at a point only in made-up input.
+const MAX_CURVES: usize = 64;
+/// Spots kept per cell and tried per node: with more, some nodes stay as the engine made them.
+const MAX_SPOTS: usize = 8;
+/// Nodes looked at on each side of a node beside a spot. The engine makes at most a few.
+const MAX_RUN: usize = 64;
 
 /// A point's exact coordinates, as bits.
 type PointKey = (u64, u64);
@@ -38,234 +55,312 @@ fn key(p: Point) -> PointKey {
     ((p.x + 0.0).to_bits(), (p.y + 0.0).to_bits())
 }
 
-/// A point where input curves end or have their lowest point.
 struct Spot {
     point: Point,
     /// An input segment ends here; otherwise it is the lowest point within a curve.
     end: bool,
     /// The curves through it, as indices into [`Bottoms::curves`] with the parameter there.
     curves: Vec<(usize, f64)>,
-    /// See [`Bottoms::reach`]; worked out when first needed.
-    reach: Option<f64>,
+    /// How far a node beside it can be; see [`Bottoms::new`].
+    reach: f64,
 }
 
-/// Where the curves of an operation's input start upwards, or could.
+/// The spots of an operation's input.
 pub(crate) struct Bottoms {
     curves: Vec<PathSeg>,
     spots: Vec<Spot>,
     by_point: HashMap<PointKey, usize>,
-    /// The spots by column ([`MAX_REACH`] wide) and row ([`ROW`] high).
+    /// The spots from which a curve rises along the horizontal, by column ([`MAX_REACH`] wide) and
+    /// row ([`ROW`] high).
     cells: HashMap<(i64, i64), Vec<usize>>,
     /// The ends of all input segments. The engine gives those back exactly.
     ends: HashSet<PointKey>,
-    /// How far above a bottom point the engine may still take its curves for one.
+    /// How far from a spot's height a node beside it can be.
     band: f64,
 }
 
-/// A piece of a repaired contour.
+/// A piece of the contour under repair with the node it starts at.
+struct Step {
+    seg: PathSeg,
+    /// Where it starts, and the spot there.
+    start: Point,
+    spot: Option<usize>,
+    /// An input segment ends at the start.
+    fixed: bool,
+    /// The node was part of a run already.
+    done: bool,
+    dropped: bool,
+    /// The input curve to take the piece from, when one of its ends changed.
+    curve: Option<usize>,
+}
+
+/// A piece of the repaired contour.
 struct Part {
     seg: PathSeg,
     /// The input curve it was taken from, with the parameters at its ends.
     cut: Option<(usize, f64, f64)>,
-    /// The spot at its start, when a node was moved there.
+    /// The spot at its start.
     from: Option<usize>,
 }
 
+/// What a piece that enters or leaves a run lies on.
+#[derive(Clone, Copy)]
+enum Along {
+    /// A line through the spot.
+    Line,
+    /// An input curve through the spot.
+    Curve(usize),
+}
+
+/// What [`Bottoms::mend`] did to a run.
+enum Mended {
+    No,
+    Yes,
+    /// The run is the whole contour, which is one point.
+    Gone,
+}
+
 impl Bottoms {
-    /// The bottoms of the prepared input `paths`, for an engine tolerance of `eps`.
+    /// The spots of the prepared input `paths`, for an engine tolerance of `eps`.
+    ///
+    /// The band is twice the tolerance: four times the height of the engine's nodes, because in
+    /// input that was turned for a retry the lowest points are elsewhere.
     pub fn new(paths: &[&BezPath], eps: f64) -> Self {
         let mut out =
             Self { curves: Vec::new(), spots: Vec::new(), by_point: HashMap::new(), cells: HashMap::new(), ends: HashSet::new(), band: 2.0 * eps };
         for seg in paths.iter().flat_map(|p| p.segments()) {
             out.ends.extend([key(seg.start()), key(seg.end())]);
-            let (a, b) = match seg {
-                PathSeg::Line(_) => continue,
-                PathSeg::Quad(q) => (q.p1.y - q.p0.y, q.p2.y - q.p1.y),
-                PathSeg::Cubic(c) => (c.p1.y - c.p0.y, c.p3.y - c.p2.y),
-            };
-            // y' in power form: its roots are the highest and lowest points within the curve.
-            let roots = match seg {
-                PathSeg::Cubic(c) => {
-                    let middle = c.p2.y - c.p1.y;
-                    unit_roots(a - 2.0 * middle + b, 2.0 * (middle - a), a)
-                }
-                _ => unit_roots(0.0, b - a, a),
-            };
+            if matches!(seg, PathSeg::Line(_)) {
+                continue;
+            }
             let index = out.curves.len();
             out.curves.push(seg);
-            out.add(seg.start(), true, index, 0.0);
-            out.add(seg.end(), true, index, 1.0);
-            for t in roots {
+            let level = level_points(&seg);
+            out.add(&seg, index, 0.0, true, &level);
+            out.add(&seg, index, 1.0, true, &level);
+            for &t in &level {
                 let p = seg.eval(t);
                 let lowest = [t - 1e-3, t + 1e-3].iter().all(|&u| seg.eval(u).y >= p.y);
                 if lowest && p.distance(seg.start()) > MERGE_DISTANCE && p.distance(seg.end()) > MERGE_DISTANCE {
-                    out.add(p, false, index, t);
+                    out.add(&seg, index, t, false, &level);
+                }
+            }
+        }
+        for (index, spot) in out.spots.iter().enumerate() {
+            // Nodes nearer than this are merged with the spot anyway.
+            if spot.reach > MERGE_DISTANCE {
+                let cell = out.cells.entry(cell(spot.point)).or_default();
+                if cell.len() < MAX_SPOTS {
+                    cell.push(index);
                 }
             }
         }
         out
     }
 
-    fn add(&mut self, point: Point, end: bool, curve: usize, t: f64) {
+    /// Adds the point of `seg`, curve `index`, at `t` as a spot.
+    fn add(&mut self, seg: &PathSeg, index: usize, t: f64, end: bool, level: &[f64]) {
+        let point = match t {
+            0.0 => seg.start(),
+            1.0 => seg.end(),
+            _ => seg.eval(t),
+        };
+        let reach = [0.0, 1.0].into_iter().filter(|&to| to != t).map(|to| rises(seg, t, to, level, point, self.band)).fold(0.0, f64::max);
         let spots = &mut self.spots;
-        let index = *self.by_point.entry(key(point)).or_insert_with(|| {
-            spots.push(Spot { point, end, curves: Vec::new(), reach: None });
+        let at = *self.by_point.entry(key(point)).or_insert_with(|| {
+            spots.push(Spot { point, end, curves: Vec::new(), reach: 0.0 });
             spots.len() - 1
         });
-        let Some(spot) = self.spots.get_mut(index) else { return };
-        if spot.curves.is_empty() {
-            self.cells.entry(cell(point)).or_default().push(index);
-        }
+        let Some(spot) = self.spots.get_mut(at) else { return };
         spot.end |= end;
-        spot.curves.push((curve, t));
+        spot.reach = spot.reach.max(reach.min(MAX_REACH));
+        spot.curves.push((index, t));
     }
 
-    /// How far from the spot, along the horizontal, a curve that rises from it is still within
-    /// [`Bottoms::band`] of its height; 0 when none rises.
-    fn reach(&mut self, index: usize) -> f64 {
-        let Some(spot) = self.spots.get(index) else { return 0.0 };
-        if let Some(known) = spot.reach {
-            return known;
-        }
-        let mut reach = 0.0f64;
-        for &(curve, t) in &spot.curves {
-            let Some(seg) = self.curves.get(curve) else { continue };
-            for end in [0.0, 1.0] {
-                if t == end {
-                    continue;
-                }
-                let at = |u: f64| seg.eval(t + (end - t) * u);
-                let rise = |u: f64| at(u).y - spot.point.y;
-                // The curve is outside the band at `high` and within it at `low`.
-                let (mut low, mut high) = (1.0, 1.0);
-                for _ in 0..HALVINGS {
-                    if rise(low).abs() <= self.band {
-                        break;
-                    }
-                    high = low;
-                    low /= 2.0;
-                }
-                for _ in 0..HALVINGS / 2 {
-                    let middle = (low + high) / 2.0;
-                    if rise(middle).abs() <= self.band { low = middle } else { high = middle }
-                }
-                if rise(low) >= 0.0 {
-                    reach = reach.max((at(low).x - spot.point.x).abs());
-                }
-            }
-        }
-        let reach = reach.min(MAX_REACH);
-        if let Some(spot) = self.spots.get_mut(index) {
-            spot.reach = Some(reach);
-        }
-        reach
+    fn is_beside(&self, p: Point, spot: &Spot) -> bool {
+        (p.x - spot.point.x).abs() <= spot.reach + self.band && (p.y - spot.point.y).abs() <= self.band
     }
 
-    /// The nearest spot that a result node at `p` belongs to, at most `most` units away along the
-    /// horizontal.
-    fn spot_near(&mut self, p: Point, most: f64) -> Option<usize> {
+    /// Is all of `seg` beside `spot`?
+    fn is_within(&self, seg: &PathSeg, spot: &Spot) -> bool {
+        let beside = |p: Point| self.is_beside(p, spot);
+        match *seg {
+            PathSeg::Line(l) => beside(l.p0) && beside(l.p1),
+            PathSeg::Quad(q) => beside(q.p0) && beside(q.p1) && beside(q.p2),
+            PathSeg::Cubic(c) => beside(c.p0) && beside(c.p1) && beside(c.p2) && beside(c.p3),
+        }
+    }
+
+    /// The spots `p` is beside, the nearest first.
+    fn spots_beside(&self, p: Point) -> Vec<usize> {
         let (column, row) = cell(p);
-        let mut best: Option<(f64, usize)> = None;
+        let mut found: Vec<(f64, usize)> = Vec::new();
         for c in [column.saturating_sub(1), column, column.saturating_add(1)] {
             for r in [row.saturating_sub(1), row, row.saturating_add(1)] {
-                for index in self.cells.get(&(c, r)).cloned().unwrap_or_default() {
-                    let Some(spot) = self.spots.get(index) else { continue };
-                    let (dx, dy) = ((p.x - spot.point.x).abs(), (p.y - spot.point.y).abs());
-                    if dy <= self.band && dx <= most && best.is_none_or(|(d, _)| dx < d) && dx <= self.reach(index) + self.band {
-                        best = Some((dx, index));
+                for &index in self.cells.get(&(c, r)).map_or(&[][..], Vec::as_slice) {
+                    if let Some(spot) = self.spots.get(index).filter(|s| self.is_beside(p, s)) {
+                        found.push(((p.x - spot.point.x).abs(), index));
                     }
                 }
             }
         }
-        best.map(|(_, index)| index)
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.truncate(MAX_SPOTS);
+        found.into_iter().map(|(_, index)| index).collect()
     }
 
-    /// `path`, one closed contour of the engine's result, with its nodes near bottom points put on
-    /// them; `None` when it has none. The result is empty when nothing is left of the contour.
-    pub fn repair(&mut self, path: &BezPath) -> Option<BezPath> {
-        let segs: Vec<PathSeg> = path.segments().collect();
-        let n = segs.len();
-        let mut nodes: Vec<(Point, Option<usize>)> = Vec::with_capacity(n);
-        let mut moved: HashSet<usize> = HashSet::new();
-        for (seg, before) in segs.iter().zip(segs.iter().cycle().skip(n.saturating_sub(1))) {
-            let p = seg.start();
-            if self.ends.contains(&key(p)) {
-                nodes.push((p, self.by_point.get(&key(p)).copied()));
-                continue;
+    /// `path`, one closed contour of the engine's result, repaired by the rule of this module;
+    /// `None` when nothing changes. The result is empty when the contour is one point.
+    pub fn repair(&self, path: &BezPath) -> Option<BezPath> {
+        let mut steps: Vec<Step> = path
+            .segments()
+            .map(|seg| {
+                let start = seg.start();
+                let fixed = self.ends.contains(&key(start));
+                let spot = if fixed { self.by_point.get(&key(start)).copied() } else { None };
+                Step { seg, start, spot, fixed, done: false, dropped: false, curve: None }
+            })
+            .collect();
+        let mut changed = false;
+        for i in 0..steps.len() {
+            let Some(p) = steps.get(i).filter(|s| !s.fixed && !s.done).map(|s| s.seg.start()) else { continue };
+            for spot in self.spots_beside(p) {
+                match self.mend(&mut steps, i, spot) {
+                    Mended::Gone => return Some(BezPath::new()),
+                    Mended::Yes => {
+                        changed = true;
+                        break;
+                    }
+                    Mended::No => {}
+                }
             }
-            // Between curves only: a line cuts a curve where it does, however near the bottom.
-            let line = [seg, before].iter().any(|s| matches!(s, PathSeg::Line(l) if l.p0.distance(l.p1) > MERGE_DISTANCE));
-            let spot = self.spot_near(p, if line { MERGE_DISTANCE } else { MAX_REACH });
-            moved.extend(spot);
-            nodes.push((spot.and_then(|s| self.spots.get(s)).map_or(p, |s| s.point), spot));
         }
-        if moved.is_empty() {
-            return None;
+        changed.then(|| self.redrawn(&steps))
+    }
+
+    /// Applies the rule to the run of nodes beside spot `index` around node `i`.
+    fn mend(&self, steps: &mut [Step], i: usize, index: usize) -> Mended {
+        let n = steps.len();
+        let Some(spot) = self.spots.get(index) else { return Mended::No };
+        // The run is nodes `first..=last` of an endless contour in which node `k` is step `k % n`;
+        // step `k` is the piece from node `k` to the next one.
+        let i = i + n;
+        let run = {
+            let piece = |k: usize| steps.get(k % n).map(|s| s.seg);
+            let within = |k: usize| piece(k).is_some_and(|seg| self.is_within(&seg, spot));
+            let short = |k: usize| piece(k).is_some_and(|seg| seg.start().distance(seg.end()) <= MERGE_DISTANCE);
+            let (mut first, mut last) = (i, i);
+            while i - first < MAX_RUN.min(n - 1) && within(first - 1) {
+                first -= 1;
+            }
+            while last - i < MAX_RUN && last - first < n - 1 && within(last) {
+                last += 1;
+            }
+            let given = |k: usize| steps.get(k % n).is_some_and(|s| s.fixed);
+            let start = |k: usize| piece(k).map_or(spot.point, |seg| seg.start());
+            if last - first == n - 1 && within(last) {
+                let one = (first..=last).all(|k| !given(k) || start(k) == spot.point);
+                return if one { Mended::Gone } else { Mended::No };
+            }
+            // How far the other end of the piece that enters or leaves may be from its curve.
+            let slack = |k: usize| {
+                let near = if given(k) { Vec::new() } else { self.spots_beside(start(k)) };
+                near.into_iter().filter_map(|s| self.spots.get(s)).map(|s| s.reach).fold(0.0, f64::max)
+            };
+            let enters = piece(first - 1).filter(|_| !short(first - 1)).and_then(|seg| self.along(&seg, spot, seg.start(), slack(first - 1)));
+            let leaves = piece(last).filter(|_| !short(last)).and_then(|seg| self.along(&seg, spot, seg.end(), slack(last + 1)));
+            // Does the first piece before or after node `k` that is not short leave the spot's curves?
+            let crossed = |k: usize, back: bool| {
+                let mut at = if back { k - 1 } else { k };
+                while (first..last).contains(&at) && short(at) {
+                    at = if back { at - 1 } else { at + 1 };
+                }
+                match piece(at) {
+                    _ if at < first => enters.is_none(),
+                    _ if at >= last => leaves.is_none(),
+                    Some(PathSeg::Line(l)) => !passes(&PathSeg::Line(l), spot.point, self.band),
+                    _ => false,
+                }
+            };
+            let stay: Vec<(usize, Point)> =
+                (first..=last).filter(|&k| given(k) || crossed(k, true) || crossed(k, false)).map(|k| (k, start(k))).collect();
+            (first, last, enters, leaves, stay)
+        };
+        let (first, last, enters, leaves, stay) = run;
+        let mut edit = Edit { steps, changed: false };
+        for k in first..=last {
+            edit.at(k, |s| s.done = true);
         }
-        let mut parts: Vec<Part> = Vec::with_capacity(n);
-        for (seg, (&(a, from), &(b, to))) in segs.iter().zip(nodes.iter().zip(nodes.iter().cycle().skip(1))) {
-            let touched = |s: Option<usize>| s.filter(|s| moved.contains(s));
-            let (start, end) = (touched(from), touched(to));
-            if let Some(spot) = start
-                && start == end
-                && self.beside(seg, spot)
+        let spot_at = |p: Point| (p == spot.point).then_some(index);
+        let (Some(&(head, head_point)), Some(&(tail, tail_point))) = (stay.first(), stay.last()) else {
+            edit.remove(first..last);
+            edit.start(last, spot.point, Some(index));
+            edit.take(first - 1, enters);
+            edit.take(last, leaves);
+            return Mended::Yes;
+        };
+        if head > first && self.lies_on(head_point, enters, edit.piece(first - 1), spot) {
+            edit.remove(first..head);
+            edit.take(first - 1, enters);
+        }
+        for (&(a, from), &(b, to)) in stay.iter().zip(stay.iter().skip(1)) {
+            let on = |c: usize, p: Point| self.param(c, p, spot_at(p)).is_some();
+            if b - a > 1
+                && let Some(curve) = spot.curves.iter().take(MAX_CURVES).map(|(c, _)| *c).find(|&c| on(c, from) && on(c, to))
             {
+                edit.remove(a..b - 1);
+                edit.start(b - 1, from, spot_at(from));
+                edit.take(b - 1, Some(Along::Curve(curve)));
+            }
+        }
+        if tail < last && self.lies_on(tail_point, leaves, edit.piece(last), spot) {
+            edit.remove(tail..last);
+            edit.start(last, tail_point, spot_at(tail_point));
+            edit.take(last, leaves);
+        }
+        if edit.changed { Mended::Yes } else { Mended::No }
+    }
+
+    /// What `seg`, which enters or leaves the nodes beside `spot`, lies on; `None` when that is
+    /// nothing that goes through the spot. `far` is its other end, up to `slack` off its curve.
+    fn along(&self, seg: &PathSeg, spot: &Spot, far: Point, slack: f64) -> Option<Along> {
+        if matches!(seg, PathSeg::Line(_)) {
+            return passes(seg, spot.point, self.band).then_some(Along::Line);
+        }
+        let mut best: Option<(f64, usize)> = None;
+        for &(index, _) in spot.curves.iter().take(MAX_CURVES) {
+            let Some(curve) = self.curves.get(index).filter(|c| std::mem::discriminant(*c) == std::mem::discriminant(seg)) else { continue };
+            let off = |p: Point| curve.nearest(p, 1e-6).distance_sq.sqrt();
+            if off(far) > MERGE_DISTANCE + slack {
                 continue;
             }
-            let cut = if start.is_some() || end.is_some() { self.cut_of(seg, (a, from), (b, to)) } else { None };
-            let seg = cut.and_then(|cut| self.piece(cut)).unwrap_or(*seg);
-            parts.push(Part { seg: with_ends(seg, a, b), cut, from: start });
-        }
-        Some(self.joined(parts))
-    }
-
-    /// Is `seg` one of the short pieces the engine leaves beside `spot`?
-    fn beside(&mut self, seg: &PathSeg, spot: usize) -> bool {
-        let reach = 2.0 * self.reach(spot).max(MERGE_DISTANCE);
-        let Some(at) = self.spots.get(spot).map(|s| s.point) else { return false };
-        let near = |p: Point| (p.x - at.x).abs() <= reach && (p.y - at.y).abs() <= 2.0 * self.band;
-        match *seg {
-            PathSeg::Line(l) => near(l.p0) && near(l.p1),
-            PathSeg::Quad(q) => near(q.p0) && near(q.p1) && near(q.p2),
-            PathSeg::Cubic(c) => near(c.p0) && near(c.p1) && near(c.p2) && near(c.p3),
-        }
-    }
-
-    /// The input curve `seg` is a piece of, with the parameters at `from` and `to`: its ends, with
-    /// the spots there.
-    fn cut_of(&mut self, seg: &PathSeg, from: (Point, Option<usize>), to: (Point, Option<usize>)) -> Option<(usize, f64, f64)> {
-        let reach = [from.1, to.1].into_iter().flatten().map(|s| self.reach(s)).fold(0.0, f64::max);
-        let through = |spot: Option<usize>| spot.and_then(|s| self.spots.get(s)).map_or(&[][..], |s| s.curves.as_slice());
-        let middle = seg.eval(0.5);
-        let mut best: Option<(f64, (usize, f64, f64))> = None;
-        // From the end that has a spot, and back.
-        for (near, far, turned) in [(from, to, false), (to, from, true)] {
-            for &(curve, t) in through(near.1).iter().take(MAX_TRIES) {
-                let Some(input) = self.curves.get(curve) else { continue };
-                if std::mem::discriminant(input) != std::mem::discriminant(seg) {
-                    continue;
-                }
-                let mut others: Vec<f64> =
-                    through(far.1).iter().take(MAX_TRIES).filter(|(c, other)| *c == curve && *other != t).map(|(_, other)| *other).collect();
-                if others.is_empty() {
-                    let hit = input.nearest(far.0, 1e-9);
-                    if hit.distance_sq <= MERGE_DISTANCE * MERGE_DISTANCE && hit.t != t {
-                        others.push(hit.t);
-                    }
-                }
-                for other in others {
-                    let cut = if turned { (curve, other, t) } else { (curve, t, other) };
-                    let Some(piece) = self.piece(cut) else { continue };
-                    let off = piece.eval(0.5).distance(middle);
-                    // Of curves that lie on one another always the same one, so that results along
-                    // them cancel out.
-                    if off <= 2.0 * reach + MERGE_DISTANCE && best.is_none_or(|(d, _)| off < d - MERGE_DISTANCE) {
-                        best = Some((off, cut));
-                    }
-                }
+            let most = [0.25, 0.5, 0.75].into_iter().map(|t| off(seg.eval(t))).fold(0.0, f64::max);
+            // Of curves that lie on one another always the first, so that results along them cancel
+            // out.
+            if most <= MERGE_DISTANCE + slack + spot.reach && best.is_none_or(|(b, _)| most < b - MERGE_DISTANCE) {
+                best = Some((most, index));
             }
         }
-        best.map(|(_, cut)| cut)
+        best.map(|(_, index)| Along::Curve(index))
+    }
+
+    /// Does `p` lie on what `seg` lies on?
+    fn lies_on(&self, p: Point, along: Option<Along>, seg: Option<PathSeg>, spot: &Spot) -> bool {
+        match along {
+            Some(Along::Line) => seg.is_some_and(|seg| passes(&seg, p, MERGE_DISTANCE)),
+            Some(Along::Curve(c)) => p == spot.point && spot.curves.iter().any(|(index, _)| *index == c) || self.param(c, p, None).is_some(),
+            None => false,
+        }
+    }
+
+    /// The parameter of curve `index` at `p`, where `spot` is; `None` when the curve is not there.
+    fn param(&self, index: usize, p: Point, spot: Option<usize>) -> Option<f64> {
+        let known = spot.and_then(|s| self.spots.get(s)).and_then(|s| s.curves.iter().find(|(c, _)| *c == index));
+        if let Some((_, t)) = known {
+            return Some(*t);
+        }
+        let hit = self.curves.get(index)?.nearest(p, 1e-9);
+        (hit.distance_sq <= MERGE_DISTANCE * MERGE_DISTANCE).then_some(hit.t)
     }
 
     /// The part of an input curve between two parameters, in that direction.
@@ -276,8 +371,21 @@ impl Bottoms {
         Some(if from <= to { piece } else { piece.reverse() })
     }
 
-    /// The contour `parts` draw, with two pieces of one curve that meet at its lowest point made
-    /// one again.
+    /// The contour that is left of `steps`, with two pieces of one curve that meet at its lowest
+    /// point made one again.
+    fn redrawn(&self, steps: &[Step]) -> BezPath {
+        let kept: Vec<&Step> = steps.iter().filter(|s| !s.dropped).collect();
+        let mut parts: Vec<Part> = Vec::with_capacity(kept.len());
+        for (step, next) in kept.iter().zip(kept.iter().cycle().skip(1)) {
+            let cut = step.curve.and_then(|c| Some((c, self.param(c, step.start, step.spot)?, self.param(c, next.start, next.spot)?)));
+            let cut = cut.filter(|(_, from, to)| from != to);
+            let seg = cut.and_then(|cut| self.piece(cut)).unwrap_or(step.seg);
+            parts.push(Part { seg: with_ends(seg, step.start, next.start), cut, from: step.spot });
+        }
+        self.joined(parts)
+    }
+
+    /// The contour `parts` draw, joined where a curve was split at its lowest point.
     fn joined(&self, mut parts: Vec<Part>) -> BezPath {
         let one = |a: &Part, b: &Part| match (a.cut, b.cut, b.from.and_then(|s| self.spots.get(s))) {
             (Some((c, from, at)), Some((d, again, to)), Some(spot)) if !spot.end && c == d && at == again && (at - from) * (to - at) > 0.0 => {
@@ -315,6 +423,92 @@ impl Bottoms {
     }
 }
 
+/// The steps of a contour while a run is mended. Nodes and pieces are numbered as in
+/// [`Bottoms::mend`].
+struct Edit<'a> {
+    steps: &'a mut [Step],
+    changed: bool,
+}
+
+impl Edit<'_> {
+    fn at(&mut self, k: usize, change: impl FnOnce(&mut Step)) {
+        let n = self.steps.len().max(1);
+        if let Some(step) = self.steps.get_mut(k % n) {
+            change(step);
+        }
+    }
+
+    fn piece(&self, k: usize) -> Option<PathSeg> {
+        self.steps.get(k.checked_rem(self.steps.len())?).map(|s| s.seg)
+    }
+
+    /// Takes pieces out, each with the node it starts at.
+    fn remove(&mut self, pieces: std::ops::Range<usize>) {
+        self.changed |= !pieces.is_empty();
+        for k in pieces {
+            self.at(k, |s| s.dropped = true);
+        }
+    }
+
+    /// Piece `k` starts at `point`, where `spot` is.
+    fn start(&mut self, k: usize, point: Point, spot: Option<usize>) {
+        self.at(k, |s| (s.start, s.spot) = (point, spot));
+    }
+
+    /// Piece `k` is to be taken from the input curve it lies on.
+    fn take(&mut self, k: usize, along: Option<Along>) {
+        if let Some(Along::Curve(curve)) = along {
+            self.at(k, |s| s.curve = s.curve.or(Some(curve)));
+        }
+    }
+}
+
+/// The parameters within `seg` where it runs along the horizontal, sorted.
+fn level_points(seg: &PathSeg) -> Vec<f64> {
+    match *seg {
+        PathSeg::Line(_) => Vec::new(),
+        PathSeg::Quad(q) => {
+            let (a, b) = (q.p1.y - q.p0.y, q.p2.y - q.p1.y);
+            unit_roots(0.0, b - a, a)
+        }
+        PathSeg::Cubic(c) => {
+            let (a, b, d) = (c.p1.y - c.p0.y, c.p2.y - c.p1.y, c.p3.y - c.p2.y);
+            unit_roots(a - 2.0 * b + d, 2.0 * (b - a), a)
+        }
+    }
+}
+
+/// How far from `point`, its point at `t`, along the horizontal `seg` first gets more than `band`
+/// higher on the way to parameter `to`; 0 when it goes down or never leaves the band. `level` are
+/// its [`level_points`]: between two of them it only rises or only falls.
+fn rises(seg: &PathSeg, t: f64, to: f64, level: &[f64], point: Point, band: f64) -> f64 {
+    let outside = |u: f64| (seg.eval(u).y - point.y).abs() > band;
+    let mut ahead: Vec<f64> = level.iter().copied().filter(|&u| (u - t) * (to - t) > 0.0).collect();
+    if to < t {
+        ahead.reverse();
+    }
+    let mut inside = t;
+    for stop in ahead.into_iter().chain([to]) {
+        if !outside(stop) {
+            inside = stop;
+            continue;
+        }
+        let mut beyond = stop;
+        for _ in 0..HALVINGS {
+            let middle = 0.5 * (inside + beyond);
+            if outside(middle) { beyond = middle } else { inside = middle }
+        }
+        return if seg.eval(beyond).y > point.y { (seg.eval(inside).x - point.x).abs() } else { 0.0 };
+    }
+    0.0
+}
+
+/// Does the line through the ends of `seg` pass `p` within `most` units?
+fn passes(seg: &PathSeg, p: Point, most: f64) -> bool {
+    let along = seg.end() - seg.start();
+    (p - seg.start()).cross(along).abs() <= most * along.hypot()
+}
+
 /// The column and row of `p` in [`Bottoms::cells`]. Coordinates are at most
 /// [`crate::MAX_COORDINATE`], so the numbers fit.
 fn cell(p: Point) -> (i64, i64) {
@@ -348,46 +542,129 @@ mod tests {
         BezPath::from_svg(svg).unwrap()
     }
 
-    /// The lower half of an oval, closed by a line.
+    /// The lower half of an oval 100 wide, closed by a line.
     const BOWL: &str = "M0,50 C0,22 22,0 50,0 C78,0 100,22 100,50 Z";
-    /// A bowl drawn as one curve, whose lowest point, at (50,0), is within it.
+    /// The same, 500 wide: 0.0327 units from its bottom it is two millionths of a unit higher.
+    const BIG_BOWL: &str = "M0,250 C0,110 110,0 250,0 C390,0 500,110 500,250 Z";
+    /// Drawn as one curve, whose lowest point, at (50,0), is within it.
     const ONE_CURVE: &str = "M0,75 C0,-25 100,-25 100,75 Z";
 
-    #[test]
-    fn nodes_beside_the_bottom_go_and_the_curves_are_the_input_s() {
-        let bowl = path(BOWL);
-        let mut bottoms = Bottoms::new(&[&bowl], 1e-6);
-        // As the engine returns it: a node on each side of the bottom, the right curve bent.
-        let split = path(
-            "M0,50 C0,22.0024 21.9962,0.0038 49.9927,0.0000005 C49.9951,0.0000002 49.9976,0 50,0 C50.0024,0 50.0049,0.0000002 50.0073,0.0000005 \
-             C78.0092,0.0038 100.0013,22.0024 100,50 L0,50 Z",
-        );
-        assert_eq!(bottoms.repair(&split), Some(path("M0,50 C0,22 22,0 50,0 C78,0 100,22 100,50 L0,50 Z")));
-        // A contour with input nodes only is left alone.
-        assert_eq!(bottoms.repair(&bowl), None);
+    /// A result, and the nodes it has after the repair; `None` when it is left alone.
+    struct Case {
+        name: &'static str,
+        input: &'static str,
+        result: &'static str,
+        nodes: Option<&'static [(f64, f64)]>,
     }
 
+    const CASES: &[Case] = &[
+        Case {
+            name: "identical ovals: a node on each side of the bottom",
+            input: BOWL,
+            result: "M0,50 C0,22.0024 21.9962,0.0038 49.9927,0.0000005 C49.9951,0.0000002 49.9976,0 50,0 C50.0024,0 50.0049,0.0000002 50.0073,0.0000005 \
+                     C78.0038,0.0038 100,22.0024 100,50 L0,50 Z",
+            nodes: Some(&[(0.0, 50.0), (50.0, 0.0), (100.0, 50.0)]),
+        },
+        Case {
+            name: "identical ovals: a sliver between two curves",
+            input: BOWL,
+            result: "M50,0.0000005 C49.9976,0.0000002 49.9976,0 50,0 C50.0024,0 50.0049,0.0000002 50.0073,0.0000005 C78.0038,0.0038 100,22.0024 100,50 \
+                     C99.9959,22.0024 77.9965,0.0038 50,0.0000005 Z",
+            nodes: Some(&[(50.0, 0.0), (100.0, 50.0)]),
+        },
+        Case {
+            name: "identical curves with the bottom within them",
+            input: ONE_CURVE,
+            result: "M0,75 C0,24.9939 25.0031,-0.0061 49.9939,0.0000005 C49.9959,0.0000002 49.998,0 50,0 C50.002,0 50.0041,0.0000002 50.0061,0.0000005 \
+                     C74.9969,-0.0061 100,24.9939 100,75 L0,75 Z",
+            nodes: Some(&[(0.0, 75.0), (100.0, 75.0)]),
+        },
+        Case {
+            name: "a corner on the bottom of an oval",
+            input: "M0,-60 L50,-60 L50,0 L0,0 Z M0,50 C0,22 22,0 50,0 C78,0 100,22 100,50 Z",
+            result: "M50,-60 L50,0.0000005 C78,0.0038 99.9959,22.0024 100,50 L0,50 L0,-60 Z",
+            nodes: Some(&[(50.0, -60.0), (50.0, 0.0), (100.0, 50.0), (0.0, 50.0), (0.0, -60.0)]),
+        },
+        Case {
+            name: "a crossing beside the end of a leaf with both ends at one height",
+            input: "M5.25,8 C7,9 9,9 10.75,8 C9,7 7,7 5.25,8 Z M13,12 C13,9 11,7 8,7 C5,7 3,9 3,12 Z M13,4 C13,7 11,9 8,9 C5,9 3,7 3,4 Z",
+            result: "M3,12 C3,10.36 3.79,8.91 5.0009,8 C3.79,7.09 3,5.63 3,4 L13,4 C13,5.63 12.21,7.09 10.9991,8 C12.21,8.91 13,10.36 13,12 Z",
+            nodes: None,
+        },
+        Case {
+            name: "a crossing beside the end of a quadratic with both ends at one height",
+            input: "M5.25,8 Q8,12 10.75,8 Q8,4 5.25,8 Z",
+            result: "M5.3,8 Q6,10 9,12 Q12,8 9,4 Q6,6 5.3,8 Z",
+            nodes: None,
+        },
+        Case {
+            name: "a line that cuts beside the bottom",
+            input: BIG_BOWL,
+            result: "M250.03125,0.0000018 C390,0.0038 500,110 500,250 L250.03125,250 Z",
+            nodes: None,
+        },
+        Case {
+            name: "the same crossing twice",
+            input: BIG_BOWL,
+            result: "M250.03125,0.0000018 C250.03125,0.0000018 250.03125,0.0000018 250.031250000001,0.0000018 C390,0.0038 500,110 500,250 L250.03125,250 Z",
+            nodes: None,
+        },
+        Case {
+            name: "a cut, then the engine's node",
+            input: BIG_BOWL,
+            result: "M250.015625,0.0000005 C250.02,0.0000007 250.024,0.000001 250.028,0.0000015 C390.01,0.003 500,110.01 500,250 L250.015625,250 Z",
+            nodes: Some(&[(250.015625, 0.0000005), (500.0, 250.0), (250.015625, 250.0)]),
+        },
+        Case {
+            name: "the bottom, the engine's node, then a cut",
+            input: BIG_BOWL,
+            result: "M0,250 C0,110.0054 109.9914,0.0086 249.9837,0.0000005 C249.9891,0.0000002 249.9946,0 250,0 C250.0054,0 250.0109,0.0000002 250.0163,0.0000005 \
+                     C250.0214,0.0000008 250.0263,0.0000013 250.03125,0.0000019 L250.03125,250 Z",
+            nodes: Some(&[(0.0, 250.0), (250.0, 0.0), (250.03125, 0.0000019), (250.03125, 250.0)]),
+        },
+        Case {
+            name: "a stem that is slightly curved",
+            input: BIG_BOWL,
+            result: "M250.016,0.0000005 C390,0.0038 500,110 500,250 L250.0172,250 C250.0195,170 250.019,80 250.016,0.0000005 Z",
+            nodes: None,
+        },
+    ];
+
     #[test]
-    fn a_curve_split_at_its_lowest_point_is_one_again() {
-        let input = path(ONE_CURVE);
-        let mut bottoms = Bottoms::new(&[&input], 1e-6);
-        let PathSeg::Cubic(c) = input.segments().next().unwrap() else { panic!("a curve") };
-        let (left, short, right) = (c.subsegment(0.0..0.499_95), c.subsegment(0.499_95..0.500_05), c.subsegment(0.500_05..1.0));
-        let mut split = BezPath::new();
-        split.move_to(left.p0);
-        for part in [left, short, right] {
-            split.curve_to(part.p1, part.p2, part.p3);
+    fn only_the_engine_s_own_nodes_go() {
+        for case in CASES {
+            let input = path(case.input);
+            let bottoms = Bottoms::new(&[&input], 1e-6);
+            let got = bottoms.repair(&path(case.result));
+            let nodes = got.as_ref().map(|p| p.segments().map(|s| s.start()).collect::<Vec<_>>());
+            let want = case.nodes.map(|n| n.iter().map(|&p| Point::from(p)).collect::<Vec<_>>());
+            assert_eq!(nodes, want, "{}", case.name);
+            // Every curve is the input's again.
+            for seg in got.iter().flat_map(|p| p.segments()).filter(|s| !matches!(s, PathSeg::Line(_))) {
+                for t in [0.25, 0.5, 0.75] {
+                    let off = input.segments().map(|s| s.nearest(seg.eval(t), 1e-9).distance_sq.sqrt()).fold(f64::INFINITY, f64::min);
+                    assert!(off < 1e-5, "{}: {off} at {t} of {seg:?}", case.name);
+                }
+            }
         }
-        split.line_to(left.p0);
-        split.close_path();
-        assert_eq!(bottoms.repair(&split), Some(path("M0,75 C0,-25 100,-25 100,75 L0,75 Z")));
     }
 
     #[test]
-    fn a_line_that_cuts_a_curve_near_its_bottom_keeps_the_cut() {
-        let bowl = path(BOWL);
-        let mut bottoms = Bottoms::new(&[&bowl], 1e-6);
-        let cut = path("M50.006,0.0000003 C78,0.0038 100,22.0024 100,50 L50.006,50 Z");
-        assert_eq!(bottoms.repair(&cut), None);
+    fn a_node_is_beside_a_spot_only_up_to_where_a_curve_first_rises() {
+        let reach = |svg: &str, x: f64| {
+            let bottoms = Bottoms::new(&[&path(svg)], 1e-6);
+            bottoms.spots.iter().find(|s| (s.point.x - x).abs() < 1e-6).map(|s| s.reach)
+        };
+        // Both ends at one height, and straight up from each.
+        for svg in ["M0,0 C0,50 100,50 100,0 Z", "M0,0 C0,50 100,50 100,1 Z", "M0,0 C0,-50 100,50 100,0 Z"] {
+            assert!(reach(svg, 0.0).unwrap() < 1e-9, "{svg}");
+        }
+        assert!(reach("M0,0 Q50,50 100,0 Z", 0.0).unwrap() < 1e-5);
+        // From the top of an arch the curves go down.
+        assert_eq!(reach("M0,0 C0,28 22,50 50,50 C78,50 100,28 100,0 Z", 50.0), Some(0.0));
+        let bowl = reach(BIG_BOWL, 250.0).unwrap();
+        assert!((bowl - 0.0327).abs() < 1e-4, "{bowl}");
+        assert!((reach(ONE_CURVE, 50.0).unwrap() - 0.01225).abs() < 1e-4);
+        assert_eq!(reach("M-900000,900000 C-900000,300000 -300000,0 0,0 C300000,0 900000,300000 900000,900000 Z", 0.0), Some(MAX_REACH));
     }
 }
