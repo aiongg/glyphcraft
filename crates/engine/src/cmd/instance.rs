@@ -227,7 +227,7 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
     let list = instance::named_instances(font)?;
     let picked: Vec<NamedInstance> = if let Some(source) = pattern {
         // The pattern may match anywhere in the subfamily or PostScript name.
-        let re = glyphcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
+        let re = glyphcraft_glyphquery::Pattern::anywhere(source, false).map_err(|e| p.bad(e.to_string()))?;
         list.into_iter()
             .filter(|n| n.subfamily_name.as_deref().is_some_and(|s| re.is_match(s)) || n.postscript_name.as_deref().is_some_and(|s| re.is_match(s)))
             .collect()

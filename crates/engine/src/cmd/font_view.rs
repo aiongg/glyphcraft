@@ -581,8 +581,9 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("give `show` or `hide`"));
     }
     let mut scripts = visible_scripts(s)?;
+    let data = s.glyph_data()?;
     for id in show.unwrap_or_default() {
-        let id = gq::check_script_id(id).map_err(|e| bad(&p, "show", e))?;
+        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "show", e))?;
         if !scripts.contains(&id) {
             if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
                 return Err(p.bad(format!("the Languages section lists at most {} scripts by choice", gq::MAX_VISIBLE_SCRIPTS)));
@@ -591,7 +592,7 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     for id in hide.unwrap_or_default() {
-        let id = gq::check_script_id(id).map_err(|e| bad(&p, "hide", e))?;
+        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "hide", e))?;
         scripts.retain(|s| *s != id);
     }
     s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;

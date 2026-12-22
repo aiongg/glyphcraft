@@ -247,7 +247,7 @@ fn hostile_predicates_rules_and_patterns_fail_with_a_message() {
         ("name ==", "value"),
         ("name == 'A", "quote"),
         ("weight > 3", "unknown attribute"),
-        ("mastersCompatible == true", "not supported"),
+        ("isHangulKeyGlyph == true", "not supported"),
         ("countOfPaths contains 'x'", "number"),
         ("case == huge", "one of"),
         ("name == 'A')", "after the end"),
@@ -256,6 +256,16 @@ fn hostile_predicates_rules_and_patterns_fail_with_a_message() {
         let e = parse_predicate(text).unwrap_err();
         assert!(e.0.contains(needle), "{text}: {e}");
     }
+    // Each is refused by itself, though the group it is wrapped in would make it an expression
+    // that matches every name starting with `a` or ending in `b`.
+    for pattern in ["a)|(b", "a)|(?:b"] {
+        assert!(Pattern::new(pattern, false).is_err(), "{pattern}");
+        assert!(parse_predicate(&format!("name matches '{pattern}'")).is_err(), "{pattern}");
+        assert!(RuleTree::from_json(&one("glyphName", "matches", json!(pattern))).is_err(), "{pattern}");
+    }
+    let anywhere = Pattern::anywhere("old|ight", false).unwrap();
+    assert!(anywhere.is_match("Bold Italic") && anywhere.is_match("Light") && !anywhere.is_match("Regular"));
+    assert_ne!(anywhere, Pattern::new("old|ight", false).unwrap());
     let huge = "(?:a{1000}){1000}";
     assert!(Pattern::new(huge, false).is_err());
     assert!(Pattern::new(&"a".repeat(MAX_PATTERN_BYTES + 1), false).is_err());
@@ -324,6 +334,13 @@ fn search_terms_hold_several_parts_and_characters_find_alternates() {
     assert_eq!(select(&font, &data, None, Selection { search: Some(unicode_only), ..Selection::default() }), vec!["x", "x.ss01"]);
     assert_eq!(find("\u{0410}"), vec!["A-cy"]);
     assert_eq!(find("x ss01"), vec!["x.ss01"]);
+    // The encoded glyph may have a suffix itself; a glyph that only shares its base is no alternate.
+    let mut figures = Font::new("Figures");
+    for (name, unicodes) in [("one.tf", vec![0x31]), ("one.tf.sc", vec![]), ("one.lf", vec![]), ("one.tfx", vec![])] {
+        figures.add_glyph(name, unicodes, 600.0).unwrap();
+    }
+    let one_term = Matcher::new(&Search { query: "1".into(), ..Search::default() }).unwrap();
+    assert_eq!(select(&figures, &data, None, Selection { search: Some(one_term), ..Selection::default() }), vec!["one.tf", "one.tf.sc"]);
 }
 
 fn filters() -> Vec<Filter> {
@@ -385,6 +402,39 @@ fn a_renamed_glyph_is_missing_by_name_and_present_by_code_point() {
     };
     assert_eq!(names(false), Some(vec![]));
     assert_eq!(names(true), Some(vec!["A".to_string()]));
+    // The badges count what the missing list leaves.
+    for (by_name, present) in [(false, 2), (true, 1)] {
+        let catalog = Catalog::new(Env::new(&font, &data, None).unwrap()).with_languages(&languages).unwrap().with_missing_by_name(by_name);
+        let sidebar = catalog.sidebar();
+        let latin = sidebar[2].children.iter().find(|i| i.path == path("languages/latin")).unwrap();
+        assert_eq!((latin.expected, latin.present), (Some(2), Some(present)), "by name: {by_name}");
+        assert_eq!((latin.children[0].expected, latin.children[0].present), (Some(2), Some(present)), "by name: {by_name}");
+    }
+}
+
+/// Script ids are not all lowercase words, and a glyph may store any text as its script.
+#[test]
+fn every_script_the_sidebar_lists_can_be_selected() {
+    let (mut font, data) = (font(), data());
+    for name in ["A-fraktur", "disc", "odd"] {
+        font.add_glyph(name, vec![], 600.0).unwrap();
+    }
+    font.glyph_mut("disc").unwrap().info.script = Some("phaistosDisc".into());
+    font.glyph_mut("odd").unwrap().info.script = Some("Tengwar (own)".into());
+    let catalog = Catalog::new(Env::new(&font, &data, None).unwrap());
+    let sidebar = catalog.sidebar();
+    let listed: Vec<Vec<String>> = sidebar[2].children.iter().map(|i| i.path.clone()).collect();
+    for item in &sidebar[2].children {
+        let entry = catalog.resolve(&item.path).unwrap_or_else(|e| panic!("{:?}: {e}", item.path));
+        assert_eq!(catalog.members(&entry).len(), item.count, "{:?}", item.path);
+    }
+    for (script, glyph) in [("Black Letter", "A-fraktur"), ("phaistosDisc", "disc"), ("Tengwar (own)", "odd")] {
+        let path = vec!["languages".to_string(), script.to_string()];
+        assert!(listed.contains(&path), "{script}: {listed:?}");
+        assert_eq!(catalog.members(&catalog.resolve(&path).unwrap()), vec![glyph]);
+    }
+    assert!(check_script_id("old georgian", &data).is_ok() && check_script_id("klingon", &data).is_ok());
+    assert!(check_script_id("Old Klingon", &data).is_err() && check_script_id("", &data).is_err());
 }
 
 #[test]

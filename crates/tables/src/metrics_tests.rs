@@ -205,7 +205,7 @@ fn metrics_vertical_side_bearings_and_name_patterns() {
     let plain = measured(glyphcraft_compile::Flavour::Cff, &MetricsOptions::default());
     assert!(!plain.has_vertical());
     let font = crate::sfnt::read(&glyphcraft_compile::compile_ttf(&sample(), &glyphcraft_compile::Options::default()).unwrap().bytes, 0).unwrap();
-    for bad in ["re:(", "re:a{100000}{100000}"] {
+    for bad in ["re:(", "re:A)|(V", "re:a{100000}{100000}"] {
         assert!(
             matches!(report(&font, &MetricsOptions { glyphs: vec![bad.into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))),
             "{bad}"

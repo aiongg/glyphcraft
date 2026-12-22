@@ -123,6 +123,8 @@ struct Custom {
     /// Own names, then alternative names that no own name shadows.
     by_name: HashMap<String, usize>,
     by_code_point: HashMap<u32, usize>,
+    /// The first record with each legacy code point.
+    by_legacy: HashMap<u32, usize>,
 }
 
 /// The glyph database: the built-in tables and custom records on top.
@@ -172,6 +174,9 @@ impl GlyphData {
         for (i, r) in custom.records.iter().enumerate() {
             for alt in &r.alt_names {
                 custom.by_name.entry(alt.clone()).or_insert(i);
+            }
+            if let Some(cp) = r.unicode_legacy {
+                custom.by_legacy.entry(cp).or_insert(i);
             }
         }
         let mut order: Vec<usize> = (0..custom.records.len()).collect();
@@ -319,7 +324,7 @@ impl GlyphData {
     /// The record whose `unicodeLegacy` is `cp` (custom first). Lookup never uses legacy code
     /// points; this is for adding a glyph by a legacy character (`glyphData.legacyUnicode`).
     pub fn by_legacy_code_point(&self, cp: u32) -> Option<Record> {
-        if let Some(r) = self.custom.records.iter().find(|r| r.unicode_legacy == Some(cp)) {
+        if let Some(r) = self.custom.by_legacy.get(&cp).and_then(|i| self.custom.records.get(*i)) {
             return Some(r.clone());
         }
         self.tables.find_legacy_code_point(cp).and_then(|i| self.tables.record(i))
@@ -438,6 +443,11 @@ impl GlyphData {
         self.tables.is_rtl_script(script)
     }
 
+    /// Whether a record of the built-in or custom data carries this script id.
+    pub fn has_script(&self, script: &str) -> bool {
+        self.tables.has_script(script) || self.custom.records.iter().any(|r| r.script.as_deref() == Some(script))
+    }
+
     /// Splits a name into base and suffix (05-font-view.md § 4.2, synthesis rule 2): the base
     /// is everything before the first dot, unless the name has several dots and a longer prefix
     /// ending at the second, third… dot is a known name.
@@ -540,12 +550,18 @@ impl GlyphData {
         }
         let is_u_name = |n: &str| n.strip_prefix('u').is_some_and(|d| d.bytes().all(|b| b.is_ascii_hexdigit()));
         let beyond_bmp = productions.iter().any(|n| n.len() > 5 && is_u_name(n));
-        let any_uni = productions.iter().any(|n| n.starts_with("uni"));
+        // The digits (and suffix) of a `uniXXXX` name. `union` and `universal` are AGLFN names.
+        let uni_digits = |n: &str| -> Option<String> {
+            let digits = n.strip_prefix("uni")?;
+            let starts_with_hex = digits.get(..4)?.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b));
+            starts_with_hex.then(|| digits.to_string())
+        };
+        let any_uni = productions.iter().any(|n| uni_digits(n).is_some());
         if !beyond_bmp && any_uni {
             let mut out = String::from("uni");
             for part in &productions {
-                if let Some(hex) = part.strip_prefix("uni") {
-                    out.push_str(hex);
+                if let Some(hex) = uni_digits(part) {
+                    out.push_str(&hex);
                 } else if part.len() == 5 && is_u_name(part) {
                     out.push_str(part.get(1..).unwrap_or(""));
                 } else {
@@ -590,7 +606,9 @@ impl GlyphData {
 
     /// The nice name for a legacy, production, alternative or code-point name, with its
     /// suffixes kept (`uni0410.sc` → `A-cy.sc`, `uni06440627` stays unknown, `uni0644_uni0627`
-    /// → `lam_alef-ar`). `None` when the database does not know the name.
+    /// → `lam_alef-ar`). `None` when the database does not know the name, and for a ligature
+    /// whose nice names joined would read as other glyphs: `uni002C_uni0627` is a Latin comma
+    /// and an alef, but `comma_alef-ar` an Arabic comma and an alef.
     pub fn canonical_name(&self, name: &str) -> Option<String> {
         if name.len() > MAX_NAME_BYTES || name.is_empty() {
             return None;
@@ -606,13 +624,19 @@ impl GlyphData {
                 let nice: Vec<String> = parts.iter().map(|p| self.canonical_base(p)).collect::<Option<_>>()?;
                 // A script suffix shared by every part is written once, at the end.
                 let script = nice.first().and_then(|n| n.rsplit_once('-')).map(|(_, s)| s.to_string());
-                match script.filter(|s| nice.iter().all(|n| n.ends_with(&format!("-{s}")))) {
+                let joined = match script.filter(|s| nice.iter().all(|n| n.ends_with(&format!("-{s}")))) {
                     Some(s) => {
                         let stems: Vec<&str> = nice.iter().map(|n| n.strip_suffix(&format!("-{s}")).unwrap_or(n)).collect();
                         format!("{}-{s}", stems.join("_"))
                     }
                     None => nice.join("_"),
+                };
+                // A part may be a ligature of its own (`uniFB00_uni0069` → `f_f_i`).
+                let stands_for: Vec<String> = nice.iter().flat_map(|n| self.split_ligature(n).unwrap_or_else(|| vec![n.clone()])).collect();
+                if self.split_suffix(&joined).1.is_some() || self.split_ligature(&joined)? != stands_for {
+                    return None;
                 }
+                joined
             }
         };
         Some(match suffix {

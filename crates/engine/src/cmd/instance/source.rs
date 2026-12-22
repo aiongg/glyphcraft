@@ -254,7 +254,7 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
     }
     let is_static = |inst: &Instance| inst.kind.is_none();
     let picked: Vec<usize> = if let Some(source) = pattern {
-        let re = glyphcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
+        let re = glyphcraft_glyphquery::Pattern::anywhere(source, false).map_err(|e| p.bad(e.to_string()))?;
         (0..font.instances.len())
             .filter(|&i| {
                 font.instances.get(i).is_some_and(|inst| {
