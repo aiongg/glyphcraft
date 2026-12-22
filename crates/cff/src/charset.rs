@@ -9,6 +9,17 @@
 use crate::Error;
 use crate::strings::{EXPERT_CHARSET, EXPERT_SUBSET_CHARSET, ISO_ADOBE_COUNT, STANDARD_STRINGS, Strings};
 
+/// The SID of glyph `gid` in the predefined charset `id` (0 ISOAdobe, 1 Expert, 2 Expert
+/// Subset); `None` past its end.
+pub fn predefined_charset_sid(id: usize, gid: usize) -> Option<u16> {
+    match id {
+        0 if gid < ISO_ADOBE_COUNT => u16::try_from(gid).ok(),
+        1 => EXPERT_CHARSET.get(gid).copied(),
+        2 => EXPERT_SUBSET_CHARSET.get(gid).copied(),
+        _ => None,
+    }
+}
+
 /// What the Top DICT's `charset` entry points at.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Charset {

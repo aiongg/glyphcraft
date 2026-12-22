@@ -272,3 +272,51 @@ fn export_all_asks_for_a_folder_only_when_a_document_has_none() {
     assert_eq!(asked["id"], "export.promptWhenNoDestination");
     assert_eq!(asked["needsDestination"], json!(["fallbackDestination"]));
 }
+
+#[test]
+fn a_new_list_filter_opens_with_the_glyphs_given() {
+    let mut s = Session::with_document();
+    let opened = run(&mut s, "dialog.describe", json!({"command": "fontView.addListFilter", "glyphs": ["A", "B"]}));
+    assert_eq!(opened["values"]["glyphs"], "A B");
+    assert_eq!(opened["values"]["name"], "New List");
+}
+
+#[test]
+fn the_palettes_editor_describes_the_palettes_it_opens_on() {
+    let mut s = Session::with_document();
+    run(&mut s, "colorPalette.addColor", json!({"color": "#FF0000FF"}));
+    let opened = run(&mut s, "dialog.describe", json!({"dialog": "dialog.colorPalettes"}));
+    let palettes = &field(&opened, "edits")["palettes"];
+    assert!(palettes[0].as_array().unwrap().contains(&json!("#FF0000FF")), "{opened}");
+}
+
+#[test]
+fn a_name_list_outside_the_automation_read_root_is_not_read_for_the_preview() {
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+    let dir = std::env::temp_dir().join(format!("glyphcraft-dialog-roots-{}", std::process::id()));
+    let inside = dir.join("inside");
+    std::fs::create_dir_all(&inside).unwrap();
+    let list = dir.join("names.nam");
+    std::fs::write(&list, "0x0041 Alpha\n").unwrap();
+    let ask = json!({"dialog": "dialog.renameGlyphsByNamelist", "params": {"namelist": list.to_str().unwrap()}});
+
+    let mut s = Session::with_document();
+    let open = run(&mut s, "dialog.describe", ask.clone());
+    assert_eq!(open["values"]["preview"]["count"], 1, "{open}");
+    let roots = AutomationRoots::new(Some(&inside), None).unwrap();
+    let confined = confine(roots.as_ref(), || run(&mut s, "dialog.describe", ask));
+    assert_eq!(confined["values"]["preview"]["count"], 0, "{confined}");
+    assert!(confined["values"]["preview"]["error"].as_str().unwrap().contains("outside"), "{confined}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_missing_glyphs_dialog_opens_with_glyphs_chosen() {
+    let mut s = Session::with_document();
+    let request = json!({"dialog": "dialog.missingGlyphs", "params": {"entry": "languages/latin/de"}});
+    let plain = run(&mut s, "dialog.describe", request.clone());
+    assert!(field(&plain, "glyphs")["rows"].as_array().is_some_and(|r| !r.is_empty()), "{plain}");
+    let mut chosen = request;
+    chosen["glyphs"] = json!(["A", "B"]);
+    assert_eq!(run(&mut s, "dialog.describe", chosen), plain, "the chosen glyphs are none of the missing ones");
+}

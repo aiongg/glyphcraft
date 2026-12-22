@@ -43,6 +43,7 @@ guesses = [
   "The axes reorder in a list of their own above the axes' fields; reordering axes in the reference app's Font Info settles where it happens.",
   "Reordering permutes every master, instance, virtual master and special-layer coordinate list with the axes, so no location changes; settle by dragging axes in the reference app's Font Info, if it allows it.",
   "The entries of Axis Location, Virtual Master and Axis Mappings are put in the new axis order too; settle by reordering axes in a font with those parameters in the reference app and saving.",
+  "The values of Local Interpolation, one per axis in axis order, move with their axes. An axis without a value that now comes before one with a value gets the export's own coordinate; a font's Local Interpolation whose exports differ there is copied to each export that used it. Settle by reordering axes in a font with that parameter in the reference app and saving.",
   "`order` takes axis indexes as well as tags, so a font with two axes of one tag can be reordered; Font Info sends indexes. A tag two axes share is refused.",
 ]
 observe = [
@@ -168,9 +169,9 @@ milestone = "M9"
 summary = "Besides outlines, per-master data must interpolate between masters: advance widths, anchors, component placement, vertical metrics, kerning, and stems and number values matched by name. The chapter only says an instance has outlines and metrics; the name-matching rule for stems and numbers is in the Font Info chapter, and the rest of the list is our reading of what an instance needs."
 ref = "Interpolation › Working with Multiple Fonts; Font Info › Masters"
 status = "inferred"
-notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
+notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate stroke values (`stroke.interpolates`), a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
 guesses = [
-  "A named guide matches the guide of the same name in each master; unnamed guides, hints and annotations match by index, and only when every weighted master has as many; settle by generating an instance in the reference app from masters whose guides differ in count and order.",
+  "A named guide matches the guide of the same name in each master, guides that share a name in their order; unnamed guides, hints and annotations match by index, and only when every weighted master has as many; settle by generating an instance in the reference app from masters whose guides differ in count and order.",
   "Where guides, hints or annotations do not match, the instance keeps those of its heaviest master unchanged rather than refusing the glyph; settle as above.",
   "A guide's angle, an annotation's angle and text, and a hint's node references are taken from the heaviest master, not interpolated; settle by generating an instance from masters whose guides lean at different angles.",
   "A hint's `place` numbers interpolate with the vertical weights for a horizontal stem or a ghost hint and the horizontal weights otherwise, and stay whole numbers when every master's are; settle by generating an instance with Generate Instances in the reference app and reading the hint in the instance's glyph.",
@@ -215,7 +216,7 @@ kind = "engine"
 params = "{glyph: name, location: {tag: number}, coordinates?: internal|external, model?: default|variable}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: returns the interpolated layer (shapes, anchors, width) of one glyph at an arbitrary location, applying intermediate layers, alternate-layer switching and the nodes' higher-order interpolation curves as an export would. Fails with a compatibility report when the contributing layers are incompatible."
+summary = "Query: returns the interpolated layer (shapes with their stroke values, anchors, width) of one glyph at an arbitrary location, applying intermediate layers, alternate-layer switching and the nodes' higher-order interpolation curves as an export would. Fails with a compatibility report when the contributing layers are incompatible."
 ref = "Interpolation › Setting up Instances"
 status = "inferred"
 guesses = [
@@ -235,7 +236,9 @@ milestone = "M9"
 summary = "Query: returns axes with internal and external ranges, masters and virtual masters with locations, the origin master, instances with an inside/extrapolated flag, mappings, the glyphs carrying intermediate or alternate layers, and the problems of the set-up, each with a code."
 ref = "Interpolation › Setting up Axes; Setting up Masters; Setting up Instances"
 status = "inferred"
+notes = "With discrete axes the reply lists each sub-space with its masters, and each variable font setting its axis ranges."
 guesses = [
+  "Our problem codes for layers and instances: an intermediate layer outside an axis or where another source of its glyph is, an alternate set without a layer under a master the glyph draws (spec 10, invariants), and two exported instances with one family, name and location.",
   "A query of ours: one reply with axes (internal and external ranges, mapping), masters, virtual masters, the origin, instances with an extrapolated flag and the glyphs with special layers; the reference app spreads these facts over Font Info and the glyph windows.",
 ]
 
@@ -246,6 +249,7 @@ milestone = "M9"
 summary = "An instance holds one coordinate per axis, so a Weight × Width font can define styles such as Thin Condensed or Bold Expanded at any combination."
 ref = "Interpolation › Interpolation Applications"
 status = "handbook"
+notes = "An instance interpolates only the masters with its discrete axis values; a value the axis does not list is refused."
 
 [[behavior]]
 id = "instances.extrapolatedExcludedFromVariable"
@@ -262,7 +266,7 @@ milestone = "M9"
 summary = "A variable font lists the document's static instances as predefined axis settings, so a font menu can offer style names instead of raw axis values."
 ref = "Interpolation › Interpolation Applications; Setting up Instances › Static Instances"
 status = "handbook"
-notes = "Documented, not yet observed. `var::fvar::named_instances` (M9.6) writes every exported static instance inside the axis ranges as an `fvar` named instance, named by `variableStyleNames` when set, else by its name, with its `variablePostscriptFontName` (else PostScript Font Name) as PostScript name, as fontc does."
+notes = "Documented, not yet observed. `var::fvar::named_instances` (M9.6) writes every exported static instance inside the axis ranges as an `fvar` named instance, named by `variableStyleNames` when set, else by its name, with its `variablePostscriptFontName` (else PostScript Font Name) as PostScript name, as fontc does. Translations of the style name are records of the same name ID in their languages."
 guesses = [
   "Instances that do not export are left out of `fvar`, as the oracles do; settle by exporting F1 with one instance's export switch off and reading `fvar`.",
 ]
@@ -291,9 +295,9 @@ milestone = "M9"
 summary = "A variable font setting acts on the whole variable font, so it accepts the parameters that static instances cannot pass on: filters, glyph removal, added features. If such a parameter leaves outlines incompatible, export stops with an error."
 ref = "Interpolation › Setting up Instances › Variable Font Settings"
 status = "handbook"
-notes = "The setting's parameters stand in for the font's and the masters' of the same name, so Keep, Remove, Rename and Reencode Glyphs apply to every source, and a setting's panose wins over the origin master's (fontc writes the same in WghtVarInstancePanose). The setting's name properties other than its family, style and PostScript names (preferred family and subfamily names, the name ID 25 prefix, designers, copyrights…) stand in for the font's and the masters' too, as fontc writes them for PreferableNames. M12.101 runs its PreFilter and Filter strings on every master, the composites drawn as contours first for Filter. They also run on every intermediate and alternate layer that draws an outline (crates/engine/src/export_steps.rs prepare_variable, filter_special_layers): each is copied into a temporary copy of its master, filtered there and written back, every PreFilter before any Filter; before Filter its components are drawn as contours, in an intermediate layer at the layer's location."
+notes = "The setting's parameters stand in for the font's and the masters' of the same name, so Keep, Remove, Rename and Reencode Glyphs apply to every source, and a setting's panose wins over the origin master's (fontc writes the same in WghtVarInstancePanose). The setting's name properties other than its family, style and PostScript names (preferred family and subfamily names, the name ID 25 prefix, designers, copyrights…) stand in for the font's and the masters' too, as fontc writes them for PreferableNames. M12.101 runs its PreFilter and Filter strings on every master, the composites drawn as contours first for Filter. They also run on every intermediate and alternate layer that draws an outline (crates/engine/src/export_steps.rs prepare_variable, filter_special_layers): each is copied into a temporary copy of its master, filtered there and written back, every PreFilter before any Filter; before Filter its components are drawn as contours, in an intermediate layer at the layer's location. Between the PreFilter and the Filter strings the setting's Scale to UPM, else the font's, scales the whole font. The setting's Autohint, or a filter string Autohinting on it, decides whether the font is hinted, and its Export Folder places the files (export.instanceExportFolder)."
 guesses = [
-  "A variable font runs the Filter and PreFilter parameters of its setting only, not those of the font or its masters; a font-wide Filter exported as a variable font would settle it.",
+  "A variable font runs the Filter and PreFilter parameters of its setting only, not those of the font or its masters, which one warning reports; a font-wide Filter exported as a variable font would settle it.",
   "A setting's parameter also replaces a master's parameter of the same name, so a metric parameter on the setting is the same at every master; a variable export of a font whose masters and setting both set Typo Ascender would settle it.",
   "A filter on an intermediate or alternate layer sees that layer's master's metrics, and a component in an alternate layer is drawn from its base glyph's master layer before Filter, not from a matching alternate layer of the base.",
 ]
@@ -318,7 +322,7 @@ milestone = "M9"
 summary = "A Disable Masters parameter on a variable font setting lists master names separated by a comma and a space; those masters contribute nothing to that export, giving a variable font over a subset of the designspace."
 ref = "Interpolation › Setting up Instances › Subsetting the Designspace"
 status = "handbook"
-notes = "Neither oracle reads Disable Masters (fontc 1.0.0, glyphsLib 6.15.0); the measure builds the oracle from a copy of the source without those masters (docs/plans/M9.md § 5). The value is read as a list of names or as one text of names separated by commas."
+notes = "Neither oracle reads Disable Masters (fontc 1.0.0, glyphsLib 6.15.0); the measure builds the oracle from a copy of the source without those masters (docs/plans/M9.md § 5). The value is read as a list of names or as one text of names separated by commas. An entry may be a master's id instead of its name. Renaming a master renames it in the list (`font.master.set`); removing one leaves its name and `font.master.remove` reports it."
 observe = [
   "In F1 (two masters), add Disable Masters naming Black on a variable font setting and export it: read `fvar` and note the axis range and named instances.",
 ]
@@ -333,7 +337,7 @@ milestone = "M9"
 summary = "One document may export several variable fonts (e.g. retail and reduced trial versions) through several variable font settings. A family may also be split over several documents, e.g. upright and italic, when glyph sets or features differ a lot."
 ref = "Interpolation › Working with Multiple Fonts › Grouping Fonts into Families"
 status = "handbook"
-notes = "glyphsLib turns each variable font setting into a designspace variable font and fontmake builds one file per setting; fontc 1.0.0 builds one variable font only."
+notes = "glyphsLib turns each variable font setting into a designspace variable font and fontmake builds one file per setting; fontc 1.0.0 builds one variable font only. A designspace's variable fonts take their `<axis-subsets>` and one value of each discrete axis; without a setting, a font with discrete axes exports one variable font per combination of values."
 
 [[behavior]]
 id = "family.groupingByFamilyName"
@@ -356,6 +360,7 @@ summary = "Two layers of a glyph can interpolate only when they match in: the nu
 ref = "Interpolation › Outline Compatibility"
 status = "handbook"
 guesses = [
+  "Layers that match as stored are also compared with corners, caps, segment components and brushes fitted as an export fits them, and a difference names one of them: one only that layer has at its place, else one on the differing path. Layers whose stored shapes differ are reported as stored, even where fitting would even them out. Settle with a corner on one master only.",
   "An open path against a closed one with the same nodes is incompatible, images are left out of the shape order, and shapes the model keeps unread match each other. Settle by opening the Master Compatibility view on such layers in the reference app.",
   "Anchors match by their set of names, in any order. Settle by giving two masters the same anchors in a different order and looking for the red indicator.",
 ]
@@ -395,6 +400,7 @@ milestone = "M9"
 summary = "Compatibility is tested only between masters that are both needed to interpolate some defined instance. Adding Enforce Compatibility Check and leaving it on widens the test to all masters; adding it unchecked hides the red indicators altogether, for fonts whose masters differ on purpose such as colour fonts."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines; Appendix › Custom Parameters › Enforce Compatibility Check"
 status = "handbook"
+notes = "Masters at different values of a discrete axis are never compared."
 guesses = [
   "Masters needed by an instance are those with a non-zero scalar at the instance's location in the variation model; variable font settings count as needing every master they do not disable. Settle by observing the indicators with an instance between two of three masters.",
   "The scope is the union of the masters of every instance that needs two or more masters, rather than the pairs each instance needs; as compatibility is an equivalence the two differ only when two groups of masters share no instance. Settle with two instances, each between a different pair of four masters, and one pair incompatible with the other.",
@@ -461,9 +467,10 @@ summary = "Query: reports per glyph whether its layers are compatible and, if no
 ref = "Interpolation › Outline Compatibility"
 status = "inferred"
 guesses = [
+  "Crossing shapes: another order is reported when its matching cost is below 0.95 of the stored order's and it keeps the layers compatible; each layer is compared with the last one before it that had no crossing, so the first layer's order is taken as right.",
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
 ]
-notes = "GlyphCraft does not yet warn about crossing shape correspondences; the command reports shape count and kind, node count, segment type, component glyph and anchor differences, and the angle warnings."
+notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order."
 observe = [
   "In F5 (incompatible), open the glyphs whose segment turns by 19° and by 21° between masters: note the segment colours of each.",
 ]
@@ -697,7 +704,7 @@ milestone = "M9"
 summary = "Layers can be formally compatible yet interpolate badly when same-index shapes sit in different places on different masters; the view exposes this as crossing connecting lines. Fixes: Correct Path Direction, the Shape Order window, or dragging a line end to the right shape."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The lines of same-index shapes cross; dragging an end to the right shape (masterCompatibility.dragLineEnds) uncrosses them."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The lines of same-index shapes cross; dragging an end to the right shape (masterCompatibility.dragLineEnds) uncrosses them. interpolation.checkCompatibility lists such shapes under `crossings` with the order that fits."
 
 [[behavior]]
 id = "masterCompatibility.alternateLayersOffset"
@@ -830,7 +837,11 @@ milestone = "M9"
 summary = "In a variable font an intermediate layer adds variation data only for its own glyph; static instances interpolate that glyph with the extra support point. Components that reference a glyph with intermediate layers are decomposed in variable export by default (Decompose Brace Layers, appendix)."
 ref = "Interpolation › Intermediate Layers; Appendix › Custom Parameters › Decompose Brace Layers"
 status = "handbook"
-notes = "Observed with both oracles on a probe (fontc's `IntermediateLayer.glyphs` plus a composite of `H`): a composite whose base glyph has intermediate layers stays a composite with no variation data of its own. GlyphCraft keeps such composites as the oracles do, and decomposes them only when Decompose Brace Layers is on (docs/plans/M9.md § 7, question 4 (a), decided by the orchestrator on the owner's behalf); the handbook's default is to decompose them (docs/spec/40-compile.md § 4a). M9.39b, settled with fontc 1.0.0 and fontmake 3.12.1 on fontc's `NonExportWithBraceLayer.glyphs`: a composite that inlines a glyph that does not export takes that glyph's own intermediate layers as sources (the composite drawn at each location from the font there), but not those of its exported components; a composite decomposed for another reason (contours beside components, a non-exported component with contours) takes the intermediate layers of every glyph it decomposes. The composite's advance at such a source is its own, interpolated."
+notes = "Observed with both oracles on a probe (fontc's `IntermediateLayer.glyphs` plus a composite of `H`): a composite whose base glyph has intermediate layers stays a composite with no variation data of its own. GlyphCraft keeps such composites as the oracles do, and decomposes them only when Decompose Brace Layers is on (docs/plans/M9.md § 7, question 4 (a), decided by the orchestrator on the owner's behalf); the handbook's default is to decompose them (docs/spec/40-compile.md § 4a). M9.39b, settled with fontc 1.0.0 and fontmake 3.12.1 on fontc's `NonExportWithBraceLayer.glyphs`: a composite that inlines a glyph that does not export takes that glyph's own intermediate layers as sources (the composite drawn at each location from the font there), but not those of its exported components; a composite decomposed for another reason (contours beside components, a non-exported component with contours) takes the intermediate layers of every glyph it decomposes. The composite's advance at such a source is its own, interpolated. P12.compile.2: the anchors of the glyph vary at the layer's location too (mark positions, ligature carets, contextual anchors); an anchor the layer does not have interpolates between the other sources. P12.compile.7: up to 1,024 locations in one font, the most sources a designspace may have; each draws only the glyphs with a layer there, the composites that take them in and their components (`crates/compile/src/var/reduce.rs`), for variable fonts and interpolatable masters alike."
+guesses = [
+  "The anchors a composite takes from a component with an intermediate layer have a position at that location, though the composite has no layer there, so marks stay on the component as it is drawn; whether the reference compilers give the composite such a position has not been measured.",
+  "A composite that some master has no layer for keeps the anchor positions of its own layers.",
+]
 
 [[behavior]]
 id = "virtualMaster.concept"
@@ -858,7 +869,7 @@ milestone = "M9"
 summary = "A virtual master's coordinates count when computing each axis's range, so an axis on which all real masters share one value still gets a real extent. A variable font then stores deltas for the affected glyphs only, which keeps the file small."
 ref = "Interpolation › Intermediate Layers › Virtual Masters; Appendix › Custom Parameters › Virtual Master"
 status = "handbook"
-notes = "Observed with fontc 1.0.0 and fontmake 3.12.1 on fontc's `glyphs3/IntermediateLayer.glyphs`: both extend the axis to the virtual masters' coordinates (CPHT 600 to 800) and give gvar data on that axis only to the glyphs with intermediate layers there."
+notes = "Observed with fontc 1.0.0 and fontmake 3.12.1 on fontc's `glyphs3/IntermediateLayer.glyphs`: both extend the axis to the virtual masters' coordinates (CPHT 600 to 800) and give gvar data on that axis only to the glyphs with intermediate layers there. One master and a virtual master make a variable font, as both build it."
 
 [[panel]]
 id = "dialog.virtualMaster"
@@ -982,7 +993,7 @@ milestone = "M9"
 summary = "Alternate layers are per glyph, and one must be added under each master so the alternate shape can itself interpolate across the whole designspace; all carry the same range."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "The handbook asks for one alternate layer under every master and does not say what happens without one. Both oracles (fontc `glyphs2fontir/src/source.rs`, glyphsLib `builder/bracket_layers.py`) take the master layer where a range set has no layer under a master, and `glyphcraft_interp::sources` does the same."
+notes = "The handbook asks for one alternate layer under every master and does not say what happens without one. Both oracles (fontc `glyphs2fontir/src/source.rs`, glyphsLib `builder/bracket_layers.py`) take the master layer where a range set has no layer under a master, and `glyphcraft_interp::sources` does the same. interpolation.describeDesignspace reports the set as `alternate-set-incomplete`."
 
 [[behavior]]
 id = "alternateLayer.bracketLabel"
@@ -1059,7 +1070,8 @@ ref = "Interpolation › Switching Shapes"
 status = "handbook"
 notes = "Documented, not yet observed. Built in M9.4: bounds are inclusive, and at a master's location an alternate layer that applies replaces the master layer too, which makes the compiler build such an instance from the interpolated font. Agrees with fontmake on the corpus bracket sources except `manual_bracket_layer_and_component_has_one_too.glyphs`, where fontmake keeps the master layers at Black."
 guesses = [
-  "When several alternate sets contain the location, every one applies and the set with more bounds wins for a master both replace; settle with overlapping bracket ranges in the reference app.",
+  "When several alternate sets contain the location, the set with the most bounds applies, the later one in the glyph when they have as many; settle with overlapping bracket ranges in the reference app.",
+  "The alternate shape interpolates from the layers of its set alone, with a master layer where the set has none: intermediate layers of the normal shape do not count inside the range, and the set's own do, as in a variable font.",
 ]
 
 [[behavior]]
@@ -1916,7 +1928,7 @@ status = "handbook"
 notes = "Documented, not yet observed. The row key is the one compareFonts.diff returns."
 guesses = [
   "For a glyph row, Use Left copies the master layer's shapes, anchors, width, metrics keys and guides, and the glyph's code points, category, subcategory, export flag and metrics keys; the copy is one undo step in the receiving document only. Settle in the reference app's Compare Fonts window.",
-  "A glyph row's Use Left replaces the receiving master's special layers (intermediate, alternate, colour, smart) by copies of the giving master's, with new layer ids, and refuses when such a layer is tied to an axis location and the fonts' axis tags differ. Settle with Use Left on a glyph whose brace layer exists in one font only.",
+  "A glyph row's Use Left replaces the receiving master's special layers (intermediate, alternate, colour, smart) by copies of the giving master's, with new layer ids, image paths rewritten for the receiving document's folder and the smart-glyph properties they name that the receiving glyph lacks, and refuses when such a layer is tied to an axis location and the fonts' axis tags differ. Settle with Use Left on a glyph whose brace layer exists in one font only.",
   "Use Left leaves out code points that another glyph of the receiving font maps, so no code point maps two glyphs. Settle with Use Left on a glyph whose code point the receiving font gives to a different glyph.",
   "A glyph the receiving font lacks is added with the giving glyph's code points that are still free; a glyph or metric the giving side lacks is refused rather than deleted on the other side. Settle with Use Left on a glyph present in one font only.",
   "A font-info or kerning row the giving side has no value for removes the value on the receiving side. Settle with Use Left on a kerning pair present in one master only.",

@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::model::Anchor;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Shape};
 use glyphcraft_engine::{EngineError, Session};
 use glyphcraft_spacing::{Field, metric, sidebearings_at_height};
 use glyphcraft_testkit::{oval, rect, snapshot};
@@ -341,4 +341,96 @@ fn spacing_set_sidebearings_measure_at_the_beam() {
     ] {
         refused(&mut s, id, p);
     }
+}
+
+#[test]
+fn spacing_auto_space_takes_the_method_and_percentage_of_the_settings() {
+    let mut s = Session::with_document();
+    draw(&mut s, "I", rect(20.0, 0.0, 120.0, 700.0), 300.0);
+    let upm = f64::from(s.font().unwrap().units_per_em);
+    let call = json!({"glyphs": ["I"]});
+
+    let out = run(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "method": "custom", "percentOfUpm": 1}));
+    assert_eq!(out["method"], "custom");
+
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
+    assert_eq!(run(&mut s, "spacing.autoSpace", call.clone())["method"], "tight");
+    assert_eq!(lrw(&s, "I"), (0.0, 0.0, 100.0));
+    // Optical-only parameters are judged against the stored method, and the message says where it is from.
+    let e = refused(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "model": "area"}));
+    assert!(e.contains("spacing.autoSpaceMethod"), "{e}");
+
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "custom"}));
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpacePercent", "value": 3}));
+    let share = (upm * 0.03).round();
+    assert_eq!(run(&mut s, "spacing.autoSpace", call.clone())["method"], "custom");
+    assert_eq!(lrw(&s, "I"), (share, share, 100.0 + 2.0 * share));
+
+    // The call wins over the setting; an explicit custom without a percentage uses the stored one.
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "percentOfUpm": 1}));
+    let one = (upm * 0.01).round();
+    assert_eq!(lrw(&s, "I"), (one, one, 100.0 + 2.0 * one));
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "method": "custom"}));
+    assert_eq!(lrw(&s, "I"), (share, share, 100.0 + 2.0 * share));
+
+    // A value that is not a method, or a percentage out of range, is refused and the stored one stays.
+    refused(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "loose"}));
+    refused(&mut s, "settings.set", json!({"id": "spacing.autoSpacePercent", "value": 101}));
+    assert_eq!(run(&mut s, "spacing.autoSpace", call)["method"], "tight");
+}
+
+/// `composite` holds one component of `base`, placed by hand at x = `dx`.
+fn compose(s: &mut Session, composite: &str, base: &str, dx: f64, width: f64) {
+    s.edit("compose", |f| {
+        let mut c = Component::new(base, dx, 0.0);
+        c.info.alignment = Alignment::Disabled;
+        let mut g = f.glyph_mut(composite)?;
+        g.layers[0].shapes = vec![Shape::Component(c)];
+        g.layers[0].width = width;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// Moving `n` moves it in `a` and `b` too, whichever order the call names them in.
+#[test]
+fn composites_placed_by_hand_end_up_with_the_values_reported() {
+    let fixture = || {
+        let mut s = Session::with_document();
+        draw(&mut s, "n", rect(50.0, 0.0, 450.0, 500.0), 480.0);
+        compose(&mut s, "a", "n", 20.0, 700.0);
+        compose(&mut s, "b", "a", -10.0, 640.0);
+        s
+    };
+    let mut s = fixture();
+    let out = undo_restores(&mut s, "spacing.autoSpace", json!({"glyphs": ["b", "a", "n"], "method": "custom", "percentOfUpm": 4}));
+    for name in ["n", "a", "b"] {
+        assert_eq!(lrw(&s, name), (40.0, 40.0, 480.0), "{name}: {out}");
+        assert_eq!(out["values"][name]["m01"], json!({"left": 40.0, "right": 40.0}));
+    }
+    let mut s = fixture();
+    let out = undo_restores(&mut s, "spacing.centerInWidth", json!({"glyphs": ["b", "a", "n"]}));
+    for (name, side, width) in [("n", 40.0, 480.0), ("a", 150.0, 700.0), ("b", 120.0, 640.0)] {
+        assert_eq!(lrw(&s, name), (side, side, width), "{name}: {out}");
+        assert_eq!(out["values"][name]["m01"], json!({"left": side, "right": side}));
+    }
+    let mut s = fixture();
+    draw(&mut s, "x", rect(30.0, 0.0, 130.0, 500.0), 190.0);
+    run(&mut s, "edit.copyMetrics", json!({"from": "x", "what": ["lsb", "rsb"], "to": ["b", "a", "n"]}));
+    for name in ["n", "a", "b"] {
+        assert_eq!(lrw(&s, name), (30.0, 60.0, 490.0), "{name}");
+    }
+}
+
+#[test]
+fn a_copied_vertical_advance_replaces_the_key_of_its_field() {
+    let mut s = Session::with_document();
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["o"], "value": 1100}));
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["n"], "value": "=o-100"}));
+    run(&mut s, "spacing.setVerticalWidth", json!({"glyphs": ["a"], "value": 700}));
+    run(&mut s, "edit.copyMetrics", json!({"from": "a", "what": ["verticalAdvance"], "to": ["n"]}));
+    let g = s.font().unwrap().glyph("n").unwrap();
+    assert_eq!(g.layers[0].info.vert_width, Some(700.0));
+    assert_eq!((&g.info.metrics_keys.vert_width, &g.layers[0].info.metrics_keys.vert_width), (&None, &None), "an old key would undo the copy");
 }

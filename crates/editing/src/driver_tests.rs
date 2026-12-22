@@ -134,6 +134,58 @@ fn the_select_tool_selects_and_a_key_acts_on_the_selection() {
     assert_eq!(reply["selection"], json!({}));
 }
 
+/// The first path of H: whether it is closed, and its nodes' places.
+fn first_path(s: &Session) -> (bool, Vec<(f64, f64)>) {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("H").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    (p.closed, p.nodes.iter().map(|n| (n.x, n.y)).collect())
+}
+
+#[test]
+fn the_erase_tool_takes_a_node_or_with_alt_a_segment() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "H", "x": 100, "y": 0, "width": 200, "height": 300}));
+    let square = first_path(&s);
+    assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e"}))["tool"], "erase");
+    assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e", "mods": ["shift"]}))["tool"], "knife");
+    assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e", "mods": ["shift"]}))["tool"], "erase");
+    let click = |tools: &mut ToolSession, s: &mut Session, x: f64, y: f64, mods: Value| {
+        let events: Vec<Value> = ["down", "up"].iter().map(|kind| json!({"kind": kind, "x": x, "y": y, "mods": mods})).collect();
+        let reply = call(tools, s, "edit.pointer", json!({"events": events}));
+        assert_eq!((&reply["errors"], &reply["selection"], &reply["busy"]), (&json!([]), &json!({}), &json!(false)), "{reply}");
+    };
+
+    // A node: a closed triangle of the other three, and one undo brings it back.
+    click(&mut tools, &mut s, 300.0, 300.0, json!([]));
+    assert_eq!(first_path(&s), (true, vec![(100.0, 0.0), (300.0, 0.0), (100.0, 300.0)]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(first_path(&s), square);
+
+    // Alt on the right side: an open path of the other three sides.
+    click(&mut tools, &mut s, 300.0, 150.0, json!(["alt"]));
+    assert_eq!(first_path(&s), (false, vec![(300.0, 300.0), (100.0, 300.0), (100.0, 0.0), (300.0, 0.0)]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(first_path(&s), square);
+
+    // A locked path stays as it is.
+    run(&mut s, "path.lockPath", json!({"glyph": "H", "shapes": [0]}));
+    click(&mut tools, &mut s, 300.0, 300.0, json!([]));
+    click(&mut tools, &mut s, 300.0, 150.0, json!(["alt"]));
+    assert_eq!(first_path(&s), square);
+}
+
+#[test]
+fn lock_outline_refuses_the_erase_tool() {
+    let (mut s, mut tools) = lock_session();
+    let (before, at) = (first_path(&s), first_node(&s));
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": true}}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "erase"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", at.0, at.1), ("up", at.0, at.1)]));
+    assert!(reply["errors"].to_string().contains("Lock Outline"), "{reply}");
+    assert_eq!(first_path(&s), before);
+}
+
 #[test]
 fn unknown_tools_and_methods_are_refused() {
     let (mut s, mut tools) = session();
@@ -195,7 +247,7 @@ fn options_are_checked_whole_and_read_back() {
     assert_eq!(
         reply["options"],
         json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null,
-            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true, "masterCompatibility": false})
+            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true, "masterCompatibility": false, "slide": false})
     );
     for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
@@ -370,6 +422,13 @@ fn a_marquee_over_two_nodes_records_one_selection_event() {
     let selection = tools.selection().clone();
     tools.set_selection(&mut s, selection);
     assert!(host_events(&mut s, since, "selection").is_empty());
+    // Another glyph and its selection in one request: one event, with the selection at the end of it.
+    run(&mut s, "path.addRectangle", json!({"glyph": "I", "x": 0, "y": 0, "width": 100, "height": 100}));
+    let since = s.events(0).last;
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "I", "selection": {"points": [[0, 0]]}}));
+    let found = host_events(&mut s, since, "selection");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((&found[0]["glyph"], &found[0]["nodes"]), (&json!("I"), &json!(1)), "{found:?}");
 }
 
 #[test]
@@ -538,6 +597,12 @@ fn the_select_tool_drags_nudges_and_deletes_a_placed_image() {
     assert_eq!(image(&mut s)["x"], 0.0, "the drag is one undo step");
     run(&mut s, "edit.redo", json!({}));
 
+    // Between the press and the release the gesture is unfinished.
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 170.0, 50.0)]));
+    assert_eq!(reply["busy"], true, "{reply}");
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("up", 170.0, 50.0)]));
+    assert_eq!(reply["busy"], false, "{reply}");
+
     let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowUp"}));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert_eq!(image(&mut s)["y"], 1.0);
@@ -575,4 +640,91 @@ fn a_gradient_knob_drag_runs_set_gradient_position_through_the_driver() {
         kind,
         &glyphcraft_engine::model::GradientKind::Linear { start: glyphcraft_geom::Point::new(0.0, 0.5), end: glyphcraft_geom::Point::new(1.0, 0.75) }
     );
+}
+
+#[test]
+fn event_times_hold_suggestions_back_until_the_delay_has_passed() {
+    // The first handle of an arch, dragged near the parallel to its other handle.
+    let landed = |last: f64| {
+        let (mut s, mut tools) = session();
+        run(&mut s, "settings.set", json!({"id": "snapping.suggestActivation", "value": "afterDelay"}));
+        let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 50, "type": "offcurve"}, {"x": 300, "y": 200, "type": "offcurve"}, {"x": 400, "y": 0, "type": "curve"}]);
+        run(&mut s, "path.addPath", json!({"glyph": "H", "closed": false, "nodes": nodes}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H", "options": {"suggest": {"handles": true}}}));
+        let events = json!([
+            {"kind": "down", "x": 100, "y": 50, "time": 0},
+            {"kind": "drag", "x": -52, "y": 101, "time": 100},
+            {"kind": "drag", "x": -52, "y": 101, "time": last},
+            {"kind": "up", "x": -52, "y": 101, "time": last},
+        ]);
+        call(&mut tools, &mut s, "edit.pointer", json!({"events": events, "view": {"scale": 1}}));
+        let font = s.font().unwrap();
+        let Shape::Path(path) = &font.glyph("H").unwrap().layers[0].shapes[0] else { panic!("a path") };
+        (path.nodes[1].x, path.nodes[1].y)
+    };
+    assert_eq!(landed(400.0), (-52.0, 101.0));
+    assert_ne!(landed(600.0), (-52.0, 101.0));
+
+    let (mut s, mut tools) = session();
+    let bad = json!({"events": [{"kind": "down", "x": 0, "y": 0, "time": "now"}]});
+    let err = tools.call(&mut s, "edit.pointer", &bad).unwrap().unwrap_err();
+    assert!(err.contains("time"), "{err}");
+}
+
+/// Glyph A: one open path of two curves joined at a smooth node (3), which is selected.
+fn slide_session() -> (Session, ToolSession) {
+    let mut s = Session::with_document();
+    let nodes = json!([
+        {"x": 0, "y": 0},
+        {"x": 0, "y": 100, "type": "offcurve"}, {"x": 50, "y": 200, "type": "offcurve"}, {"x": 100, "y": 200, "type": "curve", "smooth": true},
+        {"x": 150, "y": 200, "type": "offcurve"}, {"x": 200, "y": 250, "type": "offcurve"}, {"x": 200, "y": 300, "type": "curve"},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": nodes}));
+    let mut tools = ToolSession::new();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A", "selection": {"points": [[0, 3]]}}));
+    (s, tools)
+}
+
+fn path_points(s: &Session) -> Vec<(f64, f64)> {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("A").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    p.nodes.iter().map(|n| (n.x, n.y)).collect()
+}
+
+#[test]
+fn with_slide_on_an_arrow_slides_the_selected_node_along_its_curve() {
+    let (mut s, mut tools) = slide_session();
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"slide": true}}));
+    assert_eq!(reply["options"]["slide"], json!(true));
+    let from = path_points(&s)[3];
+
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    let p = path_points(&s);
+    let to = p[3];
+    let step = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+    assert!(to.0 > from.0 && (step - 1.0).abs() < 0.01, "slid one unit forward, along the curve: {from:?} to {to:?}");
+    // The join stays smooth: both handles and the node are on one line, the handles on either side.
+    let (a, b) = ((p[2].0 - to.0, p[2].1 - to.1), (p[4].0 - to.0, p[4].1 - to.1));
+    let cross = a.0 * b.1 - a.1 * b.0;
+    assert!(cross.abs() < 1e-6 && a.0 * b.0 + a.1 * b.1 < 0.0, "{p:?}");
+    assert_eq!((p[0], p[6]), ((0.0, 0.0), (200.0, 300.0)));
+
+    // The node stays selected, so the next arrow slides it again: Shift takes the big increment back.
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowLeft", "shift": true}));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!(path_points(&s)[3].0 < from.0, "{:?}", path_points(&s)[3]);
+}
+
+#[test]
+fn without_slide_an_arrow_moves_and_lock_outline_stops_a_slide() {
+    let (mut s, mut tools) = slide_session();
+    call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert_eq!(path_points(&s)[3], (101.0, 200.0), "sliding starts off");
+
+    let before = path_points(&s);
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"slide": true, "lockOutline": true}}));
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert_ne!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(path_points(&s), before);
 }

@@ -33,7 +33,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
 
 use super::features_compile::{
-    Prepared, counts, diagnostics_json, entry_param, feature_error, glyph_order, group, group_mut, master_id, prepare, request_diagnostic,
+    Prepared, compiler_order, counts, diagnostics_json, entry_param, feature_error, group, group_mut, master_id, prepare, request_diagnostic,
 };
 use super::features_targets::{check_targets, count, names_json, targets_json, targets_param};
 use super::*;
@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Feature Code",
         [],
         None,
-        "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?: position in the group, code: string (the draft that stands in for the entry's stored code; at most 1 MB), master?: id|name (default: the first master; the Features tab passes the master of the active Edit View tab), targets?: \"all\"|\"variable\"|[{master: id|name}|{instance: index|id|name}|\"variable\"] (check the code of these builds in place of the master's; each diagnostic then has `targets`, the names of the builds it occurs in, in place of `id` and `fixes`, and the answer has `targets`, the names of all of them, in place of `master`)} compiles the font's feature code with the entry's code replaced by the draft, without generated kerning or marks, and changes nothing → {master, ok: bool (no errors), errors: n, warnings: n, diagnostics: [{id, severity, message, entry: {kind, name, index}|null, range: [start, end]|null (bytes of the draft for the checked entry, of the stored code for the others), line, column, fixes: [] }]}",
+        "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?: position in the group, code: string (the draft that stands in for the entry's stored code; at most 1 MB), master?: id|name (default: the first master; the Features tab passes the master of the active Edit View tab), targets?: \"all\"|\"variable\"|[{master: id|name}|{instance: index|id|name}|\"variable\"] (check the code of these builds in place of the master's; each diagnostic then has `targets`, the names of the builds it occurs in, in place of `id` and `fixes`, and the answer has `targets`, the names of all of them, and `skippedTargets`, how many were past the limit of 256, in place of `master`)} compiles the font's feature code with the entry's code replaced by the draft, without generated kerning or marks, and changes nothing → {master, ok: bool (no errors), errors: n, warnings: n, diagnostics: [{id, severity, message, entry: {kind, name, index}|null, range: [start, end]|null (bytes of the draft for the checked entry, of the stored code for the others), line, column, fixes: [] }]}",
         has_doc,
         check
     )]
@@ -83,7 +83,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
     }
     let entry = entry_param(&p, &font.features, true)?.ok_or_else(|| p.bad("`kind` is required"))?;
     let master = master_id(&p, font, p.opt_str("master")?)?;
-    let values = MasterValues::new(font, &cx.glyph_data, &master).map_err(|e| feature_error(&p, e))?;
+    let values = glyphcraft_compile::token_values(font, &cx.glyph_data, &master).map_err(|e| feature_error(&p, e))?;
     let mut features = font.features.as_ref().clone();
     let Some(snippet) = group_mut(&mut features, entry.kind).get_mut(entry.index) else {
         return Err(p.bad("the entry is gone"));
@@ -105,7 +105,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(&p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
-        Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
+        Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
             Ok(order) => compile_at(&files, &order, &values).into_iter().map(|d| map.map(d)).collect(),
         },
@@ -155,7 +155,7 @@ pub(super) fn compile_entries(
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
-        Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
+        Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
             Ok(order) => compile_at(&files, &order, values).into_iter().map(|d| map.map(d)).collect(),
         },
@@ -174,7 +174,7 @@ pub fn compile_instance(font: &Font, cx: &CheckContext, raw: &Value) -> Result<V
     let at = target::parse(raw).and_then(|r| target::instance(font, &r)).map_err(|e| p.bad(format!("`instance`: {e}")))?;
     let instance = font.instances.get(at).ok_or_else(|| p.bad("the instance is gone"))?;
     let master = master_id(p, font, p.opt_str("master")?)?;
-    let values = MasterValues::new(font, &cx.glyph_data, &master).map_err(|e| feature_error(p, e))?;
+    let values = glyphcraft_compile::token_values(font, &cx.glyph_data, &master).map_err(|e| feature_error(p, e))?;
     let mut features = font.features.as_ref().clone();
     let mut refused = Vec::new();
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();

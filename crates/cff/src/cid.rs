@@ -30,7 +30,7 @@ use crate::index;
 use crate::number::{encode_dict_int, ot_round};
 use crate::strings::Strings;
 use crate::width;
-use crate::{Bounds, Error, Glyph, PrivateDict, TopDict, Widths};
+use crate::{Bounds, BuildOptions, Error, Glyph, PrivateDict, TopDict, Widths};
 
 /// Highest CID: `CIDCount` is at most 65,535, counting CID 0.
 pub const MAX_CID: u32 = 65_534;
@@ -111,6 +111,11 @@ struct At {
 
 /// Build the CID-keyed `CFF ` table for `font`.
 pub fn build(font: &CidFont) -> Result<CidBuilt, Error> {
+    build_with(font, BuildOptions::default())
+}
+
+/// [`build`] with `options`, as [`crate::build_with`] takes them.
+pub fn build_with(font: &CidFont, options: BuildOptions) -> Result<CidBuilt, Error> {
     validate(font)?;
 
     let mut widths = Vec::with_capacity(font.font_dicts.len());
@@ -131,7 +136,15 @@ pub fn build(font: &CidFont) -> Result<CidBuilt, Error> {
         let (default_width_x, nominal_width_x) = widths.get(g.fd).copied().unwrap_or((0, 0));
         let advance = g.glyph.advance;
         let width = if advance == default_width_x as f64 { None } else { Some(ot_round(advance - nominal_width_x as f64)) };
-        let built = charstring::build(&g.glyph.name, &g.glyph.path, g.glyph.hints.as_ref(), width, font.round_tolerance, font.specialise, false)?;
+        let built = charstring::build(
+            &g.glyph.name,
+            &g.glyph.path,
+            g.glyph.hints.as_ref(),
+            width,
+            font.round_tolerance,
+            font.specialise,
+            options.keep_topology,
+        )?;
         if let Some(b) = built.bounds {
             font_box = Some(font_box.map_or(b, |f| f.union(b)));
         }
@@ -359,6 +372,9 @@ fn validate(font: &CidFont) -> Result<(), Error> {
     };
     proxy.glyphs.push(Glyph { name: ".notdef".into(), ..Glyph::default() });
     super::validate(&proxy)?;
+    // Checked once: each glyph's own check starts without the Top DICT's strings.
+    proxy.top = TopDict::default();
+    proxy.name = "x".into();
     for g in &font.glyphs {
         let mut one = proxy.clone();
         one.glyphs = vec![Glyph { name: ".notdef".into(), ..g.glyph.clone() }];

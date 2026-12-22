@@ -709,12 +709,18 @@ fn reverse(w: &mut Walk, s: &ReverseChainSingleSubstFormat1) -> Result<()> {
 /// pyftsubset writes a pair table whose values are all 0) comes back without records, and
 /// write-fonts refuses to write it. Each such subtable gets one empty record per class pair of
 /// its class definitions; the records it gets count against [`MAX_LAYOUT_ITEMS`] for the whole
-/// table.
+/// table. A `SinglePosFormat2` whose value format is 0 gets one empty record per covered glyph:
+/// it moves nothing, and keeps later subtables from moving those glyphs.
 pub(crate) fn restore_empty_pair_records(gpos: &mut write_fonts::tables::gpos::Gpos) -> Result<()> {
     use write_fonts::tables::gpos::{ExtensionSubtable as Ext, PositionLookup as Lookup};
     let mut w = Walk::new("GPOS", MAX_LAYOUT_ITEMS);
     for lookup in gpos.lookup_list.lookups.iter_mut() {
         match &mut **lookup {
+            Lookup::Single(l) => {
+                for s in l.subtables.iter_mut() {
+                    restore_single(&mut w, s)?;
+                }
+            }
             Lookup::Pair(l) => {
                 for s in l.subtables.iter_mut() {
                     restore_pair(&mut w, s)?;
@@ -722,13 +728,26 @@ pub(crate) fn restore_empty_pair_records(gpos: &mut write_fonts::tables::gpos::G
             }
             Lookup::Extension(l) => {
                 for s in l.subtables.iter_mut() {
-                    if let Ext::Pair(e) = &mut **s {
-                        restore_pair(&mut w, &mut e.extension)?;
+                    match &mut **s {
+                        Ext::Single(e) => restore_single(&mut w, &mut e.extension)?,
+                        Ext::Pair(e) => restore_pair(&mut w, &mut e.extension)?,
+                        _ => {}
                     }
                 }
             }
             _ => {}
         }
+    }
+    Ok(())
+}
+
+fn restore_single(w: &mut Walk, s: &mut write_fonts::tables::gpos::SinglePos) -> Result<()> {
+    use write_fonts::tables::gpos::{SinglePos, ValueRecord};
+    let SinglePos::Format2(f) = s else { return Ok(()) };
+    if f.value_records.is_empty() {
+        let covered = f.coverage.iter().count();
+        w.charge(covered)?;
+        f.value_records = vec![ValueRecord::default(); covered];
     }
     Ok(())
 }

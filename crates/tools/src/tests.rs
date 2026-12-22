@@ -1,12 +1,13 @@
 //! Behaviour tests: gestures in, actions out.
 
 use glyphcraft_geom::{BezPath, Point};
-use glyphcraft_model::{Alignment, Anchor, Component, Font, Guide, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::event::PointerKind::{DoubleClick, Down, Drag, Move, Up};
 use crate::hand::HandTool;
 use crate::lasso::LassoTool;
+use crate::primitives::PrimitiveTool;
 use crate::select::SelectTool;
 use crate::selection::{in_region, select_all, step, tab_order};
 use crate::zoom::{ZOOM_STEP, ZoomTool};
@@ -394,6 +395,23 @@ fn snapping_prefers_nodes_over_guides() {
     assert_eq!(s.kind, Some(SnapKind::Guide));
 }
 
+/// A `shoulderHeight` is the snap line of the glyphs it is for, in place of the x-height.
+#[test]
+fn drags_snap_to_the_shoulder_height_in_place_of_the_x_height() {
+    let mut font = Font::new("Test");
+    let mut beh = Glyph::new("beh-ar");
+    beh.layers.push(Layer::new("m01", 600.0));
+    font.glyphs.push(beh);
+    let masters = std::sync::Arc::make_mut(&mut font.masters);
+    masters[0].params.set("shoulderHeight", glyphcraft_model::plist::Value::String("620".into()));
+    let at = |glyph: &str, y: f64| {
+        let scene = Scene::from_font(&font, glyph, None).unwrap();
+        snap(&scene, &View::default(), Point::new(250.0, y), &Moving::default(), 4.0).point.y
+    };
+    assert_eq!((at("beh-ar", 622.0), at("beh-ar", 502.0)), (620.0, 502.0));
+    assert_eq!((at("a", 622.0), at("a", 502.0)), (622.0, 500.0));
+}
+
 #[test]
 fn guide_bands_markers_and_magnetism_snap() {
     use glyphcraft_model::guide_data;
@@ -582,7 +600,16 @@ fn tool_letters_and_space_choose_tools() {
     let out = h.key(&mut tools, Key::Char('v'), Modifiers::SHIFT);
     assert_eq!(runs(&out)[0].params, json!({"tool": "lasso"}));
     let out = h.key(&mut tools, Key::Char('e'), NONE);
-    assert_eq!(runs(&out)[0].params, json!({"tool": "knife"}), "every tool's letter comes from the tool list");
+    assert_eq!(runs(&out)[0].params, json!({"tool": "erase"}), "every tool's letter comes from the tool list");
+    tools.select("erase").unwrap();
+    let out = h.key(&mut tools, Key::Char('e'), Modifiers::SHIFT);
+    assert_eq!(runs(&out)[0].params, json!({"tool": "knife"}));
+    tools.select("knife").unwrap();
+    let out = h.key(&mut tools, Key::Char('e'), Modifiers::SHIFT);
+    assert_eq!(runs(&out)[0].params, json!({"tool": "erase"}), "Shift+E goes round");
+    let out = h.key(&mut tools, Key::Char('e'), NONE);
+    assert_eq!(runs(&out)[0].params, json!({"tool": "knife"}), "E keeps the active tool of the button");
+    tools.select("select").unwrap();
 
     let switch = tools.select("lasso").unwrap();
     assert_eq!((switch.tool, switch.previous), ("lasso", "select"));
@@ -611,6 +638,11 @@ fn tool_letters_and_space_choose_tools() {
 fn a_drag_in_progress_is_cancelled_by_a_tool_switch() {
     let mut h = Harness::new(test_layer());
     let mut tools = Toolbox::new();
+    h.run(|cx| tools.pointer(cx, &ev(Down, 100.0, 0.0, NONE)));
+    h.run(|cx| tools.pointer(cx, &ev(Drag, 140.0, 30.0, NONE)));
+    let switch = tools.select("select").unwrap();
+    assert!(matches!(switch.output.actions.as_slice(), [Action::Cancel]), "choosing the same tool again cancels it too");
+    assert!(!tools.busy());
     h.run(|cx| tools.pointer(cx, &ev(Down, 100.0, 0.0, NONE)));
     h.run(|cx| tools.pointer(cx, &ev(Drag, 140.0, 30.0, NONE)));
     let switch = tools.select("hand").unwrap();
@@ -1011,4 +1043,196 @@ fn alt_on_a_curve_segment_reshapes_it() {
     let line = modifier_drag(&mut h, (450.0, 0.0), (487.0, 61.0), Modifiers::ALT);
     assert_eq!(line.id, "selection.move");
     assert_eq!(line.params["duplicate"], json!(true));
+}
+
+/// Shape 0: the two nodes the tests drag, (10,10) and (60,80). Shape 1: two nodes that stay,
+/// (300,183) and (63,600).
+fn magnetic_layer() -> Layer {
+    let mut layer = Layer::new("m01", 1000.0);
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(10.0, 10.0), on(60.0, 80.0)])));
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(300.0, 183.0), on(63.0, 600.0)])));
+    layer
+}
+
+/// Drags the two nodes of shape 0 by its first one to `to`: the offset and the overlays.
+fn magnetic_drag(scene: &Scene, to: (f64, f64), mods: Modifiers) -> ((f64, f64), Vec<Overlay>) {
+    let selection = points(&[(0, 0), (0, 1)]);
+    let cx = Context { scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+    let mut t = SelectTool::default();
+    let _ = t.pointer(&cx, &ev(Down, 10.0, 10.0, NONE));
+    let _ = t.pointer(&cx, &ev(Drag, 40.0, 40.0, mods));
+    let out = t.pointer(&cx, &ev(Drag, to.0, to.1, mods));
+    let p = out
+        .actions
+        .iter()
+        .find_map(|a| match a {
+            Action::Preview { invocation } => Some(invocation.params.clone()),
+            _ => None,
+        })
+        .unwrap();
+    ((p["dx"].as_f64().unwrap(), p["dy"].as_f64().unwrap()), t.overlays())
+}
+
+fn snap_line(from: (f64, f64), to: (f64, f64)) -> Overlay {
+    Overlay::Line { kind: OverlayKind::SnapLine, from: Point::new(from.0, from.1), to: Point::new(to.0, to.1) }
+}
+
+#[test]
+fn another_dragged_node_lines_up_and_each_axis_takes_its_own() {
+    let mut layer = magnetic_layer();
+    // Only (300,183) stays: the second node, at (61,181), pulls y.
+    layer.shapes[1] = Shape::Path(Path::new(false, vec![on(300.0, 183.0)]));
+    let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), NONE);
+    assert_eq!(offset, (1.0, 103.0));
+    assert!(overlays.contains(&snap_line((11.0, 183.0), (300.0, 183.0))), "{overlays:?}");
+
+    // With (63,600) too, x comes from it and y still from (300,183), and both show.
+    let layer = magnetic_layer();
+    let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), NONE);
+    assert_eq!(offset, (3.0, 103.0));
+    assert!(overlays.contains(&snap_line((13.0, 183.0), (300.0, 183.0))), "{overlays:?}");
+    assert!(overlays.contains(&snap_line((63.0, 113.0), (63.0, 600.0))), "{overlays:?}");
+
+    // Ctrl turns it off.
+    let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), Modifiers::CTRL);
+    assert_eq!(offset, (1.0, 101.0));
+    assert!(!overlays.iter().any(|o| matches!(o, Overlay::Line { .. })));
+
+    // The dragged nodes' own places pull nothing.
+    let mut alone = magnetic_layer();
+    alone.shapes[1] = Shape::Path(Path::new(false, vec![on(300.0, 183.0)]));
+    let (offset, _) = magnetic_drag(&Scene::new("A", "m01", &alone), (12.0, 11.0), NONE);
+    assert_eq!(offset, (2.0, 1.0));
+
+    // Held horizontal by Shift, x alone is filled: the second node, at x 298, goes to 300.
+    let (offset, _) = magnetic_drag(&Scene::new("A", "m01", &layer), (248.0, 14.0), Modifiers::SHIFT);
+    assert_eq!(offset, (240.0, 0.0));
+}
+
+fn triangle(at: (f64, f64)) -> BezPath {
+    let mut path = BezPath::new();
+    path.move_to(at);
+    path.line_to((at.0 + 100.0, at.1 + 30.0));
+    path.line_to((at.0 + 40.0, at.1 + 90.0));
+    path.close_path();
+    path
+}
+
+#[test]
+fn a_dragged_node_lines_up_with_a_components_node() {
+    let mut layer = magnetic_layer();
+    layer.shapes.truncate(1);
+    let mut scene = Scene::new("A", "m01", &layer);
+    scene.add_component(1, &triangle((400.0, 183.0)), false);
+    let (offset, _) = magnetic_drag(&scene, (11.0, 111.0), NONE);
+    assert_eq!(offset, (1.0, 103.0));
+}
+
+#[test]
+fn background_components_and_anchors_are_targets_while_the_background_shows() {
+    let mut font = Font::new("Test");
+    font.glyph_mut("B").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+    {
+        let mut glyph = font.glyph_mut("A").unwrap();
+        let layer = glyph.layer_mut("m01").unwrap();
+        let mut background = layer.info.background.take().unwrap_or_default();
+        background.shapes.push(Shape::Component(Component::new("B", 207.0, 13.0)));
+        background.anchors.push(Anchor::new("top", 41.0, 233.0));
+        layer.info.background = Some(background);
+    }
+    let mut scene = Scene::from_font(&font, "A", None).unwrap();
+    let view = View::default();
+    for (near, on_it) in [((208.0, 112.0), (207.0, 113.0)), ((42.0, 232.0), (41.0, 233.0))] {
+        let near = Point::new(near.0, near.1);
+        let on_it = Point::new(on_it.0, on_it.1);
+        scene.background_shown = true;
+        let s = snap(&scene, &view, near, &Moving::default(), 4.0);
+        assert_eq!((s.kind, s.point), (Some(SnapKind::Node), on_it));
+        scene.background_shown = false;
+        assert_ne!(snap(&scene, &view, near, &Moving::default(), 4.0).point, on_it);
+    }
+}
+
+#[test]
+fn two_thousand_dragged_nodes_find_the_one_match_among_ten_thousand() {
+    let mut layer = Layer::new("m01", 600.0);
+    let line = |from: f64, count: u32| (0..count).map(|i| on(from + 20.0 * f64::from(i), from + 20.0 * f64::from(i))).collect::<Vec<_>>();
+    layer.shapes.push(Shape::Path(Path::new(false, line(0.0, 2000))));
+    let mut stay = line(1_000_000.0, 10_000);
+    // 3 units above the last dragged node.
+    stay.push(on(-5000.0, 39_983.0));
+    layer.shapes.push(Shape::Path(Path::new(false, stay)));
+    let scene = Scene::new("A", "m01", &layer);
+    let selection = Selection::from_items([Item::Shape(0)]);
+    let moving = Moving::from_selection(&scene, &selection);
+    let magnetic = crate::magnetic::Magnetic::new(&scene, &selection, &moving, Point::ZERO, false);
+    let mut s = crate::snap::Snap::none(Point::ZERO);
+    magnetic.apply(&mut s, Point::ZERO, None, 4.0);
+    assert_eq!(s.point, Point::new(0.0, 3.0));
+    assert!(s.lines.len() <= crate::magnetic::MAX_MAGNETIC_LINES);
+}
+
+#[test]
+fn a_press_after_a_lost_release_cancels_the_drag_before_it() {
+    let mut h = Harness::new(test_layer());
+    h.settings.bounding_box = true;
+    h.selection = points(&[(0, 0), (0, 1), (0, 2), (0, 3)]);
+    let mut t = SelectTool::default();
+    h.pointer(&mut t, Down, 0.0, 0.0, NONE);
+    h.pointer(&mut t, Drag, 40.0, 30.0, NONE);
+    // The next press lands on the box's top right knob, which another part of the tool takes.
+    let out = h.pointer(&mut t, Down, 106.0, 106.0, NONE);
+    assert_eq!(out.actions.first(), Some(&Action::Cancel));
+    let out = h.pointer(&mut t, Drag, 146.0, 146.0, NONE);
+    assert!(
+        matches!(out.actions.as_slice(), [Action::Begin { .. }, Action::Preview { invocation }] if invocation.id == "transform.scale"),
+        "{out:?}"
+    );
+    assert_eq!(h.pointer(&mut t, Up, 146.0, 146.0, NONE).actions, [Action::Commit]);
+    assert!(!t.busy());
+}
+
+#[test]
+fn joining_an_open_end_keeps_what_followed_the_drag() {
+    let mut layer = Layer::new("m01", 600.0);
+    let mut middle = on(50.0, 50.0);
+    middle.smooth = true;
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(0.0, 0.0), middle, on(100.0, 100.0)])));
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(200.0, 20.0), on(300.0, 20.0)])));
+    let mut h = Harness::new(layer);
+    h.settings.power_nudge = true;
+    let mut t = SelectTool::default();
+    h.pointer(&mut t, Down, 100.0, 100.0, NONE);
+    h.pointer(&mut t, Drag, 201.0, 21.0, NONE);
+    h.pointer(&mut t, Up, 201.0, 21.0, NONE);
+    let last = h.previews().last().cloned().cloned().unwrap();
+    let steps = last.params["steps"].as_array().unwrap();
+    let ids: Vec<&str> = steps.iter().map(|s| s["command"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["selection.move", "selection.move", "path.connectNodes"]);
+    let follower = &steps[0]["params"];
+    assert_eq!((&follower["points"], follower["dx"].as_f64(), follower["dy"].as_f64()), (&json!([[0, 1]]), Some(50.0), Some(-40.0)));
+    assert_eq!((steps[1]["params"]["dx"].as_f64(), steps[1]["params"]["dy"].as_f64()), (Some(100.0), Some(-80.0)));
+}
+
+#[test]
+fn hidden_guides_are_neither_hit_nor_stepped_through() {
+    let layer = test_layer();
+    let mut scene = Scene::new("A", "m01", &layer);
+    let at = |scene: &Scene| hit_test(scene, &View::default(), Point::new(10.0, 300.0), 6.0).map(|h| h.hit);
+    assert!(matches!(at(&scene), Some(Hit::Guide { .. })));
+    assert!(tab_order(&scene).iter().any(|i| matches!(i, Item::Guide(_))));
+    scene.guides_shown = false;
+    assert_eq!(at(&scene), None);
+    assert!(!tab_order(&scene).iter().any(|i| matches!(i, Item::Guide(_))));
+}
+
+#[test]
+fn a_box_dragged_back_to_nothing_adds_no_shape() {
+    let mut h = Harness::new(test_layer());
+    let mut t = PrimitiveTool::rectangle();
+    h.pointer(&mut t, Down, 320.0, 420.0, NONE);
+    h.pointer(&mut t, Drag, 380.0, 480.0, NONE);
+    let out = h.pointer(&mut t, Up, 320.0, 480.0, NONE);
+    assert_eq!(out.actions, [Action::Cancel], "no width, no rectangle");
+    assert!(!t.busy());
 }

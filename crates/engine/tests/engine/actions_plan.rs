@@ -87,3 +87,14 @@ fn bad_plans_are_refused() {
         assert!(s.execute("actions.plan", &bad).is_err(), "{bad}");
     }
 }
+
+/// With nothing selected the shown glyph is the selection, in the layer it is shown in.
+#[test]
+fn an_empty_selection_takes_the_shown_glyph_in_its_shown_layer() {
+    let (mut s, ids) = two_masters();
+    let plan = |selected: Value| json!({"command": "transform.mirrorHorizontal", "shown": {"glyph": "A", "layer": ids[1]}, "selected": selected});
+    let r = run(&mut s, "actions.plan", plan(json!([])));
+    assert_eq!((&r["glyphs"], &r["layers"]), (&json!(["A"]), &json!([ids[1]])));
+    let r = run(&mut s, "actions.plan", plan(json!(["B"])));
+    assert_eq!((&r["glyphs"], &r["layers"]), (&json!(["B"]), &json!([ids[0]])), "the shown layer is the shown glyph's only");
+}

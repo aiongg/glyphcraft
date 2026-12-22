@@ -124,6 +124,7 @@ fn rename_refuses_when_a_locked_glyph_uses_the_glyph() {
     let mut s = built("part");
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
     assert!(refused(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece"})).contains("locked"));
+    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece", "dryRun": true})).contains("locked"));
     // A locked glyph itself may be renamed.
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
     run(&mut s, "glyph.rename", json!({"glyph": "C", "newName": "C.alt"}));
@@ -456,4 +457,74 @@ fn production_name_query_resolves_each_glyph_and_says_from_where() {
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "a query changes nothing");
 
     assert!(s.query("glyphData.productionName", &json!({"glyphs": ["nosuchglyph"]})).is_err(), "an unknown glyph is refused");
+}
+
+#[test]
+fn glyph_data_records_give_composition_anchors_and_marks() {
+    let mut s = Session::with_document();
+    // The font lacks the accent: its default name is given.
+    assert_eq!(run(&mut s, "glyphData.lookup", json!({"name": "Aacute"}))["composition"], json!(["A", "acutecomb"]));
+    assert_eq!(run(&mut s, "glyphData.lookup", json!({"name": "A"}))["composition"], Value::Null);
+    // With the capital accent in the font, the composition is what Create Composite would use.
+    run(&mut s, "glyph.addGlyphs", json!({"text": "acutecomb.case"}));
+    assert_eq!(run(&mut s, "glyphData.lookup", json!({"name": "Aacute"}))["composition"], json!(["A", "acutecomb.case"]));
+
+    let custom = br#"<glyphData><glyph name="Aacute" unicode="00C1" category="Letter" decompose="A, gravecomb" anchors="top, bottom" marks="_top"/></glyphData>"#;
+    assert!(s.set_source_glyph_data(&[("GlyphData.xml", custom)]).unwrap().is_empty());
+    let r = run(&mut s, "glyphData.search", json!({"query": "Aacute", "limit": 100}));
+    let hit = r["results"].as_array().unwrap().iter().find(|r| r["name"] == "Aacute").unwrap();
+    assert_eq!((&hit["composition"], &hit["anchors"], &hit["marks"]), (&json!(["A", "gravecomb"]), &json!("top, bottom"), &json!("_top")));
+
+    let sorted = run(&mut s, "glyphData.search", json!({"query": "acute", "sortBy": "composition"}));
+    let keys: Vec<Option<String>> = sorted["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["composition"].as_array().map(|c| c.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")))
+        .collect();
+    assert!(keys.windows(2).all(|w| match (&w[0], &w[1]) {
+        (Some(a), Some(b)) => a <= b,
+        (None, Some(_)) => false,
+        _ => true,
+    }));
+    assert!(keys.first().unwrap().is_some() && keys.last().unwrap().is_none(), "records without a composition come last");
+}
+
+#[test]
+fn glyph_data_character_info_describes_one_character() {
+    let mut s = Session::with_document();
+    let a = run(&mut s, "glyphData.characterInfo", json!({"char": "Á"}));
+    assert_eq!((&a["codePoint"], &a["name"]), (&json!("00C1"), &json!("LATIN CAPITAL LETTER A WITH ACUTE")));
+    assert_eq!((&a["block"], &a["generalCategory"], &a["script"]), (&json!("Latin-1 Supplement"), &json!("Lu"), &json!("Latin")));
+    assert_eq!(a["decompositions"], json!({"canonical": ["0041", "0301"], "full": ["0041", "0301"]}));
+    assert_eq!(a["glyphs"], json!([]));
+
+    let unassigned = run(&mut s, "glyphData.characterInfo", json!({"unicode": "0378"}));
+    assert_eq!((&unassigned["name"], &unassigned["generalCategory"]), (&Value::Null, &json!("Cn")));
+    assert_eq!(unassigned["decompositions"], json!({"canonical": null, "full": null}));
+    let private = run(&mut s, "glyphData.characterInfo", json!({"unicode": "E000"}));
+    assert_eq!((&private["block"], &private["generalCategory"]), (&json!("Private Use Area"), &json!("Co")));
+
+    // A glyph with two code points is described by the first; both find it.
+    s.edit("two code points", |f| {
+        f.glyph_mut("A").unwrap().unicodes = vec![0x41, 0x391];
+        Ok(())
+    })
+    .unwrap();
+    let both = run(&mut s, "glyphData.characterInfo", json!({"glyph": "A"}));
+    assert_eq!((&both["codePoint"], &both["codePoints"], &both["glyphs"]), (&json!("0041"), &json!(["0041", "0391"]), &json!(["A"])));
+    assert_eq!(run(&mut s, "glyphData.characterInfo", json!({"unicode": "0391"}))["glyphs"], json!(["A"]));
+
+    for bad in [
+        json!({}),
+        json!({"char": "ab"}),
+        json!({"unicode": "D800"}),
+        json!({"glyph": "nothing"}),
+        json!({"glyph": ".notdef"}),
+        json!({"char": "A", "glyph": "A"}),
+    ] {
+        refused(&mut s, "glyphData.characterInfo", bad);
+    }
+    // Without a document a character is still described.
+    assert_eq!(run(&mut Session::new(), "glyphData.characterInfo", json!({"char": "A"}))["glyphs"], json!([]));
 }

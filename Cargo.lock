@@ -2955,6 +2955,7 @@ dependencies = [
  "craft",
  "eframe",
  "glyphcraft-engine",
+ "glyphcraft-host",
  "glyphcraft-net",
  "glyphcraft-ui",
  "objc2-app-kit 0.3.2",
@@ -2998,9 +2999,9 @@ dependencies = [
 name = "glyphcraft-cli"
 version = "0.0.1"
 dependencies = [
- "base64 0.22.1",
  "glyphcraft-decompile",
  "glyphcraft-engine",
+ "glyphcraft-host",
  "glyphcraft-mcp",
  "glyphcraft-net",
  "glyphcraft-oracle",
@@ -3037,6 +3038,7 @@ dependencies = [
  "glyphcraft-hinting",
  "glyphcraft-imagery",
  "glyphcraft-interp",
+ "glyphcraft-io-ufo",
  "glyphcraft-model",
  "glyphcraft-pathops",
  "glyphcraft-spacing",
@@ -3086,6 +3088,7 @@ dependencies = [
  "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-container",
+ "glyphcraft-features",
  "glyphcraft-geom",
  "glyphcraft-hinting",
  "glyphcraft-imagery",
@@ -3160,6 +3163,7 @@ dependencies = [
  "skrifa 0.48.0",
  "thiserror 2.0.21",
  "toml",
+ "wat",
 ]
 
 [[package]]
@@ -3217,6 +3221,7 @@ dependencies = [
  "glyphcraft-geom",
  "glyphcraft-model",
  "glyphcraft-plist",
+ "glyphcraft-spacing",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -3229,6 +3234,7 @@ dependencies = [
  "glyphcraft-model",
  "miniz_oxide 0.8.9",
  "serde",
+ "serde_ignored",
  "serde_json",
  "thiserror 2.0.21",
 ]
@@ -3271,6 +3277,16 @@ dependencies = [
  "skrifa 0.48.0",
  "thiserror 2.0.21",
  "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-host"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-engine",
+ "glyphcraft-textlayout",
+ "serde_json",
 ]
 
 [[package]]
@@ -3492,6 +3508,7 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-pathops",
  "glyphcraft-plugins",
+ "glyphcraft-ttasm",
  "miniz_oxide 0.8.9",
  "read-fonts 0.45.0",
  "regex",
@@ -3554,6 +3571,7 @@ dependencies = [
  "glyphcraft-engine",
  "glyphcraft-geom",
  "glyphcraft-glyphquery",
+ "glyphcraft-host",
  "glyphcraft-io-pdf",
  "glyphcraft-model",
  "glyphcraft-render",
@@ -6455,6 +6473,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
+]
+
+[[package]]
+name = "serde_ignored"
+version = "0.1.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "115dffd5f3853e06e746965a20dcbae6ee747ae30b543d91b0e089668bb07798"
+dependencies = [
+ "serde",
+ "serde_core",
 ]
 
 [[package]]

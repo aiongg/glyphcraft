@@ -1,16 +1,17 @@
 //! Layout tables whose offsets overflow their fields: the restructuring fontTools tries before
 //! it gives up. Ported from fontTools' `otBase.BaseTTXConverter.compile` and
-//! `tryResolveOverflow`, and `otTables.fixLookupOverFlows`, `fixSubTableOverFlows` and
-//! `splitPairPos` (MIT).
+//! `tryResolveOverflow`, and `otTables.fixLookupOverFlows`, `fixSubTableOverFlows` and its
+//! `split…` functions (MIT).
 //!
 //! fontTools learns from each failed compile which lookup overflowed, promotes that lookup and
 //! the ones after it to extension lookups, and compiles again, one fix per pass. Here a GSUB or
 //! GPOS table that overflows is compiled once more with every lookup an extension lookup (GSUB
 //! type 7, GPOS type 9), whose subtables are laid out after everything else behind 32-bit
-//! offsets. When that still overflows, every pair-positioning subtable whose own tree overflows
-//! is halved, and its halves again, until each fits, as `splitPairPos` halves a subtable on each
-//! pass; each half gets an extension subtable of its own. Anything still overflowing is an error
-//! naming the table.
+//! offsets. When that still overflows, every subtable of a type `splitTable` lists (multiple,
+//! alternate and ligature substitution; single positioning of format 2, pair positioning and
+//! mark-to-base) whose own tree overflows is halved, and its halves again, until each fits; each
+//! half gets an extension subtable of its own. Anything still overflowing is an error naming the
+//! table.
 
 use std::collections::{HashMap, HashSet};
 
@@ -21,7 +22,7 @@ use crate::{Result, TablesError};
 
 use super::build::{self, el, val};
 
-/// How many times one pair-positioning subtable may be halved: 2^16 pieces outnumber the glyphs a
+/// How many times one subtable may be halved: 2^16 pieces outnumber the glyphs a
 /// coverage table can hold.
 const MAX_SPLIT_DEPTH: usize = 16;
 
@@ -29,29 +30,24 @@ const MAX_SPLIT_DEPTH: usize = 16;
 /// an offset overflows: GSUB and GPOS as fontTools restructures them, other tables not at all.
 pub(crate) fn compile(class: &str, element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Vec<u8>> {
     match build::compile_layout(class, element, ctx, font) {
-        Err(TablesError::Overflow(_)) => {}
+        Err(TablesError::Overflow(_)) if matches!(class, "GSUB" | "GPOS") => {}
         done => return done,
     }
-    let extension = match class {
-        "GSUB" => ("ExtensionSubst", 7),
-        "GPOS" => ("ExtensionPos", 9),
-        _ => return Err(TablesError::Overflow(format!("an offset in the '{class}' table does not fit its field"))),
-    };
+    let extension = if class == "GSUB" { ("ExtensionSubst", 7) } else { ("ExtensionPos", 9) };
     let mut promoted = element.clone();
     promote(&mut promoted, extension);
     match build::compile_layout(class, &promoted, ctx, font) {
         Err(TablesError::Overflow(_)) => {}
         done => return done,
     }
-    if class == "GPOS" && split_pair_pos(&mut promoted, ctx, font)? {
+    if split_overflowing(&mut promoted, extension.0, ctx, font)? {
         match build::compile_layout(class, &promoted, ctx, font) {
             Err(TablesError::Overflow(_)) => {}
             done => return done,
         }
     }
     Err(TablesError::Overflow(format!(
-        "an offset in the '{class}' table does not fit its field, even with every lookup an extension lookup{}",
-        if class == "GPOS" { " and its pair-positioning subtables split" } else { "" }
+        "an offset in the '{class}' table does not fit its field, even with every lookup an extension lookup and its subtables split"
     )))
 }
 
@@ -81,49 +77,194 @@ fn promote(table: &mut Element, (class, ext_type): (&str, i64)) {
     }
 }
 
-/// Halves every pair-positioning subtable of an extension lookup whose own tree overflows, until
-/// each piece fits or cannot be halved. Returns whether any subtable was split.
-fn split_pair_pos(table: &mut Element, ctx: &ReadContext, font: &SfntFont) -> Result<bool> {
+/// Halves every splittable subtable of an extension lookup whose own tree overflows, until each
+/// piece fits or cannot be halved. Returns whether any subtable was split.
+fn split_overflowing(table: &mut Element, extension: &str, ctx: &ReadContext, font: &SfntFont) -> Result<bool> {
     let mut changed = false;
     for lookup in lookups(table) {
         let children = std::mem::take(&mut lookup.children);
         let mut out = Vec::with_capacity(children.len());
         for child in children {
-            let pair = if child.name == "ExtensionPos" { child.children.iter().rev().find(|c| c.name == "PairPos").cloned() } else { None };
-            let Some(pair) = pair else {
+            let inner = if child.name == extension { child.children.iter().rev().find(|c| splitter(&c.name).is_some()).cloned() } else { None };
+            let Some(inner) = inner else {
+                out.push(child);
+                continue;
+            };
+            let (Some(split), Some(lookup_type)) = (splitter(&inner.name), build::lookup_type(&inner.name)) else {
                 out.push(child);
                 continue;
             };
             let mut pieces = Vec::new();
-            halve(pair, ctx, font, 0, &mut pieces)?;
+            halve(inner, split, ctx, font, 0, &mut pieces)?;
             if pieces.len() < 2 {
                 out.push(child);
                 continue;
             }
             changed = true;
-            out.extend(pieces.into_iter().map(|piece| wrap("ExtensionPos", 2, piece)));
+            out.extend(pieces.into_iter().map(|piece| wrap(extension, lookup_type, piece)));
         }
         lookup.children = out;
     }
     Ok(changed)
 }
 
-/// Pushes `pair`, or the pieces it halves into while it overflows, onto `pieces`.
-fn halve(pair: Element, ctx: &ReadContext, font: &SfntFont, depth: usize, pieces: &mut Vec<Element>) -> Result<()> {
-    if depth < MAX_SPLIT_DEPTH
-        && build::subtable_overflows("PairPos", &pair, ctx, font)?
-        && let Some((first, second)) = split_subtable(&pair)?
-    {
-        halve(first, ctx, font, depth + 1, pieces)?;
-        return halve(second, ctx, font, depth + 1, pieces);
+/// Gives the two halves of a subtable, or `None` when it cannot be halved.
+type Split = fn(&Element) -> Result<Option<(Element, Element)>>;
+
+/// How a subtable of element name `name` is halved (`splitTable`).
+fn splitter(name: &str) -> Option<Split> {
+    match name {
+        "MultipleSubst" => Some(split_entries),
+        "AlternateSubst" => Some(split_entries),
+        "LigatureSubst" => Some(split_entries),
+        "SinglePos" => Some(split_single_pos),
+        "PairPos" => Some(split_pair_pos),
+        "MarkBasePos" => Some(split_mark_base),
+        _ => None,
     }
-    pieces.push(pair);
+}
+
+/// Pushes `subtable`, or the pieces it halves into while it overflows, onto `pieces`.
+fn halve(subtable: Element, split: Split, ctx: &ReadContext, font: &SfntFont, depth: usize, pieces: &mut Vec<Element>) -> Result<()> {
+    if depth < MAX_SPLIT_DEPTH
+        && build::subtable_overflows(&subtable.name, &subtable, ctx, font)?
+        && let Some((first, second)) = split(&subtable)?
+    {
+        halve(first, split, ctx, font, depth + 1, pieces)?;
+        return halve(second, split, ctx, font, depth + 1, pieces);
+    }
+    pieces.push(subtable);
     Ok(())
+}
+
+/// `e` with other children.
+fn with_children(e: &Element, children: Vec<Element>) -> Element {
+    Element { name: e.name.clone(), attributes: e.attributes.clone(), children, text: String::new() }
+}
+
+/// `splitMultipleSubst`, `splitAlternateSubst` and `splitLigatureSubst`: each child is one
+/// covered glyph's entry, the last entry of a glyph the one that counts. The old form with a
+/// coverage and sequences is not split.
+fn split_entries(subtable: &Element) -> Result<Option<(Element, Element)>> {
+    if subtable.children.iter().any(|c| c.name == "Coverage" || c.name == "Sequence") {
+        return Ok(None);
+    }
+    let mut seen = HashSet::new();
+    let mut entries: Vec<Element> = subtable
+        .children
+        .iter()
+        .rev()
+        .filter(|c| c.attribute("in").or_else(|| c.attribute("glyph")).is_none_or(|g| seen.insert(g)))
+        .cloned()
+        .collect();
+    entries.reverse();
+    if entries.len() < 2 {
+        return Ok(None);
+    }
+    let second = entries.split_off(entries.len() / 2);
+    Ok(Some((with_children(subtable, entries), with_children(subtable, second))))
+}
+
+/// `splitSinglePos`: format 2 alone, one value record a covered glyph.
+fn split_single_pos(subtable: &Element) -> Result<Option<(Element, Element)>> {
+    if subtable.attribute("Format").map(int_lit).transpose()? != Some(2) {
+        return Ok(None);
+    }
+    let Some(coverage) = subtable.children.iter().rev().find(|c| c.name == "Coverage") else { return Ok(None) };
+    let values: Vec<&Element> = subtable.children.iter().filter(|c| c.name == "Value").collect();
+    let count = coverage.children.len();
+    if count < 2 || values.len() != count {
+        return Ok(None);
+    }
+    let half = |range: std::ops::Range<usize>| {
+        let glyphs = coverage.children.get(range.clone()).unwrap_or_default().to_vec();
+        let mut children = vec![with_children(coverage, glyphs)];
+        children.extend(subtable.children.iter().filter(|c| c.name != "Coverage" && c.name != "Value").cloned());
+        children.extend(values.get(range).unwrap_or_default().iter().map(|v| (*v).clone()));
+        with_children(subtable, children)
+    };
+    Ok(Some((half(0..count / 2), half(count / 2..count))))
+}
+
+/// The `value` of the child `name` of `e`, as a number.
+fn number(e: &Element, name: &str) -> Result<i64> {
+    let value = e.children.iter().find(|c| c.name == name).and_then(|c| c.attribute("value"));
+    int_lit(value.ok_or_else(|| TablesError::invalid(format!("a '{}' element without its '{name}'", e.name)))?)
+}
+
+/// `e` with its attribute `name` set to `value`, when it has one.
+fn renumbered(mut e: Element, name: &str, value: i64) -> Element {
+    for (attribute, old) in &mut e.attributes {
+        if attribute.as_str() == name {
+            *old = value.to_string();
+        }
+    }
+    e
+}
+
+/// `splitMarkBasePos`: the first half of the mark classes and their marks stay, the others move
+/// and are numbered from 0; both halves cover every base.
+fn split_mark_base(subtable: &Element) -> Result<Option<(Element, Element)>> {
+    let part = |name: &str| subtable.children.iter().rev().find(|c| c.name == name);
+    let (Some(coverage), Some(marks), Some(bases)) = (part("MarkCoverage"), part("MarkArray"), part("BaseArray")) else {
+        return Ok(None);
+    };
+    let records: Vec<&Element> = marks.children.iter().filter(|c| c.name == "MarkRecord").collect();
+    if coverage.children.len() != records.len() {
+        return Ok(None);
+    }
+    let classes = records.iter().map(|r| number(r, "Class")).collect::<Result<Vec<_>>>()?;
+    let count = classes.iter().max().map_or(0, |c| c.saturating_add(1));
+    if count < 2 {
+        return Ok(None);
+    }
+    let keep = count / 2;
+    let half = |second: bool| {
+        let shift = if second { keep } else { 0 };
+        let mut glyphs = Vec::new();
+        let mut kept = Vec::new();
+        for ((glyph, record), class) in coverage.children.iter().zip(&records).zip(&classes) {
+            if (*class >= keep) != second {
+                continue;
+            }
+            let mut record = (*record).clone();
+            for c in &mut record.children {
+                if c.name == "Class" {
+                    *c = renumbered(c.clone(), "value", class - shift);
+                }
+            }
+            glyphs.push(glyph.clone());
+            kept.push(record);
+        }
+        let base_records: Vec<Element> = bases
+            .children
+            .iter()
+            .map(|base| {
+                let anchors = base.children.iter().filter(|a| a.name == "BaseAnchor").enumerate().filter_map(|(order, a)| {
+                    let index = a.attribute("index").and_then(|i| int_lit(i).ok()).unwrap_or(i64::try_from(order).unwrap_or(i64::MAX));
+                    ((index >= keep) == second).then(|| renumbered(a.clone(), "index", index - shift))
+                });
+                with_children(base, anchors.collect())
+            })
+            .collect();
+        let children = subtable
+            .children
+            .iter()
+            .map(|c| match c.name.as_str() {
+                "MarkCoverage" => with_children(c, glyphs.clone()),
+                "MarkArray" => with_children(c, kept.clone()),
+                "BaseArray" => with_children(c, base_records.clone()),
+                _ => c.clone(),
+            })
+            .collect();
+        with_children(subtable, children)
+    };
+    Ok(Some((half(false), half(true))))
 }
 
 /// `splitPairPos`: the first half of a pair-positioning subtable's records and the second, each
 /// with the coverage of its own first glyphs; `None` for a subtable of one record.
-fn split_subtable(pair: &Element) -> Result<Option<(Element, Element)>> {
+fn split_pair_pos(pair: &Element) -> Result<Option<(Element, Element)>> {
     let format = match pair.attribute("Format") {
         Some(f) => int_lit(f)?,
         None => return Ok(None),

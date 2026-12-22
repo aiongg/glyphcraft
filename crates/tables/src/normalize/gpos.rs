@@ -46,16 +46,21 @@ pub(super) fn print(
     let script_list = table.script_list().map_err(read_err("GPOS's script list"))?;
     let feature_list = table.feature_list().map_err(read_err("GPOS's feature list"))?;
     let lang_systems = rules::get_lang_systems(&script_list, &feature_list, budget)?;
-    let lookup_rules = get_lookup_rules(&table.lookup_list().map_err(read_err("GPOS's lookup list"))?, &resolver, budget)?;
+    let lookup_list = table.lookup_list().map_err(read_err("GPOS's lookup list"))?;
+    let lookup_count = lookup_list.lookups().len();
+    let lookup_rules = get_lookup_rules(&lookup_list, &resolver, budget)?;
 
     for sys in &lang_systems {
         out.put(format_args!("\n"))?;
         sys.print_header(out)?;
-        let pairpos = lookup_rules.pairpos_rules(&sys.lookups, budget)?;
-        let markmark = normalize_mark_lookups(&lookup_rules.markmark, &sys.lookups, budget)?;
-        let markbase = normalize_mark_lookups(&lookup_rules.markbase, &sys.lookups, budget)?;
-        let markliga = normalize_mark_lookups(&lookup_rules.markliga, &sys.lookups, budget)?;
-        let cursive = lookup_rules.cursive_rules(&sys.lookups, budget)?;
+        // Every group looks at every lookup, also at those without rules.
+        budget.charge(lookup_count)?;
+        let lookups: HashSet<u16> = sys.lookups.iter().copied().collect();
+        let pairpos = lookup_rules.pairpos_rules(&lookups, budget)?;
+        let markmark = normalize_mark_lookups(&lookup_rules.markmark, &lookups, budget)?;
+        let markbase = normalize_mark_lookups(&lookup_rules.markbase, &lookups, budget)?;
+        let markliga = normalize_mark_lookups(&lookup_rules.markliga, &lookups, budget)?;
+        let cursive = lookup_rules.cursive_rules(&lookups, budget)?;
 
         let sets = mark_glyph_sets.as_ref();
         print_rules(out, "PairPos", &pairpos, names, sets)?;
@@ -129,6 +134,11 @@ impl ResolvedValueRecord {
         (self.y_advance.is_zero() && self.y_placement.is_zero() && self.x_placement.is_zero()).then_some(&self.x_advance)
     }
 
+    /// How many values at master locations the record holds.
+    fn master_values(&self) -> usize {
+        [&self.x_advance, &self.y_advance, &self.x_placement, &self.y_placement].iter().map(|v| v.master_values()).sum()
+    }
+
     fn is_zero(&self) -> bool {
         self.y_advance.is_zero() && self.x_advance.is_zero() && self.y_placement.is_zero() && self.x_placement.is_zero()
     }
@@ -188,7 +198,7 @@ type GroupKey = (GlyphId16, (LookupFlag, Option<u16>), ResolvedValueRecord, Reso
 impl LookupRules {
     /// The pair rules of `lookups`: values for the same pair add up across lookups, then pairs
     /// with the same first glyph and values are printed as one rule.
-    fn pairpos_rules<'a>(&'a self, lookups: &[u16], budget: &mut Budget) -> Result<Vec<SingleRule<'a, PairPosRule>>> {
+    fn pairpos_rules<'a>(&'a self, lookups: &HashSet<u16>, budget: &mut Budget) -> Result<Vec<SingleRule<'a, PairPosRule>>> {
         // Every `second` here is a single glyph, so the key's ordering agrees with its equality.
         let mut pairmap: BTreeMap<PairKey, SingleRule<'a, PairPosRule>> = BTreeMap::new();
         for rule in self.pairpos.iter().filter(|l| lookups.contains(&l.lookup_id)).flat_map(Lookup::iter) {
@@ -218,7 +228,7 @@ impl LookupRules {
 
     /// The cursive rules of `lookups`: a later lookup's entry and exit for a glyph replace an
     /// earlier one's.
-    fn cursive_rules<'a>(&'a self, lookups: &[u16], budget: &mut Budget) -> Result<Vec<SingleRule<'a, CursivePosRule>>> {
+    fn cursive_rules<'a>(&'a self, lookups: &HashSet<u16>, budget: &mut Budget) -> Result<Vec<SingleRule<'a, CursivePosRule>>> {
         let mut rules = BTreeMap::new();
         for rule in self.cursive.iter().filter(|l| lookups.contains(&l.lookup_id)).flat_map(Lookup::iter) {
             budget.charge(1)?;
@@ -232,7 +242,7 @@ impl LookupRules {
 /// lookup that has it.
 fn normalize_mark_lookups<'a>(
     all: &'a [Lookup<MarkAttachmentRule>],
-    ids: &[u16],
+    ids: &HashSet<u16>,
     budget: &mut Budget,
 ) -> Result<Vec<SingleRule<'a, MarkAttachmentRule>>> {
     let lookups: Vec<&Lookup<MarkAttachmentRule>> = all.iter().filter(|l| ids.contains(&l.lookup_id)).collect();
@@ -248,7 +258,7 @@ fn normalize_mark_lookups<'a>(
     let mut result = Vec::new();
     for (i, lookup) in lookups.iter().enumerate() {
         for mut rule in lookup.iter() {
-            let to_remove: Vec<GlyphId16> =
+            let to_remove: HashSet<GlyphId16> =
                 rule.rule().iter_base_mark_pairs().filter(|pair| last_seen.get(pair) != Some(&i)).map(|pair| pair.1).collect();
             budget.charge(to_remove.len().saturating_add(1))?;
             if to_remove.is_empty() || rule.rule_mut().remove_marks(&to_remove) {
@@ -269,23 +279,28 @@ fn get_lookup_rules(lookups: &PositionLookupList<'_>, resolver: &Resolver<'_>, b
         let mark_filter_id = if flag.contains(LookupFlag::USE_MARK_FILTERING_SET) { lookup.mark_filtering_set() } else { None };
         match lookup.subtables().map_err(read_err("a GPOS lookup's subtables"))? {
             PositionSubtables::Pair(subs) => {
+                budget.charge(subs.len())?;
                 let subs: Vec<_> = subs.iter().filter_map(|s| s.ok()).collect();
                 // The oracle keeps no mark filtering set for pair lookups.
                 result.pairpos.push(Lookup::new(id, get_pairpos_rules(&subs, resolver, budget)?, flag, None));
             }
             PositionSubtables::MarkToBase(subs) => {
+                budget.charge(subs.len())?;
                 let subs: Vec<_> = subs.iter().filter_map(|s| s.ok()).collect();
                 result.markbase.push(Lookup::new(id, get_mark_base_rules(&subs, resolver, budget)?, flag, mark_filter_id));
             }
             PositionSubtables::MarkToMark(subs) => {
+                budget.charge(subs.len())?;
                 let subs: Vec<_> = subs.iter().filter_map(|s| s.ok()).collect();
                 result.markmark.push(Lookup::new(id, get_mark_mark_rules(&subs, resolver, budget)?, flag, mark_filter_id));
             }
             PositionSubtables::MarkToLig(subs) => {
+                budget.charge(subs.len())?;
                 let subs: Vec<_> = subs.iter().filter_map(|s| s.ok()).collect();
                 result.markliga.push(Lookup::new(id, get_mark_liga_rules(&subs, resolver, budget)?, flag, mark_filter_id));
             }
             PositionSubtables::Cursive(subs) => {
+                budget.charge(subs.len())?;
                 let subs: Vec<_> = subs.iter().filter_map(|s| s.ok()).collect();
                 result.cursive.push(Lookup::new(id, get_cursive_rules(&subs, resolver, budget)?, flag, mark_filter_id));
             }
@@ -342,6 +357,7 @@ fn append_pairpos_f1_rules(
     let err = read_err("a pair positioning subtable");
     let coverage = subtable.coverage().map_err(&err)?;
     for (gid1, pairset) in coverage.iter().zip(subtable.pair_sets().iter()) {
+        budget.charge(1)?;
         let pairset = pairset.map_err(&err)?;
         for record in pairset.pair_value_records().iter() {
             let record = record.map_err(&err)?;
@@ -350,9 +366,9 @@ fn append_pairpos_f1_rules(
             if !seen.insert((gid1, gid2)) {
                 continue;
             }
-            budget.keep_pair_rule()?;
             let record1 = ResolvedValueRecord::new(record.value_record1(), resolver, budget)?;
             let record2 = ResolvedValueRecord::new(record.value_record2(), resolver, budget)?;
+            budget.keep_pair_rule(record1.master_values() + record2.master_values())?;
             result.push(PairPosRule { first: gid1, second: gid2.into(), record1, record2 });
         }
     }
@@ -388,6 +404,7 @@ fn append_pairpos_f2_rules(
     }
     let class1_records = subtable.class1_records();
     for gid1 in coverage.iter() {
+        budget.charge(1)?;
         let class1_record = class1_records.get(usize::from(class1.get(gid1))).map_err(&err)?;
         for (c2, class2_record) in class1_record.class2_records().iter().enumerate() {
             let class2_record = class2_record.map_err(&err)?;
@@ -403,7 +420,6 @@ fn append_pairpos_f2_rules(
                 if !seen.insert((gid1, gid2)) {
                     continue;
                 }
-                budget.keep_pair_rule()?;
                 let (record1, record2) = match &resolved {
                     Some(r) => r.clone(),
                     None => {
@@ -412,6 +428,7 @@ fn append_pairpos_f2_rules(
                         r
                     }
                 };
+                budget.keep_pair_rule(record1.master_values() + record2.master_values())?;
                 result.push(PairPosRule { first: gid1, second: gid2.into(), record1, record2 });
             }
         }
@@ -469,7 +486,7 @@ impl MarkAttachmentRule {
     }
 
     /// Removes `marks`; true when some remain.
-    fn remove_marks(&mut self, marks: &[GlyphId16]) -> bool {
+    fn remove_marks(&mut self, marks: &HashSet<GlyphId16>) -> bool {
         self.marks.retain(|_, v| {
             v.remove_glyphs(marks);
             !v.is_empty()
@@ -493,7 +510,9 @@ fn get_mark_base_rules(subtables: &[MarkBasePosFormat1<'_>], resolver: &Resolver
         let mark_array = sub.mark_array().map_err(&err)?;
         let mark_records = mark_array.mark_records();
         let marks_by_index = mark_glyphs(sub.mark_coverage().map_err(&err)?);
+        budget.charge(marks_by_index.len())?;
         for (base_ix, base_glyph) in sub.base_coverage().map_err(&err)?.iter().enumerate() {
+            budget.charge(1)?;
             let base_record = base_records.get(base_ix).map_err(&err)?;
             for (anchor_ix, base_anchor) in base_record.base_anchors(base_array.offset_data()).iter().enumerate() {
                 let Some(base_anchor) = base_anchor else { continue };
@@ -508,6 +527,7 @@ fn get_mark_base_rules(subtables: &[MarkBasePosFormat1<'_>], resolver: &Resolver
                     if !seen.insert((base_glyph, mark_glyph)) {
                         continue;
                     }
+                    budget.keep_mark_pair()?;
                     let mark_anchor = ResolvedAnchor::new(&mark_record.mark_anchor(mark_array.offset_data()).map_err(&err)?, resolver, budget)?;
                     marks.entry(mark_anchor).or_insert_with(|| GlyphSet::from(mark_glyph)).add(mark_glyph);
                 }
@@ -528,7 +548,9 @@ fn get_mark_mark_rules(subtables: &[MarkMarkPosFormat1<'_>], resolver: &Resolver
         let mark_array = sub.mark1_array().map_err(&err)?;
         let mark_records = mark_array.mark_records();
         let marks_by_index = mark_glyphs(sub.mark1_coverage().map_err(&err)?);
+        budget.charge(marks_by_index.len())?;
         for (base_ix, base_glyph) in sub.mark2_coverage().map_err(&err)?.iter().enumerate() {
+            budget.charge(1)?;
             let base_record = base_records.get(base_ix).map_err(&err)?;
             for (anchor_ix, base_anchor) in base_record.mark2_anchors(base_array.offset_data()).iter().enumerate() {
                 let Some(base_anchor) = base_anchor else { continue };
@@ -543,6 +565,7 @@ fn get_mark_mark_rules(subtables: &[MarkMarkPosFormat1<'_>], resolver: &Resolver
                     if !seen.insert((base_glyph, mark_glyph)) {
                         continue;
                     }
+                    budget.keep_mark_pair()?;
                     let mark_anchor = ResolvedAnchor::new(&mark_record.mark_anchor(mark_array.offset_data()).map_err(&err)?, resolver, budget)?;
                     marks.entry(mark_anchor).or_insert_with(|| GlyphSet::from(mark_glyph)).add(mark_glyph);
                 }
@@ -565,7 +588,9 @@ fn get_mark_liga_rules(subtables: &[MarkLigPosFormat1<'_>], resolver: &Resolver<
         let mark_records = mark_array.mark_records();
         let mark_count = usize::from(sub.mark_class_count());
         let marks_by_index = mark_glyphs(sub.mark_coverage().map_err(&err)?);
+        budget.charge(marks_by_index.len())?;
         for (lig_ix, lig_glyph) in sub.ligature_coverage().map_err(&err)?.iter().enumerate() {
+            budget.charge(mark_count.saturating_add(1))?;
             let lig_attach = lig_tables.get(lig_ix).map_err(&err)?;
             for anchor_ix in 0..mark_count {
                 let mut comp_anchors = Vec::new();
@@ -585,6 +610,7 @@ fn get_mark_liga_rules(subtables: &[MarkLigPosFormat1<'_>], resolver: &Resolver<
                         continue;
                     }
                     let Some(&mark_glyph) = marks_by_index.get(mark_ix) else { continue };
+                    budget.keep_mark_pair()?;
                     let mark_anchor = ResolvedAnchor::new(&mark_record.mark_anchor(mark_array.offset_data()).map_err(&err)?, resolver, budget)?;
                     marks.entry(mark_anchor).or_insert_with(|| GlyphSet::from(mark_glyph)).add(mark_glyph);
                 }

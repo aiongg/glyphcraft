@@ -18,8 +18,8 @@ fn code_edit_indents_the_touched_lines_and_reports_utf16() {
     assert_eq!(e["insert"], "\t😀\n\tb");
     assert_eq!(e["replace"], json!([0, 3]));
     assert_eq!(e["replaceUtf16"], json!([0, 4]));
-    assert_eq!(e["select"], json!([0, 6]));
-    assert_eq!(e["selectUtf16"], json!([0, 7]));
+    assert_eq!(e["select"], json!([0, 5]));
+    assert_eq!(e["selectUtf16"], json!([0, 6]));
     let r = run(&mut s, "text.codeEdit", json!({"text": "a", "selection": [0, 0], "op": "outdent"}));
     assert!(r["edit"].is_null());
     let r = run(&mut s, "text.codeEdit", json!({"text": "\tsub a by b;", "selection": [5, 5], "op": "newLine"}));

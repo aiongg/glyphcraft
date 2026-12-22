@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, Instance, Layer, Master, Node, NodeKind, Path, Shape};
 
+use glyphcraft_geom::contour_match::min_cost_matching;
+
 use super::*;
 use crate::{AuditContext, AuditServices, CompatibilityReport, Config, LayerReport, NoServices, Unavailable, audit_glyph, audit_source, find};
 

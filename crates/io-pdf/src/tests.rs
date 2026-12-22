@@ -235,6 +235,23 @@ fn pdf_crop_box_rotation_and_fit_em_place_the_page() {
 }
 
 #[test]
+fn a_page_in_larger_units_is_read_in_points() {
+    let page = |unit: Object, rotate: i64| {
+        let keys = dictionary! { "MediaBox" => ints(&[0, 0, 100, 50]), "UserUnit" => unit, "Rotate" => rotate };
+        save(document(&[b"0 0 10 10 re f"], Dictionary::new(), keys, false))
+    };
+    let doubled = page(Object::Real(2.0), 0);
+    let out = read_pdf(&doubled, Placement::Origin).unwrap();
+    assert_eq!(out.page_box, Some([0.0, 0.0, 200.0, 100.0]));
+    assert_eq!(nodes(&out.paths[0]), vec![(0.0, 0.0, Line), (20.0, 0.0, Line), (20.0, 20.0, Line), (0.0, 20.0, Line)]);
+    assert_eq!(page_size(&doubled).unwrap(), (200.0, 100.0));
+    assert_eq!(page_size(&page(Object::Integer(3), 90)).unwrap(), (150.0, 300.0));
+    for bad in [Object::Integer(0), Object::Integer(-2), Object::Integer(1_000_000), name("Two")] {
+        assert_eq!(page_size(&page(bad, 0)).unwrap(), (100.0, 50.0));
+    }
+}
+
+#[test]
 fn pdf_hostile_input_fails_with_a_message() {
     assert_eq!(err(b"%!PS-Adobe-3.0\n"), PdfError::NotPdf);
     assert_eq!(err(&one_page(&format!("{}0 0 10 10 re f", "q ".repeat(MAX_PDF_DEPTH + 1)))), PdfError::TooDeep);
@@ -664,4 +681,40 @@ fn pdf_hostile_images_are_left_out_or_refused() {
     for end in (0..whole.len()).step_by(37) {
         let _ = render_pdf(&whole[..end], 1.0, 1 << 20);
     }
+}
+
+#[test]
+fn a_form_that_leaves_its_states_unbalanced_does_not_move_what_follows() {
+    // One form saves more states than it restores, the other restores more than it saved.
+    for form in ["q 1 0 0 1 50 50 cm q 1 0 0 1 9 9 cm", "Q Q Q"] {
+        let mut doc = document(&[b"q 1 0 0 1 10 0 cm /F Do 0 0 20 20 re f Q 0 0 5 5 re f"], Dictionary::new(), Dictionary::new(), false);
+        let id = doc.add_object(stream(dictionary! { "Type" => name("XObject"), "Subtype" => name("Form") }, form.as_bytes(), false));
+        set_resources(&mut doc, dictionary! { "XObject" => dictionary! { "F" => id } });
+        let out = read_pdf(&save(doc), Placement::Origin).unwrap();
+        let lefts: Vec<f64> = out.paths.iter().map(|p| p.nodes.iter().map(|n| n.x).fold(f64::MAX, f64::min)).collect();
+        assert_eq!(lefts, vec![10.0, 0.0], "{form}");
+    }
+}
+
+#[test]
+fn a_spot_colour_is_drawn_as_ink() {
+    let resources = dictionary! {
+        "ColorSpace" => dictionary! { "Spot" => vec![name("Separation"), name("Black"), name("DeviceGray"), Object::Null] }
+    };
+    let pixel = |content: &str| {
+        let page = save(document(&[content.as_bytes()], resources.clone(), Dictionary::new(), false));
+        let r = render_pdf_page(&page, 0, 1.0, 1 << 20).unwrap();
+        r.image.pixels[..4].to_vec()
+    };
+    assert_eq!(pixel("/Spot cs 1 scn 0 0 200 200 re f"), [0, 0, 0, 255]);
+    assert_eq!(pixel("/Spot cs 0 scn 0 0 200 200 re f"), [255, 255, 255, 255]);
+    assert_eq!(pixel("1 g /Spot cs 0 0 200 200 re f"), [0, 0, 0, 255], "a new space starts at full ink");
+    assert_eq!(pixel("/Spot cs 1 g 0 0 200 200 re f"), [255, 255, 255, 255], "`g` leaves the space");
+}
+
+#[test]
+fn a_crop_box_ends_at_the_media_box() {
+    let page = |crop: &[i64]| save(document(&[b"0 0 10 10 re f"], Dictionary::new(), dictionary! { "CropBox" => ints(crop) }, false));
+    assert_eq!(page_size(&page(&[-50, 100, 500, 900])).unwrap(), (200.0, 100.0));
+    assert_eq!(page_size(&page(&[300, 300, 400, 400])).unwrap(), (200.0, 200.0), "a crop box outside the media box says nothing");
 }

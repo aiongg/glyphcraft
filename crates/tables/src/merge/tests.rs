@@ -199,6 +199,24 @@ fn glyph_merge_takes_only_mapped_glyphs_under_their_new_names() {
     assert!(e.to_string().contains("layout"), "{e}");
 }
 
+/// Two CFF fonts with the same `.notdef`, `space` and `A` whose Private DICTs state the widths
+/// differently share those glyphs; a different `A` is refused.
+#[test]
+fn identical_cff_glyphs_are_shared_whatever_width_values_their_fonts_use() {
+    let font = |glyphs: &[(&str, u32, f64)]| built(&source("Same Sans", glyphs, false), CompileFlavour::Cff);
+    let one = font(&[("A", 0x41, 600.0), ("B", 0x42, 610.0), ("C", 0x43, 620.0)]);
+    let two = font(&[("A", 0x41, 600.0), ("X", 0x58, 900.0), ("Y", 0x59, 910.0), ("Z", 0x5A, 910.0)]);
+    let widths = |f: &SfntFont| cff_table(f).widths(0);
+    assert_ne!(widths(&one), widths(&two), "the fonts must state their widths differently");
+    let options = MergeOptions { duplicates: Some(Duplicates::Error), layout: Some(LayoutMode::Drop), ..MergeOptions::default() };
+    let result = merge_with_report(&[one.clone(), two], &options).unwrap();
+    assert_eq!(result.glyphs.len(), glyph_names(&one).unwrap().len() + 3);
+
+    let wider = font(&[("A", 0x41, 640.0)]);
+    let e = merge(&[one, wider], &options).unwrap_err();
+    assert!(e.to_string().contains("`A`"), "{e}");
+}
+
 #[test]
 fn a_composite_needs_its_components_in_the_map() {
     let mut f = source("Comp Sans", &[("A", 0x41, 600.0), ("acute", 0xB4, 300.0)], false);
@@ -788,4 +806,58 @@ fn a_name_keyed_merge_takes_the_header_name_and_a_hint_fonts_values() {
 
     let e = merge(&[first(), second()], &MergeOptions { ps_name: Some("X".into()), ..MergeOptions::default() }).unwrap_err();
     assert!(e.to_string().contains("CFF"), "{e}");
+}
+
+/// fontTools' `test_merge_OS2_mixed_versions` (`merge_test.py`, MIT License): the merged `OS/2`
+/// has the higher version and its length.
+#[test]
+fn os2_tables_of_different_versions_merge_to_the_higher_one() {
+    let at_version = |mut font: SfntFont, version: u16| {
+        let mut os2 = font.get(*b"OS/2").unwrap().to_vec();
+        os2.resize(
+            match version {
+                0 => 78,
+                1 => 86,
+                2..=4 => 96,
+                _ => 100,
+            },
+            0,
+        );
+        os2[..2].copy_from_slice(&version.to_be_bytes());
+        font.insert(*b"OS/2", os2);
+        font
+    };
+    for one in 0..=5u16 {
+        for two in 0..=5u16 {
+            let merged = merge(&[at_version(first(), one), at_version(second(), two)], &MergeOptions::default()).unwrap();
+            let os2 = merged.get(*b"OS/2").unwrap();
+            assert_eq!(u16::from_be_bytes([os2[0], os2[1]]), one.max(two), "{one} and {two}");
+            assert_eq!(
+                os2.len(),
+                match one.max(two) {
+                    0 => 78,
+                    1 => 86,
+                    2..=4 => 96,
+                    _ => 100,
+                },
+                "{one} and {two}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cmap_group_past_unicode_gives_no_code_point_past_it() {
+    let mut font = first();
+    let a = u32::from(gid(&font, "A"));
+    // One (3, 10) format 12 subtable: a group that claims every code point from U+10FFFE on.
+    let mut table: Vec<u8> = [0u16, 1, 3, 10, 0, 12, 12, 0].iter().flat_map(|w| w.to_be_bytes()).collect();
+    for word in [28u32, 0, 1, 0x10_FFFE, u32::MAX, a] {
+        table.extend(word.to_be_bytes());
+    }
+    font.insert(*b"cmap", table);
+    let merged = merge(&[font], &MergeOptions::default()).unwrap();
+    let mapped: Vec<u32> = cmap_of(&merged).into_keys().collect();
+    assert!(mapped.contains(&0x10_FFFE), "{mapped:x?}");
+    assert!(mapped.iter().all(|c| *c <= 0x10_FFFF), "{} mappings", mapped.len());
 }

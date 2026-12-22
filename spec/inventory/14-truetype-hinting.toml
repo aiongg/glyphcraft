@@ -125,6 +125,26 @@ guesses = ["Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps fla
 notes = "Facts from the ttfautohint manual and black-box runs (M10 planning pass): it accepts TrueType outlines only; it replaces cvt, fpgm and prep, always writes gasp with one record (65535: all four bits), removes hdmx, LTSH and VDMX and puts a dummy DSIG; on Oswald Italic it instructed 339 of 555 glyphs and none of the composites; on a static Inter (2,937 glyphs) it takes 0.09 s; rehinting a dehinted font with a later 1.8.4 build gave identical bytecode sizes, so it can serve as a byte-level oracle. fontmake runs it only for TrueType output, with -a or when an instance carries TTFAutohint options. M10.52b: overshoots show from half a pixel in an autohinted build unless TTFOvershootSuppressionBelowPPM is set. The rule is fitted to ttfautohint 1.8.4.16's rows on synthetic fonts (overshoots of 10 to 60 units at 2,000 per em, 8 to 200 PPM): the zone's overshoot at the size, scaled by the x-height factor, shows as nothing under 1/2 pixel, as 1/2 pixel from 1/2 and as 1 pixel from 3/4; above that ttfautohint switches the zone off and rounds the edges one by one, which puts the round extreme a whole number of pixels past the row. A round extreme past half of the zone's size takes the overshoot, all of them alike; nearer ones, and flat extremes, stay on the row."
 observe = ["T3: export a TTF with Autohint on from a font whose glyphs carry TrueType instructions; render a hinted glyph at 12 PPM and note whether the manual instructions or the autohinter's result shows."]
 
+[[command]]
+id = "autohint.tt.runFont"
+label = "Autohint TrueType Font File"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, face?: number|name, glyphs?: [names], excludeGlyphs?: [names], options?: string, controlInstructions?: string, zones?: [{name?, position, size}], stems?: [{name?, width}], dryRun?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+area = "hinting-tt"
+milestone = "M10"
+summary = "Runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font, ttfautohint's main use: each simple glyph is hinted on its own points, which keep their places and numbers, and the font is written again with new glyph programs, cvt, fpgm, prep, gasp and maxp limits, without hdmx, LTSH and VDMX, and with every other table unchanged. The TTFAutohint options and control instructions apply as in an autohinted export."
+ref = "ttfautohint manual; TrueType Hinting › Autohinting; fontmake -a (ttfautohint on the built font)"
+status = "inferred"
+guesses = [
+  "The zones come from the font's Latin letters: the baseline, x-height, cap height, ascender and descender, each from the median flat edge to the median round edge of the largest cluster of its letters. The letters of the x-height and the cap height are those the ttfautohint manual lists; those of the other three zones are our choice.",
+  "A glyph that is not selected keeps its program when the font programs stay the same or the program does not use them; else the program is removed with a warning, since it would call functions of an fpgm that is gone. ttfautohint has no glyph selection.",
+  "A run without Detailed Info removes the version note an earlier run left, and the family suffix is not added to a family name that already ends with it, so hinting a file twice gives the same file.",
+  "A DSIG table keeps its bytes, as every other table does, although its signature no longer matches the file; ttfautohint writes an empty one.",
+]
+notes = "P12.layout.4, crates/engine/src/cmd/autohint_tt_font.rs, crates/tables/src/patch/autohint_tt.rs and autohint_outlines in crates/compile/src/tt_hints.rs, which the export shares. The standard stem width is measured on o as in an export; zones and stems replace the measured values, and a zone named xHeight scales the others. Composites keep their components; with Hint Composites the selected ones become contours first. Dehint removes the programs and the hinting tables and keeps gasp. head flags bits 2 and 3 are set. A variable font is refused, and so is a font with fsType bit 1 unless Ignore Restrictions is on. An extreme at an implied on-curve point is hinted through the two off-curve points beside it, here and in an export."
+
 [[behavior]]
 id = "autohint.tt.option.hintingRange"
 area = "hinting-tt"
@@ -210,7 +230,7 @@ milestone = "M10"
 summary = "Symbol font (ttfautohint symbol) makes the autohinter accept a font in which it finds no standard character for any script, using default stem values. Ignore restrictions (ignore-restrictions) lets it process a font whose OS/2 fsType has bit 1 set."
 ref = "Appendix › Custom Parameters › TTFAutohint options; ttfautohint 1.8 --help"
 status = "handbook"
-notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). The built-in autohinter never refuses a font for lacking standard characters; Symbol font makes it take the fallback stem width, not the letter o's, as the standard width of a master without horizontal TT stems. An autohinted TrueType export of a font with fsType bit 1 gets no TrueType hinting and a warning, unless Ignore Restrictions is on (M10.38)."
+notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). The built-in autohinter never refuses a font for lacking standard characters; Symbol font makes it take the fallback stem width, not the letter o's, as the standard width of a master without horizontal TT stems. An autohinted TrueType export of a font with fsType bit 1 gets no TrueType hinting and a warning, unless Ignore Restrictions is on (M10.38); autohint.tt.runFont refuses such a font."
 guesses = ["A font the autohinter refuses for its fsType is exported unhinted with a warning; whether the reference app stops the export is not documented. autohint.tt.run and hint.tt.autohintGlyph, which work on the source, are not refused."]
 observe = ["T3: set fsType to Restricted License (bit 1) in a font, export a TTF with Autohint on, and note whether the export stops, warns or writes a font, and whether the font has glyph programs."]
 
@@ -221,7 +241,7 @@ milestone = "M10"
 summary = "Dehint (ttfautohint dehint) removes all hinting and overrides every other option; meant for testing."
 ref = "Appendix › Custom Parameters › TTFAutohint options; ttfautohint 1.8 --help"
 status = "handbook"
-notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). Applied (M10.21): the export writes no TrueType hinting, and autohint.tt.run stores no instruction."
+notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). Applied (M10.21): the export writes no TrueType hinting, and autohint.tt.run stores no instruction. autohint.tt.runFont removes the hinting of the font."
 
 [[behavior]]
 id = "autohint.tt.option.info"
@@ -261,7 +281,7 @@ milestone = "M10"
 summary = "The control instructions are lines of text, one instruction each, starting with one or more comma-separated production glyph names: left or right with point indexes and an optional offset (force a segment direction), nodir with point indexes, and touch or point with point indexes, an x shift and/or a y shift and @ with pixel sizes (single sizes, ranges with a hyphen, comma lists). Omitted offsets are 0; lines starting with # are comments; each keyword may be shortened to its first letter."
 ref = "Appendix › Custom Parameters › TTFAutohint control instructions; TrueType Hinting › Show Point Indexes"
 status = "handbook"
-notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). The handbook bounds the shifts to 0.0 to 1.0; the ttfautohint manual is the place to check whether negative shifts are allowed. The ttfautohint manual (Control Instructions, read as public user documentation) adds what the handbook leaves out: an optional font index first; glyphs by name or index; style assignment (script feature @ glyphs) and stem widths (script feature width …) forms; left and right take optional (left, right) offsets in font units; nodir makes points weak and takes no sizes; touch acts before and point after IUP; shifts are pixels from −1.0 to 1.0 in eighths and sizes 6 to 53 PPM; entries end at a semicolon or a line end, a trailing backslash continues a line, and later entries override earlier ones. GlyphCraft parses the manual's full grammar. H10.tt.1: a glyph is a name, an index (decimal, octal after 0, hexadecimal after 0x, as the manual writes them) or a first-last range of names or indexes; an export counts indexes in the compiled glyph order, Autohint in the font's export order with .notdef first, and an index or range that names no glyph is warned about and left out. The manual's style features (c2cp, c2sc, ordn, pcap, sinf, smcp, subs, sups, titl) each form a style per script: `latn smcp @ a.sc, b.sc` hints those glyphs with zones measured on them and `latn smcp width 40` gives them that stem width (crates/hinting/src/tt_styles.rs)."
+notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). The handbook bounds the shifts to 0.0 to 1.0; the ttfautohint manual is the place to check whether negative shifts are allowed. The ttfautohint manual (Control Instructions, read as public user documentation) adds what the handbook leaves out: an optional font index first; glyphs by name or index; style assignment (script feature @ glyphs) and stem widths (script feature width …) forms; left and right take optional (left, right) offsets in font units; nodir makes points weak and takes no sizes; touch acts before and point after IUP; shifts are pixels from −1.0 to 1.0 in eighths and sizes 6 to 53 PPM; entries end at a semicolon or a line end, a trailing backslash continues a line, and later entries override earlier ones. GlyphCraft parses the manual's full grammar. H10.tt.1: a glyph is a name, an index (decimal, octal after 0, hexadecimal after 0x, as the manual writes them) or a first-last range of names or indexes; an export counts indexes in the compiled glyph order, Autohint in the font's export order with .notdef first, and an index or range that names no glyph is warned about and left out. The manual's style features (c2cp, c2sc, ordn, pcap, sinf, smcp, subs, sups, titl) each form a style per script: `latn smcp @ a.sc, b.sc` hints those glyphs with zones measured on them and `latn smcp width 40` gives them that stem width (crates/hinting/src/tt_styles.rs). The built-in autohinter finds a glyph by its name, else by its production name, and reports a line whose glyph the font lacks or whose font index is not 0; a later correction of the same kind for a point at a size replaces the earlier one, and the last of left, right and nodir decides a point's direction."
 
 # ---------------------------------------------------------------------------------------------
 # Font-level hints: zones
@@ -1105,7 +1125,7 @@ milestone = "M10"
 summary = "Edit View context-menu item that starts a local web server serving a page with the font laid out like the Hinting Preview, and opens a dialog showing the page's address with a Copy button. The page is meant to be opened on a Windows machine or VM on the same network, since macOS does not apply TrueType hinting."
 ref = "TrueType Hinting › Web Preview"
 status = "handbook"
-notes = "Documented in the handbook, not yet observed. The font is the instance built as File › Export writes it, with TrueType outlines; the page sets the showing tab's glyphs, by their characters, once per pixel size from 8 to 80, in plain HTML and CSS without a script. Running the command again while the dialog is open serves the font as it is then at the same address. Desktop app only: the browser build has no server. The server answers GET and HEAD for two paths under a random token, one request per connection, at most 4 connections, 64 KB of request head, 100 headers and 50 requests a second."
+notes = "Documented in the handbook, not yet observed. The font is the instance built as File › Export writes it, with TrueType outlines; the page sets the showing tab's glyphs, by their characters, once per pixel size from 8 to 80, in plain HTML and CSS without a script. Running the command again while the dialog is open serves the font as it is then at the same address. Desktop app only: the browser build has no server. The page, its sample text and the exported font are crates/host/src/hinting_preview.rs and the server crates/host/src/server.rs, for any front end. The server answers GET and HEAD for two paths under a random token, one request per connection, at most 4 connections, 64 KB of request head, 100 headers and 50 requests a second."
 guesses = [
   "The server listens on a free port of the local network interfaces, serves only the preview page and the font, and stops when the dialog closes (decided in M10 § 7, question 5); the reference app would settle lifetime and port.",
   "The page and font live under a random 32-digit path in the address, so a device that only finds the port cannot read the font; the reference app's address format would settle whether it does the same.",
@@ -1143,14 +1163,15 @@ label = "Render Hinted Preview"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{instance?: name (default: the first master), glyphs?: [names], text?: string, ppem: number or [numbers], intent?: 'grayscale'|'cleartype'|'directwrite', output?: 'outline'|'bitmap', autohint?: bool}"
+params = "{instance?: name (default: the first master), variable?: bool, location?: {axis tag: design coordinate}, glyphs?: [names], text?: string, ppem: number or [numbers], intent?: 'grayscale'|'cleartype'|'directwrite', output?: 'outline'|'bitmap', autohint?: bool}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Read-only query that compiles the instance's instructions in memory, runs them at the listed pixel sizes for the given rendering intent, and returns either bitmaps or the grid-fitted point coordinates. Headless counterpart of the red outline and the Hinting Preview, for agents and regression tests."
 ref = "TrueType Hinting › Hinting Outlines; Hinting Preview"
 status = "inferred"
 own = true
-notes = "The instance is built through the export path, so the preview shows the font an export writes. A glyph whose program fails or runs past skrifa's budget of 1,000,000 instructions is drawn unhinted with a message; so is every glyph at a size where `fpgm` or `prep` fails. Each glyph says whether it has a glyph program (`instructed`), which the red outline needs."
+notes = "The instance is built through the export path, so the preview shows the font an export writes. A glyph whose program fails or runs past skrifa's budget of 1,000,000 instructions is drawn unhinted with a message; so is every glyph at a size where `fpgm` or `prep` fails. Each glyph says whether it has a glyph program (`instructed`), which the red outline needs. With `variable` the variable font of the first variable font setting is built as File › Export writes a TrueType one, and hinted at `location` (design coordinates), at the place of `instance`, or at the origin master; `cvar` moves the control values there. An axis value outside the font's range stands at the nearest end, with a warning."
+guesses = ["With more than one variable font setting, the variable preview shows the first; the reference app would settle which font its preview shows."]
 
 # ---------------------------------------------------------------------------------------------
 # Instructions: general
@@ -1249,10 +1270,10 @@ kind = "engine"
 params = "{glyph: name, layer?: id}"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Read-only query returning the layer's instruction list in execution order: type, direction, the nodes involved (origin, target, references), zone or stem reference, rounding mode, triple-hint membership and delta cells. Our design, for agents and tests."
+summary = "Read-only query returning the layer's instruction list in execution order: type, direction, the nodes involved (origin, target, references), zone or stem reference, rounding mode, triple-hint membership and delta cells, and why a variable export drops an instruction. Our design, for agents and tests."
 ref = "TrueType Hinting › Instructions"
 status = "inferred"
-notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: returns each instruction with index, type, direction, target, origin or references, rounding, zone or stem by name (or auto, none), triple group and delta cells with the instances and masters at each column's location, plus the instructions whose needs are not met."
+notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: returns each instruction with index, type, direction, target, origin or references, rounding, zone or stem by name (or auto, none), triple group and delta cells with the instances and masters at each column's location, plus the instructions whose needs are not met. `variableDrop` marks an instruction a variable export leaves out: `extraNode`, `delta`, or `intermediateLayer` for every instruction of an intermediate layer whose instructions differ from the main master's (`compile::tt_hints`, the rule the export follows). `hint.displayItems` marks the same."
 own = true
 
 [[command]]
@@ -1636,7 +1657,7 @@ milestone = "M10"
 summary = "Variable fonts keep their overlaps, so intersection (extra) nodes do not exist in the output; an instruction placed on an extra node is dropped from a variable export. Glyphs meant for variable export must be instructed on regular nodes only; the UI should flag instructions on extra nodes."
 ref = "TrueType Hinting › Points in Overlapping Intersections"
 status = "handbook"
-notes = "M10.35, crates/compile/src/tt_hints.rs: a variable export compiles each glyph's instructions without those that name an extra node, and warns once per glyph with how many were left out. Flagging such instructions in the Instructor is not done yet. Documented, not yet observed."
+notes = "M10.35, crates/compile/src/tt_hints.rs: a variable export compiles each glyph's instructions without those that name an extra node, and warns once per glyph with how many were left out. `hint.tt.listInstructions` and `hint.displayItems` mark them `variableDrop: \"extraNode\"`; drawing the mark in the Instructor is not done yet. Documented, not yet observed."
 guesses = ["A variable export drops the instructions on extra nodes with one warning per glyph, the other instructions of the glyph kept; a variable export from the reference app would show whether it warns and whether instructions that depend on the dropped ones change."]
 observe = ["T4: instruct X on a node at the crossing and on a normal node, export a variable TTF and read X's glyph program; note whether the instruction on the crossing node is dropped."]
 
@@ -1647,7 +1668,7 @@ milestone = "M10"
 summary = "Delta instructions are not written into variable fonts. The handbook says this for glyph-level Delta instructions; whether zone and stem deltas are also dropped in variable exports is not stated."
 ref = "TrueType Hinting › Delta (E)"
 status = "handbook"
-notes = "M10.19 (crates/compile/src/tt_hints.rs): a variable export compiles each glyph's instructions without its Delta instructions and warns once that they were left out; `prep` applies the zone and stem deltas of the default master's column. Glyph-level deltas documented, not yet observed."
+notes = "M10.19 (crates/compile/src/tt_hints.rs): a variable export compiles each glyph's instructions without its Delta instructions and warns once that they were left out; `prep` applies the zone and stem deltas of the default master's column. `hint.tt.listInstructions` and `hint.displayItems` mark each Delta instruction `variableDrop: \"delta\"`. Glyph-level deltas documented, not yet observed."
 guesses = ["Zone and stem deltas reach a variable font only for the default master's column; per-instance Delta instructions are dropped as the handbook says; a variable export from the reference app would settle the zone and stem part."]
 observe = ["T3: give a TT zone a delta and export a variable TTF; note whether the delta survives anywhere in prep or the glyph programs."]
 
@@ -1658,7 +1679,7 @@ milestone = "M10"
 summary = "In a variable TrueType export the glyph programs come once from the main master, and the control values derived from zones and stems (cvt) are those of the default master, with each other master's differences written to the cvar table so that zone positions and stem widths follow the design space. The handbook does not describe this; it follows from per-master zones and stems being the mechanism that replicates hints across masters."
 ref = "TrueType Hinting › Font-level Hints; OpenType spec › cvar"
 status = "inferred"
-notes = "M10.19: a variable TrueType export with instructions uses the default master's cvt, fpgm and prep and the main master's instructions without Delta instructions. Its glyphs with instructions keep every on-curve point their nodes give, in all sources, so the instructions find them. M10.19b (crates/compile/src/var/cvar.rs): each other master's zone positions and stem widths, laid out on the main master's zone and stem lists, go into cvar as deltas from the default master's; prep then fits the varied positions at each size. Identical values write no cvar; values that do not line up write none, with a warning. A master with Dehint on adds no region and the others still vary the values, as fontTools treats a master without cvt as sparse. A master at a location another master already has adds no region, with a warning when its values differ (fontTools refuses the duplicate location)."
+notes = "M10.19: a variable TrueType export with instructions uses the default master's cvt, fpgm and prep and the main master's instructions without Delta instructions. Its glyphs with instructions keep every on-curve point their nodes give, in all sources, so the instructions find them. M10.19b (crates/compile/src/var/cvar.rs): each other master's zone positions and stem widths, laid out on the main master's zone and stem lists, go into cvar as deltas from the default master's; prep then fits the varied positions at each size. Identical values write no cvar; values that do not line up write none, with a warning. A master with Dehint on adds no region and the others still vary the values, as fontTools treats a master without cvt as sparse. A master at a location another master already has adds no region, with a warning when its values differ (fontTools refuses the duplicate location). `hint.tt.renderPreview {variable: true, location}` shows the hinted result at a location."
 guesses = ["Per-master zones and stems reach a variable font as cvt values of the default master plus cvar deltas; a variable export from the reference app would settle it."]
 observe = ["T3: give a TT zone a delta and export a variable TTF; note whether a cvar table is written and which cvt entries it varies."]
 

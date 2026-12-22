@@ -27,26 +27,43 @@ pub(super) const LATE_STEPS: [&str; 5] = ["cleanKerning", "renameLanguageTag", "
 /// The fixes of the font-wide stages, by fix id, with the checks that asked for each.
 pub(super) type FontSteps = BTreeMap<&'static str, Vec<&'static CheckSpec>>;
 
-/// The font-wide steps a call selected, and the glyphs whose findings they fix: `None` for
-/// every glyph.
+/// The font-wide steps a call selected, and for each the glyphs whose findings it fixes.
 #[derive(Default)]
 pub(super) struct Selected {
     pub(super) fixes: FontSteps,
-    pub(super) glyphs: Option<HashSet<String>>,
-    /// A selected result names no glyph, so the steps take every finding.
-    whole: bool,
+    /// By fix id; a fix without an entry takes every finding.
+    glyphs: BTreeMap<&'static str, HashSet<String>>,
+    /// The fixes a selected result that names no glyph opened to every finding.
+    whole: BTreeSet<&'static str>,
 }
 
 impl Selected {
-    /// Adds the glyph of a selected result; a result that names none opens the steps to every
-    /// finding.
-    pub(super) fn name(&mut self, glyph: &str) {
+    /// Adds the glyph of a selected result to its fix; a result that names none opens the fix to
+    /// every finding.
+    pub(super) fn name(&mut self, fix: &'static str, glyph: &str) {
         if glyph.is_empty() {
-            self.whole = true;
-            self.glyphs = None;
-        } else if !self.whole {
-            self.glyphs.get_or_insert_with(HashSet::new).insert(glyph.to_string());
+            self.whole.insert(fix);
+            self.glyphs.remove(fix);
+        } else if !self.whole.contains(fix) {
+            self.glyphs.entry(fix).or_default().insert(glyph.to_string());
         }
+    }
+
+    /// Limits every fix to the findings of `glyphs`, when there are any limits.
+    pub(super) fn limit(&mut self, glyphs: Option<&HashSet<String>>) {
+        let Some(glyphs) = glyphs else { return };
+        for &fix in self.fixes.keys() {
+            self.glyphs.insert(fix, glyphs.clone());
+        }
+    }
+
+    /// The glyphs the fixes are limited to, together; `None` when one takes every finding.
+    pub(super) fn named(&self) -> Option<HashSet<String>> {
+        let mut out = HashSet::new();
+        for fix in self.fixes.keys() {
+            out.extend(self.glyphs.get(fix)?.iter().cloned());
+        }
+        Some(out)
     }
 }
 
@@ -73,19 +90,12 @@ pub(super) fn is_font_step(fix: &str) -> bool {
     DATA_STEPS.contains(&fix) || LATE_STEPS.contains(&fix)
 }
 
-/// Runs the steps of `order` that the call selected. `glyphs` limits the findings to those
-/// glyphs (a call by result ids); `None` takes every finding.
-pub(super) fn run_steps(
-    s: &mut Session,
-    run: &Run,
-    steps: &FontSteps,
-    glyphs: Option<&HashSet<String>>,
-    order: &[&'static str],
-    how: &How,
-    report: &mut FixReport,
-) -> Result<()> {
+/// Runs the steps of `order` that the call selected, each on the findings of the glyphs it is
+/// limited to.
+pub(super) fn run_steps(s: &mut Session, run: &Run, steps: &Selected, order: &[&'static str], how: &How, report: &mut FixReport) -> Result<()> {
     for &fix in order {
-        let Some(checks) = steps.get(fix) else { continue };
+        let Some(checks) = steps.fixes.get(fix) else { continue };
+        let glyphs = steps.glyphs.get(fix);
         let mut allowed = Vec::new();
         for &c in checks {
             if how.safe_only && !c.fix.is_some_and(|f| f.safe) {

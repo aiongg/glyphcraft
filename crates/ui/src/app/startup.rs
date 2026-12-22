@@ -51,7 +51,7 @@ pub fn open_extensions(app: &mut GlyphCraftApp, dir: Option<&std::path::Path>, s
     app.session.set_snippets_dir(dir.map(|d| d.join(SNIPPETS_FOLDER)));
     let started = SystemTime::now().duration_since(UNIX_EPOCH).ok().and_then(|d| i64::try_from(d.as_secs()).ok());
     app.session.extensions_mut().started_at = started;
-    let mut problems = dir.map(|d| app.session.load_user_info(d)).unwrap_or_default();
+    let mut problems = dir.map(|d| app.session.load_info(glyphcraft_engine::settings_file::system_info_dir().as_deref(), d)).unwrap_or_default();
     problems.extend(glyphcraft_engine::extensions::open_folders(app.session.extensions_mut(), dir, safe_mode));
     report(app, &problems);
 }

@@ -33,17 +33,23 @@ pub mod events;
 pub(crate) mod export_steps;
 pub use export_steps::filtered_master;
 pub mod extension_index;
+pub mod extension_sync;
 pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
 pub mod glyph_data;
+pub(crate) mod glyph_renames;
+pub mod help;
+mod image_carry;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;
 pub mod log;
 pub mod macros;
 pub mod menu_tables;
+mod module_input;
+pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
 pub mod recovery;
@@ -57,6 +63,7 @@ pub mod spacing_state;
 pub mod text_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
+pub mod window_commands;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -64,6 +71,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
+use glyph_renames::GlyphRenames;
 pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
@@ -80,7 +88,7 @@ pub use glyphcraft_imagery as imagery;
 pub use glyphcraft_interp as interp;
 pub use glyphcraft_model as model;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, PropsCache};
+use glyphcraft_model::{Font, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
 use serde_json::{Value, json};
@@ -141,9 +149,9 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
     Ok(Some(Arc::new(next)))
 }
 
-/// `new` with the hint node references of each layer whose nodes changed since `old` kept on
-/// the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to change. Remove Overlap
-/// moves TrueType instructions on removed nodes to the nearest node it created.
+/// `new` with the hint node references and power-guide links of each layer whose nodes changed
+/// since `old` kept on the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to
+/// change. Remove Overlap moves TrueType instructions on removed nodes to the nearest node it created.
 fn hint_upkeep(
     what: &str,
     old: &Arc<Font>,
@@ -160,7 +168,11 @@ fn hint_upkeep(
     };
     let (next, found) = glyphcraft_hinting::remap_after_edit(old, Font::clone(new), mode, skip)
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the hints on the changed nodes cannot be kept: {e}")))?;
-    if found.is_empty() && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b)) {
+    // The masters hold the global guides, whose links follow the nodes too.
+    if found.is_empty()
+        && Arc::ptr_eq(&next.masters, &new.masters)
+        && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b))
+    {
         return Ok(None);
     }
     next.check_changed(new)?;
@@ -171,7 +183,8 @@ fn hint_upkeep(
 }
 
 /// A command's result with what the hint upkeep did added as `hintUpkeep` (`removed`: one
-/// message per removed TrueType instruction; `unlinked`: PostScript ends turned into numbers;
+/// message per removed TrueType instruction, corner, cap, segment, brush or set of power-guide
+/// links; `unlinked`: PostScript ends turned into numbers;
 /// `moved`: TrueType points moved to a node Remove Overlap created). A `null` result becomes an
 /// object holding only the report. An array or scalar result is returned as it is and the report
 /// is dropped: wrapping it in an object would change the result type its callers parse, and the
@@ -193,10 +206,17 @@ fn with_hint_upkeep(v: Value, upkeep: glyphcraft_hinting::RemapReport) -> Value 
 
 /// Records `before`, the document at `revision`, as the step that undoes its last change, and drops the redo steps.
 /// Then drops the oldest steps while the history holds more than `budget` bytes ([`History::trim_to`]) and returns
-/// the message for the event log when it dropped any.
-pub(crate) fn push_undo(doc: &mut DocState, label: Arc<str>, before: Arc<Font>, revision: u64, budget: usize) -> Option<String> {
-    let approx_bytes = unshared_bytes(&before, &doc.font);
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, approx_bytes });
+/// the message for the event log when it dropped any. `renames` are the glyphs the change renamed.
+pub(crate) fn push_undo(
+    doc: &mut DocState,
+    label: Arc<str>,
+    before: Arc<Font>,
+    revision: u64,
+    renames: Arc<[Renamed]>,
+    budget: usize,
+) -> Option<String> {
+    let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
+    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, approx_bytes });
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
@@ -302,7 +322,9 @@ pub struct HistoryEntry {
     pub path: Option<PathBuf>,
     /// The document's revision while `font` was current.
     pub revision: u64,
-    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]).
+    /// The glyphs the step renamed, the name before the change first, in the undo and in the redo list alike.
+    pub renames: Arc<[Renamed]>,
+    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), and its renames'.
     pub approx_bytes: usize,
 }
 
@@ -375,6 +397,8 @@ pub struct DocState {
     pub(crate) exts: slots::DocExts,
     /// The glyph data files beside the source, merged with the user's.
     pub(crate) glyph_data: glyph_data::CustomData,
+    /// The `CustomFilter*.plist` files beside the source.
+    pub(crate) filter_files: Arc<Vec<glyphcraft_glyphquery::FilterFile>>,
 }
 
 /// A revision number no document or project has had: the counter is shared by the whole
@@ -440,6 +464,16 @@ fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct SavedAs(pub glyphcraft_model::SourceFormat);
 
+/// A document read from a native file of a newer format version than this build writes. It
+/// stays on the document after Save As, so later native saves leave the newer keys out too.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Copy)]
+pub(crate) struct NewerFile {
+    pub version: u32,
+    /// The person accepted that a native file written from the document drops those keys.
+    pub drop_accepted: bool,
+}
+
 /// The collection member a document was opened from ([`DocState::collection_face`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct CollectionFace(pub u32);
@@ -499,6 +533,9 @@ pub struct Session {
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
     undo_budget: Option<usize>,
+    /// Messages about undo steps the running command dropped, for the event log once the command is kept: a command
+    /// that fails gets its dropped steps back.
+    dropped_steps: Vec<String>,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -525,13 +562,35 @@ struct Interaction {
     revision: u64,
     /// The last preview that succeeded: what the commit journals.
     last: Option<(String, Value)>,
+    /// The glyphs that preview renamed.
+    renames: Arc<[Renamed]>,
 }
 
 /// The state of a running `command.batch` (see [`Session::edit`]).
 pub(crate) struct Batch {
     pub(crate) label: Arc<str>,
-    /// The documents changed so far: each one's id, its font before the batch and that font's revision.
-    pub(crate) before: Vec<(u64, Arc<Font>, u64)>,
+    /// The documents changed so far.
+    pub(crate) before: Vec<BatchDoc>,
+}
+
+/// A document a running batch changed.
+pub(crate) struct BatchDoc {
+    pub(crate) doc: u64,
+    /// Its font before the batch, and that font's revision.
+    pub(crate) font: Arc<Font>,
+    pub(crate) revision: u64,
+    /// The glyphs the batch renamed in it so far.
+    pub(crate) renames: GlyphRenames,
+}
+
+impl Batch {
+    /// Records a change of document `doc`, whose font was `font` at `revision`, that renamed `renames`.
+    fn changed(&mut self, doc: u64, font: Arc<Font>, revision: u64, renames: &[Renamed]) {
+        match self.before.iter_mut().find(|b| b.doc == doc) {
+            Some(b) => b.renames.add(renames),
+            None => self.before.push(BatchDoc { doc, font, revision, renames: GlyphRenames::of(renames) }),
+        }
+    }
 }
 
 impl Session {
@@ -625,6 +684,7 @@ impl Session {
             recovered: false,
             exts: slots::DocExts::default(),
             glyph_data: glyph_data::CustomData::default(),
+            filter_files: Arc::default(),
         });
         self.active = Some(self.docs.len() - 1);
     }
@@ -672,12 +732,22 @@ impl Session {
     /// leaves the font as it was makes no undo step and does not count as a change. Inside
     /// `command.batch` the step is not pushed: the batch makes one step of all its edits.
     pub fn edit<T>(&mut self, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
+        self.edit_renaming(label, |font, _| f(font))
+    }
+
+    /// [`Session::edit`] for an edit that renames glyphs: `f` adds every rename it makes to the list. The document's
+    /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
+    /// a rename missing from it counts as a glyph removed and another added.
+    pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
+        // Every preview starts from the font before the interaction, so the texts follow only its commit.
+        let previewing = self.interaction.is_some();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let mut next = Font::clone(&doc.font);
-        let out = f(&mut next)?;
+        let mut renames = Vec::new();
+        let out = f(&mut next, &mut renames)?;
         cmd::color_layers_follow_master(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
@@ -693,15 +763,14 @@ impl Session {
         next.check_changed(&doc.font)?;
         let (before, revision) = (std::mem::replace(&mut doc.font, Arc::new(next)), doc.revision);
         doc.bump_revision();
+        if !previewing {
+            text_session::follow_glyphs(doc, &before, &renames);
+        }
         match &mut self.batch {
-            Some(batch) => {
-                if !batch.before.iter().any(|(id, ..)| *id == doc.id) {
-                    batch.before.push((doc.id, before, revision));
-                }
-            }
+            Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
-                if let Some(dropped) = push_undo(doc, label.into(), before, revision, budget) {
-                    self.events.error(&dropped);
+                if let Some(dropped) = push_undo(doc, label.into(), before, revision, GlyphRenames::of(&renames).pairs(), budget) {
+                    self.note_dropped(dropped);
                 }
             }
         }
@@ -718,9 +787,32 @@ impl Session {
         doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
     }
 
+    /// Puts the message about dropped undo steps ([`push_undo`]) in the event log: at once outside a command, else
+    /// when the running command is kept.
+    pub(crate) fn note_dropped(&mut self, message: String) {
+        if self.depth == 0 {
+            self.events.error(&message);
+        } else {
+            self.dropped_steps.push(message);
+        }
+    }
+
     /// How many undo steps the active document has; 0 without a document.
     pub(crate) fn undo_len(&self) -> usize {
         self.active().map_or(0, |d| d.history.undo.len())
+    }
+
+    /// Takes the active document's newest `n` undo steps back: the document has the font from before them again, as
+    /// undoing them gives, and nothing to redo. The font is the very one the steps began from, so a document that was
+    /// unmodified before them is unmodified again.
+    pub(crate) fn withdraw_newest_undo_steps(&mut self, n: usize) -> Result<()> {
+        let doc = self.doc_mut()?;
+        let keep = doc.history.undo.len().saturating_sub(n);
+        let Some(first) = doc.history.undo.drain(keep..).next() else { return Ok(()) };
+        let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
+        doc.font = assets::rebased(first.font, first.path.as_deref(), doc.path.as_deref(), ufo);
+        doc.bump_revision();
+        Ok(())
     }
 
     /// Drops the active document's newest `n` undo steps and keeps its font: their changes join the step before
@@ -728,7 +820,14 @@ impl Session {
     pub(crate) fn fold_newest_undo_steps(&mut self, n: usize) -> Result<()> {
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
+        let mut renames = GlyphRenames::default();
+        for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
+            renames.add(&step.renames);
+        }
         doc.history.undo.truncate(keep);
+        if let Some(step) = doc.history.undo.last_mut() {
+            step.renames = renames.pairs();
+        }
         Ok(())
     }
 
@@ -752,13 +851,13 @@ impl Session {
             if out.is_ok()
                 && let Some(batch) = finished
             {
-                for (id, before, revision) in batch.before {
-                    let Some(i) = self.position_of(id) else { continue };
+                for b in batch.before {
+                    let Some(i) = self.position_of(b.doc) else { continue };
                     if let Some(doc) = self.docs.get_mut(i)
-                        && !doc.font.same_as(&before)
-                        && let Some(dropped) = push_undo(doc, batch.label.clone(), before, revision, budget)
+                        && !doc.font.same_as(&b.font)
+                        && let Some(dropped) = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget)
                     {
-                        self.events.error(&dropped);
+                        self.note_dropped(dropped);
                     }
                 }
             }
@@ -817,6 +916,11 @@ impl Session {
         &self.extensions
     }
 
+    /// Whether the log setting asks for console lines (`extensions().console` writes them).
+    pub(crate) fn console_on(&self) -> bool {
+        matches!(self.settings().get(log::CONSOLE_SETTING), Ok(serde_json::Value::Bool(true)))
+    }
+
     /// The extension state, for the commands and the app (folder sync, safe mode). It is not
     /// part of the rollback snapshot: a command that changes it does so only after it succeeds.
     pub fn extensions_mut(&mut self) -> &mut extensions::ExtensionState {
@@ -833,7 +937,8 @@ impl Session {
         &mut self.sharing
     }
 
-    /// The window's commands and fixed keys, which the shortcut commands list with the engine's.
+    /// The window's commands and fixed keys, which the shortcut commands list with the engine's. Empty while no window
+    /// has handed them over; the rows of [`window_commands`] stand for them then.
     pub fn window_commands(&self) -> &[shortcuts::WindowCommand] {
         &self.window_commands
     }
@@ -1087,6 +1192,7 @@ impl Session {
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
+        self.dropped_steps.clear();
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
         let result = match outcome {
@@ -1113,8 +1219,15 @@ impl Session {
         if record {
             self.extensions.after_command(id, params, spec.journal, &result);
         }
+        if let Ok(reply) = &result {
+            cmd::note_export(self, reply, &written.files);
+        }
+        let dropped = std::mem::take(&mut self.dropped_steps);
         match result {
             Ok(value) => {
+                for message in dropped {
+                    self.events.error(&message);
+                }
                 if spec.journal && record {
                     self.journal.push((id.to_string(), params.clone()));
                     if self.journal.len() > JOURNAL_LIMIT {
@@ -1180,7 +1293,8 @@ impl Session {
         }
         let doc = self.doc()?;
         let id = doc.id;
-        self.interaction = Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None });
+        self.interaction =
+            Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None, renames: Arc::default() });
         self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
@@ -1220,7 +1334,7 @@ impl Session {
                 Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it opens, closes or switches documents")))
             }
         });
-        self.batch = None;
+        let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         match result {
             Ok(value) => {
@@ -1228,6 +1342,7 @@ impl Session {
                 let changed = changes::between(&before, &doc.font);
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
+                    it.renames = renames.unwrap_or_default();
                 }
                 let mut fields = serde_json::Map::new();
                 fields.insert("command".into(), json!(id));
@@ -1298,8 +1413,9 @@ impl Session {
                 return Err(e);
             }
         }
-        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, budget) {
-            self.events.error(&dropped);
+        text_session::follow_glyphs(doc, &it.before, &it.renames);
+        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
+            self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
@@ -1334,7 +1450,9 @@ impl Session {
             Some(i) if self.active == Some(i) => Ok(i),
             Some(_) => Err(EngineError::Interaction("the interaction's document is no longer the active one".into())),
             None => {
-                self.interaction = None;
+                if let Some(it) = self.interaction.take() {
+                    self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
+                }
                 Err(EngineError::Interaction("the interaction's document was closed".into()))
             }
         }
@@ -1367,7 +1485,11 @@ impl Session {
                     "canUndo": !d.history.undo.is_empty(),
                     "canRedo": !d.history.redo.is_empty(),
                     "viewOnly": d.view_only(),
-                    "format": format_name(d.file_format()),
+                    "format": format_name(if d.view_only() && d.ext::<NewerFile>().is_some() {
+                        glyphcraft_model::SourceFormat::Native
+                    } else {
+                        d.file_format()
+                    }),
                     "face": d.collection_face(),
                 })
             })

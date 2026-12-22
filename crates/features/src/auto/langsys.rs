@@ -14,14 +14,21 @@
 //! none of them. Both tags and their order follow fontTools' `ot_tags_from_script`, which the
 //! kern and mark writers of ufo2ft and fontc use for the same scripts.
 //!
+//! A joining script other than Arabic gets its group for the same reason, `languagesystem syrc
+//! dflt;` with the script's `locl` languages, when the font has a positional form Update writes a
+//! rule for ([`super::joining`]). These groups and the Indic ones share one order: that of the
+//! first glyph that calls for each.
+//!
 //! The prefix depends on the `locl` code Update writes, so [`super::update`] computes it from its
 //! merged list with [`code_for`]; the generator projects that list from the entries before Update.
 
 use glyphcraft_model::{Features, Snippet};
 
 use super::indic::parse;
+use super::joining::positional_script_tag;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, locl_languages};
 use crate::FeatureError;
+use crate::lower::top_level;
 use crate::source_map::EntryKind;
 
 /// The prefix's name.
@@ -65,8 +72,15 @@ fn indic_tags(glyph: &AutoGlyph) -> Option<(&'static str, &'static str)> {
     found.map(|row| (row.2, row.3))
 }
 
-/// The prefix's code for the `locl` entries of `features` and the Indic scripts of `glyphs`.
-pub(super) fn code_for(features: &Features, glyphs: &[AutoGlyph]) -> String {
+/// Whether an enabled prefix other than this one lists language systems: a font's own prefix, or
+/// the one prefix a UFO's feature file is read as.
+pub(super) fn declared_by_hand(features: &Features) -> bool {
+    features.prefixes.iter().filter(|p| p.name != NAME && !p.disabled).any(|p| top_level(&p.code).languagesystem)
+}
+
+/// The prefix's code for the `locl` entries of `features` and the scripts of `cx`'s glyphs that a
+/// shaper serves only under their own tag.
+pub(super) fn code_for(features: &Features, cx: &AutoContext) -> String {
     let pairs: Vec<(String, String)> = locl_languages(features).into_iter().filter(|(s, l)| is_tag(s) && is_tag(l)).collect();
     let mut code = String::from("languagesystem DFLT dflt;\n");
     for (_, language) in pairs.iter().filter(|(s, _)| s == "DFLT") {
@@ -78,19 +92,24 @@ pub(super) fn code_for(features: &Features, glyphs: &[AutoGlyph]) -> String {
             scripts.push(script);
         }
     }
-    // Each Indic script once, in the order its first glyph comes; nine at most.
-    let mut indic: Vec<(&str, &str)> = Vec::new();
-    for tags in glyphs.iter().filter_map(indic_tags) {
-        if !indic.contains(&tags) {
-            indic.push(tags);
-            if indic.len() == INDIC_TAGS.len() {
-                break;
-            }
+    // Each Indic or joining script once, in the order of the first glyph that calls for it: its
+    // tag and, for an Indic script, the older one.
+    let mut shaped: Vec<(String, Option<&str>)> = Vec::new();
+    for glyph in cx.glyphs() {
+        let tags = match indic_tags(glyph) {
+            Some((newer, older)) => (newer.to_string(), Some(older)),
+            None => match positional_script_tag(cx, glyph) {
+                Some(tag) => (tag, None),
+                None => continue,
+            },
+        };
+        if !shaped.contains(&tags) {
+            shaped.push(tags);
         }
     }
-    for (newer, _) in &indic {
-        if !scripts.contains(newer) {
-            scripts.push(*newer);
+    for (tag, _) in &shaped {
+        if !scripts.contains(&tag.as_str()) {
+            scripts.push(tag);
         }
     }
     for &script in &scripts {
@@ -99,8 +118,8 @@ pub(super) fn code_for(features: &Features, glyphs: &[AutoGlyph]) -> String {
             code.push_str(&format!("languagesystem {script} {language};\n"));
         }
         // The older tag follows its newer one, unless locl gave it a group of its own.
-        if let Some((_, older)) = indic.iter().find(|(newer, _)| *newer == script)
-            && !scripts.contains(older)
+        if let Some(older) = shaped.iter().find(|(tag, _)| tag == script).and_then(|(_, older)| *older)
+            && !scripts.contains(&older)
         {
             code.push_str(&format!("languagesystem {older} dflt;\n"));
         }
@@ -109,6 +128,10 @@ pub(super) fn code_for(features: &Features, glyphs: &[AutoGlyph]) -> String {
 }
 
 impl Generator for Languagesystems {
+    fn kind(&self) -> EntryKind {
+        EntryKind::Prefix
+    }
+
     fn names(&self) -> &'static [&'static str] {
         &[NAME]
     }
@@ -132,13 +155,21 @@ impl Generator for Languagesystems {
         for s in &mut projected.features {
             s.name = "locl".to_string();
         }
-        Ok(vec![AutoEntry { kind: EntryKind::Prefix, name: NAME.to_string(), code: code_for(&projected, cx.glyphs()), optional: false }])
+        let optional = declared_by_hand(cx.existing());
+        Ok(vec![AutoEntry { kind: EntryKind::Prefix, name: NAME.to_string(), code: code_for(&projected, cx), optional }])
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+
+    /// The prefix for a font of `glyphs`.
+    fn code(features: &Features, glyphs: &[AutoGlyph]) -> String {
+        code_for(features, &AutoContext::new(glyphs.to_vec(), Arc::new(Features::default())).unwrap())
+    }
 
     fn locl(code: &str) -> Features {
         Features { features: vec![Snippet { name: "locl".into(), code: code.into(), ..Snippet::default() }], ..Features::default() }
@@ -146,13 +177,13 @@ mod tests {
 
     #[test]
     fn languagesystems_list_the_locl_languages_by_script() {
-        assert_eq!(code_for(&Features::default(), &[]), "languagesystem DFLT dflt;\n");
+        assert_eq!(code(&Features::default(), &[]), "languagesystem DFLT dflt;\n");
         let features = locl(
             "script latn;\nlanguage AZE CRT KAZ TAT TRK;\nlookup a { sub i by idotaccent; } a;\nlanguage ROM MOL;\n\
              script cyrl;\nlanguage BGR;\nsub be-cy by be-cy.loclBGR;\nscript latn;\nlanguage CAT;\nlanguage bad*;",
         );
         assert_eq!(
-            code_for(&features, &[]),
+            code(&features, &[]),
             "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\nlanguagesystem latn AZE;\nlanguagesystem latn CRT;\n\
              languagesystem latn KAZ;\nlanguagesystem latn TAT;\nlanguagesystem latn TRK;\nlanguagesystem latn ROM;\n\
              languagesystem latn MOL;\nlanguagesystem latn CAT;\n\nlanguagesystem cyrl dflt;\nlanguagesystem cyrl BGR;\n"
@@ -175,7 +206,7 @@ mod tests {
         ];
         // Latin glyphs add nothing; a name's script counts only when the glyph has none stored.
         assert_eq!(
-            code_for(&Features::default(), &glyphs),
+            code(&Features::default(), &glyphs),
             "languagesystem DFLT dflt;\n\nlanguagesystem gjr2 dflt;\nlanguagesystem gujr dflt;\n\n\
              languagesystem dev2 dflt;\nlanguagesystem deva dflt;\n\nlanguagesystem tml2 dflt;\nlanguagesystem taml dflt;\n"
         );
@@ -184,11 +215,41 @@ mod tests {
         let features = locl("script latn;\nlanguage TRK;\nscript dev2;\nlanguage MAR;\nscript tml2;\nlanguage TAM;\nscript taml;\nlanguage TAM;");
         let glyphs = [glyph("ka-tamil", Some("tamil")), glyph("ka-deva", Some("devanagari")), glyph("ka-telugu", Some("telugu"))];
         assert_eq!(
-            code_for(&features, &glyphs),
+            code(&features, &glyphs),
             "languagesystem DFLT dflt;\n\nlanguagesystem latn dflt;\nlanguagesystem latn TRK;\n\n\
              languagesystem dev2 dflt;\nlanguagesystem dev2 MAR;\nlanguagesystem deva dflt;\n\n\
              languagesystem tml2 dflt;\nlanguagesystem tml2 TAM;\n\nlanguagesystem taml dflt;\nlanguagesystem taml TAM;\n\n\
              languagesystem tel2 dflt;\nlanguagesystem telu dflt;\n"
+        );
+    }
+
+    #[test]
+    fn positional_forms_add_the_tag_of_their_joining_script() {
+        let glyphs = [
+            // Latin and Arabic forms add nothing, nor do Mongolian letters without forms.
+            glyph("a", Some("latin")),
+            glyph("a.fina", Some("latin")),
+            glyph("beh-ar", Some("arabic")),
+            glyph("beh-ar.init", Some("arabic")),
+            glyph("a-mong", Some("mongolian")),
+            glyph("ba-nko", Some("nko")),
+            glyph("beth-syriac", Some("syriac")),
+            glyph("beth-syriac.medi", Some("syriac")),
+            glyph("ka-deva", Some("devanagari")),
+            glyph("ba-nko.init", Some("nko")),
+            glyph("ba-nko.fina", Some("nko")),
+        ];
+        assert_eq!(
+            code(&Features::default(), &glyphs),
+            "languagesystem DFLT dflt;\n\nlanguagesystem syrc dflt;\n\nlanguagesystem dev2 dflt;\nlanguagesystem deva dflt;\n\n\
+             languagesystem nko dflt;\n"
+        );
+        // A script locl names keeps its place and its languages, and is not repeated.
+        let features = locl("script syrc;\nlanguage SYR;\nscript latn;\nlanguage TRK;");
+        assert_eq!(
+            code(&features, &glyphs),
+            "languagesystem DFLT dflt;\n\nlanguagesystem syrc dflt;\nlanguagesystem syrc SYR;\n\nlanguagesystem latn dflt;\n\
+             languagesystem latn TRK;\n\nlanguagesystem dev2 dflt;\nlanguagesystem deva dflt;\n\nlanguagesystem nko dflt;\n"
         );
     }
 }

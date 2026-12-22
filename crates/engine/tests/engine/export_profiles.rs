@@ -258,6 +258,21 @@ fn stored_profiles_that_cannot_be_read_are_reported_and_never_used() {
     let e = fails(&mut s, "file.exportWithProfiles", json!({"profiles": ["Escape"], "destination": dir}));
     assert!(e.contains("Escape"), "{e}");
     assert!(names(&dir).is_empty());
+
+    // Saving or removing another profile keeps the ones that cannot be read; their own names save over and remove them.
+    let kept = |s: &Session| -> Vec<Value> {
+        let items = s.settings().reserved::<Value>(Reserved::ExportProfiles).unwrap().unwrap();
+        items.as_array().unwrap().iter().map(|i| i["name"].clone()).collect()
+    };
+    run(&mut s, "file.saveExportProfile", json!({"name": "New", "settings": {}}));
+    assert_eq!(kept(&s), [json!("Escape"), json!("Web"), json!("Good"), Value::Null, json!("New")]);
+    let removed = run(&mut s, "file.removeExportProfile", json!({"name": "Good"}));
+    assert_eq!(removed["profiles"], json!(4), "three built-in profiles and New");
+    assert_eq!(kept(&s), [json!("Escape"), json!("Web"), Value::Null, json!("New")]);
+    let saved = run(&mut s, "file.saveExportProfile", json!({"name": "Escape", "settings": {"folder": "inside"}}));
+    assert_eq!(saved["created"], json!(true));
+    assert_eq!(kept(&s), [json!("Escape"), json!("Web"), Value::Null, json!("New")]);
+    assert_eq!(profile(&run(&mut s, "file.listExportProfiles", json!({})), "Escape").unwrap()["params"]["folder"], "inside");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

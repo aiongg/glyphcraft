@@ -77,7 +77,22 @@ fn state() -> MutexGuard<'static, State> {
 
 /// One spelling per place, so that a path given relative and absolute meet.
 fn key(path: &Path) -> PathBuf {
-    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether `path` is absolute. In the browser that is a path that starts at the root, which
+/// [`Path::is_absolute`] never says there.
+pub fn is_absolute(path: &Path) -> bool {
+    path.is_absolute() || (cfg!(target_arch = "wasm32") && path.has_root())
+}
+
+/// [`std::path::absolute`]. In the browser, where `std` refuses every path, a path that starts at
+/// the root is absolute as it stands; there is no current folder, so a relative one is refused.
+pub fn absolute(path: &Path) -> io::Result<PathBuf> {
+    if cfg!(target_arch = "wasm32") && path.has_root() {
+        return Ok(path.to_path_buf());
+    }
+    std::path::absolute(path)
 }
 
 impl State {
@@ -184,6 +199,16 @@ pub fn release_under(place: &Path) {
     s.drop_held(&key);
 }
 
+/// Whether a file is held at `path`.
+pub fn held_file(path: &Path) -> bool {
+    has_roots() && state().held.contains_key(&key(path))
+}
+
+/// Whether something is at `path`: on the disk, or held in memory.
+pub fn exists(path: &Path) -> bool {
+    path.exists() || held_file(path) || held_dir(path)
+}
+
 /// Whether some held file lies under the folder `path`.
 pub fn held_dir(path: &Path) -> bool {
     if !has_roots() {
@@ -282,6 +307,37 @@ pub fn plan_whole(path: &Path, bytes: Option<usize>) -> Result<(), FormatError> 
     record_write(&mut state(), path, key(path), bytes)
 }
 
+/// [`plan_whole`] for a folder (a UFO) of `files`, by path relative to it with `/`. For a held path the files are kept,
+/// and replace what is held there. All or nothing: when they do not fit, what was held stays.
+pub fn plan_folder(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(), FormatError> {
+    let root = key(path);
+    let mut s = state();
+    if !s.is_held(&root) {
+        drop(s);
+        return plan_whole(path, Some(files.values().map(Vec::len).sum()));
+    }
+    let cannot = |why: &str| FormatError::Io(format!("cannot write {}: {why}", path.display()));
+    if s.held.contains_key(&root) {
+        return Err(cannot("it is a file"));
+    }
+    let plain = |rel: &str| Path::new(rel).components().all(|c| matches!(c, std::path::Component::Normal(_)));
+    if let Some(rel) = files.keys().find(|rel| rel.is_empty() || !plain(rel)) {
+        return Err(cannot(&format!("`{rel}` is not a path inside it")));
+    }
+    let before: Vec<(PathBuf, Vec<u8>)> = s.held.iter().filter(|(k, _)| k.starts_with(&root)).map(|(k, b)| (k.clone(), b.to_vec())).collect();
+    s.drop_held(&root);
+    for (rel, bytes) in files {
+        if let Err(e) = store(&mut s, &root.join(rel), bytes.clone()) {
+            s.drop_held(&root);
+            for (k, b) in before {
+                store(&mut s, &k, b)?;
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
 fn record_write(s: &mut State, path: &Path, key: PathBuf, bytes: Option<usize>) -> Result<(), FormatError> {
     if let Some(folder) = key.parent()
         && !s.is_dir(folder)
@@ -300,16 +356,14 @@ fn record_write(s: &mut State, path: &Path, key: PathBuf, bytes: Option<usize>) 
     Ok(())
 }
 
-/// Takes back what [`plan_write`] or [`plan_whole`] recorded for `path`: the run that would have
-/// written it failed.
+/// Takes back what [`plan_write`], [`plan_whole`] or [`plan_folder`] recorded or kept for `path`: the run that would
+/// have written it failed.
 pub fn unplan(path: &Path) {
     let key = key(path);
     let mut s = state();
     let at = s.writes.remove(&key);
     s.forget(at);
-    if let Some(bytes) = s.held.remove(&key) {
-        s.held_bytes = s.held_bytes.saturating_sub(bytes.len());
-    }
+    s.drop_held(&key);
 }
 
 /// Notes that this process wrote `path`, so that no-clobber lets it write there again.
@@ -440,6 +494,8 @@ mod tests {
         let sibling = root.with_file_name("A.ufo2").join("metainfo.plist");
         put_held(&sibling, b"other".to_vec()).unwrap();
         assert!(held_dir(&root));
+        assert!(held_file(&root.join("metainfo.plist")) && !held_file(&root));
+        assert!(exists(&root) && exists(&root.join("metainfo.plist")) && !exists(&root.join("lib.plist")));
         assert!(!held_dir(&root.join("metainfo.plist")));
         let files = held_under(&root);
         assert_eq!(files.keys().map(String::as_str).collect::<Vec<_>>(), ["glyphs/a.glif", "metainfo.plist"]);

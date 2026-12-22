@@ -9,7 +9,7 @@ use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::Value as PValue;
 use glyphcraft_engine::model::{
-    Alignment, Component, ComponentInfo, ComponentInfoBox, Instance, Node, NodeKind, Param, Params, Path as Contour, Shape,
+    Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Instance, Node, NodeKind, Param, Params, Path as Contour, Shape,
 };
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
@@ -527,5 +527,302 @@ fn a_setting_filter_reaches_the_intermediate_layers_of_a_variable_font() {
         assert_eq!(middle.points, thin.points, "`{c}`: one point structure");
         // Interpolating the masters alone would give 200; the intermediate layer's 260 is kept.
         assert!((middle.x_max - 260.0).abs() < 0.5, "`{c}` at 500: {}", middle.x_max);
+    }
+}
+
+#[test]
+fn a_filter_keeps_the_origin_anchor_of_a_composites_base() {
+    let mut s = font();
+    s.edit("origin", |font| {
+        font.glyph_mut("A")?.layers[0].anchors.push(Anchor::new("*origin", 30.0, 0.0));
+        Ok(())
+    })
+    .unwrap();
+    add_instance(&mut s, "Plain", vec![]);
+    add_instance(&mut s, "Moved", vec![("Filter", text("Transformations;OffsetX:20;"))]);
+    let (fonts, _) = export(&mut s, json!({"outlines": "truetype"}));
+    for c in ['A', 'B'] {
+        let (plain, moved) = (probe(instance(&fonts, "Plain"), c), probe(instance(&fonts, "Moved"), c));
+        assert_eq!((plain.x_min, moved.x_min), (70.0, 90.0), "{c}: the drawing moves left by the anchor's x, then right by the filter's");
+    }
+}
+
+/// Two masters, Thin (100) and Black (900), and a variable font setting for each entry of `settings` (its name, which
+/// is also its file name, and its parameters). `H` is a rectangle 100 wide in Thin, 300 in Black and 260 in an
+/// intermediate layer at 500, with advances 501, 700 and 640; the pair H H is kerned by -31 and -77.
+fn variable_session(settings: Vec<(&str, Vec<(&str, PValue)>)>) -> Session {
+    use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master};
+    let layer = |master: &str, id: &str, width: f64, x1: f64| {
+        let mut l = Layer::new(master, width);
+        l.id = id.into();
+        l.shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0))];
+        l
+    };
+    let mut f = Font::new("Setting");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let template = f.masters[0].clone();
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+    ]);
+    let mut brace = layer("thin", "h500", 640.0, 260.0);
+    brace.info.attrs.coordinates = vec![Some(500.0)];
+    let mut h = Glyph::new("H");
+    h.unicodes = vec![0x48];
+    h.layers = vec![layer("thin", "thin", 501.0, 100.0), layer("black", "black", 700.0, 300.0), brace];
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(h)]);
+    let kerning = Arc::make_mut(&mut f.kerning);
+    kerning.ltr.set("thin", "H", "H", -31.0);
+    kerning.ltr.set("black", "H", "H", -77.0);
+    let setting = |(name, params): (&str, Vec<(&str, PValue)>)| {
+        let mut list: Vec<Param> = params.into_iter().map(|(k, v)| Param::new(k, v)).collect();
+        list.push(Param::new("fileName", text(name)));
+        Instance { name: name.into(), kind: Some("variable".into()), params: Params(list), exports: true, ..Instance::default() }
+    };
+    f.instances = Arc::new(settings.into_iter().map(setting).collect());
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+/// The fonts of an in-memory `file.exportVariable`, by setting name, and the result.
+fn export_variable(s: &mut Session) -> (Vec<(String, Vec<u8>)>, Value) {
+    let out = run(s, "file.exportVariable", json!({"timestamp": 0}));
+    let fonts = out["fonts"].as_array().unwrap().iter().map(|f| {
+        let data = f["files"][0]["dataBase64"].as_str().unwrap();
+        (f["setting"].as_str().unwrap().to_string(), base64::engine::general_purpose::STANDARD.decode(data).unwrap())
+    });
+    (fonts.collect(), out)
+}
+
+fn units_per_em(bytes: &[u8]) -> u16 {
+    skrifa::FontRef::new(bytes).unwrap().head().unwrap().units_per_em()
+}
+
+/// The advance of `H` at `wght`.
+fn advance_at(bytes: &[u8], wght: f32) -> f32 {
+    let font = skrifa::FontRef::new(bytes).unwrap();
+    let location = font.axes().location([("wght", wght)]);
+    font.glyph_metrics(skrifa::instance::Size::unscaled(), &location).advance_width(font.charmap().map('H').unwrap()).unwrap()
+}
+
+/// The warnings of a result that hold `part`.
+fn warned(out: &Value, part: &str) -> usize {
+    out["warnings"].as_array().unwrap().iter().filter(|w| w.as_str().unwrap().contains(part)).count()
+}
+
+/// `Scale to UPM` on a variable font setting scales every master, the intermediate layers and the kerning: the font is
+/// the one a source scaled by hand gives. The font's own value applies to a setting without one, a master's to none.
+#[test]
+fn scale_to_upm_scales_a_variable_font_with_its_kerning() {
+    let upm = |v: &str| vec![("Scale to UPM", text(v))];
+    let mut s = variable_session(vec![("Scaled", upm("2048")), ("Plain", vec![])]);
+    let (fonts, out) = export_variable(&mut s);
+    let (big, plain) = (instance(&fonts, "Scaled"), instance(&fonts, "Plain"));
+    assert_eq!((units_per_em(big), units_per_em(plain)), (2048, 1000), "{out}");
+    for (wght, advance, right) in [(100.0, 1026.0, 205.0), (500.0, 1311.0, 532.0), (900.0, 1434.0, 614.0)] {
+        assert!((advance_at(big, wght) - advance).abs() < 0.5, "advance at {wght}: {}", advance_at(big, wght));
+        assert!((probe_at(big, 'H', wght).x_max - right).abs() < 0.5, "outline at {wght}: {}", probe_at(big, 'H', wght).x_max);
+    }
+    assert_eq!(probe_at(plain, 'H', 900.0).x_max, 300.0);
+
+    let mut by_hand = variable_session(vec![("Scaled", upm("2048"))]);
+    run(&mut by_hand, "font.info.scaleToUnitsPerEm", json!({"unitsPerEm": 2048}));
+    let (scaled, _) = export_variable(&mut by_hand);
+    assert!(skrifa::FontRef::new(big).unwrap().gpos().is_ok(), "the pair is kerned");
+    assert!(instance(&scaled, "Scaled") == big, "the same font as from the scaled source");
+
+    add_param(&mut s, false, "Scale to UPM", text("500"));
+    add_param(&mut s, true, "Scale to UPM", text("4096"));
+    let (fonts, out) = export_variable(&mut s);
+    assert_eq!((units_per_em(instance(&fonts, "Scaled")), units_per_em(instance(&fonts, "Plain"))), (2048, 500));
+    assert_eq!(warned(&out, "the Scale to UPM parameter of the master Thin was not used"), 1, "{out}");
+}
+
+/// PreFilter runs before the scaling and Filter after it, as in a static font. A value that is no size is reported, and
+/// a scaling past the coordinate limit refuses the export.
+#[test]
+fn scale_to_upm_runs_between_the_filters_of_a_variable_font() {
+    let moved = |filter: &'static str| vec![("Scale to UPM", text("2000")), (filter, text("Transformations;OffsetX:10"))];
+    let mut s = variable_session(vec![("Before", moved("PreFilter")), ("After", moved("Filter")), ("Bad", vec![("Scale to UPM", text("7"))])]);
+    let (fonts, out) = export_variable(&mut s);
+    assert_eq!(probe_at(instance(&fonts, "Before"), 'H', 100.0).x_max, 220.0);
+    assert_eq!(probe_at(instance(&fonts, "After"), 'H', 100.0).x_max, 210.0);
+    assert!((probe_at(instance(&fonts, "After"), 'H', 500.0).x_max - 530.0).abs() < 0.5, "the intermediate layer is scaled, then moved");
+    assert_eq!((units_per_em(instance(&fonts, "Bad")), warned(&out, "Scale to UPM parameter was not used")), (1000, 1), "{out}");
+
+    let mut s = variable_session(vec![("Huge", vec![("Scale to UPM", text("16384"))])]);
+    s.edit("wide", |font| {
+        font.glyph_mut("H")?.layers[1].width = 9_000.0;
+        Ok(())
+    })
+    .unwrap();
+    let e = s.execute("file.exportVariable", &json!({"timestamp": 0})).unwrap_err().to_string();
+    assert!(e.contains("Huge cannot be scaled to 16384"), "{e}");
+}
+
+/// `filter.customParameter.autohinting`, `Autohint`: on a variable font setting both hint that variable font; the
+/// string wins over the parameter, as on an instance, and one on the font hints nothing.
+#[test]
+fn autohinting_on_a_setting_hints_its_variable_font() {
+    let flag = |on: bool| ("Autohint", PValue::Bool(on));
+    let mut s = variable_session(vec![
+        ("Parameter", vec![flag(true)]),
+        ("Off", vec![flag(false)]),
+        ("String", vec![flag(false), ("Filter", text("Autohinting"))]),
+        ("None", vec![]),
+    ]);
+    add_param(&mut s, false, "Filter", text("Autohinting"));
+    let (fonts, out) = export_variable(&mut s);
+    let hinted = |name: &str| {
+        let font = skrifa::FontRef::new(instance(&fonts, name)).unwrap();
+        let glyph = font.loca(None).unwrap().get_glyf(font.charmap().map('H').unwrap(), &font.glyf().unwrap()).unwrap();
+        let program = matches!(glyph, Some(GlyfGlyph::Simple(g)) if !g.instructions().is_empty());
+        (font.table_data(skrifa::Tag::new(b"fpgm")).is_some(), program)
+    };
+    assert_eq!((hinted("Parameter"), hinted("String")), ((true, true), (true, true)), "{out}");
+    assert_eq!((hinted("Off"), hinted("None")), ((false, false), (false, false)), "{out}");
+}
+
+/// `Filter`, `PreFilter`: a variable font runs those of its setting only; the font's and the masters' are named in one
+/// warning for the whole export. The filters `font.compile` is given do not count as the font's.
+#[test]
+fn filters_of_the_font_and_its_masters_are_reported_by_a_variable_export() {
+    const NOTE: &str = "parameters of the font and its masters were not run";
+    let filter = || vec![("Filter", text("Transformations;OffsetX:10"))];
+    let mut s = variable_session(vec![("One", filter()), ("Two", vec![])]);
+    let (_, out) = export_variable(&mut s);
+    assert_eq!(warned(&out, NOTE), 0, "{out}");
+    let given = json!({"formats": ["variable"], "outlines": {"filters": ["Transformations;OffsetX:3"]}, "timestamp": 0});
+    let out = run(&mut s, "font.compile", given.clone());
+    assert_eq!(warned(&out, NOTE), 0, "{out}");
+
+    add_param(&mut s, false, "Filter", text("Transformations;OffsetX:200"));
+    add_param(&mut s, true, "PreFilter", text("Transformations;OffsetX:400"));
+    let (fonts, out) = export_variable(&mut s);
+    assert_eq!(warned(&out, NOTE), 1, "{out}");
+    let right = |name: &str| probe_at(instance(&fonts, name), 'H', 100.0).x_max;
+    assert_eq!((right("One"), right("Two")), (110.0, 100.0));
+    let out = run(&mut s, "font.compile", given);
+    assert_eq!(warned(&out, NOTE), 1, "{out}");
+}
+
+/// `export.instanceExportFolder`: a variable font setting's files go to its Export Folder, else the font's, under the
+/// rules of a static instance; a one-file destination is written where it says.
+#[test]
+fn export_folder_places_each_variable_font() {
+    let dir = temp("variable-folder");
+    let dest = dir.join("out");
+    let folder = |v: &str| vec![("Export Folder", text(v))];
+    let mut s = variable_session(vec![("Deep", folder("Sub/VF")), ("Up", folder("../x")), ("Bad", folder("/tmp/elsewhere")), ("Plain", vec![])]);
+    let skipped = |v: &Value| -> Vec<String> {
+        v["skipped"].as_array().unwrap().iter().map(|e| format!("{} {}", e["instance"].as_str().unwrap(), e["source"].as_str().unwrap())).collect()
+    };
+
+    let plan = run(&mut s, "font.compilePlan", json!({"formats": ["variable"], "destination": dest, "sections": ["outputs"]}));
+    let planned: Vec<&str> = plan["outputs"].as_array().unwrap().iter().map(|o| o["files"][0]["name"].as_str().unwrap()).collect();
+    assert_eq!(planned, ["Sub/VF/Deep.ttf", "../x/Up.ttf", "Plain.ttf"]);
+    assert_eq!(skipped(&plan), ["Bad variable"]);
+
+    // Outside the desktop app, a font whose Export Folder climbs out of the destination is skipped.
+    let check = run(&mut s, "file.exportCheck", json!({"tab": "variable", "params": {"destination": dest}}));
+    assert_eq!((skipped(&check), &check["ok"]), (vec!["Up variable".to_string(), "Bad variable".to_string()], &json!(true)), "{check}");
+    for (command, params) in [
+        ("file.exportVariable", json!({"destination": dest, "timestamp": 0})),
+        ("font.compile", json!({"formats": ["variable"], "destination": dest, "timestamp": 0})),
+    ] {
+        let out = run(&mut s, command, params);
+        assert_eq!(names(&dir), ["out/Plain.ttf", "out/Sub/VF/Deep.ttf"], "{command}");
+        assert_eq!(skipped(&out), ["Up variable", "Bad variable"], "{command}: {out}");
+        assert!(out["skipped"][0]["reason"].as_str().unwrap().contains("outside the export destination"), "{command}: {out}");
+        assert!(out["skipped"][1]["reason"].as_str().unwrap().contains("absolute"), "{command}: {out}");
+        std::fs::remove_dir_all(&dest).unwrap();
+    }
+
+    // Nothing left to write is an error, and the check says so.
+    let only = json!({"settings": ["Up"], "destination": dest, "timestamp": 0});
+    let e = s.execute("file.exportVariable", &only).unwrap_err().to_string();
+    assert!(e.contains("nothing could be built") && !dest.exists(), "{e}");
+    let check = run(&mut s, "file.exportCheck", json!({"tab": "variable", "params": only}));
+    assert_eq!(check["ok"], json!(false), "{check}");
+
+    // One file is written where the destination says.
+    run(&mut s, "file.exportVariable", json!({"settings": ["Up"], "destination": dest.join("One.ttf"), "timestamp": 0}));
+    assert_eq!(names(&dir), ["out/One.ttf"]);
+    std::fs::remove_dir_all(&dest).unwrap();
+
+    // The font's folder is for the settings without one; the app may write outside, with a warning.
+    add_param(&mut s, false, "Export Folder", text("all"));
+    s.set_export_outside(true);
+    let out = run(&mut s, "file.exportVariable", json!({"destination": dest, "timestamp": 0}));
+    assert_eq!(names(&dir), ["out/Sub/VF/Deep.ttf", "out/all/Plain.ttf", "x/Up.ttf"]);
+    assert_eq!((skipped(&out), warned(&out, "outside the export destination")), (vec!["Bad variable".to_string()], 1), "{out}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `Disable Masters` by a master's id leaves the master out of the exported font.
+#[test]
+fn disable_masters_takes_a_master_id_at_export() {
+    let mut s = variable_session(vec![("Full", vec![]), ("Reduced", vec![("Disable Masters", text("mid"))])]);
+    s.edit("third master", |font| {
+        let mut mid = font.masters[1].clone();
+        (mid.id, mid.name, mid.location) = ("mid".into(), "Ultra".into(), vec![1000.0]);
+        Arc::make_mut(&mut font.masters).push(mid);
+        let mut h = font.glyph_mut("H")?;
+        let mut layer = h.layers[1].clone();
+        (layer.id, layer.master) = ("mid".into(), "mid".into());
+        h.layers.push(layer);
+        Ok(())
+    })
+    .unwrap();
+    let (fonts, out) = export_variable(&mut s);
+    let max = |name: &str| skrifa::FontRef::new(instance(&fonts, name)).unwrap().axes().get(0).unwrap().max_value();
+    assert_eq!((max("Full"), max("Reduced")), (1000.0, 900.0), "{out}");
+}
+
+/// `n` with an `*origin` anchor at x 40 in every source, and `m` a composite of it whose intermediate layer draws `n` at
+/// that location: the filter runs on every source of `m` with the same shift.
+#[test]
+fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
+    let layer = |master: &str, id: &str, shape: Shape| {
+        let mut l = Layer::new(master, 600.0);
+        l.id = id.into();
+        l.shapes = vec![shape];
+        l
+    };
+    let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
+    let component = || Shape::Component(Component::new("n", 0.0, 0.0));
+    let mut f = Font::new("Origin Filter");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let template = f.masters[0].clone();
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+    ]);
+    let filter = Params(vec![Param::new("Filter", text("Transformations;OffsetX:20;"))]);
+    f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
+    let mut n = Glyph::new("n");
+    n.unicodes = vec![0x6E];
+    n.layers = vec![layer("thin", "thin", rect(100.0)), layer("black", "black", rect(300.0)), layer("thin", "n500", rect(260.0))];
+    let mut m = Glyph::new("m");
+    m.unicodes = vec![0x6D];
+    m.layers = vec![layer("thin", "thin", component()), layer("black", "black", component()), layer("thin", "m500", component())];
+    for g in [&mut n, &mut m] {
+        g.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+    }
+    for l in &mut n.layers {
+        l.anchors.push(Anchor::new("*origin", 40.0, 0.0));
+    }
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(n), Arc::new(m)]);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let out = run(&mut s, "file.exportVariable", json!({"timestamp": 0}));
+    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+    for c in ['n', 'm'] {
+        for (wght, right) in [(100.0, 100.0), (500.0, 260.0), (900.0, 300.0)] {
+            let p = probe_at(&bytes, c, wght);
+            assert!((p.x_min + 20.0).abs() < 0.5 && (p.x_max - (right - 20.0)).abs() < 0.5, "`{c}` at {wght}: {} to {}", p.x_min, p.x_max);
+        }
     }
 }

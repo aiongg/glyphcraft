@@ -904,7 +904,7 @@ modules = [
     "app/models/text_preview",
     "app/models/text.rs",
 ]
-queries = ["textPreview.layout", "settings.listSampleStrings"]
+queries = ["textPreview.layout", "textPreview.fontFiles", "textPreview.render", "textPreview.waterfall", "settings.listSampleStrings"]
 commands = []
 refresh = ["command:glyphs", "command:kerning", "command:features", "command:instances", "command:masters"]
 notes = "Running text of any length in a master, an export or a compiled file, broken into lines, with colour layers."

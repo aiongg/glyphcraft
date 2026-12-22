@@ -29,6 +29,8 @@ use super::spec::{DialogSpec, Fields, Shaped};
 pub const MAX_EDITS: usize = 10_000;
 /// The field holding the edits.
 pub const EDITS: &str = "edits";
+/// The key of the palettes in the field's data, and in its `dialog.describe` entry.
+pub const PALETTES: &str = "palettes";
 /// The undo label of OK's batch.
 const LABEL: &str = "Color Palettes";
 
@@ -38,7 +40,8 @@ pub const SPECS: &[DialogSpec] = &[DialogSpec {
     ..DialogSpec::new("dialog.colorPalettes", "Color Palettes", "command.batch", Fields::Shaped(Shaped { fields, given, params, link })).run_on_ok()
 }];
 
-/// The palettes table: the field's `data` holds the palettes at open as `#RRGGBBAA` lists, one per palette.
+/// The palettes table: the field's `data` holds the palettes at open under [`PALETTES`], as `#RRGGBBAA` lists, one per
+/// palette; `dialog.describe` gives them with the field.
 pub const PALETTES_KIND: Custom = Custom { name: "palettes", check };
 
 /// The palettes as the field keeps them: `#RRGGBBAA` per colour, one list per palette.
@@ -68,7 +71,7 @@ fn fields(session: &crate::Session) -> Vec<Field> {
         EDITS,
         "",
         PALETTES_KIND,
-        table(&palettes),
+        json!({PALETTES: table(&palettes)}),
         json!([]),
         "The palette edits OK runs, in order: [{command, params}] with the colorPalette commands' parameters (no `master`)",
     )]
@@ -180,7 +183,7 @@ pub fn replay(mut palettes: Palettes, edits: &[Value]) -> Result<Palettes, Strin
 /// The palettes the field opened on.
 fn start(field: &Field) -> Result<Palettes, String> {
     match &field.kind {
-        Kind::Custom { data, .. } => parse_table(data),
+        Kind::Custom { data, .. } => parse_table(data.get(PALETTES).unwrap_or(&Value::Null)),
         _ => Err("the field holds no palettes".into()),
     }
 }

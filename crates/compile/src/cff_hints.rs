@@ -29,7 +29,8 @@
 //! `hinting.ps.export.autohintOption`, `hinting.ps.export.autohintParameter`.
 
 use glyphcraft_autohint::{ElementPos, FdDict, GlyphHints, HintInput, HintMask, Options, StemSet, Zone, ZoneSet, hint_glyph};
-use glyphcraft_cff::{CharstringHints, MAX_STEM_HINTS, Mask, Number, PathOp, PrivateDict, StemHint, writable_stems};
+use glyphcraft_cff::{CharstringHints, MAX_STEM_HINTS, Number, PrivateDict, writable_stems};
+pub use glyphcraft_cff::{Mask, PathOp, StemHint};
 use glyphcraft_geom::Shape as _;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_hinting::ps::ps_hint_layer;
@@ -249,11 +250,21 @@ pub fn autohinted_on_steps(name: &str, path: &[PathOp], dict: &FdDict, options: 
 /// `path` as it is. A glyph whose overlaps cannot be removed is hinted on its own outline, with a
 /// warning.
 pub fn autohinted(name: &str, path: &[PathOp], dict: &FdDict, options: &Options, warnings: &mut Vec<String>) -> Option<CharstringHints> {
-    autohinted_reporting(name, path, dict, options, warnings, &mut Vec::new())
+    autohinted_reporting(name, path, dict, options, warnings, &mut Vec::new()).map(|h| h.hints)
+}
+
+/// The autohinter's result for one outline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Autohinted {
+    pub hints: CharstringHints,
+    /// The outline `hints` belong to, when the autohinter changed it (`reorder_contours` and
+    /// `allow_changes`: contours reordered, straight curves made lines); `None` when they belong to the outline given.
+    pub path: Option<Vec<PathOp>>,
 }
 
 /// [`autohinted`], with the autohinter's near-miss reports ([`glyphcraft_autohint::GlyphHints::info`])
-/// appended to `info`, also when the glyph gets no hints.
+/// appended to `info`, also when the glyph gets no hints, and with the outline the hints belong
+/// to ([`Autohinted::path`]).
 pub fn autohinted_reporting(
     name: &str,
     path: &[PathOp],
@@ -261,7 +272,7 @@ pub fn autohinted_reporting(
     options: &Options,
     warnings: &mut Vec<String>,
     info: &mut Vec<String>,
-) -> Option<CharstringHints> {
+) -> Option<Autohinted> {
     let (contours, starts) = contours(path);
     let wanted = options.overlap_forcing.unwrap_or_else(|| options.overlap_list.contains(name));
     let free = if wanted {
@@ -284,7 +295,12 @@ pub fn autohinted_reporting(
     if hints.is_empty() {
         return None;
     }
-    let out = charstring_hints(&hints, &starts, path.len());
+    let changed = changed_outline(path, &starts, &hints.order, &hints.lines);
+    let (path, starts) = match &changed {
+        Some((path, starts)) => (path.as_slice(), starts.as_slice()),
+        None => (path, starts.as_slice()),
+    };
+    let out = charstring_hints(&hints, starts, path.len());
     let only = |s: &[StemHint]| writable_stems(s, ROUND_TOLERANCE).into_iter().all(|ok| ok);
     if let Err(e) = out.validate(name, path).map_err(|e| e.to_string()).and_then(|()| {
         if only(&out.h_stems) && only(&out.v_stems) { Ok(()) } else { Err("a stem lies beyond the numbers a charstring can hold".into()) }
@@ -292,7 +308,37 @@ pub fn autohinted_reporting(
         warnings.push(format!("glyph `{name}`: the PostScript autohinter's hints cannot be written ({e}); it was exported without hints"));
         return None;
     }
-    Some(out)
+    Some(Autohinted { hints: out, path: changed.map(|(path, _)| path) })
+}
+
+/// `path`, whose contours start at `starts`, with its contours in `order` (contour `i` of the
+/// result is contour `order[i]`; empty keeps the order) and the curves at `lines` (positions in
+/// the result) drawn as lines, with the new contour starts. `None` when nothing changes.
+fn changed_outline(path: &[PathOp], starts: &[usize], order: &[usize], lines: &[ElementPos]) -> Option<(Vec<PathOp>, Vec<usize>)> {
+    let reorder = !order.is_empty() && order.len() == starts.len();
+    if !reorder && lines.is_empty() {
+        return None;
+    }
+    let mut out = path.get(..starts.first().copied().unwrap_or(0)).unwrap_or_default().to_vec();
+    let mut new_starts = Vec::with_capacity(starts.len());
+    for i in 0..starts.len() {
+        let from = if reorder { order.get(i).copied().unwrap_or(i) } else { i };
+        let Some(&start) = starts.get(from) else { continue };
+        let end = starts.get(from + 1).copied().unwrap_or(path.len());
+        new_starts.push(out.len());
+        out.extend_from_slice(path.get(start..end).unwrap_or_default());
+    }
+    for pos in lines {
+        let Some(&start) = new_starts.get(pos.subpath) else { continue };
+        let end = new_starts.get(pos.subpath + 1).copied().unwrap_or(out.len());
+        let at = start.saturating_add(1).saturating_add(pos.element);
+        if let Some(op) = out.get_mut(at).filter(|_| at < end)
+            && let PathOp::CurveTo(_, _, p) = *op
+        {
+            *op = PathOp::LineTo(p);
+        }
+    }
+    (out != path).then_some((out, new_starts))
 }
 
 /// `contours` with their overlaps removed (`glyphcraft_pathops::union`), the outline the
@@ -312,6 +358,34 @@ pub fn overlap_free(contours: &[BezPath]) -> Result<Option<Vec<BezPath>>, String
     let total = |paths: &[BezPath]| paths.iter().map(|p| p.area().abs()).filter(|a| a.is_finite()).sum::<f64>();
     let changed = contours.len() != free.len() || (total(contours) - total(free.as_slice())).abs() > OVERLAP_AREA_TOLERANCE;
     Ok(changed.then_some(free))
+}
+
+/// The outlines without overlaps ([`overlap_free`]) of the masters of glyph `name` that are hinted
+/// together, one entry per master, `None` where the outline has no overlap. The masters share one
+/// set of stems, so when the overlaps of one cannot be removed every entry is `None`, with a
+/// warning: all of them are hinted as drawn.
+pub fn overlap_free_masters(name: &str, masters: &[&[BezPath]], warnings: &mut Vec<String>) -> Vec<Option<Vec<BezPath>>> {
+    in_every_master(name, masters, overlap_free, warnings)
+}
+
+/// [`overlap_free_masters`], with `remove` taking the overlaps out of one master's contours.
+fn in_every_master(
+    name: &str,
+    masters: &[&[BezPath]],
+    remove: impl Fn(&[BezPath]) -> Result<Option<Vec<BezPath>>, String>,
+    warnings: &mut Vec<String>,
+) -> Vec<Option<Vec<BezPath>>> {
+    let mut out = Vec::with_capacity(masters.len());
+    for (i, contours) in masters.iter().enumerate() {
+        match remove(contours) {
+            Ok(free) => out.push(free),
+            Err(e) => {
+                warnings.push(format!("glyph `{name}`: hinted with its overlaps, which could not be removed in master {i}: {e}"));
+                return vec![None; masters.len()];
+            }
+        }
+    }
+    out
 }
 
 /// The closed contours `path` draws, as the autohinter reads a charstring, and the index in
@@ -349,7 +423,7 @@ pub fn contours(path: &[PathOp]) -> (Vec<BezPath>, Vec<usize>) {
 /// contour's implicit closing line goes before that contour's own moveto (the hinter walks each
 /// contour from its closing line), after the start mask for the first contour. The mask on the
 /// second curve of a flex is dropped, as the reference does.
-pub(crate) fn charstring_hints(hints: &GlyphHints, starts: &[usize], ops: usize) -> CharstringHints {
+pub fn charstring_hints(hints: &GlyphHints, starts: &[usize], ops: usize) -> CharstringHints {
     let stem = |s: &glyphcraft_autohint::Stem| StemHint { edge: s.lb, width: s.rt - s.lb };
     let mask = |m: &HintMask| Mask { h: m.h.clone(), v: m.v.clone() };
     let op_of = |pos: &ElementPos| -> Option<usize> {
@@ -597,6 +671,23 @@ mod tests {
     }
 
     #[test]
+    fn overlaps_are_removed_in_every_master_or_in_none() {
+        let bars = |x: f64| contours(&[rect(100.0, 0.0, 180.0, 700.0), rect(x, 0.0, x + 80.0, 700.0)].concat()).0;
+        let (narrow, wide, apart) = (bars(140.0), bars(160.0), bars(300.0));
+        let mut warnings = Vec::new();
+        let free = overlap_free_masters("n", &[&narrow, &wide, &apart], &mut warnings);
+        let counts: Vec<Option<usize>> = free.iter().map(|f| f.as_ref().map(Vec::len)).collect();
+        assert_eq!(counts, vec![Some(1), Some(1), None], "the bars that lie apart have no overlap");
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        // The second master's overlaps cannot be removed: the first is hinted as drawn too.
+        let remove = |c: &[BezPath]| if c == wide.as_slice() { Err("too slow".to_string()) } else { overlap_free(c) };
+        let free = in_every_master("n", &[&narrow, &wide, &apart], remove, &mut warnings);
+        assert_eq!(free, vec![None, None, None]);
+        assert_eq!(warnings, vec!["glyph `n`: hinted with its overlaps, which could not be removed in master 1: too slow".to_string()]);
+    }
+
+    #[test]
     fn autohinted_masks_move_to_the_steps_they_were_made_from() {
         use PathOp::{LineTo, MoveTo};
         // Two boxes whose horizontal stems overlap (0..80 and 40..120), so the hints need
@@ -625,6 +716,37 @@ mod tests {
         let expected: Vec<(usize, Mask)> = direct.masks.iter().map(|(op, m)| (starts[*op], m.clone())).collect();
         assert_eq!(moved.masks, expected);
         assert!(moved.masks.iter().all(|(op, _)| *op < split.len()));
+    }
+
+    #[test]
+    fn allow_changes_returns_the_reordered_and_straightened_outline_the_hints_belong_to() {
+        use PathOp::{CurveTo, LineTo, MoveTo};
+        let zones = ZoneSet {
+            blue_values: vec![Zone { bottom: -10.0, top: 0.0, ..Default::default() }, Zone { bottom: 700.0, top: 710.0, ..Default::default() }],
+            blue_fuzz: 1.0,
+            ..Default::default()
+        };
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let allow = Options { allow_changes: true, reorder_contours: true, ..Options::default() };
+        let run = |path: &[PathOp], options: &Options| autohinted_reporting("o", path, &dict, options, &mut Vec::new(), &mut Vec::new()).unwrap();
+
+        // Two boxes on their own, then a box and its counter, whose edges make stems together:
+        // the linked pair is moved to the front.
+        let far = [rect(1000.0, 1000.0, 1080.0, 1080.0), rect(2000.0, 2000.0, 2080.0, 2080.0)].concat();
+        let counter = vec![MoveTo((80.0, 80.0)), LineTo((80.0, 420.0)), LineTo((320.0, 420.0)), LineTo((320.0, 80.0))];
+        let pair = [rect(0.0, 0.0, 400.0, 500.0), counter].concat();
+        let path = [far.clone(), pair.clone()].concat();
+        assert_eq!(run(&path, &Options::default()).path, None, "nothing moves without the option");
+        let changed = run(&path, &allow);
+        assert_eq!(changed.path, Some([pair, far].concat()));
+        assert!(changed.hints.masks.iter().all(|(op, _)| *op < path.len()));
+
+        // A bottom edge drawn as a curve with its control points on the line.
+        let flat = vec![MoveTo((0.0, 0.0)), CurveTo((100.0, 0.0), (200.0, 0.0), (300.0, 0.0)), LineTo((300.0, 80.0)), LineTo((0.0, 80.0))];
+        assert_eq!(run(&flat, &Options::default()).path, None);
+        let mut line = flat.clone();
+        line[1] = LineTo((300.0, 0.0));
+        assert_eq!(run(&flat, &allow).path, Some(line));
     }
 }
 

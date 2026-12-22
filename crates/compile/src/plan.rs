@@ -80,6 +80,14 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
     if crate::extras::meta_table(&resolved.params, &mut Vec::new())?.is_some() {
         layout_tags.push("meta".into());
     }
+    // The contours of mixed glyphs may become glyphs of their own.
+    let glyphs = if options.components.split_mixed && flavour == Flavour::TrueType {
+        let components = crate::tt_hints::component_options(font, &resolved, flavour, options);
+        let mut expansion = crate::Expansion::new(crate::MAX_EXPANDED_ELEMENTS);
+        crate::components_opt::apply(font, &resolved, glyphs, flavour, &components, &mut expansion, &mut warnings)?
+    } else {
+        glyphs
+    };
     let final_names = if flavour == Flavour::Cff || glyphs.len() <= crate::MAX_POST_NAMES {
         names::final_names(&resolved, &glyphs, &mut warnings)
     } else {

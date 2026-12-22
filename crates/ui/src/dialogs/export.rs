@@ -268,7 +268,7 @@ fn ufo_fields(session: &Session) -> Vec<Field> {
             "decomposeSmartStuff",
             "Decompose Smart Stuff",
             true,
-            "Draw smart components as outlines; off keeps them as components with their values in the glyph lib",
+            "Draw corners, caps, segments, brushes, smart and pinned components into the paths; off keeps them as glyph data",
         ),
         destination(),
     ]

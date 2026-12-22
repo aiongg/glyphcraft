@@ -231,3 +231,64 @@ fn smart_component_set_value_interpolates_and_extrapolates() {
         assert!(msg.contains(says), "{msg}");
     }
 }
+
+/// `smart.glyphDetection`: `canBeSmart` for glyphs without properties, by name, by code point and by the glyph data.
+#[test]
+fn radicals_jamo_and_named_parts_can_be_smart() {
+    let mut s = session();
+    // A name that says nothing, encoded as a radical, a Jamo of extended block A and a CJK ideograph.
+    let encoded = [("water", 0x2F54), ("initial", 0xA960), ("one", 0x4E00)];
+    let names = ["_smart.arm", "uni2E80", "uni2F00.alt", "kiyeokCho-ko", "hieuhsiosCho-ko.alt", "ga-ko", "kiyeokCompa-ko", "_corner.serif"];
+    s.edit("more glyphs", |font| {
+        for name in names {
+            font.glyphs.push(Glyph::new(name));
+        }
+        for (name, cp) in encoded {
+            let mut g = Glyph::new(name);
+            g.unicodes.push(cp);
+            font.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (name, can) in [
+        ("_part.bar", true),
+        ("_smart.arm", true),
+        ("uni2E80", true),
+        ("uni2F00.alt", true),
+        ("kiyeokCho-ko", true),
+        ("hieuhsiosCho-ko.alt", true),
+        ("water", true),
+        ("initial", true),
+        ("one", false),
+        ("ga-ko", false),
+        ("kiyeokCompa-ko", false),
+        ("_corner.serif", false),
+        ("B", false),
+    ] {
+        let r = run(&mut s, "smartGlyph.listProperties", json!({"glyph": name}));
+        assert_eq!((&r["canBeSmart"], &r["smart"]), (&json!(can), &json!(false)), "{name}");
+    }
+    // Any glyph with a property is a smart glyph.
+    run(&mut s, "smartGlyph.addProperty", json!({"glyph": "B", "name": "Width"}));
+    let r = run(&mut s, "smartGlyph.listProperties", json!({"glyph": "B"}));
+    assert_eq!((&r["canBeSmart"], &r["smart"]), (&json!(true), &json!(true)));
+}
+
+/// `layers.useAsMaster` in a smart glyph: the master layer keeps the ends of the properties it draws, so a component
+/// at a middle value draws the same after swapping in an identical backup.
+#[test]
+fn use_as_master_keeps_the_poles_of_a_smart_glyph() {
+    let mut s = width_session();
+    run(&mut s, "smartComponent.setValue", json!({"glyph": "A", "component": 0, "property": "Width", "value": 300}));
+    assert!((width_of_a(&s) - 300.0).abs() < 1e-6);
+    let before = s.font().unwrap().glyph("_part.bar").unwrap().layer("m01").unwrap().info.attrs.clone();
+    assert_eq!(before.smart_poles.len(), 1);
+    let backup = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["_part.bar"]}))["layer"].clone();
+    let r = run(&mut s, "layers.useAsMaster", json!({"glyphs": ["_part.bar"], "layer": backup}));
+    let part = s.font().unwrap().glyph("_part.bar").unwrap();
+    assert_eq!(part.layer("m01").unwrap().info.attrs, before);
+    let kept = part.layers.iter().find(|l| r["backup"] == l.id.as_str()).unwrap();
+    assert!(kept.info.attrs.is_empty(), "the new backup draws no end of the range");
+    assert!((width_of_a(&s) - 300.0).abs() < 1e-6, "{}", width_of_a(&s));
+}

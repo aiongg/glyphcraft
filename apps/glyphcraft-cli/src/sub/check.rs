@@ -6,6 +6,7 @@
 //! fail), 1 when one does or a check failed to run, 2 for a usage error, 3 for an input that
 //! cannot be read, 4 when the run itself failed. Ignored and skipped results never count.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use glyphcraft_engine::format::{output, write_atomic};
@@ -28,7 +29,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
+  glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--fix] [--report PATH] [options]
   glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]
       [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]
   glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]
@@ -56,8 +57,10 @@ const OPTIONS: &[OptSpec] = &{
     let c = common!();
     [
         OptSpec::value("profile", "ID", "", "profile to run; default the source's own default profile, else universal"),
-        OptSpec::list("check", "ID_OR_GLOB", "", "run only matching checks (an id, or a prefix ending in *); repeatable").repeat(),
+        OptSpec::list("check", "ID_OR_GLOB", "", "run only matching checks (an id, a prefix ending in *, or a reference checker id); repeatable")
+            .repeat(),
         OptSpec::list("exclude", "ID_OR_GLOB", "", "leave matching checks out; repeatable").repeat(),
+        OptSpec::value("config", "FILE", "", "read checks, severities and thresholds from a reference checker configuration file"),
         OptSpec::list("group", "NAME", "", "run only the checks of these groups; repeatable").repeat(),
         OptSpec::list("glyphs", "SELECTOR", "", "restrict glyph-level checks to these glyphs: names, indexes, first-last ranges, /CID"),
         OptSpec::value("glyphs-file", "FILE", "", "read the glyph selection from FILE"),
@@ -460,6 +463,9 @@ fn audit(argv: &[String]) -> Outcome {
     if let Some(file) = p.value("glyphs-file").filter(|v| !v.is_empty()) {
         q.insert("glyphFile".into(), json!(file));
     }
+    if let Some(file) = p.value("config").filter(|v| !v.is_empty()) {
+        q.insert("configFile".into(), json!(file));
+    }
     let set = config(p.list("set"))?;
     if !set.is_empty() {
         q.insert("config".into(), Value::Object(set));
@@ -581,9 +587,11 @@ fn outlines(argv: &[String]) -> Outcome {
 
 /// Runs `audit.checkOutlines` on `input` and returns its result document. A UFO is opened and
 /// keeps the hashes of the glyphs it examined in its `data` folder; a later run leaves the glyphs
-/// whose hash is unchanged out (`--all` examines them again). Other inputs keep no hashes.
+/// whose hash is unchanged out (`--all` examines them again). Other inputs keep no hashes, and
+/// neither does a run with other tests or limits than the default ones: a hash does not say which
+/// tests examined the glyph.
 fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<String, Value>, fix: bool, quiet: bool) -> Result<Value, Failure> {
-    let ufo = check_cache::is_ufo(input);
+    let ufo = check_cache::is_ufo(input) && default_tests(&call);
     if !fix && !ufo {
         call.insert("target".into(), json!(input));
         return exec(s, "audit.checkOutlines", &Value::Object(call));
@@ -630,29 +638,34 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
     Ok(doc)
 }
 
+/// Whether the `audit.checkOutlines` parameters `call` ask for every test with its default limits.
+fn default_tests(call: &Map<String, Value>) -> bool {
+    let on = |key: &str| call.get(key).and_then(Value::as_bool).unwrap_or(true);
+    let is = |key: &str, default: f64| call.get(key).and_then(Value::as_f64).is_none_or(|v| v == default);
+    on("overlapChecks") && on("basicChecks") && is("minArea", 25.0) && is("tolerance", 0.0)
+}
+
 /// The hash of each glyph of the open document (`audit.glyphHashes`).
 fn glyph_hashes(s: &mut Session) -> Result<Map<String, Value>, Failure> {
     let result = exec(s, "audit.glyphHashes", &json!({}))?;
     Ok(result.get("hashes").and_then(Value::as_object).cloned().unwrap_or_default())
 }
 
-/// Records the hash of each glyph the run examined, except those it reported and did not repair:
-/// a later run reports them again.
+/// Records the hash of each glyph the run examined, except those it reported and did not repair,
+/// or that still have a finding after the repair: a later run reports them again.
 fn keep_hashes(cache: &mut Cache, doc: &Value, hashes: &Map<String, Value>) {
-    let names = |value: Option<&Value>, key: &str| -> Vec<String> {
-        value.and_then(Value::as_array).into_iter().flatten().filter_map(|r| r.pointer(key).and_then(Value::as_str).map(str::to_string)).collect()
+    let glyphs_at = |list: &str, glyph: &str| -> HashSet<String> {
+        let items = doc.pointer(list).and_then(Value::as_array).into_iter().flatten();
+        items
+            .filter(|r| !r.get("ignored").and_then(Value::as_bool).unwrap_or(false))
+            .filter_map(|r| r.pointer(glyph).and_then(Value::as_str).map(str::to_string))
+            .collect()
     };
-    let reported: Vec<String> = doc
-        .get("results")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter(|r| !r.get("ignored").and_then(Value::as_bool).unwrap_or(false))
-        .filter_map(|r| r.pointer("/location/glyph").and_then(Value::as_str).map(str::to_string))
-        .collect();
-    let repaired = names(doc.pointer("/fix/applied"), "/glyph");
+    let reported = glyphs_at("/results", "/location/glyph");
+    let repaired = glyphs_at("/fix/applied", "/glyph");
+    let remaining = glyphs_at("/fix/remaining/results", "/location/glyph");
     for name in doc.get("examined").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        if reported.iter().any(|g| g == name) && !repaired.iter().any(|g| g == name) {
+        if remaining.contains(name) || (reported.contains(name) && !repaired.contains(name)) {
             continue;
         }
         if let Some(hash) = hashes.get(name).and_then(Value::as_str) {

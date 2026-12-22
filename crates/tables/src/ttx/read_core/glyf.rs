@@ -159,10 +159,17 @@ pub(crate) fn compile_glyf(element: &Element, ctx: &ReadContext) -> Result<Glyf>
         }
     }
     let mut chunks: Vec<Vec<u8>> = Vec::with_capacity(order.len());
+    // Counted as the glyphs are compiled: a glyph order that repeats a name compiles its glyph each time.
+    let mut size = 0usize;
     let mut stats = Vec::with_capacity(order.len());
     for name in order {
         let g = glyphs.get(name.as_str()).ok_or_else(|| bad(format!("the 'glyf' table has no glyph '{name}'")))?;
-        chunks.push(compile_glyph(g, ctx)?);
+        let chunk = compile_glyph(g, ctx)?;
+        size = size.saturating_add(chunk.len());
+        if size > crate::limits::MAX_SFNT {
+            return Err(TablesError::TooLarge { what: "the 'glyf' table", limit: crate::limits::MAX_SFNT });
+        }
+        chunks.push(chunk);
         let components = g.components.iter().map(|c| ctx.glyph_id(&c.glyph).map(|id| id as usize)).collect::<Result<_>>()?;
         stats.push(GlyphStat { contours: g.contours, bounds: g.bounds, points: g.coords.len(), components });
     }
@@ -178,9 +185,6 @@ pub(crate) fn compile_glyf(element: &Element, ctx: &ReadContext) -> Result<Glyf>
     for c in &chunks {
         locations.push(u32::try_from(data.len()).map_err(|_| TablesError::TooLarge { what: "the 'glyf' table", limit: u32::MAX as usize })?);
         data.extend_from_slice(c);
-        if data.len() > crate::limits::MAX_SFNT {
-            return Err(TablesError::TooLarge { what: "the 'glyf' table", limit: crate::limits::MAX_SFNT });
-        }
     }
     locations.push(data.len() as u32);
     if data.is_empty() {

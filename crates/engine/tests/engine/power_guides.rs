@@ -255,3 +255,300 @@ fn a_locked_guide_refuses_a_move_until_it_is_unlocked() {
     run(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": global, "x": 320}));
     assert_eq!(xs(&s, "A"), vec![90.0, 90.0, 205.0, 320.0, 320.0, 205.0]);
 }
+
+/// The places of the foreground nodes that `guide` links in `glyph`: its local links, or for a
+/// global guide those naming the glyph. A link that resolves to no node fails the test.
+fn linked(s: &Session, glyph: &str, guide: &Guide) -> Vec<(f64, f64)> {
+    let font = s.font().unwrap();
+    let id = font.default_master().unwrap().id.clone();
+    let shapes = &font.glyph(glyph).unwrap().layer(&id).unwrap().shapes;
+    let mut out: Vec<(f64, f64)> = guide_data::links(guide)
+        .iter()
+        .filter(|l| l.glyph.as_deref().is_none_or(|g| g == glyph))
+        .map(|l| match &shapes[l.shape] {
+            Shape::Path(p) => (p.nodes[l.node].x, p.nodes[l.node].y),
+            other => panic!("not a path: {other:?}"),
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    out
+}
+
+/// A square away from [`BAR`], and one that overlaps its right half.
+const APART: [(f64, f64); 4] = [(500.0, 0.0), (500.0, 100.0), (600.0, 100.0), (600.0, 0.0)];
+const OVERLAPPING: [(f64, f64); 4] = [(250.0, 50.0), (250.0, 200.0), (400.0, 200.0), (400.0, 50.0)];
+
+/// `A` with `other` as shape 0 and [`BAR`] as shape 1, and a local guide linking three bar nodes.
+fn session_with_links(other: &[(f64, f64)]) -> Session {
+    let mut s = Session::with_document();
+    add_path(&mut s, "A", other);
+    add_path(&mut s, "A", &BAR);
+    let g = vertical(&mut s, "A", 100.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[1, 1], [1, 3], [1, 4]]}));
+    s
+}
+
+const LINKED: [(f64, f64); 3] = [(100.0, 100.0), (300.0, 0.0), (300.0, 100.0)];
+
+#[test]
+fn local_links_stay_on_their_nodes_through_every_node_changing_command() {
+    let cases = [
+        ("path.insertNode", json!({"glyph": "A", "segment": [1, 1]})),
+        ("path.makeNodeFirst", json!({"glyph": "A", "point": [1, 3]})),
+        ("path.reverseContours", json!({"glyph": "A", "shapes": [1]})),
+        ("glyph.setShapeOrder", json!({"glyph": "A", "order": [1, 0]})),
+        ("edit.delete", json!({"glyph": "A", "shapes": [0]})),
+    ];
+    for (id, p) in cases {
+        let mut s = session_with_links(&APART);
+        assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED, "before {id}");
+        one_step(&mut s, id, p);
+        assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED, "{id}");
+    }
+    // Remove Overlap joins the bar with the square over its right half; the linked corners are
+    // outside the square but for (300, 100), which it covers.
+    let mut s = session_with_links(&OVERLAPPING);
+    let out = one_step(&mut s, "path.removeOverlap", json!({"glyph": "A"}));
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED[..2], "{out}");
+    assert!(out["hintUpkeep"]["removed"][0].as_str().unwrap().contains("1 link of power guide 0"), "{out}");
+    // Pasting outlines adds a path and leaves the links where they are.
+    let mut s = session_with_links(&APART);
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "A", "shapes": [0]}))["json"].clone();
+    one_step(&mut s, "edit.paste", json!({"glyph": "A", "json": copied}));
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED);
+}
+
+#[test]
+fn a_link_whose_node_is_deleted_is_dropped_and_counted() {
+    let mut s = session_with_links(&APART);
+    let out = one_step(&mut s, "edit.delete", json!({"glyph": "A", "points": [[1, 1]]}));
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED[1..], "{out}");
+    let message = out["hintUpkeep"]["removed"][0].as_str().unwrap();
+    assert!(message.contains("glyph `A`") && message.contains("1 link of power guide 0"), "{message}");
+}
+
+#[test]
+fn links_travel_with_their_guides_to_the_background() {
+    let mut s = session_with_bar();
+    let g = vertical(&mut s, "A", 100.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[0, 1]]}));
+    run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    // Other outlines and another guide with the same link indices.
+    add_path(&mut s, "A", &APART);
+    let g = vertical(&mut s, "A", 500.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[0, 1]]}));
+    one_step(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    assert_eq!(guide_data::links(&local_guide(&s, "A", 0)), vec![Link::local(0, 1)]);
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), [(100.0, 100.0)]);
+}
+
+#[test]
+fn global_links_follow_the_edited_glyph_a_rename_and_a_removal() {
+    let mut s = Session::with_document();
+    for glyph in ["A", "B"] {
+        add_path(&mut s, glyph, &BAR);
+    }
+    let g = run(&mut s, "guide.addGlobal", json!({"x": 300, "angle": 90}))["guide"].clone();
+    for glyph in ["A", "B"] {
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": glyph, "guides": [g]}));
+    }
+    let places = [(300.0, 0.0), (300.0, 100.0)];
+    // Only B is edited: its links move with its nodes, A's stay.
+    one_step(&mut s, "path.makeNodeFirst", json!({"glyph": "B", "point": [0, 3]}));
+    for glyph in ["A", "B"] {
+        assert_eq!(linked(&s, glyph, &global_guide(&s, 0)), places, "{glyph}");
+    }
+    run(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "B.alt"}));
+    assert_eq!(linked(&s, "B.alt", &global_guide(&s, 0)), places);
+    let out = one_step(&mut s, "glyph.removeGlyph", json!({"glyphs": ["B.alt"]}));
+    let links = guide_data::links(&global_guide(&s, 0));
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert!(links.iter().all(|l| l.glyph.as_deref() == Some("A")), "{links:?}");
+    let message = out["hintUpkeep"]["removed"][0].as_str().unwrap();
+    assert!(message.contains("`B.alt`") && message.contains("2 links"), "{message}");
+}
+
+// ── metric lines and alignment zones ────────────────────────────────────────────────────────────
+// A new font's metrics: 0 ascender, 1 cap height, 2 x-height (500, zone 16), 3 baseline (0,
+// zone -16), 4 descender.
+
+const X_HEIGHT: usize = 2;
+const BASELINE: usize = 3;
+
+/// A stem with nodes up its left side, from the baseline to the x-height.
+const STEM: [(f64, f64); 7] = [(100.0, 0.0), (100.0, 125.0), (100.0, 250.0), (100.0, 375.0), (100.0, 500.0), (300.0, 500.0), (300.0, 0.0)];
+/// A round top: node 1 overshoots to the zone's far edge, node 2 lies on the x-height.
+const ROUND: [(f64, f64); 4] = [(100.0, 0.0), (200.0, 516.0), (300.0, 500.0), (300.0, 0.0)];
+
+fn line(scope: &str, index: usize) -> Value {
+    json!({"scope": scope, "index": index})
+}
+
+fn ys(s: &Session, glyph: &str) -> Vec<f64> {
+    let font = s.font().unwrap();
+    let id = font.default_master().unwrap().id.clone();
+    match &font.glyph(glyph).unwrap().layer(&id).unwrap().shapes[0] {
+        Shape::Path(p) => p.nodes.iter().map(|n| n.y).collect(),
+        other => panic!("not a path: {other:?}"),
+    }
+}
+
+fn x_height(s: &Session) -> (f64, f64) {
+    let v = s.font().unwrap().default_master().unwrap().metric_values[X_HEIGHT];
+    (v.pos, v.over)
+}
+
+/// The master's links as (metric, zone, glyph, node).
+fn line_links(s: &Session) -> Vec<(usize, bool, String, usize)> {
+    let mut out: Vec<_> = guide_data::line_links(s.font().unwrap().default_master().unwrap())
+        .into_iter()
+        .map(|(l, link)| (l.metric, l.zone, link.glyph.unwrap(), link.node))
+        .collect();
+    out.sort();
+    out
+}
+
+fn link(metric: usize, zone: bool, glyph: &str, node: usize) -> (usize, bool, String, usize) {
+    (metric, zone, glyph.to_string(), node)
+}
+
+/// The stem in `A` linked to the baseline and x-height, the round top in `B` to the x-height and
+/// its zone.
+fn session_with_line_links() -> Session {
+    let mut s = Session::with_document();
+    add_path(&mut s, "A", &STEM);
+    add_path(&mut s, "B", &ROUND);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [line("metric", BASELINE), line("metric", X_HEIGHT)]}));
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "B", "guides": [line("metric", X_HEIGHT), line("zone", X_HEIGHT)]}));
+    s
+}
+
+#[test]
+fn metric_lines_and_zones_take_the_nodes_on_them() {
+    let s = session_with_line_links();
+    assert_eq!(
+        line_links(&s),
+        vec![
+            link(X_HEIGHT, false, "A", 4),
+            link(X_HEIGHT, false, "A", 5),
+            link(X_HEIGHT, false, "B", 2),
+            link(X_HEIGHT, true, "B", 1),
+            link(BASELINE, false, "A", 0),
+            link(BASELINE, false, "A", 6),
+        ]
+    );
+}
+
+#[test]
+fn raising_the_x_height_moves_linked_tops_and_scales_what_lies_between_in_one_step() {
+    let mut s = session_with_line_links();
+    let out = one_step(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": line("metric", X_HEIGHT), "y": 520}));
+    assert_eq!(out["distance"], 20.0, "{out}");
+    assert_eq!(out["glyphs"], json!(["A", "B"]), "{out}");
+    assert_eq!(ys(&s, "A"), vec![0.0, 130.0, 260.0, 390.0, 520.0, 520.0, 0.0]);
+    // The zone travels with its line, and so does the node on its far edge.
+    assert_eq!(x_height(&s), (520.0, 16.0));
+    assert_eq!(ys(&s, "B"), vec![0.0, 536.0, 520.0, 0.0]);
+    assert_eq!(line_links(&s).len(), 6, "the links stay");
+}
+
+#[test]
+fn moving_a_zone_edge_sets_the_zone_and_moves_its_nodes_only() {
+    let mut s = session_with_line_links();
+    one_step(&mut s, "guide.movePowerGuide", json!({"glyph": "B", "guide": line("zone", X_HEIGHT), "y": 530}));
+    assert_eq!(x_height(&s), (500.0, 30.0));
+    assert_eq!(ys(&s, "B"), vec![0.0, 530.0, 500.0, 0.0]);
+    assert_eq!(ys(&s, "A"), STEM.iter().map(|p| p.1).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_locked_glyph_keeps_its_outline_when_a_metric_line_moves() {
+    let mut s = session_with_line_links();
+    run(&mut s, "glyph.toggleLocked", json!({"glyph": "B", "locked": true}));
+    let out = one_step(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": line("metric", X_HEIGHT), "y": 520}));
+    assert_eq!(out["glyphs"], json!(["A"]), "{out}");
+    assert_eq!(out["skipped"][0]["glyph"], "B", "{out}");
+    assert_eq!(ys(&s, "B"), ROUND.iter().map(|p| p.1).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_linked_metric_line_holds_its_nodes_when_a_guide_moves() {
+    let mut s = session_with_line_links();
+    let g = run(&mut s, "guide.add", json!({"glyph": "A", "y": 250, "angle": 0}))["guide"].clone();
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g]}));
+    run(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": g, "y": 300}));
+    assert_eq!(ys(&s, "A"), vec![0.0, 150.0, 300.0, 400.0, 500.0, 500.0, 0.0]);
+}
+
+#[test]
+fn metric_line_moves_that_cannot_be_made_change_nothing() {
+    let mut s = session_with_line_links();
+    let move_to = |guide: Value, y: f64| json!({"glyph": "A", "guide": guide, "y": y});
+    refused(&mut s, "guide.movePowerGuide", move_to(line("metric", BASELINE), 10.0), "baseline");
+    refused(&mut s, "guide.movePowerGuide", move_to(line("zone", X_HEIGHT), 500.0), "zone cannot end");
+    refused(&mut s, "guide.movePowerGuide", move_to(line("metric", 99), 10.0), "no metric line");
+    refused(&mut s, "guide.movePowerGuide", move_to(line("metric", X_HEIGHT), 1e12), "coordinate limit");
+    refused(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": line("metric", X_HEIGHT), "x": 5, "y": 520}), "`y` only");
+    refused(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [line("zone", BASELINE)]}), "no node lies");
+}
+
+#[test]
+fn the_setting_limits_which_kinds_take_links() {
+    let mut s = session_with_bar();
+    let g = vertical(&mut s, "A", 100.0);
+    run(&mut s, "settings.set", json!({"id": "guides.powerGuideKinds", "value": "local, global"}));
+    refused(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [line("metric", BASELINE)]}), "metric lines take no");
+    refused(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g, line("zone", X_HEIGHT)]}), "zone lines take no");
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g]}));
+    run(&mut s, "settings.set", json!({"id": "guides.powerGuideKinds", "value": "metric"}));
+    refused(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g]}), "local lines take no");
+    refused(&mut s, "guide.addPowerGuides", json!({"glyph": "A"}), "local lines take no");
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [line("metric", BASELINE)]}));
+}
+
+#[test]
+fn line_links_are_unlinked_by_node_by_line_and_by_glyph() {
+    let mut s = session_with_line_links();
+    one_step(&mut s, "guide.unlinkPowerGuides", json!({"glyph": "A", "nodes": [[0, 4]]}));
+    assert!(!line_links(&s).contains(&link(X_HEIGHT, false, "A", 4)));
+    assert_eq!(line_links(&s).len(), 5);
+    // Naming a line removes every glyph's links to it.
+    let out = one_step(&mut s, "guide.unlinkPowerGuides", json!({"glyph": "A", "guides": [line("metric", X_HEIGHT)]}));
+    assert_eq!(out["unlinked"], 2, "{out}");
+    assert_eq!(line_links(&s).len(), 3);
+    one_step(&mut s, "guide.unlinkPowerGuides", json!({"glyphs": ["B"]}));
+    assert_eq!(line_links(&s), vec![link(BASELINE, false, "A", 0), link(BASELINE, false, "A", 6)]);
+}
+
+#[test]
+fn line_links_follow_node_edits_renames_removals_and_the_metric_list() {
+    let mut s = session_with_line_links();
+    one_step(&mut s, "edit.delete", json!({"glyph": "A", "points": [[0, 1]]}));
+    assert!(line_links(&s).contains(&link(X_HEIGHT, false, "A", 3)), "{:?}", line_links(&s));
+    run(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "B.alt"}));
+    assert!(line_links(&s).contains(&link(X_HEIGHT, true, "B.alt", 1)));
+    // Removing the ascender moves the later metrics up one place.
+    one_step(&mut s, "font.metrics.remove", json!({"metric": 0}));
+    assert!(line_links(&s).contains(&link(X_HEIGHT - 1, false, "A", 3)), "{:?}", line_links(&s));
+    one_step(&mut s, "font.metrics.remove", json!({"metric": X_HEIGHT - 1}));
+    assert!(line_links(&s).iter().all(|l| l.0 == BASELINE - 2), "{:?}", line_links(&s));
+    let out = one_step(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
+    assert!(line_links(&s).is_empty(), "{out}");
+    assert!(out["hintUpkeep"]["removed"][0].as_str().unwrap().contains("baseline line"), "{out}");
+}
+
+#[test]
+fn line_links_round_trip_through_glyphs_and_native_files() {
+    let mut s = session_with_line_links();
+    let want = guide_data::line_links(s.font().unwrap().default_master().unwrap());
+    let text = glyphcraft_io_glyphs::write(s.font().unwrap()).unwrap();
+    assert!(text.contains("com.glyphcraft.powerLineLinks"), "{text}");
+    let back = glyphcraft_io_glyphs::read(&text).unwrap();
+    assert_eq!(guide_data::line_links(back.default_master().unwrap()), want);
+    let dir = glyphcraft_testkit::temp_dir("power-line-links");
+    let path = dir.join("links.glyphcraft").to_string_lossy().into_owned();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let mut opened = Session::new();
+    run(&mut opened, "file.open", json!({ "path": path }));
+    assert_eq!(guide_data::line_links(opened.font().unwrap().default_master().unwrap()), want);
+}

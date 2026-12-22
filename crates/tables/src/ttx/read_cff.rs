@@ -617,6 +617,11 @@ impl Strings {
     }
 }
 
+/// The bytes of a name or string, which CFF holds as Latin-1; an error for any other character, as in fontTools.
+fn latin1(s: &str) -> Result<Vec<u8>> {
+    s.chars().map(|c| u8::try_from(u32::from(c)).map_err(|_| bad(format!("the text '{s}' holds '{c}', which a CFF string cannot hold")))).collect()
+}
+
 /// Encodes one DICT operand list as fontTools' `arg_*` handlers do.
 fn encode_arg(value: &Value, arg: Arg, strings: &mut Option<&mut Strings>, max_blend: usize, out: &mut Vec<u8>) -> Result<()> {
     match (value, arg) {
@@ -845,6 +850,8 @@ fn charset_bytes(charset: &[String], cid: bool, strings: &mut Strings) -> Result
     Ok(if f1.0.len() < f0.0.len() { f1.0 } else { f0.0 })
 }
 
+/// A custom encoding in the shorter of its two formats. Format 0 lists a code for every glyph up to the last encoded
+/// one, 255 at most; where that is not enough, format 1 can still hold it (fontTools fails).
 fn encoding_bytes(charset: &[String], codes: &[String]) -> Result<Vec<u8>> {
     let mut m: HashMap<&str, i64> = HashMap::new();
     for (code, name) in codes.iter().enumerate() {
@@ -856,12 +863,15 @@ fn encoding_bytes(charset: &[String], codes: &[String]) -> Result<Vec<u8>> {
     while list.last() == Some(&None) {
         list.pop();
     }
-    let mut f0 = Out::default();
-    f0.u8(0, "format")?;
-    f0.u8(list.len() as i64, "the encoding code count")?;
-    for c in &list {
-        f0.u8(c.unwrap_or(0), "an encoding code")?;
-    }
+    let f0 = || -> Result<Vec<u8>> {
+        let mut o = Out::default();
+        o.u8(0, "format")?;
+        o.u8(list.len() as i64, "the encoding code count")?;
+        for c in &list {
+            o.u8(c.unwrap_or(0), "an encoding code")?;
+        }
+        Ok(o.0)
+    };
     let mut ranges: Vec<(i64, i64)> = Vec::new();
     let mut first: Option<i64> = None;
     let mut end = 0i64;
@@ -884,14 +894,21 @@ fn encoding_bytes(charset: &[String], codes: &[String]) -> Result<Vec<u8>> {
     while ranges.last().is_some_and(|r| r.0 == -1) {
         ranges.pop();
     }
-    let mut f1 = Out::default();
-    f1.u8(1, "format")?;
-    f1.u8(ranges.len() as i64, "the encoding range count")?;
-    for (f, left) in ranges {
-        f1.u8(if f == -1 { 0 } else { f }, "an encoding range start")?;
-        f1.u8(left, "an encoding range count")?;
+    let f1 = || -> Result<Vec<u8>> {
+        let mut o = Out::default();
+        o.u8(1, "format")?;
+        o.u8(ranges.len() as i64, "the encoding range count")?;
+        for (f, left) in &ranges {
+            o.u8(if *f == -1 { 0 } else { *f }, "an encoding range start")?;
+            o.u8(*left, "an encoding range count")?;
+        }
+        Ok(o.0)
+    };
+    match (f0(), f1()) {
+        (Ok(f0), Ok(f1)) => Ok(if f0.len() < f1.len() { f0 } else { f1 }),
+        (Ok(bytes), Err(_)) | (Err(_), Ok(bytes)) => Ok(bytes),
+        (Err(e), Err(_)) => Err(e),
     }
-    Ok(if f0.0.len() < f1.0.len() { f0.0 } else { f1.0 })
 }
 
 fn fd_select_bytes(fds: &[i64], format: Option<i64>) -> Result<Vec<u8>> {
@@ -957,8 +974,11 @@ fn compile_var_store(e: &Element) -> Result<Vec<u8>> {
         e.child("VarRegionList").map(|l| l.children.iter().filter(|c| c.name == "Region").collect()).unwrap_or_default();
     let mut axis_count = 0usize;
     let mut region_body = Out::default();
-    for r in &region_elements {
+    for (i, r) in region_elements.iter().enumerate() {
         let axes: Vec<&Element> = r.children.iter().filter(|c| c.name == "VarRegionAxis").collect();
+        if i > 0 && axes.len() != axis_count {
+            return Err(bad(format!("a variation region has {} axes, the one before it {axis_count}", axes.len())));
+        }
         axis_count = axes.len();
         for a in axes {
             for coord in ["StartCoord", "PeakCoord", "EndCoord"] {
@@ -970,6 +990,7 @@ fn compile_var_store(e: &Element) -> Result<Vec<u8>> {
     regions.u16(region_elements.len() as i64, "RegionCount")?;
     regions.bytes(&region_body.0);
     let mut datas: Vec<Vec<u8>> = Vec::new();
+    let mut size = 0usize;
     for vd in e.children.iter().filter(|c| c.name == "VarData") {
         let num_shorts = match vd.child("NumShorts") {
             Some(n) => int_value(n)?,
@@ -1001,17 +1022,24 @@ fn compile_var_store(e: &Element) -> Result<Vec<u8>> {
         }
         let long = num_shorts & 0x8000 != 0;
         let words = usize::try_from(num_shorts & 0x7FFF).unwrap_or(0);
-        let regions_n = indices.len();
+        if words > indices.len() {
+            return Err(bad("variation data with more word deltas than regions"));
+        }
         for item in &items {
-            let (n1, n2) = (regions_n.min(words), regions_n.max(words));
-            for k in 0..n2 {
-                let v = if k < regions_n { item.get(k).copied().unwrap_or(0) } else { 0 };
-                match (k < n1, long) {
-                    (true, true) => out.i32(v, "a delta")?,
-                    (true, false) | (false, true) => out.i16(v, "a delta")?,
-                    (false, false) => out.i8(v, "a delta")?,
+            if item.len() != indices.len() {
+                return Err(bad(format!("a variation data item has {} deltas for {} regions", item.len(), indices.len())));
+            }
+            for (k, v) in item.iter().enumerate() {
+                match (k < words, long) {
+                    (true, true) => out.i32(*v, "a delta")?,
+                    (true, false) | (false, true) => out.i16(*v, "a delta")?,
+                    (false, false) => out.i8(*v, "a delta")?,
                 }
             }
+        }
+        size = size.saturating_add(out.0.len());
+        if size > crate::limits::MAX_SFNT {
+            return Err(TablesError::TooLarge { what: "the CFF2 variation store", limit: crate::limits::MAX_SFNT });
         }
         datas.push(out.0);
     }
@@ -1278,8 +1306,17 @@ fn layout(top: &TopDict, gsubrs: &[Vec<u8>], ctx: &ReadContext, cff2: bool, majo
         None => None,
     };
     let charstrings = if top.has_charstrings {
-        let items: Vec<Vec<u8>> =
-            charset_names.iter().map(|n| charstring_of(n).and_then(|c| compile_charstring(&c.0, cff2))).collect::<Result<_>>()?;
+        let mut items: Vec<Vec<u8>> = Vec::with_capacity(charset_names.len());
+        // A glyph order that repeats a name compiles its charstring each time.
+        let mut size = 0usize;
+        for name in charset_names {
+            let bytes = compile_charstring(&charstring_of(name)?.0, cff2)?;
+            size = size.saturating_add(bytes.len());
+            if size > crate::limits::MAX_SFNT {
+                return Err(TablesError::TooLarge { what: "the charstrings of a CFF table", limit: crate::limits::MAX_SFNT });
+            }
+            items.push(bytes);
+        }
         index_bytes(&items, cff2)?
     } else {
         Vec::new()
@@ -1324,11 +1361,11 @@ fn layout(top: &TopDict, gsubrs: &[Vec<u8>], ctx: &ReadContext, cff2: bool, majo
     l.font_dict_bytes(&mut (!cff2).then_some(&mut strings))?;
     let mut sections: Vec<Section> = vec![Section::Header, Section::HeaderTail];
     if !cff2 {
-        sections.push(Section::Fixed(index_bytes(&[top.name.chars().map(|c| c as u32 as u8).collect()], false)?));
+        sections.push(Section::Fixed(index_bytes(&[latin1(&top.name)?], false)?));
     }
     sections.push(Section::TopDict);
     if !cff2 {
-        let items: Vec<Vec<u8>> = strings.custom.iter().map(|s| s.chars().map(|c| c as u32 as u8).collect()).collect();
+        let items: Vec<Vec<u8>> = strings.custom.iter().map(|s| latin1(s)).collect::<Result<_>>()?;
         sections.push(Section::Fixed(index_bytes(&items, false)?));
     }
     sections.push(Section::Fixed(index_bytes(gsubrs, cff2)?));

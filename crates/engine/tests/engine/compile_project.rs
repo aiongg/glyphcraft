@@ -832,3 +832,15 @@ fn the_feature_codes_vendor_panose_and_embedding_bits_win() {
     // 2.02 × 65536 is 132382.72, truncated as the reference writes it.
     assert_eq!(font.head().unwrap().font_revision().to_bits(), 132_382);
 }
+
+/// `projectDefaults: false` is the default, not a request for a project compile, and `cff.optimize` 1 writes no
+/// subroutines whatever the project's option words say.
+#[test]
+fn project_defaults_false_changes_nothing_and_cff_optimize_wins_over_the_option_words() {
+    let dir = temp("project-off");
+    let (plain, _) = build(&dir, json!({}));
+    let (off, _) = build(&dir, json!({"projectDefaults": false}));
+    assert_eq!(off, plain);
+    let optimize = |word: &str| build(&dir, json!({"projectOptions": [word], "cff": {"optimize": 1}})).0;
+    assert_eq!(optimize("subroutinize"), optimize("no-subroutinize"));
+}

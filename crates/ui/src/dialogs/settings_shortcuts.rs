@@ -239,7 +239,7 @@ impl StackDialog for ShortcutsEditor {
         if matches!(shown.outcome, Some(Outcome::Changed | Outcome::Ok)) {
             let list = as_list(keymap.overrides());
             if list != self.posted.clone().unwrap_or_else(|| as_list(&self.stored)) {
-                self.outbox.push(Msg::run(IMPORT, json!({ "shortcuts": list })));
+                self.outbox.push(Msg::run(IMPORT, json!({ "shortcuts": list, "keepParams": true })));
                 self.posted = Some(list);
             }
         }

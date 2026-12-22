@@ -2,7 +2,8 @@
 //!
 //! Source: the OpenType specification's tag registry pages (Microsoft Typography), as the
 //! opentypespec package 1.9.2 types them (https://github.com/simoncozens/opentypespec-py,
-//! Apache License 2.0). Tags and names are facts of the registry. The baseline and axis tags
+//! Apache License 2.0), with the scripts and features the registry has added since. Tags and names
+//! are facts of the registry. The baseline and axis tags
 //! are typed here from the registry pages. The deprecated feature tags and the
 //! TUR/TRK slip follow FontBakery 1.1.0 (https://github.com/fonttools/fontbakery, Apache License
 //! 2.0), `opentype/layout_valid_feature_tags` and comparefamily's family test 12.
@@ -116,6 +117,7 @@ const SCRIPTS: &[([u8; 4], &str)] = &[
     (*b"bass", "Bassa Vah"),
     (*b"batk", "Batak"),
     (*b"beng", "Bangla"),
+    (*b"berf", "Beria Erfe"),
     (*b"bhks", "Bhaiksuki"),
     (*b"bng2", "Bangla v.2"),
     (*b"bopo", "Bopomofo"),
@@ -169,6 +171,7 @@ const SCRIPTS: &[([u8; 4], &str)] = &[
     (*b"ital", "Old Italic"),
     (*b"jamo", "Hangul Jamo"),
     (*b"java", "Javanese"),
+    (*b"jurc", "Jurchen"),
     (*b"kali", "Kayah Li"),
     (*b"kana", "Katakana"),
     (*b"kawi", "Kawi"),
@@ -228,6 +231,7 @@ const SCRIPTS: &[([u8; 4], &str)] = &[
     (*b"ougr", "Old Uyghur"),
     (*b"palm", "Palmyrene"),
     (*b"pauc", "Pau Cin Hau"),
+    (*b"pcun", "Proto-Cuneiform"),
     (*b"perm", "Old Permic"),
     (*b"phag", "Phags-pa"),
     (*b"phli", "Inscriptional Pahlavi"),
@@ -241,10 +245,12 @@ const SCRIPTS: &[([u8; 4], &str)] = &[
     (*b"samr", "Samaritan"),
     (*b"sarb", "Old South Arabian"),
     (*b"saur", "Saurashtra"),
+    (*b"seal", "Seal"),
     (*b"sgnw", "Sign Writing"),
     (*b"shaw", "Shavian"),
     (*b"shrd", "Sharada"),
     (*b"sidd", "Siddham"),
+    (*b"sidt", "Sidetic"),
     (*b"sind", "Khudawadi"),
     (*b"sinh", "Sinhala"),
     (*b"sogd", "Sogdian"),
@@ -262,6 +268,7 @@ const SCRIPTS: &[([u8; 4], &str)] = &[
     (*b"taml", "Tamil"),
     (*b"tang", "Tangut"),
     (*b"tavt", "Tai Viet"),
+    (*b"tayo", "Tai Yo"),
     (*b"tel2", "Telugu v.2"),
     (*b"telu", "Telugu"),
     (*b"tfng", "Tifinagh"),
@@ -273,6 +280,7 @@ const SCRIPTS: &[([u8; 4], &str)] = &[
     (*b"tml2", "Tamil v.2"),
     (*b"tnsa", "Tangsa"),
     (*b"todr", "Todhri"),
+    (*b"tols", "Tolong Siki"),
     (*b"toto", "Toto"),
     (*b"tutg", "Tulu-Tigalari"),
     (*b"ugar", "Ugaritic Cuneiform"),
@@ -977,6 +985,7 @@ const FEATURES: &[([u8; 4], &str)] = &[
     (*b"abvs", "Above-base Substitutions"),
     (*b"afrc", "Alternative Fractions"),
     (*b"akhn", "Akhand"),
+    (*b"apkn", "Kerning for Alternate Proportional Widths"),
     (*b"blwf", "Below-base Forms"),
     (*b"blwm", "Below-base Mark Positioning"),
     (*b"blws", "Below-base Substitutions"),
@@ -1201,6 +1210,7 @@ const FEATURES: &[([u8; 4], &str)] = &[
     (*b"twid", "Third Widths"),
     (*b"unic", "Unicase"),
     (*b"valt", "Alternate Vertical Metrics"),
+    (*b"vapk", "Kerning for Alternate Proportional Vertical Metrics"),
     (*b"vatu", "Vattu Variants"),
     (*b"vchw", "Vertical Contextual Half-width Spacing"),
     (*b"vert", "Vertical Alternates"),
@@ -1223,6 +1233,9 @@ mod tests {
         assert_eq!(script_name(*b"latn"), Some("Latin"));
         assert_eq!(script_name(*b"DFLT"), Some("Default"));
         assert!(is_registered_script(*b"dev2"));
+        assert!(is_registered_script(*b"tols"));
+        assert!(is_registered_feature(*b"apkn"));
+        assert!(is_registered_feature(*b"vapk"));
         assert!(!is_registered_script(*b"latx"));
         assert!(is_registered_language(*b"TRK "));
         assert!(!is_registered_language(*b"TUR "));

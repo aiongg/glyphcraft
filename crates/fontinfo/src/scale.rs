@@ -15,7 +15,7 @@
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
-//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports) | |
+//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept | |
 //!
 //! A scaling that would move any value past [`crate::MAX_SCALED_COORDINATE`] is refused, and the
 //! font is unchanged. The factor is `units_per_em / font.units_per_em`, always finite.
@@ -499,14 +499,21 @@ impl Scaler {
         Ok(())
     }
 
-    /// A parameter value's numbers scaled: a number, a text that reads as one, and the items of
-    /// a list (to [`crate::MAX_VALUE_DEPTH`]). Other values are kept.
+    /// A parameter value's numbers scaled: a number, a text that reads as one (a script name and a
+    /// colon may stand before it), and the items of a list (to [`crate::MAX_VALUE_DEPTH`]). Other
+    /// values are kept.
     fn number(&self, v: &mut Value, what: &str, depth: usize) -> Result<(), ScaleError> {
         match v {
             Value::Number(n) => *v = number_value(self.len(n.value().as_f64(), what)?),
             Value::String(s) => {
-                if let Some(x) = s.as_str().trim().parse::<f64>().ok().filter(|x| x.is_finite()) {
-                    *s = Str::new(number_text(self.len(x, what)?));
+                if let Some((_, x)) = crate::value::per_script(s.as_str()) {
+                    // The script stays as written, with the space after its colon.
+                    let text = s.as_str();
+                    let number_at = text.find(':').map_or(0, |colon| {
+                        let after = text.get(colon + 1..).unwrap_or("");
+                        colon + 1 + (after.len() - after.trim_start().len())
+                    });
+                    *s = Str::new(format!("{}{}", text.get(..number_at).unwrap_or(""), number_text(self.len(x, what)?)));
                 }
             }
             Value::Array(a) if depth < crate::MAX_VALUE_DEPTH => {
@@ -616,6 +623,9 @@ mod tests {
         let info = Arc::make_mut(&mut font.info);
         info.params.0.push(Param::new("typoAscender", Value::Number(Number::int(100))));
         info.params.0.push(Param::new("Scale to UPM", Value::Number(Number::int(2048))));
+        for (name, value) in [("ascender", "greek: 705"), ("Default Layer Width", "hebrew:460"), ("descender", " -250 "), ("capHeight", "tall")] {
+            info.params.0.push(Param::new(name, Value::String(Str::new(value))));
+        }
         let mut place = glyphcraft_plist::Dict::new();
         place.insert("place", Value::String(Str::new("{10, 21}")));
         let hint = Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(place) };
@@ -623,6 +633,12 @@ mod tests {
         let big = scale_font(&font, 2000).unwrap();
         assert_eq!(big.info.params.get("typoAscender"), Some(&Value::Number(Number::int(200))));
         assert_eq!(big.info.params.get("Scale to UPM"), Some(&Value::Number(Number::int(2048))));
+        // A script before the number stays; a text that is no number is kept.
+        let text = |name: &str| big.info.params.get(name).and_then(Value::as_str);
+        assert_eq!(text("ascender"), Some("greek: 1410"));
+        assert_eq!(text("Default Layer Width"), Some("hebrew:920"));
+        assert_eq!(text("descender"), Some("-500"));
+        assert_eq!(text("capHeight"), Some("tall"));
         let h = &big.glyph("A").unwrap().layer("m01").unwrap().info.hints[0];
         assert_eq!(h.value.as_dict().unwrap().get("place").and_then(Value::as_str), Some("{20, 42}"));
     }

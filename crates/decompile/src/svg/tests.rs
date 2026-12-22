@@ -152,3 +152,19 @@ fn a_gzip_bomb_a_reversed_range_and_a_record_outside_the_table_warn() {
     assert!(svg_layer_of(&d, "A").is_none() && svg_layer_of(&d, "C").is_none());
     d.font.check().unwrap();
 }
+
+/// Colours, styles and namespace prefixes the root element gives its children stay with them.
+#[test]
+fn what_the_root_element_says_about_its_children_is_kept() {
+    let font = base();
+    let a = gid(&font, "A");
+    let doc = r##"<s:svg xmlns:s="http://www.w3.org/2000/svg" xmlns:note="https://example.test/a&amp;b" id="glyph1" fill="#00ff00" style="opacity:.5" viewBox="0 0 9 9" note:by="x"><s:path note:kind="box" d="M0 0H5V5Z"/></s:svg>"##;
+    let d = crate::decompile(&with_svg(&font, svg_table(&[(a, a, doc.as_bytes().to_vec())])), None).unwrap();
+    let file = svg_layer_of(&d, "A").unwrap_or_else(|| panic!("{:?}", d.warnings));
+    let xml = roxmltree::Document::parse(&file).unwrap_or_else(|e| panic!("{e}: {file}"));
+    let group = xml.root_element().first_element_child().unwrap();
+    assert_eq!((group.attribute("fill"), group.attribute("style"), group.attribute("viewBox")), (Some("#00ff00"), Some("opacity:.5"), None));
+    let path = group.first_element_child().unwrap();
+    assert_eq!((path.tag_name().name(), path.tag_name().namespace()), ("path", Some("http://www.w3.org/2000/svg")));
+    assert_eq!(path.attribute(("https://example.test/a&b", "kind")), Some("box"));
+}

@@ -1,21 +1,31 @@
 //! Reordering the glyphs of a compiled font (M12.15; rows `glyphs reorder`,
-//! `font.reorderGlyphs`). Oracle: fontTools `ttLib.reorderGlyphs`. Every glyph-indexed table is
-//! rewritten.
+//! `font.reorderGlyphs`). Oracle: fontTools `ttLib.reorderGlyphs`.
 //!
-//! The tables that index glyphs and are rewritten: `glyf` and `loca` (composite glyphs follow),
-//! `hmtx` and `vmtx` (with the long-metric counts of `hhea` and `vhea`), `cmap`, `post`,
-//! `CFF ` (charstrings, charset, FDSelect), `CFF2` (charstrings, FDSelect; the variation store
-//! is kept as it is), `GDEF`, `GSUB`, `GPOS`, `kern`, `gvar`, `HVAR`,
-//! `VVAR`, `VORG`, `hdmx` and `LTSH`. A font with another table known to index glyphs (colour,
-//! bitmap, `MATH`, the Apple layout tables…) is refused; tables that do not index glyphs,
-//! and unknown tables, pass through byte for byte, as fontTools passes them.
+//! The tables that index glyphs and are rewritten:
+//!
+//! - `glyf` and `loca` (composite glyphs follow), `CFF ` (charstrings, charset, FDSelect) and
+//!   `CFF2` (charstrings, FDSelect; the variation store is kept as it is), `gvar`, `VARC`;
+//! - `hmtx` and `vmtx` (with the long-metric counts of `hhea` and `vhea`), `HVAR`, `VVAR`,
+//!   `VORG`, `hdmx` and `LTSH`;
+//! - `cmap` and `post`;
+//! - `GDEF`, `GSUB`, `GPOS`, `BASE`, `JSTF`, `MATH`, and `kern` in its OpenType and Apple forms;
+//! - `COLR`, `SVG `, `sbix`, and `CBLC` and `EBLC` with their data tables.
+//!
+//! A font with another table known to index glyphs (`morx` and the other Apple and Graphite layout tables,
+//! `bloc`, `TSI0`…) is refused; tables that do not index glyphs, and unknown tables, pass
+//! through byte for byte, as fontTools passes them.
 
 pub(crate) mod be;
+mod bitmap;
 pub(crate) mod cff;
 pub(crate) mod cff2;
 pub(crate) mod cmap;
+mod color;
+mod kern;
 pub(crate) mod layout;
+mod math;
 pub(crate) mod names;
+mod svg;
 pub(crate) mod tables;
 
 use std::collections::HashMap;
@@ -38,9 +48,9 @@ pub struct ReorderOptions {
 }
 
 /// Tables that index glyphs and that [`reorder_glyphs`] does not rewrite.
-const REFUSED: [&[u8; 4]; 25] = [
-    b"COLR", b"sbix", b"CBLC", b"CBDT", b"EBLC", b"EBDT", b"bloc", b"bdat", b"MATH", b"JSTF", b"SVG ", b"morx", b"mort", b"kerx", b"prop", b"lcar",
-    b"opbd", b"bsln", b"just", b"ankr", b"Zapf", b"gcid", b"VARC", b"TSI0", b"TSI1",
+const REFUSED: [&[u8; 4]; 20] = [
+    b"bloc", b"bdat", b"morx", b"mort", b"kerx", b"prop", b"lcar", b"opbd", b"bsln", b"just", b"ankr", b"Zapf", b"gcid", b"TSI0", b"TSI1", b"TSI5",
+    b"Silf", b"Glat", b"Gloc", b"acnt",
 ];
 
 /// The font with its glyphs in the new order.
@@ -158,7 +168,7 @@ pub fn glyph_code_points(font: &SfntFont) -> Result<Vec<Vec<u32>>> {
             continue;
         }
         let Ok(sub) = record.subtable(cmap.offset_data()) else { continue };
-        for (cp, gid) in sub.iter().take(crate::limits::MAX_CODE_POINTS) {
+        for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(crate::limits::MAX_CODE_POINTS) {
             if let Some(list) = out.get_mut(gid.to_u32() as usize)
                 && gid.to_u32() != 0
             {
@@ -243,12 +253,19 @@ pub(crate) fn apply_order(font: SfntFont, new_to_old: &[u16]) -> Result<SfntFont
         out.insert(*b"CFF2", cff2::parse(bytes, n)?.rebuild(new_to_old, &HashMap::new())?);
     }
     type Rewrite = fn(&[u8], &Order) -> Result<Vec<u8>>;
-    let rewrites: [(Tag, Rewrite); 10] = [
+    let rewrites: [(Tag, Rewrite); 17] = [
         (*b"cmap", cmap::cmap),
         (*b"GDEF", layout::gdef),
         (*b"GSUB", layout::gsub),
         (*b"GPOS", layout::gpos),
-        (*b"kern", tables::kern),
+        (*b"BASE", math::base),
+        (*b"JSTF", math::jstf),
+        (*b"MATH", math::math),
+        (*b"kern", kern::kern),
+        (*b"COLR", color::colr),
+        (*b"VARC", color::varc),
+        (*b"SVG ", svg::svg),
+        (*b"sbix", bitmap::sbix),
         (*b"gvar", tables::gvar),
         (*b"VORG", tables::vorg),
         (*b"hdmx", tables::hdmx),
@@ -258,6 +275,13 @@ pub(crate) fn apply_order(font: SfntFont, new_to_old: &[u16]) -> Result<SfntFont
     for (tag, rewrite) in rewrites {
         if let Some(bytes) = font.get(tag) {
             out.insert(tag, rewrite(bytes, &order)?);
+        }
+    }
+    for (loc_tag, data_tag) in [(*b"CBLC", *b"CBDT"), (*b"EBLC", *b"EBDT")] {
+        if let Some(loc) = font.get(loc_tag) {
+            let (loc, data) = bitmap::located(loc_tag, loc, data_tag, required(&font, data_tag)?, &order)?;
+            out.insert(loc_tag, loc);
+            out.insert(data_tag, data);
         }
     }
     if let Some(bytes) = font.get(*b"VVAR") {

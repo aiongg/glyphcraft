@@ -56,7 +56,7 @@ pub fn build(
         }
         let made = match &doc.source {
             SvgSource::Paint(paint) => paint_document(font, &doc.glyph, paint, &paints, gid, &plan.palette, warnings),
-            SvgSource::SvgLayer { layer, path } => svg_layer_document(font, &doc.glyph, layer, path, gid, assets),
+            SvgSource::SvgLayer { layer, path } => svg_layer_document(font, &doc.glyph, layer, path, gid, assets, warnings),
             SvgSource::Bitmap { layer, ppem } => bitmap_layer_document(font, &doc.glyph, layer, *ppem, gid, assets),
         };
         match made {
@@ -130,13 +130,23 @@ fn paint_document(
 }
 
 /// The document of `name` drawing the SVG file of its svg layer `layer`, placed as the layer
-/// places it, or why it cannot be made.
-fn svg_layer_document(font: &Font, name: &str, layer: &str, path: &str, gid: u16, assets: &dyn AssetStore) -> Result<String, String> {
+/// places it, or why it cannot be made. What the document leaves out of the file is a warning.
+fn svg_layer_document(
+    font: &Font,
+    name: &str,
+    layer: &str,
+    path: &str,
+    gid: u16,
+    assets: &dyn AssetStore,
+    warnings: &mut Vec<String>,
+) -> Result<String, String> {
     let image = layer_image(font, name, layer)?;
     let transform = image.map_or(Affine::IDENTITY, |i| i.transform.affine());
     // Reading one byte past the limit is enough to refuse a larger file without reading it all.
     let bytes = assets.read_head(path, MAX_SVG_FILE_BYTES + 1).map_err(|e| e.to_string())?;
-    import(&bytes, transform, gid).map_err(|e| e.to_string())
+    let document = import(&bytes, transform, gid).map_err(|e| e.to_string())?;
+    warnings.extend(document.notes.into_iter().map(|n| format!("glyph `{name}`, SVG file `{path}`: {n}")));
+    Ok(document.text)
 }
 
 /// The document of `name` showing the image of its iColor layer `layer` (SBIX to SVG at `ppem`

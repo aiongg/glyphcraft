@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use glyphcraft_compile::var::{VariableOptions, compile_variable};
 use glyphcraft_compile::{DataRef, Flavour, Options};
 use glyphcraft_features::tokens::{self, TokenValue};
-use glyphcraft_features::{FeatureError, MasterValues, assemble};
+use glyphcraft_features::{FeatureError, assemble};
 use glyphcraft_fontinfo::target as lists;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Shape};
@@ -172,7 +172,7 @@ pub(super) fn evaluate_token(s: &mut Session, raw: &Value) -> Result<Value> {
         }
         None => {
             let master = master_id(&p, font, p.opt_str("master")?)?;
-            let values = MasterValues::new(font, &data, &master).map_err(|e| feature_error(&p, e))?;
+            let values = glyphcraft_compile::token_values(font, &data, &master).map_err(|e| feature_error(&p, e))?;
             (tokens::evaluate(token, &values), json!({ "master": master }))
         }
     };

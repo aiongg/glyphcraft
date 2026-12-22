@@ -110,6 +110,16 @@ fn a_batch_plan_takes_its_pairs_from_each_source_without_repeats() {
     let typed_groups = query(&mut s, "kerning.batchPlan", json!({"kind": "autoKern", "source": "typed", "glyphs": ["T"], "typed": "@o"}));
     assert_eq!(pairs(&typed_groups), [pair("T", "@o")]);
 
+    // Filters by name, one with a space as the whole text; a repeated name and one inside a folder.
+    run(&mut s, "fontView.addListFilter", json!({"name": "Round", "glyphs": ["o", "V"]}));
+    run(&mut s, "fontView.addListFilter", json!({"name": "Two Words", "glyphs": ["T"]}));
+    run(&mut s, "fontView.addFilterFolder", json!({"name": "Work"}));
+    run(&mut s, "fontView.addListFilter", json!({"name": "Caps", "glyphs": ["A"], "folder": "Work"}));
+    let mut typed =
+        |text: &str| pairs(&query(&mut s, "kerning.batchPlan", json!({"kind": "autoKern", "source": "typed", "glyphs": ["A"], "typed": text})));
+    assert_eq!(typed("Round, T Round @o Work/Caps"), [pair("A", "o"), pair("A", "V"), pair("A", "T"), pair("A", "@o"), pair("A", "A")]);
+    assert_eq!(typed("Two Words"), [pair("A", "T")]);
+
     // Every stored pair over the masters, once each.
     let plan = query(&mut s, "kerning.batchPlan", json!({"kind": "autoKern", "source": "all"}));
     assert_eq!(pairs(&plan), [pair("A", "V"), pair("T", "o"), pair("@T", "@o"), pair("V", "A")]);

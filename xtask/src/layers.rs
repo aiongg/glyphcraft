@@ -66,6 +66,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("ui", Class::Layer(6)),
     ("craft-ext", Class::Layer(6)),
     ("mcp", Class::Layer(6)),
+    ("host", Class::Layer(6)),
     ("testkit", Class::Testkit),
     // L7: apps and tooling
     ("glyphcraft", Class::Exempt),
@@ -75,21 +76,25 @@ pub const TABLE: &[(&str, Class)] = &[
 ];
 
 /// Explicit orderings within a layer: a crate may use the ones before it in its chain.
-/// `textlayout` and `features` read kerning through `spacing`; `audit` runs the metrics-key
+/// `textlayout` and `features` read kerning through `spacing`; `fontinfo` measures the
+/// sidebearings of text tokens through it; `audit` runs the metrics-key
 /// scan of `spacing`; `textlayout` shapes through
 /// `shaping`; `features` evaluates glyph predicates through `glyphquery` and overlays condition
-/// regions through `interp`; `hinting` reads TT zone
+/// regions through `interp`; `compile` reads an instance's `public.fontInfo` through `io-ufo`; `hinting` reads TT zone
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
 /// layout tables through the decompiler of `tables`. `engine` builds on the session-free parts in
-/// `engine-core`, and `editing` on `engine`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009).
+/// `engine-core`, and `editing` on `engine`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
+/// takes the preview types and pages from `host`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["spacing", "textlayout"],
     &["spacing", "features"],
+    &["spacing", "fontinfo"],
     &["spacing", "audit"],
     &["shaping", "textlayout"],
     &["glyphquery", "features"],
     &["interp", "features"],
+    &["io-ufo", "compile"],
     &["glyphquery", "hinting"],
     &["compile", "tables", "proof"],
     &["decompile", "tables", "proof"],
@@ -97,6 +102,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["render", "proof"],
     &["engine-core", "engine", "editing"],
     &["craft-ext", "ui"],
+    &["host", "ui"],
 ];
 
 /// External crates that are a UI toolkit, windowing or GPU dependency. A trailing `*` is a prefix.
@@ -104,6 +110,8 @@ pub const UI_CRATES: &[&str] =
     &["egui*", "eframe", "epaint*", "emath", "ecolor", "winit", "rfd", "wgpu*", "glow", "glutin*", "accesskit*", "arboard"];
 /// First layer allowed to use UI crates.
 pub const UI_MIN_LAYER: u8 = 6;
+/// Crates of the UI layer that serve every front end, so they use no UI crate either.
+pub const UI_FREE: &[&str] = &["host"];
 /// The layer the test kit counts as when checking what it depends on.
 const TESTKIT_LAYER: u8 = 6;
 
@@ -200,7 +208,7 @@ impl std::fmt::Display for Violation {
             Violation::StandaloneHasWorkspaceDep { krate, dep } => write!(f, "{krate} is a standalone crate but depends on {dep}"),
             Violation::TestkitAsNormalDep { krate } => write!(f, "{krate} uses the test kit as a normal dependency; it must be a dev-dependency"),
             Violation::UiBelowUiLayer { krate, dep, layer } => {
-                write!(f, "{krate} (L{layer}) depends on the UI crate {dep}; nothing below L{UI_MIN_LAYER} may")
+                write!(f, "{krate} (L{layer}) depends on the UI crate {dep}; nothing below L{UI_MIN_LAYER} may, nor a crate every front end uses")
             }
         }
     }
@@ -217,7 +225,7 @@ pub fn check(crates: &[Crate]) -> Vec<Violation> {
         for d in &c.deps {
             if !d.workspace {
                 // The test kit reaches every lower crate's tests, so it may not bring a UI toolkit.
-                let below_ui = from < UI_MIN_LAYER || class == Class::Testkit;
+                let below_ui = from < UI_MIN_LAYER || class == Class::Testkit || UI_FREE.contains(&short_name(&c.name));
                 if d.kind != DepKind::Dev && below_ui && is_ui_crate(&d.name) {
                     out.push(Violation::UiBelowUiLayer { krate: c.name.clone(), dep: d.name.clone(), layer: from });
                 }
@@ -317,6 +325,7 @@ mod tests {
                 &[("egui-winit", DepKind::Normal, false), ("epaint", DepKind::Build, false), ("accesskit_winit", DepKind::Normal, false)],
             ),
             krate("glyphcraft-testkit", &[("egui", DepKind::Normal, false)]),
+            krate("glyphcraft-host", &[("winit", DepKind::Normal, false)]),
         ];
         let v = check(&crates);
         assert!(v.contains(&Violation::Upward {
@@ -348,6 +357,7 @@ mod tests {
             assert!(v.contains(&Violation::UiBelowUiLayer { krate: "glyphcraft-compile".into(), dep: dep.into(), layer: 3 }), "{dep}");
         }
         assert!(v.iter().any(|x| matches!(x, Violation::UiBelowUiLayer { krate, .. } if krate == "glyphcraft-testkit")));
-        assert_eq!(v.len(), 11);
+        assert!(v.contains(&Violation::UiBelowUiLayer { krate: "glyphcraft-host".into(), dep: "winit".into(), layer: 6 }));
+        assert_eq!(v.len(), 12);
     }
 }

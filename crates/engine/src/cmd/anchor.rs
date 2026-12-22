@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 use glyphcraft_geom::{Affine, Point, Vec2, round_to_grid};
-use glyphcraft_model::{Anchor, Font, LayerSide, MAX_COORDINATE, Shape};
+use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape, shown_metrics};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range, master_metrics};
@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, name: string, amend?: true | revision (fold the name into the add: when the newest undo step is the Add Anchor that made this anchor, nothing was undone after it and, given a number, the document's revision is still that number, the rename joins that step instead of adding one)} rename an anchor. A name another anchor of the layer has is refused. A locked glyph refuses it → {anchor: name, amended: bool, selection: {glyph, layer, anchors: [name]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, name: string, amend?: true | revision (fold the name into the add: when the newest undo step is the Add Anchor that made this anchor, nothing was undone after it, the document was not saved since and, given a number, the document's revision is still that number, the rename joins that step instead of adding one)} rename an anchor. A name another anchor of the layer has is refused. A locked glyph refuses it → {anchor: name, amended: bool, selection: {glyph, layer, anchors: [name]}}",
             has_doc,
             rename
         )
@@ -280,10 +280,11 @@ pub(crate) fn amend_param(p: &Params) -> Result<Option<Option<u64>>> {
 }
 
 /// Whether a change can join the newest undo step: that step is labelled `label`, nothing was undone after it, the
-/// document still has `revision` when one is given, and `made` says the font before the step lacks the object.
+/// document still has `revision` when one is given, the document was not saved since the step (its saved state would
+/// leave the history), and `made` says the font before the step lacks the object.
 pub(crate) fn made_by_newest_add(s: &Session, label: &str, revision: Option<u64>, made: impl FnOnce(&Font) -> bool) -> bool {
     let Some((newest, before, now)) = s.newest_undo_step() else { return false };
-    newest == label && revision.is_none_or(|r| r == now) && made(before)
+    newest == label && revision.is_none_or(|r| r == now) && s.active().is_some_and(crate::DocState::modified) && made(before)
 }
 
 fn check_name_query(s: &mut Session, v: &Value) -> Result<Value> {
@@ -494,7 +495,7 @@ fn align_anchor(font: &mut Font, p: &Params, t: &Targets, name: &str) -> Result<
     let points: Vec<Point> = t.points.iter().filter_map(|(s, n)| r.parts.node(*s, *n).map(|n| n.point())).collect();
     let count = points.len().max(1) as f64;
     let mid = points.iter().fold(Point::ZERO, |sum, q| sum + q.to_vec2() / count);
-    let angle = master_metrics(font, r.master).italic_angle;
+    let angle = shown_metrics::glyph_italic_angle(font, r.master, Some(r.glyph), None).unwrap_or(0.0);
     let lean = if angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE { angle.to_radians().tan() } else { 0.0 };
     let x = round_to_grid(mid.x + (a.y - mid.y) * lean, step);
     if !in_range(x) {
@@ -532,7 +533,8 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     }
     let pinned = font.glyph(&c.glyph).and_then(|g| c.pinned_layer(g));
     let master = pinned.map_or(r.layer.master.as_str(), |l| l.master.as_str());
-    let origin = c.affine() * component_origin(font, &c.glyph, master);
+    let base = pinned.or_else(|| font.glyph(&c.glyph).and_then(|g| g.layer(master)));
+    let origin = c.affine() * component_origin(font, base, master);
     let to = node.point();
     let d: Vec2 = to - origin;
     if !(d.x.is_finite() && d.y.is_finite()) {
@@ -546,23 +548,19 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     Ok(json!({"glyph": t.glyph, "moved": 1, "component": shape, "origin": [to.x, to.y]}))
 }
 
-/// A component's origin point in its base glyph's coordinates: the base layer's `origin` anchor
+/// A component's origin point in its base glyph's coordinates: the `origin` anchor of `base`, the layer it draws,
 /// when it has one. Otherwise the point where the baseline meets the left sidebearing line,
 /// x = 0. On a slanted master the left sidebearing line leans at the italic angle from the
 /// baseline at x = 0, and the origin point is on the baseline below where that line reaches half
 /// the x-height, as Align Selection slants anchors.
-fn component_origin(font: &Font, base: &str, master: &str) -> Point {
-    let anchor = font
-        .glyph(base)
-        .and_then(|g| g.layer(master))
-        .and_then(|l| l.anchors.iter().find(|a| a.name == ORIGIN_ANCHOR))
-        .filter(|a| in_range(a.x) && in_range(a.y));
+fn component_origin(font: &Font, base: Option<&Layer>, master: &str) -> Point {
+    let anchor = base.and_then(|l| l.anchors.iter().find(|a| a.name == ORIGIN_ANCHOR)).filter(|a| in_range(a.x) && in_range(a.y));
     if let Some(a) = anchor {
         return Point::new(a.x, a.y);
     }
     let Ok(m) = font.master(master) else { return Point::ZERO };
     let metrics = master_metrics(font, m);
-    let angle = metrics.italic_angle;
+    let angle = shown_metrics::glyph_italic_angle(font, m, font.glyph(base).map(|g| &**g), None).unwrap_or(0.0);
     if !(angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE && metrics.x_height.is_finite()) {
         return Point::ZERO;
     }

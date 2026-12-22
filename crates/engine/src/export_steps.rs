@@ -8,13 +8,16 @@
 //! 3. Scale to UPM, through `glyphcraft_fontinfo::scale`;
 //! 4. Filter strings, after every composite of the target master's layers is decomposed.
 //!
-//! A variable font's filters run in [`prepare_variable`] instead, on every master and on the
-//! intermediate and alternate layers too, since a variable font keeps those layers as sources.
+//! A variable font's steps run in [`prepare_variable`] instead, in the same order: the filters of
+//! its variable font setting on every master and on the intermediate and alternate layers too,
+//! since a variable font keeps those layers as sources. Filters of the font and its masters are
+//! reported and not run.
 //!
 //! Every job built here is a static font, so PreFilter always runs. Filter and PreFilter strings
 //! come from the font, the master and the instance, in that order, and all of them run; at most
 //! [`glyphcraft_fontinfo::MAX_FILTER_STRINGS`] of both together. Scale to UPM is one value: the
-//! instance's, else the master's, else the font's. Each string that names a built-in filter runs
+//! instance's, else the master's, else the font's (of a variable font: the setting's, else the
+//! font's). Each string that names a built-in filter runs
 //! through `filter.apply` in a session of its own that holds the copy, so export and the Filter
 //! menu share one implementation per filter. Locked glyphs and paths are unlocked in that copy
 //! first: a lock guards editing, not export.
@@ -38,8 +41,9 @@
 //! of the Filter menu and changes no outline: a Filter or PreFilter string that names it, at any
 //! level, turns autohinting on for an instance's export as the instance's Autohint parameter
 //! would, whatever that parameter or the export option says, and so applies to the outlines
-//! every other filter string leaves ([`AUTOHINTING`]). A master has no Autohint parameter, so a
-//! master's export reports the string as not used.
+//! every other filter string leaves ([`AUTOHINTING`]). On a variable font setting it turns on the
+//! setting's Autohint. A master has no Autohint parameter, so a master's export reports the string
+//! as not used.
 //!
 //! Save as TrueType and Webfont Formats, both instance parameters, choose the outline format and
 //! the containers of their instance's files whatever the export asked for ([`instance_outputs`]);
@@ -47,7 +51,8 @@
 //!
 //! A parameter that cannot be used is reported as a warning and skipped; a Scale to UPM that
 //! cannot be applied refuses the export, since the font would come out at the wrong size. Export
-//! Folder ([`export_folder`]) names the sub-folder of the destination the job's files go to.
+//! Folder ([`export_folder`], of a variable font [`setting_folder`]) names the sub-folder of the
+//! destination the font's files go to.
 //! The compiler's stage (glyph sets, names, the `kern` table) runs after resolving, in
 //! `glyphcraft_compile::export_params`.
 //!
@@ -151,12 +156,7 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
         font = Cow::Owned(run_filters(font.into_owned(), &master, &pre, warnings)?);
     }
     if let Some(upm) = upm.filter(|u| *u != font.units_per_em) {
-        let (scaled, scale_warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, upm).map_err(|e| EngineError::BadParams {
-            command: SCALE_TO_UPM.into(),
-            message: format!("{} cannot be scaled to {upm} units per em: {e}", job.label),
-        })?;
-        warnings.extend(scale_warnings.into_iter().map(|w| format!("{}: {w}", job.label)));
-        font = Cow::Owned(scaled);
+        font = Cow::Owned(scaled(&font, upm, &job.label, warnings)?);
     }
     if !post.is_empty() {
         // The levels override each other as resolving merges them: the instance's value, else the
@@ -167,10 +167,24 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
             .flatten()
             .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
             .unwrap_or(false);
-        let decomposed = decompose_master(&font, &master, ctx.data, !disabled, warnings);
+        // Before the composites are drawn, which copy their bases' outlines and not their anchors.
+        let mut placed = font.into_owned();
+        bake_origin(&mut placed, &master);
+        let decomposed = decompose_master(&placed, &master, ctx.data, !disabled, warnings);
         font = Cow::Owned(run_filters(decomposed, &master, &post, warnings)?);
     }
     Ok(font)
+}
+
+/// `font`, which `label` is built from, scaled to `upm` units per em. A scaling that cannot be done
+/// is an error.
+fn scaled(font: &Font, upm: u16, label: &str, warnings: &mut Vec<String>) -> Result<Font> {
+    let (scaled, notes) = glyphcraft_fontinfo::scale::scale_font_reporting(font, upm).map_err(|e| EngineError::BadParams {
+        command: SCALE_TO_UPM.into(),
+        message: format!("{label} cannot be scaled to {upm} units per em: {e}"),
+    })?;
+    warnings.extend(notes.into_iter().map(|w| format!("{label}: {w}")));
+    Ok(scaled)
 }
 
 /// `font` as the export builds the master `master`: its PreFilter and Filter parameters run, as for
@@ -187,9 +201,12 @@ pub fn filtered_master(font: &Font, master: &str, warnings: &mut Vec<String>) ->
 /// Filter parameters, then `extra` (filter strings), run on every master and on every
 /// intermediate and alternate layer that draws an outline
 /// (`variableFontSetting.wholeFontParameters`), so a filter that changes the point structure
-/// changes every source of a glyph alike. Every PreFilter runs before any Filter; before Filter,
+/// changes every source of a glyph alike. Every PreFilter runs before any Filter, and between the
+/// two the whole font is scaled to the setting's Scale to UPM, else the font's; before Filter,
 /// the components of the special layers are drawn as outlines, as the masters' are
 /// ([`decompose_special_layers`]). The compile refuses outlines the filters leave incompatible.
+/// `font` may already hold the strings of `extra` as Filter parameters of its own
+/// (`font.compile` adds them for its static fonts).
 pub(crate) fn prepare_variable<'f>(
     font: &'f Font,
     setting: Option<usize>,
@@ -197,41 +214,72 @@ pub(crate) fn prepare_variable<'f>(
     ctx: &StepContext,
     warnings: &mut Vec<String>,
 ) -> Result<Cow<'f, Font>> {
-    let levels = [None, None, setting.and_then(|i| font.instances.get(i)).map(|inst| &inst.params)];
+    let instance = setting.and_then(|i| font.instances.get(i));
+    let own = instance.map(|inst| &inst.params);
+    let levels = [None, None, own];
     let mut notes = Vec::new();
+    if has_other_filters(font, extra) {
+        notes.push(format!(
+            "the {FILTER} and {PRE_FILTER} parameters of the font and its masters were not run: a variable font runs those of its variable font setting"
+        ));
+    }
+    let upm = scale_target(&[Some(&font.info.params), None, own], &mut notes);
+    if let Some(master) = font.masters.iter().find(|m| m.params.get(SCALE_TO_UPM).is_some()) {
+        notes.push(format!(
+            "the {SCALE_TO_UPM} parameter of the master {} was not used: a variable font has one size, which its variable font setting or the font gives",
+            master.name
+        ));
+    }
+    let autohinting = autohinting_asked(&levels, &mut notes) || extra.iter().any(|text| autohinting_name(text));
     let pre = filter_strings(&levels, PRE_FILTER, &mut notes);
     let mut post = filter_strings(&levels, FILTER, &mut notes);
-    post.extend(extra.iter().map(|text| (FILTER, text.clone())));
+    post.extend(extra.iter().filter(|text| !autohinting_name(text)).map(|text| (FILTER, text.clone())));
     if pre.len().saturating_add(post.len()) > glyphcraft_fontinfo::MAX_FILTER_STRINGS {
         return Err(EngineError::Unsupported(format!("more than {} filters for one variable font", glyphcraft_fontinfo::MAX_FILTER_STRINGS)));
     }
     let (pre, post) = (usable(pre, &mut notes)?, usable(post, &mut notes)?);
     let mut out = Cow::Borrowed(font);
-    if !pre.is_empty() || !post.is_empty() {
-        let disabled = [setting.and_then(|i| font.instances.get(i)).map(|inst| &inst.params), Some(&font.info.params)]
-            .into_iter()
-            .flatten()
-            .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
-            .unwrap_or(false);
-        let specials: Vec<(String, SpecialLayers)> = font.masters.iter().map(|m| (m.id.clone(), special_layers(font, &m.id))).collect();
-        if !pre.is_empty() {
-            for (master, layers) in &specials {
-                crate::work::check()?;
-                out = Cow::Owned(run_filters(out.into_owned(), master, &pre, &mut notes)?);
-                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &pre, None, &mut notes)?);
-            }
+    if autohinting {
+        match setting.filter(|_| instance.is_some()) {
+            Some(i) => out = Cow::Owned(with_autohint(out.into_owned(), i)),
+            None => notes.push(format!(
+                "the {AUTOHINTING} filter string was not used: it turns on the {AUTOHINT} parameter of a variable font setting, and the font has none"
+            )),
         }
-        if !post.is_empty() {
-            let drawn = decompose_special_layers(&out, &specials, &mut notes);
-            for (master, _) in &specials {
-                crate::work::check()?;
-                let decomposed = decompose_master(&out, master, ctx.data, !disabled, &mut notes);
-                out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
-            }
-            for (master, layers) in &specials {
-                crate::work::check()?;
-                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &post, Some(&drawn), &mut notes)?);
-            }
+    }
+    let specials: Vec<(String, SpecialLayers)> = if pre.is_empty() && post.is_empty() {
+        Vec::new()
+    } else {
+        font.masters.iter().map(|m| (m.id.clone(), special_layers(font, &m.id))).collect()
+    };
+    if !pre.is_empty() {
+        for (master, layers) in &specials {
+            crate::work::check()?;
+            out = Cow::Owned(run_filters(out.into_owned(), master, &pre, &mut notes)?);
+            out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &pre, None, &mut notes)?);
+        }
+    }
+    if let Some(upm) = upm.filter(|u| *u != out.units_per_em) {
+        crate::work::check()?;
+        let label = instance.map(|inst| inst.name.as_str()).filter(|name| !name.is_empty()).unwrap_or("the variable font");
+        out = Cow::Owned(scaled(&out, upm, label, &mut notes)?);
+    }
+    if !post.is_empty() {
+        let disabled =
+            [own, Some(&font.info.params)].into_iter().flatten().find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag)).unwrap_or(false);
+        // Every source at once: a special layer's components draw the special layers of their bases too.
+        let mut placed = out.into_owned();
+        bake_origin_where(&mut placed, |l| l.is_master_layer() || is_special(l));
+        out = Cow::Owned(placed);
+        let drawn = decompose_special_layers(&out, &specials, &mut notes);
+        for (master, _) in &specials {
+            crate::work::check()?;
+            let decomposed = decompose_master(&out, master, ctx.data, !disabled, &mut notes);
+            out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
+        }
+        for (master, layers) in &specials {
+            crate::work::check()?;
+            out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &post, Some(&drawn), &mut notes)?);
         }
     }
     // Every master says the same of a filter that could not be used.
@@ -241,6 +289,28 @@ pub(crate) fn prepare_variable<'f>(
         }
     }
     Ok(out)
+}
+
+/// Whether a Filter or PreFilter value asks for something: an empty text does not.
+fn asks(value: &PValue) -> bool {
+    value.as_str().is_none_or(|text| !text.trim().is_empty())
+}
+
+/// Whether the font or one of its masters has a Filter or PreFilter parameter with a value, besides
+/// one Filter of the font for each string of `extra`.
+fn has_other_filters(font: &Font, extra: &[String]) -> bool {
+    let has = |params: &Params, name: &str| params.all(name).any(asks);
+    let mut extra: Vec<&str> = extra.iter().map(String::as_str).collect();
+    let mut own_filter = false;
+    for value in font.info.params.all(FILTER) {
+        match extra.iter().position(|text| value.as_str() == Some(*text)) {
+            Some(i) => {
+                extra.swap_remove(i);
+            }
+            None => own_filter |= asks(value),
+        }
+    }
+    own_filter || has(&font.info.params, PRE_FILTER) || font.masters.iter().any(|m| has(&m.params, FILTER) || has(&m.params, PRE_FILTER))
 }
 
 /// The parameters of the static instance `job` builds.
@@ -408,7 +478,7 @@ fn autohinting_asked(levels: &[Option<&Params>; 3], warnings: &mut Vec<String>) 
 
 /// `font` with the Autohint parameter of `job`'s instance on. A master's export has no such
 /// parameter: the request is reported and `font` returned as it was.
-fn autohint_on(mut font: Font, job: &Job, warnings: &mut Vec<String>) -> Font {
+fn autohint_on(font: Font, job: &Job, warnings: &mut Vec<String>) -> Font {
     let Target::Instance(i) = &job.target else {
         warnings.push(format!(
             "the {AUTOHINTING} filter string was not used for {}: it turns on the Autohint parameter of an instance, and a master has none; turn on Autohint in the export options instead",
@@ -416,7 +486,12 @@ fn autohint_on(mut font: Font, job: &Job, warnings: &mut Vec<String>) -> Font {
         ));
         return font;
     };
-    if let Some(instance) = Arc::make_mut(&mut font.instances).get_mut(*i) {
+    with_autohint(font, *i)
+}
+
+/// `font` with the Autohint parameter of the export at `index` on.
+fn with_autohint(mut font: Font, index: usize) -> Font {
+    if let Some(instance) = Arc::make_mut(&mut font.instances).get_mut(index) {
         instance.params.set(AUTOHINT, PValue::Number(Number::int(1)));
     }
     font
@@ -627,12 +702,13 @@ fn special_layers(font: &Font, master: &str) -> SpecialLayers {
 }
 
 fn is_filtered_special(l: &Layer, master: &str) -> bool {
+    l.master == master && is_special(l) && !l.shapes.is_empty()
+}
+
+/// Whether `l` is an intermediate or alternate layer with outlines.
+fn is_special(l: &Layer) -> bool {
     let a = &l.info.attrs;
-    l.master == master
-        && !l.is_master_layer()
-        && glyphcraft_model::pinned::is_outline_layer(l)
-        && (!a.coordinates.is_empty() || !a.axis_rules.is_empty())
-        && !l.shapes.is_empty()
+    !l.is_master_layer() && glyphcraft_model::pinned::is_outline_layer(l) && (!a.coordinates.is_empty() || !a.axis_rules.is_empty())
 }
 
 /// The shapes of every special layer in `specials` as Filter strings see them, by glyph name and
@@ -759,22 +835,35 @@ fn filter_special_layers(
     Ok(font)
 }
 
-/// Moves the drawing of every master layer of `master` so that its `*origin` anchor lies at (0, 0)
-/// and drops the anchor, as the layer is drawn on export. Filter strings (Transformations) then
-/// act on the drawing as the compiler places it, and not on the anchor that places it.
+/// [`bake_origin_where`] for the master layers of `master`.
 fn bake_origin(font: &mut Font, master: &str) {
-    let with_origin: Vec<(usize, f64, f64)> = font
-        .glyphs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, g)| {
-            let a = g.layer(master)?.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)?;
-            (a.x.is_finite() && a.y.is_finite() && (a.x != 0.0 || a.y != 0.0)).then_some((i, a.x, a.y))
-        })
-        .collect();
-    for (i, ox, oy) in with_origin {
+    bake_origin_where(font, |l| l.id == master && l.master == master);
+}
+
+/// Moves the drawing of every layer `baked` picks so that its `*origin` anchor lies at (0, 0)
+/// and drops the anchor, as the layer is drawn on export. Filter strings (Transformations) then
+/// act on the drawing as the compiler places it, and not on the anchor that places it. A UFO's
+/// anchor of that name is an ordinary one, as in the compiler.
+fn bake_origin_where(font: &mut Font, baked: impl Fn(&Layer) -> bool) {
+    if glyphcraft_model::is_ufo_family(font.source.format) {
+        return;
+    }
+    // The glyph and the layer by position, and the anchor.
+    let mut with_origin: Vec<(usize, usize, f64, f64)> = Vec::new();
+    for (i, g) in font.glyphs.iter().enumerate() {
+        for (at, layer) in g.layers.iter().enumerate().filter(|(_, l)| baked(l)) {
+            if let Some(a) = layer.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)
+                && a.x.is_finite()
+                && a.y.is_finite()
+                && (a.x != 0.0 || a.y != 0.0)
+            {
+                with_origin.push((i, at, a.x, a.y));
+            }
+        }
+    }
+    for (i, at, ox, oy) in with_origin {
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
-        let Some(layer) = g.layer_mut(master) else { continue };
+        let Some(layer) = g.layers.get_mut(at) else { continue };
         layer.anchors.retain(|a| a.name != glyphcraft_model::ORIGIN_ANCHOR);
         for a in &mut layer.anchors {
             a.x -= ox;
@@ -931,7 +1020,18 @@ fn decompose(
 /// [`glyphcraft_fontinfo::MAX_EXPORT_FOLDER_BYTES`] bytes is refused.
 pub(crate) fn export_folder(resolved: &Resolved, options: &Options) -> Result<Option<PathBuf>> {
     let _ = options;
-    let Some(value) = resolved.params.get(EXPORT_FOLDER) else { return Ok(None) };
+    resolved.params.get(EXPORT_FOLDER).map_or(Ok(None), read_folder)
+}
+
+/// [`export_folder`] of the variable font of `setting`: its Export Folder parameter, else the
+/// font's.
+pub(crate) fn setting_folder(font: &Font, setting: Option<usize>) -> Result<Option<PathBuf>> {
+    let own = setting.and_then(|i| font.instances.get(i)).and_then(|inst| inst.params.get(EXPORT_FOLDER));
+    own.or_else(|| font.info.params.get(EXPORT_FOLDER)).map_or(Ok(None), read_folder)
+}
+
+/// Reads the value of an Export Folder parameter.
+fn read_folder(value: &PValue) -> Result<Option<PathBuf>> {
     let refused = |message: String| EngineError::BadParams { command: EXPORT_FOLDER.into(), message };
     let text = value.as_str().ok_or_else(|| refused("the value must be text".into()))?;
     folder_path(text).map_err(refused)

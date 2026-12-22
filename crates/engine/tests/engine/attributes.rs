@@ -342,3 +342,165 @@ fn a_gradient_stop_added_without_an_offset_goes_into_the_widest_gap() {
     let offsets: Vec<f64> = stops(&s, 0).iter().map(|(o, _)| *o).collect();
     assert!((offsets[2] - 0.6).abs() < 1e-9, "halfway between 0.2 and 1: {offsets:?}");
 }
+
+/// `colour_session` with the palette #FF0000, #00FF00.
+fn palette_session() -> Session {
+    let mut s = colour_session();
+    for c in ["#FF0000", "#00FF00"] {
+        run(&mut s, "colorPalette.addColor", json!({"color": c}));
+    }
+    s
+}
+
+fn entry(index: u16, alpha: f64) -> Color {
+    Color::Palette { index, alpha }
+}
+
+#[test]
+fn a_palette_fill_set_back_as_described_is_unchanged_and_reaches_colr() {
+    let mut s = palette_session();
+    run(&mut s, "attributes.setFillColor", on(&[0], json!({"color": {"palette": 1, "alpha": 0.5}})));
+    assert_eq!(attrs(&s, 0).fill_color, Some(entry(1, 0.5)));
+    let described = run(&mut s, "attributes.describe", on(&[0], json!({})))["shared"]["fill"].clone();
+    assert_eq!(described, json!({"palette": 1, "alpha": 0.5, "resolved": "#00FF0080"}));
+    run(&mut s, "attributes.setFillColor", on(&[0], json!({"color": described})));
+    assert_eq!(attrs(&s, 0).fill_color, Some(entry(1, 0.5)));
+
+    let font = s.font().unwrap();
+    let palettes = glyphcraft_color::palette::read(font, Some("m01")).unwrap();
+    let paint = glyphcraft_color::paint::glyph_paint(font, font.glyph("A").unwrap(), "m01", &palettes).unwrap().unwrap();
+    let paint = format!("{paint:?}");
+    assert!(paint.contains("Palette { index: 1, alpha: 0.5 }"), "{paint}");
+
+    let e = s.execute("colorPalette.removeColor", &json!({"index": 1})).unwrap_err().to_string();
+    assert!(e.contains("used by A"), "{e}");
+}
+
+#[test]
+fn every_attribute_colour_takes_a_palette_entry_and_refuses_a_missing_row() {
+    let mut s = palette_session();
+    let green = json!({"palette": 1});
+    let gone = json!({"palette": 2});
+    let pair = |c: &Value| json!([{"offset": 0, "color": c}, {"offset": 1, "color": "#000000"}]);
+    run(&mut s, "attributes.setStrokeColor", on(&[0], json!({"color": green})));
+    assert_eq!(attrs(&s, 0).stroke_color, Some(entry(1, 1.0)));
+    run(&mut s, "attributes.addAttribute", on(&[0], json!({"attribute": "shadow", "color": green})));
+    assert_eq!(attrs(&s, 0).shadow.unwrap().color, entry(1, 1.0));
+    run(&mut s, "attributes.addGradient", on(&[0], json!({"stops": pair(&green)})));
+    assert_eq!(stops(&s, 0)[0].1, entry(1, 1.0));
+    run(&mut s, "attributes.setGradientStopColor", on(&[0], json!({"stop": 1, "color": green})));
+    assert_eq!(stops(&s, 0)[1].1, entry(1, 1.0));
+    run(&mut s, "attributes.addGradientStop", on(&[0], json!({"offset": 0.5, "color": {"palette": 65535}})));
+    assert_eq!(stops(&s, 0)[1].1, entry(65535, 1.0), "the text colour needs no row");
+    run(&mut s, "attributes.setGradientStops", on(&[0], json!({"stops": pair(&green)})));
+
+    for (id, extra) in [
+        ("attributes.setFillColor", json!({"color": gone})),
+        ("attributes.setStrokeColor", json!({"color": gone})),
+        ("attributes.addGradient", json!({"stops": pair(&gone)})),
+        ("attributes.addGradientStop", json!({"color": gone})),
+        ("attributes.setGradientStopColor", json!({"stop": 0, "color": gone})),
+        ("attributes.setGradientStops", json!({"stops": pair(&gone)})),
+        ("attributes.addAttribute", json!({"attribute": "innerShadow", "color": gone})),
+        ("attributes.addAttribute", json!({"attribute": "gradient", "stops": pair(&gone)})),
+    ] {
+        // Path 1 has no gradient, so only the missing row refuses its fill.
+        refused(&mut s, id, on(&[usize::from(id == "attributes.setFillColor")], extra));
+    }
+    for bad in [json!({}), json!({"palette": -1}), json!({"palette": 65536}), json!({"palette": 0, "alpha": 2}), json!({"palette": 0, "hue": 1})] {
+        refused(&mut s, "attributes.setStrokeColor", on(&[0], json!({"color": bad})));
+    }
+}
+
+#[test]
+fn palette_rows_are_those_of_the_layers_master() {
+    let mut s = colour_session();
+    refused(&mut s, "attributes.setFillColor", on(&[0], json!({"color": {"palette": 0}})));
+    run(&mut s, "colorPalette.addColor", json!({"color": "#FF0000"}));
+    let master = s.font().unwrap().masters[0].id.clone();
+    run(&mut s, "colorPalette.addColor", json!({"color": "#0000FF", "master": master}));
+    run(&mut s, "attributes.setFillColor", on(&[0], json!({"color": {"palette": 1}})));
+    let fill = run(&mut s, "attributes.describe", on(&[0], json!({})))["shared"]["fill"].clone();
+    assert_eq!(fill["resolved"], "#0000FFFF", "resolved from the master's own palette");
+}
+
+#[test]
+fn remove_attribute_removes_one_style_and_refuses_paths_without_it() {
+    let mut s = colour_session();
+    refused(&mut s, "attributes.removeAttribute", on(&[0, 1], json!({"attribute": "shadow"})));
+    for a in ["shadow", "innerShadow", "patternImage", "gradient"] {
+        run(&mut s, "attributes.addAttribute", on(&[0], json!({"attribute": a})));
+    }
+    run(&mut s, "attributes.removeAttribute", on(&[0, 1], json!({"attribute": "shadow"})));
+    let a = attrs(&s, 0);
+    assert!(a.shadow.is_none() && a.shadow_in.is_some() && a.gradient.is_some(), "{a:?}");
+    run(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": "innerShadow"})));
+    run(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": "gradient"})));
+    let r = run(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": "patternImage"})));
+    assert_eq!(r["attributes"][0]["patternImage"], Value::Null);
+    let a = attrs(&s, 0);
+    assert!(a.shadow_in.is_none() && a.gradient.is_none(), "{a:?}");
+    assert_eq!(a.fill_color, Some(GRAY));
+    refused(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": "gradient"})));
+    refused(&mut s, "attributes.removeAttribute", on(&[0], json!({"attribute": "stroke"})));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(run(&mut s, "attributes.describe", on(&[0], json!({})))["shared"]["patternImage"].is_string());
+}
+
+#[test]
+fn a_removed_shadow_is_gone_from_the_saved_glyphs_file() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-attributes-shadow-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Shadow.glyphs");
+    let mut s = colour_session();
+    run(&mut s, "attributes.addAttribute", on(&[0], json!({"attribute": "shadow"})));
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    assert!(std::fs::read_to_string(&path).unwrap().contains("shadow = {"));
+
+    let mut read = Session::new();
+    run(&mut read, "file.open", json!({"path": path}));
+    assert!(attrs(&read, 0).shadow.is_some());
+    run(&mut read, "attributes.removeAttribute", on(&[0], json!({"attribute": "shadow"})));
+    run(&mut read, "file.save", json!({}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("shadow = {"), "{text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn set_gradient_geometry_sets_radii_and_angles_of_the_matching_type() {
+    let mut s = colour_session();
+    run(&mut s, "attributes.addGradient", on(&[0], json!({})));
+    refused(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"startRadius": 0.1})));
+    refused(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"sweep": 90})));
+    refused(&mut s, "attributes.setGradientGeometry", on(&[1], json!({"endRadius": 0.1})));
+
+    run(&mut s, "attributes.setGradientType", on(&[0], json!({"type": "radial"})));
+    run(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"startRadius": 0.1, "endRadius": 0.75, "angle": 30})));
+    let r = run(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"endRadius": 0.25})));
+    let g = &r["attributes"][0]["gradient"];
+    assert_eq!((&g["startRadius"], &g["endRadius"], &g["angle"]), (&json!(0.1), &json!(0.25), &json!(30.0)));
+    for bad in [json!({}), json!({"endRadius": -0.1}), json!({"endRadius": 1001}), json!({"angle": 361}), json!({"angle": 10, "sweep": 10})] {
+        refused(&mut s, "attributes.setGradientGeometry", on(&[0], bad));
+    }
+
+    run(&mut s, "attributes.setGradientType", on(&[0], json!({"type": "conic"})));
+    refused(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"angle": 10})));
+    let r = run(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"startAngle": 45, "sweep": -90})));
+    let g = &r["attributes"][0]["gradient"];
+    assert_eq!((&g["startAngle"], &g["angle"]), (&json!(45.0), &json!(-90.0)));
+}
+
+#[test]
+fn describe_shares_transparency_and_the_pattern_image() {
+    let mut s = colour_session();
+    run(&mut s, "attributes.removeFill", on(&[0], json!({})));
+    run(&mut s, "attributes.addAttribute", on(&[0], json!({"attribute": "patternImage", "image": "dots.png"})));
+    let shared = run(&mut s, "attributes.describe", on(&[0], json!({})))["shared"].clone();
+    assert_eq!(
+        (&shared["fillTransparent"], &shared["strokeTransparent"], &shared["patternImage"]),
+        (&json!(true), &json!(false), &json!("dots.png"))
+    );
+    let shared = run(&mut s, "attributes.describe", on(&[0, 1], json!({})))["shared"].clone();
+    assert_eq!((&shared["fillTransparent"], &shared["patternImage"]), (&json!({"mixed": true}), &json!({"mixed": true})));
+}

@@ -231,3 +231,188 @@ fn a_variable_font_opens_with_each_masters_anchor_positions() {
     assert_eq!(at("acutecomb", "_top"), [(0.0, 500.0), (0.0, 500.0)]);
     assert!(!d.warnings.iter().any(|w| w.contains("anchor")), "{:?}", d.warnings);
 }
+
+#[test]
+fn a_mark_shared_with_a_lookup_that_stays_code_still_gets_its_anchor() {
+    let mut f = Font::new("Shared Mark");
+    f.add_glyph("acutecomb", vec![], 0.0).unwrap();
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "shared",
+        "markClass acutecomb <anchor 0 500> @TOP;\nlookup ONA { pos base a <anchor 250 500> mark @TOP; } ONA;\nlookup ONB { pos base b <anchor 260 510> mark @TOP; } ONB;",
+    ));
+    features.features.push(entry("mark", "lookup ONA;\nlookup ONB;"));
+    // Another feature uses the first lookup, so it stays code; only the second becomes anchors.
+    features.features.push(entry("ss01", "lookup ONA;"));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert!(anchors_of(&d, "a").is_empty());
+    assert_eq!(anchors_of(&d, "b"), [("top".to_string(), 260.0, 510.0)]);
+    assert_eq!(anchors_of(&d, "acutecomb"), [("_top".to_string(), 0.0, 500.0)]);
+}
+
+#[test]
+fn a_left_to_right_cursive_lookup_on_a_glyph_without_a_code_point_stays_code() {
+    let mut f = Font::new("Unencoded Joins");
+    f.add_glyph("a.alt", vec![], 600.0).unwrap();
+    let code = "lookupflag IgnoreMarks;\npos cursive a <anchor NULL> <anchor 500 100>;\npos cursive a.alt <anchor 0 100> <anchor NULL>;";
+    Arc::make_mut(&mut f.features).features.push(entry("curs", code));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert!(anchors_of(&d, "a").is_empty());
+    assert!(all_code(&d).contains("pos cursive"), "{}", all_code(&d));
+    assert!(d.warnings.iter().any(|w| w.contains("mark attachment") && w.contains("no code point")), "{:?}", d.warnings);
+}
+
+/// `a` takes the acute only; as one anchor name the grave of the second lookup would reach it.
+#[test]
+fn a_lookup_that_shares_only_some_marks_with_another_stays_code() {
+    let mut f = Font::new("Half Shared");
+    for name in ["acutecomb", "gravecomb"] {
+        f.add_glyph(name, vec![], 0.0).unwrap();
+    }
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "classes",
+        "markClass acutecomb <anchor 0 500> @ONE;\nmarkClass acutecomb <anchor 0 500> @TWO;\nmarkClass gravecomb <anchor 10 500> @TWO;",
+    ));
+    features.features.push(entry(
+        "mark",
+        "lookup FIRST { pos base a <anchor 250 500> mark @ONE; } FIRST;\nlookup SECOND { pos base b <anchor 300 520> mark @TWO; } SECOND;",
+    ));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert_eq!(anchors_of(&d, "a"), [("top".to_string(), 250.0, 500.0)]);
+    assert!(anchors_of(&d, "b").is_empty() && anchors_of(&d, "gravecomb").is_empty());
+    assert!(all_code(&d).contains("<anchor 300 520>"), "{}", all_code(&d));
+    assert!(d.warnings.iter().any(|w| w.contains("mark attachment") && w.contains("shares only some marks")), "{:?}", d.warnings);
+}
+
+#[test]
+fn a_mark_lookup_of_one_language_stays_code() {
+    let mut f = Font::new("One Language");
+    f.add_glyph("acutecomb", vec![], 0.0).unwrap();
+    f.add_glyph("gravecomb", vec![], 0.0).unwrap();
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "classes",
+        "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\nlanguagesystem latn ROM;\nmarkClass acutecomb <anchor 0 500> @TOP;\nmarkClass gravecomb <anchor 0 510> @ROMANIAN;",
+    ));
+    features.features.push(entry(
+        "mark",
+        "lookup ALL { pos base a <anchor 250 500> mark @TOP; } ALL;\nscript latn;\nlanguage ROM;\nlookup SOME { pos base b <anchor 300 520> mark @ROMANIAN; } SOME;",
+    ));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert_eq!(anchors_of(&d, "a"), [("top".to_string(), 250.0, 500.0)]);
+    assert!(anchors_of(&d, "b").is_empty());
+    assert!(all_code(&d).contains("<anchor 300 520>"), "{}", all_code(&d));
+    assert!(d.warnings.iter().any(|w| w.contains("only some languages of a script")), "{:?}", d.warnings);
+}
+
+/// Latin `a` attached right to left: the mark writer would attach it left to right.
+#[test]
+fn a_cursive_lookup_against_its_glyphs_script_stays_code() {
+    let direction = |flags: &str| {
+        let mut f = Font::new("Against");
+        let code = format!("lookupflag {flags};\npos cursive a <anchor NULL> <anchor 500 100>;\npos cursive b <anchor 0 100> <anchor NULL>;");
+        Arc::make_mut(&mut f.features).features.push(entry("curs", &code));
+        crate::decompile(&compile_ttf(&f, &Options::default()).unwrap().bytes, None).unwrap()
+    };
+    let against = direction("RightToLeft IgnoreMarks");
+    assert!(anchors_of(&against, "a").is_empty());
+    assert!(all_code(&against).contains("pos cursive"), "{}", all_code(&against));
+    assert!(against.warnings.iter().any(|w| w.contains("right to left")), "{:?}", against.warnings);
+    assert_eq!(anchors_of(&direction("IgnoreMarks"), "a"), [("exit".to_string(), 500.0, 100.0)]);
+}
+
+/// The anchor moves to 340 at wght 500, where the two masters give 300.
+#[test]
+fn an_anchor_that_peaks_between_the_layers_is_warned_about() {
+    use glyphcraft_compile::var::{VariableOptions, compile_variable};
+    use glyphcraft_model::{Axis, Glyph, GlyphTable, Layer, Master, Path, Shape};
+
+    let font = |anchor: &str| {
+        let mut f = Font::new("Bent Anchor");
+        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        f.masters = Arc::new(vec![
+            Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
+            Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+        ]);
+        let glyph = |name: &str, unicode: u32| {
+            let mut g = Glyph::new(name);
+            g.unicodes = vec![unicode];
+            g.layers = [("thin", 100.0), ("black", 300.0)]
+                .map(|(master, w)| {
+                    let mut l = Layer::new(master, 600.0);
+                    l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, 700.0))];
+                    l
+                })
+                .to_vec();
+            Arc::new(g)
+        };
+        f.glyphs = GlyphTable::from_glyphs(vec![glyph("a", 0x61), glyph("acutecomb", 0x0301)]);
+        let features = Arc::make_mut(&mut f.features);
+        features.prefixes.push(entry("classes", "markClass acutecomb <anchor 0 500> @TOP;"));
+        features.features.push(entry("mark", &format!("pos base a <anchor {anchor} 500> mark @TOP;")));
+        crate::decompile(&compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap().compiled.bytes, None).unwrap()
+    };
+    let bent = font("(250 wght=500:340 wght=900:350)");
+    assert_eq!(anchors_of(&bent, "a"), [("top".to_string(), 250.0, 500.0)]);
+    assert!(bent.warnings.iter().any(|w| w.starts_with("1 anchor coordinates that also change between")), "{:?}", bent.warnings);
+    let straight = font("(250 wght=900:350)");
+    assert!(!straight.warnings.iter().any(|w| w.contains("anchor coordinates")), "{:?}", straight.warnings);
+}
+
+/// `FIRST` attaches the acute to `a`, `SECOND` the acute and the grave to `b`: the grave must not
+/// come to attach to `a`, which one anchor name for both would do.
+#[test]
+fn lookups_that_share_only_some_marks_keep_their_attachments_apart() {
+    let mut f = Font::new("Some Marks");
+    for name in ["acutecomb", "gravecomb"] {
+        f.add_glyph(name, vec![], 0.0).unwrap();
+    }
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "classes",
+        "markClass acutecomb <anchor 0 500> @ONE;\nmarkClass acutecomb <anchor 0 500> @TWO;\nmarkClass gravecomb <anchor 10 500> @TWO;",
+    ));
+    features.features.push(entry(
+        "mark",
+        "lookup FIRST { pos base a <anchor 250 500> mark @ONE; } FIRST;\nlookup SECOND { pos base b <anchor 300 520> mark @TWO; } SECOND;",
+    ));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+    assert_eq!(anchors_of(&d, "a").len(), 1);
+
+    // (mark, base) pairs that attach, whatever the lookups' order.
+    let attached = |bytes: &[u8]| -> Vec<(String, String)> {
+        let font = FontRef::new(bytes).unwrap();
+        let names: Vec<String> = crate::decompile(bytes, None).unwrap().font.glyphs.iter().map(|g| g.name.clone()).collect();
+        let list = font.gpos().unwrap().lookup_list().unwrap();
+        let mut out = Vec::new();
+        for lookup in list.lookups().iter() {
+            let PositionSubtables::MarkToBase(subtables) = lookup.unwrap().subtables().unwrap() else { continue };
+            for st in subtables.iter() {
+                let st = st.unwrap();
+                let bases = st.base_array().unwrap();
+                for (mark, rec) in st.mark_coverage().unwrap().iter().zip(st.mark_array().unwrap().mark_records()) {
+                    for (base, row) in st.base_coverage().unwrap().iter().zip(bases.base_records().iter()) {
+                        if row.unwrap().base_anchors(bases.offset_data()).get(usize::from(rec.mark_class())).is_some() {
+                            out.push((names[usize::from(mark.to_u16())].clone(), names[usize::from(base.to_u16())].clone()));
+                        }
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(attached(&bytes).len(), 3);
+    assert_eq!(attached(&again), attached(&bytes));
+}

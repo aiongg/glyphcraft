@@ -23,6 +23,7 @@ use read_fonts::tables::glyf::Glyph as TtGlyph;
 use read_fonts::tables::loca::LocaGlyph;
 use read_fonts::types::{Fixed, GlyphId, GlyphId16, NameId, Tag};
 
+use crate::budget::DrawBudget;
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::{BinaryCtx, Hit, Location, MAX_FINDINGS_PER_CHECK, Params, Sink, SourceCtx, Threshold, num};
 
@@ -32,6 +33,12 @@ const MAX_FONT_DICTS: u32 = 256;
 const MAX_DICT_OPERANDS: usize = 513;
 /// Nibbles read from one real number in a DICT.
 const MAX_REAL_NIBBLES: usize = 64;
+/// The longest Private DICT read; a real one takes a few hundred bytes. Each of the font
+/// dictionaries of a damaged font could name the whole table.
+const MAX_PRIVATE_DICT_BYTES: usize = 65_536;
+/// Most bytes of glyph data read for instructions, over all glyphs together. Glyphs lie side by
+/// side in a sound font, so only one whose offsets overlap a great deal reaches this.
+const MAX_GLYPH_BYTES: usize = 1 << 30;
 /// Stems recorded for one glyph (Type 2 allows 96).
 const MAX_GLYPH_STEMS: usize = 1_024;
 /// Alignment zones of one master that the source check compares pairwise.
@@ -148,7 +155,7 @@ pub(crate) fn size_impact(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
             return;
         }
     };
-    let hinted = ctx.bytes.len();
+    let hinted = face_bytes(ctx);
     let removed = removed.min(hinted);
     let dehinted = hinted.saturating_sub(removed);
     let change = if dehinted > 0 { (hinted as f64 / dehinted as f64 - 1.0) * 100.0 } else { 0.0 };
@@ -167,6 +174,17 @@ pub(crate) fn size_impact(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
     );
 }
 
+/// The size of the font as a file of its own: the file's bytes, or for a face of a collection its header, directory and
+/// padded tables, those it shares with other faces included.
+fn face_bytes(ctx: &BinaryCtx<'_>) -> usize {
+    if !ctx.bytes.starts_with(b"ttcf") {
+        return ctx.bytes.len();
+    }
+    let records = ctx.font.table_directory.table_records();
+    let tables = records.iter().map(|r| (r.length() as usize).saturating_add(3) & !3).fold(0usize, usize::saturating_add);
+    records.len().saturating_mul(16).saturating_add(12).saturating_add(tables)
+}
+
 /// The bytes dehinting a TrueType font removes: the hinting tables with their padding and
 /// directory entries, and every glyph's instructions.
 fn truetype_hint_bytes(ctx: &BinaryCtx<'_>) -> Result<usize, String> {
@@ -180,7 +198,16 @@ fn truetype_hint_bytes(ctx: &BinaryCtx<'_>) -> Result<usize, String> {
     let maxp = ctx.font.maxp().map_err(|e| format!("the font's 'maxp' table cannot be read: {e}"))?;
     let glyf = ctx.font.glyf().map_err(|e| format!("the font's 'glyf' table cannot be read: {e}"))?;
     let loca = ctx.font.loca(None).map_err(|e| format!("the font's 'loca' table cannot be read: {e}"))?;
+    let table = glyf.offset_data().len();
+    let mut read = 0usize;
     for gid in 0..u32::from(maxp.num_glyphs()) {
+        let index = gid as usize;
+        if let (Some(start), Some(end)) = (loca.get_raw(index), loca.get_raw(index.saturating_add(1))) {
+            read = read.saturating_add((end.saturating_sub(start) as usize).min(table));
+        }
+        if read > MAX_GLYPH_BYTES {
+            return Err(format!("the glyphs' data overlap so much that they add up to more than {MAX_GLYPH_BYTES} bytes"));
+        }
         let bytes = match loca.get(GlyphId::new(gid), &glyf) {
             Some(LocaGlyph::Glyph(TtGlyph::Simple(g))) => usize::from(g.instruction_length()),
             Some(LocaGlyph::Glyph(TtGlyph::Composite(g))) => g.instructions().map_or(0, <[u8]>::len),
@@ -518,7 +545,12 @@ pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<CffGlyphs, String> 
     let limit = ctx.limits.charstring_events;
     let mut glyphs = Vec::with_capacity(count as usize);
     let mut events = 0usize;
+    // Charstrings that run long without drawing or hinting reach no event.
+    let mut work = DrawBudget::new(ctx.limits.draw_work);
     for gid in 0..count {
+        if work.spent() {
+            return Ok(CffGlyphs { glyphs, stopped: Some(work.stopped(gid, count)) });
+        }
         if events >= limit {
             let stopped = format!(
                 "the check stopped before glyph {gid} of {count}: the charstrings before it used up the budget of {limit} drawing and hint operations"
@@ -529,6 +561,7 @@ pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<CffGlyphs, String> 
         let Some(fd) = cff.subfont_index(g) else { continue };
         let Ok(subfont) = cff.subfont(fd, &[]) else { continue };
         let mut sink = HintSink::default();
+        work.charge_units(ctx.charstring_work(gid));
         let result = cff.evaluate_charstring(&subfont, g, &[], &mut sink);
         // A run that fails is charged too: it did the work before failing.
         events = events.saturating_add(sink.events).saturating_add(1);
@@ -748,6 +781,9 @@ fn private_dicts(ctx: &BinaryCtx<'_>) -> Result<Vec<PrivateDict>, String> {
     }
     let read = |range: Range<usize>, fd: Option<u32>| -> Result<PrivateDict, String> {
         let dict = bytes.get(range).ok_or("a Private DICT lies outside the CFF table")?;
+        if dict.len() > MAX_PRIVATE_DICT_BYTES {
+            return Err(format!("a Private DICT is longer than {MAX_PRIVATE_DICT_BYTES} bytes"));
+        }
         Ok(parse_private(dict, fd))
     };
     if let Some(offset) = fd_array {
@@ -1101,18 +1137,19 @@ fn metric_lines(font: &Font, master: &Master) -> Vec<f64> {
         .collect()
 }
 
-/// `check.hinting.zonesOverlapInSource`.
+/// `check.hinting.zonesOverlapInSource`. Zones with the same edges are one zone, as for a master
+/// whose ascender and cap height share a position and an overshoot.
 pub(crate) fn zones_overlap_in_source(ctx: &SourceCtx<'_>, params: &Params<'_>, sink: &mut Sink) {
     let font = ctx.audit.font;
     let min_gap = params.get(&MIN_ZONE_GAP);
     for master in font.masters.iter() {
-        let zones: Vec<(f64, f64)> = font
-            .alignment_zones(master)
-            .iter()
-            .filter(|z| z.pos.is_finite() && z.size.is_finite())
-            .take(MAX_MASTER_ZONES)
-            .map(|z| (z.pos.min(z.pos + z.size), z.pos.max(z.pos + z.size)))
-            .collect();
+        let mut zones: Vec<(f64, f64)> = Vec::new();
+        for z in font.alignment_zones(master).iter().filter(|z| z.pos.is_finite() && z.size.is_finite()).take(MAX_MASTER_ZONES) {
+            let span = (z.pos.min(z.pos + z.size), z.pos.max(z.pos + z.size));
+            if !zones.contains(&span) {
+                zones.push(span);
+            }
+        }
         let lines = metric_lines(font, master);
         for (i, a) in zones.iter().enumerate() {
             for b in zones.iter().skip(i + 1) {

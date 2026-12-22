@@ -476,9 +476,11 @@ fn replacement_field() -> Field {
     Field::text("replacementGlyph", "Replacement Glyph", MAX_NAME_LEN, "The glyph whose paths take the place of each match")
 }
 
-fn option_fields() -> [Field; 3] {
+fn option_fields() -> [Field; 5] {
     [
         Field::bool("allowFlipped", "Allow Flipped", false, "Also find mirrored and upside-down copies"),
+        Field::bool("allowRotated", "Allow Rotated", false, "Also find copies turned by any angle"),
+        Field::bool("allowScaled", "Allow Scaled", false, "Also find copies scaled evenly, from a tenth to ten times the size"),
         Field::bool(
             "endpointsLoose",
             "Loose End Points",

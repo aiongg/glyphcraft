@@ -1,7 +1,8 @@
 //! Which menu rows fold into others, for the menu bar the engine describes (`menus.bar`).
 //!
 //! These are the engine-command rows of the window's own tables in `crates/ui/src/app/menu_alternates.rs`. The window
-//! keeps its copy, which also pairs shell commands, until it is replaced; change both together.
+//! keeps its copy, which also pairs its own commands, until it is replaced; change both together. The pairs of window
+//! commands are `alternate` in `crate::window_commands`.
 
 /// `(base, alternate)`: the command a row runs, and the one it runs while Option (Alt) is held. The alternate has no
 /// row of its own.

@@ -395,7 +395,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
     };
     let include_dir = include_dir(&p, &first)?;
     let files = virtual_files(&p, &root, &code, &include_dir)?;
-    let order = GlyphOrder::new(names).map_err(|d| EngineError::Interaction(d.message))?;
+    let order = GlyphOrder::new(names).map_err(|d| EngineError::Interaction(d.message))?.with_cids_from_names();
     let first_name_id = layout_install::first_free_name_id(&font)?;
     let request = CompileRequest { first_name_id, debug_lookups, ..CompileRequest::new(&files, &order) };
     let mut places = Places::new(&files, root_display, include_dir.clone());
@@ -489,10 +489,10 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
     if let Some(fea) = &emit_fea {
         // Checked before the font is written, so a refused second file leaves nothing behind.
         file_io::check_write(fea)?;
-        if req.no_clobber && fea.exists() {
+        if req.no_clobber && glyphcraft_format::output::exists(fea) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", fea.display())));
         }
-        if *fea == out {
+        if file_io::resolved(fea) == file_io::resolved(&out) {
             return Err(p.bad("`emitFea` is the output file: give another path"));
         }
     }
@@ -590,7 +590,7 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let include_dir = include_dir(&p, &source)?;
     let files = virtual_files(&p, &root_name(&source), &text, &include_dir)?;
     let checked = names.is_some();
-    let order = GlyphOrder::new(names.unwrap_or_else(|| vec![".notdef".to_string()])).map_err(|d| p.bad(d.message))?;
+    let order = GlyphOrder::new(names.unwrap_or_else(|| vec![".notdef".to_string()])).map_err(|d| p.bad(d.message))?.with_cids_from_names();
     let request = CompileRequest::new(&files, &order);
     let mut notes: Vec<Value> = Vec::new();
     let found: Vec<Diagnostic> = if checked {
@@ -619,6 +619,9 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let errors = found.iter().filter(|d| d.is_error()).count();
     let warning_count = found.len() - errors;
     let mut diagnostics: Vec<Value> = found.iter().map(|d| places.json(severity(d), d)).collect();
+    if all {
+        notes.extend(glyphcraft_fea::unreachable_rules(&request).iter().map(|d| places.json("note", d)));
+    }
     let note_count = notes.len();
     diagnostics.extend(notes);
     Ok(json!({

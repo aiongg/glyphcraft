@@ -253,6 +253,21 @@ form.
 or arrow keys; a pin keeps it open (`sampleStrings.togglePinned`).
 `edit.selectNextSampleString` and `edit.selectPreviousSampleString` (Edit > Other) cycle without
 the list and have no default shortcut.
+Headless, `editView.setSampleText` puts a string into a tab and `editView.stepSampleText` goes to
+the next or previous one. Each tab remembers its last string by its text, so stepping goes on from
+it when the settings' list has changed around it.
+
+**Display strings.** A document stores the texts of its tabs (`text.displayStrings`). Headless,
+`editView.openDisplayStrings` makes one tab per stored string and `editView.storeDisplayStrings`
+writes the tabs back; neither is an undo step.
+
+**Renamed and removed glyphs.** The engine's text tabs follow every edit that renames or removes
+glyphs, at the edit itself, so the next step of a batch already finds the new names. An edit that
+renames reports its renames (`Session::edit_renaming`) and the undo step keeps them, because two
+fonts compared by name cannot tell a swap of two names from two changed glyphs. Undo and redo
+rename the items back and forth; items of a removed glyph do not come back. A changed file taken
+in with `file.reviewExternalChanges` does not say what was renamed, so there a renamed glyph
+counts as removed.
 
 ### Text Preview window
 
@@ -293,6 +308,17 @@ break and order lines the same way. It takes a master, a static instance (shaped
 compiled as that instance, with the instance's kerning and marks) or a location (laid out by code
 point), and lists each line's glyphs with origin, advance and source (`font` or `fallback`), the
 bidirectional runs and why the line ends. Long texts come back in parts (`nextLine`).
+
+Three more queries give the rest of the window without one:
+
+- `textPreview.fontFiles` lists the font files of the session's last export or of a folder.
+  `textPreview.layout {font}` lays the text out from such a file's own cmap, metrics and layout
+  tables; the open document plays no part.
+- `textPreview.waterfall` lays one line out at a list of sizes. With an `opsz` axis each line
+  stands at its size on the axis: its outlines and widths are interpolated there, its
+  substitutions, kerning and marks are the shown style's.
+- `textPreview.render` draws the paragraph as PNG or SVG from the compiled font
+  (`15-color-fonts.md` § 2, Preview).
 
 ## Measuring
 

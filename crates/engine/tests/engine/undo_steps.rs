@@ -239,7 +239,9 @@ fn the_history_lists_steps_newest_first_and_undo_takes_several() {
     assert_eq!(h["document"], json!(s.doc().unwrap().id));
     let steps = h["steps"].as_array().unwrap();
     assert_eq!(steps.len(), 3);
-    assert!(steps.iter().all(|st| st["label"] == "Add Path" && st["saved"] == false), "{h}");
+    assert!(steps.iter().all(|st| st["label"] == "Add Path"), "{h}");
+    let saved: Vec<bool> = steps.iter().map(|st| st["saved"].as_bool().unwrap()).collect();
+    assert_eq!(saved, [false, false, true], "the oldest step holds the font as the document was created");
     let revisions: Vec<u64> = steps.iter().map(|st| st["revision"].as_u64().unwrap()).collect();
     assert!(revisions.windows(2).all(|w| w[0] > w[1]), "newest first: {revisions:?}");
     assert_eq!((h["undoCount"].as_u64(), h["redoCount"].as_u64(), h["redo"].as_array().map(Vec::len)), (Some(3), Some(0), Some(0)));
@@ -270,7 +272,7 @@ fn the_history_lists_steps_newest_first_and_undo_takes_several() {
 #[test]
 fn the_history_says_which_step_holds_the_saved_font() {
     let mut s = three_paths();
-    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], Value::Null, "no kept step holds the new font");
+    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], "undo:2", "a new document counts as saved as it was created");
     let dir = std::env::temp_dir().join(format!("glyphcraft-history-saved-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     run(&mut s, "file.saveAs", json!({"path": dir.join("History.glyphcraft")}));
@@ -285,6 +287,10 @@ fn the_history_says_which_step_holds_the_saved_font() {
     let h = run(&mut s, "edit.history", json!({}));
     assert_eq!(h["savedAt"], "redo:0", "the saved font is the next redo step");
     assert_eq!(h["redo"][0]["saved"].as_bool(), Some(true));
+
+    // A new edit drops the redo steps, and with them the saved font.
+    run(&mut s, "path.addPath", json!({"glyph": "E", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], Value::Null, "no kept step holds the saved font");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -394,4 +400,29 @@ fn the_undo_memory_budget_drops_the_oldest_steps_and_says_so() {
         })
         .sum();
     assert_eq!(dropped + kept, 40, "the error events name every dropped step");
+}
+
+#[test]
+fn a_command_that_is_rolled_back_reports_no_dropped_steps() {
+    let mut s = Session::with_document();
+    let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
+    for i in 0..5 {
+        run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 500 + i}));
+    }
+    s.set_undo_budget_for_tests(1);
+    let errors = |s: &mut Session| s.events(0).events.iter().filter(|e| e["kind"] == "error").count();
+    // The cancel arrives at the edit, and undoes the command once it has run.
+    let token = glyphcraft_engine::work::Token::new();
+    let stop = std::sync::Arc::clone(&token);
+    s.set_clock(Some(std::sync::Arc::new(move || {
+        stop.cancel();
+        Some(0)
+    })));
+    let result = glyphcraft_engine::work::with(token, None, || s.execute("spacing.setWidth", &json!({"glyphs": names, "value": 700})));
+    s.set_clock(None);
+    assert!(matches!(result, Err(glyphcraft_engine::EngineError::Cancelled)), "{result:?}");
+    assert_eq!(s.doc().unwrap().history.undo.len(), 5, "the dropped steps are back");
+    assert_eq!(errors(&mut s), 0, "and nothing says they were dropped");
+    run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 700}));
+    assert_eq!((s.doc().unwrap().history.undo.len(), errors(&mut s)), (1, 1), "a command that is kept says so");
 }

@@ -154,7 +154,7 @@ milestone = "M4"
 summary = "Opens the script and glyph-set chooser (the same one the Start Window plus button shows), preselected with the choices made last time, and creates a document holding one empty glyph for every glyph of the chosen sets. With explicit params it creates the document without showing the chooser."
 ref = "Create"
 status = "handbook"
-notes = "The scripts and glyph sets offered come from Google Fonts' glyph sets (googlefonts/glyphsets, Apache-2.0), turned into glyph names through GlyphCraft's glyph database. This is the owner's decision (docs/plans/M4.md § 7 question 3): the reference's lists are app data we may not use, so the sets differ from the reference's by design. Source: glyphsets commit 432104e, the 28 built sets of data/results/glyphs (name and code point of each glyph), compiled by `cargo xtask glyphsets --generate` into crates/glyphdata/data/sets.bin; xtask/glyphsets.toml gives each set its id (latin-core), name (Latin Core) and script. The engine command is headless: scripts are glyph-database script ids, sets their ids; an unknown one is refused with the valid ids. The chooser's last picks live in the user settings (docs/plans/M4.md § 7 question 4) under start.chooserPicks, in the shape of `scripts`; a call without `scripts` repeats them."
+notes = "The scripts and glyph sets offered come from Google Fonts' glyph sets (googlefonts/glyphsets, Apache-2.0), turned into glyph names through GlyphCraft's glyph database. This is the owner's decision (docs/plans/M4.md § 7 question 3): the reference's lists are app data we may not use, so the sets differ from the reference's by design. Source: glyphsets commit 432104e, the 28 built sets of data/results/glyphs (name and code point of each glyph), compiled by `cargo xtask glyphsets --generate` into crates/glyphdata/data/sets.bin; xtask/glyphsets.toml gives each set its id (latin-core), name (Latin Core) and script. The engine command is headless: scripts are glyph-database script ids, sets their ids; an unknown one is refused with the valid ids. The chooser's last picks live in the user settings (docs/plans/M4.md § 7 question 4) under start.chooserPicks, in the shape of `scripts`; a call without `scripts` repeats them, leaving out scripts and sets that no longer exist. glyphData.glyphSets gives what a chooser opens with as `picks`."
 guesses = [
   "Phonetics and TransLatin sets are listed under latin, Coptic and the other Greek sets under greek. Settled by observing the reference's chooser.",
   "A script picked without naming sets takes its Core set (Latin, Cyrillic, Greek and Arabic Core); a script without a default takes its first set. Settled by observing what the reference's chooser preselects when a script is switched on.",
@@ -171,7 +171,7 @@ kind = "engine"
 params = "{script?: string}"
 area = "font-view"
 milestone = "M4"
-summary = "Our query behind the Start Window's chooser: the built-in glyph sets by script, each script with its readable name and each set with its id, name, default flag and number of glyphs."
+summary = "Our query behind the Start Window's chooser: the built-in glyph sets by script, each script with its readable name and each set with its id, name, default flag and number of glyphs; `picks` is what the chooser opens with (the last picks that still exist, else Latin with its default sets)."
 ref = "Create"
 status = "inferred"
 notes = "Not a reference command: it backs the Start Window's script and glyph-set chooser (crates/ui/src/dialogs/start_window.rs), so the chooser and an agent see the same lists, and it tells an agent which ids file.newFromGlyphSets takes. The sets are those of file.newFromGlyphSets's row; a script's readable name is the Unicode Script property value its id stands for (glyphData script ids such as `tibet` and `canadian` read `Tibetan` and `Canadian Aboriginal`)."
@@ -216,7 +216,7 @@ milestone = "M1"
 summary = "Saves the document under a new name or location, and is the way to switch an existing document to another of the source file formats at any time. GlyphCraft: smartComponents chooses whether a UFO or designspace holds smart components as components (default) or drawn as outlines (export.ufoSmartComponentsAsOutlines)."
 ref = "Create"
 status = "handbook"
-notes = "GlyphCraft UI: Save As… from the menu or Cmd+Shift+S asks the system save chooser for the file, offering the document's title with the extension of its current format, and runs the command with the chosen `path`; the format follows the chosen extension, and a name without a source extension is saved in the offered format. Cancel saves nothing. The .glyphs format version is the document's own; `version` converts between .glyphs versions 2, 3 and 4 (single file or package) and between UFO 2 and 3, and the document takes the version it was saved in. `losses` (and file.lossReport with the same `version`) lists what that version cannot hold: going below version 4 contextual kerning, below version 3 the version 3 properties and feature labels, into a UFO 2 every layer but the masters' own, backgrounds, UFO 3 font information keys (guidelines, WOFF metadata, gasp and name records) and the data and images folders. A designspace whose masters include layers of another UFO is refused as UFO 2. A window without a chooser (the browser, the control channel, MCP) runs the command as given, which refuses without a `path`. A person's Save As to a format that cannot hold part of the document asks first (roundtrip.lossReport)."
+notes = "GlyphCraft UI: Save As… from the menu or Cmd+Shift+S asks the system save chooser for the file, offering the document's title with the extension of its current format, and runs the command with the chosen `path`; the format follows the chosen extension, and a name without a source extension is saved in the offered format. Cancel saves nothing. The .glyphs format version is the document's own; `version` converts between .glyphs versions 2, 3 and 4 (single file or package) and between UFO 2 and 3, and the document takes the version it was saved in. `losses` (and file.lossReport with the same `version`) lists what that version cannot hold: going below version 4 contextual kerning, below version 3 the version 3 properties and feature labels, into a UFO 2 every layer but the masters' own, backgrounds, UFO 3 font information keys (guidelines, WOFF metadata, gasp and name records) and the data and images folders. A designspace whose masters include layers of another UFO is refused as UFO 2. With masterDir or instanceDir, UFOs that would get the same file name are numbered (`Font.ufo`, `Font-2.ufo`), and the other files of a renamed UFO (its data and images folders) go with it. A window without a chooser (the browser, the control channel, MCP) runs the command as given, which refuses without a `path`. A person's Save As to a format that cannot hold part of the document asks first (roundtrip.lossReport)."
 guesses = [
   "Save As offers one filter with every source extension and no format or version pop-up, so the extension picks the format; the reference's save sheet picks the format from a pop-up, which observing it would let us match.",
   "Converting between .glyphs versions writes keys this app does not read unchanged into the new version, rewrites hints between version 2's brace strings and the lists of versions 3 and 4, and leaves out (and reports) shapes kept in a syntax the new version does not share.",
@@ -371,7 +371,7 @@ milestone = "M3"
 summary = "Holding Option while a menu or context menu is open swaps some items for an alternate form, typically the same action applied to all masters (Tidy up Paths, Correct Path Direction, Reverse Contours, Set/Reset Anchors, Expand Outline), plus Force Extremes, Add Global Guide and Reopen Last Closed Tab."
 ref = "Edit View › Editing Paths"
 status = "handbook"
-notes = "The window (`crates/ui/src/app/menu_alternates.rs`, `ALTERNATES`) puts each pair on the base row of the menu bar: choosing the row with Alt held runs the alternate, and the alternate has no row of its own. While Alt is held the row shows the alternate command's own label and shortcut (`craft_ext::menu::held_alternate_labels`); the label updates as Alt goes down and up while the menu is open. The table takes shell commands too: Reopen Last Closed Tab is Close Tab's alternate in the View menu (M14.4b). `ui.menu.list` names a row's alternate in `alternate` and lists the alternate after it with `alternateOf`; `ui.menu.invoke` runs an alternate by its id. Expand Outline for All Masters and the node commands in All Masters (M3.52) are alternates in the canvas context menu (`context_menu::ALTERNATES`), since their base commands have no menu bar row; Align Selection in All Masters is Align Selection's alternate in the Path menu. Delete has no menu row anywhere, so Delete in All Masters stays its Alt+Delete key. Not yet in the table: the Font View batch forms, whose commands the window does not have yet."
+notes = "`menus.bar` gives a row's alternate in `alternate`, with `window` also Close Tab's. The window (`crates/ui/src/app/menu_alternates.rs`, `ALTERNATES`) puts each pair on the base row of the menu bar: choosing the row with Alt held runs the alternate, and the alternate has no row of its own. While Alt is held the row shows the alternate command's own label and shortcut (`craft_ext::menu::held_alternate_labels`); the label updates as Alt goes down and up while the menu is open. The table takes shell commands too: Reopen Last Closed Tab is Close Tab's alternate in the View menu (M14.4b). `ui.menu.list` names a row's alternate in `alternate` and lists the alternate after it with `alternateOf`; `ui.menu.invoke` runs an alternate by its id. Expand Outline for All Masters and the node commands in All Masters (M3.52) are alternates in the canvas context menu (`context_menu::ALTERNATES`), since their base commands have no menu bar row; Align Selection in All Masters is Align Selection's alternate in the Path menu. Delete has no menu row anywhere, so Delete in All Masters stays its Alt+Delete key. Not yet in the table: the Font View batch forms, whose commands the window does not have yet."
 guesses = [
   "Clear Background is the Alt alternate of Assign Background; the handbook says only that it shows while Alt is held. Holding Option in the reference app's Path menu settles it.",
   "An alternate row shows its own command's label and shortcut, as native macOS alternate items do; the handbook names the alternates but not their labels. The observe step below settles it.",
@@ -389,7 +389,7 @@ milestone = "M3"
 summary = "A menu item that switches something on and off shows a check mark while it is on: the View › Show items, the other display aids, and the menu switches of the Edit, Path and Window menus."
 ref = "Edit View › Glyph Display › View Options"
 status = "handbook"
-notes = "Documented for View › Show Info and View › Show Metrics, not yet observed for the other items. GlyphCraft: every command in `SWITCHES` (crates/ui/src/app/menu_states.rs) carries `checked` in the menu tree and in `ui.menu.list`; a menu item that only opens a window (Space Center, Kerning, Macro Panel) has none. The menu cache hashes the state of every switch, so the tree is rebuilt only on a frame where one changed. In `crates/ui` the list is `SWITCHES` in `app/menu_states.rs`; each row reads its state after every drain and the menu bar is rebuilt when a mark changed. Show Image and Keep Layer Selection in Sync join it when their commands exist there."
+notes = "Documented for View › Show Info and View › Show Metrics, not yet observed for the other items. `menus.bar {window: true}` gives `checked` for every switch: as its `switches` parameter says, else as in a new window (Show Nodes on, Show Bounding Box off); Power Nudge's state is a setting. GlyphCraft: every command in `SWITCHES` (crates/ui/src/app/menu_states.rs) carries `checked` in the menu tree and in `ui.menu.list`; a menu item that only opens a window (Space Center, Kerning, Macro Panel) has none. The menu cache hashes the state of every switch, so the tree is rebuilt only on a frame where one changed. In `crates/ui` the list is `SWITCHES` in `app/menu_states.rs`; each row reads its state after every drain and the menu bar is rebuilt when a mark changed. Show Image and Keep Layer Selection in Sync join it when their commands exist there."
 guesses = [
   "Every on/off switch shows a check mark, including Lock Outline, Power Nudge, Edit Background, Palette, Preview Panel and Font Audit; opening the reference app's View, Path and Window menus with each switch on and off settles which ones do.",
   "View › Show Indexes shows a check mark while any kind of index is shown. Settled by turning on a single kind in the reference app and opening the View menu.",
@@ -951,7 +951,7 @@ milestone = "M3"
 summary = "A segment is treated as selected when both of its end nodes are selected or when at least one of its handles is selected."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
-notes = "Video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.5: with the two end nodes of a segment selected, the segment between them is drawn highlighted. Not shown: the case of a selected handle."
+notes = "Video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.5: with the two end nodes of a segment selected, the segment between them is drawn highlighted. Not shown: the case of a selected handle. GlyphCraft: `path.deleteAndBreak`, `path.openCorner` and their all-masters forms read `points` this way."
 guesses = [
   "Clicking a segment selects its two end nodes (03a question 7).",
 ]
@@ -968,7 +968,7 @@ milestone = "M3"
 summary = "In edit mode the first use selects all paths of the layer; if all paths are already selected (or there are none left to add) it also selects all anchors and components, so selecting everything can take two presses."
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "handbook"
-notes = "Edit View behaviour as documented, not yet observed. In Font View: `fontView.selectAllScope`."
+notes = "Edit View behaviour as documented, not yet observed. In Font View: `fontView.selectAllScope`. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 
 [[command]]
@@ -983,7 +983,7 @@ milestone = "M3"
 summary = "Empties the selection."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
-notes = "In Font View: `fontView.deselectAll`."
+notes = "In Font View: `fontView.deselectAll`. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "edit.invertSelection"
@@ -997,7 +997,7 @@ milestone = "M3"
 summary = "Selects every point that is currently unselected and deselects the ones that were selected."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
-notes = "In Font View: `fontView.invertSelection`."
+notes = "In Font View: `fontView.invertSelection`. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "selection.selectNext"
@@ -1012,6 +1012,7 @@ milestone = "M3"
 summary = "With exactly one node or handle selected, moves the selection to the following point along the path. With an anchor selected it moves to the next anchor, and with a guide selected to the next guide."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "Tab steps through nodes in path order, then the next path, then anchors, then guides, then back to the start (03a question 8).",
 ]
@@ -1029,6 +1030,7 @@ milestone = "M3"
 summary = "Counterpart of selection.selectNext: moves the selection to the preceding point on the path, the previous anchor or the previous guide."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "selection.set"
@@ -1043,7 +1045,7 @@ summary = "Headless equivalent of clicking and Shift-clicking: sets or amends th
 ref = "Edit View › Selecting Nodes and Paths"
 status = "inferred"
 own = true
-notes = "An address that does not resolve is an error."
+notes = "An address that does not resolve is an error. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "The selection belongs to the showing tab and is cleared when another glyph is edited; the reference's rule is not documented.",
 ]
@@ -1060,6 +1062,7 @@ milestone = "M3"
 summary = "Headless equivalent of the marquee (optionally slanted) and of the lasso: selects the points inside a rectangle or polygon given in font units, with the same nodes-only and extend options as the pointer gestures. Our own command."
 ref = "Edit View › Free-form Selections"
 status = "inferred"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 own = true
 guesses = [
   "A turned region rotates about its corner (x, y), our reading of the marquee turned with Ctrl.",
@@ -1660,9 +1663,13 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} → {selection}"
 area = "drawing"
 milestone = "M3"
-summary = "Removes each selected node together with the two segments that meet at it, leaving the path open there. When whole segments are selected it removes just those segments and keeps every remaining part of the path unchanged."
+summary = "Removes each selected node together with the two segments that meet at it, leaving the path open there. When whole segments are selected it removes just those segments and keeps every remaining part of the path unchanged. A selected handle selects its segment (`selection.segmentCountsAsSelected`)."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
+notes = "The PDF edition (August 2026), § 3.2.10, describes the handle case by itself: select a handle and press Shift-Delete to remove its segment. A list with no node, segment or handle of a segment is refused."
+guesses = [
+  "A segment with a selected handle goes alone also when one of its end nodes is selected; that node does not take its other segment with it.",
+]
 
 [[command]]
 id = "path.deleteAndBreakInAllMasters"
@@ -1677,7 +1684,7 @@ milestone = "M3"
 summary = "Same as path.deleteAndBreak, applied to the corresponding nodes in every compatible layer of the glyph: masters, intermediate and alternate layers."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
-notes = "Alt+Shift+Delete on the canvas. A master or intermediate layer whose shapes or node types differ is left alone and named in the status line."
+notes = "Alt+Shift+Delete on the canvas. A master or intermediate layer whose shapes or node types differ is left alone and named in the status line. A handle in `points` stands for its segment on every layer."
 
 # ───────────────────────────── In all masters ─────────────────────────────
 
@@ -1784,7 +1791,7 @@ label = "Open Corner in All Masters"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id (whose addresses are given), side?, points?: [[shape, node]] (corner nodes), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default from each layer's master, as path.openCorner)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
+params = "{glyph: name, layer?: id (whose addresses are given), side?, points?: [[shape, node]] (corner nodes; a handle stands for its segment), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default from each layer's master, as path.openCorner)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
 context = ["canvas.node", "canvas.segment"]
 area = "drawing"
 milestone = "M3"
@@ -1949,13 +1956,26 @@ id = "erase"
 label = "Erase"
 shortcut = "E"
 group = "erase"
-gestures = []
+gestures = [
+  "click a node: delete it as Delete does; the path stays closed and the segment is rebuilt without the node",
+  "Alt+click a segment: delete that segment alone, which opens the path there",
+  "Shift+E or click-and-hold on the toolbar icon › Erase: switch between Knife and Erase",
+]
 area = "path-ops"
-milestone = "fidelity"
-summary = "Tool that shares the toolbar button and the E key with Knife. The reference names it in this chapter but does not describe what it does or its gestures; behaviour must be observed."
-ref = "Edit View › Cutting Paths"
+milestone = "M3"
+summary = "Takes single nodes and segments off an outline by clicking them. Shares the toolbar button and the E key with the Knife tool."
+ref = "Edit View › Deleting Nodes (PDF edition, § 3.2.10); Edit View › Cutting Paths"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: no source describes what the tool does; its behaviour has to be seen in the running app or a tutorial video first."
+notes = "The gestures are in the PDF edition of the handbook (August 2026), § 3.2.10; the web page on deleting nodes leaves the tool out. GlyphCraft (`crates/tools/src/erase.rs`): on release a click runs `edit.delete` on the point, or with Alt `path.deleteAndBreak` on the segment, each one undo step. Locked glyphs, paths and points, and paths outside the path focus, are left alone."
+guesses = [
+  "A click on a handle makes its segment a line, as Delete does with the handle selected; Alt+click on a handle deletes its segment.",
+  "A click on a segment without Alt, on a node with Alt, on an anchor, component or guide, or on empty canvas does nothing, and so does a drag.",
+  "Erase comes before Knife on the shared button, so E chooses it until Knife has been used: the PDF names E for Erase, and E or Shift+E for Knife.",
+]
+observe = [
+  "With the Erase tool, click a handle, a segment, an anchor and a component, and Option-click a node: note what each removes.",
+  "Drag across nodes with the Erase tool: note whether it erases what it passes.",
+]
 
 [[command]]
 id = "path.cutWithLine"
@@ -1986,10 +2006,10 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], overlap?: number | [x, y]} → {selection}"
 area = "path-ops"
 milestone = "M3"
-summary = "Context-menu command that replaces a selected corner node by two nodes whose segments cross in a small triangular overlap, so the two segments can be edited independently. Does nothing on smooth nodes; with a segment selected it opens the nodes at both ends of that segment."
+summary = "Context-menu command that replaces a selected corner node by two nodes whose segments cross in a small triangular overlap, so the two segments can be edited independently. Does nothing on smooth nodes; with a segment selected, or a handle of it, it opens the nodes at both ends of that segment."
 ref = "Edit View › Re-segmenting Outlines"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30–15:36 and 28:34–28:45, and video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.75–0:31: offered in the context menu of a selected corner node and of a selected segment; the corner becomes two nodes whose segments cross, leaving a small loop, and the nodes are then edited independently. Not shown: the no-op on smooth nodes, and that a selected segment opens the nodes at both of its ends. GlyphCraft: the distance is sqrt((dx·ox)² + (dy·oy)²) for a unit direction (dx, dy), where (ox, oy) is the overlap of `openCorner.overlapSize`. `overlap` overrides it. The context menu lists it only when a selected on-curve node is a corner (not smooth) and not an end of an open path."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30–15:36 and 28:34–28:45, and video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.75–0:31: offered in the context menu of a selected corner node and of a selected segment; the corner becomes two nodes whose segments cross, leaving a small loop, and the nodes are then edited independently. Not shown: the no-op on smooth nodes, and that a selected segment opens the nodes at both of its ends. GlyphCraft: the distance is sqrt((dx·ox)² + (dy·oy)²) for a unit direction (dx, dy), where (ox, oy) is the overlap of `openCorner.overlapSize`. `overlap` overrides it. The context menu lists it only when a selected on-curve node, or an end of a segment with a selected handle, is a corner (not smooth) and not an end of an open path."
 guesses = [
   "A master with stems of one direction only uses that stem for both directions, and a master without stems uses an overlap of 4% of the em.",
   "Each end node moves along its own segment's direction, so the handles keep their directions.",
@@ -2178,7 +2198,7 @@ label = "Add Extremes"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]} → {glyphs, skipped, selection?}"
+params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} | {glyphs: [names], layer?: id | layers?: [ids]}, minSegment?: units (replaces the short-segment rule) → {glyphs, skipped, selection?}"
 area = "path-ops"
 milestone = "M3"
 summary = "Inserts nodes at the horizontal and vertical extremes of all paths on the active layer. An extreme is skipped when adding it would leave a very short segment (the existing node placement is assumed deliberate); a node sitting only slightly off an extreme is moved onto it, with the shape preserved as far as possible and its handles made exactly horizontal or vertical."
@@ -2270,7 +2290,7 @@ milestone = "M3"
 summary = "Context-menu command that restricts Edit View editing to the paths having at least one selected point: the nodes and handles of every other path are hidden. Filters, plug-ins and scripts are not restricted and still act on all paths."
 ref = "Edit View › Focusing & Locking"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "Path focus belongs to the tab and is cleared when the tab's edited glyph changes (03a question 19).",
 ]
@@ -2288,6 +2308,7 @@ milestone = "M3"
 summary = "Context-menu command that ends path focus and shows the controls of all paths again."
 ref = "Edit View › Focusing & Locking"
 status = "handbook"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "path.lockPath"
@@ -2381,9 +2402,10 @@ milestone = "M3"
 summary = "Writes the stroke attributes of one or more paths, the action behind the Stroke palette fields; setting width to null removes the stroke. The reference exposes these only as palette controls."
 ref = "Edit View › Creating Strokes"
 status = "inferred"
-notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving."
+notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving. No `.glyphs` version has a key for the forced cap axis, and the loss report names it."
 guesses = [
   "The axis-aligned cap is stored as cap code 4; not confirmed against the reference's files.",
+  "Between masters, a master without a stroke on a path counts as width 0 there and the instance's report names the glyph; settle by generating an instance from a stroked and an unstroked master in the reference app.",
   "A forced cap axis is kept in the native key `lineCapAxis`, which .glyphs files do not hold, so saving as .glyphs loses it (a known loss).",
   "A UFO keeps strokes, masks and the other path attributes in GlyphCraft's own glyph lib key `com.glyphcraft.pathAttributes` (glyphsLib keeps none); the key's name and form are ours, so the reference app and glyphsLib drop it when they read the UFO.",
   "A UFO does not record the .glyphs format version, so an intersecting mask is also written as `maskMode: intersect` in `com.glyphcraft.pathAttributes`, and reading it back gives the path the native `maskMode` attribute.",
@@ -2423,14 +2445,15 @@ menu = []
 context = ["canvas.path"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path)}"
+params = "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false}"
 area = "path-ops"
 milestone = "M3"
 summary = "Context-menu command that replaces a stroked path by ordinary closed outlines of its stroke and drops the stroke attributes."
 ref = "Edit View › Creating Strokes"
 status = "handbook"
-notes = "Built in M3.11: the new paths have no overlaps, outer paths run counter-clockwise, points are on the grid, and they keep the mask flag and colour label of the stroked path. With `glyphs` (Font View) every stroked path of each layer is expanded. M3.36: hints, instructions and corner components on the other paths are renumbered so they stay on the same nodes (node references count paths only, corner components count shapes), in the foreground or background that was expanded. On an expanded path a PostScript hint end becomes a number at its node's last position, and a TrueType instruction or corner component is removed and reported under `hintUpkeep.removed`, as docs/plans/M10.md § Node references says for every edit that removes a linked node; documented, not yet observed for Expand Outline. H2.path.2: on a layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves) the new paths are quadratic splines within 0.25 units of the stroke, caps and joins included (test expand_outline_keeps_a_quadratic_layer_quadratic)."
+notes = "Built in M3.11: the new paths have no overlaps, outer paths run counter-clockwise, points are on the grid, and they keep the mask flag and colour label of the stroked path. With `glyphs` (Font View) every stroked path of each layer is expanded. M3.36: hints, instructions and corner components on the other paths are renumbered so they stay on the same nodes (node references count paths only, corner components count shapes), in the foreground or background that was expanded. On an expanded path a PostScript hint end becomes a number at its node's last position, and a TrueType instruction or corner component is removed and reported under `hintUpkeep.removed`, as docs/plans/M10.md § Node references says for every edit that removes a linked node; documented, not yet observed for Expand Outline. H2.path.2: on a layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves) the new paths are quadratic splines within 0.25 units of the stroke, caps and joins included (test expand_outline_keeps_a_quadratic_layer_quadratic). P12.outlines.4: with `keepCompatible` the outlines are built together with the glyph's master layers (docs/spec/03a § 17 › Compatible strokes); masters whose stroked paths differ in place or structure, and mask paths, are refused."
 guesses = [
+  "Expanding with compatible points writes one overlapping path for each segment, corner, cap and fill; no source says what the reference writes.",
   "Expand Outline gives a quadratic layer quadratic outlines, converted from our cubic stroke within 0.25 units.",
   "Expand Outline treats a hint on an expanded path as any edit treats a hint on a removed node (a PostScript end becomes a number, an instruction or corner component is removed); the running app would show whether it moves them to the new outline instead.",
 ]
@@ -2451,7 +2474,24 @@ milestone = "M3"
 summary = "Option variant of Expand Outline that expands the stroke on all masters of the glyph. The alternate item's label is not given in the reference."
 ref = "Edit View › Creating Strokes"
 status = "handbook"
-notes = "Built in M3.11: master layers only; `shapes` is matched by index in each master layer, and a master layer without a stroked path there is skipped and listed."
+notes = "Built in M3.11: master layers only; `shapes` is matched by index in each master layer, and a master layer without a stroked path there is skipped and listed. P12.outlines.4: where the united outlines of the master layers differ in points, the compatible ones are written and the layers listed in `compatible`."
+guesses = [
+  "All-masters expansion keeps united outlines when the masters agree in points and writes overlapping compatible pieces when they do not.",
+]
+
+[[behavior]]
+id = "stroke.interpolates"
+area = "path-ops"
+milestone = "M9"
+summary = "Stroke width, height, position and node widths of matching paths interpolate between masters, so an instance between a light and a bold master has a stroke between theirs."
+ref = "Edit View › Creating Strokes; Interpolation › Working with Multiple Fonts"
+status = "inferred"
+notes = "Static instances and interpolated layers (docs/spec/03a § 17). Variable fonts expand each master's strokes on their own and need the results to be compatible."
+guesses = [
+  "Joins, caps, fill and masks are the heaviest master's when masters disagree; settle by generating an instance from masters with different joins.",
+  "A master that leaves a height out counts its width before blending, and a node without its own widths counts its path's; settle by generating an instance from such masters.",
+  "A width that extrapolation takes below 0 stops at 0, which leaves the path without a stroke; settle by generating an instance well below the lightest master.",
+]
 
 [[behavior]]
 id = "stroke.position"
@@ -2469,7 +2509,7 @@ milestone = "M3"
 summary = "A stroke has one join style out of four, and open paths have a cap style out of five chosen separately for the start and the end node. The axis-aligned cap cuts the end parallel to the X or Y axis, picking whichever is closer to the cap's natural orientation unless an axis is forced."
 ref = "Edit View › Stroke Style"
 status = "handbook"
-notes = "Built in M3.11: documented, not yet observed. H2.path.2: Expand Outline and Offset Curve's Make Stroke on a layer drawn with quadratic curves give the joins and caps as quadratic splines within 0.25 units; the stroke the canvas draws and export compiles stays our cubic construction."
+notes = "Built in M3.11: documented, not yet observed. H2.path.2: Expand Outline and Offset Curve's Make Stroke on a layer drawn with quadratic curves give the joins and caps as quadratic splines within 0.25 units; the stroke the canvas draws and export compiles stays our cubic construction. P12.outlines.4: the compatible builder gives every join and cap a fixed number of points, with two cubics for each round arc."
 guesses = [
   "Every join and cap shape is our construction on offset curves (docs/spec/03a § 17): miter up to 4 half widths, then bevel.",
   "Round full is round on the outer side and fills the inner corner with an arc of half the stroke width; round inset is a round cap that ends at the end node.",
@@ -2570,7 +2610,7 @@ ref = "Edit View › Masking"
 status = "handbook"
 notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. H2.path.3: `mode: intersect` writes value 2, version 4's intersecting mask, which keeps only what lies inside the mask; a document of an earlier format version also gets the native attribute `maskMode`, because those versions read value 2 as subtract. Clearing the mask removes both. Documented, not yet observed."
 guesses = [
-  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask (a known loss).",
+  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask; the loss report names it. Converting a version 4 document to an earlier version gives its intersecting masks the attribute.",
   "Only paths take the mask flag, though a mask cuts components below it too (03a question 23).",
 ]
 
@@ -2680,7 +2720,7 @@ milestone = "M6"
 summary = "Renames an anchor. In the UI this starts by double-clicking the anchor, by pressing Return with it selected, or by editing the name field of the Info box."
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "handbook"
-notes = "Documented, not yet observed. M6.31: a double-click on an anchor, and Return with one anchor selected alone, open a field on the canvas (`anchor.editName`); Return with nodes selected is Toggle Node Type (`path.toggleNodeType`), so the command itself has no shortcut. The Info box has a name field while one anchor is selected alone. H11.anchor.1: `amend` folds the name into the Add Anchor step that made the anchor (newest step, nothing undone after it, the revision unchanged when given), so adding an anchor and typing its name is one undo step, as the window's field does (`crates/ui/src/canvas/anchor_editor.rs`). `anchor.checkName` gives the field's refusals before it commits."
+notes = "Documented, not yet observed. M6.31: a double-click on an anchor, and Return with one anchor selected alone, open a field on the canvas (`anchor.editName`); Return with nodes selected is Toggle Node Type (`path.toggleNodeType`), so the command itself has no shortcut. The Info box has a name field while one anchor is selected alone. H11.anchor.1: `amend` folds the name into the Add Anchor step that made the anchor (newest step, nothing undone after it, the document not saved since, the revision unchanged when given), so adding an anchor and typing its name is one undo step, as the window's field does (`crates/ui/src/canvas/anchor_editor.rs`). `anchor.checkName` gives the field's refusals before it commits."
 guesses = [
   "Renaming an anchor to a name already on the layer is refused with a message, and the field stays open with the message under it; the reference app settles it.",
   "Adding an anchor and typing its name in the field that opens is one undo step; Undo after naming takes the anchor away rather than giving back its first name.",
@@ -2934,7 +2974,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Export follows ufo2ft's mark writer, which fontmake runs on the `GPOS_Context` user data; fontc ignores contexts (M8 planning pass). No corpus source has an anchor context. M8.21 (`crates/features/src/marks_contextual.rs`): a `*` anchor with a context attaches by its name without the `*` and without everything from the first `.`; a numbered one (`*top_2`) serves one ligature component. Each context and base name gets a lookup with the anchors, called from a chaining lookup after the plain attachment lookups, so it overrides them where the context matches. A master with such anchors gets the mark writer's `abvm`, `blwm`, `mark` and `mkmk` as feature code appended to the font's code; `curs`, the kerning and `GDEF` stay generated. H2.ot.5: a variable font gets the same code with each anchor written as a variable value, one value per master location (`<anchor (300 wght=1n:340) 520>`), which fea-rs builds into deltas with the generated marks' model; ufo2ft 3.9.1 does the same, since its contextual attachments read the anchor lists whose positions are variable scalars in a variable build (`baseFeatureWriter._getAnchor`)."
 guesses = [
   "The contextual features are appended after the font's code, so their lookups come before the generated cursive and kerning lookups in the lookup list; a fontmake build with kerning, cursive and contextual anchors would settle the order.",
-  "In a variable font, masters whose contextual code differs in more than anchor positions (a contextual anchor or context only some masters have, a token that expands differently per master) leave the font with the plain anchors and a warning, as masters with different plain anchors fail the generated marks.",
+  "In a variable font, a contextual anchor some master lacks varies over the layers that have it, with a warning, as a plain anchor does; a context that a token expands differently in another master leaves the font with the plain anchors and a warning.",
   "`abvm` and `blwm` take each contextual anchor by its own base name, where ufo2ft adds a context's whole anchor list to a feature when any one of them matches; a font with both kinds under one context would settle it.",
 ]
 
@@ -3019,6 +3059,13 @@ milestone = "M3"
 summary = "While a node selection is dragged, temporary red lines appear whenever it lines up with other nodes or with a vertical metric. Holding Ctrl switches these magnetic guides off for the duration."
 ref = "Edit View › Magnetic Guides"
 status = "handbook"
+guesses = [
+  "The dragged on-curve nodes, 2,000 at most, and the corners and centre of the selection box are compared per axis; the grabbed point's own snap wins and the others fill only an axis it leaves free.",
+  "Targets are the on-curve nodes that stay, those of components, the metric lines and the sidebearings; guides and the background give no magnetic lines.",
+  "Every match at the final place draws a line, 64 at most.",
+  "In a drag from a segment or from inside a shape, the pointer lining up with a node does not count.",
+]
+notes = "Documented, not yet observed. GlyphCraft: `glyphcraft_tools::magnetic`, used by the Select tool's drags."
 
 [[behavior]]
 id = "snapping.toNodesAndHandles"
@@ -3508,6 +3555,7 @@ milestone = "M5"
 summary = "Query giving a tab's selected items as clipboard text: characters as typed, a glyph without one as `/name`."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
+own = true
 notes = "plan36 H11.ev.3, ported from the window's `canvas/text/edit.rs` (`selected_text`). The display-string writer (`Text::to_display_string`) makes the text, so editView.pasteText reads it back into the same items. Cut is this query followed by editView.delete."
 
 [[command]]
@@ -3522,6 +3570,7 @@ milestone = "M5"
 summary = "Command pasting clipboard text into a tab's text in place of the selection, `/name` read as a glyph name."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
+own = true
 notes = "plan36 H11.ev.3, ported from the window's `canvas/text/edit.rs` (`paste`): at most 1 MiB, `\\r\\n` and `\\r` become line breaks, text holding copied glyphs (JSON with a `format` key) is refused so it can go to edit.paste instead."
 
 [[command]]
@@ -3553,6 +3602,7 @@ milestone = "M8"
 summary = "Command turning off every preview feature of a tab's text, and Localized Forms."
 ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
 status = "inferred"
+own = true
 notes = "plan36 H11.ev.3, the engine counterpart of the window's `editView.clearFeatures` (the menu's dash entry) for a tab's text session."
 
 [[command]]
@@ -3567,6 +3617,7 @@ milestone = "M8"
 summary = "Command turning Localized Forms of a tab's text on or off and choosing the script and language `locl` is evaluated for."
 ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
 status = "inferred"
+own = true
 notes = "plan36 H11.ev.3, ported from the window's `editView.setLocalizedForms`: omitted `on` means on when a script or language is given, else the other state; turned on without either and none chosen before, the first pair the compiled locl feature has (default language left out)."
 
 [[command]]
@@ -3581,6 +3632,7 @@ milestone = "M8"
 summary = "Query listing what the Features menu offers for a tab: the compiled features with their table and whether the tab has them on, the language systems Localized Forms offers, and the tab's active features."
 ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
 status = "inferred"
+own = true
 notes = "plan36 H11.ev.3, ported from the window's `canvas/text/features.rs` (`menu`, `compiled_features`, `localized_pairs`). Lists the last feature compile, not the code as it is now; `current` says whether the font changed since. At most 512 entries of each list."
 
 [[command]]
@@ -3595,4 +3647,5 @@ milestone = "M5"
 summary = "Command putting a kerning pair in a tab's text in place of the current glyph and the glyph before it, the cursor between the two; a group side shows its first member."
 ref = "Spacing and Kerning › Kerning"
 status = "inferred"
+own = true
 notes = "plan36 H11.ev.3, ported from the window's `kerning.showPairInEditView` (`canvas/text/commands.rs` `show_pair_of`, `side_glyph`) without the part that opens or brings forward a tab, which is view state: with no glyph before the current one the pair goes in at the cursor, in an empty tab it is the whole text. The group member is the first in glyph order on the side facing the pair in the tab's (or the given) direction."

@@ -53,6 +53,9 @@ fn table<E: std::fmt::Display>(table: &'static str) -> impl Fn(E) -> CompileErro
 
 struct Built {
     glyph: TtGlyph,
+    /// The entry of a glyph with cubic curves, which `write-fonts` cannot write; `glyph` holds
+    /// its points and box.
+    cubic: Option<crate::cubic::Encoded>,
     /// Points and contours (simple glyphs), for `maxp`.
     points: u16,
     contours: u16,
@@ -80,10 +83,15 @@ fn build_glyphs(
     for (g, prepared) in order.iter().zip(outlines) {
         let glyph_error = |message: String| CompileError::Glyph { glyph: g.name.clone(), message };
         let entry = match prepared {
-            Prepared::Empty => Built { glyph: TtGlyph::Empty, points: 0, contours: 0 },
-            Prepared::Simple(_) | Prepared::Points(_) => {
+            Prepared::Empty => Built { glyph: TtGlyph::Empty, cubic: None, points: 0, contours: 0 },
+            Prepared::Simple(_) | Prepared::Points(_) | Prepared::Cubic(_) => {
+                let cubic = match prepared {
+                    Prepared::Cubic(c) => Some(c.encode().map_err(glyph_error)?),
+                    _ => None,
+                };
                 let simple = match prepared {
                     Prepared::Points(simple) => simple.clone(),
+                    Prepared::Cubic(c) => c.glyph.clone(),
                     Prepared::Simple(path) => SimpleGlyph::from_bezpath(path).map_err(|e| glyph_error(format!("{e:?}")))?,
                     _ => SimpleGlyph::default(),
                 };
@@ -92,7 +100,7 @@ fn build_glyphs(
                     return Err(glyph_error(format!("the outline has {point_count} points; a TrueType glyph holds at most {MAX_TT_POINTS}")));
                 }
                 let (points, contours) = (u16::try_from(point_count).unwrap_or(u16::MAX), u16::try_from(simple.contours.len()).unwrap_or(u16::MAX));
-                Built { glyph: if contours == 0 { TtGlyph::Empty } else { TtGlyph::Simple(simple) }, points, contours }
+                Built { glyph: if contours == 0 { TtGlyph::Empty } else { TtGlyph::Simple(simple) }, cubic, points, contours }
             }
             Prepared::Composite(components) => {
                 let mut parts = Vec::with_capacity(components.len());
@@ -145,7 +153,7 @@ fn build_glyphs(
                     parts.push((component, Bbox::default()));
                 }
                 let composite = CompositeGlyph::try_from_iter(parts).map_err(|e| glyph_error(e.to_string()))?;
-                Built { glyph: TtGlyph::Composite(composite), points: 0, contours: 0 }
+                Built { glyph: TtGlyph::Composite(composite), cubic: None, points: 0, contours: 0 }
             }
         };
         built.push(entry);
@@ -286,6 +294,8 @@ struct Boxes {
     font: Bbox,
     /// `head.indexToLocFormat`: 1 for long `loca` offsets, else 0.
     loc_format: i16,
+    /// `glyf` holds cubic curves: `head.glyphDataFormat` is 1.
+    cubic: bool,
 }
 
 /// `glyf` and `loca`, with the boxes and `maxp` that follow from them.
@@ -306,7 +316,13 @@ fn truetype(
         }
     }
     let (mut max_points, mut max_contours, mut max_elements) = (0u16, 0u16, 0u16);
-    let mut boxes = Boxes { glyphs: Vec::with_capacity(built.len()), extents: Vec::with_capacity(built.len()), font: Bbox::default(), loc_format: 0 };
+    let mut boxes = Boxes {
+        glyphs: Vec::with_capacity(built.len()),
+        extents: Vec::with_capacity(built.len()),
+        font: Bbox::default(),
+        loc_format: 0,
+        cubic: false,
+    };
     let mut font_box: Option<Bbox> = None;
     for b in &built {
         max_points = max_points.max(b.points);
@@ -325,7 +341,11 @@ fn truetype(
     let (composite_points, composite_contours, depth) = composite_limits(&built);
     let mut glyf = GlyfLocaBuilder::new();
     for b in &built {
-        glyf.add_glyph(&b.glyph).map_err(table("glyf"))?;
+        let added = match &b.cubic {
+            Some(entry) => glyf.add_glyph(entry),
+            None => glyf.add_glyph(&b.glyph),
+        };
+        added.map_err(table("glyf"))?;
     }
     let (glyf, loca, loca_format) = glyf.build();
     let maxp = Maxp {
@@ -346,6 +366,12 @@ fn truetype(
     };
     builder.add_table(&loca).map_err(table("loca"))?;
     builder.add_table(&glyf).map_err(table("glyf"))?;
+    let cubic = built.iter().filter(|b| b.cubic.is_some()).count();
+    boxes.cubic = cubic > 0;
+    if cubic > 0 {
+        warnings
+            .push(format!("{cubic} glyphs are written with cubic curves in glyf (glyphDataFormat 1), a draft of the format that few programs read"));
+    }
     boxes.loc_format = match loca_format {
         LocaFormat::Short => 0,
         LocaFormat::Long => 1,
@@ -368,6 +394,8 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.outlines,
             input.synthesised_notdef,
             input.hinting,
+            input.two_decimals,
+            input.project,
             input.rounding,
             input.cff.warn_unhinted,
             warnings,
@@ -382,6 +410,7 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.synthesised_notdef,
             input.hinting,
             input.two_decimals,
+            input.project,
             input.rounding,
             input.cff,
             warnings,
@@ -410,6 +439,7 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             .collect(),
         font,
         loc_format: 0,
+        cubic: false,
     };
     let maxp =
         Maxp { num_glyphs: u16::try_from(input.order.len()).map_err(|_| CompileError::TooManyGlyphs(input.order.len()))?, ..Default::default() };
@@ -495,6 +525,7 @@ fn cff2_table(
             .collect(),
         font: union.map_or(Bbox::default(), |u| bbox(u.round_out())),
         loc_format: 0,
+        cubic: false,
     };
     let maxp = Maxp { num_glyphs: u16::try_from(glyphs).map_err(|_| CompileError::TooManyGlyphs(glyphs))?, ..Default::default() };
     let table =
@@ -520,6 +551,8 @@ struct CffInput<'a> {
     /// Coordinates to two decimals and the reference's glyph boxes
     /// ([`crate::makeotf::Finish::two_decimals`]).
     two_decimals: bool,
+    /// What a project compile reads for the Top DICT strings.
+    project: Option<&'a crate::makeotf::metrics::Source>,
     /// How coordinates are rounded otherwise.
     rounding: cff::Rounding,
     cff: &'a crate::CffOptions,
@@ -572,6 +605,7 @@ pub fn assemble(
 ) -> Result<Vec<u8>, CompileError> {
     let mut info = info::derive(font, &options.style_name, warnings);
     info::add_names(&mut info, &extra.names);
+    info::add_localized_names(&mut info, &extra.localized_names);
     let blocks = &layout.compiled;
     let generated_version = info.name(5);
     let generated_unique = info.name(3);
@@ -676,6 +710,7 @@ pub fn assemble(
                     subroutinize,
                     cid: extra.cid.as_ref(),
                     two_decimals: options.project.as_ref().is_some_and(|p| p.two_decimals),
+                    project: options.project.as_ref().and_then(|p| p.metrics.as_ref()),
                     rounding: cff::Rounding::new(options.cff.round_tolerance, source, font),
                     cff: &options.cff,
                 };
@@ -714,6 +749,11 @@ pub fn assemble(
         }
     }
     let cmap = Cmap::from_mappings(mappings).map_err(|e| CompileError::Table { table: "cmap", message: e.to_string() })?;
+    if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) {
+        // The reference reads no range bits from the source; the feature code's still win below.
+        info.unicode_ranges = Some(crate::makeotf::coverage::unicode_ranges(&code_points));
+        info.code_pages = Some(crate::makeotf::coverage::code_pages(&code_points, extra.cid.as_ref().and_then(crate::cid::CidPlan::mac_script)));
+    }
 
     let mut mac_style = MacStyle::empty();
     if info.selection.contains(SelectionFlags::BOLD) {
@@ -736,7 +776,7 @@ pub fn assemble(
         flags: info.head_flags
             | Flags::LSB_AT_X_0
             | if tt_hinting.is_some() { Flags::INSTRUCTIONS_MAY_DEPEND_ON_POINT_SIZE | Flags::FORCE_INTEGER_PPEM } else { Flags::empty() },
-        units_per_em: font.units_per_em,
+        units_per_em: info::declared_units_per_em(font, warnings),
         created: date(created),
         modified: date(modified),
         x_min: bounds.x_min,
@@ -835,7 +875,16 @@ pub fn assemble(
             builder.add_raw(Tag::new(b"prep"), h.prep.clone());
         }
     }
-    builder.add_table(&head).map_err(table("head"))?;
+    if boxes.cubic {
+        // `write-fonts` always writes 0 for the table's last field, `glyphDataFormat`.
+        let mut bytes = write_fonts::dump_table(&head).map_err(table("head"))?;
+        if let Some(format) = bytes.get_mut(52..54) {
+            format.copy_from_slice(&1u16.to_be_bytes());
+        }
+        builder.add_raw(Tag::new(b"head"), bytes);
+    } else {
+        builder.add_table(&head).map_err(table("head"))?;
+    }
     builder.add_table(&hhea).map_err(table("hhea"))?;
     builder.add_table(&maxp).map_err(table("maxp"))?;
     builder.add_table(&os2).map_err(table("OS/2"))?;

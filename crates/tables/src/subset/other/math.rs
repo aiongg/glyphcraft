@@ -3,13 +3,14 @@
 //! The closure adds, in one pass, the size variants and assembly parts of every glyph the
 //! vertical or horizontal variant coverage lists. Italic corrections, top accent attachments,
 //! kerning and the extended shape coverage keep the glyphs after that closure; the variant
-//! lists keep the glyphs before it. Subtables left empty stay, as pyftsubset leaves them.
+//! lists keep the glyphs before it. Subtables left empty stay, as pyftsubset leaves them, and a
+//! table without constants, glyph information or variants stays without them.
 //!
 //! Before the table is read into owned types, `layout_budget::check_math` counts what the
 //! conversion would build (shared subtables count once per reference) and refuses a table past
 //! `MAX_LAYOUT_ITEMS`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem::take;
 
 use read_fonts::{FontData, FontRead};
@@ -21,7 +22,7 @@ use write_fonts::types::GlyphId16;
 use super::super::Plan;
 use super::super::layout::coverage;
 use super::close_over;
-use crate::reorder::be::Data;
+use crate::reorder::be::{Data, set_u16, to_u16};
 use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
 
@@ -52,10 +53,14 @@ pub(crate) fn close_glyphs(font: &SfntFont, glyphs: &mut BTreeSet<u32>, n: usize
         }
         lists.push((index, constructions));
     }
+    // Many glyphs can share one construction, which adds its glyphs once.
+    let mut visited: HashSet<usize> = HashSet::new();
     close_over(glyphs, n, false, |g, out| {
         for (index, constructions) in &lists {
             let Some(c) = u16::try_from(g).ok().and_then(|g| index.get(&g)).and_then(|i| constructions.get(*i)) else { continue };
-            construction_glyphs(d, *c, out)?;
+            if visited.insert(*c) {
+                construction_glyphs(d, *c, out)?;
+            }
         }
         Ok(())
     })
@@ -146,7 +151,37 @@ pub(crate) fn subset(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
         }
         *list = kept;
     }
-    write_fonts::dump_table(&m).map_err(|e| TablesError::invalid(format!("the 'MATH' table cannot be written: {e}")))
+    write(&m, Data::new(*b"MATH", bytes))
+}
+
+/// The bytes of `m`. The owned type has no way to say that one of the three parts is missing and
+/// holds an empty one instead, so the header of `input` tells which parts to write.
+fn write(m: &Math, input: Data<'_>) -> Result<Vec<u8>> {
+    let failed = |e: write_fonts::error::Error| TablesError::invalid(format!("the 'MATH' table cannot be written: {e}"));
+    let has = [input.u16(4)? != 0, input.u16(6)? != 0, input.u16(8)? != 0];
+    if has == [true; 3] {
+        return write_fonts::dump_table(m).map_err(failed);
+    }
+    let mut parts = Vec::new();
+    if has[0] {
+        parts.push((4, write_fonts::dump_table(&*m.math_constants).map_err(failed)?));
+    }
+    if has[1] {
+        parts.push((6, write_fonts::dump_table(&*m.math_glyph_info).map_err(failed)?));
+    }
+    if has[2] {
+        parts.push((8, write_fonts::dump_table(&*m.math_variants).map_err(failed)?));
+    }
+    // The offsets take 16 bits, so the largest part goes last.
+    parts.sort_by_key(|(_, bytes)| bytes.len());
+    let mut out = input.slice(0, 4)?.to_vec();
+    out.extend_from_slice(&[0; 6]);
+    for (field, bytes) in parts {
+        let at = to_u16(out.len(), "the MATH table")?;
+        set_u16(&mut out, field, at)?;
+        out.extend(bytes);
+    }
+    Ok(out)
 }
 
 /// The coverage entries of `c` (and the parallel `list`) that `keep_glyph` keeps, the coverage

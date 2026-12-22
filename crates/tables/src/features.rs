@@ -293,28 +293,26 @@ pub(crate) fn glyph_names(p: &Provider, budget: &mut Budget) -> Result<Vec<Strin
     if !from_cff {
         match p.post() {
             Ok(post) if post.version() != read_fonts::types::Version16Dot16::VERSION_3_0 => {
+                let post = crate::normalize::PostNames::new(post);
                 for (gid, slot) in names.iter_mut().enumerate() {
                     let Ok(g) = u16::try_from(gid) else { break };
-                    *slot = post.glyph_name(read_fonts::types::GlyphId16::new(g)).map(str::to_string);
+                    *slot = post.name(read_fonts::types::GlyphId16::new(g)).map(str::to_string);
                 }
             }
             _ => cmap_names(p, &mut names, budget)?,
         }
     }
     // Missing names, then repeated ones, as fontTools makes them.
-    let mut seen: HashMap<String, usize> = HashMap::new();
-    let mut out = Vec::with_capacity(count);
-    for (gid, name) in names.into_iter().enumerate() {
-        let name = match name.filter(|n| !n.is_empty()) {
+    let names = names
+        .into_iter()
+        .enumerate()
+        .map(|(gid, name)| match name.filter(|n| !n.is_empty()) {
             Some(n) => n,
             None if gid == 0 => ".notdef".to_string(),
             None => format!("glyph{gid:05}"),
-        };
-        let uses = seen.entry(name.clone()).or_insert(0);
-        *uses += 1;
-        out.push(if *uses > 1 { format!("{name}#{}", *uses - 1) } else { name });
-    }
-    Ok(out)
+        })
+        .collect();
+    Ok(crate::reorder::names::unique(names))
 }
 
 fn cid_charset<'a>(cff: &read_fonts::tables::cff::Cff<'a>) -> Option<read_fonts::ps::cff::charset::Charset<'a>> {
@@ -351,7 +349,7 @@ fn cmap_names(p: &Provider, names: &mut [Option<String>], budget: &mut Budget) -
             continue;
         }
         let Ok(subtable) = record.subtable(data) else { continue };
-        for (cp, gid) in subtable.iter() {
+        for (cp, gid) in subtable.iter().take_while(crate::limits::in_unicode) {
             budget.charge(1)?;
             let low = lowest.entry(gid.to_u32()).or_insert(cp);
             *low = (*low).min(cp);

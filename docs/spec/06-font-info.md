@@ -80,7 +80,7 @@ Data that applies to every exported file. Panel `fontInfo.font`; optional fields
 - Resizing all glyphs is the two-step combination: type a smaller UPM (no scaling), then scale
   back to the old UPM to enlarge; type a larger UPM first to shrink
   (`fontInfo.unitsPerEm.resizeTrick`).
-- Export-only alternatives: the `Scale to UPM` instance parameter (scales outlines and metrics) and
+- Export-only alternatives: the `Scale to UPM` parameter of an instance or a variable font setting (scales outlines and metrics) and
   the `unitsPerEm` parameter (changes the number only) (`fontInfo.unitsPerEm.exportOverrides`).
 - When more precision is wanted, the handbook recommends grid subdivision over a very large UPM.
 
@@ -163,6 +163,7 @@ One number per font axis places the master in the designspace (`font.master.setA
   degrees clockwise (`fontInfo.metrics.baselineAndSigns`).
 - Italic Angle is read by sidebearing calculation, by anchor alignment between selected nodes and
   by italic-aware transformations (`fontInfo.metrics.italicAngleUses`).
+  A glyph whose script has an `italicAngle` entry is edited and measured at that angle instead.
 - Clicking a metric's name opens an editor for category, name and scope (`fontInfo.metricEditor`).
   The scope is a glyph filter with the smart-filter rule model; the metric line is hidden in glyphs
   outside the scope (`fontInfo.metrics.scopeHidesLine`).

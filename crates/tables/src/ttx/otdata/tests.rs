@@ -277,3 +277,34 @@ fn hostile_layout_tables_are_written_as_hex() {
     let strict = DumpOptions { tables: vec![*b"avar"], strict: true, ..DumpOptions::default() };
     assert!(dump(&font, &strict).is_err());
 }
+
+#[test]
+fn a_name_in_a_comment_is_the_first_english_one_else_the_last() {
+    let utf16 = |text: &str| text.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
+    let records: [([u16; 4], Vec<u8>); 6] = [
+        ([0, 3, 0, 256], utf16("Unicode")),
+        // Mac Roman 0x8E is é.
+        ([1, 0, 0, 256], vec![b'M', 0x8E]),
+        ([3, 1, 0x409, 256], utf16("Windows")),
+        ([3, 1, 0x407, 257], utf16("Deutsch")),
+        ([3, 1, 0x40C, 257], utf16("Français")),
+        // An odd length that no repair makes UTF-16.
+        ([3, 1, 0x409, 257], vec![0xD8, 0x00, 0xD8]),
+    ];
+    let mut table: Vec<u8> = [0u16, 6, 6 + 12 * 6].iter().flat_map(|v| v.to_be_bytes()).collect();
+    let mut strings: Vec<u8> = Vec::new();
+    for (ids, text) in &records {
+        for v in ids.iter().copied().chain([text.len() as u16, strings.len() as u16]) {
+            table.extend(v.to_be_bytes());
+        }
+        strings.extend(text);
+    }
+    table.extend(strings);
+    let names = super::DebugNames::new(&table);
+    for _ in 0..2 {
+        assert_eq!(names.get(256).as_deref(), Some("Mé"));
+        assert_eq!(names.get(257).as_deref(), Some("Français"));
+        assert_eq!(names.get(258), None);
+        assert_eq!(names.get(70_000), None);
+    }
+}

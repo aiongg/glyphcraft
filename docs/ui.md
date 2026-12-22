@@ -282,8 +282,8 @@ to a command, a projection, the close decision) is a plain test on `GlyphCraftAp
   `app.quit`, File › Close): one document at a time, then the window or the document closes.
   `dialogs/unsaved.rs` shows it; `window.closePrompt` answers it from the control channel.
 - **Frame hook.** `GlyphCraftApp::frame_hook` (`app/preview_host.rs`) runs once per frame in
-  `logic`. `apps/glyphcraft` puts External Preview's server there; `preview_host` holds the
-  web server for the TrueType preview page.
+  `logic`. `apps/glyphcraft` puts External Preview there and hands over the web server for the
+  TrueType preview page; both come from `crates/host`, which has no UI toolkit.
 
 ## Dialog specs
 

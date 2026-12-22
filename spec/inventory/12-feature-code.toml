@@ -427,11 +427,10 @@ milestone = "M9"
 summary = "For a variable font a number token becomes a value that varies with the master locations instead of a single number; fea-rs resolves the token to a per-location map for this purpose."
 ref = "fea-rs src/compile/glyphsapp_syntax_ext.rs; Feature Code › Number Value Tokens"
 status = "docs"
-notes = "GlyphCraft (M9.12): in a `pos` rule, a `markClass`, `anchorDef` or `valueRecordDef` statement, a token that gives different values at the masters varies. A bare `$name` stays in the code for fea-rs, which asks for the number values at every master location, as fontc does. A `${…}` expression is evaluated at each master by GlyphCraft's own evaluator and written as a variable value in user coordinates: fea-rs 1.0 swaps the operands of `-` and `/` when a literal comes first and reads no parentheses. Anywhere else (a `table` block, for one) the token takes its value at the origin master, since fea-rs reads no variable value there. fontmake cannot build such a source (glyphsLib expands the token per master and ufo2ft then compiles each master's features on its own, which fails on variable syntax)."
+notes = "GlyphCraft (M9.12): in a `pos` rule, a `markClass`, `anchorDef` or `valueRecordDef` statement, a number or glyph property token that gives different values at the masters varies. A bare `$name` stays in the code for fea-rs, which asks for the number values at every master location, as fontc does; a name fea-rs would not read as one (a keyword such as `mark`, or one starting with a digit) is written as the value at each master. A `${…}` expression is evaluated at each master by GlyphCraft's own evaluator and written as a variable value in user coordinates: fea-rs 1.0 swaps the operands of `-` and `/` when a literal comes first and reads no parentheses. A token that stands for a whole value of a table field that can vary (the `hhea`, `vhea` and `OS/2` fields with an `MVAR` tag, `LigatureCaretByPos`, `BASE` coordinates, `vmtx` values) is written as a variable value too. Anywhere else the token takes its value at the origin master. A property token reads the master layers only, not intermediate layers."
 guesses = [
-  "A number token outside a metric statement (in a `table` block) takes its value at the origin master in the variable font; a variable export from the reference app with a token in `table hhea` would settle it.",
-  "A number token with the same value at every master is expanded to that number rather than left to the compiler; a variable export from the reference app with such a token would show whether it writes a variation there.",
-  "A glyph property token (`${a:width}`) in the variable font reads the origin master instead of varying; a variable export from the reference app with a property token in a `pos` rule would settle it.",
+  "A number or property token in a table field that cannot vary (`hhea LineGap`), or inside a variable value already written in parentheses, takes its value at the origin master; a variable export from the reference app with such a token would settle it.",
+  "A token with the same value at every master is expanded to that number rather than left to the compiler; a variable export from the reference app with such a token would show whether it writes a variation there.",
 ]
 
 [[behavior]]
@@ -486,7 +485,10 @@ milestone = "M8"
 summary = "Anchor coordinates are read as anchors.<name>.x and anchors.<name>.y, for example `${h:anchors.top_tall.x}` inside an `<anchor ...>`."
 ref = "Feature Code › Glyph Property Tokens"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Exports, checks and previews read anchors after propagation from components, with the switch of the mark writer: a UFO source passes them on only where its filter list has `propagateAnchors`, other sources unless automatic behaviour is off."
+guesses = [
+  "A token reads an anchor a composite inherits from its components; `${adieresis:anchors.top.x}` on a composite without its own anchors in the reference app would settle it.",
+]
 
 [[behavior]]
 id = "token.glyphProperty.arithmetic"
@@ -504,7 +506,7 @@ milestone = "M8"
 summary = "The value comes from the glyph's layer for the master or interpolated instance being compiled. Assumed by analogy with number values; other key paths than metrics and anchors are not documented."
 ref = "Feature Code › Glyph Property Tokens"
 status = "inferred"
-notes = "glyphsLib reads the glyph's layer of the master being built and any layer attribute by name; an unknown property or a missing anchor stops the build (`builder/tokens.py`). fea-rs has no glyph property tokens."
+notes = "glyphsLib reads the glyph's layer of the master being built and any layer attribute by name; an unknown property or a missing anchor stops the build (`builder/tokens.py`). fea-rs has no glyph property tokens. An instance between the masters reads its interpolated layer; the variable font reads every master (`token.numberValue.variable`)."
 guesses = [
   "Only the documented properties (width, LSB, RSB, TSB, BSB, anchors.<name>.x and .y) are accepted and any other is an error naming it; Option-clicking a token with another layer property in the reference app would show what else exists.",
 ]
@@ -631,7 +633,7 @@ milestone = "M8"
 summary = "Nested data is reached with dotted paths: `layer.anchors.center.y > 250`, `layer.maxX > 520`."
 ref = "Feature Code › Glyph Predicate Tokens"
 status = "handbook"
-notes = "Documented, not yet observed. Layer paths read the target's master (Font View: the shown master): layer.width, layer.minX, layer.maxX, layer.minY, layer.maxY (the outline with components resolved and curve extremes included; none for an empty layer), layer.LSB, layer.RSB, layer.isAligned, layer.colorIndex, layer.hasAnnotations, layer.countOfPaths, layer.countOfComponents, layer.countOfAnchors, layer.anchors.<name>.x and .y. Glyph attributes besides the handbook's: productionName (also production), unicode (upper-case hexadecimal), string, sortName, description, the four kerning groups, the six metrics keys, countOfTags, countOfPartsSettings. Any other path is an error naming it."
+notes = "Documented, not yet observed. Layer paths read the target's master (Font View: the shown master): layer.width, layer.minX, layer.maxX, layer.minY, layer.maxY (the outline with components resolved and curve extremes included; none for an empty layer), layer.LSB, layer.RSB, layer.isAligned, layer.colorIndex, layer.hasAnnotations, layer.countOfPaths, layer.countOfComponents, layer.countOfAnchors, layer.anchors.<name>.x and .y (the anchor paths, layer.hasAnchors and layer.countOfAnchors count anchors passed on from components, as glyph property tokens do). Glyph attributes besides the handbook's: productionName (also production), unicode (upper-case hexadecimal), string, sortName, description, the four kerning groups, the six metrics keys, countOfTags, countOfPartsSettings. Any other path is an error naming it."
 
 [[behavior]]
 id = "token.predicate.tags"
@@ -666,7 +668,7 @@ ref = "Feature Code › Glyph Predicate Tokens"
 status = "handbook"
 notes = "Documented, not yet observed. A class entry is read as glyph names, `@Other` references (16 levels at most, a cycle is an error) and predicate tokens; disabled classes are left out."
 guesses = [
-  "In feature code a class name the font has no enabled class for is an error naming it, and in the Custom smart-filter rule it matches nothing; writing `class(Missing)` in the reference app would settle it.",
+  "In feature code a class name the font has no enabled class for is an error naming it, and in the Custom smart-filter rule it matches nothing, as does a class whose code cannot be read, without affecting the other classes; writing `class(Missing)` in the reference app would settle it.",
   "Predicate tokens inside a class count non-exporting glyphs as members; only the token's own result leaves them out. A class built from a predicate in a font with a non-exporting match would settle it.",
 ]
 
@@ -799,7 +801,7 @@ milestone = "M9"
 summary = "A condition and its rules are lowered to a `conditionset` plus a `variation <tag> <set> { ... }` block for the compiler; fea-rs supports that pair."
 ref = "fea-rs src/parse/grammar/variations.rs"
 status = "docs"
-notes = "glyphsLib 6.15.0 lowers it the same way, with overlapping regions split into non-overlapping ones most specific first (fontTools `overlayFeatureVariations`); an inverted range is dropped with a warning. Built in M9.11: the output equals glyphsLib's on 32 synthetic feature texts (`crates/features/tests/data/variable_syntax`), after white space, `.0` endings and condition-set names are normalised. Sets are named `conditionset_1`, `conditionset_2`… across all entries of one assembly, each defined once before its first use. The warning for an inverted range is not shown yet."
+notes = "glyphsLib 6.15.0 lowers it the same way, with overlapping regions split into non-overlapping ones most specific first (fontTools `overlayFeatureVariations`); an inverted range is dropped with a warning. Built in M9.11: the output equals glyphsLib's on 32 synthetic feature texts (`crates/features/tests/data/variable_syntax`), after white space, `.0` endings and condition-set names are normalised. Sets are named `conditionset_1`, `conditionset_2`… across all entries of one assembly, each defined once before its first use. A limit past the axis's end is the axis's end, as fea-rs refuses a bound outside the axis. A lookup defined in rules that go into several `variation` blocks is defined in the first and referred to by name in the others. The warning for an inverted range is not shown yet."
 
 [[behavior]]
 id = "featureCode.variablePos"
@@ -898,7 +900,7 @@ milestone = "M8"
 summary = "Standard syntax has no way to define a lookup inside a feature without registering it. GlyphCraft lowers it by closing the feature block before the lookup, defining the lookup at top level and reopening the feature with its current script, language and lookupflag statements repeated: blocks with one tag add up, and lookups are ordered by their place in the file. fea-rs does not have the keyword."
 ref = "Feature Code › Standalone Lookups"
 status = "inferred"
-notes = "A feature entry is lowered with its `feature tag { … } tag;` wrapper so the block can be split. The reopened block repeats the last `script` and `language` statements and the lookup flags in effect, as fea-rs carries them: a `script` statement resets the flags, a `lookupflag` inside a named lookup of the feature stays in effect after it."
+notes = "A feature entry is lowered with its `feature tag { … } tag;` wrapper so the block can be split. The reopened block repeats the last `script` and `language` statements and the lookup flags in effect, as fea-rs carries them: a `script` statement resets the flags, a `lookupflag` inside a named lookup of the feature stays in effect after it. A block with a `condition`, or with a `language` after the lookup that inherits the rules before it, is not split: there the lookup moves before the feature block, so classes and lookups it uses must be defined outside the feature. Nothing but a call by name uses a standalone lookup, so its place in lookup order changes no text."
 guesses = [
   "The split-block lowering keeps the lookup's place in lookup order and leaves it out of the feature; a reference export of a feature with a standalone lookup, read back with a font tool, would settle it.",
   "A standalone lookup starts with the lookup flags in effect in its feature, as a named lookup inside a feature does in fea-rs, so the split lookup states them; a reference export of a standalone lookup after `lookupflag IgnoreMarks;` would settle it.",
@@ -929,7 +931,7 @@ notes = "Documented, not yet observed."
 id = "featureCode.multipleLanguagesCompiler"
 area = "features"
 milestone = "M8"
-summary = "fea-rs 1.0.0 refuses a `language` statement with several tags, so the syntax-extension pass writes the statement and the statements after it once per tag (up to the next `script` or `language` statement or the end of the feature block), keeping trailing options such as exclude_dflt or required on each; a named lookup block is written once and referred to by name in the repeats."
+summary = "fea-rs 1.0.0 refuses a `language` statement with several tags, so the syntax-extension pass writes the statement and the statements after it once per tag (up to the next `script` or `language` statement or the end of the feature block), keeping trailing options such as exclude_dflt or required on each; a named lookup block is written once and referred to by name in the repeats. A repeat starts under the `condition` its `language` statement stood under; the variable font's conditional rules, which have no language, are written once."
 ref = "fea-rs test-data/compile-tests/mini-latin (multiple_languages*)"
 status = "docs"
 notes = "Built in X.integ4 (`features/src/lower.rs`, `split_languages`). Each language gets its own copy of the anonymous lookups, so the compiled font has one feature record per language rather than one shared record."
@@ -950,7 +952,7 @@ milestone = "M8"
 summary = "A single glyph or one-member class on either side of such a rule is repeated to match the size of the other classes."
 ref = "Feature Code › Multiple Substitution With Classes"
 status = "handbook"
-notes = "Documented, not yet observed. fea-rs repeats a single glyph among the replacements but refuses a one-member class there, so GlyphCraft writes an inline `[x]`, or a class defined as `[x]` earlier in the same entry, as the glyph. A one-member class defined in another entry reaches the compiler unchanged."
+notes = "Documented, not yet observed. fea-rs repeats a single glyph among the replacements but refuses a one-member class there, so GlyphCraft writes an inline `[x]`, or a class defined earlier in the feature file as `[x]` or as another one-member class, as the glyph."
 guesses = [
   "A single glyph or one-member class as the target of a rule whose replacements are larger classes is passed to the compiler, which refuses it: repeating the target gives several rules for one glyph. A reference export of `sub a by @B @C;` would settle what the reference does.",
 ]
@@ -1028,7 +1030,7 @@ milestone = "M8"
 summary = "Feature generation is driven by glyph names: a dot suffix (or a feature tag used as suffix) creates a substitution from the unsuffixed glyph, underscore-joined names create ligatures, and certain glyph sets or anchors trigger the rest. Each tag has its own autoFeature.<tag> row."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. A glyph whose name the feature syntax cannot write (a space, a letter outside ASCII, a leading digit, a keyword such as `mark`) is left out of rules and classes, and Update reports it."
 guesses = [
   "A ligature name goes to liga when it is on the handbook's list or has `.liga`, to dlig with `.dlig`, to hlig when it contains longs or has `.hlig` or `.hist`, to rlig with `.rlig` or on the lam-alef list, and to dlig otherwise, the first match winning in that order; Update on a font with f_f_i.dlig and longs_t would settle it.",
 ]
@@ -1040,19 +1042,22 @@ observe = [
 id = "autoFeature.languageSystems"
 area = "features"
 milestone = "M8"
-summary = "Generated code is preceded by languagesystem statements for the scripts in the font: DFLT, the scripts locl names with their languages, and each Indic script the font has glyphs of, under its newer and its older tag. The handbook does not describe this; expected as an automatic prefix and to be confirmed."
+summary = "Generated code is preceded by languagesystem statements for the scripts in the font: DFLT, the scripts locl names with their languages, each Indic script the font has glyphs of, under its newer and its older tag, and each joining script other than Arabic the font has positional forms of. The handbook does not describe this; expected as an automatic prefix and to be confirmed."
 ref = "Appendix › Automatic Feature Generation"
 status = "inferred"
-notes = "The reference's stored output in the corpus has an automatic prefix named Languagesystems in 14 sources: `languagesystem DFLT dflt;`, a blank line, `languagesystem latn dflt;` and one `languagesystem latn XXX;` line per language the locl feature uses (M8 planning pass). No corpus source has Indic glyphs. A shaper runs its Indic engine only when the font has features under one of the script's tags, so without these lines the Indic features never apply; fontTools' `ot_tags_from_script`, which the kern and mark writers of ufo2ft and fontc use, gives the newer tag first (`dev2`, then `deva`). glyphsLib writes no languagesystem statements of its own."
+notes = "The reference's stored output in the corpus has an automatic prefix named Languagesystems in 14 sources: `languagesystem DFLT dflt;`, a blank line, `languagesystem latn dflt;` and one `languagesystem latn XXX;` line per language the locl feature uses (M8 planning pass). No corpus source has Indic glyphs. A shaper runs its Indic engine only when the font has features under one of the script's tags, so without these lines the Indic features never apply; fontTools' `ot_tags_from_script`, which the kern and mark writers of ufo2ft and fontc use, gives the newer tag first (`dev2`, then `deva`). The same holds for the joining scripts: harfrust, like HarfBuzz, picks its joining shaper for Syriac, N'Ko, Mongolian, Mandaic, Adlam, Chorasmian, Hanifi Rohingya, Manichaean, Old Uyghur, Phags-pa, Psalter Pahlavi and Sogdian only when `GSUB` has a record for the script and so does not fall back to `DFLT` or `latn`; Arabic text gets the joining shaper in either case. glyphsLib writes no languagesystem statements of its own. Update does not add the prefix to a font with another enabled prefix that has a `languagesystem` statement: the compiler refuses a second `languagesystem DFLT dflt;`."
 guesses = [
-  "Apart from the Indic scripts, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.",
+  "Update does not add the prefix, or an automatic feature, where another enabled prefix has `languagesystem` statements or a `feature` block of that tag (a UFO's feature file read as one prefix); it lists them under `notGenerated`.",
+  "Apart from the Indic and joining scripts, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.",
   "With several scripts, each script's group follows a blank line, in the order locl first names the scripts; Update on a font with .loclBGR and .loclTRK glyphs would settle it.",
   "A language that locl names before any `script` statement gets a `languagesystem DFLT <language>;` line after the DFLT line.",
   "A font with glyphs of one of the nine Indic scripts the Indic generators serve (by the glyph's effective script, else its name's script suffix) gets that script's group after the locl scripts, in the order its first glyph comes: the newer tag with its locl languages, then `languagesystem <older tag> dflt;`; Update on a font with Devanagari and Tamil glyphs and no locl would settle it.",
+  "A font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form of a letter of a joining script other than Arabic (by the letter's code point, else its effective script, else its name's script suffix) gets `languagesystem <tag> dflt;` and the script's locl languages, in one order with the Indic groups: that of the first glyph that calls for each. Arabic gets no line, since shapers join it under DFLT; Update on a font with Syriac and Arabic positional forms and no locl would settle both.",
 ]
 observe = [
   "In F1 (Latin features) plus a few Greek and Cyrillic letters, press Update in Font Info › Features: copy the Languagesystems prefix and note its script list and order.",
   "In a font with ka-deva, ssa-deva, halant-deva and k_ssa-deva and a few Tamil letters, press Update in Font Info › Features: copy the Languagesystems prefix and note whether dev2, deva, tml2 and taml lines appear and in which order.",
+  "In a font with beth-syriac, beth-syriac.init, beh-ar and beh-ar.init, press Update in Font Info › Features: copy the Languagesystems prefix and note whether syrc and arab lines appear.",
 ]
 
 [[behavior]]
@@ -1096,7 +1101,7 @@ milestone = "M8"
 summary = "dlig (Discretionary Ligatures). Trigger: Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis. Generated: One ligature rule per glyph from its name parts (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
-notes = "The reference's stored output in the corpus (2 sources): as liga, `lookupflag IgnoreMarks;` in the newer file (M8 planning pass)."
+notes = "The reference's stored output in the corpus (2 sources): as liga, `lookupflag IgnoreMarks;` in the newer file (M8 planning pass). Arabic components take the positional forms rlig's do."
 guesses = [
   "Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with f_odieresis would settle it.",
 ]
@@ -1130,7 +1135,7 @@ guesses = [
   "Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with such ligatures would settle it.",
   "Ligatures of joining scripts take positional components where the font has them: `sub lam-ar.init alef-ar.fina by lam_alef-ar;` and `sub lam-ar.medi alef-ar.fina by lam_alef-ar.fina;`; Update on F2 would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. The positional form of each component follows the Unicode Joining_Type of its letter and the letters beside it."
 observe = [
   "In F2 (Arabic), press Update in Font Info › Features and copy the code of the rlig entry: compare it with GlyphCraft's generator for the same font, or note that no rlig entry is created.",
 ]
@@ -1262,7 +1267,8 @@ ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 notes = "The reference's stored output in the corpus (3 Oswald sources): only the fallback, ligature rules onto precomposed fractions (`sub one slash four by onequarter;`); no source stores the numerator and denominator form (M8 planning pass). The handbook says the fallback uses the fractions listed for afrc; the corpus shows the Unicode vulgar fractions, in code point order (onequarter before onehalf, against Oswald's glyph order)."
 guesses = [
-  "With `.numr` and `.dnom` figures and a fraction glyph, frac gets three lookups: slash between figures to fraction, figures to numerators, numerators after fraction or a denominator to denominators; Update on a font with both sets would settle it.",
+  "With `.numr` and `.dnom` figures and a fraction glyph, frac gets three lookups: slash between figures to fraction, figures after fraction or a denominator to denominators, figures before fraction to numerators; Update on a font with both sets would settle it.",
+  "Figures that touch no fraction bar keep their default form (`2024 1/2`), a figure between two bars (`1/2/3`) is a denominator, and a numerator is at most 10 figures long: one contextual rule per length, and in a longer run the figures farther from the bar stay as they are.",
   "The fallback takes the Unicode vulgar fractions in code point order, then the nut fractions in the handbook's order, one rule per input sequence; Update on a font with onehalf and oneovertwo would settle it.",
 ]
 observe = [
@@ -1424,7 +1430,7 @@ milestone = "M8"
 summary = "locl (Localized Forms). Trigger: Glyphs ending in `.loclXXX` where XXX is an OpenType language tag (`.loclENG`, `.loclSVE`). Built-in triggers: idotaccent, i.TRK or i.loclTRK with i (TRK, AZE, CRT, KAZ, TAT); Scommaaccent, Tcommaaccent and their lowercase with the cedilla forms present (ROM, MOL); periodcentered.loclCAT (plus `.case`), L_periodcentered_L.loclCAT, l_periodcentered_l.loclCAT or legacy Ldot, ldot with L, l and periodcentered (CAT); Iacute_J.loclNLD, iacute_j.loclNLD or Jacute, jacute with Iacute, iacute, J, j (NLD); six-ar and `.urdu` figures such as four-persian.urdu (URD). Generated: Per script and language, a `script`/`language` section holding single substitutions to the localised glyphs (ligature or contextual rules for the Catalan and Dutch cases); languages sharing rules are listed together (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
-notes = "The reference's stored output in the corpus (6 sources) differs by version: a flat list of `language` sections in a version 1 file (Oswald Heavy); per-script `script`/`language` sections with lookups named locl_latn_N referenced from each further language (Oswald, Oswald Italic, version 3); one lookup holding several languages with the script and language statements inside it (Inter, version 3); and `language AZE CRT KAZ TAT TRK;` with lookups named idotaccent, commaaccent and puntvolat in the version 4 file (Markow). The generator writes the version 4 form; the rules and languages are the same in all six. Missing pairs are left out (Inter has no Tcedilla rule)."
+notes = "The reference's stored output in the corpus (6 sources) differs by version: a flat list of `language` sections in a version 1 file (Oswald Heavy); per-script `script`/`language` sections with lookups named locl_latn_N referenced from each further language (Oswald, Oswald Italic, version 3); one lookup holding several languages with the script and language statements inside it (Inter, version 3); and `language AZE CRT KAZ TAT TRK;` with lookups named idotaccent, commaaccent and puntvolat in the version 4 file (Markow). The generator writes the version 4 form; the rules and languages are the same in all six. Missing pairs are left out (Inter has no Tcedilla rule). A set with both ligature and contextual rules gets a second lookup named `…_2`, as a lookup holds one kind of rule; a stored Indic script gives both of its tags; two sets that would share a lookup name get a number."
 guesses = [
   "The code takes the form of the version 4 file in the corpus (Markow): one `script` section per script, one named lookup per rule set (idotaccent, commaaccent, puntvolat) after a `language` statement listing every language that shares it; Update on a font with idotaccent and Scommaaccent would settle the current form.",
   "When several Turkish i glyphs exist, idotaccent is used before i.TRK and i.loclTRK, the order the handbook lists them; Update on a font with idotaccent and i.loclTRK would settle it.",
@@ -1517,7 +1523,7 @@ status = "handbook"
 guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. For joining scripts other than Arabic a shaper applies the feature only when the font registers it under the script's own tag, so the Languagesystems prefix names those scripts (`autoFeature.languageSystems`)."
 observe = [
   "In F2 (Arabic), press Update in Font Info › Features and copy the code of the init entry: compare it with GlyphCraft's generator for the same font, or note that no init entry is created.",
 ]
@@ -1532,7 +1538,7 @@ status = "handbook"
 guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. For joining scripts other than Arabic a shaper applies the feature only when the font registers it under the script's own tag, so the Languagesystems prefix names those scripts (`autoFeature.languageSystems`)."
 observe = [
   "In F2 (Arabic), press Update in Font Info › Features and copy the code of the medi entry: compare it with GlyphCraft's generator for the same font, or note that no medi entry is created.",
 ]
@@ -1548,7 +1554,7 @@ guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
   "The suffix is accepted on glyphs of any script, since the handbook only says it is used in Syriac; Update on a Latin glyph with the suffix would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. A shaper applies the feature to Syriac text only when the font registers it under `syrc`, so the Languagesystems prefix names that script (`autoFeature.languageSystems`)."
 observe = [
   "In F1 (Latin features) with Syriac glyphs with `.med2` added, press Update in Font Info › Features and copy the code of the med2 entry: compare it with GlyphCraft's generator for the same font, or note that no med2 entry is created.",
 ]
@@ -1563,7 +1569,7 @@ status = "handbook"
 guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. For joining scripts other than Arabic a shaper applies the feature only when the font registers it under the script's own tag, so the Languagesystems prefix names those scripts (`autoFeature.languageSystems`)."
 observe = [
   "In F2 (Arabic), press Update in Font Info › Features and copy the code of the fina entry: compare it with GlyphCraft's generator for the same font, or note that no fina entry is created.",
 ]
@@ -1579,7 +1585,7 @@ guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
   "The suffix is accepted on glyphs of any script, since the handbook only says it is used in Syriac; Update on a Latin glyph with the suffix would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. A shaper applies the feature to Syriac text only when the font registers it under `syrc`, so the Languagesystems prefix names that script (`autoFeature.languageSystems`)."
 observe = [
   "In F1 (Latin features) with Syriac glyphs with `.fin2` added, press Update in Font Info › Features and copy the code of the fin2 entry: compare it with GlyphCraft's generator for the same font, or note that no fin2 entry is created.",
 ]
@@ -1595,7 +1601,7 @@ guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
   "The suffix is accepted on glyphs of any script, since the handbook only says it is used in Syriac; Update on a Latin glyph with the suffix would settle it.",
 ]
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. A shaper applies the feature to Syriac text only when the font registers it under `syrc`, so the Languagesystems prefix names that script (`autoFeature.languageSystems`)."
 observe = [
   "In F1 (Latin features) with Syriac glyphs with `.fin3` added, press Update in Font Info › Features and copy the code of the fin3 entry: compare it with GlyphCraft's generator for the same font, or note that no fin3 entry is created.",
 ]
@@ -1858,8 +1864,9 @@ ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "Conjunct rules read the half forms the half feature has made, falling back to consonant and halant; Update on a Devanagari font with k_ya-deva would settle it.",
+  "Where blwf forms a below form or rakar from the halant and the last consonant, which happens before cjct applies, a second line joins the consonant before it and that form into the conjunct; Update on a Gurmukhi font with k_ra-gurmukhi and rakar-gurmukhi would settle it.",
 ]
-notes = "Documented, not yet observed. Generated from the glyph names (`features::auto::indic`): one line per conjunct `X_Ya-S` (not an akhand, not a rakar ligature): each leading part as its half form `X-S` when the font has it, else as `Xa-S halant-S`, then the last consonant. A name whose last part is a vowel sign (`ka_iMatra-S`) is no conjunct; abvs or blws joins it."
+notes = "Documented, not yet observed. Generated from the glyph names (`features::auto::indic`): one line per conjunct `X_Ya-S` (not an akhand, not a rakar ligature): each leading part as its half form `X-S` when the font has it, else as `Xa-S halant-S`, then the last consonant. A name whose last part is a vowel sign (`ka_iMatra-S`) is no conjunct; abvs or blws joins it. A part that spells an akhand the font has (`k_ss` in `k_ss_ya-S`) is written as the akhand, or its half form, which akhn has formed by then; of two conjuncts with one input the first keeps the rule."
 observe = [
   "In F3 (Devanagari), press Update in Font Info › Features and copy the code of the cjct entry: compare it with GlyphCraft's generator for the same font, or note that no cjct entry is created.",
 ]
@@ -1957,7 +1964,7 @@ status = "handbook"
 guesses = [
   "Rakar ligatures are recognised by the names `X_ra-S` and `Xa_rakar-S`, as the handbook gives no naming; Update on a Devanagari font with k_ra-deva would settle it.",
 ]
-notes = "Documented, not yet observed. Generated from the glyph names (`features::auto::indic`): For Devanagari, Gujarati and Malayalam: one `sub Xa-S halant-S ra-S by X_ra-S;` line per glyph named `X_ra-S` or `Xa_rakar-S` whose letters and halant exist; other scripts treat such names as conjuncts."
+notes = "Documented, not yet observed. Generated from the glyph names (`features::auto::indic`): For Devanagari, Gujarati and Malayalam: one `sub Xa-S halant-S ra-S by X_ra-S;` line per glyph named `X_ra-S` or `Xa_rakar-S` whose letters and halant exist; other scripts treat such names as conjuncts. Letters that spell an akhand the font has are written as the akhand."
 observe = [
   "In F3 (Devanagari), press Update in Font Info › Features and copy the code of the rkrf entry: compare it with GlyphCraft's generator for the same font, or note that no rkrf entry is created.",
 ]
@@ -1987,7 +1994,7 @@ status = "handbook"
 guesses = [
   "vatu calls every lookup the rkrf entry defines or calls (`lookup NAME;` each), so the rakar forms also apply where a shaper runs vatu; an rkrf of plain rules, as Update writes it, gives no vatu. Update in the reference app on a font whose rkrf holds a lookup would settle which lookups count.",
 ]
-notes = "Documented, not yet observed. Generated (`features::auto::indic_positional`): one `lookup NAME;` line per lookup named after the keyword `lookup` in the enabled rkrf entries, in order, each once (at most 256), comments skipped."
+notes = "Documented, not yet observed. Generated (`features::auto::indic_positional`): one `lookup NAME;` line per lookup a statement of the enabled hand-written rkrf entries defines or calls, in order, each once (at most 256); lookups named inside a contextual rule are not called, and Update adds vatu after rkrf."
 observe = [
   "In F3 (Devanagari), press Update in Font Info › Features and copy the code of the vatu entry: compare it with GlyphCraft's generator for the same font, or note that no vatu entry is created.",
 ]
@@ -2143,7 +2150,7 @@ milestone = "M7"
 summary = "In a master context the token may be the name of a number value."
 ref = "Appendix › Text Tokens"
 status = "handbook"
-notes = "Documented, not yet observed. The token reads the master's value of the font's number value of that name. In a master context only number values (and the tokens of every context) resolve; an instance context reads no number values until instances interpolate them (M9). M7 plan § 4: M7.13."
+notes = "Documented, not yet observed. The token reads the value of the font's number value of that name on the context's master: in an export of an instance, or `font.expandTextTokens` with `instance`, the master it lies on or its interpolated value. In a master context only number values (and the tokens of every context) resolve. M7 plan § 4: M7.13."
 guesses = [
   "A master that stores no value for a defined number value reads 0, as a missing metric value does; the reference app with a number value added after the master settles it.",
 ]
@@ -2159,7 +2166,7 @@ status = "handbook"
 # ----------------------------------------------------------------------------
 # Behaviours: Regular expressions
 # ----------------------------------------------------------------------------
-notes = "Documented, not yet observed. M7 plan § 4: M7.13; the same property names as M8's glyph property tokens in feature code (layout__tokens), of which M7 implements width, LSB, RSB, anchors.<name>.x and .y, and the bounds as bounds.origin.x, bounds.origin.y, bounds.size.width and bounds.size.height. TSB and BSB stay as written until M8."
+notes = "Documented, not yet observed. M7 plan § 4: M7.13; the same property names as M8's glyph property tokens in feature code (layout__tokens), of which M7 implements width, LSB, RSB, anchors.<name>.x and .y, TSB and BSB (as feature-code tokens measure them), and the bounds as bounds.origin.x, bounds.origin.y, bounds.size.width and bounds.size.height. An instance reads its interpolated layer; anchors are the layer's own."
 guesses = [
   "In a font or instance context the token reads the first master's layer (an instance does not interpolate the value yet); the reference app with `{{{H:width}}}` in an instance's name settles it.",
   "LSB and RSB of an empty layer name nothing and stay as written; the reference app with `{{{space:LSB}}}` settles it.",

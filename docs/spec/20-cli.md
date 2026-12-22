@@ -278,9 +278,39 @@ chosen by the kind of source and by `--format`:
 | Source | Formats | Route |
 |---|---|---|
 | native project, `.glyphs`, designspace, UFO(s) | all | full compile: preprocess glyphs, build every table |
-| designspace + `--master-finder` | `variable`, `variable-cff2` | merge already compiled master fonts into a variable font (fontTools `varLib` style) |
+| designspace + `--master-finder` | `variable`, `variable-cff2` | merge already compiled TrueType or CFF masters into a variable font (fontTools `varLib` style; *Compiled masters* below) |
 | bare CFF / OTF / Type 1 / TrueType | `otf`, `ttf` | keep the outlines, build cmap, name, OS/2, hhea, post, layout from feature code, menu-name file and GOADB (AFDKO `makeotf` / `addfeatures` style) |
 | bare CFF2 variable font | `variable-cff2` | as above, with variable feature code; `fvar`, `avar`, `HVAR` are carried over, `MVAR` merged when `--keep-mvar` |
+
+**Compiled masters.** `compile X.designspace --master-finder TEMPLATE` runs `font.mergeMasters`, a port of
+fontTools' `varLib.build` (`crates/tables/src/merge_masters`). The designspace is read
+without its UFOs. A source that names a font or TTX file is that master; otherwise TEMPLATE names the file from the
+source's file name, relative to the designspace's folder. A source that is a layer has the stem `{stem}-{layer}`,
+the name fontmake gives it.
+
+- The default master is copied. `fvar`, `avar` and the named instances come from the designspace; `STAT` from its
+  axis labels, else the default master's own table, else the axes without values.
+- `gvar`, `HVAR`, `VVAR` and `MVAR` vary each glyph and each metric between the masters that have it. A glyph without
+  an outline, an advance of 65,535 and an underline value of −32,768 mean "not in this master", as fontmake writes
+  sparse masters.
+- The default master's TrueType instructions are kept when `fpgm`, `prep`, the glyph programs and the number of
+  control values agree; `cvar` then varies the control values. Otherwise all hinting is left out, with a warning.
+- CFF masters give a `CFF2` table in place of `CFF `, with blended outlines and Private DICT values (a sparse
+  master has no say in the Private DICT) and the glyph names in `post`. A glyph keeps its hints when every master
+  has the same stems and hint masks, and otherwise has none, with a warning. A vertical origin varies where the
+  default master has a `VORG` table. `--format variable` or `variable-cff2` refuses masters of the other kind.
+- `GPOS` values and anchors and `GDEF` ligature carets that differ between masters keep the default master's value
+  and get deltas in a variation store in `GDEF`. A kerning pair that a master lacks counts as what its lookup gives
+  the pair, else zero. The lookups, features, glyph classes, mark sets, caret counts and the set of anchors must
+  agree.
+- `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
+  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
+- `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
+  `<designspace>-VF.ttf`.
+- Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
+  the default location, TrueType mixed with CFF masters, CID-keyed CFF or `CFF2` masters, `seac` glyphs, `GPOS` or
+  `GDEF` tables that cannot be merged, and `GSUB`, `BASE` or version 1 `COLR` tables that differ between full
+  masters. `--exclude-table` builds without such a table.
 
 **Built (M2, M2.8).** `--format ttf|otf|variable|variable-cff2` (and `--variable`), `--container
 plain|woff|woff2`, `-o`/`--output-dir`, `--output-layout flat|by-format`, `--name-by
@@ -419,8 +449,8 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | buildcff2vf | `-o / --output` | -o |  |
 | buildcff2vf | `-k / --keep-glyph-names` | --post-format 2 |  |
 | buildcff2vf | `--omit-mac-names` | --no-mac-names |  |
-| buildcff2vf | `-c / --check-compat` | refused: no step repairs incompatible curves; --check-compatibility lists them |  |
-| buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master layer that leaves glyphs out |  |
+| buildcff2vf | `-c / --check-compat` | --check-compatibility=fix |  |
+| buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master (layer or compiled font) that leaves glyphs out |  |
 | buildcff2vf | `-v / --version` | -v / --version |  |
 | varLib | designspace | SOURCE with --format variable |  |
 | varLib | `-o / -d / --output-dir` | -o / --output-dir |  |
@@ -428,7 +458,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | varLib | `--disable-iup` | --no-optimize-gvar |  |
 | varLib | `--no-colr-layer-reuse` | --no-colr-layer-reuse |  |
 | varLib | `--drop-implied-oncurves` | --drop-implied-oncurves |  |
-| varLib | `--master-finder` | refused: variable fonts are built from the source's masters |  |
+| varLib | `--master-finder` | --master-finder | relative to the designspace's folder |
 | varLib | `--variable-fonts` | --variable-fonts |  |
 | varLib | `-v / --verbose / -q / --quiet` | -v / -q |  |
 | fontmake | `-g / --glyphs-path, -u / --ufo-paths, -m / --mm-designspace, positional` | SOURCE (kind detected from content) |  |
@@ -924,8 +954,20 @@ glyphcraft-cli tables show FONT [TAG...] [--path PATH] [--depth N] [--offsets] [
   `tables extract`.
 
 Engine command: `tables.show`. Unlike `dump`, which reproduces the reference tools' formats,
-`tables show` has no oracle: its tree is read-fonts' traversal of the table, checked by tests on
-fonts built in code.
+`tables show` has no oracle: its tree follows each table's structure in the specification, checked
+by tests on hand-built tables and on fonts built in code.
+
+- Decoded: `head`, `hhea`, `maxp`, `OS/2`, `post`, `name`, `cmap`, `hmtx`, `loca`, `glyf`,
+  `fvar`, `avar` (1 and 2), `gasp`, `DSIG` (header); `GDEF`, `GSUB`, `GPOS`, `BASE`, `JSTF`,
+  `MATH`; `STAT`, `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR`; `COLR` (0 and 1), `CPAL`, `SVG `, `sbix`,
+  `CBLC`, `EBLC`; `CFF `, `CFF2`; `kern`, `vhea`, `vmtx`, `VORG`, `hdmx`, `LTSH`, `VDMX`,
+  `meta`; `cvt `, `fpgm`, `prep` (one instruction per node).
+- Glyph names come from `post`, else from the `CFF ` charset of a name-keyed font.
+- Outside the basic and layout tables, a part that cannot be read is an `error` node where it
+  lies, and the rest of the table is still shown.
+- `COLR` paint graphs are followed 32 paints deep.
+- Charstrings and local or global subroutines are listed by length (`dump` writes their code);
+  device tables are shown as their offsets.
 
 ### `glyphs`
 
@@ -960,6 +1002,10 @@ Engine command: `font.listGlyphs`.
 
 Renames glyphs everywhere they are referenced: outline table, post or CFF names, and for sources also components, kerning, groups and feature code. Names come from a GOADB (source name to final name), a two-column map, the production-name rules, or pairs on the command line. Renaming two glyphs to the same name is an error.
 
+In a source's feature code the glyph names are rewritten by their tokens: class members, range ends, rules, `markClass` and
+GDEF statements. A range whose new ends no longer stand for the same glyphs is written out. Comments, tags, lookup names and
+`$` tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
+
 ```
 glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
 ```
@@ -972,6 +1018,11 @@ Engine command: `font.renameGlyphs`.
 | tx | `-gr` | omit glyphs rename (convert --goadb F --no-rename) |  |
 | tx | `-go` | glyphs rename --goadb F --order, or glyphs reorder --goadb F |  |
 | makeotf | `-ga with -gf` | compile --apply-goadb, or glyphs rename --goadb F --order --update-unicodes on an existing font |  |
+
+`--update-unicodes` replaces the code points of each glyph whose GOADB line has a third column. A line finds
+its glyph by the old name, or by the new name when the font already has it. In a compiled font the Unicode
+subtables of `cmap` are written again and `usFirstCharIndex` and `usLastCharIndex` of `OS/2` follow; the
+other `cmap` subtables are copied. A code point given to two glyphs, or to `.notdef`, is an error.
 
 #### `glyphs reorder`
 
@@ -988,6 +1039,19 @@ Engine command: `font.reorderGlyphs`.
 | ttLib.reorderGlyphs | reorderGlyphs(font, new_glyph_order) | glyphs reorder |  |
 | tx | `-go` | glyphs reorder --goadb |  |
 | tx | `+b / -b` | convert --keep-glyph-order / (default lets the writer sort) |  |
+
+What moves with the glyphs of a compiled font, beyond outlines, metrics, `cmap` and names:
+
+- `COLR` versions 0 and 1: base records and clip boxes sorted again, glyph ids changed in place. A clip
+  record whose glyphs are no longer neighbours becomes several that share its box.
+- `SVG`: one record per run of neighbouring glyphs, all pointing at the same document. In the document the
+  ids `glyphN`, and `#glyphN` in attributes and `style` elements, are renumbered; the rest keeps its bytes.
+- `sbix`: every strike, with the glyph a `dupe` or `flip` record names. `CBLC`/`CBDT` and `EBLC`/`EBDT`: index
+  subtables in glyph order, split where they would overlap; composite bitmaps name their new components.
+- `MATH`, `BASE`, `JSTF`, `VARC`, and `kern`: the OpenType table (formats 0 and 2) and the Apple one (0 to 3).
+
+A font with `morx`, `mort`, `kerx`, `just`, `Zapf`, `bloc`, `TSI0`, `TSI1` or another table known to index
+glyphs is refused, and nothing is written.
 
 ### `metrics`
 
@@ -1258,6 +1322,43 @@ glyph, it keeps that glyph without the glyphs its variable components name, and 
 table. GlyphCraft keeps those glyphs too, so the subset can be written. A subset that never mixes the two
 tables this way keeps the same glyphs as pyftsubset.
 
+**Two more differences from pyftsubset.** Both keep data that the output needs:
+
+- Features and language systems are merged only when the feature variations substitute the same
+  lookups for them. pyftsubset compares the default lookups alone, so a language can end up with the
+  substitutions of another.
+- In an `SVG ` document, an element stays when a kept glyph names it in `stroke`, `mask`, `filter`, a
+  marker property or a plain `href` too. pyftsubset follows `xlink:href`, `fill` and `clip-path`.
+
+A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
+
+**Apple layout tables.** `ankr`, `lcar` and `opbd` keep the records of the kept glyphs, and go when none
+is left. `bsln` and `prop` take the value most kept glyphs have as their default and list the others; a
+table whose glyphs all agree is written without a list (`bsln` format 1 becomes 0, format 3 becomes 2),
+and `prop` goes when every value is 0. The glyph that `bsln` formats 2 and 3 measure the baselines on
+stays in the subset. On a tie the default of the input stays when it is one of the values, else the
+lowest value is taken. A `prop` value can name a mirrored bracket by its distance in glyph ids: that
+distance is counted again in the subset's ids, and removed when the partner is gone (pyftsubset copies it
+as it is, so it then names another glyph).
+
+**Tables that are copied.** `--passthrough-tables` and `--no-subset-tables` keep a table the subsetter
+does not know byte for byte. A table known to refer to glyphs by id or to hold an entry per glyph
+(`morx`, `mort`, `kerx`, `just`, `Zapf`, `acnt`, `cidg`, `gcid`, `fmtx`, `bloc`, `bdat`, the Graphite tables
+`Silf`, `Glat` and `Gloc`, `JSTF`, `LTSH`, `MERG`, `IFT `, `IFTX`, `TSI0` to `TSI3`, `TSI5`, `TSIV`, `PfEd`,
+`TeX `) is kept only when the subset has as many glyphs as the font, so that every id stays the same;
+`JSTF` also needs every `GSUB` and `GPOS` lookup to stay. Otherwise it is dropped, with the reason in the
+result. pyftsubset keeps it with the old ids.
+
+**Glyph names.** In a TrueType font that stores no names, `--glyphs` takes `glyphNNNNN` and the names
+fontTools derives from `cmap` (`A`, `uni2EA2`).
+
+A format 4 subtable holds 65,535 bytes. Where one segment a run of code points
+does not fit, the runs are cut where glyph ids rise in step and joined over small gaps that map to
+glyph 0, so that the table is as short as it can be. A mapping that still does
+not fit is written in format 12, under (3, 10) for (3, 1) and (0, 4) for the Unicode platform, unless
+the font has that subtable already, and the format 4 one goes. `glyphs reorder` does the same.
+pyftsubset fails on such a font; HarfBuzz drops the format 4 subtable when format 12 covers it.
+
 **Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs
@@ -1359,13 +1460,35 @@ names. `--update-name-table` derives them from `STAT`; it fails if the font has 
 the location. `--named` and `--all` take the names from the named instance instead and name each output
 file after its PostScript name.
 
-**CFF2 outlines.** Every blend of the charstrings and Private DICTs is resolved at the location, the
-deltas rounded half to even as varLib.instancer rounds them; a partial instance rebases each variation-store
-subtable and keeps blends where something still varies. The result has no subroutines; hints are kept.
-`HVAR` and `VVAR` move the advances. `--downgrade-cff2` writes a CID-keyed CFF table once nothing in the
+**CFF2 outlines.** Every blend of the charstrings and Private DICTs is resolved at the location; a partial
+instance rebases each variation-store subtable and keeps blends where something still varies. As in
+varLib.instancer since fontTools 4.68, points and stem edges are rounded where they end up, halves up, and
+the operands are the steps between them, so rounding errors do not add up and contours stay closed. The
+deltas of the delta-encoded Private DICT lists (`BlueValues` and the like) vary the differences they are
+stored with, and `BlueScale`, `ExpansionFactor` and the standard stem widths keep their fractions. A default
+coordinate that is itself a fraction keeps it (the instancer rounds it). The result has no subroutines;
+hints are kept. `HVAR` and `VVAR` move the advances, and `VVAR` the vertical origins of `VORG`. `--downgrade-cff2` writes a CID-keyed CFF table once nothing in the
 outlines varies. Two differences from varLib.instancer change no outline: the charstring operators are kept
 as they were (the instancer respecialises them), and a downgraded font has its `head` and `hhea` bounds and
 the CFF FontBBox recomputed (the instancer keeps the input's `head` and `hhea` values when it downgrades).
+
+**Feature variations.** A static instance takes the substitutions of the first record whose conditions hold,
+of every condition format (axis range, variable value, and, or, not). A partial instance rebases them all:
+axis ranges are renormalised, a variable value moves by what `GDEF`'s store adds at the new default, and a
+part the limits settle is left out of the condition it belongs to. The reference takes the other formats as
+they are and drops a record that has no axis range left, which changes what the font shows; this does not. A
+record whose conditions the limits settle holds everywhere, so it ends the list and stands in for the
+catch-all record that restores the old features. A record with a condition of an unknown format, or on an
+axis the font lacks, goes: OpenType has layout engines pass it over.
+
+**`avar` maps that break the rules.** Wherever a location is mapped (`instance`, `variations map`), a segment
+map without −1→−1, 0→0 and 1→1 changes nothing, and a pair whose output runs backwards is left out, as
+OpenType's `avar` chapter says. The reference maps through such a map as it stands, and drops the whole of it
+from a partial instance, so the same user value can end up at another place in its result.
+
+**Names.** A name only `fvar` and the dropped `STAT` values used goes from the `name` table. One that a
+stylistic set, a character variant, the `size` feature or a colour palette uses too stays; the instancer
+removes it.
 
 **`avar` version 2.** A partial instance keeps the variation tables in the coordinates the input's
 `avar` table gives, as varLib.instancer does. The `avar` segment maps are rebased (a pinned axis's map
@@ -1604,12 +1727,22 @@ instructions are removed by any transform other than `--upem`.
 anything else and is the PostScript matrix convention, not the font's FontMatrix.
 
 **What `--upem` scales.** Outlines and components, advances and side bearings, vertical metrics in `hhea`,
-`OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including device/variation deltas; `MATH`
-constants; `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF private-dictionary zones and stems,
-`cvt` values; COLR paint coordinates. Values are rounded to integers except in CFF2 and where the format
-stores fractions. TrueType instructions are kept but rarely remain correct, so a warning recommends
+`OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including variation deltas; `MATH`
+values, heights and connector lengths (percentages stay); `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF
+private-dictionary zones and stems and the `FontMatrix` (1 / units per em, written when it is not 0.001);
+`cvt` values. Values are rounded to integers. `COLR`, `VARC`, `SVG`, `JSTF`, `PCLT` and the Apple and Graphite
+tables are kept as they are, and a warning names those the font has. TrueType instructions are kept but rarely remain correct, so a warning recommends
 re-hinting. `maxp` and `head.flags` bit 1 are recalculated as fontTools' `maxp.recalc` does, and
 `post` is written again as scaleUpem writes it (see `instance` for the rule by version).
+
+**Sources.** The matrix applies to every layer and background of the selected glyphs, so the source and
+its compiled font move alike. A component takes own ∘ component ∘ base⁻¹: a composite over a
+transformed base is transformed once. Anchors, layer guides and annotations move, and advances follow
+`--widths`. PostScript hints stay under a shift or a positive axis scale and are removed otherwise;
+TrueType instructions are removed. Kerning scales, and master guides move, only when the whole font is
+transformed. Master metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
+`--fd`, `--exclude-fd` and `--to` apply to compiled fonts only. A component left sheared over its base
+cannot be saved to `.glyphs`.
 
 The single-glyph and selection forms of these operations are the editor command `path.transformations`;
 `font.info.scaleToUnitsPerEm` is the document-level equivalent of `--upem`.
@@ -1899,6 +2032,12 @@ Group of whole-font outline repairs and conversions that work on sources and on 
 glyphcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]
 ```
 
+For UFO sources `--layer` picks the layer read; the result goes to the default layer. On a source,
+`round --tolerance` moves only the near values of every layer, and `decompose --nested-only` and
+`--transformed-only` choose components as they do on a compiled font. `--min-segment N` replaces the
+editor's short-segment rule with a plain distance. A folder given to `decompose` that is not a source
+stands for the `.ttf` fonts in it.
+
 Each action applies, glyph by glyph, the same geometry as the editor command named in the table and
 therefore gives the same result as doing it by hand in the editor. The CLI adds what a batch run needs:
 glyph selection, a choice of layer for UFOs, tolerance of failures, and for binary fonts a rewrite that
@@ -2115,11 +2254,14 @@ the other inputs so that all masters have the same stems in the same order, as C
 CFF2 variable font can be hinted directly; stems whose order changes between masters are removed unless
 `--keep-conflicts`.
 
-**TrueType.** For a TrueType font the command dispatches `autohint.tt.run`; only `-o`, `--glyphs`,
-`--tt-options` and `--tt-control` apply.
+**TrueType.** With `--tt-options` or `--tt-control`, or when the first input is a compiled TrueType
+font, the TrueType autohinter runs: `autohint.tt.run` on a source, `autohint.tt.runFont` on a compiled
+font. The options of the PostScript autohinter are refused then. A compiled static font is hinted on
+its own points and keeps its other tables; every glyph selected is hinted again, whatever `--all` says.
+A variable TrueType font is refused, except with `--report-only`.
 
-Engine commands: `autohint.ps.run`, `autohint.ps.listFdDicts`, `autohint.tt.run` (defined with the
-hinting inventories).
+Engine commands: `autohint.ps.run`, `autohint.ps.runFont`, `autohint.ps.listFdDicts`, `autohint.tt.run`,
+`autohint.tt.runFont` (defined with the hinting inventories).
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2164,7 +2306,9 @@ glyphcraft-cli stems INPUT... [--zones] [--all-stems] [--glyphs LIST] [-o BASEPA
 Each report lists a value (a stem width, or a y coordinate), the number of glyphs in which it occurs and
 the glyph names, sorted by count. `--json` returns the same as `{horizontal: [...], vertical: [...]}` or
 `{top: [...], bottom: [...]}`. The measurement runs with flex off and does not need zones or stems to
-exist already.
+exist already. Glyphs are measured with their overlaps unless `--force-overlap`, `--overlap-glyphs` or
+`--overlaps-file` selects them; a glyph whose overlaps cannot be removed is measured as drawn, with a
+warning.
 
 Engine commands: `autohint.ps.reportStems`, `autohint.ps.reportZones` (with `--zones`).
 
@@ -2196,7 +2340,9 @@ additions: `head` flags that announce instruction-dependent metrics are cleared 
 For rehinting, run `dehint` and then `autohint`, or simply `autohint --all`, which replaces existing
 hints glyph by glyph.
 
-Engine command: `hints.remove`.
+Engine command: `hints.remove`, for compiled fonts and sources. From a source it removes the
+PostScript hints of every layer and the TrueType instructions of the main master; zones, stems and
+font-wide TrueType data stay.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2258,7 +2404,9 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
 - A UFO keeps the hashes of the glyphs it was checked with in `data/com.adobe.type.processedHashMap` (the
   reference's file format and glyph hash; `audit.glyphHashes`). A later run leaves out the glyphs whose hash
   is unchanged and says how many; `--all` examines them again and `--clear-cache` deletes the file. A glyph
-  that was reported and not repaired is not recorded, so it is reported again. Other inputs keep no hashes.
+  that was reported and not repaired is not recorded, so it is reported again. A run with
+  other tests or limits than the default ones examines every glyph and leaves the hashes alone. Other
+  inputs keep no hashes.
 
 Engine commands: `audit.checkOutlines`, `audit.glyphHashes`, `audit.clearCache`.
 
@@ -3003,7 +3151,7 @@ differences that do not matter. The comparison methods are described after the t
 | `compile` to OTF / CFF2 from the same sources | fontmake (`-o otf`, `otf-cff2`, `variable-cff2`) | Compiler normalisation with charstrings desubroutinized on both sides |
 | `compile --afdko-project`, bare font plus features | AFDKO `makeotf` (which calls `tx` and `addfeatures`) | *Normalised dump* of both; layout through *layout normalisation*; `name`, `OS/2`, `cmap`, `hhea`, `post` field by field |
 | `compile --format variable-cff2` from masters | AFDKO `buildmasterotfs` + `buildcff2vf` | Normalised dump; blends compared after instantiating at each master location (outlines must equal the masters) |
-| `compile --master-finder` | fontTools `varLib` | Compiler normalisation |
+| `compile --master-finder` | fontTools `varLib` | Compiler normalisation, both tools on the same compiled masters; glyphs compared after instantiating at each master location and between them |
 | `dump --format ttx` | fontTools `ttx` | XML trees equal ignoring comments and the version attribute of the root; and round trip: `ttx` compiles our dump to the same tables, we compile ttx's dump to the same tables |
 | `dump` text views, `info`, `glyphs list`, `features list` | AFDKO `spot`, `tx -dump`, `ttx -l` | The values, not the layout: both outputs are parsed into (key, value) records per table and the records compared. Our own text layout is covered by snapshot tests |
 | `tables …` | AFDKO `sfntedit` | Extracted table files byte-identical. Edited fonts: same table set and table bytes, same directory order, valid checksums (verified by both tools) |

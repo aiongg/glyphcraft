@@ -31,6 +31,7 @@ use crate::{Result, TablesError};
 use super::Element;
 use super::read::{Out, ReadContext, float_lit, int_lit, ot_round, py_strip, read_hex};
 use build::{el, val};
+pub(crate) use overflow::compile;
 
 /// The table a TTX table element stands for, as bytes; `None` for an element this module does
 /// not handle. `font` gives the context some tables need (glyph order, `maxp`, `head`).
@@ -43,13 +44,13 @@ pub fn read_table(element: &Element, font: &SfntFont) -> Result<Option<(Tag, Vec
 pub(crate) fn read_table_with(element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Option<(Tag, Vec<u8>)>> {
     let tag = super::read::xml_to_tag(&element.name)?;
     let data = match &tag {
-        b"GSUB" | b"GPOS" | b"GDEF" | b"BASE" | b"JSTF" | b"MATH" | b"STAT" => overflow::compile(&element.name, element, ctx, font)?,
+        b"GSUB" | b"GPOS" | b"GDEF" | b"BASE" | b"JSTF" | b"MATH" | b"STAT" => compile(&element.name, element, ctx, font)?,
         b"fvar" => fvar(element)?,
         b"avar" => avar(element, ctx, font)?,
         b"meta" => meta(element)?,
         b"kern" => kern(element, ctx)?,
         // The Apple tables whose layouts the writer's schema holds (M12.7c).
-        b"ankr" | b"bsln" | b"cidg" | b"feat" | b"gcid" | b"lcar" | b"opbd" | b"prop" => build::compile_layout(&element.name, element, ctx, font)?,
+        b"ankr" | b"bsln" | b"cidg" | b"feat" | b"gcid" | b"lcar" | b"opbd" | b"prop" => compile(&element.name, element, ctx, font)?,
         _ => return Ok(None),
     };
     Ok(Some((tag, data)))
@@ -240,7 +241,7 @@ fn avar(element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Vec<u8>
     }
     children.extend(rest);
     let raw = el("avar", Vec::new(), children);
-    build::compile_layout("avar", &raw, ctx, font)
+    compile("avar", &raw, ctx, font)
 }
 
 // ── meta ───────────────────────────────────────────────────────────────────────────────────────

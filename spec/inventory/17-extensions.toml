@@ -122,13 +122,14 @@ label = "List Extensions"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{state?: \"all\"|\"installed\"|\"notInstalled\", type?: string, query?: string}"
+params = "{state?: \"all\"|\"installed\"|\"notInstalled\", type?: string, query?: string, language?: string}"
 area = "extensions"
 milestone = "M13"
 summary = "The reference has no headless listing; the catalogue is only visible in the window. GlyphCraft: a read-only query returns index entries (id, kind, title, vendor, version, installed, size, checksum) so agents and the CLI can browse and choose; without any index it lists the installed modules and macros only."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
+notes = "`homepage`, `funding`, `screenshot` (its path, or its address without user name and password) and `network` (its file has to be downloaded) come from the index entry; `lastError` is a module's last failure; `failed` lists the files of the Modules and Macros folders that could not be loaded. Titles and descriptions come in `language`, else its base language, else English."
 
 [[command]]
 id = "pluginManager.install"
@@ -139,9 +140,10 @@ kind = "engine"
 params = "{id: string, version?: string, index?: path, dataBase64?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Downloads and installs the extension whose green Install button is clicked; plug-ins and modules become usable after a relaunch, scripts after reloading the Script menu. GlyphCraft: copies a module or macro named by an index entry into its folder after checking its size and SHA-256, and makes it usable at once, with no relaunch. The entry's file is read from a path (beside a local index), or downloaded over HTTPS by the desktop app and handed over as `dataBase64` (docs/plans/M13.md § 7 question 5); an installed copy is replaced."
+summary = "Downloads and installs the extension whose green Install button is clicked; plug-ins and modules become usable after a relaunch, scripts after reloading the Script menu. GlyphCraft: copies a module or macro named by an index entry into its folder after checking its size and SHA-256, and makes it usable at once, with no relaunch. The entry's file is read from a path (beside a local index), or downloaded over HTTPS by the host and handed over as `dataBase64` (docs/plans/M13.md § 7 question 5); an installed copy is replaced."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
+notes = "The file must hold the module the entry names, by id and kind. An installed copy keeps its file name and its switch. A new module takes the file name of the entry's address, or its id when another file in the Modules folder has that name, so an index never overwrites another module."
 guesses = [
   "An install from an index entry whose checksum does not match the downloaded bytes is refused and nothing is written; the reference's handling of a failed download is not documented.",
   "A macro installed from an index is saved in the Macros folder as `<id>.fcmacro`, so the listing and Remove find it by the entry's id; the reference's scripts keep their repository's file names.",
@@ -172,11 +174,26 @@ kind = "engine"
 params = "{indexes?: [string], fetched?: [string|null], automaticUpdates?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference reads its repositories itself. GlyphCraft: reads the user's extension indexes in order (local files directly, HTTPS indexes as bytes the desktop app fetched), reports each one's entries or error, offers updates of installed modules and installs the automatic ones whose files are local."
+summary = "The reference reads its repositories itself. GlyphCraft: reads the user's extension indexes in order (local files directly, HTTPS indexes as bytes the host fetched), reports each one's entries or error, offers updates of installed modules and macros and installs the automatic ones whose files are local."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M13.10): the list defaults to the lines of `addons.alternatePluginRepos`; `fetched` gives the downloaded HTTPS indexes by position, so no URL with credentials appears in the parameters, and both are left out of the command log."
+notes = "GlyphCraft (M13.10): the list defaults to the lines of `addons.alternatePluginRepos`; `fetched` gives the downloaded HTTPS indexes by position, so no URL with credentials appears in the parameters, and both are left out of the command log. `glyphcraft_engine::extension_sync::sync` does the whole run for a host that has a fetch: it downloads the indexes, runs this command, then downloads and installs the automatic updates on the network, at most 256 files and 512 MiB, and reports how many are left. `glyphcraft-cli extensions` uses it."
+
+[[command]]
+id = "pluginManager.downloads"
+label = "List Extension Downloads"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{phase: \"indexes\"|\"updates\"|\"install\"|\"screenshot\", id?: string, version?: string}"
+area = "extensions"
+milestone = "M13"
+summary = "The reference downloads its repositories and extensions itself. GlyphCraft: a read-only query lists the files the host has to fetch for the engine (the HTTPS indexes, the automatic updates, one entry's file or its screenshot), each with the largest size to accept and its address without user name and password."
+ref = "Extensions › Plugin Manager"
+status = "inferred"
+own = true
+notes = "The address with its user name and password is only in the Rust API (`extension_sync::Download::url`), never in a reply. At most 256 files are listed. An HTTPS index that names a file:// address is refused."
 
 [[command]]
 id = "plugin.setEnabled"
@@ -208,7 +225,7 @@ guesses = [
   "The enlarged screenshot opens in its own window and closes from that window or by running the command without an id; the reference app's full-size view would settle where it appears and how it closes.",
   "The screenshot shows inside the Extension Manager at the largest thumbnail size rather than in a window of its own; the reference app's full-size view would settle it.",
 ]
-notes = "GlyphCraft (M13.10): the screenshot is read beside a local index or downloaded by the desktop app (at most 8 MiB, PNG, JPEG or TIFF) and shown at full size in its own window; without `id` the preview closes. In `crates/ui` it shows under the list in the Extension Manager, fitted to the largest thumbnail size, with Close Preview; it is decoded on a background job and refused beyond 16 megapixels."
+notes = "`pluginManager.list` gives the picture as `screenshot`, and `pluginManager.downloads` says whether it has to be fetched. GlyphCraft (M13.10): the screenshot is read beside a local index or downloaded by the desktop app (at most 8 MiB, PNG, JPEG or TIFF) and shown at full size in its own window; without `id` the preview closes. In `crates/ui` it shows under the list in the Extension Manager, fitted to the largest thumbnail size, with Close Preview; it is decoded on a background job and refused beyond 16 megapixels."
 
 [[command]]
 id = "pluginManager.openWebsite"
@@ -223,7 +240,7 @@ summary = "The grey link under an entry's description opens the extension's webs
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["The Website button shows on every index entry and the command fails with a message when the entry has no `homepage`; the reference app with an entry that lacks a website would settle whether the link is hidden instead."]
-notes = "GlyphCraft (M13.10): opens the entry's `homepage` (an https:// or http:// link; an index with another scheme is refused). Without a system browser, as in tests and the web build, the command fails with a message. Both windows open the link through the same checked call (`craft_ext::platform::open`), which takes only http(s) links with a host and no spaces or control characters; in `crates/ui` the Website button is under the selected row."
+notes = "`pluginManager.list` gives the link as `homepage`. GlyphCraft (M13.10): opens the entry's `homepage` (an https:// or http:// link; an index with another scheme is refused). Without a system browser, as in tests and the web build, the command fails with a message. Both windows open the link through the same checked call (`craft_ext::platform::open`), which takes only http(s) links with a host and no spaces or control characters; in `crates/ui` the Website button is under the selected row."
 
 [[command]]
 id = "pluginManager.openDonationPage"
@@ -238,7 +255,7 @@ summary = "Entries whose vendor accepts donations show PayPal or Ko-fi icons tha
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["One Donate button stands for every donation service, opening the entry's single `funding` link; an index entry in the reference format that lists several services would settle whether one button is enough."]
-notes = "GlyphCraft (M13.10): `service` is accepted and ignored, since an entry has one `funding` link. The link opens as Open Website's does; in `crates/ui` the Donate button is under the selected row."
+notes = "`pluginManager.list` gives the link as `funding`. GlyphCraft (M13.10): `service` is accepted and ignored, since an entry has one `funding` link. The link opens as Open Website's does; in `crates/ui` the Donate button is under the selected row."
 
 [[behavior]]
 id = "pluginManager.relaunchForPluginsAndModules"
@@ -263,11 +280,12 @@ guesses = [
 id = "pluginManager.automaticUpdates"
 area = "extensions"
 milestone = "M13"
-summary = "Installed extensions are updated to newer versions automatically. GlyphCraft: when an index lists another version of an installed module, the update is installed when the indexes are read (`pluginManager.reloadIndexes`), as the handbook describes; turning automatic updates off for an index makes the Extension Manager only offer its updates."
+summary = "Installed extensions are updated to newer versions automatically. GlyphCraft: when an index lists another version of an installed module, or another file for an installed macro, the update is installed when the indexes are read (`pluginManager.reloadIndexes`), as the handbook describes; turning automatic updates off for an index makes the Extension Manager only offer its updates."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "GlyphCraft (M13.10): automatic updates are on for every index unless its line in the list starts with `manual `. An update keeps the module's on/off switch. Nothing is installed in safe mode. Updates whose files are on the network are downloaded and installed by the desktop app. Macros have no installed version, so only modules are updated. Documented in the handbook, not yet observed."
+notes = "GlyphCraft (M13.10): automatic updates are on for every index unless its line in the list starts with `manual `. An update keeps the module's on/off switch. Nothing is installed in safe mode. Updates whose files are on the network are downloaded by the host. A macro has no version of its own: it is updated when the SHA-256 of its file differs from the index's. A module whose file is the index's is up to date whatever version the entry states. A failed update leaves the installed copy in place. Documented in the handbook, not yet observed."
 guesses = [
+  "A macro is updated without asking only while its file is as an index installed it, which the hidden file `.installed.json` in the Macros folder records; one the user wrote or edited is only offered, so that no work is lost. The reference does not say what its updates do to a script the user changed.",
   "Automatic updates can be turned off per index, and are then offered with an Update button; the reference installs them automatically and does not say whether that can be turned off (open question in docs/spec/17-extensions.md).",
   "Any version other than the installed one counts as an update, so an index can also roll a module back; the reference's version comparison is not documented.",
 ]
@@ -323,6 +341,21 @@ guesses = [
   "One top-level macro run executes at most 1,000,000 steps, the steps of the macros it runs included, and reads at most 256 MiB of macro files; past either it fails as a whole. Our own limit; no source describes one for scripts in the reference.",
 ]
 
+[[panel]]
+id = "dialog.macroArguments"
+label = "Macro Arguments"
+location = "dialog"
+controls = ["one control per declared argument", "Run", "Cancel"]
+area = "extensions"
+milestone = "M13"
+summary = "A macro's declared arguments as a form over script.run, read through dialog.describe: a number, whole number, checkbox, pop-up or text field by the argument's type, opening on its default. An argument without a default is required."
+ref = "Our design"
+status = "inferred"
+own = true
+guesses = [
+  "Every argument without a default is required before the form runs the macro, even one no step uses.",
+]
+
 [[command]]
 id = "script.runText"
 label = "(macro text)"
@@ -359,6 +392,21 @@ notes = "GlyphCraft (H.ext.1): a query for hosts that show a macro text, so an e
 guesses = [
   "Errors come back as data rather than as a failed command, so a host can mark every bad line at once.",
 ]
+
+[[command]]
+id = "script.readText"
+label = "(macro as text)"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{macro: name | path}"
+area = "extensions"
+milestone = "M13"
+summary = "A macro as editor text: one line per step, the command id and its parameters as JSON, with the title, description, arguments and required modules beside it as script.parseText takes them."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "GlyphCraft: the way back from script.parseText, so a host's macro editor opens a macro file without reading its format. A step longer than a line may be (1 MiB) is refused."
 
 [[command]]
 id = "script.rerunLast"
@@ -426,7 +474,7 @@ milestone = "M13"
 summary = "The Script menu is a picture of the Scripts folder: one item per script file. GlyphCraft: the Script menu mirrors the macros folder in the same way."
 ref = "Extensions › Scripts › The Scripts Folder"
 status = "inferred"
-notes = "Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder, labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
+notes = "The folder is read again on the first frame, as the window gains the focus and every 5 seconds with it; crates/host (services::Host::tick) does the same for any front end, and for glyphcraft-cli control, which always counts as focused. Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder, labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
 guesses = [
   "Script menu items are sorted by title, case-insensitively and with numbers in numeric order, folders before items; the handbook does not give the order.",
 ]
@@ -465,6 +513,10 @@ milestone = "M13"
 summary = "A script can be given a keyboard shortcut in Settings › Shortcuts. GlyphCraft: macros are commands, so they appear in the shortcut editor like any other."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
+notes = "GlyphCraft: a shortcut entry carries `params`, so each macro (`script.run {macro}`) and filter module (`plugin.runFilter {id}`) has its own; a shortcut whose macro or module is gone is kept and named in `problems`."
+guesses = [
+  "A macro's shortcut works in every view, and is stored by the macro's path, so renaming the file leaves the shortcut behind.",
+]
 
 [[behavior]]
 id = "script.requiresModules"
@@ -830,13 +882,15 @@ status = "inferred"
 id = "plugin.kind.check"
 area = "extensions"
 milestone = "M13"
-summary = "The reference has no check plug-in kind; checks come from scripts and third-party plug-ins. GlyphCraft: a check module receives one layer as JSON and returns findings (check id, severity, message, position); its checks join the audit under `check.plugin.<module id>.<name>` and run with audit.run like the built-in ones."
+summary = "The reference has no check plug-in kind; checks come from scripts and third-party plug-ins. GlyphCraft: a check module declares a scope (layer, source, binary, family), receives that as JSON (a compiled font as its table list, the tables it asks for, names, OS/2 and cmap) and returns findings (check id, severity, message, position or table); its checks join the audit under `check.plugin.<module id>.<name>`, run with audit.run like the built-in ones, and audit profiles add, exclude and override them."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 own = true
-notes = "Decision 0005 lists checks among the module kinds. Module checks belong to the audit group `plugin` and the `source` scope, carry no fix, and are listed in `checks` by their ids; a module that ran and reported nothing is a pass under `check.plugin.<module id>`. None run in safe mode."
+notes = "Decision 0005 lists checks among the module kinds. Module checks belong to the audit group `plugin` and the scope of their module (layer modules: `source`), carry no fix, and are listed in `checks` by their ids; a module that ran and reported nothing is a pass under `check.plugin.<module id>`. None run in safe mode."
 guesses = [
-  "Module checks run under every profile that runs layer checks (outlines, universal, strict, and custom profiles with outline checks) and not under opentype; user feedback on which profiles should include them would settle it.",
+  "Module checks run under every profile that has built-in checks of their scope (layer modules: layer checks, so not under opentype) unless the profile excludes them, and under a profile that names them; user feedback on which profiles should include them would settle it.",
+  "A binary or family module names the tables it needs in its manifest, since a module cannot call the host while it runs; one call takes at most 32 MiB of table data, 16,384 name records, 4 MiB of name text and 1,114,112 cmap entries; a module that needs more would settle it.",
+  "A source module receives the font info, masters and glyph names, code points and export switches, not the outlines; a source check that needs outlines would settle it.",
   "A module that fails on a layer is listed once as `check.plugin.<module id>` with status `error` and is not run on the remaining layers of that audit run, so a slow or broken module costs one time-out per run; user feedback would settle it.",
   "Check modules run with their manifest's parameter defaults, since audit.run has no way to set module parameters; a request for per-run module parameters would settle it.",
 ]
@@ -920,15 +974,16 @@ id = "view.showReporter"
 label = "Show (reporter name)"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{id: string, on?: bool}"
 area = "extensions"
 milestone = "M13"
 summary = "Each reporter plug-in of the reference has a Show entry at the foot of the View menu. GlyphCraft: one View menu entry per installed reporter module, switching its drawing in Edit View on or off; the switch is view state and is remembered per user."
 ref = "Extensions › Plug-ins; Edit View › Glyph Display › View Options"
 status = "inferred"
-notes = "Built in M13.6: the command has no fixed menu item; the View menu gets one entry per installed reporter module (\"Show\" and the module's name, checked while shown) that runs this command with the module's id. Only installed reporter modules can be switched on. Edit View draws each shown reporter on the edited layer, background primitives behind the outline and foreground primitives in front; a module that is turned off or in safe mode keeps its entry and draws nothing. The switches are kept between runs in the user's settings (`view.shownReporters`); a kept switch of a module no longer installed draws nothing until the module is installed again."
+notes = "Built in M13.6: the command has no fixed menu item; the View menu gets one entry per installed reporter module (\"Show\" and the module's name, checked while shown) that runs this command with the module's id. Only installed reporter modules can be switched on. Edit View draws each shown reporter on the edited layer, background primitives behind the outline and foreground primitives in front; a module that is turned off or in safe mode keeps its entry and draws nothing. The switches are kept between runs in the user's settings (`view.shownReporters`); a kept switch of a module no longer installed draws nothing until the module is installed again. The command is the engine's, so a host without the window switches reporters too; `menus.dynamicRows` and `preview.render` read the switches when `reporters` is left out."
 guesses = [
+  "A preview rendered without `reporters` draws the first 8 shown reporters that may run, as Edit View draws the shown ones.",
   "Which reporters are shown is kept between runs, as other view switches are; relaunching the reference with a reporter shown would settle it.",
   "Reporter entries are listed at the foot of the View menu in the order of their names, below a separator; the handbook does not give the order.",
   "Reporters draw only the glyph being edited (with `active` true), not the other glyphs of the Edit View text; observing a reporter plug-in on a line of several glyphs would settle it.",
@@ -964,7 +1019,7 @@ kind = "engine"
 params = "{reporters?: [id], strike?: {ppem, depth}|null, magnification?: int, targets?: [target object]} → {script: [node], filter: [row], view: [row], strikes: {menu, rows}}"
 area = "extensions"
 milestone = "M10"
-summary = "Query behind the menu rows that come from the Macros folder and the installed modules rather than from the command catalog: the Script menu's tree of macros (folders first as the listing has them, subfolders as submenus, the description as tooltip, a file that cannot be read greyed out with the error as tooltip), one Filter row per filter module by name (greyed with the reason when it cannot run now), one View row per reporter module with its shown flag taken from `reporters`, and the Font View Strike rows (Outlines, then each strike of the active font). Each row carries the fixed command and parameters it runs: script.run {macro}, plugin.runFilter {id}, view.showReporter {id, on}, view.setFontViewStrike {strike}. With `targets` (what a menu command acts on now, one object per layer) the rows carry them as the window adds them when a row is chosen: a macro takes the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`; a filter takes the one object, or runs once per object as one command.batch; with an empty list a macro runs without targets and a filter row is greyed out with `<label>: select a glyph first`. Script module kinds are not covered."
+summary = "Query behind the menu rows that come from the Macros folder and the installed modules rather than from the command catalog: the Script menu's tree of macros (folders first as the listing has them, subfolders as submenus, the description as tooltip, a file that cannot be read greyed out with the error as tooltip), one Filter row per filter module by name (greyed with the reason when it cannot run now), one View row per reporter module with its shown flag taken from `reporters` (left out: the switches view.showReporter keeps), and the Font View Strike rows (Outlines, then each strike of the active font). Each row carries the fixed command and parameters it runs: script.run {macro}, plugin.runFilter {id}, view.showReporter {id, on}, view.setFontViewStrike {strike}. With `targets` (what a menu command acts on now, one object per layer) the rows carry them as the window adds them when a row is chosen: a macro takes the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`; a filter takes the one object, or runs once per object as one command.batch; with an empty list a macro runs without targets and a filter row is greyed out with `<label>: select a glyph first`. Script module kinds are not covered."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true

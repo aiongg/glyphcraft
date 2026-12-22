@@ -15,9 +15,10 @@
 //! as glyphsLib 6.15.0 writes them (`builder/guidelines.py`, Apache-2.0; see `NOTICE`), and read
 //! back as part of the name.
 //!
-//! A list becomes model fields only when every item reads and writing the items back gives the
-//! same text; a single key only when writing its field back gives the same text. Anything else
-//! stays in `Extra` as written. A key the writer leaves out (a flag at its default) stays in
+//! A list becomes model fields only when every item reads and writing the items back says the
+//! same ([`crate::same_value`]); a single key only when writing its field back does. When the text
+//! differs (quotes, key order, layout), the value as read stays beside the field and is written
+//! while the field still says it. Anything else stays in `Extra` as written. A key the writer leaves out (a flag at its default) stays in
 //! `Extra` too, and is written from there.
 
 use glyphcraft_model::{Guide, Instance, NumberDef, StemDef, StyleClass, guide_follow};
@@ -35,7 +36,7 @@ pub(crate) fn same_text(a: &Value, b: &Value) -> bool {
 }
 
 /// The list under `key` read item by item; taken out of `d` only when every item reads and writes
-/// back as the same text. An empty list stays as written.
+/// back as the same value. An empty list stays as written.
 pub(crate) fn take_checked<T>(d: &mut Dict, key: &str, read: impl Fn(&Value) -> Option<T>, write: impl Fn(&T) -> Option<Value>) -> Vec<T> {
     let Some(Value::Array(a)) = d.get(key) else { return Vec::new() };
     if a.items.is_empty() {
@@ -47,7 +48,7 @@ pub(crate) fn take_checked<T>(d: &mut Dict, key: &str, read: impl Fn(&Value) -> 
         let Some(t) = read(item) else { return Vec::new() };
         let Some(w) = write(&t) else { return Vec::new() };
         if !same_text(&w, item) {
-            if !same_text(&crate::relaid(&w, item), item) {
+            if !crate::same_value(&w, item) {
                 return Vec::new();
             }
             relayout = true;
@@ -62,13 +63,14 @@ pub(crate) fn take_checked<T>(d: &mut Dict, key: &str, read: impl Fn(&Value) -> 
     out
 }
 
-/// The value under `key`, taken out of `d` when writing it back gives the same text.
+/// The value under `key`, taken out of `d` when writing it back says the same. One the writer
+/// would write as another text stays beside the field ([`crate::LAYOUT_KEY`]).
 pub(crate) fn take_same<T>(d: &mut Dict, key: &str, read: impl Fn(&Value) -> Option<T>, write: impl Fn(&T) -> Option<Value>) -> Option<T> {
     let v = d.get(key)?;
     let t = read(v)?;
     let w = write(&t)?;
     let relayout = !same_text(&w, v);
-    if relayout && !same_text(&crate::relaid(&w, v), v) {
+    if relayout && !crate::same_value(&w, v) {
         return None;
     }
     if let Some(source) = take(d, key)
@@ -88,9 +90,9 @@ pub(crate) fn take_text(d: &mut Dict, key: &str) -> Option<String> {
     take_same(d, key, str_of, |s: &String| Some(string(s)))
 }
 
-/// A flag written as `1` when on and left out when off. Any other spelling stays as written.
+/// A flag written as `1` when on and left out when off (a stated `0` stays as written).
 pub(crate) fn take_flag(d: &mut Dict, key: &str) -> bool {
-    take_same(d, key, |v| matches!(v.as_num(), Some(Num::Int(1))).then_some(()), |_| Some(int(1))).is_some()
+    take_same(d, key, |v| crate::is_one(v).then_some(()), |_| Some(int(1))).is_some()
 }
 
 pub(crate) fn push_flag(e: &mut Vec<(Str, Value)>, key: &str, on: bool) {
@@ -332,7 +334,7 @@ pub(crate) fn take_instance_fields(d: &mut Dict, i: &mut Instance) {
     i.id = take_text(d, "id");
     i.kind = take_text(d, "type");
     // On by default: written only as `visible = 0`.
-    i.visible = take_same(d, "visible", |v| matches!(v.as_num(), Some(Num::Int(0))).then_some(()), |_| Some(int(0))).is_none();
+    i.visible = take_same(d, "visible", |v| crate::is_zero(v).then_some(()), |_| Some(int(0))).is_none();
     i.weight_class = take_same(d, "weightClass", style_class, style_class_value);
     i.width_class = take_same(d, "widthClass", style_class, style_class_value);
     i.is_bold = take_flag(d, "isBold");

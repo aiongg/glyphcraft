@@ -1,6 +1,8 @@
 //! Axis commands (M9.15): list, add, edit, remove and reorder axes, the predefined axis names,
 //! and the axis locations of masters and instances, on a two-axis, three-master font built in
-//! code with an intermediate layer, an alternate layer and every axis parameter.
+//! code with an intermediate layer, an alternate layer and every axis parameter; and what follows
+//! an axis edit elsewhere: Local Interpolation, the STAT parameters, cross-axis mappings,
+//! interpolation curves, component locations, ignored audit results and a designspace's rules.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -8,12 +10,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_interp::instance::{InterpOptions, instance_font};
 use glyphcraft_interp::params::{
     AXIS_MAPPINGS, AxisLocationEntry, VIRTUAL_MASTER, VirtualMasterEntry, axis_location, axis_mappings, set_axis_location, set_axis_mappings,
     set_virtual_masters, virtual_masters,
 };
 use glyphcraft_interp::{Designspace, GlyphSources};
-use glyphcraft_model::{Axis, AxisRule, Font, Instance, Layer, Master};
+use glyphcraft_model::plist::{Array, Dict, Num, Str, Value as Plist};
+use glyphcraft_model::{
+    Axis, AxisRule, Component, Family, Font, Hoi, HoiAxis, HoiCurve, Instance, Layer, Master, Param, Path, Shape, Snippet, fc_keys,
+};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -431,6 +437,8 @@ fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
     let skipped = doc["skipped"].as_array().unwrap();
     assert_eq!(skipped.len(), 1, "{out}");
     assert_eq!(skipped[0]["instance"], "Ultra");
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    assert_eq!((&check["skipped"], &check["files"]), (&doc["skipped"], &json!(1)), "the check says the same: {check}");
 
     s.edit("only ultra", |font| {
         Arc::make_mut(&mut font.instances).retain(|i| i.name == "Ultra");
@@ -491,4 +499,396 @@ fn two_axes_with_one_tag_are_edited_by_index_and_a_shared_tag_is_refused() {
     run(&mut s, "font.instance.setAxisLocation", json!({"instances": [0], "location": [95, 1000]}));
     let out = run(&mut s, "font.instance.placement", json!({}));
     assert_eq!(out["instances"][0]["outside"], json!(["wght", "wght"]), "{out}");
+}
+
+// ── What else names an axis ─────────────────────────────────────────────────────────────────────
+
+fn text(s: &str) -> Plist {
+    Plist::String(Str::new(s))
+}
+
+/// `two_axes` with `e` and `n` drawn as a box whose width follows the weight and whose height
+/// follows the width, and a second instance, Medium Narrow, at 550/80.
+fn drawn() -> Session {
+    let mut s = two_axes();
+    s.edit("draw", |font| {
+        for name in ["e", "n"] {
+            let mut g = font.glyph_mut(name)?;
+            for l in &mut g.layers {
+                let (w, h) = match l.id.as_str() {
+                    "m01" => (100.0, 500.0),
+                    "m02" => (400.0, 500.0),
+                    _ => (100.0, 250.0),
+                };
+                l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, h))];
+            }
+        }
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Medium Narrow".into(), location: vec![550.0, 80.0], ..Default::default() });
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The nodes of `e` and `n` in the static export of each instance, in thousandths of a unit.
+fn exported(s: &Session) -> Vec<[Vec<(i64, i64)>; 2]> {
+    let font = font(s);
+    (0..font.instances.len())
+        .map(|i| {
+            let out = instance_font(font, i, &InterpOptions::default()).unwrap();
+            ["e", "n"].map(|g| {
+                let Shape::Path(p) = &out.glyph(g).unwrap().layers[0].shapes[0] else { panic!("not a path") };
+                p.nodes.iter().map(|n| ((n.x * 1000.0).round() as i64, (n.y * 1000.0).round() as i64)).collect()
+            })
+        })
+        .collect()
+}
+
+fn local(params: &glyphcraft_model::Params) -> Option<&str> {
+    params.get("Local Interpolation").and_then(Plist::as_str)
+}
+
+fn set_local(s: &mut Session, instance: Option<usize>, value: &str) {
+    s.edit("local", |font| {
+        let prm = Param::new("Local Interpolation", text(value));
+        match instance {
+            Some(i) => Arc::make_mut(&mut font.instances)[i].params.0.push(prm),
+            None => Arc::make_mut(&mut font.info).params.0.push(prm),
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn reordering_moves_local_interpolation_and_exports_the_same_instances() {
+    // Values for both axes trade places.
+    let mut s = drawn();
+    set_local(&mut s, Some(0), "650; 80; include: e");
+    let before = exported(&s);
+    assert_ne!(before[0][0], before[0][1], "the parameter moves e away from n");
+    let out = run(&mut s, "font.axes.reorder", json!({"order": ["wdth", "wght"]}));
+    assert_eq!(out["warnings"], json!([]));
+    assert_eq!(local(&font(&s).instances[0].params), Some("80; 650; include: e"));
+    assert_eq!(exported(&s), before);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(local(&font(&s).instances[0].params), Some("650; 80; include: e"), "one undo step");
+
+    // A missing width before the weight takes the instance's own.
+    let mut s = drawn();
+    set_local(&mut s, Some(1), "650; include: e");
+    let before = exported(&s);
+    run(&mut s, "font.axes.reorder", json!({"order": ["wdth", "wght"]}));
+    assert_eq!(local(&font(&s).instances[1].params), Some("80; 650; include: e"));
+    assert_eq!(exported(&s), before);
+
+    // The instances differ on the missing axis, so each gets the font's value with its own width.
+    let mut s = drawn();
+    set_local(&mut s, None, "650; include: e");
+    let before = exported(&s);
+    let out = run(&mut s, "font.axes.reorder", json!({"order": ["wdth", "wght"]}));
+    assert!(warnings(&out)[0].contains("Local Interpolation"), "{out}");
+    let f = font(&s);
+    assert_eq!(local(&f.info.params), None);
+    assert_eq!([0, 1].map(|i| local(&f.instances[i].params)), [Some("100; 650; include: e"), Some("80; 650; include: e")]);
+    assert_eq!(exported(&s), before);
+
+    // A value the interpolation refuses stays as it is.
+    let mut s = drawn();
+    set_local(&mut s, Some(0), "1; 2; 3; include: e");
+    set_local(&mut s, Some(1), "bold; include: e");
+    run(&mut s, "font.axes.reorder", json!({"order": ["wdth", "wght"]}));
+    assert_eq!([0, 1].map(|i| local(&font(&s).instances[i].params)), [Some("1; 2; 3; include: e"), Some("bold; include: e")]);
+}
+
+#[test]
+fn removing_an_axis_takes_its_local_interpolation_value() {
+    let mut s = drawn();
+    set_local(&mut s, Some(0), "650; 80; include: e");
+    set_local(&mut s, Some(1), "650; include: e");
+    run(&mut s, "font.axes.remove", json!({"axis": "wght"}));
+    let f = font(&s);
+    assert_eq!(local(&f.instances[0].params), Some("80; include: e"));
+    assert_eq!(local(&f.instances[1].params), None, "no value is left");
+
+    // With a value of the font's, the emptied one still keeps it from the instance.
+    let mut s = drawn();
+    set_local(&mut s, None, "600; 90; include: n");
+    set_local(&mut s, Some(1), "650; include: e");
+    run(&mut s, "font.axes.remove", json!({"axis": "wght"}));
+    let f = font(&s);
+    assert_eq!((local(&f.info.params), local(&f.instances[1].params)), (Some("90; include: n"), Some("include: e")));
+}
+
+fn location(entries: &[(&str, f64)]) -> Plist {
+    let mut d = Dict::new();
+    for (tag, v) in entries {
+        d.insert(*tag, glyphcraft_model::axes::number_value(*v).unwrap());
+    }
+    Plist::Dict(d)
+}
+
+fn mapping(input: &[(&str, f64)], output: &[(&str, f64)]) -> Plist {
+    let mut d = Dict::new();
+    d.insert("input", location(input));
+    d.insert("output", location(output));
+    Plist::Dict(d)
+}
+
+/// The stored mappings as (input, output), each (tag, value) in the stored order.
+type Sides = Vec<[Vec<(String, f64)>; 2]>;
+
+fn mappings(s: &Session) -> Sides {
+    let Some(root) = font(s).info.user_data.get(fc_keys::CROSS_AXIS_MAPPINGS) else { return Vec::new() };
+    let side = |m: &Plist, key: &str| -> Vec<(String, f64)> {
+        let d = m.as_dict().unwrap().get(key).unwrap().as_dict().unwrap();
+        d.entries.iter().map(|(k, v)| (k.as_str().to_string(), v.as_num().map(Num::as_f64).unwrap())).collect()
+    };
+    let list = root.as_dict().unwrap().get("mappings").unwrap().as_array().unwrap();
+    list.items.iter().map(|m| [side(m, "input"), side(m, "output")]).collect()
+}
+
+fn pairs(entries: &[(&str, f64)]) -> Vec<(String, f64)> {
+    entries.iter().map(|(t, v)| (t.to_string(), *v)).collect()
+}
+
+const DOCUMENT: &str = r#"<?xml version='1.0' encoding='UTF-8'?>
+<designspace format="5.0">
+  <axes>
+    <axis tag="wght" name="Weight" minimum="400" maximum="700" default="400"/>
+    <axis tag="wdth" name="Width" minimum="75" maximum="100" default="100"/>
+  </axes>
+  <rules>
+    <rule name="narrow">
+      <conditionset>
+        <condition name="Width" maximum="90"/>
+      </conditionset>
+      <conditionset>
+        <condition name="Weight" minimum="600"/>
+        <condition name="Width" maximum="95"/>
+      </conditionset>
+      <sub name="e" with="n"/>
+    </rule>
+  </rules>
+</designspace>
+"#;
+
+/// `two_axes` with everything else that names an axis, on both of them: curves on `a`'s first
+/// node (one more on a background), a component in `b` with a location, the STAT parameters of
+/// the instance, three cross-axis mappings, two ignored audit results, a kept designspace
+/// document and feature code.
+fn references() -> Session {
+    let mut s = two_axes();
+    s.edit("references", |font| {
+        let curved = || {
+            let mut path = Path::rect(0.0, 0.0, 100.0, 100.0);
+            let curve = |axis: &str, x: f64| HoiAxis { axis: axis.into(), curve: HoiCurve::Point { x, y: 5.0 } };
+            path.nodes[0].info.hoi = Hoi(vec![curve("wght", 10.0), curve("wdth", 20.0)]);
+            Shape::Path(path)
+        };
+        {
+            let mut g = font.glyph_mut("a")?;
+            g.layers[0].shapes = vec![curved()];
+            g.layers[0].info.background = Some(glyphcraft_model::Background { shapes: vec![curved()], ..Default::default() });
+        }
+        {
+            let mut g = font.glyph_mut("b")?;
+            let mut both = Component::new("a", 0.0, 0.0);
+            both.set_location(&BTreeMap::from([("wght".to_string(), 500.0), ("wdth".to_string(), 90.0)]));
+            let mut width = Component::new("a", 200.0, 0.0);
+            width.set_location(&BTreeMap::from([("wdth".to_string(), 80.0)]));
+            g.layers[0].shapes = vec![Shape::Component(both), Shape::Component(width)];
+        }
+        let params = &mut Arc::make_mut(&mut font.instances)[0].params.0;
+        for (name, tag) in
+            [("Elidable STAT Axis Value Name", "wght"), ("Elidable STAT Axis Value Name", "wdth"), ("Style Name as STAT entry", "wdth")]
+        {
+            params.push(Param::new(name, text(tag)));
+        }
+        params.push(Param::new("Replace Feature", text("rvrn; condition 90 < wdth;\nsub a by b;")));
+
+        let items = vec![
+            mapping(&[("wght", 700.0), ("wdth", 100.0)], &[("wght", 650.0)]),
+            mapping(&[("wght", 700.0), ("wdth", 75.0)], &[("wght", 600.0), ("wdth", 80.0)]),
+            mapping(&[("wght", 550.0)], &[("wdth", 90.0)]),
+        ];
+        let mut cross = Dict::new();
+        cross.insert("mappings", Plist::Array(Array { items, ..Default::default() }));
+        let ignored = |axis: &str| {
+            let mut place = Dict::new();
+            place.insert("axis", text(axis));
+            let mut entry = Dict::new();
+            entry.insert("check", text("check.fvar.range"));
+            entry.insert("location", Plist::Dict(place));
+            Plist::Dict(entry)
+        };
+        let mut audit = Dict::new();
+        audit.insert("ignored", Plist::Array(Array { items: vec![ignored("wdth"), ignored("wght")], ..Default::default() }));
+        let data = &mut Arc::make_mut(&mut font.info).user_data.0;
+        data.insert(fc_keys::CROSS_AXIS_MAPPINGS, Plist::Dict(cross));
+        data.insert(fc_keys::AUDIT, Plist::Dict(audit));
+
+        Arc::make_mut(&mut font.extra).insert(Family::Designspace, "document", text(DOCUMENT));
+        let features = &mut Arc::make_mut(&mut font.features).features;
+        features.push(Snippet { name: "kern".into(), code: "pos a b (wdth=75:10 wdth=100:20);".into(), ..Default::default() });
+        features.push(Snippet { name: "liga".into(), code: "# wdth\nsub wdth by a;".into(), ..Default::default() });
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+fn curves(s: &Session, background: bool) -> Vec<(String, f64)> {
+    let l = &font(s).glyph("a").unwrap().layers[0];
+    let shapes = if background { &l.info.background.as_ref().unwrap().shapes } else { &l.shapes };
+    let Shape::Path(p) = &shapes[0] else { panic!("not a path") };
+    let x = |c: &HoiCurve| if let HoiCurve::Point { x, .. } = c { *x } else { panic!("not a point") };
+    p.nodes[0].info.hoi.0.iter().map(|e| (e.axis.clone(), x(&e.curve))).collect()
+}
+
+fn component_locations(s: &Session) -> Vec<Option<BTreeMap<String, f64>>> {
+    let l = &font(s).glyph("b").unwrap().layers[0];
+    l.shapes.iter().map(|sh| if let Shape::Component(c) = sh { c.location() } else { panic!("not a component") }).collect()
+}
+
+fn instance_tags(s: &Session, name: &str) -> Vec<String> {
+    font(s).instances[0].params.all(name).filter_map(Plist::as_str).map(str::to_string).collect()
+}
+
+fn ignored_axes(s: &Session) -> Vec<String> {
+    let audit = font(s).info.user_data.get(fc_keys::AUDIT).unwrap().as_dict().unwrap();
+    let axis = |e: &Plist| e.as_dict()?.get("location")?.as_dict()?.get("axis")?.as_str().map(str::to_string);
+    audit.get("ignored").unwrap().as_array().unwrap().items.iter().filter_map(axis).collect()
+}
+
+/// What the kept designspace's rules hold, one list of ranges per condition set.
+fn rule_sets(s: &Session) -> Vec<Vec<AxisRule>> {
+    glyphcraft_interp::doc_rules::document_rules(font(s)).unwrap().rules[0].sets.clone()
+}
+
+fn range(min: Option<f64>, max: Option<f64>) -> AxisRule {
+    AxisRule { min, max }
+}
+
+#[test]
+fn a_new_tag_or_name_is_followed_everywhere_in_one_step() {
+    let mut s = references();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let sets = rule_sets(&s);
+    assert_eq!(sets, [vec![range(None, None), range(None, Some(90.0))], vec![range(Some(600.0), None), range(None, Some(95.0))]]);
+
+    let out = run(&mut s, "font.axes.set", json!({"axis": "wdth", "name": "Reach", "tag": "RECH"}));
+    assert_eq!(curves(&s, false), pairs(&[("wght", 10.0), ("RECH", 20.0)]));
+    assert_eq!(curves(&s, true), pairs(&[("wght", 10.0), ("RECH", 20.0)]), "backgrounds too");
+    let at = component_locations(&s);
+    assert_eq!(at[0], Some(BTreeMap::from([("wght".to_string(), 500.0), ("RECH".to_string(), 90.0)])));
+    assert_eq!(at[1], Some(BTreeMap::from([("RECH".to_string(), 80.0)])));
+    assert_eq!(instance_tags(&s, "Elidable STAT Axis Value Name"), ["wght", "RECH"]);
+    assert_eq!(instance_tags(&s, "Style Name as STAT entry"), ["RECH"]);
+    assert_eq!(
+        mappings(&s),
+        [
+            [pairs(&[("wght", 700.0), ("RECH", 100.0)]), pairs(&[("wght", 650.0)])],
+            [pairs(&[("wght", 700.0), ("RECH", 75.0)]), pairs(&[("wght", 600.0), ("RECH", 80.0)])],
+            [pairs(&[("wght", 550.0)]), pairs(&[("RECH", 90.0)])],
+        ]
+    );
+    assert_eq!(ignored_axes(&s), ["RECH", "wght"]);
+    assert_eq!(rule_sets(&s), sets, "the rules hold where they held");
+
+    let warning = warnings(&out).into_iter().find(|w| w.contains("feature code")).unwrap();
+    assert!(warning.contains("`wdth`") && warning.contains("feature `kern`") && warning.contains("`Replace Feature`"), "{warning}");
+    assert!(!warning.contains("liga"), "a comment and a glyph name are not the axis: {warning}");
+    assert!(font(&s).features.features.iter().any(|f| f.code.contains("wdth=75")), "feature code is not changed");
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), &*before, "one undo step");
+}
+
+#[test]
+fn a_new_tag_replaces_what_another_axis_left_under_it() {
+    let mut s = references();
+    s.edit("left over", |font| {
+        let mut g = font.glyph_mut("a")?;
+        let Shape::Path(p) = &mut g.layers[0].shapes[0] else { panic!("not a path") };
+        p.nodes[0].info.hoi.0.push(HoiAxis { axis: "RECH".into(), curve: HoiCurve::Point { x: 99.0, y: 0.0 } });
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.axes.set", json!({"axis": "wdth", "tag": "RECH"}));
+    assert_eq!(curves(&s, false), pairs(&[("wght", 10.0), ("RECH", 20.0)]), "one curve per axis");
+}
+
+#[test]
+fn a_tag_two_axes_share_stays_with_the_other_axis() {
+    let mut s = references();
+    s.edit("share", |font| {
+        Arc::make_mut(&mut font.axes)[1].tag = "wght".into();
+        Ok(())
+    })
+    .unwrap();
+    let before = curves(&s, false);
+    let out = run(&mut s, "font.axes.set", json!({"axis": 1, "tag": "RECH"}));
+    assert_eq!(curves(&s, false), before);
+    assert_eq!(axis_mappings(font(&s)).unwrap()[0].0, "wght");
+    assert_eq!(tags(&s), ["wght", "RECH"], "{out}");
+}
+
+#[test]
+fn a_removed_axis_leaves_nothing_behind() {
+    let mut s = references();
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let out = run(&mut s, "font.axes.remove", json!({"axis": "wdth"}));
+    assert_eq!(curves(&s, false), pairs(&[("wght", 10.0)]));
+    assert_eq!(curves(&s, true), pairs(&[("wght", 10.0)]));
+    assert_eq!(component_locations(&s), [Some(BTreeMap::from([("wght".to_string(), 500.0)])), None]);
+    assert_eq!(instance_tags(&s, "Elidable STAT Axis Value Name"), ["wght"]);
+    assert!(instance_tags(&s, "Style Name as STAT entry").is_empty());
+    assert_eq!(
+        mappings(&s),
+        [[pairs(&[("wght", 700.0)]), pairs(&[("wght", 650.0)])]],
+        "the mapping at the default width stays; the one at 75 and the one that moved only the width go"
+    );
+    assert_eq!(ignored_axes(&s), ["wght"]);
+    assert_eq!(rule_sets(&s), [vec![range(Some(600.0), None)]], "the set about the width alone goes");
+    let w = warnings(&out);
+    assert!(w.iter().any(|w| w.starts_with("2 cross-axis mapping(s)")), "{w:?}");
+    assert!(w.iter().any(|w| w.contains("feature `kern`")), "{w:?}");
+
+    run(&mut s, "font.axes.remove", json!({"axis": "wght"}));
+    let data = &font(&s).info.user_data;
+    assert!(data.get(fc_keys::CROSS_AXIS_MAPPINGS).is_none() && data.get(fc_keys::AUDIT).is_none(), "emptied data is removed");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), &*before, "one undo step each");
+}
+
+/// Cross-axis mappings name axes by tag: they follow a new tag, and lose a removed axis.
+#[test]
+fn cross_axis_mappings_follow_a_new_tag_and_lose_a_removed_axis() {
+    use glyphcraft_engine::cmd::cross_axis::mappings;
+    let mut s = two_axes();
+    run(
+        &mut s,
+        "font.setCrossAxisMappings",
+        json!({"mappings": [
+            {"input": {"wght": 700, "wdth": 75}, "output": {"wght": 650}, "description": "both"},
+            {"input": {"wght": 550}, "output": {"wdth": 90}},
+        ]}),
+    );
+    run(&mut s, "font.axes.set", json!({"axis": "wdth", "tag": "WIDE"}));
+    assert_eq!(
+        mappings(font(&s)).to_json()["mappings"],
+        json!([
+            {"description": "both", "input": {"wght": 700.0, "WIDE": 75.0}, "output": {"wght": 650.0}},
+            {"input": {"wght": 550.0}, "output": {"WIDE": 90.0}},
+        ])
+    );
+    run(&mut s, "font.axes.remove", json!({"axis": "WIDE"}));
+    // An axis that takes the tag later does not bring the old entries back.
+    run(&mut s, "font.axes.add", json!({"name": "Wide", "tag": "WIDE"}));
+    let left = json!([{"description": "both", "input": {"wght": 700.0}, "output": {"wght": 650.0}}]);
+    assert_eq!(mappings(font(&s)).to_json()["mappings"], left);
+    run(&mut s, "font.axes.remove", json!({"axis": "wght"}));
+    assert!(font(&s).info.user_data.get(glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS).is_none(), "no mapping is left");
 }

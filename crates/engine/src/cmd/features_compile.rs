@@ -43,7 +43,9 @@ use glyphcraft_features::var_info::StaticLocation;
 use glyphcraft_features::{
     EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, MasterValues, SourceMap, Target, TargetValues, assemble,
 };
-use glyphcraft_model::{Features, Font, Snippet};
+use glyphcraft_model::cid::CidFont;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Features, Font, Snippet, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
@@ -421,6 +423,31 @@ pub(super) fn glyph_order(font: &Font) -> Vec<String> {
     names
 }
 
+/// The glyph order a check compiles against: the names of [`glyph_order`], with production names
+/// accepted as an export accepts them, and CIDs in a CID-keyed font.
+pub(super) fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Result<GlyphOrder, Diagnostic> {
+    let order = GlyphOrder::new(glyph_order(font))?;
+    // An export of UFO sources takes production names from the glyphs only.
+    let from_data = !is_ufo_family(font.source.format);
+    let production: Vec<(&str, String)> = font
+        .glyphs
+        .as_arcs()
+        .iter()
+        .filter(|g| g.export)
+        .filter_map(|g| {
+            let stored = g.info.production.clone();
+            let name = stored.or_else(|| from_data.then(|| data.lookup(&g.name, &g.unicodes).production_name.value))?;
+            Some((g.name.as_str(), name))
+        })
+        .collect();
+    let order = order.with_production_names(production.iter().map(|(name, p)| (*name, p.as_str())));
+    Ok(match CidFont::read(font) {
+        Ok(Some(cid)) => order.with_cids(cid.cid_map()),
+        // An unreadable CID map leaves CIDs naming no glyph; `check.cid` reports the map.
+        _ => order,
+    })
+}
+
 /// A diagnostic about no entry.
 pub(super) fn request_diagnostic(message: impl Into<String>) -> EntryDiagnostic {
     EntryDiagnostic { place: None, diagnostic: Diagnostic::request(Severity::Error, message) }
@@ -471,6 +498,13 @@ pub(crate) fn prepare(
         g.name.hash(&mut hasher);
         g.unicodes.hash(&mut hasher);
     }
+    // Code may name glyphs by production name or CID.
+    for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
+        g.info.production.hash(&mut hasher);
+    }
+    if let Ok(Some(cid)) = CidFont::read(font) {
+        cid.cids.hash(&mut hasher);
+    }
     // The code's variable values and condition sets are read at the master's location.
     if let Some(at) = StaticLocation::of_target(values) {
         at.hash(&mut hasher);
@@ -498,13 +532,13 @@ pub(crate) fn input_hash(s: &Session, doc: &crate::DocState, master: &str) -> Op
     let include_dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
     let data = s.glyph_data_of(doc).ok()?;
     let font = doc.font.as_ref();
-    let values = MasterValues::new(font, &data, master).ok()?;
+    let values = glyphcraft_compile::token_values(font, &data, master).ok()?;
     let prepared = prepare(font, &font.features, master, include_dir.as_deref(), &values).ok()?;
     prepared.keyed.then_some((prepared.hash, prepared.code_hash))
 }
 
 fn compile(s: &mut Session, raw: &Value) -> Result<Value> {
-    if raw.get("instance").is_some() {
+    if raw.get("instance").is_some_and(|v| !v.is_null()) {
         let cx = super::features_check::check_context(s)?;
         return super::features_check::compile_instance(s.font()?, &cx, raw);
     }
@@ -619,7 +653,7 @@ fn compile_state(
     builds: &PreviewBuilds,
 ) -> Result<AheadCompile> {
     let CompileOf { revision, master, .. } = *of;
-    let values = MasterValues::new(font, &cx.glyph_data, master).map_err(|e| feature_error(p, e))?;
+    let values = glyphcraft_compile::token_values(font, &cx.glyph_data, master).map_err(|e| feature_error(p, e))?;
     let preview_options = glyphcraft_compile::Options {
         glyph_data: glyphcraft_compile::DataRef(Some(cx.glyph_data.clone())),
         // The folder an export reads includes from; none outside the automation read root.
@@ -637,7 +671,6 @@ fn compile_state(
             FeatureState { revision, master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
         }
         Ok(Prepared { map, files, hash, code_hash, includes, keyed: includes_keyed }) => {
-            let names = glyph_order(font);
             let key = BuildKey { doc: of.doc, revision, master: of.master, hash, includes, keyed: includes_keyed, force: of.force };
             match previous.filter(|prev| !of.force && includes_keyed && prev.source_hash == hash && prev.master == master) {
                 Some(prev) => {
@@ -661,7 +694,7 @@ fn compile_state(
                     };
                     FeatureState { revision, diagnostics, preview, code_hash, ..prev.as_ref().clone() }
                 }
-                None => match GlyphOrder::new(names) {
+                None => match compiler_order(font, &cx.glyph_data) {
                     Err(d) => FeatureState {
                         revision,
                         master: master.to_string(),
@@ -1041,7 +1074,8 @@ fn details(font: &Font, d: &EntryDiagnostic, position: Option<(usize, usize)>) -
         EntryKind::Class => format!("class @{}", snippet.name),
         EntryKind::Feature => format!("feature `{}`", snippet.name),
     };
-    let (line, column) = position.unwrap_or((1, 1));
+    // Without a position the code changed since the compile, so the place no longer fits it.
+    let Some((line, column)) = position else { return format!("{severity} in {what}: {}", d.message()) };
     let mut text = format!("{severity} in {what}, line {line}, column {column}: {}", d.message());
     let code = snippet.code.as_str();
     let start = place.range.start.min(code.len());
@@ -1311,7 +1345,7 @@ fn preview_name(s: &mut Session, raw: &Value) -> Result<Value> {
         return Err(p.bad(format!("the font has no class `@{class}`")));
     }
     let master = master_id(&p, font, p.opt_str("master")?)?;
-    let values = MasterValues::new(font, &data, &master).map_err(|e| feature_error(&p, e))?;
+    let values = glyphcraft_compile::token_values(font, &data, &master).map_err(|e| feature_error(&p, e))?;
     let glyphs: HashSet<&str> = font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).collect();
     let mut walk = ClassWalk {
         classes: &classes,

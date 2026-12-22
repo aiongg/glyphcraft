@@ -45,10 +45,10 @@ label = "Describe Display Aids"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [names], combScale?: number, beamY?: number} → {glyph, layer, master, side, width, aids: [...]}"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [names], combScale?: number, beamY?: number, nudgeRoles?: {points: [[shape, node]]}} → {glyph, layer, master, side, width, aids: [...]}"
 area = "drawing"
 milestone = "M13"
-summary = "Query returning the display aids the canvas draws in front of a layer's outline, as data: Tunni lines and points, handle tensions in percent, curve lengths, index numbers of contours, segments, nodes, components and anchors, the metrics beam with the sidebearings measured on it, and the curvature comb with its steps at smooth joins. Each aid is asked for by name; positions are in font units. Our own command: the canvas overlay calls the same function."
+summary = "Query returning the display aids the canvas draws in front of a layer's outline, as data: Tunni lines and points, handle tensions in percent, curve lengths, index numbers of contours, segments, nodes, components and anchors, the metrics beam with the sidebearings measured on it, and the curvature comb with its steps at smooth joins. Each aid is asked for by name; `nudgeRoles` adds the status of each on-curve node (moved, x-servant, y-servant, both or static, with declared servants marked) when the given points move. Positions are in font units. Our own command: the canvas overlay calls the same function."
 ref = "Glyphs tutorial › Harmonization (curvature comb); Edit View options"
 status = "inferred"
 own = true
@@ -240,7 +240,7 @@ summary = "Switches the node-dragging mode in which the unselected neighbours of
 ref = "FontLab 8 What's new › Edit & refine › Contour tool"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: an engine command that flips the user setting editing.powerNudge, which the Select tool reads when a move starts; the setting lasts across sessions, as FontLab's toggle does. Holding C for temporary use and the per-node status display are not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: an engine command that flips the user setting editing.powerNudge, which the Select tool reads when a move starts; the setting lasts across sessions, as FontLab's toggle does. `layer.displayAids` with `nudgeRoles` reports the status of each on-curve node; holding C for temporary use is not built. Documented, not yet observed in the reference app."
 guesses = [
   "From each moved node the walk goes both ways along the contour over unselected smooth nodes that are not extremes (a handle horizontal or vertical) and stops at the first corner node, extreme or locked node, which stays fixed; FontLab does not document how it sorts fixed from servant points, and moving one node of a contour with intermediate smooth nodes in FontLab would settle it.",
   "A servant moves by the drag times its position between the fixed node and the moved node on each axis (by length along the contour where the two share that coordinate), its handles with it; between two moved nodes, or towards an open end, servants move by the whole drag; FontLab says only that servants move proportionally.",
@@ -263,7 +263,7 @@ summary = "Declares the selected nodes as servants on the x or y axis so they al
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Servant declarations; Clear Genius & Servant)"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: the link is stored in the node's user data (com.glyphcraft.servant), so .glyphs and UFO keep it. A declared servant follows moves of its neighbours in the Select tool with Power Nudge on or off, as FontLab documents, and is placed by the same walk and proportions as Power Nudge's servants. The per-node status display is not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: the link is stored in the node's user data (com.glyphcraft.servant), so .glyphs and UFO keep it. A declared servant follows moves of its neighbours in the Select tool with Power Nudge on or off, as FontLab documents, and is placed by the same walk and proportions as Power Nudge's servants. `layer.displayAids` with `nudgeRoles` reports the status of each on-curve node and marks the declared ones. Documented, not yet observed in the reference app."
 guesses = [
   "axis both declares a servant on both axes; FontLab offers only X-Servant and Y-Servant, and turning both on for one node in FontLab would show whether that is possible.",
   "A declared servant follows only when it is reached from a moved node over other servants (or Power Nudge's smooth nodes), not from anywhere on the contour; FontLab does not say which edits count as neighbouring.",
@@ -277,7 +277,7 @@ summary = "A slide drag moves a node along its existing curve without changing t
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide); RoboFont reference › Editing Tool"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: Shift+Alt-drag on a node in the Select tool, one interaction and one undo step. The segment slid into is cut at the new place exactly; at a smooth node between two curves the other segment and the slid-over piece become one curve, which is exact when the two came from cutting one curve; past an open end the end curve is extended. Headless, `path.slideNode` slides a node by a distance of arc length with the same cut and merge, for the arrow keys to call; the Slide toggle in the toolbox and its arrow-key binding belong to the window and are not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: Shift+Alt-drag on a node in the Select tool, one interaction and one undo step. The segment slid into is cut at the new place exactly; at a smooth node between two curves the other segment and the slid-over piece become one curve, which is exact when the two came from cutting one curve; past an open end the end curve is extended. Headless, `path.slideNode` slides a node by a distance of arc length with the same cut and merge, and the headless tool session's `slide` option makes the arrow keys call it; the Slide toggle in the toolbox belongs to the window and is not built. Documented, not yet observed in the reference app."
 guesses = [
   "Only an open end slides past the end; FontLab also extends at a sharp node, which needs a curve where GlyphCraft has a corner, and sliding past a sharp node in FontLab would show what it adds.",
   "At a corner node, or next to a line, the other segment keeps its far handle and its near handle moves with the node, so that segment changes shape; FontLab says the shape is preserved without saying how in this case.",
@@ -299,9 +299,10 @@ summary = "Slides one on-curve node along its outline by a distance of arc lengt
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide)"
 status = "docs"
 origin = "fontlab"
-notes = "The arrow-key form of `nodes.slideAlongCurve`, built headless on the slide drag's `glyphcraft_tools::drag_aids::slide_moves`. A slide stops just short of the next node; past an open end it extends at most the end segment's own length again. One undo step. Documented, not yet observed in the reference app."
+notes = "The arrow-key form of `nodes.slideAlongCurve`, built headless on the slide drag's moves (`glyphcraft_tools::drag_aids::slide_moves_at`). A slide stops just short of the next node; past an open end it extends at most the end segment's own length again. One undo step. Documented, not yet observed in the reference app."
 guesses = [
   "The step is a distance along the curve (arc length) in font units, positive toward the next node; the reference's notes say only that arrow keys slide the node.",
+  "Right and Up slide toward the next node, Left and Down back, whichever way the outline runs on screen; the reference's notes do not say which arrow goes which way.",
   "A slide does not continue past the next node into the following segment; it stops just short of it, as the drag does.",
   "Slid points keep their exact positions on the curve instead of landing on the grid, so the curve keeps its shape.",
 ]
@@ -416,7 +417,7 @@ kind = "engine"
 params = "{glyph, layer?, side?, points: [[shape, node]], left?: units | [units], right?: units | [units], clear?: bool, glyph: name} → {glyph, layer, points, widths: [[left, right] | null]}"
 area = "path-ops"
 milestone = "M13"
-summary = "Our command behind the Thickness tool's per-node gestures: gives on-curve nodes of stroked paths their own left and right stroke widths, or removes them so the nodes take the path's stroke width again."
+summary = "Our command behind the Thickness tool's per-node gestures: gives on-curve nodes of stroked paths their own left and right stroke widths, or removes them so the nodes take the path's stroke width again. Between masters they interpolate (`stroke.interpolates`)."
 ref = "FontLab 8 What's new › Draft & draw › Thickness tool"
 status = "inferred"
 own = true
@@ -468,12 +469,29 @@ summary = "Replaces each selected corner node with a small loop that extends bot
 ref = "FontLab 8 What's new › Edit & refine › Scissors tool (Loop Corner)"
 status = "docs"
 origin = "fontlab"
-notes = "Geometry as Open Corner with the same reach in every direction. The reference's font-level option that renders a loop outside the filled area as unfilled is a display and export matter not covered here. Documented in the reference's help; not yet observed."
+notes = "Geometry as Open Corner with the same reach in every direction. The reference's font-level option that renders a loop outside the filled area as unfilled is the font parameter `unfilledLoops`. Documented in the reference's help; not yet observed."
 guesses = [
   "Each segment goes on past the corner by `size`, which defaults to half the master's first vertical stem (4% of the em without stems); the reference does not say how far its loops reach, so measuring one would settle it.",
 ]
 observe = [
   "Loop Corner on a rectangle corner in a master with a 100-unit vertical stem: measure how far each segment goes past the corner.",
+]
+
+[[parameter]]
+name = "unfilledLoops"
+scope = ["font"]
+kind = "bool"
+area = "path-ops"
+milestone = "M13"
+effect = "export-filter"
+summary = "Leaves loops unfilled: at export and in the previews, every outward loop closed by a straight segment is erased, whatever its size."
+ref = "FontLab 8 What's new › Edit & refine › Scissors tool (Loop Corner)"
+status = "docs"
+origin = "fontlab"
+notes = "Our own parameter for the reference's unnamed font-level option. `glyphcraft_compile::components_opt`: the open-corner erasing without its size test, applied to export, Fill Preview and preview.render."
+guesses = [
+  "A loop counts as outside the filled area when the path before and after its straight closing segment lies to the right of it, as for open corners; a loop inside stays.",
+  "The parameter erases loops in every glyph, whatever the open-corner settings say; in a variable font a glyph whose masters do not all have the same loops keeps them all, with a note.",
 ]
 
 [[command]]
@@ -633,7 +651,7 @@ summary = "Selects the nodes recorded in a stored selection; on another compatib
 ref = "FontLab 8 What's new › Edit & refine › Selections panel"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Works on the edited glyph and layer; glyph and layer, when given, must name them. Replaces the Edit View selection with what resolves on the edited layer."
+notes = "Documented, not yet observed. Works on the edited glyph and layer; glyph and layer, when given, must name them. Replaces the Edit View selection with what resolves on the edited layer. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "On a layer where only part of a stored selection resolves (an incompatible master), the parts that resolve are selected and the reply counts the rest as missing; recalling where nothing resolves is refused. FontLab's panel on an incompatible master would settle it.",
 ]
@@ -880,7 +898,7 @@ summary = "While a handle is dragged, offers snap targets that make it horizonta
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft: a View › Suggest switch; while the Select tool drags one handle, the handle snaps to the horizontal or vertical through its node, to the direction of the segment's other handle, or to the right angle to it. Plain snap targets (nodes, handles, guides, metric lines) win over suggestions; suggestions win over alignment with other nodes. Holding Cmd to suppress suggestions belongs to the snapping.suggestActivation setting (M14). The View › Suggest item shows a check mark while the switch is on."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft: a View › Suggest switch; while the Select tool drags one handle, the handle snaps to the horizontal or vertical through its node, to the direction of the segment's other handle, or to the right angle to it. Plain snap targets (nodes, handles, guides, metric lines) win over suggestions; suggestions win over alignment with other nodes. When they start during a drag is the snapping.suggestActivation setting; holding Cmd leaves them out. The View › Suggest item shows a check mark while the switch is on."
 guesses = [
   "Every suggestion switch starts off; the reference's defaults are not documented, and a fresh install of the reference app would settle it.",
   "Nodes, handles, guides and metric lines within reach win over a suggestion, and a suggestion wins over alignment with another node; dragging a handle near both in the reference app would settle it.",
@@ -983,6 +1001,13 @@ summary = "When snapping suggestions appear during a drag. Holding Cmd during th
 ref = "FontLab 8 What's new › Consistency & precision › Suggestion timing; Draft & draw › Working with stroke"
 status = "docs"
 origin = "fontlab"
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft: values `immediately` (default), `onPointerIdle`, `afterDelay`, read by the Select tool's drags. The time comes from each pointer event (`edit.pointer`'s `time`); a pointer rests only as far as events report it, so a caller sends another drag event at the same place with the later time. A caller that gives no times gets suggestions at once. Cmd held in a drag leaves suggestions out and keeps plain snapping (`glyphcraft_tools::suggestions`)."
+guesses = [
+  "The delay is 500 ms from the press and the rest is 300 ms within one screen point; the source states neither.",
+  "The default is immediately.",
+  "The release keeps what the last drag event showed, so a rest that no drag event reported does not move the point at the release.",
+  "Cmd also works the lever, so a Cmd drag both scales the movement and leaves suggestions out.",
+]
 
 # --- guides ------------------------------------------------------------------------------------------
 
@@ -997,6 +1022,9 @@ gestures = [
   "double-click a guide: make it a power guide; double-click a power guide: unlink all its nodes",
   "Shift+click a node: add a ghost hint at that node",
   "Shift+drag between two nodes: add a stem hint linked to both",
+  "Shift+drag from a guide: pull out its band",
+  "Alt+click on a guide: add a marker there",
+  "Alt+double-click on a guide: add markers where it crosses the outline",
 ]
 area = "guides-metrics"
 milestone = "M13"
@@ -1004,10 +1032,11 @@ summary = "Creates and removes links between nodes and guides (power guides) and
 ref = "FontLab 7 manual › Power Guides; FontLab 8 What's new › Test & adjust › Power guides; Consistency & precision › Ghost hints, Hint linking"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual and release notes, not yet observed. GlyphCraft: a drag from a node to a guide runs `guide.makePowerGuide` with that node, a drag of a linked node into empty space `guide.unlinkPowerGuides` with that node, a double-click on a guide makes it a power guide or unlinks it. Shift+click runs `hint.ps.addHorizontalHint` with one node (a ghost hint) and Shift+drag between two nodes `hint.ps.addHorizontalHint` or `hint.ps.addVerticalHint` with both. Metric lines and alignment zones take no links (`guide.powerGuideScope`). The tool has a toolbar button with an icon drawn in code and no shortcut letter."
+notes = "Documented in the secondary reference's manual and release notes, not yet observed. GlyphCraft: a drag from a node to a guide runs `guide.makePowerGuide` with that node, a drag of a linked node into empty space `guide.unlinkPowerGuides` with that node, a double-click on a guide makes it a power guide or unlinks it. Metric lines and alignment zone edges take the same drag and double-click as guides. Shift+click runs `hint.ps.addHorizontalHint` with one node (a ghost hint) and Shift+drag between two nodes `hint.ps.addHorizontalHint` or `hint.ps.addVerticalHint` with both. The tool has a toolbar button with an icon drawn in code and no shortcut letter."
 guesses = [
   "A Shift+drag between two nodes adds a horizontal hint when the nodes are further apart vertically than horizontally, else a vertical one; watching the tool would settle it.",
   "Nothing changes while a node is dragged: a line runs from the node to the pointer and the link is made on release; the node itself does not move.",
+  "A guide under the pointer wins over a metric line or zone edge. The tool offers the master's own metric positions, also where a per-script parameter shows a glyph another line, and leaves out metrics with a glyph filter.",
 ]
 
 
@@ -1024,10 +1053,10 @@ summary = "Links the given nodes (or all nodes lying on the guide) to a guide, t
 ref = "FontLab 7 manual › Power Guides; FontLab 8 What's new › Test & adjust › Power guides"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft keeps the links in the guide's `.glyphs` user data (`com.glyphcraft.powerGuideLinks`): `[shape, node]` for a local guide, `[glyph, shape, node]` for a global one, whose links are to master layers' foregrounds. Moving is `guide.movePowerGuide`; the canvas marks a power guide with a rhombus at its knob and a dashed line from each linked node."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft keeps the links in the guide's `.glyphs` user data (`com.glyphcraft.powerGuideLinks`): `[shape, node]` for a local guide, `[glyph, shape, node]` for a global one, whose links are to master layers' foregrounds. An edit that renumbers or reorders nodes keeps each link on its node, matched as hint references are; a link whose node or glyph is removed is dropped and listed under `hintUpkeep.removed` (a removed node's message counts its links). Metric lines and the far edges of their zones are addressed as `{scope: \"metric\" | \"zone\", index}`, the index being the metric's; their links are in the master's user data (`com.glyphcraft.powerLineLinks`, `[metric, zone, glyph, shape, node]`) and follow their metric when the metric list changes. Renaming a glyph rewrites its name in global and line links. Moving is `guide.movePowerGuide`; the canvas marks a power guide with a rhombus at its knob and a dashed line from each linked node."
 guesses = [
   "Without `nodes`, every on-curve node of an unlocked path within 0.5 units of the guide is linked; off-curve nodes are not linked and move with the on-curve node before them, else after them.",
-  "Links name nodes by index, so an edit that renumbers nodes leaves a link on another node; a link that no longer resolves is ignored.",
+  "A locked guide's links follow their nodes too.",
   "Moving a power guide is one undo step for every glyph it reshapes, and locked glyphs keep their outline while the rest move, with a warning naming them (open question 3).",
 ]
 
@@ -1083,10 +1112,13 @@ summary = "Moves a guide's knob and reshapes the outlines its links hold: linked
 ref = "FontLab 7 manual › Power Guides (Scaling with Power guides)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. The Select tool's guide drag does not call it yet."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
 guesses = [
   "Unlinked nodes beyond the outermost power guides stay where they are; the manual speaks only of nodes between power guides.",
   "Links to guides that are not parallel to the moved one play no part in the move, so nodes held by them move like unlinked nodes.",
+  "A linked metric line or zone edge holds its nodes and spaces the others as a horizontal power guide does, in guide moves too.",
+  "Setting a metric with `font.master.setMetric` moves no node; only `guide.movePowerGuide` does.",
+  "A metric line moves for one master, that of the given layer; alignment zones that belong to no metric take no links.",
 ]
 
 
@@ -1098,7 +1130,7 @@ summary = "A power guide may be a glyph guide, a font-level guide, a metric line
 ref = "FontLab 7 manual › Power Guides (Cautions; View › Show › Node Links)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, partly built. GlyphCraft: local (glyph) and global (font-level) guides take links; moving a global power guide reshapes every glyph it links in one undo step, and locked glyphs keep their outline and are named in the result. Metric lines and alignment zones take no links yet, so there is no setting limiting the kinds. Links are always drawn while guides show; a View switch for them is not built."
+notes = "Documented in the secondary reference's manual. GlyphCraft: local (glyph) guides, global (font-level) guides, metric lines and alignment zone edges take links; moving a global guide, line or zone reshapes every glyph it links in one undo step, and locked glyphs keep their outline and are named in the result. Links follow node edits, glyph renames and glyph removal. The `guides.powerGuideKinds` setting limits which kinds take new links. Links are always drawn while guides show; a View switch for them is not built."
 
 
 [[command]]
@@ -1114,10 +1146,11 @@ summary = "Gives a guide a second edge at the given distance so it shows as a ba
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Centerline snapping); Ghost hints (Guide conversion)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The conversion to a hint and the Shift+drag gesture on the canvas are not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The Magnet tool's Shift+drag from a guide sets the thickness to the pointer's distance from it. The conversion to a hint is not built yet."
 guesses = [
   "A positive thickness puts the second edge on the left of the guide's direction, a negative one on the right.",
   "The second edge snaps as well as the centre line, each with the guide's own snap distance.",
+  "Shift+drag works in the Magnet tool only, since Shift has the primary reference's meaning in the Select tool; the thickness is a whole number of units, and a node under the pointer goes before the guide.",
 ]
 
 
@@ -1134,10 +1167,11 @@ summary = "Places measurement markers along a guide, either at given positions o
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Guide markers); Guides and hints in the Glyph window"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the markers as distances from the guide's knob in its `.glyphs` user data (`com.glyphcraft.guideMarkers`), at most 256, and draws a tick across the guide at each. `auto` finds where the guide crosses the layer side's paths. Each marker offers a snap line across the guide through it; a point snapped to one reports a line from the marker to where it landed, and a drag held to an axis stops where it meets one (`glyphcraft_tools::snap_guides`). The Alt-click and double-click gestures are not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the markers as distances from the guide's knob in its `.glyphs` user data (`com.glyphcraft.guideMarkers`), at most 256, and draws a tick across the guide at each. `auto` finds where the guide crosses the layer side's paths. Each marker offers a snap line across the guide through it; a point snapped to one reports a line from the marker to where it landed, and a drag held to an axis stops where it meets one (`glyphcraft_tools::snap_guides`). The Magnet tool's Alt+click adds a marker at the place clicked and Alt+double-click adds the automatic ones."
 guesses = [
   "Marker positions are measured along the guide from its knob, in the guide's direction; `clear: true` removes them all.",
   "The snap line at a marker is infinite, like a guide, rather than a short segment near the guide.",
+  "The gestures work in the Magnet tool only; the clicks that make an Alt+double-click also add a marker where they land, a whole number of units from the knob.",
 ]
 
 
@@ -1291,6 +1325,7 @@ notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary
 guesses = [
   "A match needs every point of the other glyph's outline within 0.5 unit after the best translation, or after a translation and flip when `flips` is on; FontLab gives no tolerance.",
   "Only glyphs whose layer has closed paths and no components serve as bases; running it in the reference app on a font whose base glyphs are themselves composites would settle it.",
+  "A path that holds a corner, cap or segment component or a brush draws more than its nodes, so it is not replaced, and a glyph with such a path is no base; running it on glyphs with corner components in the reference app would settle it.",
   "Bases are tried from the most nodes down, and a base must come before the target in an order of nodes, then combining marks (a name whose part before the first suffix ends in 'comb' or 'cmb', unless the glyph database calls it an enclosing mark), then fewer suffixes, then glyph order (no cycles), so of two glyphs with the same outline the combining mark, or the name without a suffix, is the base of the other, and largeCircle is the base of enclosingcirclecomb; comparing the reference app's choice between identical outlines (acute and acutecomb, colon and colon.tf, largeCircle and enclosingcirclecomb) would settle it.",
   "Of bases with the same outline that match the same paths, in order: one that is not a look-alike of a basic Latin letter among them, that is, not a glyph that detection found to be a copy of that letter or found the letter to be a copy of (A rather than Alpha in Alphatonos, though Alpha is in the recipe and the name, whichever of A and Alpha comes first in the font); one with an attaching anchor (_bottom) that meets the anchor of that name (bottom) of a component already placed in the glyph, within the tolerance or one unit, then one with attaching anchors at all, then one without (uni1FBE, which has _bottom, rather than ypogegrammeni in Inter's iota-subscript letters); one whose code point is in the target's canonical decomposition or that the glyph database's recipe for the target names; the one whose name without suffixes and 'comb' or 'cmb' spells the longest part of the target's name, reading 'sub' as 'below' (circumflexsubcomb in dcircumflexbelow); one whose suffix gives it the target's case (.uc, .case and .tonos upper, .lc lower, .sc, .c2sc and .smcp small capitals; uni1FFE.tonos rather than dasia in uni1F09), then one of no other case (the case from a suffix, else the glyph database); fewer suffixes the target lacks (one rather than one.tf in one.circled); a combining mark; the shortest shift (two.numr rather than two.dnom in a fraction). Running the reference app on flattened fonts with such pairs would settle each step.",
   "A glyph that detection itself finds made of two or more glyphs (a copy of such a glyph counts too) is not used as a base for part of a larger glyph, unless it is a combining mark or a mark by the glyph database (stacked marks such as circumflexacutecomb and psilivaria are often built from other marks), or it holds a mark, or is a copy of a glyph that holds one, and the glyph database gives it no canonical decomposition (i, carondot.lc, and icyr drawn as a copy of i); it still serves a glyph whose whole outline it is. Running the reference app on a flattened font with Abreve and Abrevedotbelow, and i and tworoman, would settle it.",
@@ -1649,7 +1684,7 @@ summary = "Opens a search field over every registered command; typing part of a 
 ref = "FontLab 8 What's new › Explore & prepare › Commands & Shortcuts dialog"
 status = "docs"
 origin = "fontlab"
-notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. Not built: the shortcut editor and the help text."
+notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. `commands.search` gives another UI the same list, window commands included. `commands.search` and `commands.help` give each command's help text. Not built: the shortcut editor, and the help text in the window's palette."
 guesses = [
   "The palette lists the commands that have a menu row; the others take parameters and are reached through the Command Console. The secondary reference's list would settle it.",
   "The shortcut Cmd+Shift+P comes from the secondary reference; the reference app has none.",
@@ -1661,14 +1696,14 @@ label = "Search Commands"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, score}]}"
+params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, help?, score, host?: true}]}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "The search behind a command palette, as a query: the engine commands in which every typed word starts a word of the label, the menu path or the id, best first, each with its shortcut and whether it can run now and why not. With no text it lists the commands run last, newest first."
+summary = "The search behind a command palette, as a query: the engine commands, and the window's while no window has handed its own list over, in which every typed word starts a word of the label, the menu path or the id, best first, each with its shortcut and whether it can run now and why not. With no text it lists the commands run last, newest first."
 ref = "GlyphCraft design (headless access)"
 status = "inferred"
 own = true
-notes = "GlyphCraft (H9.api.5, crates/engine/src/cmd/command_search.rs): the window's palette and an agent without a window get the same ranking. The text is at most 1,024 bytes and the first 16 words count; at most 1,000 results. `enabled` and `reason` are the command's own enabled rule, as commands.list gives them; what commands.availability adds for the selection is not part of it, as the query has no selection. Window commands are not listed."
+notes = "GlyphCraft (H9.api.5, crates/engine/src/cmd/command_search.rs): the window's palette and an agent without a window get the same ranking. The text is at most 1,024 bytes and the first 16 words count; at most 1,000 results. `enabled` and `reason` are the command's own enabled rule, as commands.list gives them; what commands.availability adds for the selection is not part of it, as the query has no selection. Window commands come from crates/engine/src/window_commands.rs, are marked `host` and are always enabled, since the window knows what they need."
 guesses = [
   "The score is a label word 3, a menu word 2, an id word 1 for each typed word, 5 for a label that starts with the text and 2 for a command among the last 20 run; ties go to the command run last, then the shorter label. Ours: the reference's palette ranking would settle it.",
   "Only commands that succeeded count as run; a refused command does not enter the recent list.",
@@ -1687,6 +1722,7 @@ summary = "While active, hovering any control, menu item or tool shows its help 
 ref = "FontLab 8 What's new › Explore & prepare › Help, commands, shortcuts"
 status = "docs"
 origin = "fontlab"
+notes = "The text is spec/help.toml, which `commands.help`, `commands.list {detail}`, `commands.search` and the tooltips of `menus.bar` give. Every command with a menu path has one. Not built: showing it on hover."
 
 [[command]]
 id = "edit.moreInfo"
@@ -1701,6 +1737,7 @@ summary = "Opens the panel most relevant to the current window, tool and selecti
 ref = "FontLab 8 What's new › Explore & prepare › Panels (Edit › More Info)"
 status = "docs"
 origin = "fontlab"
+notes = "`selection.morePanels` gives the panels in the order repeated presses walk them. Not built: the menu item."
 
 [[behavior]]
 id = "ui.numericFieldExpressions"
@@ -1726,7 +1763,7 @@ label = "Auto Space"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom', model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
+params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Computes left and right sidebearings for the given glyphs from their shapes. Method optical judges the side profiles, tight sets both to zero, custom sets a percentage of the em; parts flagged as non-spacing are ignored (FontLab key: semicolon). FontForge's Auto Width does the same per script with a target separation plus minimum and maximum bearings, and warns against running it on glyphs built from references."
@@ -1742,7 +1779,7 @@ guesses = [
   "Model `area`: the distance from the advance edge to the extreme plus a weight times the clipped profile's mean depth over the rows with ink equals `area`. The depth defaults to 10% of the x-height. Area and weight are calibrated on the control glyphs as they stand: a least-squares line through their sides, white outside the extreme against mean depth, gives the weight as its slope (held between 0 and 2) and the area as its value at depth 0. With only straight controls the weight is 1; `area` replaces the area and keeps the weight.",
   "Capitals and figures (case upper or category Number) use the cap-height band, everything else the x-height band.",
   "Without `glyphs`, every exported letter and figure is spaced; without `masters`, every master. Masters that take their widths from another are skipped.",
-  "Sidebearings are rounded to whole units, then held between `min` and `max`. Method custom defaults to 5% of the em.",
+  "Sidebearings are rounded to whole units, then held between `min` and `max`. Method custom defaults to the setting spacing.autoSpacePercent, 5% of the em unless set.",
   "A side whose field holds a metrics key keeps its value, and a layer with a width key or under automatic alignment is skipped, so keys stay in sync. FontLab's page does not say what auto-spacing does with its own metrics expressions.",
   "`beam` applies to tight and custom: both sidebearings are measured where the outline meets the beam. Optical refuses it, as the profiles cover the whole band.",
 ]
@@ -1769,7 +1806,26 @@ summary = "Default method for Auto Space, with the percentage of the em used by 
 ref = "FontLab 8 What's new › Metrics & kerning › Metrics (Autospace method)"
 status = "docs"
 origin = "fontlab"
-notes = "The models of method optical (`classes`, `area`) are parameters of `spacing.autoSpace`, not values of this setting (docs/plans/M13.md § \"M13.20b\")."
+notes = "The models of method optical (`classes`, `area`) are parameters of `spacing.autoSpace`, not values of this setting (docs/plans/M13.md § \"M13.20b\"). GlyphCraft: the user setting spacing.autoSpaceMethod, with the custom method's percentage in spacing.autoSpacePercent; a call's `method` and `percentOfUpm` take precedence."
+guesses = [
+  "The default method is optical. A call that names optical-only parameters (`model`, `references`) or `beam` without `method` is judged against the stored method and refused if they do not fit it, not switched to another method.",
+]
+
+[[setting]]
+id = "spacing.autoSpacePercent"
+label = "Auto Space Percentage"
+section = "Spacing"
+kind = "number"
+values = "-100 to 100"
+area = "spacing-kerning"
+milestone = "M14"
+summary = "Sidebearing that Auto Space's custom method sets on both sides, as a percentage of the em."
+ref = "FontLab 8 What's new › Metrics & kerning › Metrics (Autospace method)"
+status = "docs"
+origin = "fontlab"
+guesses = [
+  "The default is 5% and the range -100 to 100, the same as the `percentOfUpm` parameter of `spacing.autoSpace`.",
+]
 
 [[command]]
 id = "view.showMetricsBeam"
@@ -1869,7 +1925,7 @@ guesses = [
   "The gap is the smallest horizontal distance between the two outlines at any height, measured on the decomposed and overlap-removed outlines; FontLab says only that the pair's minimum horizontal gap becomes the value.",
   "The smallest distance is found on rows at most one unit apart, then refined between the neighbouring rows by a golden-section search on the outlines' exact crossings; the value is rounded to a whole unit.",
   "Without `pairs` or glyph lists, every pair stored in the master is set; FontLab applies the command to the pairs selected in its window.",
-  "A group side is measured on the member named like the group, else its first member, not on every member; a pair whose value is 0 is stored only where another pair would otherwise apply.",
+  "A group side is measured on the member named like the group, else its first member, not on every member; a pair whose value is 0 is stored only where another pair would otherwise apply, and a stored pair that comes to 0 elsewhere is removed.",
 ]
 observe = [
   "FontLab: set To and an AV whose closest points lie at different heights to a distance of 40 and write down the values.",
@@ -2753,7 +2809,7 @@ summary = "Creates or updates a custom export profile from a settings object, op
 ref = "FontLab 7 manual › Export Profiles (Creating custom profiles)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Profiles live in the application settings under com.glyphcraft.exportProfiles as [{name, params}], at most 256 with the built-in ones; stored profiles that cannot be read are reported by file.listExportProfiles and left out. M13.62: the `compile` group maps to font.compile parameters: variable adds the variable format, conversionError is outlines.conversionError (above 0, at most 1 em), skipFeatures, productionNames, postFormat (2 or 3) and subroutinize pass as they are, keepGlyphs and removeGlyphs (at most 4096 names of at most 512 bytes) become glyphs (the exported glyphs kept, less the removed), colr, svg and sbix false become excludeTables (COLR with CPAL, SVG, sbix). The group merges key by key over the base's; null removes a key; an empty group is left out of the params. font.compile refuses postFormat 3 and excludeTables with variable output, and so does the profile's export."
+notes = "Documented, not yet observed. Profiles live in the application settings under com.glyphcraft.exportProfiles as [{name, params}], at most 256 with the built-in ones; stored profiles that cannot be read are reported by file.listExportProfiles and left out, and stay stored until they are saved over or removed by name. M13.62: the `compile` group maps to font.compile parameters: variable adds the variable format, conversionError is outlines.conversionError (above 0, at most 1 em), skipFeatures, productionNames, postFormat (2 or 3) and subroutinize pass as they are, keepGlyphs and removeGlyphs (at most 4096 names of at most 512 bytes) become glyphs (the exported glyphs kept, less the removed), colr, svg and sbix false become excludeTables (COLR with CPAL, SVG, sbix). The group merges key by key over the base's; null removes a key; an empty group is left out of the params. font.compile refuses postFormat 3 and excludeTables with variable output, and so does the profile's export."
 guesses = [
   "A copy made with basedOn writes into a subfolder named after the copy unless `settings` names a folder; the reference's Duplicate would settle it.",
 ]
@@ -2794,20 +2850,22 @@ label = "Export Window Contents…"
 menu = ["File", "Export"]
 shortcut = ""
 kind = "engine"
-params = "{text: display string, format: 'pdf' | 'svg', master?: id or name, layers?: {glyph: layer id}, direction?: 'ltr' | 'rtl' | 'ttb', kerning?: 'none' | 'kerning' | 'locked', lineWidth?: units, edited?: [item index], size?: points per em, path?: path}"
+params = "{text: display string, format: 'pdf' | 'svg', master?: id or name, layers?: {glyph: layer id}, direction?: 'ltr' | 'rtl' | 'ttb', kerning?: 'none' | 'kerning' | 'locked', lineWidth?: units, edited?: [item index], size?: points per em, features?: [tags], script?: tag, language?: tag, instance?: id|name|index, color?: bool, palette?: index, images?: bool, path?: path}"
 area = "proofing"
 milestone = "M13"
 summary = "Writes what an Edit View tab shows as one vector page: PDF gives the filled preview of the text, SVG gives the editing view with nodes, handles and guides, like a vector screenshot."
 ref = "FontLab 8 What's new › Formats (File › Export › Window Contents; Preview panel as PDF)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. The shell owns the tabs, so the command takes the tab's contents (text, master, layer picks, direction, kerning mode, line width, edited glyphs) as parameters and lays the text out as Edit View does; the UI passes the active tab. Without a path the file comes back in the result (the web app and agents). Drawn by the proof writers (glyphcraft_proof::write_vector)."
+notes = "Documented, not yet observed. The shell owns the tabs, so the command takes the tab's contents (text, master, layer picks, direction, kerning mode, line width, edited glyphs) as parameters and lays the text out as Edit View does; the UI passes the active tab. `features`, `script` and `language` shape it through the preview font, `instance` interpolates it, `color` draws colour glyphs in both formats and `images` draws the edited glyphs' placed images in SVG; without them the file holds the outlines only. Without a path the file comes back in the result (the web app and agents). Drawn by the proof writers (glyphcraft_proof::write_vector)."
 guesses = [
   "Only Edit View tabs are exported; the reference's Font View and Preview panel exports are not followed. Exporting a Font View window in the reference would settle whether it is offered there.",
   "The page spans every glyph's advance from the master's descender to its ascender, widened to the outlines, with a tenth of the em around it; an export in the reference would settle the frame.",
   "Without a size, the master's or the font's Point To Unit Ratio sets the scale (the units per em divided by the ratio, kept within 1 to 10000 points per em), else one point per font unit; either way scaled down so no side passes 14400 points.",
   "SVG draws each glyph with a light fill and a thin contour, and nodes, handles and guides on every glyph unless `edited` names some; metric lines, anchors, open paths and the canvas background are left out.",
-  "Feature substitutions active in the tab are not applied: the text is laid out by code point.",
+  "Without `features`, `script` or `language` the text is laid out by code point.",
+  "With `color`, colour glyphs are drawn as Font View cells draw them, a colour layer picked in `layers` as itself, and always in black as the text colour.",
+  "With `images`, the foreground images of the edited glyphs are drawn whether or not Show Image is on in the window, and background images are left out.",
   "Global guides are drawn at every edited glyph's origin, whatever their glyph filter says.",
 ]
 observe = [
@@ -2879,6 +2937,53 @@ observe = [
 ]
 
 [[command]]
+id = "fontView.addEncodingFilter"
+label = "Add Encoding Filter"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path?: path, builtin?: name, name?: string}"
+area = "font-view"
+milestone = "M13"
+summary = "Turns an encoding file or a built-in code page into a list filter that holds the encoding's glyphs in slot order, replacing a list filter of the same name. Reports the slot count and the empty slots, which a list filter cannot hold."
+ref = "FontLab 8 What's new since VI › Glyphs & fonts (Encoding files)"
+status = "docs"
+origin = "fontlab"
+notes = "The engine form of view.filterByEncodingFile, without selecting the filter. A glyph in several slots is listed once; at most 20,000 names."
+
+[[command]]
+id = "font.encodingSlots"
+label = "List Encoding Slots"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path?: path, builtin?: name}"
+area = "font-view"
+milestone = "M13"
+summary = "Lists an encoding's slots as they apply to the font, empty slots kept, with the glyph names the font lacks."
+ref = "FontLab 8 What's new since VI › Glyphs & fonts (Encoding files)"
+status = "docs"
+origin = "fontlab"
+
+[[command]]
+id = "font.compareTable"
+label = "Compare Fonts Table"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{property: name, fonts?: [fontRef], onlyDifferences?: bool, master?: name, from?: number, count?: number}"
+area = "font-view"
+milestone = "M13"
+summary = "Reports one property of every glyph across the open fonts, one value per font, with rows that differ marked, in pages."
+ref = "FontLab 8 What's new › Glyphs & fonts › Font window (Font comparison)"
+status = "docs"
+origin = "fontlab"
+notes = "The engine form of font.compareInTable."
+guesses = [
+  "A master asked for by name is matched exactly in each font, and a font without it is read in its first master; FontLab's comparison mode with fonts of different master sets would settle the pairing.",
+]
+
+[[command]]
 id = "font.compareInTable"
 label = "Compare Fonts in List"
 menu = ["Window"]
@@ -2922,7 +3027,7 @@ summary = "Switches the text preview to a waterfall: the same line repeated at a
 ref = "FontLab 8 What's new › Test & adjust › Previewing and printing (Echo text in waterfall; Optical size toggle)"
 status = "docs"
 origin = "fontlab"
-notes = "Built in M13.69 (`shell/text_preview.rs`, `app/models/text_preview/mod.rs`): the Text Preview shows one line per size with its size above it, from the Edit View tab's text, or Font View's selection while Font View shows, else the first line of the preview text, at most 500 items. Lines are laid out kerned on one line and shaped through the preview font in the shown master. With useOpticalSize and an `opsz` axis, a line draws in the master nearest its size among the masters at the shown master's other coordinates; the masters are not interpolated. Without `on` the command toggles; turning it on opens the Text Preview window."
+notes = "Built in M13.69 (`shell/text_preview.rs`, `app/models/text_preview/mod.rs`): the Text Preview shows one line per size with its size above it, from the Edit View tab's text, or Font View's selection while Font View shows, else the first line of the preview text, at most 500 items. Lines are laid out kerned on one line and shaped through the preview font in the shown master. With useOpticalSize and an `opsz` axis, a line draws in the master nearest its size among the masters at the shown master's other coordinates; the masters are not interpolated in the window. `textPreview.waterfall` gives the lines without a window, each interpolated at its own size. Without `on` the command toggles; turning it on opens the Text Preview window."
 guesses = [
   "Sizes 72, 64, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 6, 5 and 4 points by default, at most 32, each from 4 to 1,000.",
   "Optical size is on by default; the optical-size value of a line is its size in points, kept within the masters' range, and the masters' design coordinates are compared with it as they are.",
@@ -3137,7 +3242,7 @@ summary = "Searches glyph outlines for a drawn shape and optionally replaces eve
 ref = "FontForge dialogs › Finding shapes within glyphs; FontLab 8 What's new › Edit & refine (Edit › Find Outline)"
 status = "docs"
 origin = "fontforge"
-notes = "Documented, not yet observed. Edit › Find Outline… opens the search (pattern glyph, Allow Flipped, Loose End Points, Tolerance); Find All lists the matches in a follow-up dialog whose Replace All takes a replacement glyph. Edit › Replace Outline… opens the same fields with the replacement and runs Replace All directly; its … menu copies the list of matches. Find Next and single Replace are not offered: Replace All is one undo step."
+notes = "Documented, not yet observed. Edit › Find Outline… opens the search (pattern glyph, Allow Flipped, Loose End Points, Tolerance); Find All lists the matches in a follow-up dialog whose Replace All takes a replacement glyph. Edit › Replace Outline… opens the same fields with the replacement and runs Replace All directly; its … menu copies the list of matches. The dialog offers no Find Next or single Replace; the commands give each match an id and replace chosen ones."
 guesses = [
   "The pattern and the replacement are drawn in glyphs of their own and named in the dialog, in place of the reference's two small outline editors; drawing panes inside the dialog would settle it.",
   "Restricting to selected glyphs is the selection itself: the selected glyphs, or every glyph when none is selected; an explicit checkbox would settle it.",
@@ -3149,7 +3254,7 @@ label = "Find Outline…"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{pattern: [path] | patternGlyph: name, glyph? | glyphs?, layer? | layers?, allowFlipped?: bool, endpointsLoose?: bool, tolerance?: number, allowRotated?: false, allowScaled?: false}"
+params = "{pattern: [path] | patternGlyph: name, glyph? | glyphs?, layer? | layers?, allowFlipped?: bool, endpointsLoose?: bool, tolerance?: number, allowRotated?: bool, allowScaled?: bool}"
 area = "path-ops"
 milestone = "M13"
 summary = "Returns every place where the pattern occurs in the glyphs searched, with the transform under which it matched. Matching is point for point, so on-curve points and handles must correspond."
@@ -3159,7 +3264,8 @@ origin = "fontforge"
 notes = "Documented, not yet observed. Searches the unlocked paths of every master layer by default. Closed pattern paths match whole contours; an open pattern path matches a run of nodes inside a contour, its end nodes by position and on-curve status only."
 guesses = [
   "Matching is point for point only, as FontForge documents; shapes that are equal with another point structure do not match (open question 12).",
-  "Matches are found up to translation, and with allowFlipped up to mirroring and half turns; allowRotated and allowScaled are refused until the matcher supports them, which a matcher with rotation and scale would settle.",
+  "allowRotated takes any angle and allowScaled one scale from 0.1 to 10 for both axes; the tolerance is measured in the units of the glyph searched. Observing the reference would settle the range.",
+  "A symmetric closed pattern is matched once per place, at the start that turns and scales it least; a replacement is placed by that transform. Observing a replacement on a turned square would settle it.",
   "A pattern glyph gives its paths per layer id, so each master is searched with its own pattern; the reference's single pattern pane would settle it.",
   "With endpointsLoose, an end node matches when the segment to it points the pattern's way within the tolerance at the pattern's length and is at least as long; the start end node needs the same on-curve status, the last the same kind. Observing the reference on a serif with longer stems would settle it.",
 ]
@@ -3170,14 +3276,14 @@ label = "Replace Outline…"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`)}"
+params = "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`), matches?: [match ids]}"
 area = "path-ops"
 milestone = "M13"
-summary = "Replaces each match of the pattern with the replacement under the same transform. For an open pattern the replacement's first point takes the place of the pattern's first point, so both should span the same distance between their ends."
+summary = "Replaces every match of the pattern, or the matches named by id, with the replacement under the same transform. For an open pattern the replacement's first point takes the place of the pattern's first point, so both should span the same distance between their ends."
 ref = "FontForge dialogs › Finding shapes within glyphs (Replace, Replace All; Limitations)"
 status = "docs"
 origin = "fontforge"
-notes = "Documented, not yet observed. Replace All is one undo step; locked glyphs are skipped and listed; a pattern that mixes open and closed paths, or has several open paths, is refused."
+notes = "Documented, not yet observed. `matches` replaces only the named matches and refuses ids that are no longer found, which serves single Replace. One call is one undo step; locked glyphs are skipped and listed; a pattern that mixes open and closed paths, or has several open paths, is refused."
 guesses = [
   "For an open pattern, the replacement's first node keeps the kind and smoothness of the matched run's first node, and an end node that lands within the tolerance and a grid step of the run's end node takes its exact position so the contour stays joined; observing a replacement with slightly different ends would settle it.",
   "With endpointsLoose, the replacement's end nodes take the positions of the contour's own end nodes, so stems keep their length; the reference's documentation does not say.",
@@ -3317,7 +3423,7 @@ summary = "Attaches a name to a contour, kept in the source. FontLab names nodes
 ref = "FontForge Point menu › Name Contour; FontLab 8 What's new › Edit & refine › Node names"
 status = "docs"
 origin = "fontforge"
-notes = "Documented in the reference user manual; not yet observed in the running app. The name is stored as the path's `com.glyphcraft.contourName` value; the native format keeps it, while carrying it in `.glyphs` and UFO files waits for those writers to store path-level GlyphCraft keys."
+notes = "Documented in the reference user manual; not yet observed in the running app. The name is stored as the path's `com.glyphcraft.contourName` value; the native format keeps it. `.glyphs` and UFO files have no key for it, and saving one reports the names as lost."
 guesses = [
   "An empty name removes the name; the manual does not say how a name is cleared.",
 ]
@@ -3337,6 +3443,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Implemented from the public dialog description only: each closed contour is offset outwards by half the amount (nodes along the bisector of their normals, handles with their nodes), then lcg shifts nodes back so the zones keep their heights, with nodes within the serif height of a zone shifted rigidly. The secondary reference cannot be observed in the trial."
 guesses = [
+  "With counters retain, unlocked anchors and the offsets of unlocked, unaligned components move across with the stems (not outward with the offset); anchor heights stay, as lcg keeps the letter heights. The dialog documentation does not mention anchors or components; the secondary reference on a glyph with a top anchor would settle it.",
   "The offset moves nodes and handles without adding nodes, so curves are only approximately parallel to the original; an outline comparison against the secondary reference would settle how close it must be.",
   "Method auto picks cjk for CJK ideographs, Hangul and kana and lcg for everything else; the secondary reference's documentation on auto would settle it.",
   "Default zones: bottom at the baseline, top at the x-height for lowercase glyphs (by code point, else by the first letter of the name) and the cap height for the rest, serif height 0; the secondary reference's dialog defaults would settle them.",
@@ -3361,6 +3468,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Implemented from the public dialog description only: vertical stems (straight and round) keep their widths, the spaces between and beside them scale, and the advance width follows. The secondary reference cannot be observed in the trial."
 guesses = [
+  "Unlocked anchors and the offsets of unlocked, unaligned components move by the same piecewise map as the outline; an offset moves by the map's effect on it relative to the origin, so a component at the origin stays. A layer of components alone is measured by the outline they draw, and takes the new width unless a component is aligned. The dialog documentation does not mention anchors or components.",
   "The counter add applies only to counters between two stems; the parts of the outline left of the first stem and right of the last (arms, serifs) only scale. The secondary reference on a T would settle it.",
   "A glyph with no vertical stem scales as one piece by the counter scale.",
   "Counters scaled below zero width become zero width.",
@@ -3382,6 +3490,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Implemented from the public dialog description only. `from` defaults to the master's x-height. The secondary reference cannot be observed in the trial."
 guesses = [
+  "Unlocked anchors and the offsets of unlocked components that are not fully aligned move up as the outline does, an offset being mapped like a height. The dialog documentation does not mention anchors or components.",
   "Above the x-height band the outline stretches so the master's ascender stays where it is, and nothing above the ascender moves; the secondary reference on b or h would settle whether ascenders move instead.",
   "Below the serif height nothing moves (descenders included) and the band within the serif height of the x-height shifts rigidly.",
   "The master's x-height metric is not changed; the command changes outlines only.",
@@ -3629,10 +3738,25 @@ summary = "Lists the glyphs that use the given glyph as a component and the glyp
 ref = "FontForge Element menu › Show Dependencies"
 status = "docs"
 origin = "fontforge"
-notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). The component half lists the users of the glyph through other composites, nearest first. The substitution half compiles the font's feature code in memory at the default master and walks the GSUB single, multiple, alternate and ligature rules: a rule leads from each of its input glyphs to each of its output glyphs, so a ligature is listed from every glyph it is made of; chains give depth 2 and more, with `via` and the feature tag. Contextual and chaining lookups are counted in `skippedLookups`, not followed. At most 1000 glyphs are listed. A font that does not compile answers the component half and a note. The window that lists the result with a way to open each glyph is not built yet; the menu item reports the result like any query."
+notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). The component half lists the users of the glyph through other composites, nearest first, and in `attachments` the glyphs that use it as a corner, cap, segment component or brush. The substitution half compiles the font's feature code in memory at the default master and walks the GSUB single, multiple, alternate and ligature rules: a rule leads from each of its input glyphs to each of its output glyphs, so a ligature is listed from every glyph it is made of; chains give depth 2 and more, with `via` and the feature tag. Contextual and chaining lookups are counted in `skippedLookups`, not followed. At most 1000 glyphs are listed. A font that does not compile answers the component half and a note. The window that lists the result with a way to open each glyph is not built yet; the menu item reports the result like any query."
 guesses = [
   "Glyphs that use the glyph through other composites are listed too, with their depth and the glyph they reach it through, nearest first; the reference's documentation does not say whether nested references are shown.",
 ]
+
+[[command]]
+id = "glyph.related"
+label = "List Related Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name}"
+area = "font-view"
+milestone = "M13"
+summary = "Lists a glyph's alternates, the components it is built from, the glyphs built from it and the characters connected to it by Unicode decomposition."
+ref = "Fontra reference › Editor › Panels › Related glyphs & characters"
+status = "docs"
+origin = "fontra"
+notes = "The data of the palette.relatedGlyphs panel, whose guesses apply."
 
 [[command]]
 id = "file.revertGlyph"
@@ -3651,6 +3775,7 @@ notes = "Documented in the secondary reference's manual, not yet observed. Glyph
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
+  "A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.",
 ]
 
 [[command]]
@@ -4082,7 +4207,7 @@ milestone = "M13"
 summary = "Edits one glyph of one strike pixel by pixel, with the scaled outline shown behind as a guide. Only the bitmap is editable here; the outline and grid are overlays."
 ref = "FontForge main views › Bitmap View"
 status = "docs"
-notes = "Written in M13.64, not yet built: the dock panel `bitmapEditor` (`crates/ui/src/panels/bitmap_editor.rs`, view model `crates/ui/src/app/models/bitmap_editor.rs`), shown as a window by `window.bitmapEditor`. A top row with the glyph and strike, the bitmap at its actual size (one screen pixel a pixel), the Magnify, Pencil, Line, Shift and Hand tools, Outline and Grid switches, Recalculate (`bitmap.regenerateGlyphs` on this glyph and strike) and Strike Properties (`dialog.strikeProperties`); in a grey strike the Shades palette; then a pixel canvas over the strike's line band and advance, the default master's outline scaled to the strike behind the pixels. The canvas sizes its pixels to fit the window until Magnify or `view.setBitmapEditor {pixelSize}` sets their size. Its context menu (X.fix105) holds the rectangle and ellipse tools, outlined and filled, the flips and turns (`bitmap.transform` on this glyph), Set Width (`dialog.bitmapWidth`; off in a font with outlines) and Fit in Window. Each stroke is one `bitmap.setPixels` (`crates/ui/src/shell/bitmap_editor.rs`, rules in `crates/tools/src/bitmap.rs`). Not built: the pointer position and drag distance readout and the pointer tool (selecting a region of pixels). The glyph's own pixels are drawn; bitmaps it places by reference are not. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Written in M13.64, not yet built: the dock panel `bitmapEditor` (`crates/ui/src/panels/bitmap_editor.rs`, view model `crates/ui/src/app/models/bitmap_editor.rs`), shown as a window by `window.bitmapEditor`. A top row with the glyph and strike, the bitmap at its actual size (one screen pixel a pixel), the Magnify, Pencil, Line, Shift and Hand tools, Outline and Grid switches, Recalculate (`bitmap.regenerateGlyphs` on this glyph and strike) and Strike Properties (`dialog.strikeProperties`); in a grey strike the Shades palette; then a pixel canvas over the strike's line band and advance, the default master's outline scaled to the strike behind the pixels. The canvas sizes its pixels to fit the window until Magnify or `view.setBitmapEditor {pixelSize}` sets their size. Its context menu (X.fix105) holds the rectangle and ellipse tools, outlined and filled, the flips and turns (`bitmap.transform` on this glyph), Set Width (`dialog.bitmapWidth`; off in a font with outlines) and Fit in Window. Each stroke is one `bitmap.setPixels` (`crates/ui/src/shell/bitmap_editor.rs`, rules in `crates/tools/src/bitmap.rs`). Not built in the window: the pointer position and drag distance readout and the Select tool (`bitmapSelect`, which `glyphcraft_tools::bitmap_driver` runs without a window). The glyph's own pixels are drawn; bitmaps it places by reference are not. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 guesses = [
   "The tool palette and the Shades palette sit in the editor window's top rows rather than floating beside it; the secondary reference's Bitmap View would show where they live.",
@@ -4146,7 +4271,7 @@ milestone = "M13"
 summary = "Sets and clears single pixels in a bitmap glyph. In a grey strike it paints with the current grey level, chosen from the shades palette or picked from the canvas."
 ref = "FontForge main views › Bitmap View (Pencil; Anti-aliased glyphs)"
 status = "docs"
-notes = "Written in M13.64, not yet built: `glyphcraft_tools::bitmap` (`crates/tools/src/bitmap.rs`) holds the stroke, the shell runs it (`crates/ui/src/shell/bitmap_editor.rs`). The press decides the state: a pixel holding the drawing level is cleared, any other takes the drawing level; every pixel passed over, with the run between pointer samples filled in, takes that state. The stroke previews while the button is down and ends as one `bitmap.setPixels` undo step. Alt with a press in a grey strike picks the level under the pointer and draws nothing. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Written in M13.64, not yet built: `glyphcraft_tools::bitmap` (`crates/tools/src/bitmap.rs`) holds the stroke, the shell runs it (`crates/ui/src/shell/bitmap_editor.rs`). The press decides the state: a pixel holding the drawing level is cleared, any other takes the drawing level; every pixel passed over, with the run between pointer samples filled in, takes that state. The stroke previews while the button is down and ends as one `bitmap.setPixels` undo step. Alt with a press in a grey strike picks the level under the pointer and draws nothing. `BitmapDriver` (`crates/tools/src/bitmap_driver.rs`) holds the same press, level pick, preview and cancel rules for a caller without a window. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 guesses = [
   "In a grey strike a press on a pixel of another level paints the drawing level rather than clearing it; only a pixel already at the drawing level is cleared. Clicking a mid-grey pixel in the secondary reference would settle it.",
@@ -4184,7 +4309,7 @@ milestone = "M13"
 summary = "Repositions the entire bitmap of the glyph relative to its origin. The ordinary pointer tool, by contrast, selects a rectangular region to move or copy and nudges it with the arrow keys."
 ref = "FontForge main views › Bitmap View (Four-arrow; Pointer)"
 status = "docs"
-notes = "Written in M13.64, not yet built (`crates/tools/src/bitmap.rs`): the drag sets the bitmap's `origin` by the whole pixels the pointer moved, previewed while it moves; a drag back to its start changes nothing and leaves no undo step. A glyph without a bitmap is not moved. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Written in M13.64, not yet built (`crates/tools/src/bitmap.rs`): the drag sets the bitmap's `origin` by the whole pixels the pointer moved, previewed while it moves; a drag back to its start changes nothing and leaves no undo step. A glyph without a bitmap is not moved. `BitmapDriver` (`crates/tools/src/bitmap_driver.rs`) runs the drag without a window. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 
 [[tool]]
@@ -4413,7 +4538,7 @@ milestone = "M13"
 summary = "Writes the chosen strikes as BDF files, embeds them in the exported TrueType or OpenType font, or writes a bitmap-only font in an sfnt wrapper. The reference also writes Windows FON and FNT, Mac NFNT and Palm formats."
 ref = "FontForge dialogs › Generate Font › Bitmap Formats"
 status = "docs"
-notes = "Built in M13.55b (`crates/engine/src/cmd/bitmap_strikes.rs`) for BDF and PCF, written by `crates/io-bitmap`, and TeX PK (M13.55f; format `pk`, the default for a path ending in `.pk` or `.<dpi>pk`): `path` names the file of one strike, `destination` a folder that gets one file per strike. `embedded` and `otb` built in M13.55c on `crates/tables/src/embedded_bitmaps.rs`, which writes `EBDT` and `EBLC` version 2 in the layout fontTools compiles (checked byte for byte against fontTools 4.66 on a two-strike test): image format 1 (small metrics, byte-aligned rows, the model's own layout at 1, 2, 4 and 8 bits), index subtables of format 3, or 1 when the images span more than 64 KiB, a new subtable where more than 8 glyphs without a bitmap lie between two with one, flags 1 (horizontal metrics) and zero vertical line metrics. `embedded` writes the strikes into `font` (a TrueType or OpenType file; default: the open font compiled as TrueType), replacing its bitmap tables, and maps bitmaps to glyph ids by name, else by the glyph's code point through `cmap`. `otb` compiles the open font as TrueType and keeps `head hhea hmtx maxp cmap name OS/2 post`, with a zero-length `glyf`, a short `loca` of zeros, a version 1.0 `maxp` with only the glyph count and `maxZones` 1, and the strikes, as the secondary reference's page on bitmap-only sfnts describes for X11 `.otb` files. Refused: a strike above 255 ppem and a bitmap whose size, offsets or advance do not fit small glyph metrics (one byte each). Documented, not yet checked against files the secondary reference writes. The secondary reference does not list PCF among its export formats; we write it because the reader and writer exist. M13.55e adds `pcf.gz` (one file per strike, like `pcf`), `fnt` (a Windows FNT version 3 file per strike, see the `fnt` format row; what it leaves out is listed in the file's `warnings`) and `fon` (every chosen strike in the one Windows FON file `path` names; `destination` is refused). Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). Documented, not yet checked in the secondary reference."
+notes = "Built in M13.55b (`crates/engine/src/cmd/bitmap_strikes.rs`) for BDF and PCF, written by `crates/io-bitmap`, and TeX PK (M13.55f; format `pk`, the default for a path ending in `.pk` or `.<dpi>pk`), each file's `warnings` naming the glyphs PK leaves out (no code, or an earlier glyph's) and those PCF writes without their code (above U+FFFF, or an earlier glyph's): `path` names the file of one strike, `destination` a folder that gets one file per strike. `embedded` and `otb` built in M13.55c on `crates/tables/src/embedded_bitmaps.rs`, which writes `EBDT` and `EBLC` version 2 in the layout fontTools compiles (checked byte for byte against fontTools 4.66 on a two-strike test): image format 1 (small metrics, byte-aligned rows, the model's own layout at 1, 2, 4 and 8 bits), index subtables of format 3, or 1 when the images span more than 64 KiB, a new subtable where more than 8 glyphs without a bitmap lie between two with one, flags 1 (horizontal metrics) and zero vertical line metrics. `embedded` writes the strikes into `font` (a TrueType or OpenType file; default: the open font compiled as TrueType), replacing its bitmap tables, and maps bitmaps to glyph ids by name, else by the glyph's code point through `cmap`. `otb` compiles the open font as TrueType and keeps `head hhea hmtx maxp cmap name OS/2 post`, with a zero-length `glyf`, a short `loca` of zeros, a version 1.0 `maxp` with only the glyph count and `maxZones` 1, and the strikes, as the secondary reference's page on bitmap-only sfnts describes for X11 `.otb` files. Refused: a strike above 255 ppem and a bitmap whose size, offsets or advance do not fit small glyph metrics (one byte each). Documented, not yet checked against files the secondary reference writes. The secondary reference does not list PCF among its export formats; we write it because the reader and writer exist. M13.55e adds `pcf.gz` (one file per strike, like `pcf`), `fnt` (a Windows FNT version 3 file per strike, see the `fnt` format row; what it leaves out is listed in the file's `warnings`) and `fon` (every chosen strike in the one Windows FON file `path` names; `destination` is refused). Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). Documented, not yet checked in the secondary reference."
 origin = "fontforge"
 guesses = [
   "Files written to a folder are named after the family and the strike, `Family-12.bdf`, or `Family-12@4.bdf` for a grey strike; the secondary reference's file names for several strikes would settle it.",
@@ -4476,6 +4601,100 @@ guesses = [
   "The advance follows the outline when a bitmap is edited or regenerated, not at once when the glyph's width changes; the secondary reference's bitmap view after a width change would settle it.",
 ]
 
+[[tool]]
+id = "bitmapSelect"
+label = "Bitmap Select"
+shortcut = ""
+group = "bitmap"
+gestures = [
+  "drag from outside the selection: select the rectangle of pixels from press to release",
+  "click outside the selection: drop the selection",
+  "drag inside the selection: move its pixels; with Alt, copy them",
+  "arrow keys: move the selected pixels by one, by ten with Shift",
+  "Delete: clear the selection",
+]
+area = "color"
+milestone = "M13"
+summary = "Selects a rectangle of a bitmap glyph's pixels to move, copy, nudge or clear."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "docs"
+notes = "`BitmapDriver` (`crates/tools/src/bitmap_driver.rs`) runs it without a window: a drag previews `bitmap.editRegion` and ends as one undo step, Escape gives it up. The Bitmap Glyph Editor window does not offer it."
+origin = "fontforge"
+guesses = [
+  "A moved or copied pixel drawn over another keeps the darker level, and blank pixels of the selection draw nothing; dropping a selection over pixels in the reference would settle it.",
+  "A click outside the selection drops it, and Escape drops it when no drag is under way.",
+]
+
+[[command]]
+id = "bitmap.editRegion"
+label = "Edit Pixel Region"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike: {ppem: number, depth?: number}, rect: {x, y, width, height}, op: \"move\" | \"copy\" | \"clear\" | \"flipH\" | \"flipV\", dx?: number, dy?: number}"
+area = "color"
+milestone = "M13"
+summary = "Moves, copies, clears or flips a rectangle of a bitmap glyph's own pixels."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`. Each Select tool edit is one call."
+origin = "fontforge"
+guesses = [
+  "A flip mirrors the selected rectangle, not the box of its lit pixels.",
+]
+
+[[command]]
+id = "bitmap.copyRegion"
+label = "Copy Pixel Region"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike: {ppem: number, depth?: number}, rect: {x, y, width, height}} → {glyph, strike, depth, at, width, height, rows}"
+area = "color"
+milestone = "M13"
+summary = "Query returning a rectangle of a bitmap glyph's pixels as rows of text."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`. The caller keeps the rows; no clipboard is touched."
+origin = "fontforge"
+
+[[command]]
+id = "bitmap.pasteRegion"
+label = "Paste Pixel Region"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike: {ppem: number, depth?: number}, rows: [string], at: [x, y], depth?: number}"
+area = "color"
+milestone = "M13"
+summary = "Draws rows of pixels over a bitmap glyph at a position."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`."
+origin = "fontforge"
+guesses = [
+  "A level darker than the strike holds is clamped to its darkest rather than scaled from the depth it was copied at.",
+]
+
+[[command]]
+id = "bitmap.toolList"
+label = "Bitmap Tools"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {tools: [{tool, id, label}]}"
+area = "color"
+milestone = "M13"
+summary = "Query listing the Bitmap Glyph Editor's pixel tools."
+ref = "FontForge main views › Bitmap View"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`."
+origin = "fontforge"
+
 [[behavior]]
 id = "bitmap.references"
 area = "color"
@@ -4483,12 +4702,13 @@ milestone = "M13"
 summary = "A bitmap glyph may be composed of references to other bitmap glyphs of the same strike, and building an accented composite can create the bitmap references together with the outline components."
 ref = "FontForge main views › Bitmap View (Bitmap references); FontForge Element menu › Build Accented Glyph"
 status = "docs"
-notes = "Built in M13.63: a strike glyph stores its references (`crates/model/src/strike.rs`, `BitmapReference`: the drawn glyph and a pixel offset of its origin), set with `bitmap.setPixels` `references`. The model refuses a reference to the glyph itself, references that lead back to a glyph, chains more than 8 deep, more than 64 references on one glyph, more than 4,096 bitmaps drawn for one glyph, and a drawn-in bitmap over 1,024 pixels a side. `bitmap.exportStrikes` draws references into the pixels, since the bitmap file formats and our `EBDT` writer hold pixels only; a pixel drawn twice takes the darker level. Renaming a glyph renames the references to it; deleting it or removing its bitmap removes them. Building an accented composite does not yet make bitmap references. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Built in M13.63: a strike glyph stores its references (`crates/model/src/strike.rs`, `BitmapReference`: the drawn glyph and a pixel offset of its origin), set with `bitmap.setPixels` `references`. The model refuses a reference to the glyph itself, references that lead back to a glyph, chains more than 8 deep, more than 64 references on one glyph, more than 4,096 bitmaps drawn for one glyph, and a drawn-in bitmap over 1,024 pixels a side. `bitmap.exportStrikes` draws references into the pixels, since the bitmap file formats and our `EBDT` writer hold pixels only; a pixel drawn twice takes the darker level. Renaming a glyph renames the references to it; deleting it or removing its bitmap removes them. When Create Composite (on the first master), Add Glyphs or Add to Font builds a composite, every strike holding a bitmap for each part gives it a bitmap of references, each offset by the component's offset scaled to the strike and rounded. A glyph with lit pixels of its own keeps them, and a scaled, turned or slanted component or references the strike would refuse leave the strike as it was; Create Composite and both adding commands list these in `warnings`. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 guesses = [
   "Where a reference overlaps the glyph's own pixels or another reference, the darker level wins.",
   "References are drawn in on export rather than written as composite bitmaps (`EBDT` formats 8 and 9).",
   "A reference names a glyph by name, and a reference to a bitmap that is later removed draws nothing until it is removed too.",
+  "A new composite keeps a bitmap with lit pixels of its own and replaces a blank one; bitmaps follow only the first master's components.",
 ]
 
 # =====================================================================================================
@@ -4718,7 +4938,7 @@ guesses = [
   "An unencoded glyph named after a renamed glyph plus a suffix is renamed with it (uni0041.sc to A.sc); the reference's documentation does not say, and renaming such a font in it would settle it.",
   "Renamed glyphs keep their code points and their places in the glyph order, and when a code point is named twice in a list the first name counts.",
   "A glyph with several code points is renamed by its first code point only, and keeps its name when the list does not name that one; renaming such a glyph in the reference would settle it.",
-  "With updateReferences (the default) components, metrics keys, kerning, groups and the glyphOrder parameter follow the new names, as Rename Glyph does.",
+  "With updateReferences (the default) components, metrics keys, kerning, groups and the glyphOrder parameter follow the new names, as Rename Glyph does; without it they keep the old names and the reply lists them in `stillUsed`.",
   "A glyph created from a bare name carries no code point, even when its name is a standard one (Agrave), as the brief for creating unencoded glyphs says; the reference's Create Named Glyphs may encode it, and running it on a list with Agrave would settle it.",
   "createMissing creates glyphs for all bare names of the list whatever `glyphs` says, and the new glyphs sit where the default sort key puts them.",
 ]
@@ -4821,6 +5041,7 @@ origin = "fontforge"
 notes = "Documented, not yet observed. One action per call. show returns the sub-font's glyphs in CID order and changes nothing; narrowing Font View to them is the shell's part and not built yet. private sets a sub-font's hinting values in its PrivateDict under the UFO font-info names tx writes there (postscriptBlueValues, postscriptBlueScale, postscriptBlueShift, postscriptBlueFuzz, ExpansionFactor seen in tx 4.0 output). The menu item opens dialog.editCidSubfonts (M7.35), which adds, removes and sets the supplement; show and private have no field in it."
 guesses = [
   "An inserted font's glyphs whose names the font already has get .001, .002… (references inside the inserted font follow), code points the font already uses are dropped, and exporting glyphs take CIDs after the highest; the documentation does not say how name and code point clashes are resolved.",
+  "A font whose units per em differ from the CID-keyed font's is refused as a sub-font, not scaled; inserting a 2048-unit font into a 1000-unit one in the secondary reference would settle it.",
   "An inserted font needs as many masters as the font, matched in order.",
   "Removing a sub-font removes its glyphs, and is refused when glyphs that stay use one of them as a component, or when it is the last sub-font.",
   "A new sub-font is named after the inserted font's family name without spaces, or FD followed by its index for a blank one, with -1, -2… when taken.",
@@ -5069,7 +5290,7 @@ notes = "The data source of the Space Center window, which reads the text throug
 guesses = [
   "Tracking adds the same number of units after every glyph of a line but the last, and the beam measures each glyph's sidebearings at one height of the drawn layer, as the window shows them; nothing in the reference's documentation describes either beyond the option names.",
   "Without `width` the query lays the text out on lines without wrapping (only `\\n` and line breaks end a line), because wrapping depends on the window's width; `kern` is the kerning the layout applies between a glyph and the one before it.",
-  "`width` wraps with the text layout's line breaking (after the last space that fits, else before the glyph that overflows), which is what the window's wrapping of left-to-right lines does; the window cuts right-to-left lines from their right end, so a right-to-left line can wrap differently.",
+  "`width` cuts rows as the window does: after the last glyph `space` that fits, which may hang past the width, else before the glyph that overflows; right-to-left rows are cut from the right end, where the text starts. How the secondary reference wraps is not documented.",
 ]
 
 [[command]]
@@ -5250,7 +5471,7 @@ origin = "robofont"
 notes = "Documented in the reference's public manual, not yet observed. The glyph text difference returns at most 20000 lines; a longer one is listed cut, with textTruncated and a warning. The comparison is three-way by model equality (the document, the font as last read or written, the file), so the document's own unsaved edits are never offered as changes; items both sides changed are marked conflict. M12's source diff can replace the model comparison when it lands. A review that leaves nothing out refreshes the document's stamp, so file.save writes without asking; after a refusal file.save refuses until force: true. The menu item is dialog.externalChanges."
 guesses = [
   "The document's own unsaved edits are kept and never listed, so Update All merges rather than reloads; the manual speaks of taking the incoming change, and a document with unsaved edits in the reference settles whether it keeps them.",
-  "Font-level data is grouped into nine parts (info, axes, masters, instances, kerning, features, groups, glyph order, other), each accepted whole; the manual mentions font-level data without saying how finely it is split.",
+  "Font-level data is grouped into ten parts (info, axes, masters, instances, kerning, features, groups, glyph order, bitmap strikes, other), each accepted whole; the manual mentions font-level data without saying how finely it is split.",
   "Glyph data apart from the layers (code points, export, kerning groups, metadata) is one item per glyph, beside one item per changed layer; changing a glyph's code point in a UFO while it is open in the reference settles how it is listed.",
 ]
 
@@ -5262,7 +5483,7 @@ summary = "While a file-per-glyph source is open, the application watches it for
 ref = "RoboFont reference › External Changes window"
 status = "docs"
 origin = "robofont"
-notes = "Documented in the reference's public manual, not yet observed. The check compares each open document's stamp (file count, total size, newest modification time of its files) with the one it had when last read or written; it reads no file and runs only when the window regains focus. A change already asked about is not asked about again until the files change once more. The web app has no files and never prompts."
+notes = "Documented in the reference's public manual, not yet observed. The check compares each open document's stamp (file count, total size, newest modification time of its files) with the one it had when last read or written; it reads no file and runs only when the window regains focus. A change already asked about is not asked about again until the files change once more. For a front end built on crates/host, services::Host::tick does the check as the focus is gained and returns one notice per state of the files, with the review's report; it waits while a drag or preview runs. file.changedOnDisk lists the changed documents at any time. The web app has no files and never prompts."
 guesses = [
   "Every source with a file is watched, single-file sources (.glyphs, .glyphcraft, .designspace) and compiled fonts included, not only file-per-glyph sources; the manual names UFOs only.",
   "A file that is only touched (same content) refreshes the stamp without a prompt; touching an open UFO in the reference settles it.",
@@ -5468,7 +5689,7 @@ summary = "Holds compiled fonts to draw against. The glyph for the character bei
 ref = "Fontra reference › Editor › Panels › Reference font; Glyph editor appearance (Reference font)"
 status = "docs"
 origin = "fontra"
-notes = "Documented, not yet observed. GlyphCraft's Palette section has a path field with Add, the list of reference fonts (click selects, a button removes), a Show switch, and the character and language fields; every control runs view.setReferenceFont."
+notes = "Documented, not yet observed. GlyphCraft's Palette section has a path field with Add, the list of reference fonts (click selects, a button removes), a Show switch, and the character and language fields; every control runs view.setReferenceFont. Headless, `font.referenceGlyph` gives the glyph to draw."
 guesses = [
   "Fonts are added by typing or pasting a path; dropping files onto the section is not built. The reference app's drop behaviour would settle whether anything else happens on drop.",
   "The list keeps at most 16 fonts and loads only the selected one; the reference app does not document a limit.",
@@ -5487,7 +5708,7 @@ summary = "Adds a compiled font file as a reference and toggles the background d
 ref = "Fontra reference › Editor › Panels › Reference font"
 status = "docs"
 origin = "fontra"
-notes = "Documented, not yet observed. The window runs it from the Reference Font panel (Fontra has it as a panel, not a menu item); it always takes parameters, so it has no menu row. The font is read through the same reading code and limits as File › Open, read-only and never part of the document. The glyph is found by the custom character when one is set, else by the edited glyph's first code point, else by the edited glyph's name; it is drawn as an outline at the edited glyph's origin, scaled from the reference font's units per em to the edited font's."
+notes = "Documented, not yet observed. The window runs it from the Reference Font panel (Fontra has it as a panel, not a menu item); it always takes parameters, so it has no menu row. The font is read through the same reading code and limits as File › Open, read-only and never part of the document. The glyph is found by the custom character when one is set, else by the edited glyph's first code point, else by the edited glyph's name; it is drawn as an outline at the edited glyph's origin, scaled from the reference font's units per em to the edited font's. Headless, `font.referenceGlyph` finds and scales the same glyph."
 guesses = [
   "The language code picks a glyph named like the found one plus .locl and the code in capitals (A.loclTRK for TRK); applying the reference font's own locl substitutions through the shaper would settle what the reference app does.",
   "Adding a path selects that font and turns the display on; the reference app's panel would settle whether adding also shows it.",
@@ -5496,6 +5717,26 @@ guesses = [
 ]
 observe = [
   "In Fontra, drop a compiled font on the Reference font panel, type a character in the custom character field and a language code such as 'tr', and note which glyph is drawn behind the edited one and in what colour.",
+]
+
+[[command]]
+id = "font.referenceGlyph"
+label = "Describe Reference Glyph"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: path, glyph: name, character?: string, language?: string} → {found: name | null, outline, width, unitsPerEm}"
+area = "drawing"
+milestone = "M13"
+summary = "Query returning the glyph of a reference font to draw behind a glyph of the edited font: its outline as SVG path data and its advance width, both scaled to the edited font's units per em, with the reference font's own units per em. Our own command."
+ref = "Fontra reference › Editor › Panels › Reference font"
+status = "inferred"
+origin = "fontra"
+own = true
+notes = "`crates/engine/src/cmd/reference_font.rs`. The glyph is chosen as for `view.setReferenceFont`, from the reference font's default master with components resolved. The path is a read parameter, so automation roots apply."
+guesses = [
+  "The last 8 fonts read are kept for the session, and a font is read again when its file's size or modification time changes (for a folder source, those of the files in it; for a designspace, those of the designspace file alone).",
+  "A character, or an edited glyph's code point, that the reference font does not map finds nothing, even when the reference font has a glyph of the same name.",
 ]
 
 [[panel]]
@@ -5509,7 +5750,7 @@ summary = "Shows what is connected to the current glyph in both directions, from
 ref = "Fontra reference › Editor › Panels › Related glyphs & characters"
 status = "docs"
 origin = "fontra"
-notes = "Documented, not yet observed. The engine query is `glyphcraft_engine::cmd::related::related_glyphs`; components count on every layer of the glyph."
+notes = "Documented, not yet observed. The query is `glyph.related`; components count on every layer of the glyph."
 guesses = [
   "A glyph's base name is the part of its name before the first dot, and alternates are the other glyphs with the same base name; the reference's documentation does not define the suffix rule.",
   "The used-as-component section lists direct users only; Show Dependencies lists the nested ones.",
@@ -5855,7 +6096,7 @@ ref = "FontLab 8 What's new › Test & adjust › Actions"
 status = "inferred"
 notes = "GlyphCraft: crates/engine/src/cmd/actions_plan.rs, from the Actions window (crates/ui/src/dialogs/actions/mod.rs: `scope_glyphs`, `scope_layers`, `build_steps`). The window's state (shown glyph and layer, Font View selection, visible layers) is given in the parameters. A command that takes `layers` gets them in one step; with every master and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; any other runs once. With asSet the glyphs and layers are placeholders and a scope without glyphs is no error."
 guesses = [
-  "Without a shown layer the active layer is the default master's layer, or the master the `master` parameter names; the window uses the master it shows.",
+  "Without a shown layer the active layer is the default master's layer, or the master the `master` parameter names; the window uses the master it shows. The shown layer is taken for the shown glyph only, also when nothing is selected and it stands for the selection.",
   "`visible` adds the layers of the scope's glyphs that are marked visible, after the active layer, unless `visibleLayers` names them.",
 ]
 
@@ -5894,4 +6135,52 @@ own = true
 notes = "Rows stack from y 0 downwards, each a line height tall at its size (one row per line, or per size in a waterfall); x runs from the row's visual left end at that size. Within `grip` points (default 6) of an edge grabs that margin; the left edge wins where both are near."
 guesses = [
   "A press grabs a margin within 6 points of the glyph's edge, about a node's size on screen.",
+]
+
+[[command]]
+id = "commands.help"
+label = "Get Command Help"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{id: string} \u2192 {label, help, shortcut, menu, enabled, reason?, host?: true}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "The help of one command, engine or window: its label, its text from spec/help.toml, its shortcut and menu, and whether it can run."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+
+[[command]]
+id = "selection.morePanels"
+label = "List More Info Panels"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{front?: \"fontView\"|\"editView\"|\"text\", selection?: {points?, segments?, shapes?, components?, anchors?, guides?}, tool?: string} \u2192 {panels: [id]}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "The panels repeated Edit \u203a More Info walks for the window in front, the tool and the selection, as ids of spec/panels.toml."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+guesses = [
+  "From Font View: Font Info, the inspector, Selection Info. In Edit View: the panel of the TrueType or measurement tool, then those of the selected nodes, guides, anchors and components, then the info box and Selection Info. The reference app would settle the order.",
+]
+
+[[setting]]
+id = "guides.powerGuideKinds"
+label = "Power guide kinds"
+kind = "string"
+section = "Guides"
+values = "local, global, metric, zone"
+area = "guides-metrics"
+milestone = "M13"
+summary = "Which kinds of line may take power-guide links: glyph guides, font-level guides, metric lines and alignment zones."
+ref = "FontLab 7 manual › Power Guides (Cautions)"
+status = "docs"
+origin = "fontlab"
+notes = "A text listing the kinds, separated by commas; all four by default. It limits new links (`guide.makePowerGuide`, `guide.addPowerGuides`); links already made keep working."
+guesses = [
+  "All kinds take links by default, and the setting does not turn off links already made.",
 ]

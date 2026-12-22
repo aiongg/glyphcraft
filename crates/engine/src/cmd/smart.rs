@@ -5,7 +5,7 @@
 //! Properties are matched by name everywhere: the poles on the smart glyph's layers and the values
 //! stored on its components name the property they belong to.
 
-use glyphcraft_model::smart::MAX_SMART_POLE_LAYERS;
+use glyphcraft_model::smart::{MAX_SMART_POLE_LAYERS, is_smart_glyph};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, MAX_PART_PROPERTIES, PartProperty, Shape, SmartPole, SmartValue};
 use serde_json::{Value, json};
 
@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Smart Properties",
             [],
             None,
-            "{glyph: name} the glyph's properties and, for every layer, the pole it holds for each property → {glyph, smart: bool (the glyph has properties), properties: [{name, min, max, toggle}], layers: [{id, name, master, poles: [{property, pole: \"min\" | \"max\"}]}]} (`toggle`: the range runs from 0 to 1, an on/off switch)",
+            "{glyph: name} the glyph's properties and, for every layer, the pole it holds for each property → {glyph, smart: bool (the glyph has properties), canBeSmart: bool (it counts as a smart glyph with or without properties: it has some, its name starts with `_smart.` or `_part.`, or it is a CJK radical or a Hangul Jamo), properties: [{name, min, max, toggle}], layers: [{id, name, master, poles: [{property, pole: \"min\" | \"max\"}]}]} (`toggle`: the range runs from 0 to 1, an on/off switch)",
             has_doc,
             list_properties
         )
@@ -181,7 +181,7 @@ fn add_property(s: &mut Session, p: &Value) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let name = match property_name(&p, "name")? {
         Some(name) => name.to_string(),
-        None => s.font()?.glyph(&glyph).map(|g| new_property_name(&g)).ok_or_else(|| no_glyph(&p, &glyph))?,
+        None => s.font()?.glyph(&glyph).map(|g| new_property_name(g)).ok_or_else(|| no_glyph(&p, &glyph))?,
     };
     let min = p.opt_f64("min")?.unwrap_or(DEFAULT_MIN);
     let max = p.opt_f64("max")?.unwrap_or(DEFAULT_MAX);
@@ -398,8 +398,9 @@ fn set_layer_pole(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let i = find_layer(&p, font, g, &key)?;
             let layer = g.layers.get(i).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{key}`")))?;
-            if pole.is_some() && layer.info.attrs.smart_poles.is_empty() {
-                let poles = g.layers.iter().filter(|l| l.master == layer.master && !l.info.attrs.smart_poles.is_empty()).count();
+            // A master layer counts as soon as its master has a mapped layer.
+            if pole.is_some() && layer.info.attrs.smart_poles.is_empty() && !layer.is_master_layer() {
+                let poles = glyphcraft_model::smart::pole_layers(g, &layer.master).count();
                 if poles >= MAX_SMART_POLE_LAYERS {
                     return Err(p.bad(format!("master `{}` already has {MAX_SMART_POLE_LAYERS} smart layers in glyph `{glyph}`", layer.master)));
                 }
@@ -449,6 +450,7 @@ fn toggle_pole(s: &mut Session, p: &Value) -> Result<Value> {
 fn list_properties(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("smartGlyph.listProperties", p)?;
     let name = p.str("glyph")?;
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let g = font.glyph(name).ok_or_else(|| no_glyph(&p, name))?;
     let properties: Vec<Value> = g.info.parts.iter().map(property_json).collect();
@@ -460,7 +462,13 @@ fn list_properties(s: &mut Session, p: &Value) -> Result<Value> {
             json!({"id": l.id, "name": layer_name(font, l), "master": l.master, "poles": poles})
         })
         .collect();
-    Ok(json!({"glyph": g.name, "smart": !g.info.parts.is_empty(), "properties": properties, "layers": layers}))
+    Ok(json!({
+        "glyph": g.name,
+        "smart": !g.info.parts.is_empty(),
+        "canBeSmart": is_smart_glyph(g, &data),
+        "properties": properties,
+        "layers": layers,
+    }))
 }
 
 // ── Components ──────────────────────────────────────────────────────────────────────────────────

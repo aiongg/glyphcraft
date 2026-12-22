@@ -12,17 +12,22 @@ mod all_masters;
 mod anchor;
 mod anchor_context;
 mod annotation;
+mod appearance;
 mod attributes;
 pub(crate) mod audit;
 mod autohint;
 mod autohint_font;
+mod autohint_marks;
 mod autohint_reference;
 mod autohint_report;
 mod autohint_tt;
+mod autohint_tt_font;
 mod availability;
 mod axes;
+mod axis_refs;
 pub mod background;
 pub mod bitmap_edit;
+mod bitmap_region;
 mod bitmap_strikes;
 mod bitmap_view;
 mod cell_marks;
@@ -71,6 +76,8 @@ mod features_io;
 pub mod features_targets;
 mod file;
 mod file_picker;
+pub mod file_questions;
+#[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
 mod files_store;
 pub mod filter;
@@ -90,6 +97,7 @@ mod glyph_set;
 pub mod glyph_sources;
 mod glyph_sources_query;
 pub mod guide;
+mod help;
 mod hint_describe;
 mod hint_display;
 mod hint_import;
@@ -122,7 +130,9 @@ mod layer;
 mod layers;
 pub mod layers_menu;
 pub mod layers_rows;
+mod licences;
 mod loss_report;
+mod master_refs;
 pub mod masters;
 mod match_masters;
 mod measure;
@@ -146,6 +156,7 @@ pub mod preview_line;
 mod project;
 mod recent;
 mod recovery;
+mod reference_font;
 mod result_notice;
 mod sample_strings;
 mod scale_upm;
@@ -168,6 +179,9 @@ mod targets;
 mod text;
 mod text_preview;
 mod text_preview_find;
+mod text_preview_fonts;
+mod text_preview_picture;
+mod text_preview_waterfall;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
@@ -175,6 +189,7 @@ mod vertical_metrics;
 mod widths;
 pub(crate) use widths::color_layers_follow_master;
 // M12: whole-file tools and the audit services; file plumbing in `file_io`.
+mod audit_config_file;
 mod audit_fix_binary;
 mod audit_fix_glyph;
 mod audit_fix_info;
@@ -197,6 +212,7 @@ mod glyph_order_file;
 mod instance;
 mod layout_file;
 mod merge_file;
+mod merge_masters;
 mod metrics_report;
 mod optimize;
 mod outlines_file;
@@ -217,6 +233,7 @@ mod actions_plan;
 mod attach_cap;
 mod attach_clipboard;
 mod attach_segment;
+mod attachment_match;
 mod attributes_clipboard;
 mod autokern;
 mod autospace;
@@ -246,6 +263,7 @@ pub mod external_changes;
 mod file_helpers;
 mod find_outline;
 mod geometry_helpers;
+mod glyph_artwork;
 mod glyph_outlines;
 mod kerning_audit;
 pub mod layer_display;
@@ -283,6 +301,7 @@ use serde_json::Value;
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
+pub(crate) use self::text_preview_fonts::note_export;
 use crate::params::TargetKind;
 use crate::{Result, Session};
 
@@ -343,6 +362,10 @@ pub struct CommandInfo {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
+    /// `[{name, optional, type, alternative?, choices?, default?}]` from the params doc; only in detailed listings.
+    /// The command's text in `spec/help.toml`; only in detailed listings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub help: Option<&'static str>,
     /// `[{name, optional, type, choices?, default?}]` from the params doc; only in detailed listings.
     #[serde(rename = "paramKeys", skip_serializing_if = "Option::is_none")]
     pub param_keys: Option<Vec<serde_json::Value>>,
@@ -401,15 +424,17 @@ impl CommandSpec {
             writes_files: self.writes_files,
             enabled: e.is_ok(),
             disabled_reason: e.err(),
+            help: None,
             param_keys: None,
             result_keys: None,
             input_schema: None,
         }
     }
 
-    /// [`CommandSpec::info`] with the parameter keys, result keys and JSON Schema read from the params doc.
+    /// [`CommandSpec::info`] with the help text, and the parameter keys, result keys and JSON Schema read from the params doc.
     pub fn info_detailed(&self, s: &Session) -> CommandInfo {
         let mut info = self.info(s);
+        info.help = crate::help::text(self.id);
         let doc = crate::params_doc::parse(self.params);
         info.param_keys = Some(doc.param_keys_json());
         info.result_keys = Some(doc.result_keys_json());
@@ -456,6 +481,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     file::specs,
     recent::specs,
     loss_report::specs,
+    file_questions::specs,
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
@@ -492,6 +518,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile::specs,
     meta::specs,
     command_search::specs,
+    help::specs,
     session::specs,
     inspect::specs,
     layer::specs,
@@ -506,6 +533,9 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     measure_line::specs,
     text_preview::specs,
     text_preview_find::specs,
+    text_preview_fonts::specs,
+    text_preview_picture::specs,
+    text_preview_waterfall::specs,
     bitmap_view::specs,
     dimensions::specs,
     node::specs,
@@ -519,6 +549,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     crash_reports::specs,
     file_versions::specs,
     settings::specs,
+    appearance::specs,
+    licences::specs,
     shortcuts::specs,
     sharing::specs,
     glyph_info::specs,
@@ -598,9 +630,11 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hint_preview::specs,
     autohint::specs,
     autohint_tt::specs,
+    autohint_tt_font::specs,
     autohint_report::specs,
     autohint_font::specs,
     autohint_reference::specs,
+    reference_font::specs,
     palette::specs,
     palette_dark::specs,
     color_layer::specs,
@@ -616,11 +650,13 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_order_file::specs,
     bitmap_strikes::specs,
     bitmap_edit::specs,
+    bitmap_region::specs,
     metrics_report::specs,
     convert_file::specs,
     subset::specs,
     instance::specs,
     merge_file::specs,
+    merge_masters::specs,
     transform_file::specs,
     optimize::specs,
     dehint::specs,
@@ -667,6 +703,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     attach_cap::specs,
     component_describe::specs,
     layer_display::specs,
+    glyph_artwork::specs,
     glyph_outlines::specs,
     display_aids::specs,
     display_strings::specs,

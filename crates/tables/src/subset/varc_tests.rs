@@ -511,3 +511,135 @@ fn an_unused_variation_store_is_kept_empty() {
     assert_ne!(at, 0);
     assert_eq!(&varc[at..at + 12], [0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0]);
 }
+
+/// A VARC table without lists: `coverage` and one record of `components` components of glyph 4.
+fn one_record(coverage: &[u8], components: usize) -> Vec<u8> {
+    let record: Vec<u8> = (0..components).flat_map(|_| component(4, None, None, None, None, None)).collect();
+    let mut bytes = 0x0001_0000u32.to_be_bytes().to_vec();
+    for at in [24, 0, 0, 0, 24 + coverage.len() as u32] {
+        bytes.extend(at.to_be_bytes());
+    }
+    bytes.extend(coverage);
+    bytes.extend(1u32.to_be_bytes());
+    bytes.push(4);
+    bytes.extend(1u32.to_be_bytes());
+    bytes.extend((record.len() as u32 + 1).to_be_bytes());
+    bytes.extend(record);
+    bytes
+}
+
+#[test]
+fn a_large_record_that_every_glyph_shares_is_refused_quickly() {
+    // Coverage format 2, one range per glyph, each at coverage index 0: 20,000 glyphs share one
+    // record of 100,000 components, 2 billion component visits from a table of 420 KB.
+    let glyphs = 20_000u16;
+    let mut coverage = vec![0, 2];
+    coverage.extend(glyphs.to_be_bytes());
+    for g in 0..glyphs {
+        [g, g, 0].iter().for_each(|v| coverage.extend(v.to_be_bytes()));
+    }
+    let bytes = one_record(&coverage, 100_000);
+    let started = std::time::Instant::now();
+    let mut varc = super::Varc::parse(&bytes).unwrap();
+    let err = (0..u32::from(glyphs)).find_map(|g| varc.component_glyphs(g).err()).expect("refused");
+    assert!(matches!(err, crate::TablesError::TooLarge { limit: super::MAX_COMPONENT_VISITS, .. }), "{err}");
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn regions_and_delta_set_lists_shared_by_many_offsets_are_charged_for_each_copy() {
+    // 1,000 regions at one offset, each naming 10,000 axes, used by one delta set list.
+    let (regions, axes) = (1_000usize, 10_000usize);
+    let mut store = vec![0, 1];
+    let list_at = 12usize;
+    let region_at = 4 + 4 * regions;
+    let region_len = 2 + 4 * axes + 8;
+    let data_at = list_at + region_at + region_len;
+    store.extend((list_at as u32).to_be_bytes());
+    store.extend([0, 1]);
+    store.extend((data_at as u32).to_be_bytes());
+    store.extend((regions as u32).to_be_bytes());
+    (0..regions).for_each(|_| store.extend((region_at as u32).to_be_bytes()));
+    store.extend((axes as u16).to_be_bytes());
+    (0..axes).for_each(|_| store.extend((2 + 4 * axes as u32).to_be_bytes()));
+    store.extend([0; 8]);
+    assert_eq!(store.len(), data_at);
+    store.push(1);
+    store.extend((regions as u16).to_be_bytes());
+    (0..regions as u16).for_each(|r| store.extend(r.to_be_bytes()));
+    store.extend((3 + 2 * regions as u32 + 4).to_be_bytes());
+    store.extend(index2(&[vec![0]]));
+
+    // At offset 4: an offset of 0 means that there is no store.
+    let mut table = vec![0; 4];
+    table.extend(&store);
+    let d = super::Data::new(super::TAG, &table);
+    let used = std::collections::BTreeSet::from([0]);
+    let Err(err) = super::subset_store(&d, 4, &used, &mut super::MAX_VARC_BYTES.clone()) else { panic!("copied") };
+    assert!(matches!(err, crate::TablesError::TooLarge { limit: super::MAX_STORE_REFERENCES, .. }), "{err}");
+}
+
+/// fontTools' `test_scale_upem_varComposite` (`scaleUpem_test.py`, MIT License): the values of
+/// the `VARC` table in `varc-ac00-ac01-500upem.ttx`, which this crate's TTX dump has no form for.
+#[test]
+fn corpus_varc_scales_to_the_values_of_the_expected_dump() {
+    let path = corpus().join("fonttools/Tests/ttLib/data/varc-ac00-ac01.ttf");
+    if !path.is_file() {
+        eprintln!("skipped: no corpus at {}", path.display());
+        return;
+    }
+    let input = read(&std::fs::read(path).unwrap(), 0).unwrap();
+    let options = crate::transform::TransformOptions { units_per_em: Some(500), ..Default::default() };
+    let scaled = crate::transform::transform(&input, &options).unwrap();
+    let mut varc = super::Varc::parse(scaled.get(*b"VARC").unwrap()).unwrap();
+    let records: Vec<usize> = varc.records.values().copied().collect();
+    // Each record's components: translation and the two variation indices.
+    let mut got = Vec::new();
+    let mut used = std::collections::BTreeSet::new();
+    for i in records {
+        for c in varc.record(i).unwrap().iter() {
+            let mut words = c.transform.chunks(2).map(|w| i16::from_be_bytes([w[0], w[1]]));
+            let x = if c.flags & (1 << 4) != 0 { words.next() } else { None };
+            let y = if c.flags & (1 << 5) != 0 { words.next() } else { None };
+            got.push((i, x, y, c.axis_values_var, c.transform_var));
+            used.extend([c.axis_values_var, c.transform_var]);
+        }
+    }
+    assert_eq!(
+        got,
+        [
+            (0, None, None, NO, NO),
+            (0, None, None, NO, NO),
+            (1, None, None, NO, NO),
+            (1, None, None, NO, NO),
+            (1, None, None, NO, NO),
+            (2, Some(-5), Some(12), 0, 1),
+            (3, Some(-6), None, NO, NO),
+            (4, Some(-5), Some(24), 2, 3),
+            (5, Some(-3), None, 4, NO),
+            (6, Some(53), Some(-231), 5, 6),
+        ]
+    );
+    let mut budget = super::MAX_VARC_BYTES;
+    let (store, _) = super::subset_store(&varc.d, varc.store_at, &used, &mut budget).unwrap();
+    let store = store.unwrap();
+    assert_eq!(store.datas.len(), 1);
+    let items: Vec<Vec<i32>> = store.datas[0]
+        .items
+        .iter()
+        .map(|item| {
+            let count = super::packed_count(&varc.d, item).unwrap();
+            crate::transform::tuples::read_deltas(item, 0, count).unwrap().0
+        })
+        .collect();
+    let expected: [&[i32]; 7] = [
+        &[0, -327, 0, 1704, 0, 0, 0, 0, 0],
+        &[0, 0, 0, 8, 0, 0],
+        &[-295, -327, 0, 1092, 273, 393, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        &[0, 0, 0, 6, 0, 0],
+        &[-964, 0, 406, 0, 16384, 0, 0, 0, 0],
+        &[-328, 0, 2185, 0, 1546, 0, 0, 0, 0],
+        &[0, -5, -26, 0, 0, 0],
+    ];
+    assert_eq!(items, expected);
+}

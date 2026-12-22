@@ -163,6 +163,10 @@ fn static_entry(compiler: &ExportedNames, title: &str, out: &mut Entry, options:
 fn variable_entry(compiler: &ExportedNames, out: &mut Entry, options: &Options) -> std::result::Result<(), CompileError> {
     let made = compiler.variable_setting(out.index, options)?;
     out.file_name = made.file_stem;
+    match crate::export_steps::setting_folder(compiler.font(), Some(out.index)) {
+        Ok(folder) => out.folder = folder.map(|f| f.to_string_lossy().into_owned()),
+        Err(e) => out.warnings.push(e.to_string()),
+    }
     out.postscript_name = made.info.name(6);
     out.classes = Some((made.info.weight_class, made.info.width_class));
     out.selection = made.info.selection.bits();

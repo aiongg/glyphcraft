@@ -72,7 +72,7 @@ fn summary(doc: &Document, page: usize) -> String {
     let mut n = [0usize; 7];
     for it in &doc.pages[page].items {
         let k = match it {
-            Item::Glyph { .. } => 0,
+            Item::Glyph { .. } | Item::Art { .. } => 0,
             Item::Line { .. } => 1,
             Item::Rect { .. } => 2,
             Item::Point { .. } => 3,
@@ -334,6 +334,27 @@ fn scale_stretches_the_glyphs_and_their_advances() {
     assert_eq!(a.outline.bounds.map(|b| (b[0], b[2], b[3])), Some((120.0, 1080.0, 700.0)));
     let bad = ProofOptions { scale: Some([0.0, 1.0]), ..sheet(Sheet::GlyphGrid) };
     assert!(proof(&font[0], 0, &bad).is_err());
+}
+
+#[test]
+fn a_stretched_text_keeps_its_kerning_in_proportion() {
+    let mut f = model("Kern", ABC);
+    Arc::make_mut(&mut f.features).features.push(Snippet { name: "kern".into(), code: "pos A B -100;".into(), ..Default::default() });
+    let font = vec![compile_ttf(&f, &Options::default()).unwrap().bytes];
+    let step = |scale: Option<[f64; 2]>| {
+        let options = ProofOptions { scale, glyphs: vec!["A".into(), "B".into()], ..sheet(Sheet::Text { text: String::new() }) };
+        let at = origins(&layout(&font, &options), 0);
+        at[1][0] - at[0][0]
+    };
+    assert!((step(Some([2.0, 1.0])) - 2.0 * step(None)).abs() < 1e-6, "{} and {}", step(Some([2.0, 1.0])), step(None));
+}
+
+#[test]
+fn page_groups_share_the_proofs_page_limit() {
+    let font = vec![ttf("Groups", ABC)];
+    let group: Vec<String> = ["A", "B", "I"].iter().map(|s| s.to_string()).collect();
+    let options = ProofOptions { page_groups: vec![group; crate::MAX_PAGES / 3 + 1], ..sheet(Sheet::GlyphPerPage) };
+    assert!(proof(&font[0], 0, &options).unwrap_err().to_string().contains("pages"));
 }
 
 #[test]

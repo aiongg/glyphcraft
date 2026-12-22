@@ -26,6 +26,8 @@ pub const MAX_TTX_ELEMENTS: usize = 50_000_000;
 /// about 1.6 GB on a 64-bit target and 1 GB on a 32-bit one (wasm), whose 4 GB address space
 /// needs room for the rest.
 pub const MAX_TTX_TREE_BYTES: usize = if usize::BITS >= 64 { 3 << 30 } else { 3 << 29 };
+/// Most attributes one element of a TTX input may have; `ttx` writes at most a dozen.
+pub const MAX_TTX_ATTRIBUTES: usize = 256;
 /// Most files one TTX dump split into one file per table may name.
 pub const MAX_TTX_PARTS: usize = MAX_TABLES;
 /// Most glyph files the parts of one TTX dump split by glyph may name.
@@ -33,6 +35,13 @@ pub const MAX_TTX_GLYPH_PARTS: usize = MAX_GLYPHS;
 /// Largest text dump (TTX or JSON) written for one call, in bytes: the text, plus an estimate
 /// of the element tree the JSON form is built from.
 pub const MAX_TTX_OUTPUT: usize = 1 << 30;
+/// Most items (glyph ids of coverage and class tables, glyphs of substitutions, points and deltas
+/// of variations) one text dump may decode. Parts of a table can overlap, so a small table can ask
+/// for far more work than its size. An item that is written takes some 25 bytes of text, so a dump
+/// within [`MAX_TTX_OUTPUT`] whose items are all written stays below this.
+pub const MAX_TTX_WORK: usize = MAX_TTX_OUTPUT / 16;
+/// Longest glyph name a text dump takes from a `CFF ` table, in bytes: what a `post` table can hold.
+pub const MAX_GLYPH_NAME: usize = 255;
 /// Most `cmap` mappings a text dump reads, summed over every subtable record (a subtable that
 /// several records share counts once per record).
 pub const MAX_TTX_CMAP_ENTRIES: usize = 1 << 23;
@@ -46,6 +55,16 @@ pub const MAX_LIST_LINE: usize = 1_024;
 pub const MAX_SUBSET_TEXT: usize = 16 << 20;
 /// Most code points in one selection (every Unicode scalar value and surrogate).
 pub const MAX_CODE_POINTS: usize = 1_114_112;
+/// The last code point of Unicode.
+pub const LAST_CODE_POINT: u32 = 0x10_FFFF;
+
+/// Whether a `cmap` mapping is of a Unicode code point. A format 12 or 13 group may claim any
+/// 32-bit range, which the reader walks in full; its code points come in rising order, so
+/// `take_while` with this ends the walk.
+pub(crate) fn in_unicode<G>(mapping: &(u32, G)) -> bool {
+    mapping.0 <= LAST_CODE_POINT
+}
+
 /// Deepest nesting of contextual lookups followed by the layout closure.
 pub const MAX_LOOKUP_NESTING: usize = 64;
 /// Most records, offsets and glyphs a `GSUB`, `GPOS` or `GDEF` table may expand to when a tool

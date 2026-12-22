@@ -43,6 +43,11 @@ flag.
 
 Rules:
 
+- An axis edit brings along everything that names the axis, in its own undo step. By name: `Axis
+  Location`, `Virtual Master`, a designspace's rules and axis subsets. By tag: `Axis Mappings`, the
+  STAT parameters, cross-axis mappings, interpolation curves, component locations. By order:
+  locations, intermediate coordinates, alternate ranges, `Local Interpolation`. Feature code that
+  names the tag is reported, not changed.
 - The predefined list holds the registered OpenType axes and axes proposed for registration. The
   chapter does not print the list.
 - A private axis takes any name and a tag of four capital letters, e.g. `SWLN`
@@ -86,8 +91,8 @@ What interpolates: outlines, and by implication everything else an instance need
 anchors, component placement, vertical metrics, kerning, named stems and number values). Only
 "outlines and metrics" is stated in this chapter (`masters.metricsInterpolate`, inferred).
 GlyphCraft's static instances also interpolate each layer's guides (a named guide matches by
-name, unnamed ones by index), the `place` numbers of its hints and its annotations' positions,
-each only where every weighted master has a counterpart; otherwise the heaviest master's are kept
+name, guides sharing a name in their order, unnamed ones by index), the `place` numbers of its
+hints and its annotations' positions, each only where every weighted master has a counterpart; otherwise the heaviest master's are kept
 unchanged. fontmake carries none of these into an instance, so no oracle checks the rule.
 
 The Font Info chapter adds a per-font choice between two interpolation models for static
@@ -128,9 +133,9 @@ Variable font settings:
 - They accept whole-font parameters such as filters, glyph removal and added features. A
   parameter that breaks compatibility is an export error
   (`variableFontSetting.wholeFontParameters`).
-- `Disable Masters` (names separated by comma + space) removes masters from that export; axes the
+- `Disable Masters` (names, or ids, separated by comma + space) removes masters from that export; axes the
   remaining masters do not vary on disappear (`variableFontSetting.disableMasters`,
-  `axes.unusedAxesDropped`).
+  `axes.unusedAxesDropped`). A renamed master is renamed in the list.
 
 Turning instances back into sources:
 
@@ -247,9 +252,11 @@ Rules:
 - It must be compatible with the layers it interpolates with
   (`intermediateLayer.mustBeCompatible`, inferred).
 - Reverting to a plain backup layer: `layers.clearIntermediate` (inferred).
-- Export: affects that glyph only (`intermediateLayer.sparseInExport`). Components pointing at a
-  glyph with intermediate layers are decomposed in variable export by default (appendix parameter
-  Decompose Brace Layers).
+- Export: affects that glyph only (`intermediateLayer.sparseInExport`). A variable font or a set of
+  interpolatable masters takes up to 1,024 intermediate locations; at each one only the glyphs with
+  a layer there, the composites that take them in and what those are built from are drawn.
+  Components pointing at a glyph with intermediate layers are decomposed in variable export by
+  default (appendix parameter Decompose Brace Layers).
 
 Data read and written: per layer, an optional list of per-axis coordinates where each entry is a
 number or "inherit".
@@ -307,7 +314,9 @@ Rules:
 Export:
 
 - Static: the instance uses the alternate layers when its location is inside the range
-  (`alternateLayer.staticExport`).
+  (`alternateLayer.staticExport`). The alternate shape interpolates from its own layers, master and
+  intermediate, and a master layer where it has none; intermediate layers of the normal shape do
+  not count there (guess).
 - Variable: a feature variation switches the glyph inside the range. The feature is set by
   `Feature for Feature Variations`; `rvrn` is a common choice
   (`alternateLayer.variableExport`). Features run at different stages of shaping depending on
@@ -604,6 +613,21 @@ Consequences for the compiler:
 - Designspace 5 also allows discrete axes (a list of values, no interpolation). The reference has
   no such notion: its 0–1 Italic axis is continuous. Import must accept discrete axes; export
   never needs them.
+- A variable font covers one value of every discrete axis, with that value's masters, instances
+  and rules; interpolation never crosses a discrete axis. A font with discrete axes and no
+  variable font setting gives one variable font per combination of values
+  (`Family-VF-ital0`), as designspaceLib names them after the document.
+- A `<variable-font>`'s `<axis-subsets>` are applied from the kept document: an axis left out
+  is pinned at its default, `uservalue` pins it there, and `userminimum`, `userdefault` and
+  `usermaximum` narrow it. Pinned axes are not in `fvar` or `avar`; `STAT` keeps every axis,
+  with the values the variable font ships, as fontTools' `buildVFStatTable` does. A
+  cross-axis mapping that names a pinned axis, or a value a narrowed axis no longer reaches, is
+  left out with a warning. A narrowed limit that cuts masters off and has none on it is
+  refused: the master it needs is not interpolated.
+- Static instances, interpolated layers, the compatibility check, Match Masters and Show
+  Source Influence also stay inside one sub-space: an instance uses the masters with its
+  discrete values (the default where it states none), a value the axis does not list is
+  refused with the list, and layers in different sub-spaces need not be compatible.
 
 Not mapped with confidence: HOI data (no designspace construct; see open questions), and the
 exact STAT formats the reference emits.
@@ -647,7 +671,7 @@ the check in the reference app that would settle it.
 7. Value given to existing masters, instances and special layers when an axis is added; what
    happens to them when an axis is removed or reordered.
    **Guess:** 0 on a new axis (intermediate layers inherit); removal drops the coordinate;
-   reordering permutes every list.
+   reordering permutes every list, `Local Interpolation` values included.
 8. Contents of the predefined axis list.
    **Ours:** the registered OpenType axes (ital, opsz, slnt, wdth, wght) plus the axes the
    registry lists as proposed (`font.axes.listPredefined` returns them); a guess on the extra

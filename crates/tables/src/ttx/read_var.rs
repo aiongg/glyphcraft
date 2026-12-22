@@ -31,7 +31,7 @@ pub(crate) fn read_table_with(element: &Element, ctx: &ReadContext, font: &SfntF
         "MVAR" => *b"MVAR",
         _ => return Ok(None),
     };
-    let data = super::read_otdata::build::compile_layout(&element.name, element, ctx, font)?;
+    let data = super::read_otdata::compile(&element.name, element, ctx, font)?;
     Ok(Some((tag, data)))
 }
 
@@ -493,6 +493,8 @@ pub(crate) fn gvar(element: &Element, ctx: &ReadContext, font: &SfntFont, glyf: 
     let shared: Vec<Vec<u8>> = uses.into_iter().take(0x1000).filter(|(_, n)| *n > 1).map(|(c, _)| c).collect();
     let indices: HashMap<Vec<u8>, usize> = shared.iter().enumerate().map(|(i, c)| (c.clone(), i)).collect();
     let mut glyphs: Vec<Vec<u8>> = Vec::with_capacity(order.len());
+    // A glyph order that repeats a name compiles its variations each time.
+    let mut size = 0usize;
     for name in order {
         let tuples: Vec<&Tuple> = glyph_index.get(name).and_then(|&i| by_glyph.get(i)).map(|(_, ts)| ts.iter().collect()).unwrap_or_default();
         if tuples.is_empty() {
@@ -512,6 +514,10 @@ pub(crate) fn gvar(element: &Element, ctx: &ReadContext, font: &SfntFont, glyf: 
         o.bytes(&data);
         if (to_data + count(data.len())) % 2 != 0 {
             o.bytes(&[0]);
+        }
+        size = size.saturating_add(o.0.len());
+        if size > crate::limits::MAX_SFNT {
+            return Err(TablesError::TooLarge { what: "the 'gvar' table", limit: crate::limits::MAX_SFNT });
         }
         glyphs.push(o.0);
     }

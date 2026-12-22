@@ -13,7 +13,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_interp::compat::{self, MismatchKind};
+use glyphcraft_interp::compat::{self, Crossing, MismatchKind};
 use glyphcraft_interp::designspace::{Designspace, Location, Placement, Space, UserLocation};
 use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
 use glyphcraft_interp::mapping::{self, MappingEdit};
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Designspace",
             [],
             None,
-            "{variableFontSetting?: id|name|index} the designspace of the font, or of one variable font setting (its disabled masters left out) → {setting: {index, name}|null, axes: [{tag, name, hidden, internal: {minimum, default, maximum}, external: {minimum, default, maximum}, mapping: [{external, internal}]}], origin: {id, name}|null, masters: [{id, name, index, location, external}], virtualMasters: [{name, location}], instances: [{index, name, exports, location, external, placement: \"inside\"|\"extrapolated\"}], settings: [{index, name}], intermediateLayers: [glyph], alternateLayers: [glyph], warnings: [string], problems: [{code, message, masters: [id], instances: [index], axis: tag|null}]}. `problems` are the whole font's, whatever the setting: shared locations, axes without a range, an origin a variable font cannot start from, masters every setting leaves out, extrapolated instances",
+            "{variableFontSetting?: id|name|index} the designspace of the font, or of one variable font setting (its disabled masters left out) → {setting: {index, name}|null, axes: [{tag, name, hidden, internal: {minimum, default, maximum}, external: {minimum, default, maximum}, mapping: [{external, internal}]}], origin: {id, name}|null, masters: [{id, name, index, location, external}], virtualMasters: [{name, location}], instances: [{index, name, exports, location, external, placement: \"inside\"|\"extrapolated\"}], settings: [{index, name}], intermediateLayers: [glyph], alternateLayers: [glyph], warnings: [string], problems: [{code, message, masters: [id], instances: [index], axis: tag|null, glyph: name|null, layers: [id]}]}. `problems` are the whole font's, whatever the setting: shared locations, axes without a range, an origin a variable font cannot start from, masters every setting leaves out, extrapolated instances, instances exported twice under one name and location, intermediate layers outside the axes or where another source of the glyph is, alternate layer sets without a layer under some master; `glyph` and `layers` name those of a problem with layers",
             has_doc,
             describe_designspace
         ),
@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Master Compatibility",
             [],
             None,
-            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}]}]}; `glyphs` lists the glyphs with a mismatch or a warning",
+            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. Layers that match as stored are compared again with their corners, caps, segment components and brushes fitted as an export fits them; a difference there is a mismatch of kind `attachment` (`attachment`: corner, cap, segment or brush, `glyph`, the host `shape` and `node`, `difference`). `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string}]}; `glyphs` lists the glyphs with a mismatch, a warning or a crossing",
             has_doc,
             check_compatibility
         ),
@@ -285,6 +285,28 @@ fn has_special_layers(g: &glyphcraft_model::Glyph) -> bool {
     g.layers.iter().any(|l| !l.info.attrs.axis_rules.is_empty() || (!l.is_master_layer() && !l.info.attrs.coordinates.is_empty()))
 }
 
+/// Each combination of the discrete axes' values with the masters that interpolate there; empty
+/// for a font without discrete axes.
+fn sub_spaces_json(font: &Font, warnings: &mut Vec<String>) -> Vec<Value> {
+    if !glyphcraft_interp::regions::has_discrete_axes(font) {
+        return Vec::new();
+    }
+    let combinations = glyphcraft_interp::regions::discrete_combinations(font);
+    let locations = glyphcraft_interp::regions::sub_space_locations(font);
+    let (Ok(combinations), Ok(locations)) = (combinations, locations) else {
+        warnings.push("the discrete axes have too many combinations of values to list".to_string());
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(combinations.len());
+    for (values, at) in combinations.iter().zip(&locations) {
+        let values: Map<String, Value> = values.iter().filter_map(|&(i, v)| Some((font.axes.get(i)?.tag.clone(), json!(v)))).collect();
+        let masters: Vec<&str> =
+            font.masters.iter().filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location)).map(|m| m.id.as_str()).collect();
+        out.push(json!({"values": values, "masters": masters}));
+    }
+    out
+}
+
 fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("interpolation.describeDesignspace", p)?;
     let font = s.font()?;
@@ -327,7 +349,17 @@ fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
     for (i, inst) in font.instances.iter().enumerate().take(MAX_INSTANCES) {
         let name = target::instance_name(inst);
         if inst.kind.as_deref() == Some("variable") {
-            settings.push(json!({"index": i, "name": name}));
+            let mut entry = json!({"index": i, "name": name});
+            if let Value::Object(m) = &mut entry {
+                match Designspace::for_setting(font, i) {
+                    Ok(part) => {
+                        let ranges: Map<String, Value> = part.axes().iter().map(|a| (a.tag.clone(), range_json(&a.external))).collect();
+                        m.insert("axisSubset".into(), Value::Object(ranges));
+                    }
+                    Err(e) => warnings.push(format!("variable font setting `{name}`: {e}")),
+                }
+            }
+            settings.push(entry);
             continue;
         }
         match ds.instance_location(font, i) {
@@ -373,11 +405,13 @@ fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
         Some(m) => json!({"id": m.id, "name": m.name}),
         None => Value::Null,
     };
+    let sub_spaces = sub_spaces_json(font, &mut warnings);
     Ok(json!({
         "setting": setting_json,
         "axes": axes,
         "origin": origin,
         "masters": masters,
+        "subSpaces": sub_spaces,
         "virtualMasters": virtual_masters,
         "instances": instances,
         "settings": settings,
@@ -395,7 +429,7 @@ fn problems_json(font: &Font) -> Vec<Value> {
         .map(|p| {
             let masters: Vec<&str> = p.masters.iter().filter_map(|&i| font.masters.get(i)).map(|m| m.id.as_str()).collect();
             let axis = p.axis.and_then(|i| font.axes.get(i)).map(|a| a.tag.as_str());
-            json!({"code": p.code, "message": p.message, "masters": masters, "instances": p.instances, "axis": axis})
+            json!({"code": p.code, "message": p.message, "masters": masters, "instances": p.instances, "axis": axis, "glyph": p.glyph, "layers": p.layers})
         })
         .collect()
 }
@@ -411,6 +445,9 @@ fn mismatch_json(font: &Font, m: &Mismatch) -> Value {
         MismatchKind::ComponentGlyph { shape, a, b } => json!({"kind": "componentGlyph", "shape": shape, "a": a, "b": b}),
         MismatchKind::AnchorCount { a, b } => json!({"kind": "anchorCount", "a": a, "b": b}),
         MismatchKind::AnchorName { name } => json!({"kind": "anchorName", "name": name}),
+        MismatchKind::Attachment { kind, glyph, shape, node, difference } => {
+            json!({"kind": "attachment", "attachment": kind, "glyph": glyph, "shape": shape, "node": node, "difference": difference.to_string()})
+        }
     };
     if let Some(o) = v.as_object_mut() {
         o.insert("layerA".into(), json!(m.layer_a));
@@ -418,6 +455,10 @@ fn mismatch_json(font: &Font, m: &Mismatch) -> Value {
         o.insert("message".into(), json!(m.describe(font)));
     }
     v
+}
+
+fn crossing_json(c: &Crossing) -> Value {
+    json!({"layerA": c.layer_a, "layerB": c.layer_b, "shapeA": c.shape_a, "shapeB": c.shape_b, "order": c.order, "score": c.score})
 }
 
 fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
@@ -449,6 +490,8 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
     let mut incompatible = Vec::new();
     let mut reports = Vec::new();
     for name in &names {
+        let mut crossings = Vec::new();
+        let mut skipped = None;
         let (ok, mismatches, warnings) = match GlyphSources::of(font, &ds, name) {
             Ok(mut sources) => {
                 if !include_special {
@@ -456,6 +499,10 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
                     sources.alternates.clear();
                 }
                 let c = compat::check_glyph(font, &sources, &scope);
+                match compat::crossings(font, &sources, &scope) {
+                    Ok(found) => crossings = found.iter().map(crossing_json).collect(),
+                    Err(why) => skipped = Some(why),
+                }
                 let warnings: Vec<Value> = c
                     .warnings
                     .iter()
@@ -469,8 +516,12 @@ fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
         if !ok {
             incompatible.push(name.clone());
         }
-        if !ok || !mismatches.is_empty() || !warnings.is_empty() {
-            reports.push(json!({"glyph": name, "ok": ok, "mismatches": mismatches, "warnings": warnings}));
+        if !ok || !mismatches.is_empty() || !warnings.is_empty() || !crossings.is_empty() || skipped.is_some() {
+            let mut report = json!({"glyph": name, "ok": ok, "mismatches": mismatches, "warnings": warnings, "crossings": crossings});
+            if let (Some(why), Some(o)) = (skipped, report.as_object_mut()) {
+                o.insert("crossingsSkipped".into(), json!(why));
+            }
+            reports.push(report);
         }
     }
     Ok(json!({
@@ -612,9 +663,22 @@ fn remove_point(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"axis": tag, "points": points_json(&points)}))
 }
 
+/// An axis's mapping points as the mapping commands read them.
+struct MappingPoints<'f> {
+    tag: String,
+    /// The axis's place in the font's list.
+    axis: usize,
+    /// The font as the mapping edit sees it.
+    base: Cow<'f, Font>,
+    /// `setting`, `font` or `implied`.
+    source: &'static str,
+    /// `(external, internal)` in external order.
+    points: Vec<(f64, f64)>,
+}
+
 /// The axis `axis` names, the font as the mapping edit sees it, and the axis's points with where they come from:
 /// the setting's own Axis Mappings, the font's, or the map the font implies.
-fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<(String, usize, Cow<'f, Font>, &'static str, Vec<(f64, f64)>)> {
+fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<MappingPoints<'f>> {
     let tag = p.str("axis")?.to_string();
     let axis = font.axes.iter().position(|a| a.tag == tag).ok_or_else(|| p.bad(format!("the font has no axis `{tag}`")))?;
     let setting = opt_setting(p, font)?;
@@ -625,13 +689,13 @@ fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<(String, usize, Cow<
         Some((_, points)) => (if own { "setting" } else { "font" }, points),
         None => ("implied", glyphcraft_model::axes::mapping(&base, axis).into_pairs()),
     };
-    Ok((tag, axis, base, source, points))
+    Ok(MappingPoints { tag, axis, base, source, points })
 }
 
 fn list_points(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("axisMappings.points", p)?;
-    let (tag, _, _, source, points) = mapping_points(&p, s.font()?)?;
-    Ok(json!({"axis": tag, "source": source, "points": points_json(&points)}))
+    let m = mapping_points(&p, s.font()?)?;
+    Ok(json!({"axis": m.tag, "source": m.source, "points": points_json(&m.points)}))
 }
 
 /// Where a new point goes on the internal axis: halfway between the point at `selected` and the next one (the one
@@ -654,7 +718,7 @@ fn suggest_point(s: &mut Session, p: &Value) -> Result<Value> {
     let max = i64::try_from(glyphcraft_interp::MAX_MAPPING_POINTS).unwrap_or(i64::MAX);
     let selected = p.opt_int("selected", 0, max)?.and_then(|i| usize::try_from(i).ok()).unwrap_or(0);
     let font = s.font()?;
-    let (tag, axis, base, _, points) = mapping_points(&p, font)?;
+    let MappingPoints { tag, axis, base, points, .. } = mapping_points(&p, font)?;
     if selected > 0 && selected >= points.len() {
         return Err(p.bad(format!("there is no point {selected}: the axis has {} points", points.len())));
     }

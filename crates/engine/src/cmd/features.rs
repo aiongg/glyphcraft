@@ -363,11 +363,6 @@ fn auto_context(s: &Session, p: &Params) -> Result<AutoContext> {
     AutoContext::from_font(s.font()?, &data, None).map_err(|e| feature_error(p, e))
 }
 
-/// Some generator may write an entry named `name`.
-fn generatable(name: &str) -> bool {
-    auto::generators().iter().any(|g| g.names().contains(&name))
-}
-
 /// The entries of the active document's last compile that have errors, when it read the font
 /// as it is now.
 fn entries_with_errors(s: &Session) -> HashSet<EntryRef> {
@@ -463,7 +458,7 @@ fn add(s: &mut Session, p: &Params, label: &str, kind: EntryKind, name: String, 
     if automatic && code.is_some() {
         return Err(p.bad("an automatic entry gets its code from Update: give `code` or `automatic: true`, not both"));
     }
-    if automatic && !generatable(&name) {
+    if automatic && !auto::is_generated(kind, &name) {
         return Err(p.bad(format!("no automatic code exists for the {} `{name}`: add it without `automatic`", kind_name(kind))));
     }
     if let Some(code) = &code {
@@ -677,7 +672,7 @@ fn set_automatic(s: &mut Session, raw: &Value) -> Result<Value> {
     let f = &s.font()?.features;
     let entry = entry_param(&p, f)?;
     let name = snippet(&p, f, entry)?.name.clone();
-    if automatic && !generatable(&name) {
+    if automatic && !auto::is_generated(entry.kind, &name) {
         return Err(p.bad(format!("no automatic code exists for the {} `{name}`: it is always written by hand", kind_name(entry.kind))));
     }
     let cx = if automatic { Some(auto_context(s, &p)?) } else { None };

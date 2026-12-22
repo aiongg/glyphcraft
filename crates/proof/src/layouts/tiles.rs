@@ -480,14 +480,16 @@ pub(crate) fn ideographic_bottom(face: &Face<'_>) -> Option<f64> {
 }
 
 /// The vertical origin and advance of glyph `gid`: from `VORG` and `vmtx` when the font has them,
-/// else the top of the em box and one em, as the reference.
+/// stretched as its drawing is, else the top of the em box and one em, as the reference. `y_max`
+/// is the top of the glyph as drawn.
 pub(crate) fn vertical(face: &Face<'_>, gid: u32, y_max: f64, base: f64) -> (f64, f64) {
     let id = GlyphId::new(gid);
     let vmtx = face.font.vmtx().ok();
-    let advance = vmtx.as_ref().and_then(|t| t.advance(id)).map(f64::from).unwrap_or(face.upem);
+    let stretch = face.scale[1];
+    let advance = vmtx.as_ref().and_then(|t| t.advance(id)).map(|a| f64::from(a) * stretch).unwrap_or(face.upem);
     let origin = match (face.font.vorg(), vmtx.as_ref().and_then(|t| t.side_bearing(id))) {
-        (Ok(vorg), _) => f64::from(vorg.vertical_origin_y(id)),
-        (Err(_), Some(tsb)) => y_max + f64::from(tsb),
+        (Ok(vorg), _) => f64::from(vorg.vertical_origin_y(id)) * stretch,
+        (Err(_), Some(tsb)) => y_max + f64::from(tsb) * stretch,
         (Err(_), None) => face.upem + base,
     };
     (origin, advance)

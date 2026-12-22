@@ -290,7 +290,7 @@ milestone = "M6"
 summary = "Sets any of the component values shown in the base-glyph Info box: offset, horizontal and vertical scale in percent, rightward slant and counterclockwise rotation. Offset changes have no effect while the component is automatically aligned."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "Documented, not yet observed. Positions are rounded to the grid. A matrix transform from a file is shown as position, scale, slant and rotation with a horizontal slant only; a position edit keeps it a matrix. `components` edits several in one undo step and lists the members it leaves alone in `skipped` (M6.34)."
+notes = "Documented, not yet observed. Positions are rounded to the grid. A matrix transform from a file is shown as position, scale, slant and rotation with a horizontal slant only; a position edit keeps it a matrix. `components` edits several in one undo step and lists the members it leaves alone in `skipped` (M6.34). An aligned component is placed again after a scale, slant or rotation edit; the reply's x and y are that place."
 guesses = [
   "The command refuses a position edit on an aligned component (only `y` on one aligned horizontally) and any edit on a locked component, and accepts slants within ±89°, rotations within ±360° and scales from −10,000 % to 10,000 % except 0; typing such values into the Info box of the reference app settles it.",
 ]
@@ -888,7 +888,7 @@ summary = "Query behind the canvas context menu: the sections a click on an obje
 ref = "Edit View › Glyph Display › Glyph & Layer Colors"
 status = "inferred"
 own = true
-notes = "H4.q.1, crates/engine/src/cmd/context_menu.rs and context_menu_rules.rs: a port of the rules of crates/ui/src/app/context_menu (mod.rs, item_state.rs), which keeps its copy until the new UI replaces it. The hit test stays in crates/tools: the caller passes the object it found (`object`, the kinds of tools::Hit) and the selection as JSON addresses; an object that is not selected becomes the selection first, as a click makes it, and the reply gives the selection the items were judged on. Items come from each command's `context`, plus the object, glyph and shell items of the module. Items that do not apply to the selection (Unlock Path on an unlocked path, Open Corner on a smooth node) are left out unless `includeHidden`. H11.dup.1 adds what the window's menu does when an item is chosen: every item and submenu choice lists `steps` ({command, params, shell?}) in the order the window runs them (Guide Properties… and Component from Selection open `dialog.open`, the component items the glyph picker `editView.chooseGlyph` with its purpose, Show Glyph in Font View is fontView.setSelection then fontView.show, a new guide is followed by selection.set on it, Delete Instructions by hint.tt.selectInstructions with none, Show Smart Glyph Settings takes the clicked component's glyph; leading engine commands that are several, such as the Interpolation submenu's one run per side, are one command.batch); `destructive` on the items the window draws in the danger tone; the glyph section's `colors` (twelve swatches and No Color, with `layerSteps` for Alt) and its last item Copy Glyph Names with the formats as choices; and text mode (`textGlyphs`: only the glyph section, only the items that act on whole glyphs, on those glyphs). H4.q.1b adds the sections that depend on state a window keeps: `hintsShown` (Show Hints is on; the hint items join the node, path and glyph sections, and `object` of kind `hint` opens `canvas.hint`), `tool: trueTypeInstructor` with `instructor` (its direction, selected instructions, pixel preview, point indexes and preview scale: the instruction items on the selected points with the refusal their commands give, the instruction section on an `instruction` object with Set Stem Reference as a submenu of choices, the view items last), `hoi` with an `object` of kind `knob` (the Interpolation submenu, the type the picked knobs share checked) and `object` of kind `image` (Unlock Image on a locked image, the crop items on an unlocked one). A submenu item lists `choices` with the parameters each runs with. The stem choices come from glyphcraft_hinting::stem_choice, which the Info box query reuses."
+notes = "H4.q.1, crates/engine/src/cmd/context_menu.rs and context_menu_rules.rs: a port of the rules of crates/ui/src/app/context_menu (mod.rs, item_state.rs), which keeps its copy until the new UI replaces it. The hit test stays in crates/tools: the caller passes the object it found (`object`, the kinds of tools::Hit) and the selection as JSON addresses; an object that is not selected becomes the selection first, as a click makes it, and the reply gives the selection the items were judged on. Items come from each command's `context`, plus the object, glyph and shell items of the module. Items that do not apply to the selection (Unlock Path on an unlocked path, Open Corner on a smooth node) are left out unless `includeHidden`. H11.dup.1 adds what the window's menu does when an item is chosen: every item and submenu choice lists `steps` ({command, params, shell?}) in the order the window runs them (Guide Properties… and Component from Selection open `dialog.open`, the component items the glyph picker `editView.chooseGlyph` with its purpose, Show Glyph in Font View is fontView.setSelection then fontView.show, a new guide is followed by selection.set on it, Delete Instructions by hint.tt.selectInstructions with none, Show Smart Glyph Settings takes the clicked component's glyph; leading engine commands that are several, such as the Interpolation submenu's one run per side, are one command.batch); `destructive` on the items the window draws in the danger tone; the glyph section's `colors` (twelve swatches and No Color, with `layerSteps` for Alt) and its last item Copy Glyph Names with the formats as choices; and text mode (`textGlyphs`: only the glyph section, only the items that act on whole glyphs, on those glyphs). H4.q.1b adds the sections that depend on state a window keeps: `hintsShown` (Show Hints is on; the hint items join the node, path and glyph sections, and `object` of kind `hint` opens `canvas.hint`), `tool: trueTypeInstructor` with `instructor` (its direction, selected instructions, pixel preview, point indexes and preview scale: the instruction items on the selected points with the refusal their commands give, the instruction section on an `instruction` object with Set Stem Reference as a submenu of choices, the view items last), `hoi` with an `object` of kind `knob` (the Interpolation submenu, the type the picked knobs share checked) and `object` of kind `image` (Unlock Image on a locked image, the crop items on an unlocked one). A submenu item lists `choices` with the parameters each runs with. The stem choices come from glyphcraft_hinting::stem_choice, which the Info box query reuses. Items are also greyed out on a locked glyph (all but Locked, Export and Add Global Guide, and the guide items on global guides), for a locked guide, and on the background for commands that edit the foreground only. Make Global and Make Local get the selected guides of the scope they move. Entries of `selection` that the layer does not have are dropped, an `object` it does not have is refused, and text mode ignores the selection. guide.setThickness, guide.addMarkers and guide.setAppearance are left out: they need a value a click does not give."
 guesses = [
   "The reply lists only the items that show; `includeHidden` lists the others with `visible: false`. The brief for the query names `visible` per item, which the window computes before it draws.",
   "An `object` of kind `path` does not exist: the path section follows from a node, handle or segment hit whose path is wholly selected, as in the window.",
@@ -1069,9 +1069,9 @@ milestone = "M3"
 summary = "While the background is displayed, its nodes and outlines are snapping targets for edits on the active side."
 ref = "Edit View › Background"
 status = "handbook"
-notes = "Built in M3.9. They count whenever the layer has a background: Show Background does not turn them off yet."
+notes = "Built in M3.9. They count while Show Background is on: the background's nodes, handles and anchors, and the nodes and handles of its components."
 guesses = [
-  "The background's nodes, then its handles, are snap targets after the edited layer's nodes and handles and before guides; its outlines between nodes are not targets.",
+  "The background's nodes and anchors, then its handles, are snap targets after the edited layer's nodes and handles and before guides; its outlines between nodes are not targets.",
 ]
 
 [[behavior]]
@@ -1648,7 +1648,7 @@ milestone = "M5"
 summary = "Opens the list of stored sample strings; choosing one with a click or the arrow keys puts it into the Edit View text. Whether it replaces the whole text or inserts at the cursor is not stated."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13 (`dialogs/sample_strings.rs`): `index` counts the strings of all groups in order; the two characters `\\n` become a line break. Documented, not yet observed."
+notes = "Built in M5.13 (`dialogs/sample_strings.rs`): `index` counts the strings of all groups in order; the two characters `\\n` become a line break. Headless: `editView.setSampleText`. Documented, not yet observed."
 guesses = [
   "Choosing a sample string replaces the whole text of the tab; the handbook says the string goes into the text without saying where.",
 ]
@@ -1665,10 +1665,10 @@ milestone = "M5"
 summary = "Switches the Edit View text to the sample string after the current one without opening the list. No default shortcut; one can be assigned in the settings."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13. Documented, not yet observed."
+notes = "Built in M5.13. Headless: `editView.stepSampleText`. Documented, not yet observed."
 guesses = [
   "Next and Previous wrap around at the ends of the list.",
-  "Next and Previous step through the strings of all groups as one list, from the string chosen last in any tab; with none chosen yet, Next takes the first string and Previous the last.",
+  "Next and Previous step through the strings of all groups as one list, from the string chosen last in any tab (headless: in the tab the command names); with none chosen yet, or one the settings no longer hold, Next takes the first string and Previous the last.",
 ]
 
 [[command]]
@@ -1683,7 +1683,7 @@ milestone = "M5"
 summary = "Switches the Edit View text to the sample string before the current one without opening the list. No default shortcut; one can be assigned in the settings."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13; wraps around as Next does. Documented, not yet observed."
+notes = "Built in M5.13; wraps around as Next does. Headless: `editView.stepSampleText {forward: false}`. Documented, not yet observed."
 
 [[panel]]
 id = "editView.sampleStrings"
@@ -1699,7 +1699,7 @@ milestone = "M5"
 summary = "Chooser for stored sample strings. Unpinned it behaves as a transient picker; pinned it stays open so strings can be switched repeatedly."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13 (`dialogs/sample_strings.rs`): each group's name heads its strings; the string chosen last is highlighted. Each string's group shows in a column beside it, and a Choose button puts the selected string in and closes the window. Documented, not yet observed."
+notes = "Built in M5.13 (`dialogs/sample_strings.rs`): each group's name heads its strings; the string chosen last is highlighted. Each string's group shows in a column beside it, and a Choose button puts the selected string in and closes the window. Headless, `settings.listSampleStrings` gives the list and `editView.setSampleText` puts a string into a tab. Documented, not yet observed."
 guesses = [
   "Up and Down put the previous or next string into the text at once and keep the window open; a click closes it unless it is pinned; Return and Escape close it.",
 ]
@@ -1771,7 +1771,7 @@ milestone = "M5"
 summary = "The texts of the open Edit View tabs are stored in the document as its display strings, one string per tab, with a glyph that has no character written as `/name`. Opening a document opens its tabs again from them."
 ref = "GlyphsSDK file-format specification, versions 3 and 4 › DisplayStrings (UIState.plist in a package)"
 status = "docs"
-notes = "The owner's decision (docs/plans/M5.md § 7 question 4): opening a document opens one tab per stored string, and saving writes the open tabs in tab order. When the `Write DisplayStrings` custom parameter is false, saving writes none, as the reference does. The string format is built in M5.6 (`textlayout::parse`, `Text::to_display_string`): a space after `/name` ends the name and is dropped, as the handbook describes sample strings; the 45 display strings of the 21 corpus sources that have them read and write back unchanged. Built in M5.7a: File › Open opens the tabs, Save and Save As write the open tabs first, without an undo step and without marking the document modified. In `crates/ui` (`shell/tabs/upkeep.rs`) the same: File › Open and a URL that opens a file add one tab per string behind Font View, and Save and Save As write the open tabs of the active document first. Headless, `document.setDisplayStrings` sets the strings and `document.displayStrings` reads them; the .glyphs and package writers leave them out when `Write DisplayStrings` is off."
+notes = "The owner's decision (docs/plans/M5.md § 7 question 4): opening a document opens one tab per stored string, and saving writes the open tabs in tab order. When the `Write DisplayStrings` custom parameter is false, saving writes none, as the reference does. The string format is built in M5.6 (`textlayout::parse`, `Text::to_display_string`): a space after `/name` ends the name and is dropped, as the handbook describes sample strings; the 45 display strings of the 21 corpus sources that have them read and write back unchanged. Built in M5.7a: File › Open opens the tabs, Save and Save As write the open tabs first, without an undo step and without marking the document modified. In `crates/ui` (`shell/tabs/upkeep.rs`) the same: File › Open and a URL that opens a file add one tab per string behind Font View, and Save and Save As write the open tabs of the active document first. Headless, `document.setDisplayStrings` sets the strings and `document.displayStrings` reads them; the .glyphs and package writers leave them out when `Write DisplayStrings` is off. `editView.openDisplayStrings` makes a text tab from each string and `editView.storeDisplayStrings` writes the tabs' texts back; opening or saving a file does neither by itself. Items of the engine's text tabs follow glyphs: a renamed glyph shows under its new name, whatever command, batch, script, merge or Revert to Saved renamed it, a removed glyph's items go, and undo and redo give the names back but no removed items. A tab left without items stays, empty (the window closes its own)."
 guesses = [
   "Changing a tab's text is not an undo step and does not mark the document modified; no source says, and the window's edited mark after typing in a tab of the reference app settles it.",
   "A `/` with an empty name is the slash character, and a glyph is written as the character it was typed as only while the font still maps that character to it; saving such a string in the reference app settles it.",
@@ -2238,7 +2238,7 @@ milestone = "M3"
 summary = "Changes an existing annotation: its position, the text or box width of a note, the rotation of an arrow or the diameter of a circle. Covers what dragging the annotation handles and double-click text editing do."
 ref = "Edit View › Annotating"
 status = "handbook"
-notes = "H11.anchor.1: `amend` folds typing a new note's text into the Add Annotation step that made it (newest step, nothing undone after it, the revision unchanged when given); with an empty or blank text it deletes the note, and the add's step goes with it. Ported from `crates/ui/src/canvas/annotation_editor.rs` (`plan`)."
+notes = "H11.anchor.1: `amend` folds typing a new note's text into the Add Annotation step that made it (newest step, nothing undone after it, the document not saved since, the revision unchanged when given); with an empty or blank text it deletes the note, and the add's step goes with it. Ported from `crates/ui/src/canvas/annotation_editor.rs` (`plan`)."
 guesses = [
   "A new text note and the text typed into it are one undo step, and a new note left empty is removed without a step; no source says how the reference app records them.",
 ]
@@ -2282,7 +2282,7 @@ milestone = "M3"
 summary = "With the Annotation tool active, Edit > Select All selects every annotation on the active layer instead of the outline. In GlyphCraft this is the context-specific behaviour of the Select All command."
 ref = "Edit View › Annotating"
 status = "handbook"
-notes = "Built in M3.16: Cmd+A is the Annotation tool's own key (decision 0004, D1: the active tool's keys come before the menu shortcuts), so the command carries no shortcut of its own and Edit > Select All keeps Cmd+A. The selection holds the annotations only."
+notes = "Built in M3.16: Cmd+A is the Annotation tool's own key (decision 0004, D1: the active tool's keys come before the menu shortcuts), so the command carries no shortcut of its own and Edit > Select All keeps Cmd+A. The selection holds the annotations only. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "annotation.setTool"
@@ -2924,19 +2924,80 @@ label = "Text Preview Layout"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text, master?|instance?|location?, size?, lineLength?, lineUnit?: units|em|points, direction?: default|ltr|rtl, orientation?: horizontal|vertical, runs?, features?, color?, palette?, firstLine?, lineCount?, text: string (at most 1,000,000 characters)} → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items, end, shaped, runs, glyphs: [{name|char, source, item, x, y, advance, centre?}]}], colors?}"
+params = "{text, master?|instance?|location?|font?: path, face?: index, size?, lineLength?, lineUnit?: units|em|points, direction?: default|ltr|rtl, orientation?: horizontal|vertical, runs?, features?, color?, palette?, firstLine?, lineCount?, text: string (at most 1,000,000 characters)} → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?, shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items, end, shaped, runs, glyphs: [{name|char, source, item, x, y, advance, centre?}]}], colors?}"
 area = "proofing"
 milestone = "M8"
 summary = "Query returning Text Preview's layout of a text without a window: the lines as broken and ordered, each glyph placed with its advance and source (a glyph of the font, or a character drawn in the interface font), the bidirectional runs, why each line ends, and with `color` the colour layers of the glyphs. Our own command: the window and the query share the layout code (`crates/textlayout/src/preview.rs`)."
 ref = "Edit View › Entering Text › Text Preview"
 status = "inferred"
 own = true
-notes = "Laid out as rows `textPreview.shaping`, `textPreview.unicodeBidi` and `textPreview.lineBreaking` describe: one item per character, lines broken on widths shaped through the full preview font, each listed line shaped through it. A master shapes with the master's preview font, the one `font.features.compile` and the window keep; an instance with a font compiled as that instance (`instance_layout_font_of`, `GPOS` included), so its kerning, marks and feature parameters apply. `end` is `mandatory` after a hard line break, `allowed` at a UAX #14 opportunity, `forced` inside a word wider than the line and `end` for the last line."
+notes = "Laid out as rows `textPreview.shaping`, `textPreview.unicodeBidi` and `textPreview.lineBreaking` describe: one item per character, lines broken on widths shaped through the full preview font, each listed line shaped through it. A master shapes with the master's preview font, the one `font.features.compile` and the window keep; an instance with a font compiled as that instance (`instance_layout_font_of`, `GPOS` included), so its kerning, marks and feature parameters apply. With `font` a compiled font file is laid out from its own cmap, metrics and layout tables, a member of a collection by `face`, and no document needs to be open; `file` names it. `end` is `mandatory` after a hard line break, `allowed` at a UAX #14 opportunity, `forced` inside a word wider than the line and `end` for the last line."
 guesses = [
   "A location has no compiled font, so its text is laid out by code point with the kerning interpolated there, unshaped, and `message` says so.",
   "`features` switch features on top of the script's defaults (a leading `-` switches one off), for the widths lines break on as well as for the shaped lines; the window itself shapes with the defaults only.",
-  "`colors` lists each glyph's colour layers in the model with the palette's colours; the window draws from the compiled colour font, which the query does not build.",
+  "`colors` lists each glyph's colour layers in the model with the palette's colours; the window draws from the compiled colour font, as `textPreview.render` does.",
   "An answer lists at most 5,000 glyphs and 1,000 lines; `nextLine` is where the next call starts, and a single line longer than the limit is listed only in part.",
+]
+
+[[command]]
+id = "textPreview.fontFiles"
+label = "List Preview Font Files"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{source?: lastExport|folder, folder?: path} → {source, folder, files: [{path, file, family, style, faces, modified, error?}], truncated}"
+area = "proofing"
+milestone = "M14"
+summary = "Query listing the compiled font files Text Preview can draw: those the last export of the session wrote, or the ones in a folder, each with its names, when it changed, and why it cannot be read. Our own command."
+ref = "Our design, after the reference vendor's free font-preview companion tool"
+status = "inferred"
+own = true
+notes = "`engine/src/cmd/text_preview_fonts.rs`. The session keeps the font files the last command that exported fonts wrote (any export, a step of a batch included), at most 64, whoever ran it; a planned or failed export and a command that only rewrites a font file leave it. A folder lists its .ttf, .otf, .woff, .woff2, .ttc and .otc files by name, at most 64, without subfolders. A file must hold `head`, `maxp`, `hhea`, `hmtx` and `cmap` to be listed without an error. Each file passes the automation read root before it is read. There is no watching: a front end asks again, and a file whose size and modification time are unchanged is not read twice."
+guesses = [
+  "`family` and `style` are the typographic names, else those of the four-style family, in English where the font has them; of a collection, the first font's.",
+  "The last export is remembered for the session only, not saved with the document.",
+]
+
+[[command]]
+id = "textPreview.waterfall"
+label = "Text Preview Waterfall"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text?: string | glyphs?: [names], sizes?: [points], useOpticalSize?: bool, master?|instance?, direction?: ltr|rtl} → {unitsPerEm, direction, master, instance, opticalSize, cut, message, warnings, lines: [{size, opticalSize, location, scale, length, lineHeight, ascender, shaped, glyphs}]}"
+area = "proofing"
+milestone = "M14"
+summary = "Query returning one line of text laid out at each of a list of sizes; with an optical-size axis each line stands at its own size on the axis. Our own command: the data behind `view.previewWaterfall`."
+ref = "FontLab 8 What's new › Test & adjust › Previewing and printing (Echo text in waterfall; Optical size toggle)"
+status = "inferred"
+own = true
+notes = "`engine/src/cmd/text_preview_waterfall.rs`. The caller passes the Edit View tab's text or the Font View selection. A line at the shown master or instance is laid out as `textPreview.layout` lays it out. Lines are in font units with their scale; outlines come from `font.glyphOutlines` at the line's location."
+guesses = [
+  "Sizes 72, 64, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 6, 5 and 4 points by default, at most 32, each from 4 to 1,000.",
+  "Optical size is on by default; a line's axis value is its size in points, kept within the axis range and mapped to the internal scale by the font's axis mapping.",
+  "At its optical size a line's outlines and widths are interpolated, but its substitutions, kerning and mark positions are the shown style's, so that one preview font is compiled and not one per size.",
+  "The line runs in the direction of its first letter; line breaks and other control characters are left out, and items after the first 500 are cut.",
+]
+
+[[command]]
+id = "textPreview.render"
+label = "Render Text Preview"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, …the layout parameters of textPreview.layout, format?: png|svg, color?: bool, palette?, pixelsPerPoint?: number} → {format, width, height, scale, origin, direction, master, instance, file?, compiled, shaped, lineTotal, firstLine, nextLine, glyphs, colorGlyphs, warnings, png?|svg?}"
+area = "proofing"
+milestone = "M11"
+summary = "Query drawing a paragraph as Text Preview shows it, from the compiled font: a master, any static instance, or a font file, with its colour tables. Our own command."
+ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
+status = "inferred"
+own = true
+notes = "`engine/src/cmd/text_preview_picture.rs`, from the font `engine/src/preview_font.rs` compiles with the colour tables and export switches and keeps per document revision (the last 4). Outlines are the compiled font's too (TrueType curves, overlaps kept). An instance between masters is compiled as itself. A location, a document that does not compile and a glyph the compiled font lacks are drawn from the model's outlines without colour, with a warning for the first two. The picture is black on white with 8 pixels around, as wide as its longest line; it holds the lines that fit 16,384 pixels a side and 16,777,216 in all, and `nextLine` is where the next begins. In an SVG each distinct colour glyph is one embedded PNG at twice the size."
+guesses = [
+  "`size` is in points and `pixelsPerPoint`, 1 by default, gives the pixels.",
+  "`palette` counts the palettes of the compiled font, where the one `Color Palette for CPAL` names comes first, and not the document's.",
+  "A character the font lacks leaves its room empty and is named in a warning: the engine has no interface font to draw it in, where the window draws it in one.",
+  "Colour glyphs are laid over the outlines whatever the order of the text.",
 ]
 
 [[command]]
@@ -3348,10 +3409,10 @@ summary = "Text Preview can show the compiled fonts of the last export, or every
 ref = "Our design, after the reference vendor's free font-preview companion tool"
 status = "inferred"
 own = true
-notes = "Built in M13.70 (`app/models/text_preview/exported.rs`): the files are read through the host's jobs under the engine's file size limit, opened as File › Open opens a compiled font, and shaped through a shaping font made from the file's own bytes; lines break on unshaped widths. The last export is the font files the latest export command of the session reported writing. A folder lists its .ttf, .otf, .woff, .woff2, .ttc and .otc files by name, at most 64. While a file shows, the document's kerning, colour drawings and styles do not apply."
+notes = "Built in M13.70 (`app/models/text_preview/exported.rs`): the files are read through the host's jobs under the engine's file size limit, opened as File › Open opens a compiled font, and shaped through a shaping font made from the file's own bytes; lines break on unshaped widths. The last export is the font files the latest export command of the session reported writing. A folder lists its .ttf, .otf, .woff, .woff2, .ttc and .otc files by name, at most 64. While a file shows, the document's kerning, colour drawings and styles do not apply. Without a window: `textPreview.fontFiles` lists the files, and `textPreview.layout` and `textPreview.render` take one as `font`."
 guesses = [
   "A watched file is read again when its size or modification time changes, looked at once a second; a user report of missed or slow updates would settle it.",
-  "A collection file shows its first font only.",
+  "A collection file shows its first font only in the window; `face` picks another in the queries.",
   "The last export is remembered for the session only, not saved with the document.",
 ]
 
@@ -3368,8 +3429,68 @@ summary = "Switches Text Preview between the open document, the fonts of the las
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "Built in M13.70 (`shell/text_preview.rs`): a Source pop-up in the Text Preview's top row offers the open document and the last export, and a Font File pop-up picks among several files; a folder is given through the command only. Without font the first file read is drawn."
+notes = "Built in M13.70 (`shell/text_preview.rs`): a Source pop-up in the Text Preview's top row offers the open document and the last export, and a Font File pop-up picks among several files; a folder is given through the command only. Without font the first file read is drawn. The data is `textPreview.fontFiles`; which source and file show is the front end's state."
 guesses = [
   "The switch is a pop-up in the Text Preview window with no menu item; nothing in the reference app settles a place.",
   "font names a file by its file name rather than its PostScript name, since two files of a folder can share a PostScript name.",
 ]
+
+[[command]]
+id = "editView.setSampleText"
+label = "Set Sample Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, index?: integer, text?: string}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command replacing a tab's whole text with a sample string, given by its place among the strings of all groups or as a string; backslash and n in it are a line break. The tab remembers it as the string chosen last."
+ref = "Edit View › Entering Text › Sample Strings"
+status = "inferred"
+own = true
+notes = "The headless form of `edit.selectSampleText`, which opens the window's list."
+
+[[command]]
+id = "editView.stepSampleText"
+label = "Step Sample Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, forward?: bool}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command replacing a tab's whole text with the sample string after or before the one the tab took last, through all groups in order and around the ends."
+ref = "Edit View › Entering Text › Sample Strings"
+status = "inferred"
+own = true
+notes = "The headless form of `edit.selectNextSampleString` and `edit.selectPreviousSampleString`; their guesses hold here."
+
+[[command]]
+id = "editView.openDisplayStrings"
+label = "Open Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {tabs: [{tab, string}], warnings}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command making one text tab from each display string the document stores, after the tabs that exist, with a warning for each string that was cut or could not be read."
+ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
+status = "inferred"
+own = true
+notes = "Ported from the window's `shell/tabs/upkeep.rs` (`tabs_from_display_strings`), whose limits and warnings it shares; the guesses are in `text.displayStrings`. Running it twice makes the tabs twice."
+
+[[command]]
+id = "editView.storeDisplayStrings"
+label = "Store Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tabs?: [id]} → {strings, changed, written}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command replacing the document's display strings with the texts of its text tabs, without an undo step; with Write DisplayStrings off the document is left with none."
+ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
+status = "inferred"
+own = true
+notes = "Stores at most 16 MB over all tabs. A stored string that opened no tab, because it could not be read, is not kept."

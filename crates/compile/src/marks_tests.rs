@@ -347,3 +347,89 @@ fn a_variable_font_attaches_contextual_anchors_with_their_deltas() {
     assert!(anchors.contains(&(320, 700, true, false)), "the contextual anchor varies in x only: {anchors:?}");
     assert!(anchors.contains(&(300, 700, false, false)), "the plain anchor stays: {anchors:?}");
 }
+
+/// The ligature caret positions of the font, by glyph name.
+fn carets(out: &Compiled) -> Vec<(String, Vec<i16>)> {
+    use skrifa::raw::tables::gdef::CaretValue;
+    let font = FontRef::new(&out.bytes).unwrap();
+    let Some(list) = font.gdef().unwrap().lig_caret_list().transpose().unwrap() else { return Vec::new() };
+    let (coverage, glyphs) = (list.coverage().unwrap(), list.lig_glyphs());
+    coverage
+        .iter()
+        .zip(glyphs.iter())
+        .map(|(g, lig)| {
+            let lig = lig.unwrap();
+            let array = lig.caret_values();
+            let values: Vec<i16> = array
+                .iter()
+                .map(|c| match c.unwrap() {
+                    CaretValue::Format1(c) => c.coordinate(),
+                    _ => i16::MIN,
+                })
+                .collect();
+            (out.glyph_order[usize::from(g.to_u16())].clone(), values)
+        })
+        .collect()
+}
+
+fn with_prefix(f: &mut Font, code: &str) {
+    Arc::make_mut(&mut f.features).prefixes.push(Snippet { name: "Tables".into(), code: code.into(), ..Default::default() });
+}
+
+/// As ufo2ft's `gdefFeatureWriter_test.py` has it (MIT License): a `table GDEF` block of the code
+/// keeps the carets of the anchors out only when it states carets.
+#[test]
+fn anchor_carets_join_a_gdef_block_of_the_code_that_states_none() {
+    let mut f = font();
+    f.add_glyph("f_i", vec![], 600.0).unwrap();
+    f.glyph_mut("f_i").unwrap().layers[0].anchors.push(Anchor::new("caret_1", 250.0, 0.0));
+
+    let mut classes = f.clone();
+    with_prefix(&mut classes, "table GDEF {\n  GlyphClassDef [A], [f_i], [acutecomb], ;\n} GDEF;\n");
+    let out = compile_ttf(&classes, &Options::default()).unwrap();
+    assert_eq!(carets(&out), [("f_i".to_string(), vec![250])], "{:?}", out.warnings);
+
+    with_prefix(&mut f, "table GDEF {\n  LigatureCaretByPos f_i 100;\n} GDEF;\n");
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!(carets(&out), [("f_i".to_string(), vec![100])], "{:?}", out.warnings);
+}
+
+/// The first base of each mark-to-base lookup of the default script's `mark` feature, in lookup order.
+fn mark_feature_bases(out: &Compiled) -> Vec<String> {
+    let font = FontRef::new(&out.bytes).unwrap();
+    let gpos = font.gpos().unwrap();
+    let features = gpos.feature_list().unwrap();
+    let list = gpos.lookup_list().unwrap();
+    let mark = features.feature_records().iter().find(|r| r.feature_tag() == Tag::new(b"mark")).unwrap();
+    let feature = mark.feature(features.offset_data()).unwrap();
+    feature
+        .lookup_list_indices()
+        .iter()
+        .map(|i| {
+            let PositionSubtables::MarkToBase(subtables) = list.lookups().get(usize::from(i.get())).unwrap().subtables().unwrap() else {
+                panic!("mark-to-base");
+            };
+            let first = subtables.iter().next().unwrap().unwrap().base_coverage().unwrap().iter().next().unwrap();
+            out.glyph_order[usize::from(first.to_u16())].clone()
+        })
+        .collect()
+}
+
+/// ufo2ft's marker cases (`markFeatureWriter_test.py`, MIT License): the generated lookups go
+/// where `# Automatic Code` stands among the hand-written ones, and only that spelling counts.
+#[test]
+fn the_automatic_code_marker_places_the_generated_mark_lookups() {
+    let hand = |name: &str, base: &str| format!("lookup {name} {{\n  pos base {base} <anchor 300 700> mark @HAND;\n}} {name};\n");
+    let (first, second) = (hand("first", "V"), hand("second", "space"));
+    let compiled = |body: String| {
+        let mut f = font();
+        let code = format!("markClass acutecomb <anchor 100 500> @HAND;\n{body}");
+        Arc::make_mut(&mut f.features).features.push(Snippet { name: "mark".into(), code, ..Default::default() });
+        compile_ttf(&f, &Options::default()).unwrap()
+    };
+    let marker = "# Automatic Code\n";
+    assert_eq!(mark_feature_bases(&compiled(format!("{marker}{first}{second}"))), ["A", "V", "space"]);
+    assert_eq!(mark_feature_bases(&compiled(format!("{first}{marker}{second}"))), ["V", "A", "space"]);
+    assert_eq!(mark_feature_bases(&compiled(format!("{first}{second}{marker}"))), ["V", "space", "A"]);
+    assert_eq!(mark_feature_bases(&compiled(format!("{first}# Automatic code\n{second}"))), ["V", "space"]);
+}

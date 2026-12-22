@@ -50,7 +50,7 @@ struct Set<'a, 'f> {
 
 fn make_set<'a, 'f>(id: usize, face: &'a Face<'f>, shaper: Shaper, palt: bool) -> Set<'a, 'f> {
     let kerning = if palt { Kerning::with_palt(&face.font) } else { Kerning::new(&face.font) };
-    Set { id, face, shaper, kerning }
+    Set { id, face, shaper, kerning: kerning.scaled(face.scale[0]) }
 }
 
 struct Ctx<'a, 'f> {

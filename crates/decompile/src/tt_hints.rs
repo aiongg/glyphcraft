@@ -18,8 +18,8 @@
 //! The three tables go together: when one cannot be read or is past a limit, none of them and
 //! no glyph program is kept, since the programs call each other's functions and values. Glyph
 //! programs are kept only when the font has at least one of the three tables, which is the only
-//! case export writes them back. A glyph whose outline was not read exactly (a component placed
-//! by point matching, a contour the model could not draw) loses its program, with a warning.
+//! case export writes them back. A glyph whose outline was not read exactly (a component left out,
+//! a contour the model could not draw) loses its program, with a warning.
 
 use std::sync::Arc;
 
@@ -41,6 +41,9 @@ pub const TABLES: &[&str] = &["cvt ", "fpgm", "prep", "gasp"];
 
 /// Most control values `cvar` is applied to: its deltas are read for every one at every master.
 const MAX_CVAR_ENTRIES: usize = 30_000;
+
+/// Most `cvar` deltas applied over all masters. Past it every master keeps the default's values.
+const MAX_CVAR_DELTAS: usize = 50_000_000;
 
 /// Most assembly text kept for all glyph programs together. Past it the remaining programs are
 /// dropped with a warning.
@@ -112,6 +115,8 @@ pub fn import_variable(sfnt: &FontRef, font: &mut Font, masters: &[(&str, &[F2Do
     }
     let axis_count = sfnt.fvar().map_or(0, |f| f.axis_count());
     let mut varied = 0usize;
+    let mut work = 0usize;
+    let mut over_budget = false;
     let all = Arc::make_mut(&mut font.masters);
     for m in all.iter_mut().skip(1) {
         for name in [FPGM_TABLE_ASSEMBLY, PREP_TABLE_ASSEMBLY] {
@@ -123,15 +128,19 @@ pub fn import_variable(sfnt: &FontRef, font: &mut Font, masters: &[(&str, &[F2Do
         let at = masters.iter().find(|(id, _)| *id == m.id).map(|(_, coords)| *coords);
         let mut own = default_text.clone();
         if let (Some(table), Some(values), Some(coords)) = (&cvar, &values, at) {
-            let mut deltas = vec![0i32; values.len()];
-            if table.deltas(axis_count, coords, &mut deltas).is_some() && deltas.iter().any(|d| *d != 0) {
+            let mut deltas = vec![0i64; values.len()];
+            if !cvar_deltas(table, axis_count, coords, &mut deltas, &mut work) {
+                over_budget = true;
+                break;
+            }
+            if deltas.iter().any(|d| *d != 0) {
                 varied += 1;
                 own = values
                     .iter()
                     .zip(&deltas)
                     .map(|(v, d)| {
                         // 16.16 deltas, rounded to the nearest unit.
-                        let moved = i64::from(*v) + ((i64::from(*d) + 0x8000) >> 16);
+                        let moved = i64::from(*v).saturating_add(d.saturating_add(0x8000) >> 16);
                         moved.clamp(i64::from(i16::MIN), i64::from(i16::MAX)).to_string()
                     })
                     .collect::<Vec<_>>()
@@ -140,9 +149,37 @@ pub fn import_variable(sfnt: &FontRef, font: &mut Font, masters: &[(&str, &[F2Do
         }
         m.params.set(CVT_TABLE, Value::String(Str::new(own.as_str())));
     }
-    if cvar.is_some() && varied == 0 && all.len() > 1 {
+    if over_budget {
+        // The masters done before the limit take the default's values too, so all of them agree.
+        for m in all.iter_mut().skip(1) {
+            for name in [CVT_TABLE, FPGM_TABLE_ASSEMBLY, PREP_TABLE_ASSEMBLY] {
+                if let Some(v) = base.params.get(name) {
+                    m.params.set(name, v.clone());
+                }
+            }
+        }
+        warnings.push(format!("the cvar table needs more than {MAX_CVAR_DELTAS} deltas, so every master keeps the default master's control values"));
+    } else if cvar.is_some() && varied == 0 && all.len() > 1 {
         warnings.push("the cvar table changes no control value at any master".into());
     }
+}
+
+/// Adds the 16.16 deltas of `table` at `coords` to `deltas`, by control value. `work` counts them
+/// over every call; `false` once it passes [`MAX_CVAR_DELTAS`].
+fn cvar_deltas(table: &Cvar, axis_count: u16, coords: &[F2Dot14], deltas: &mut [i64], work: &mut usize) -> bool {
+    let Some(data) = table.variation_data(axis_count) else { return true };
+    for (tuple, scalar) in data.active_tuples_at(coords) {
+        for delta in tuple.deltas() {
+            *work = work.saturating_add(1);
+            if *work > MAX_CVAR_DELTAS {
+                return false;
+            }
+            if let Some(slot) = deltas.get_mut(usize::from(delta.position)) {
+                *slot = slot.saturating_add(i64::from(delta.apply_scalar(scalar).to_bits()));
+            }
+        }
+    }
+    true
 }
 
 /// `cvt `, `fpgm` and `prep` as parameter text, or why they cannot be kept.

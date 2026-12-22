@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::io::{SaveFormat, open, save};
-use glyphcraft_engine::model::{Component, Font, Path, Shape};
+use glyphcraft_engine::model::{Component, Features, Font, Path, Shape, Snippet};
 use serde_json::{Value, json};
 
 /// A scratch folder of its own for a test.
@@ -184,4 +184,94 @@ fn reordering_a_compiled_font_by_an_order_file_and_renaming_it_by_a_map_file() {
     assert!(names_of_ttf(&d.at("renamed.ttf")).contains(&"Alpha".to_string()));
     // A source file cannot be given to a command as a compiled font by mistake, and the input stays as it was.
     assert_eq!(std::fs::read(&input).unwrap(), before);
+}
+
+/// The `GSUB` table of the source's TrueType export.
+fn gsub(font: &Font) -> Vec<u8> {
+    let out = glyphcraft_engine::compile::compile_ttf(font, &glyphcraft_engine::compile::Options::default()).unwrap();
+    let font = skrifa::FontRef::new(&out.bytes).unwrap();
+    font.table_data(skrifa::Tag::new(b"GSUB")).unwrap().as_bytes().to_vec()
+}
+
+#[test]
+fn renaming_in_a_source_rewrites_feature_code_that_compiles_to_the_same_gsub() {
+    let d = Dir::new("feature-code");
+    let mut f = source();
+    let entry = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
+    f.features = Arc::new(Features {
+        prefixes: Vec::new(),
+        classes: vec![entry("Cl", "A-B")],
+        features: vec![
+            entry("liga", "# A and B\nsub A B by C;"),
+            entry("salt", "sub [A-B] by [B - C];"),
+            entry("ss01", "sub @Cl by C;"),
+            entry("mark", "markClass C <anchor 0 700> @TOP;\npos base [A B] <anchor 250 700> mark @TOP;"),
+        ],
+    });
+    let input = d.at("Features.glyphcraft");
+    save(&f, &input, SaveFormat::Native).unwrap();
+    let mut s = Session::new();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"A": "B", "B": "A"}, "output": d.at("out.glyphcraft")}));
+    assert_eq!(r["stillUsed"], json!([]), "a swapped name is not a left-over use: {r}");
+    let (renamed, _) = open(&d.at("out.glyphcraft"), None).unwrap();
+    assert_eq!(renamed.features.classes[0].code, "B A", "a range that no longer sorts is written out");
+    assert_eq!(renamed.features.features[0].code, "# A and B\nsub B A by C;");
+    assert_eq!(renamed.features.features[1].code, "sub [B A] by [A C];");
+    assert_eq!(renamed.features.features[3].code, "markClass C <anchor 0 700> @TOP;\npos base [B A] <anchor 250 700> mark @TOP;");
+    assert_eq!(gsub(&renamed), gsub(&f));
+
+    // What cannot be rewritten is listed with its entry.
+    let mut g = source();
+    g.features = Arc::new(Features { features: vec![entry("kern", "pos A ${glyph:B:width};")], ..Features::default() });
+    let input = d.at("Token.glyphcraft");
+    save(&g, &input, SaveFormat::Native).unwrap();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"B": "Beta"}, "output": d.at("token-out.glyphcraft")}));
+    assert_eq!(r["stillUsed"], json!([{"name": "B", "place": "feature `kern`"}]), "{r}");
+}
+
+/// The glyph name each code point of a compiled font maps to.
+fn encoded(path: &FsPath) -> Vec<(u32, String)> {
+    let font = glyphcraft_tables::read(&std::fs::read(path).unwrap(), 0).unwrap();
+    let names = glyphcraft_tables::reorder::glyph_names(&font).unwrap();
+    let codes = glyphcraft_tables::reorder::glyph_code_points(&font).unwrap();
+    let mut out: Vec<(u32, String)> = codes.iter().zip(&names).flat_map(|(cps, n)| cps.iter().map(move |c| (*c, n.clone()))).collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn a_goadb_sets_the_code_points_of_a_compiled_font() {
+    let d = Dir::new("unicodes");
+    let input = ttf(&d);
+    let e = |c: u32, n: &str| (c, n.to_string());
+    assert_eq!(encoded(&input), [e(0x41, "A"), e(0x42, "B"), e(0x43, "C")]);
+    // Alpha takes U+0391 and a code point past the BMP for U+0041; Beta has no third column and keeps
+    // U+0042; the third line names a glyph by the final name the font already has.
+    std::fs::write(d.at("GOADB"), "Beta B\nAlpha A uni0391,u1F600\nC C.old uni0063\nZeta Z uni005A\n").unwrap();
+    let mut s = Session::new();
+    let r = run(
+        &mut s,
+        "font.renameGlyphs",
+        json!({"font": input, "goadb": d.at("GOADB"), "updateUnicodes": true, "order": true, "output": d.at("out.ttf")}),
+    );
+    assert_eq!(r["missing"], json!(["C.old", "Z"]), "{r}");
+    assert_eq!(names_of_ttf(&d.at("out.ttf"))[..4], [".notdef", "Beta", "Alpha", "C"], "the new order applies too");
+    assert_eq!(encoded(&d.at("out.ttf")), [e(0x42, "Beta"), e(0x63, "C"), e(0x391, "Alpha"), e(0x1F600, "Alpha")]);
+
+    // Applied the other way, a line names its glyph by the final name.
+    run(
+        &mut s,
+        "font.renameGlyphs",
+        json!({"font": d.at("out.ttf"), "goadb": d.at("GOADB"), "reverse": true, "updateUnicodes": true, "output": d.at("back.ttf")}),
+    );
+    assert_eq!(encoded(&d.at("back.ttf")), [e(0x42, "B"), e(0x63, "C.old"), e(0x391, "A"), e(0x1F600, "A")]);
+
+    // Without the switch the code points stay; one code point for two glyphs writes nothing.
+    run(&mut s, "font.renameGlyphs", json!({"font": input, "goadb": d.at("GOADB"), "output": d.at("names.ttf")}));
+    assert_eq!(encoded(&d.at("names.ttf")), [e(0x41, "Alpha"), e(0x42, "Beta"), e(0x43, "C")]);
+    std::fs::write(d.at("twice"), "Beta B uni0061\nAlpha A uni0061\n").unwrap();
+    let clash = json!({"font": input, "goadb": d.at("twice"), "updateUnicodes": true, "output": d.at("clash.ttf")});
+    let error = s.execute("font.renameGlyphs", &clash).unwrap_err().to_string();
+    assert!(error.contains("U+0061"), "{error}");
+    assert!(!d.at("clash.ttf").exists());
 }

@@ -9,7 +9,7 @@
 //! | `Shift`+drag from an object | add it to the selection and drag the selection |
 //! | click the fitted outline of a corner, cap or segment component or of a brush, `Shift`+click | select it, toggle it; a drag from it moves nothing |
 //! | drag on empty canvas | marquee: nodes, handles and anchors inside; `Shift` toggles them, `Alt` takes on-curve nodes only and components too, `Ctrl` turns the marquee |
-//! | drag an object | `selection.move` in one interaction; snapping unless `Ctrl` is held; a badge beside the pointer gives the offset (`x:… y:…`) |
+//! | drag an object | `selection.move` in one interaction; snapping and magnetic guides ([`crate::magnetic`]) unless `Ctrl` is held; a badge beside the pointer gives the offset (`x:… y:…`) |
 //! | drag with `Shift` held, or pressed during the drag | the drag stays horizontal or vertical, whichever is nearer (a lone handle: on the horizontal or vertical through its node), and snaps along it only |
 //! | `Alt` held at mouse-down | the drag moves a copy (`duplicate: true`) |
 //! | `Alt` held at mouse-down, with nothing to copy (lone nodes, no whole segment) | only the selected points move (`mode: pointsOnly`) |
@@ -40,11 +40,12 @@ use crate::geometry::{dist, finite, rect_corners};
 use crate::guide_drag::GuideDrag;
 use crate::hint_drag::HintDrag;
 use crate::hit::{Hit, HitResult, hit_test_with_corners};
+use crate::magnetic::Magnetic;
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind, offset_badge};
 use crate::scene::Scene;
 use crate::selection::{Selection, in_region, path_points};
 use crate::snap::{HoldAxis, Moving, Snap, SnapKind, snap, snap_along};
-use crate::tool::{Context, Tool};
+use crate::tool::{Context, Tool, ToolSettings};
 
 /// How a drag moves points (`selection.move`'s `mode`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +88,8 @@ struct Press {
     grab: Point,
     hit: HitResult,
     mods: Modifiers,
+    /// The press's event time.
+    time: Option<f64>,
     selection: Selection,
     /// What the release selects, unless the press becomes a drag: a plain click on an object of a
     /// larger selection selects only that object, a `Shift` click on a selected one drops it.
@@ -119,6 +122,8 @@ struct Drag {
     end: Option<(usize, usize)>,
     lever: crate::drag_aids::Lever,
     followers: crate::drag_aids::Followers,
+    magnetic: Magnetic,
+    timing: crate::suggestions::Timing,
 }
 
 #[derive(Clone, Debug)]
@@ -253,6 +258,7 @@ impl Reshape {
 #[derive(Clone, Debug)]
 struct SmartDrag {
     handle: crate::SmartHandle,
+    down: Point,
     begun: bool,
     last: Option<f64>,
 }
@@ -261,6 +267,9 @@ impl SmartDrag {
     fn update(&mut self, cx: &Context<'_>, pos: Point) -> Output {
         let mut out = Output::handled();
         if !self.begun {
+            if dist(cx.view.to_screen(self.down), cx.view.to_screen(pos)) < cx.settings.drag_threshold {
+                return out;
+            }
             self.begun = true;
             out.push(Action::Begin { label: "Smart Handle".into() });
         }
@@ -298,7 +307,7 @@ impl SelectTool {
         if !scene.locked
             && let Some(handle) = scene.smart_handles.iter().find(|h| near(h.at))
         {
-            self.state = State::Smart(Box::new(SmartDrag { handle: handle.clone(), begun: false, last: None }));
+            self.state = State::Smart(Box::new(SmartDrag { handle: handle.clone(), down: ev.pos, begun: false, last: None }));
             return out;
         }
         if let Some((pressed, drag)) = crate::hint_drag::press(cx, ev) {
@@ -360,7 +369,8 @@ impl SelectTool {
             }
             _ => None,
         };
-        self.state = State::Pressed(Box::new(Press { down: ev.pos, grab, hit, mods: ev.mods, selection, on_click, guide }));
+        self.state =
+            State::Pressed(Box::new(Press { down: ev.pos, grab, hit, mods: ev.mods, time: cx.settings.event_time, selection, on_click, guide }));
         out
     }
 
@@ -411,11 +421,23 @@ impl SelectTool {
                 } else {
                     crate::drag_aids::Followers::new(cx.scene, &press.selection, cx.settings.power_nudge)
                 };
+                let mut moving = Moving::from_selection(cx.scene, &press.selection);
+                // The nodes that follow the move are no targets either.
+                moving.points.extend(followers.offsets(1.0, 1.0).into_iter().map(|(at, _)| at));
+                // Handles alone line nothing else up.
+                let magnetic = if handles_only {
+                    Magnetic::default()
+                } else {
+                    let point = matches!(press.hit.hit, Hit::Node { .. } | Hit::Handle { .. } | Hit::Implied { .. } | Hit::Anchor { .. });
+                    Magnetic::new(cx.scene, &press.selection, &moving, press.grab, point)
+                };
                 let drag = Drag {
+                    magnetic,
+                    timing: crate::suggestions::Timing::new(press.time),
                     down: press.down,
                     grab: press.grab,
                     handle_node: crate::suggestions::single_handle_node(cx.scene, &press.selection),
-                    moving: Moving::from_selection(cx.scene, &press.selection),
+                    moving,
                     selection: std::mem::take(&mut press.selection),
                     alt_at_start: mods.alt,
                     nudge_at_start,
@@ -487,21 +509,24 @@ impl SelectTool {
                 }
             }
             State::Dragging(mut drag) => {
-                let preview = drag.update(cx, ev.pos, ev.mods);
+                // Without its time, so that the release lands where the last drag event showed.
+                let untimed = Context { settings: ToolSettings { event_time: None, ..cx.settings }, ..*cx };
+                let preview = drag.update(&untimed, ev.pos, ev.mods);
                 let target = drag.snap.as_ref().filter(|s| s.kind == Some(SnapKind::Node)).and_then(|s| s.node);
                 match (drag.end, target) {
                     (Some(a), Some(b)) if a != b && cx.scene.is_open_end(b.0, b.1) => {
                         let (dx, dy, mode) = drag.last_sent.unwrap_or((0.0, 0.0, MoveMode::Normal));
-                        let moved = move_params(cx.scene, &drag.selection, dx, dy, mode, false);
+                        let moved = Invocation::new("selection.move", move_params(cx.scene, &drag.selection, dx, dy, mode, false));
+                        // The points that followed the drag stay where it brought them.
+                        let moved = if mode == MoveMode::Normal { drag.followers.attach(cx.scene, moved, dx, dy) } else { moved };
+                        let mut steps = match moved.params.get("steps").and_then(Value::as_array) {
+                            Some(steps) => steps.clone(),
+                            None => vec![json!({"command": moved.id, "params": moved.params})],
+                        };
                         let mut connect = Selection::new().targets(cx.scene);
                         connect.insert("points".into(), json!([[a.0, a.1], [b.0, b.1]]));
-                        let batch = json!({
-                            "label": "Connect Nodes",
-                            "steps": [
-                                {"command": "selection.move", "params": moved},
-                                {"command": "path.connectNodes", "params": Value::Object(connect)},
-                            ],
-                        });
+                        steps.push(json!({"command": "path.connectNodes", "params": Value::Object(connect)}));
+                        let batch = json!({"label": "Connect Nodes", "steps": steps});
                         out.push(Action::Preview { invocation: Invocation::new("command.batch", batch) });
                     }
                     _ => {
@@ -578,6 +603,7 @@ impl Drag {
             return None;
         }
         self.last_pos = pos;
+        let suggesting = self.timing.ready(cx.settings.suggest_activation, cx.settings.event_time, cx.view.to_screen(pos));
         let pos = self.lever.apply(cx, pos, mods);
         let target = Point::new(self.grab.x + pos.x - self.down.x, self.grab.y + pos.y - self.down.y);
         // A handle that keeps its angle has no axis to follow.
@@ -600,8 +626,15 @@ impl Drag {
                 _ => (0.0, 0.0),
             };
             let dragged = crate::suggestions::Dragged { selection: &self.selection, moving: &self.moving, grab: self.grab, shown };
-            Some(crate::suggestions::refine(cx.scene, &cx.view, dragged, target, plain, cx.settings.snap_distance))
+            Some(if suggesting && !mods.cmd {
+                crate::suggestions::refine(cx.scene, &cx.view, dragged, target, plain, cx.settings.snap_distance)
+            } else {
+                plain
+            })
         };
+        if let Some(s) = &mut self.snap {
+            self.magnetic.apply(s, target, axis.map(|a| a.0), cx.view.units(cx.settings.snap_distance));
+        }
         let to = self.snap.as_ref().map_or(target, |s| s.point);
         let (dx, dy) = (to.x - self.grab.x, to.y - self.grab.y);
         if !(dx.is_finite() && dy.is_finite()) {
@@ -638,6 +671,12 @@ impl Tool for SelectTool {
     fn pointer(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         if !finite(ev.pos) {
             return Output::default();
+        }
+        // The release of the gesture before was lost: it ends first, whatever takes this press.
+        if ev.kind == PointerKind::Down && self.busy() {
+            let mut out = self.cancel();
+            out.extend(self.pointer(cx, ev));
+            return out;
         }
         if let Some(out) = crate::bbox::route(&mut self.knobs, cx, ev) {
             return out;

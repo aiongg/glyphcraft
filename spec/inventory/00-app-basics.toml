@@ -45,7 +45,7 @@ kind = "engine"
 params = "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Lists a document's undo steps newest first and its redo steps next first, at most `limit` each (capped at 1,000), with each step's revision, whether it holds the font as last saved, and `changes`: the font's areas and at most 50 glyph names the step's change touched (for a redo step, what redoing it changes). `savedAt` says where the saved state is: `current`, `undo:N`, `redo:N` or null. For a history panel in a new UI and for agents."
+summary = "Lists a document's undo steps newest first and its redo steps next first, at most `limit` each (capped at 1,000), with each step's revision, whether it holds the font as last saved (for a document never saved: as it was created), and `changes`: the font's areas and at most 50 glyph names the step's change touched (for a redo step, what redoing it changes). `savedAt` says where the saved state is: `current`, `undo:N`, `redo:N` or null. For a history panel in a new UI and for agents."
 ref = "platform convention"
 status = "inferred"
 guesses = [
@@ -145,7 +145,7 @@ label = "Paste Attributes"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string} → {glyph, kind: path|node|tags, changed: count, selection}"
+params = "{glyph?: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string} → {glyph, kind: path|node, changed: count, selection} | {glyphs, kind: tags, changed: count, tags}"
 area = "drawing"
 milestone = "M3"
 summary = "Gives the attributes copied with Copy Attributes to every selected path, or the copied node's type and name to every selected on-curve node, as one undo step. No point moves."
@@ -320,7 +320,7 @@ milestone = "M14"
 summary = "Shows the version, the licences of GlyphCraft and of everything it ships, and the graphics adapter in use."
 ref = "platform convention"
 status = "inferred"
-notes = "M14.4c, `crates/ui/src/dialogs/about.rs`, from Help › About GlyphCraft (Help on every platform): the name, a one-line description, the version, a graphics line and the licences: NOTICE as written, then a line per row of the ASSETS.md table (path, author, licence), both read in at compile time, in a list sixteen lines high that scrolls. The graphics line names wgpu, the only renderer the window is built with; it would add the backend and adapter, but the framework's app runner passes neither its creation context nor its frame to the app (eframe only logs the adapter), so on the desktop it says the adapter is not reported, and on the web that it draws in the browser with WebGPU or WebGL. A plain dialog of the window replaces the framework's About dialog, which has no room for a scrolling list."
+notes = "M14.4c, `crates/ui/src/dialogs/about.rs`, from Help › About GlyphCraft (Help on every platform): the name, a one-line description, the version, a graphics line and the licences: NOTICE as written, then a line per row of the ASSETS.md table (path, author, licence), both read in at compile time, in a list sixteen lines high that scrolls. The graphics line names wgpu, the only renderer the window is built with; it would add the backend and adapter, but the framework's app runner passes neither its creation context nor its frame to the app (eframe only logs the adapter), so on the desktop it says the adapter is not reported, and on the web that it draws in the browser with WebGPU or WebGL. A plain dialog of the window replaces the framework's About dialog, which has no room for a scrolling list. Headless, app.licences gives the same notices and assets."
 guesses = [
   "The licences are listed in full inside the About dialog rather than in a separate Acknowledgements window; the reference app's About window is not described in the sources.",
   "About GlyphCraft sits in the Help menu on every platform: the window has no macOS application menu to put it in, where the reference app keeps it; a macOS build with the native menu bar would move it there.",
@@ -433,7 +433,7 @@ summary = "Copies of documents with unsaved changes are kept in a recovery folde
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M14.24, H.chrome.2): the engine decides (crates/engine/src/recovery.rs: Session::recovery_tick with the host's clock, recovery_start, recovery_finish; the command in cmd/recovery.rs) and keeps the copies (recovery/copies.rs over recovery/store.rs: a thread of its own, a lock per run that keeps two windows or hosts apart). The window only ticks it each frame and shows the Recover dialog (crates/ui/src/app/recovery.rs); glyphcraft-cli mcp --headless --recovery keeps copies too, ticking after each request. At most 32 documents and 2 GB; a copy first asked about more than 14 days ago and not written since is removed, one never asked about is kept. Only plain files of the app's own names are offered, removed or written. Open projects with unsaved changes are copied the same way (project.openRecovered); the browser build keeps none. A session without a host has no copies: pending is empty. A project copy is the project file's format with absolute paths, under the key doc-<run>-<n> with n offset by 2^62 in the host's calls."
+notes = "GlyphCraft (M14.24, H.chrome.2): the engine decides (crates/engine/src/recovery.rs: Session::recovery_tick with the host's clock, recovery_start, recovery_finish; the command in cmd/recovery.rs) and keeps the copies (recovery/copies.rs over recovery/store.rs: a thread of its own, a lock per run that keeps two windows or hosts apart). The window only ticks it each frame and shows the Recover dialog (crates/ui/src/app/recovery.rs); glyphcraft-cli mcp --headless --recovery keeps copies too, ticking after each request, and glyphcraft-cli control --recovery on the engine's schedule, both through crates/host (services::Host). At most 32 documents and 2 GB; a copy first asked about more than 14 days ago and not written since is removed, one never asked about is kept. Only plain files of the app's own names are offered, removed or written. Open projects with unsaved changes are copied the same way (project.openRecovered); the browser build keeps none. A session without a host has no copies: pending is empty. A project copy is the project file's format with absolute paths, under the key doc-<run>-<n> with n offset by 2^62 in the host's calls."
 guesses = [
   "The interval of 30 seconds, the limits and the folder (the platform's state folder) are ours; the reference leaves recovery to the system's versioned documents.",
   "Each copy is asked about in a question of its own with its age, rather than in one list.",
@@ -635,6 +635,7 @@ milestone = "M14"
 summary = "Shortcuts are stored in Mac notation. On Windows and Linux, Cmd maps to Ctrl and Alt stays Alt; a shortcut that already uses Ctrl together with Cmd gets a documented alternative, since the two would collide. The mapping table lives with the shortcut editor."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
+notes = "The mapping is `Chord::pressed_on` (crates/engine/src/shortcuts.rs): off macOS Cmd and Ctrl are one key, so Cmd+Ctrl+Alt+N is Ctrl+Alt+N. Not built: the documented alternatives. Three pairs of built-in shortcuts are one combination off macOS: Show Font View and Fit Curve step 1 (Ctrl+Alt+1), Invert Selection and Autohint (Ctrl+Alt+Shift+I), Macro Panel and Update Metrics for All Masters (Ctrl+Alt+M)."
 
 [[command]]
 id = "dialog.open"
@@ -656,10 +657,10 @@ label = "Describe Dialog"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {…}, glyphs?: [names], master?: id} → {id, title, command, mode, buttons, message?, third?, actions, tabs?, fields: [{key, label, kind, min?, max?, step?, choices?: [{value, label}], default, doc, group?, sameAs?, lockedWith?, links?, custom?, readOnly?}], values, targets, needsDestination, needsTargets} | null"
+params = "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {…}, glyphs?: [names], master?: id} → {id, title, command, through?, mode, buttons, message?, third?, actions, tabs?, fields: [{key, label, kind, min?, max?, step?, choices?: [{value, label}], default, doc, group?, sameAs?, lockedWith?, links?, custom?, readOnly?, required?}], values, targets, needsDestination, needsTargets} | null"
 area = "ui-chrome"
 milestone = "M3"
-summary = "What a dialog shows, as data, without opening it: its fields with their kinds, ranges, choices, groups and locks, the values it opens with (defaults read from the font, such as half the units per em for a width, or the first master), its buttons, actions and tabs, and the given parameters that say what it acts on. A dialog is named by its id, by the command whose menu item opens it, or by a command's result that asks a follow-up question (`after`); a result that asks nothing gives null, and so does Export All's command while every open document has an export folder of its own (it runs without asking). What a window supplies is given: the selection as `glyphs` or in `params`, the current master as `master`. Filters with parameters get their fields from filter.list. Fields of a kind the UI draws itself (a rule tree) carry `custom` with that kind's id."
+summary = "What a dialog shows, as data, without opening it: its fields with their kinds, ranges, choices, groups and locks, the values it opens with (defaults read from the font, such as half the units per em for a width, or the first master), its buttons, actions and tabs, and the given parameters that say what it acts on. A dialog is named by its id, by the command whose menu item opens it, or by a command's result that asks a follow-up question (`after`); a result that asks nothing gives null, and so does Export All's command while every open document has an export folder of its own (it runs without asking). What a window supplies is given: the selection as `glyphs` or in `params`, the current master as `master`. Filters with parameters get their fields from filter.list. Fields of a kind the UI draws itself (a rule tree) carry `custom` with that kind's id. A filter module's form (`plugin.runFilter` with `params.id`) and a macro's arguments (`script.run` with `params.macro`, a macro of the Macros folder or the macro itself) are built when they open; their fields are keyed `params.<name>` and `args.<name>`, and one without a default is `required`. The four kerning batch dialogs name `through: kerning.batchPlan`: dialog.params gives that query's parameters, and its reply is the run."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
@@ -747,16 +748,18 @@ label = "Get Menu Bar"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id], dynamic?: {reporters?, strike?, magnification?}} → {menus: [{title, rows: [{command, label, path, shortcut, enabled, disabledReason?, params?, tooltip?, checked?, edited?, alternate?: {command, label, shortcut, enabled, disabledReason?}} | {separator: true, path}]}]}"
+params = "{view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id], window?: bool, switches?: {key: bool}, platform?: mac|windows|linux} → {menus: [{title, rows: [{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}} | {separator: true, path}]}]}"
 area = "ui-chrome"
 milestone = "M3"
-summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in registry order, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. The window's view commands are its own and not listed."
+summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in registry order, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. With `window` the window's own commands (crates/engine/src/window_commands.rs) follow the engine's in each menu, each with `host: true` because the window runs it; a switch's row is `checked` as `switches` says, else as in a new window. `display` is the shortcut in the symbols of `platform`."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 guesses = [
   "The Window menu lists 32 documents itself and the rest under More Documents, as the window does; open projects are not listed, since their rows run a window command.",
   "Menus without rows are left out.",
+  "In each menu the window's own commands follow the engine's and come before the macros, the filter modules and the documents, as in the window. The reference app's order of the View and Window menus would settle it.",
+  "A name in `switches` that no switch has is refused, so that a misspelt one is noticed.",
   "A greyed row from menus.dynamicRows gives its tooltip as the disabled reason.",
   "Separators come only before the documents and before Clear Menu, where the window draws them; separators between groups of commands are not part of the command table.",
 ]

@@ -32,7 +32,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "After components are decomposed, the glyph's contours cross each other or themselves, or a contour lies inside another contour that runs the same way. Curves are flattened into 24 line pieces each and only proper crossings count; the contours of one component are not compared with each other. A decoded variable TrueType font is skipped, since it keeps its overlaps. Message codes: `crossing` and `nested-same-direction`. The fix replaces the paths involved with their union (Remove Overlap); open paths and components stay."
+summary = "After components are decomposed, the glyph's contours cross each other or themselves, or a contour lies inside another contour that runs the same way. Curves are flattened into 24 line pieces each. Contours of two shapes also overlap when an edge of each lies on one line and both run the same way, as two bars of one height do; contours that only touch do not. The contours of one component are not compared with each other. A decoded variable TrueType font is skipped, since it keeps its overlaps. Message codes: `crossing` and `nested-same-direction`. The fix replaces the paths involved with their union (Remove Overlap); open paths and components stay."
 ref = "checkoutlinesufo overlap removal (do_overlap_removal); fontTools ttLib.removeOverlaps"
 status = "docs"
 notes = "After the union, audit.checkOutlines with `fix` puts the contours back in their earlier order with their earlier start points (audit.outlineFixKeepsContourOrder)."
@@ -80,7 +80,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "A contour with four or fewer on-curve points whose bounding box area is below `minArea` (default 25 square units), typically a sliver left by overlap removal. The fix deletes the contour."
+summary = "A closed contour with four or fewer on-curve points whose bounding box area is below `minArea` (default 25 square units), typically a sliver left by overlap removal. The fix deletes the contour."
 ref = "checkoutlinesufo tiny sub-paths (remove_tiny_sub_paths, --min-area)"
 status = "docs"
 notes = "audit.fix deletes the reported paths with edit.delete, right after overlap removal (docs/spec/21-qa.md § 5 › Fix calls)."
@@ -92,7 +92,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M3"
-summary = "A glyph layer has neither paths nor components, and the glyph is not a space. A glyph is a space when it is mapped to U+0020, U+00A0, U+1680, U+180E, U+2000-200B, U+202F, U+205F, U+3000 or U+FEFF, or when its name up to the first period is `space`, `nbspace` or `uniXXXX` for one of those code points."
+summary = "A glyph layer has neither paths nor components, and the glyph is not meant to be empty. A glyph is meant to be empty when it is mapped to a white-space character, a Hangul filler, U+0000, U+2800 or a default-ignorable character such as the joiners and variation selectors (the soft hyphen excepted), when its name up to the first period is `space`, `nbspace` or `uniXXXX` for one of those code points, or when it is named `.null`, `NULL`, `CR` or `nonmarkingreturn`."
 ref = "checkoutlinesufo 'has no contours' report"
 status = "docs"
 
@@ -301,7 +301,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "Two contours of one glyph have the same points (same or opposite direction), as happens after pasting twice. The fix deletes the extra copies."
+summary = "Two contours of one glyph have the same points joined in the same order (same or opposite direction, any start point), as happens after pasting twice. The fix deletes the extra copies."
 ref = "Editor audit convention (duplicate paths)"
 status = "inferred"
 notes = "audit.fix deletes every copy after the first with edit.delete."
@@ -339,7 +339,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "A closed contour encloses no area, for example two points joined by lines or a path folded back onto itself. The fix deletes it."
+summary = "A closed contour encloses no area, for example two points joined by lines or a path folded back onto itself. A contour whose lobes wind opposite ways, such as a bow tie, encloses area although the signed sum is zero. The fix deletes it."
 ref = "Editor audit convention (degenerate paths)"
 status = "inferred"
 notes = "audit.fix deletes the reported paths with edit.delete, right after overlap removal."
@@ -580,7 +580,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A component points at a glyph with no outline in the same master, so it contributes nothing."
+summary = "A component points at a glyph with no outline in the same master, so it contributes nothing. A glyph that is meant to be empty, such as a no-break space made of the space, is not reported."
 ref = "Editor audit convention (empty base glyphs)"
 status = "inferred"
 
@@ -823,7 +823,7 @@ milestone = "M12"
 summary = "A glyph cannot be reached: it has no codepoint, no substitution produces it, and no composite, COLR, MATH or variation-selector entry refers to it. The fix removes such glyphs from the export."
 ref = "fontbakery unreachable_glyphs"
 status = "docs"
-notes = "Components of reachable composites are followed to any depth; the reference looks one level down in glyph order, so a component of a component listed before its user is unreachable there. That difference is deliberate. JSTF extender glyphs are exempt, as in the reference."
+notes = "Components of reachable composites are followed to any depth; the reference looks one level down in glyph order, so a component of a component listed before its user is unreachable there. In COLR version 1 the glyphs of every paint are followed; the reference reads only paints that are glyph paints themselves, so it reports a glyph under a transform. Both differences are deliberate. JSTF extender glyphs are exempt, as in the reference."
 
 [[check]]
 id = "check.glyphset.caseMapping"
@@ -1076,7 +1076,7 @@ milestone = "M12"
 summary = "The monospace markers disagree with the advances. A font is taken as monospaced when at least 80% of its ASCII glyphs share one width; then post.isFixedPitch must be non-zero and PANOSE must say monospaced, with numberOfHMetrics 3 recommended and odd-width glyphs listed. Otherwise the markers must be clear. Also covers CFF isFixedPitch against post."
 ref = "fontbakery opentype/monospace; comparefamily single-face test 13; comparefamily family test 10"
 status = "docs"
-notes = "The hhea.advanceWidthMax test of the upstream monospace check is left to check.metrics.maxAdvanceWidth. Outliers are counted against the most common non-zero advance (upstream: the most common advance and side-bearing pair). When fewer than 80% of ASCII is covered, printable characters are approximated by leaving out control, separator, format and private-use code points and GDEF marks."
+notes = "The hhea.advanceWidthMax test of the upstream monospace check is left to check.metrics.maxAdvanceWidth. Outliers are counted against the most common non-zero advance (upstream: the most common advance and side-bearing pair). When fewer than 80% of ASCII is covered, printable characters are approximated by leaving out control, separator, format and private-use code points and GDEF marks; a font that maps none of them, such as an icon font, is judged by all its glyphs (FontBakery calls it monospaced)."
 guesses = ["One rule decides monospacing: at least 80% of the ASCII glyphs share one width, as the conformance checker of the opentype profile does; comparefamily's all-glyph hint is not reported separately (21-qa.md question 8)."]
 
 [[check]]
@@ -1193,7 +1193,7 @@ milestone = "M12"
 summary = "An encoded glyph that is not a mark and not an invisible space has an advance width of zero."
 ref = "fontbakery base_has_width"
 status = "docs"
-notes = "Characters that may draw nothing are FontBakery's: separators (Zs, Zl, Zp), format and control characters, non-spacing marks (Mn) and the private-use planes. A glyph mapped from several code points is judged by the highest, as FontBakery's reversed cmap does."
+notes = "Characters that may draw nothing are FontBakery's: separators (Zs, Zl, Zp), format and control characters, non-spacing marks (Mn) and the private-use planes. A glyph mapped from several code points is judged by the highest, as FontBakery's reversed cmap does. Conjoining Hangul vowels and final consonants (U+1160-11FF and U+D7B0-D7FF) may have no advance, which FontBakery reports: fonts draw them over the leading consonant."
 guesses = ["Glyphs that GDEF classes as marks are left out by glyph id; FontBakery compares glyph ids with mark glyph names, so its own mark exclusion never applies. A font with a zero-width enclosing mark (Me) not in GDEF would settle whether the reference warns."]
 
 [[check]]
@@ -1279,10 +1279,10 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A ligature (from liga, clig, dlig, hlig or rlig) is not wider than its first component, or its left and right sidebearings differ from those of its first and last components by more than `tolerance` units."
+summary = "A ligature (from liga, clig, dlig, hlig or rlig) is not wider than its first component, or its left and right sidebearings differ from those of the components at its left and right ends by more than `tolerance` units."
 ref = "comparefamily single-face test 22 (-tolerance)"
 status = "docs"
-notes = "Ligatures come from the ligature substitutions (type 4) of the five features; comparefamily also reads ligatures out of contextual lookups through spot's listing, which this check does not. Sidebearings are measured from the rounded exact bounds of the outline at the default location; an empty glyph has its edges at 0, as tx reports it."
+notes = "Ligatures come from the ligature substitutions (type 4) of the five features; comparefamily also reads ligatures out of contextual lookups through spot's listing, which this check does not. Sidebearings are measured from the rounded exact bounds of the outline at the default location; an empty glyph has its edges at 0, as tx reports it. In a right-to-left ligature the first component stands at the right end, so the left sidebearing is compared with the last component and the right one with the first. A ligature is right-to-left when only scripts written that way use its lookup, or, when the scripts do not tell, when its first component is mapped from a character of such a script; comparefamily compares every ligature left to right."
 
 [[check]]
 id = "check.metrics.accentedWidths"
@@ -1346,6 +1346,7 @@ milestone = "M12"
 summary = "A name record every font needs is missing or empty: family (ID 1), subfamily (ID 2), full name (ID 4) or PostScript name (ID 6), for Windows platform 3, encoding 1, language 0x409. Missing version, copyright, trademark, manufacturer or licence-URL records are warnings."
 ref = "fontbakery name_id_1; fontbakery name_id_2; fontbakery googlefonts/name/mandatory_entries; fontbakery typenetwork/name/mandatory_entries; fontbakery adobefonts/nameid_1_win_english; fontbakery microsoft/copyright; fontbakery microsoft/manufacturer; fontbakery microsoft/trademark; comparefamily name-table loader (missing record errors)"
 status = "docs"
+notes = "A font whose Windows cmap is a symbol one (encoding 0, with no encoding 1 or 10 beside it) has its Windows names in encoding 0 too: its records are looked up there."
 
 [[check]]
 id = "check.names.emptyRecords"
@@ -1365,9 +1366,10 @@ scope = "binary"
 fixable = true
 area = "qa"
 milestone = "M12"
-summary = "A name record ends in white space, or a menu name (IDs 1, 2, 4, 16, 17, 18) starts with a space or contains two spaces in a row. The fix trims the ends and collapses the runs."
+summary = "A name record starts or ends in white space, or a menu name (IDs 1, 2, 4, 16, 17, 18) contains two spaces in a row. The fix trims the ends and collapses the runs."
 ref = "fontbakery name/trailing_spaces; comparefamily single-face test 20; comparefamily single-face test 21"
 status = "docs"
+notes = "comparefamily looks for a leading space in the menu names only; white space at the start is no more meant in another record, so every record is checked."
 
 [[check]]
 id = "check.names.lineBreaks"
@@ -1674,7 +1676,7 @@ milestone = "M12"
 summary = "The glyf table is damaged: loca points at data that is missing, there is unused data after the last glyph, or the number of loca entries does not match maxp.numGlyphs. This is a compiler fault. Trailing empty glyphs are a known source of false reports in other validators."
 ref = "fontbakery opentype/glyf_unused_data; fontbakery opentype/loca/maxp_num_glyphs; MS Font Validator E1703 (afdko MSFontValidatorIssues.md 5.a)"
 status = "docs"
-notes = "Up to 3 bytes after the last glyph are padding, not unused data. Codes: loca-too-short, offsets-decrease, missing-data, unreachable-data."
+notes = "Up to 3 bytes after the last glyph are padding, not unused data. Codes: loca-too-short, loca-too-long, offsets-decrease, missing-data, unreachable-data. loca-too-long is reported for entries past the one maxp.numGlyphs needs, except the two bytes that pad a short table."
 
 [[check]]
 id = "check.tables.cmapFormat12"
@@ -1698,7 +1700,7 @@ milestone = "M12"
 summary = "The cmap table has subtables other than the usual ones: format 4 for the BMP and format 12 for the full repertoire on the Unicode and Windows platforms, format 14 for variation sequences, and the Mac Roman formats 0 and 6."
 ref = "fontbakery notofonts/cmap/unexpected_subtables"
 status = "docs"
-notes = "Severity is warn, as FontBakery's notofonts check reports it. The accepted subtables are FontBakery's list: Unicode formats 4, 12 and 14, Windows formats 4 and 12, Mac Roman formats 0 and 6, and for CJK fonts (more than 150 code points in the CJK blocks) the Mac format 6 placeholders for Japanese, Chinese and Korean."
+notes = "Severity is warn, as FontBakery's notofonts check reports it. The accepted subtables are FontBakery's list: Unicode formats 4, 12 and 14, Windows formats 4 and 12, Mac Roman formats 0 and 6, and for CJK fonts (more than 150 code points in the CJK blocks) the Mac format 6 placeholders for Japanese, Chinese and Korean. A Windows symbol subtable (3, 0) is not in the list and is reported, as there."
 
 [[check]]
 id = "check.tables.fsSelection"
@@ -1710,7 +1712,7 @@ milestone = "M12"
 summary = "OS/2.fsSelection bits 0 (italic), 5 (bold) and 6 (regular) do not match the style, or disagree with the bold and italic bits of head.macStyle. The fix sets all of them from the style-linking settings."
 ref = "fontbakery opentype/fsselection; fontbakery opentype/mac_style; comparefamily single-face test 14"
 status = "docs"
-notes = "The style comes from the names, never the file name: italic when name ID 2 or 17 contains Italic, bold when name ID 2 begins with Bold or a variable font's default weight is 700 (FontBakery reads the file name). The fix syncStyleLinking runs font.instance.syncStyleLinking (docs/spec/21-qa.md § 5); it stays report-only until audit.fix dispatches source fixes to their commands."
+notes = "The style comes from the names, never the file name: italic when name ID 2 or 17 contains Italic or Oblique (the format has one bit for both), bold when name ID 2 begins with Bold or a variable font's default weight is 700 (FontBakery reads the file name). The fix syncStyleLinking runs font.instance.syncStyleLinking (docs/spec/21-qa.md § 5); it stays report-only until audit.fix dispatches source fixes to their commands."
 
 [[check]]
 id = "check.tables.vendorId"
@@ -1853,7 +1855,7 @@ milestone = "M12"
 summary = "The BASE table is missing, structurally inconsistent (counts that do not match their lists), uses baseline or script tags that are not registered, has a non-zero offset for the default baseline, or (warning) has an ideographic baseline that does not centre the cap height in the em box."
 ref = "comparefamily single-face test 11 (-tolerance)"
 status = "docs"
-notes = "The tolerance is the threshold `tolerance` (0 by default, as comparefamily's). The ideographic baseline is compared only when it is not the default baseline, as in comparefamily."
+notes = "The tolerance is the threshold `tolerance` (0 by default, as comparefamily's). The ideographic baseline is compared only when it is not the default baseline, as in comparefamily, and only when sCapHeight is above 0. A coordinate within half a unit of the centre always passes, since the centre of an odd difference is not a whole unit."
 
 [[check]]
 id = "check.tables.metaScriptLangTags"
@@ -2037,7 +2039,7 @@ milestone = "M12"
 summary = "The font has non-spacing marks but no U+25CC DOTTED CIRCLE (a warning; a failure for scripts that use a complex shaper), or the dotted circle lacks attachment anchors for marks that attach to other bases."
 ref = "fontbakery dotted_circle"
 status = "docs"
-notes = "Runs on CFF fonts too; the reference checker runs it on TrueType fonts only. The scripts that need a complex shaper are the Indic and USE scripts of ufo2ft with Khmer and Myanmar."
+notes = "Runs on CFF fonts too; the reference checker runs it on TrueType fonts only. A mark attaches to the dotted circle when a mark-to-base subtable gives the circle an anchor for the mark's class; the reference checker takes every mark of a subtable that covers the circle as attached. The scripts that need a complex shaper are the Indic and USE scripts of ufo2ft with Khmer and Myanmar."
 
 [[check]]
 id = "check.layout.softDotted"
@@ -2049,7 +2051,7 @@ milestone = "M12"
 summary = "Shaping a soft-dotted letter (i, j and similar) followed by a mark above leaves the dot in place. The result separates the sequences a known orthography needs from the rest."
 ref = "fontbakery soft_dotted"
 status = "docs"
-notes = "Shapes through the audit's shaping service and skips while no shaper is available."
+notes = "Shapes through the audit's shaping service and skips while no shaper is available. The sequences known orthographies need are shaped first; after 10,000 sequences the check keeps its results and is skipped with a reason."
 
 [[check]]
 id = "check.layout.sizeFeature"
@@ -2070,10 +2072,15 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A project-supplied shaping test suite does not pass: the shaped output differs from the expected glyph sequence and positions, a forbidden glyph such as .notdef appears, or listed glyph pairs collide. Runs only when the project names test files."
-ref = "fontbakery shaping/regression; fontbakery shaping/forbidden; fontbakery shaping/collides"
+summary = "A project-supplied shaping test suite does not pass: the shaped output differs from the expected glyph sequence and positions, a forbidden glyph such as .notdef appears, or glyph pairs the file's rules select collide. Runs only when the project value shapingTests names test files."
+ref = "fontbakery shaping/regression; fontbakery shaping/forbidden; fontbakery shaping/collides; collidoscope (pair selection)"
 status = "docs"
-notes = "Skipped with a reason until M8 brings the shaping engine and a reader for shaping test files."
+notes = "shapingTests is a JSON test file or a folder of them, relative to the source (else to the first font file): at most 256 files of 4 MiB, 16 MiB together, 10 000 tests per font. A file or test with a mistake is a shaping-test-file result and the rest still run. configuration.collidoscope takes bases, marks, faraway, adjacent_clusters, cursive, area and configuration.direction; allowedcollisions lists glyph1/glyph2 pairs. input_type \"pattern\" is reported as unsupported."
+guesses = [
+  "A font compiled from a source is known to only, exclude and per-font expectations as PostScriptName.ttf, or Family[tags].ttf when variable.",
+  "A test with no expectation for the font's file name and no default is reported as a mistake in the test file.",
+  "A test without a direction takes that of its text; a glyph joins cursively when GPOS gives it an entry or exit anchor, wherever the anchor lies.",
+]
 
 [[check]]
 id = "check.layout.languageShaping"
@@ -2082,10 +2089,16 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "For the languages of each glyph set the font claims to cover, a rule from a shaping-expectations database fails (missing mark attachment, missing locl form, unreachable letter). Needs our own or a licensed rule database."
+summary = "For each language whose exemplar characters the font nearly covers: a character it lacks, an exemplar sequence that shapes to .notdef or leaves its mark unattached, a letter of a joining script that does not change form in context, or no localised small-cap i."
 ref = "fontbakery googlefonts/glyphsets/shape_languages"
 status = "docs"
-notes = "Skipped with a reason: no shaping-expectations database is available."
+notes = "Threshold minCoverage (0.9, 0.5 to 1): the share of a language's CLDR main exemplar characters the font must map. One result per language and rule: missing-exemplars, sequence-notdef, unattached-mark (only with a GPOS mark feature), unjoined-letter, missing-localised-form. The language data is that of crates/glyphdata/data/sets.bin; CLDR's auxiliary sets and a shaping-expectations database are not used."
+guesses = [
+  "The rules come from the CLDR main exemplars alone: a language is examined when the font maps at least 90% of them, whatever glyph sets it claims.",
+  "A non-spacing mark counts as unattached when it is shaped with no offset and no mark attachment lookup of GPOS pairs it with another glyph of the sequence; overlay marks are not examined.",
+  "A joining letter counts as unchanged when a zero width joiner beside it leaves the glyphs it has alone, in any of the positions its joining type has.",
+  "The only localised form asked for is the small-cap i (i.loclTRK) of languages that write İ, in a font with smcp; the other localised names of the glyph data are not.",
+]
 
 [[check]]
 id = "check.layout.undefinedGlyphInFeatures"
@@ -2097,7 +2110,10 @@ milestone = "M12"
 summary = "The feature code names a glyph or class member that does not exist or does not export, so the features cannot compile."
 ref = "Editor audit convention (feature code references)"
 status = "inferred"
-notes = "Skipped with a reason until M8's feature-code parser can tell glyph names from other tokens."
+notes = "The enabled feature code is read as tokens (features/src/glyph_refs.rs): class members, range members, rules, markClass, GDEF and VertOriginY/VertAdvanceY statements. Each name is reported once per entry, with the line. Included files are not read."
+guesses = [
+  "`.notdef` is not reported when the source lacks it, since the compiler adds it. Settled by compiling a feature that names .notdef in a font without one in the reference app.",
+]
 
 # ---------------------------------------------------------------------------
 # variations: Variations and master compatibility
@@ -2302,7 +2318,7 @@ milestone = "M12"
 summary = "A named instance or axis breaks the registered-axis rules: wght outside 1-1000, wdth below 1 (above 1000 warns), an ital axis whose range is not 0-1, or (warning) a slnt axis whose range does not run from a negative value up to at least 0."
 ref = "fontbakery opentype/fvar/axis_ranges_correct"
 status = "docs"
-notes = "Every instance outside the weight or width range is reported; FontBakery stops at the first."
+notes = "Every instance outside the weight or width range is reported, and so is a wght or wdth axis that runs outside it; FontBakery reads the instances only and stops at the first."
 
 [[check]]
 id = "check.variations.regularInstanceCoordinates"
@@ -2469,6 +2485,7 @@ milestone = "M12"
 summary = "An italic variable font has no upright sibling carrying an ital axis in STAT (failure), or the STAT ital axis is set up wrongly (warnings): it is not the last axis, its value is not 0 for upright or 1 for italic, the upright value is not marked elidable, or the upright value is not linked to 1."
 ref = "fontbakery opentype/STAT/ital_axis"
 status = "docs"
+notes = "When STAT lists several ital values, the one that fits the font (1 for an italic, 0 for an upright) is checked, else the first; FontBakery reads the first whichever it is, and so warns about an italic that lists both."
 guesses = [
   "One font at a time, an italic variable font fails without an ital axis in STAT and a missing upright sibling is not reported; FontBakery pairs the fonts of a family. Comparing verdicts on corpus families with an upright and an italic variable font would settle whether the family checks must cover the pairing.",
 ]
@@ -2483,7 +2500,7 @@ milestone = "M12"
 summary = "A STAT axis value on an axis other than ital is named with the word Italic (the laxer variant also allows it on slnt)."
 ref = "fontbakery STAT_strings; fontbakery adobefonts/STAT_strings"
 status = "docs"
-notes = "The threshold allowOnSlnt (default 0) switches to the laxer rule that also allows Italic on slnt values."
+notes = "The threshold allowOnSlnt (default 0) switches to the laxer rule that also allows Italic on slnt values. A format 4 value that sets ital (or slnt, when allowed) to something other than 0 names an italic and may say so; FontBakery reports it."
 
 [[check]]
 id = "check.variations.statCoversInstances"
@@ -2495,7 +2512,7 @@ milestone = "M12"
 summary = "The STAT table is missing or cannot describe every named instance: an instance uses an axis value that no STAT axis value covers or (warning) that more than one format 1 or 3 value names, or its name record is missing."
 ref = "fontbakery inconsistencies_between_fvar_STAT; fontbakery microsoft/fvar_STAT_axis_ranges"
 status = "docs"
-notes = "A format 4 axis value whose coordinates equal an instance's covers that whole instance; FontBakery's check ignores format 4 values."
+notes = "A format 4 axis value whose coordinates equal an instance's covers that whole instance, and a format 2 value covers every value of its range; FontBakery's check ignores format 4 values and reads only the nominal value of format 2."
 guesses = [
   "Two format 1 or 3 values for one instance value are a warning, since applications take one of them; FontBakery fails them. A system that shows a wrong style name because of it would settle the severity.",
 ]
@@ -2546,6 +2563,7 @@ milestone = "M12"
 summary = "An axis that is meant to leave text length unchanged (such as GRAD or ROND) alters advance widths or kerning somewhere in the designspace."
 ref = "fontbakery varfont/duplexed_axis_reflow"
 status = "docs"
+notes = "A font without gvar (CFF2 outlines) is read through HVAR: a glyph with a delta in a region that moves with the axis is reported."
 
 [[check]]
 id = "check.variations.staticInstantiation"
@@ -2612,7 +2630,7 @@ milestone = "M12"
 summary = "Reports the file size with and without hinting and the difference in bytes and percent."
 ref = "fontbakery hinting_impact"
 status = "docs"
-notes = "The size without hinting is computed, not written: for TrueType, the file size less the fpgm, prep, cvt, hdmx, LTSH, VDMX and TTFA tables (padded, with their directory entries) and every glyph's instructions; for CFF and CFF2, less an estimate of each glyph's hint operators, operands and masks as its charstring runs, so hints shared through subroutines count once per glyph. The reference check saves a dehinted copy, so its numbers differ in the last bytes; the verdict is always information. For WOFF and WOFF2 input the sizes are those of the unwrapped font. Message code: `size-impact`, with data `hinted`, `dehinted`, `increase`, `percent`. When reading the CFF glyphs runs out of its budget (see `check.hinting.missingStemHints`), no size is reported and the check is skipped with that reason."
+notes = "The size without hinting is computed, not written: for TrueType, the file size less the fpgm, prep, cvt, hdmx, LTSH, VDMX and TTFA tables (padded, with their directory entries) and every glyph's instructions; for CFF and CFF2, less an estimate of each glyph's hint operators, operands and masks as its charstring runs, so hints shared through subroutines count once per glyph. The reference check saves a dehinted copy, so its numbers differ in the last bytes; the verdict is always information. For WOFF and WOFF2 input the sizes are those of the unwrapped font. Message code: `size-impact`, with data `hinted`, `dehinted`, `increase`, `percent`. When reading the CFF glyphs runs out of its budget (see `check.hinting.missingStemHints`), no size is reported and the check is skipped with that reason. For a face of a collection the size is that of its own header, directory and tables, shared ones included."
 
 [[check]]
 id = "check.hinting.gasp"
@@ -2648,7 +2666,7 @@ milestone = "M12"
 summary = "A marking glyph of a CFF font has no stem hints at all. Suppressed with `noHints`. The fix runs the autohinter on the listed glyphs."
 ref = "comparefamily single-face test 18 (missing hints, -nohints)"
 status = "docs"
-notes = "Reads `CFF ` only, as the reference test does; CFF2 fonts are skipped. A glyph is marking when its charstring has a moveto; hints called from subroutines count. One result per glyph, collapsed by the result cap when there are many (an unhinted font). A charstring that cannot be run is left out. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations; past that the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
+notes = "Reads `CFF ` only, as the reference test does; CFF2 fonts are skipped. A glyph is marking when its charstring has a moveto; hints called from subroutines count. One result per glyph, collapsed by the result cap when there are many (an unhinted font). A charstring that cannot be run is left out. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations and a work budget for operations that draw nothing; past either the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
 guesses = [
   "The work budget and its size are ours (the reference check has no limit); a font that needs more is reported as stopped, not checked in full.",
 ]
@@ -2663,7 +2681,7 @@ milestone = "M12"
 summary = "A CFF stem hint is nonsensical: negative width, wider than the glyph's bounding box, or lying above or below (left or right of) the bounding box; edge hints are tested against the box as well. Suppressed with `noHints`. The fix re-hints the glyph."
 ref = "comparefamily single-face test 18 (hint width and position, -nohints)"
 status = "docs"
-notes = "Message codes: `negative-width`, `wider-than-glyph`, `above-glyph`, `below-glyph`, `edge-outside-glyph`. The glyph box is the outline's exact box (curve extremes included) rounded outwards to whole units; the reference reads the box from its own metrics dump. Horizontal stems of width -20 and -21 are edge hints (top edge at the stem's first value, bottom edge at its second) and are tested only against the box. The reference's separate message for a width of exactly 1978 (an old tool's bug) is reported as `wider-than-glyph`. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations; past that the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
+notes = "Message codes: `negative-width`, `wider-than-glyph`, `above-glyph`, `below-glyph`, `edge-outside-glyph`. The glyph box is the outline's exact box (curve extremes included) rounded outwards to whole units; the reference reads the box from its own metrics dump. Horizontal stems of width -20 and -21 are edge hints (top edge at the stem's first value, bottom edge at its second) and are tested only against the box. The reference's separate message for a width of exactly 1978 (an old tool's bug) is reported as `wider-than-glyph`. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations and a work budget for operations that draw nothing; past either the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
 
 [[check]]
 id = "check.hinting.forceBold"
@@ -2747,7 +2765,7 @@ milestone = "M12"
 summary = "In a master's metrics two alignment zones overlap or touch, or a zone has no metric line inside it."
 ref = "Editor audit convention (alignment zones); mirrors comparefamily single-face test 33"
 status = "inferred"
-notes = "The handbook says zones must not overlap and must be at least one unit apart; documented, not yet observed in the reference app. The zones are the metrics' overshoots and the master's other zones. Threshold `minGap` (default 1): zones closer than this are reported as `zones-overlap`. A zone with no metric position of the master (or the baseline) inside it or on its edge is reported as `zone-without-metric`."
+notes = "The handbook says zones must not overlap and must be at least one unit apart; documented, not yet observed in the reference app. The zones are the metrics' overshoots and the master's other zones; zones with the same edges count as one, as when two metrics share a height and an overshoot. Threshold `minGap` (default 1): zones closer than this are reported as `zones-overlap`. A zone with no metric position of the master (or the baseline) inside it or on its edge is reported as `zone-without-metric`."
 guesses = ["A zone counts as holding a metric line when the master's position of any metric except the italic angle, or 0, lies inside it or on its edge; how the reference app judges zones that serve no metric would settle it."]
 
 [[check]]
@@ -3040,7 +3058,7 @@ scope = "family"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "Style linking will produce synthetic bolding: the regular face's usWeightClass is outside 250-550, the bold face's weight is outside the range allowed for that regular weight, the bold face is not heavier than the regular one, or the group uses more than two weight classes. A bold weight that is not a multiple of 50 warns."
+summary = "Style linking will produce synthetic bolding: the regular face's usWeightClass is outside 250-599, the bold face's weight is outside the range allowed for that regular weight, the bold face is not heavier than the regular one, or the group uses more than two weight classes. A bold weight that is not a multiple of 50 warns."
 ref = "comparefamily family test 6 (weight ranges); comparefamily family test 8; fontbakery fontwerk/style_linking"
 status = "docs"
 notes = "The per-font style-linking test of the fontwerk profile (fsSelection, macStyle and name ID 2 against the style) is check.names.subfamilyMatchesStyleBits's; this check keeps comparefamily family tests 6 and 8."
@@ -3283,7 +3301,7 @@ milestone = "M12"
 summary = "The font is rejected by a browser-style table sanitiser (structural errors that make browsers refuse the file); sanitiser warnings are passed on as warnings. GlyphCraft needs its own strict parse pass for this."
 ref = "fontbakery ots"
 status = "docs"
-notes = "Our own strict pass: the sfnt version, the table directory (search fields, order, duplicates, bounds, 4-byte alignment, overlaps), the tables every font needs and an outline table, then every table GlyphCraft reads (head magic, hhea, maxp, hmtx, OS/2, post, name records, cmap subtables, CFF, CFF2, GDEF, GSUB and GPOS lists and lookups, fvar, avar, gvar, HVAR, STAT) and every 'glyf' glyph. An external sanitiser's errors and warnings are added when one is installed and the run asks for it (AuditServices::run_external)."
+notes = "Our own strict pass: the sfnt version, the table directory (search fields, order, duplicates, bounds, 4-byte alignment, overlaps), the tables every font needs and an outline table, then every table GlyphCraft reads (head magic, hhea, maxp, hmtx, OS/2, post, name records, cmap subtables, CFF, CFF2, GDEF, GSUB and GPOS lists and lookups (a null list offset is an empty list, which table sanitisers take), fvar, avar, gvar, HVAR, STAT) and every 'glyf' glyph. An external sanitiser's errors and warnings are added when one is installed and the run asks for it (AuditServices::run_external)."
 guesses = [
   "Unsorted, duplicated, misaligned, overlapping and out-of-bounds tables are failures and wrong search fields a warning, as we read the sanitiser's published behaviour; running the sanitiser on fonts built with each fault would settle it.",
 ]
@@ -3681,13 +3699,13 @@ label = "Run Audit"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{target?: 'document'|path|[paths], profile?: id, checks?: [id|glob], exclude?: [id|glob], groups?: [group], scope?: ['source'|'binary'|'family'], glyphs?: [names|ranges], glyphFile?: path, masters?: [ids], layers?: [ids], minSeverity?: 'info'|'warn'|'fail', config?: {checkId: {threshold: value}}, maxResults?: count, all?: bool, network?: bool, includeIgnored?: bool, includePassed?: bool, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…; used for files)}"
+params = "{target?: 'document'|path|[paths], profile?: id, checks?: [id|glob], exclude?: [id|glob], groups?: [group], scope?: ['source'|'binary'|'family'], glyphs?: [names|ranges], glyphFile?: path, configFile?: path, masters?: [ids], layers?: [ids], minSeverity?: 'info'|'warn'|'fail', config?: {checkId: {threshold: value}}, maxResults?: count, all?: bool, network?: bool, includeIgnored?: bool, includePassed?: bool, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…; used for files)}"
 area = "qa"
 milestone = "M3"
 summary = "Runs the selected checks on the open document, a source or font file, or a set of files treated as a family, and returns the result document described in docs/spec/21-qa.md. Defaults: the current document, the document's default profile, every glyph and master, and only glyphs changed since the last run unless `all` is set. Changes nothing in the font."
 ref = "fontbakery check-profile; AFDKO checkoutlinesufo; AFDKO comparefamily; fontTools varLib.interpolatable"
 status = "docs"
-notes = "M3 built the open-document target. M12.44 adds file targets (a source, a compiled font with each face of a collection and the contents of WOFF and WOFF2, several files or a folder of compiled fonts as one family), every check scope (glyph, source, binary and family checks besides the layer checks), preconditions, glyph selection entries and glyphFile (audit.glyphSelectionSyntax), the document's and the application's default profile and project or user profiles with their severity overrides and thresholds, network and includeIgnored. A source's exporting static instances, at most 32, and its variable font (with more than one master) are compiled in memory for the binary and family checks. Only a run on the open document is kept for audit.results and audit.fix. Every result document has a `runId`, new for each run (M12.64b); audit.results, audit.fix and audit.export refuse a runId the document no longer keeps. A run on the open document reuses the kept run's layer-check results of unchanged glyphs (audit.glyphHashCache); `all` examines every selected glyph."
+notes = "M3 built the open-document target. M12.44 adds file targets (a source, a compiled font with each face of a collection and the contents of WOFF and WOFF2, several files or a folder of compiled fonts as one family), every check scope (glyph, source, binary and family checks besides the layer checks), preconditions, glyph selection entries and glyphFile (audit.glyphSelectionSyntax), the document's and the application's default profile and project or user profiles with their severity overrides and thresholds, network and includeIgnored. A source's exporting static instances, at most 32, and its variable font (with more than one master) are compiled in memory for the binary and family checks. The last run on the open document is kept for audit.results and audit.fix, and the last run on a path for audit.results. `masters` narrows the results of every check that names a master or a layer. A result's `fix.params` name the run's profile and, on files, the file the result's font came from (every compiled file of the run for a result about several), never the open document. Every result document has a `runId`, new for each run (M12.64b); audit.results, audit.fix and audit.export refuse a runId the document no longer keeps. A run on the open document reuses the kept run's layer-check results of unchanged glyphs (audit.glyphHashCache); `all` examines every selected glyph."
 guesses = ["A source's instances are compiled as TrueType for the binary checks whatever outline format the source exports, and at most 32 of them; a run of the reference auditors on a source would settle whether the CFF flavour or every instance should be read.", "On a source, the family checks receive every instance compiled from it, the variable font included; checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it."]
 
 [[command]]
@@ -3717,7 +3735,7 @@ summary = "Returns everything known about one check: description, preconditions,
 ref = "Our design; cf. fontbakery check rationale display"
 status = "inferred"
 own = true
-notes = "M3 returns no fix parameters: the registry does not hold them yet. The message codes are those the check emits, with `too-many-results` for a capped check."
+notes = "M3 returns no fix parameters: the registry does not hold them yet. The message codes are those the check emits, with `too-many-results` for a capped check. The preconditions say what the check reads and give each registered precondition as the reason it is skipped with."
 
 [[command]]
 id = "audit.results"
@@ -3797,13 +3815,13 @@ label = "Fix Issues"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, safeOnly?: bool = true, fixes?: [fixId], dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path, safeOnly?: bool = true, fixes?: [fixId], dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "qa"
 milestone = "M3"
 summary = "Applies the registered fix of every selected result that has one, as a single undo step, then re-runs the affected checks and returns what changed and what remains. `dryRun` reports the planned edits only; `safeOnly` (default true) skips fixes that alter the design; `output` writes a fixed copy of a file target instead of overwriting it."
 ref = "AFDKO checkoutlinesufo -e, -o, -w, -d, --ignore-contour-order"
 status = "docs"
-notes = "M3 fixes the open document. `results` takes ids of the kept run and cannot be combined with the filters; a result whose glyph changed since the run is skipped. The first stage runs each selected Font Info fix (syncVerticalMetrics, syncVersion, syncStyleLinking, syncFamilyValues, sortZones, clearInfoFields, and the source side of cleanNameRecords and cleanInstances) once, through its font.info or font.instance command with that command's defaults, for findings of any scope; with filters, the checks of those fixes run in full, compiling the source when they read compiled fonts. Then the glyph-data steps 1 to 6 (addMandatoryGlyphs, removeGlyphs, removeCodepoints, updateGlyphInfo, useProductionNames, setGdefClasses) run once each on the whole font, then each layer runs the steps of audit.outlineFixOrder, and last the font-wide steps 34 to 38 that read the final outlines (cleanKerning, with the stored pairs behind tabular-kerning results; renameLanguageTag, addDefaultLanguagesystem and reorderFeatures through font.features.setCode and font.features.reorder; autohint). Each font-wide step runs its checks again, compiling the source when they read compiled fonts, builds its calls from what they report now, and is undone as a whole when one of its calls fails. A call by result ids limits those steps to the glyphs of the results, or takes the whole font when a result names no glyph. A fix whose call audit.fix cannot build yet (the table fixes on the open document) is skipped with the reason, and its result reports `available: false`. The result cap does not hide findings from a fix. On the open document `output` is refused. A compiled font file as target (M12.61) runs the checks on the file, then the table repairs of docs/spec/21-qa.md § 5 › Fix calls in that table's order on a temporary copy next to the output, each call reading the previous one's output; the copy replaces `output` (default FONT.fixed.EXT, or the input with `inPlace`) only when every call succeeded, and a failing call leaves nothing written. When checking the written file again fails, the result has `remaining: null` and a warning. patchTable results pass their `table.field` to tables.recalculate (OS/2.fsType passes the project's value from the result); glyph-data and Font Info fixes are skipped with the reason. `results`, `masters`, `layers` and `keepOriginal` are refused on a file. A list of files as target (a family) runs the checks on all of them, plans each file's table repairs as for one file, and turns syncFamilyValues results into tables.recalculate `values`: for vertical-metric mismatches the widest value of the fonts the result compares (lowest descenders, highest of the rest), for underline results the value of the font the others are compared with; outputs follow outputDir or inPlace (`output` is refused), are written to temporary files, and replace their files only when every call on every file succeeded; `remaining` checks the family as written. A source file as target (M12.84: .glyphs, .glyphspackage, .glyphcraft, UFO, UFOZ; a designspace with `inPlace`) is opened in a session of its own with the user's settings and glyph data, gets the fixes of the open document as one call, and is written through the save path, each file atomically, to `output` (default FONT.fixed.EXT; another extension is another format) or over the input with `inPlace`; nothing is written when a step of the call fails, nothing changed, the file changed on disk meanwhile, or on `dryRun`; `results` is refused, and the open documents and the kept runs stay as they are. A package or a designspace holds many files: each one is replaced atomically, not all of them at once. `decimal` and `keepContourOrder` wait for later packages. `runId` (M12.64b) refuses the call when the document no longer keeps that run, so result ids cannot reach a later run. The Font Audit panel previews a fix with dryRun before applying it."
+notes = "M3 fixes the open document. `results` takes ids of the kept run and cannot be combined with the filters; a result whose glyph changed since the run is skipped. The first stage runs each selected Font Info fix (syncVerticalMetrics, syncVersion, syncStyleLinking, syncFamilyValues, sortZones, clearInfoFields, and the source side of cleanNameRecords and cleanInstances) once, through its font.info or font.instance command with that command's defaults, for findings of any scope; with filters, the checks of those fixes run in full, compiling the source when they read compiled fonts. Then the glyph-data steps 1 to 6 (addMandatoryGlyphs, removeGlyphs, removeCodepoints, updateGlyphInfo, useProductionNames, setGdefClasses) run once each on the whole font, then each layer runs the steps of audit.outlineFixOrder, and last the font-wide steps 34 to 38 that read the final outlines (cleanKerning, with the stored pairs behind tabular-kerning results; renameLanguageTag, addDefaultLanguagesystem and reorderFeatures through font.features.setCode and font.features.reorder; autohint). Each font-wide step runs its checks again, compiling the source when they read compiled fonts, builds its calls from what they report now, and is undone as a whole when one of its calls fails. A call by result ids limits each of those steps to the glyphs of its own results, or gives it the whole font when one of them names no glyph. Results on the ignore list are left alone unless `results` names them. A fix whose call audit.fix cannot build yet (the table fixes on the open document) is skipped with the reason, and its result reports `available: false`. The result cap does not hide findings from a fix. On the open document `output` and `fixes` are refused. A compiled font file as target (M12.61) runs the checks on the file, then the table repairs of docs/spec/21-qa.md § 5 › Fix calls in that table's order on a temporary copy next to the output, each call reading the previous one's output; the copy replaces `output` (default FONT.fixed.EXT, or the input with `inPlace`) only when every call succeeded, and a failing call leaves nothing written. When checking the written file again fails, the result has `remaining: null` and a warning. patchTable results pass their `table.field` to tables.recalculate (OS/2.fsType passes the project's value from the result); glyph-data and Font Info fixes are skipped with the reason. `results`, `masters`, `layers` and `keepOriginal` are refused on a file. A list of files as target (a family) runs the checks on all of them, plans each file's table repairs as for one file, and turns syncFamilyValues results into tables.recalculate `values`: for vertical-metric mismatches the widest value of the fonts the result compares (lowest descenders, highest of the rest), for underline results the value of the font the others are compared with; outputs follow outputDir or inPlace (`output` is refused), are written to temporary files, and replace their files only when every call on every file succeeded; `remaining` checks the family as written. A source file as target (M12.84: .glyphs, .glyphspackage, .glyphcraft, UFO, UFOZ; a designspace with `inPlace`) is opened in a session of its own with the user's settings and glyph data, gets the fixes of the open document as one call, and is written through the save path, each file atomically, to `output` (default FONT.fixed.EXT; another extension is another format) or over the input with `inPlace`; nothing is written when a step of the call fails, nothing changed, the file changed on disk meanwhile, or on `dryRun`; `results` is refused, and the open documents and the kept runs stay as they are. A package or a designspace holds many files: each one is replaced atomically, not all of them at once. `decimal` and `keepContourOrder` wait for later packages. `runId` (M12.64b) refuses the call when the document no longer keeps that run, so result ids cannot reach a later run. The Font Audit panel previews a fix with dryRun before applying it."
 guesses = [
   "An outline fix on a composite glyph only reports unless `safeOnly` is false (21-qa question 4).",
   "The fixes of M12 run in the three stages and the order of docs/spec/21-qa.md § 5 › Fix calls (glyph data, then layers, then kerning, feature code and hints); no reference tool fixes all of these, so a case where the order changes the result would settle it.",
@@ -3987,7 +4005,7 @@ milestone = "M12"
 summary = "Writes the last results of a target to a file: the JSON result document, a plain-text log, a Markdown report grouped by check, or a self-contained HTML report."
 ref = "fontbakery --json, --ghmarkdown, --html; fontTools varLib.interpolatable --json, --html, --output; AFDKO comparefamily -l"
 status = "docs"
-notes = "The last results come from audit.results, so a path target works once the run on compiled fonts keeps its results; until then the command line passes the document it got from audit.run as `results`. `runId` (M12.64b) refuses the export when the document no longer keeps that run. The Font Audit panel exports the run it lists as `results`."
+notes = "The last results come from audit.results, so a path target works once the run on compiled fonts keeps its results; until then the command line passes the document it got from audit.run as `results`. `runId` (M12.64b) refuses the export when the document no longer keeps that run. A `path` that is one of the audited files is refused. The Font Audit panel exports the run it lists as `results`."
 guesses = [
   "Without `format`, the format follows the extension of `path` (.json, .txt, .md, .html) and is JSON for any other; a look at how the command line is used would settle it.",
   "A result document can be passed in as `results` instead of naming a target, so a run on files can be exported without being kept; settled once the run on compiled fonts keeps its results.",
@@ -4039,7 +4057,7 @@ summary = "Stops a run started with audit.start. The font and the kept run do no
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "Built in M12.64b. The partial document is not kept, so its fixes name checks and glyphs rather than result ids."
+notes = "Built in M12.64b. The partial document is not kept, so its fixes name checks and glyphs rather than result ids. A check the run had not come to is skipped with that reason, not passed."
 
 [[command]]
 id = "audit.checkOutlines"
@@ -4053,7 +4071,7 @@ milestone = "M12"
 summary = "Shortcut for the classic outline check: runs overlap, coincident points, flat curves, collinear lines, tiny contours and empty glyphs, and repairs them when `fix` is set. Defaults: minArea 25, tolerance 0, integer rounding, both check families on, fixed outlines written with the original kept in a backup layer."
 ref = "AFDKO checkoutlinesufo (all options)"
 status = "docs"
-notes = "Built in M12.44 as one audit.run of overlap, coincidentPoints, flatCurve, collinearLines, tinyContour and noContours with the reference defaults (minArea 25, tolerance 0; collinearLines without its nearly-collinear variant) and no result cap; `fix` then runs audit.fix on the open document with every repair, not only the safe ones, as the reference's error correction mode does. Repair order read from AFDKO 5.0.1's checkoutlinesufo (Apache-2.0): coincident points, flat curves, collinear lines, overlap removal repeated until the rounded point list stops changing, tiny contours, collinear lines again; coordinates rounded (three decimals with decimal), points closer than one unit merged, then the original contour order restored for contours that did not change. `all` (X.audit3) passes to audit.run, which otherwise reuses the layer-check results of glyphs unchanged since the kept run (audit.glyphHashCache). `quiet` (X.audit3) leaves the `results` list out of the reply and keeps the summary and the per-check counts, as the reference prints no line per glyph in quiet mode. After audit.fix, each layer it changed is cleaned up as the reference cleans up each glyph it changed (X.audit4, ported from AFDKO 5.0.1's checkoutlinesufo and ufotools): every point rounded half to even, to integers or to three decimals with `decimal`; each segment whose end lies less than one unit from the point before it dropped, as fontPens' threshold pen does; then, unless keepContourOrder is false, the reference's contour matching: contours sorted by their top point and node count, each matched to the first original contour with as many nodes, else to the first original contour with an on-curve node on its top point (taking that contour's start point), the rest last. The reference's quirks are kept so the order matches its output: the node-count match ignores coordinates, and the top point compares x with y on a tie. The reply lists the cleaned layers under `cleanup` with the number of points merged. On an outline of four rectangles (two overlapping) the order and rounding equal AFDKO 5.0.1's `checkoutlinesufo -e -w` with and without `-d`. `skipGlyphs` (H7.cli.3) leaves glyphs out of the selection, or out of all glyphs, in the run and in the fix; the result names the glyphs covered (`examined`) and the selected glyphs left out (`skipped`), in font order. The command line fills `skipGlyphs` from a UFO's hash map (audit.glyphHashes)."
+notes = "Built in M12.44 as one audit.run of overlap, coincidentPoints, flatCurve, collinearLines, tinyContour and noContours with the reference defaults (minArea 25, tolerance 0; collinearLines without its nearly-collinear variant) and no result cap; `fix` then runs audit.fix on the open document with every repair, not only the safe ones, as the reference's error correction mode does. Repair order read from AFDKO 5.0.1's checkoutlinesufo (Apache-2.0): coincident points, flat curves, collinear lines, overlap removal repeated until the rounded point list stops changing, tiny contours, collinear lines again; coordinates rounded (three decimals with decimal), points closer than one unit merged, then the original contour order restored for contours that did not change. `all` (X.audit3) passes to audit.run, which otherwise reuses the layer-check results of glyphs unchanged since the kept run (audit.glyphHashCache). `quiet` (X.audit3) leaves the `results` list out of the reply and keeps the summary and the per-check counts, as the reference prints no line per glyph in quiet mode. After audit.fix, each layer it changed is cleaned up as the reference cleans up each glyph it changed (X.audit4, ported from AFDKO 5.0.1's checkoutlinesufo and ufotools): every point rounded half to even, to integers or to three decimals with `decimal`; each segment whose end lies less than one unit from the point before it dropped, as fontPens' threshold pen does; then, unless keepContourOrder is false, the reference's contour matching: contours sorted by their top point and node count, each matched to the first original contour with as many nodes, else to the first original contour with an on-curve node on its top point (taking that contour's start point), the rest last. The reference's quirks are kept so the order matches its output: the node-count match ignores coordinates, and the top point compares x with y on a tie. The reply lists the cleaned layers under `cleanup` with the number of points merged. On an outline of four rectangles (two overlapping) the order and rounding equal AFDKO 5.0.1's `checkoutlinesufo -e -w` with and without `-d`. `skipGlyphs` (H7.cli.3) leaves glyphs out of the selection, or out of all glyphs, in the run and in the fix; the result of a run on the open document names the glyphs covered (`examined`) and the selected glyphs left out (`skipped`), in font order. The command line fills `skipGlyphs` from a UFO's hash map (audit.glyphHashes)."
 guesses = ["A fix of a file given by path is refused; the command line opens the source, fixes it and saves it, so the engine command only fixes the open document.", "The clean-up keeps node types, smooth flags and node names; the reference redraws the glyph through a segment pen, which loses smooth flags and point names. Running it on a UFO with smooth points would show whether that matters to users.", "Only paths are cleaned up and reordered; components keep their places in the shape list and their offsets, fractional ones included. The reference decomposes components before testing, so a fixed glyph never has any.", "`quiet` drops the results list and keeps the counts; the reference's quiet mode still prints how many glyphs it skipped, which the summary covers."]
 
 [[command]]
@@ -4083,7 +4101,7 @@ milestone = "M12"
 summary = "Shortcut for the master-compatibility checks of the variations group on a multi-master source, a designspace, a variable font or a list of static files. Defaults: tolerance 0.95, kinkiness 0.5. Results are ordered by problem severity; `showAll` also lists glyphs without problems."
 ref = "fontTools varLib.interpolatable (--glyphs, --tolerance, --kinkiness, --ignore-missing, --show-all, --name)"
 status = "docs"
-notes = "Built in M12.44 as one audit.run of the nine compatibility checks of the reference's problem types (overweight stays out: it is opt-in in the strict profile), with results in the reference's problem-type order. A tolerance of 10 or more is read as a percentage. `masters` keeps only results whose compared masters are all listed. Several master files given at once are refused: give a designspace or a multi-master source."
+notes = "Built in M12.44 as one audit.run of the nine compatibility checks of the reference's problem types (overweight stays out: it is opt-in in the strict profile), with results in the reference's problem-type order and no result cap. A tolerance of 10 or more is read as a percentage. `masters` keeps only results whose compared masters are all listed. Several master files given at once are refused: give a designspace or a multi-master source."
 guesses = ["`showAll` lists the glyphs without problems in `glyphsWithoutProblems` instead of one line per glyph as the reference prints; its JSON output would settle the shape."]
 
 [[command]]
@@ -4583,7 +4601,7 @@ milestone = "M3"
 summary = "Heuristic outline checks are capped: when one check yields more than `maxResults` (default 100) results in a font, the individual results are replaced by one informational summary result with the count, since that many hits usually means the heuristic does not suit the design."
 ref = "fontbakery outline checks FALSE_POSITIVE_CUTOFF"
 status = "docs"
-notes = "Built in M3. audit.fix ignores the cap, so a capped check is still fixed everywhere."
+notes = "Built in M3. The cap counts the results `minSeverity`, `masters` and the ignore list leave, and its summary is listed whatever `minSeverity` is, so a capped check never reads as passed. audit.fix ignores the cap, so a capped check is still fixed everywhere."
 
 [[behavior]]
 id = "audit.glyphHashCache"
@@ -4826,7 +4844,7 @@ summary = "Trims and collapses white space in name records, removes empty and re
 ref = "Our design; docs/spec/21-qa.md § 5 (fix cleanNameRecords)"
 status = "inferred"
 own = true
-notes = "The audit fix cleanNameRecords runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: line breaks count as white space; records in an encoding other than UTF-16 or Mac Roman keep their bytes; the language-tag records of format 1 are kept."
+notes = "The audit fix cleanNameRecords runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: line breaks count as white space; records in an encoding other than UTF-16 or Mac Roman keep their bytes; the language-tag records of format 1 are kept; a font whose only names are Macintosh records keeps them."
 guesses = ["The PostScript name records take the CFF font name when the font has one, else the Windows English record; a reference fixer's choice on a font whose names disagree would settle it."]
 
 [[command]]
@@ -4842,7 +4860,7 @@ summary = "Rebuilds the cmap subtables from one mapping: the union of the existi
 ref = "Our design; docs/spec/21-qa.md § 5 (fix rebuildCmap)"
 status = "inferred"
 own = true
-notes = "The audit fix rebuildCmap runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: the subtables written are (0, 3) and (3, 1) format 4, and (0, 4) and (3, 10) format 12 when needed; format 14 is copied as (0, 5). A mapping whose format 4 subtable would pass 65,535 bytes is refused."
+notes = "The audit fix rebuildCmap runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: the subtables written are (0, 3) and (3, 1) format 4, and (0, 4) and (3, 10) format 12 when needed; format 14 is copied as (0, 5). A mapping is cut into the segments that make format 4 shortest when one segment a run of code points would pass 65,535 bytes, and refused, and so is a font with no Unicode subtable (a symbol or Macintosh cmap only), which would lose every mapping, and so is a font without a Unicode subtable (symbol or Macintosh only), whose rebuilt table would map nothing when those pass it too."
 guesses = ["Macintosh and other non-Unicode subtables are left out of the rebuilt table, as current compilers write it; a reference fixer's output on a font with a Mac Roman subtable would settle it."]
 
 [[command]]
@@ -4956,7 +4974,7 @@ kind = "engine"
 params = "{dryRun?: bool} → {changed: [{scope, target, field, old, new}], dryRun}"
 area = "font-info"
 milestone = "M12"
-summary = "Rewrites every version string the source sets (the font's and the instances' versionString, and the versionString and openTypeNameVersion parameters) to `Version <major>.<minor>` from the font's version, the minor with three digits, keeping whatever follows the first semicolon. Strings with a placeholder the compiler fills in are left alone."
+summary = "Rewrites every version string the source sets (the font's, the masters' and the instances' versionString, and the versionString and openTypeNameVersion parameters) to `Version <major>.<minor>` from the font's version, the minor with three digits, keeping whatever follows the first semicolon. Strings with a placeholder the compiler fills in are left alone."
 ref = "Our design; docs/spec/21-qa.md § 5 (fix syncVersion)"
 status = "inferred"
 own = true
@@ -5008,7 +5026,7 @@ kind = "engine"
 params = "{keepLineBreaks?: bool, dryRun?: bool} → {changed: [{scope, target, field, old, new}], dryRun}"
 area = "font-info"
 milestone = "M12"
-summary = "Tidies every name the source sets (the family name, instance names, the name properties of the font, masters and instances in every language, and the name parameters): line breaks become spaces unless `keepLineBreaks`, white space at either end goes, runs of white space inside menu names become one space, and values left empty are deleted. An empty family or instance name keeps its old value."
+summary = "Tidies every name the source sets (the family name, instance names and the style names they link to, the name properties of the font, masters and instances in every language, and the name parameters): line breaks become spaces unless `keepLineBreaks`, white space at either end goes, runs of white space inside menu names become one space, and values left empty are deleted. An empty family, instance or link style name keeps its old value."
 ref = "Our design; docs/spec/21-qa.md § 5 (fix cleanNameRecords)"
 status = "inferred"
 own = true

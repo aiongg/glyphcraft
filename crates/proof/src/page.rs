@@ -97,6 +97,13 @@ pub(crate) enum GlyphStyle {
 /// One thing drawn on a page.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Item {
+    /// Drawing `art` of [`Document::art`] with its origin at (`x`, `y`), `scale` points per font unit (SVG only).
+    Art {
+        art: usize,
+        x: f64,
+        y: f64,
+        scale: f64,
+    },
     /// Glyph `glyph` of [`Document::glyphs`] with its origin at (`x`, `y`), `scale` points per
     /// font unit. `primary` marks the glyph a cell or page is about (not a small preview).
     Glyph {
@@ -191,6 +198,8 @@ pub(crate) struct Document {
     pub glyphs: Vec<ShownGlyph>,
     /// Set when a page sets text in the font.
     pub embedded: Option<Embedded>,
+    /// SVG drawings that [`Item::Art`] places.
+    pub art: Vec<crate::vector::VectorArt>,
 }
 
 /// The cell of a glyph grid at `size`: width, height, label size.
@@ -267,7 +276,7 @@ fn apply_margins(doc: &mut Document, page: [f64; 2], [t, _, _, l]: [f64; 4]) {
         p.height = page[1];
         for item in &mut p.items {
             match item {
-                Item::Glyph { x, y, .. } | Item::Rect { x, y, .. } | Item::Point { x, y, .. } | Item::Link { x, y, .. } => {
+                Item::Glyph { x, y, .. } | Item::Art { x, y, .. } | Item::Rect { x, y, .. } | Item::Point { x, y, .. } | Item::Link { x, y, .. } => {
                     *x += dx;
                     *y += dy;
                 }
@@ -325,9 +334,19 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
         }
         let mut doc: Option<Document> = None;
         let mut names = Vec::new();
+        let (mut pages, mut elements) = (0usize, 0usize);
         for group in &options.page_groups {
             let ids = face.resolve(group)?;
             let (part, part_names) = layout_sheets(faces, &ids, &inner, embedded.clone())?;
+            // The limits hold for the whole proof, not for each group.
+            pages = pages.saturating_add(part.pages.len());
+            elements = part.glyphs.iter().fold(elements, |n, g| n.saturating_add(g.outline.els.len()));
+            if pages > MAX_PAGES || elements > crate::font::MAX_TOTAL_ELEMENTS {
+                return Err(ProofError::BadOptions(format!(
+                    "the proof would have more than {MAX_PAGES} pages or {} outline segments: name fewer glyphs or groups",
+                    crate::font::MAX_TOTAL_ELEMENTS
+                )));
+            }
             names.extend(part_names);
             match &mut doc {
                 Some(d) => append(d, part),
@@ -351,7 +370,7 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
             for item in &mut page.items {
                 match item {
                     Item::Line { ink, .. } | Item::Rect { ink, .. } | Item::Label { ink, .. } | Item::Point { ink, .. } => *ink = ink.black(),
-                    Item::Glyph { .. } | Item::Sample { .. } | Item::Link { .. } => {}
+                    Item::Glyph { .. } | Item::Art { .. } | Item::Sample { .. } | Item::Link { .. } => {}
                 }
             }
         }
@@ -395,7 +414,7 @@ fn layout_sheets(
     } else {
         format!("{} {}", face.family, face.style)
     };
-    let mut doc = Document { title, pages: Vec::new(), glyphs, embedded: None };
+    let mut doc = Document { title, pages: Vec::new(), glyphs, embedded: None, art: Vec::new() };
     let mut sheet_names: Vec<&'static str> = Vec::new();
     // A size the caller gave; the tile layouts otherwise fit a number of glyphs per page.
     let given_size = options.sizes.first().copied();

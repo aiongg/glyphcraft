@@ -26,7 +26,7 @@
 //! source's spellings survive a read and write of an unchanged hint byte for byte.
 
 use glyphcraft_model::plist::{Dict, Value};
-use glyphcraft_model::{Family, Font, Glyph, Hint, Layer, LayerInfo};
+use glyphcraft_model::{Family, Font, Glyph, Hint, Layer, LayerInfo, Shape};
 
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_numbers, remove, type_is};
 use crate::{Edge, HintSettings, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef};
@@ -205,7 +205,7 @@ fn ps_kind(d: &Dict) -> Option<PsHintKind> {
 }
 
 /// Whether a stored hint is a PostScript hint (by its type alone).
-pub(crate) fn is_ps(hint: &Hint) -> bool {
+pub fn is_ps(hint: &Hint) -> bool {
     hint.value.as_dict().and_then(ps_kind).is_some()
 }
 
@@ -305,6 +305,41 @@ pub(crate) fn splice(info: &mut LayerInfo, mine: fn(&Hint) -> bool, new: Vec<Hin
     }
     info.hints = out;
     Ok(())
+}
+
+/// How far a node may lie from a stem edge and still carry it, in font units (charstring
+/// coordinates are whole units).
+const EDGE_TOLERANCE: f64 = 0.5;
+
+/// An autohinter's stem as a hint on `layer`, its edges linked to nodes ([`edge_on`]). A
+/// horizontal stem with `rt` below `lb` is a ghost: (edge, edge − 20) at a top edge, (edge + 21,
+/// edge) at a bottom edge (Type 2 charstring format, page 22).
+pub fn stem_hint(layer: &Layer, horizontal: bool, lb: f64, rt: f64) -> PsHint {
+    let edge = |v: f64| edge_on(layer, horizontal, v);
+    if horizontal && rt < lb {
+        if (lb - rt + TOP_GHOST_WIDTH).abs() < EDGE_TOLERANCE { PsHint::ghost(true, edge(lb)) } else { PsHint::ghost(false, edge(rt)) }
+    } else {
+        PsHint::stem(horizontal, edge(lb.min(rt)), edge(lb.max(rt)))
+    }
+}
+
+/// The layer's on-curve node at `v` (its y for a horizontal hint, else its x), the nearest within
+/// [`EDGE_TOLERANCE`] and of equally near ones the first; else the number.
+pub fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
+    let mut best: Option<(f64, NodeRef)> = None;
+    let paths = layer.shapes.iter().filter_map(|s| match s {
+        Shape::Path(p) => Some(p),
+        _ => None,
+    });
+    for (pi, path) in paths.enumerate() {
+        for (ni, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
+            let d = ((if horizontal { node.y } else { node.x }) - v).abs();
+            if d <= EDGE_TOLERANCE && best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, NodeRef::new(pi, ni)));
+            }
+        }
+    }
+    best.map_or(Edge::Value(v), |(_, r)| Edge::Node(r))
 }
 
 /// Whether a layer holds any PostScript hint.

@@ -25,6 +25,7 @@ use std::rc::Rc;
 use super::Plan;
 use crate::reorder::be::{Data, put_u16, put_u32, to_u16, to_u32};
 use crate::sfnt::{SfntFont, Tag};
+use crate::transform::tuples::{pack_deltas, read_deltas};
 use crate::{Result, TablesError};
 
 const TAG: Tag = *b"VARC";
@@ -40,6 +41,14 @@ pub const MAX_CONDITION_NODES: usize = 1 << 20;
 pub const MAX_COMPONENT_AXES: usize = 1 << 16;
 /// Most variable components one subset reads, over the closure and the kept records.
 pub const MAX_COMPONENTS: usize = 1 << 22;
+/// Most times one subset may visit a component of a parsed record: a record that many glyphs
+/// share is visited once per glyph in the closure, and again when it is written.
+pub const MAX_COMPONENT_VISITS: usize = 1 << 24;
+/// Most region and axis references the delta set lists and regions of one subset store may hold.
+/// Offsets can share a list or a region, which is copied once per offset.
+pub const MAX_STORE_REFERENCES: usize = 1 << 22;
+/// Most bytes the glyph records, axis indices and delta sets of one written table may take.
+pub const MAX_VARC_BYTES: usize = crate::limits::MAX_SFNT;
 
 const HAVE_AXES: u32 = 1 << 1;
 const AXIS_VALUES_HAVE_VARIATION: u32 = 1 << 2;
@@ -190,6 +199,7 @@ fn packed_count(d: &Data<'_>, bytes: &[u8]) -> Result<usize> {
 }
 
 /// One variable component, with the parts copied as they are.
+#[derive(Clone, Copy)]
 struct Component<'a> {
     flags: u32,
     gid: u32,
@@ -220,6 +230,8 @@ pub(crate) struct Varc<'a> {
     parsed: HashMap<usize, Rc<Vec<Component<'a>>>>,
     /// Components left to read under [`MAX_COMPONENTS`].
     budget: usize,
+    /// Component visits left under [`MAX_COMPONENT_VISITS`].
+    visits: usize,
 }
 
 impl<'a> Varc<'a> {
@@ -259,13 +271,24 @@ impl<'a> Varc<'a> {
             axis_counts: HashMap::new(),
             parsed: HashMap::new(),
             budget: MAX_COMPONENTS,
+            visits: MAX_COMPONENT_VISITS,
         })
     }
 
     /// The glyphs the variable components of glyph `g` name (none when `g` has no record).
     pub(crate) fn component_glyphs(&mut self, g: u32) -> Result<Vec<u32>> {
         let Some(i) = self.records.get(&g).copied() else { return Ok(Vec::new()) };
-        Ok(self.record(i)?.iter().map(|c| c.gid).collect())
+        Ok(self.visit(i)?.iter().map(|c| c.gid).collect())
+    }
+
+    /// The components of glyph record `i`, to be gone through once.
+    fn visit(&mut self, i: usize) -> Result<Rc<Vec<Component<'a>>>> {
+        let record = self.record(i)?;
+        self.visits = self
+            .visits
+            .checked_sub(record.len())
+            .ok_or(TablesError::TooLarge { what: "the variable components of all glyphs", limit: MAX_COMPONENT_VISITS })?;
+        Ok(record)
     }
 
     /// The components of glyph record `i`.
@@ -480,8 +503,15 @@ struct StorePart<'a> {
 /// A store part (`None` when the input has no store) and the old → new variation index map.
 type SubsetStore<'a> = (Option<StorePart<'a>>, BTreeMap<u32, u32>);
 
-/// The store at `at` keeping the delta sets in `used`, and the regions those use.
-fn subset_store<'a>(d: &Data<'a>, at: usize, used: &BTreeSet<u32>) -> Result<SubsetStore<'a>> {
+/// Takes `n` from `left`, which started at `limit`.
+fn charge(left: &mut usize, n: usize, what: &'static str, limit: usize) -> Result<()> {
+    *left = left.checked_sub(n).ok_or(TablesError::TooLarge { what, limit })?;
+    Ok(())
+}
+
+/// The store at `at` keeping the delta sets in `used`, and the regions those use. `bytes` is
+/// what is left of [`MAX_VARC_BYTES`].
+fn subset_store<'a>(d: &Data<'a>, at: usize, used: &BTreeSet<u32>, bytes: &mut usize) -> Result<SubsetStore<'a>> {
     let mut by_major: BTreeMap<u16, BTreeSet<u16>> = BTreeMap::new();
     for v in used.iter().filter(|v| **v != NO_VARIATION) {
         by_major.entry((v >> 16) as u16).or_default().insert(*v as u16);
@@ -499,6 +529,8 @@ fn subset_store<'a>(d: &Data<'a>, at: usize, used: &BTreeSet<u32>) -> Result<Sub
     let region_list_at = at.saturating_add(d.u32_usize(at + 2)?);
     let data_count = d.u16(at + 6)?;
     let mut datas: Vec<VarData<'a>> = Vec::new();
+    let mut references = MAX_STORE_REFERENCES;
+    let what = "the references of the VARC variation store";
     for (major, minors) in &by_major {
         if *major >= data_count {
             return Err(d.bad(format!("refers to delta set list {major} of a store with {data_count}")));
@@ -508,6 +540,7 @@ fn subset_store<'a>(d: &Data<'a>, at: usize, used: &BTreeSet<u32>) -> Result<Sub
             return Err(d.bad("has a delta set list of an unknown format"));
         }
         let region_count = usize::from(d.u16(data_at + 1)?);
+        charge(&mut references, region_count, what, MAX_STORE_REFERENCES)?;
         let regions = (0..region_count).map(|i| d.u16(data_at + 3 + 2 * i)).collect::<Result<Vec<_>>>()?;
         let sets_at = d.u32_usize(data_at + 3 + 2 * region_count)?;
         if sets_at == 0 {
@@ -518,7 +551,9 @@ fn subset_store<'a>(d: &Data<'a>, at: usize, used: &BTreeSet<u32>) -> Result<Sub
         let mut items = Vec::with_capacity(minors.len());
         for minor in minors {
             map.insert((u32::from(*major) << 16) | u32::from(*minor), (new_major << 16) | items.len() as u32);
-            items.push(sets.get(usize::from(*minor))?);
+            let item = sets.get(usize::from(*minor))?;
+            charge(bytes, item.len(), "the VARC table", MAX_VARC_BYTES)?;
+            items.push(item);
         }
         datas.push(VarData { regions, items });
     }
@@ -534,6 +569,7 @@ fn subset_store<'a>(d: &Data<'a>, at: usize, used: &BTreeSet<u32>) -> Result<Sub
         }
         let region_at = region_list_at.saturating_add(d.u32_usize(region_list_at + 4 + 4 * r)?);
         let axis_count = usize::from(d.u16(region_at)?);
+        charge(&mut references, axis_count, what, MAX_STORE_REFERENCES)?;
         let mut axes = Vec::with_capacity(axis_count);
         for i in 0..axis_count {
             let axis_at = region_at.saturating_add(d.u32_usize(region_at + 2 + 4 * i)?);
@@ -656,7 +692,8 @@ struct Maps<'m> {
     glyphs: &'m dyn Fn(u32) -> Option<u32>,
     conditions: &'m BTreeMap<u32, u32>,
     axes: &'m BTreeMap<u32, u32>,
-    var: &'m BTreeMap<u32, u32>,
+    /// `None` when the component's variation indices are already the output's.
+    var: Option<&'m BTreeMap<u32, u32>>,
 }
 
 /// Writes `c` renumbered. The presence bits follow what is written, as fontTools' compiler sets
@@ -689,7 +726,10 @@ fn write_component(out: &mut Vec<u8>, c: &Component<'_>, maps: &Maps<'_>) -> Res
         _ => flags &= !HAVE_AXES,
     }
     for (bit, v) in [(AXIS_VALUES_HAVE_VARIATION, c.axis_values_var), (TRANSFORM_HAS_VARIATION, c.transform_var)] {
-        let v = remap(maps.var, v)?;
+        let v = match maps.var {
+            Some(map) => remap(map, v)?,
+            None => v,
+        };
         if v == NO_VARIATION {
             flags &= !bit;
         } else {
@@ -717,6 +757,221 @@ fn subset_varc(plan: &Plan, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     writer.write()
 }
 
+// ── New units per em ──
+
+/// The transform fields in the order a component and its delta sets hold them (fontTools'
+/// `VAR_TRANSFORM_MAPPING`): each field's flag, and whether it is a length in font units
+/// (the translations and the centre) rather than an angle or a factor.
+const TRANSFORM_FIELDS: [(u32, bool); 9] = [
+    (1 << 4, true),
+    (1 << 5, true),
+    (1 << 6, false),
+    (1 << 8, false),
+    (1 << 9, false),
+    (1 << 13, false),
+    (1 << 14, false),
+    (1 << 10, true),
+    (1 << 11, true),
+];
+
+/// Most delta values one rewrite of the store decodes; a packed run of zeros expands.
+const MAX_SCALED_DELTAS: usize = 1 << 24;
+
+/// The store as fontTools' `OnlineMultiVarStoreBuilder` builds it: regions and delta set lists
+/// in the order they are first used, equal delta sets of one region list stored once.
+struct Rebuild<'s, 'a> {
+    old: Option<&'s StorePart<'a>>,
+    /// Input variation index → index in `old`.
+    old_index: BTreeMap<u32, u32>,
+    regions: Vec<Vec<&'a [u8]>>,
+    region_index: HashMap<Vec<&'a [u8]>, u16>,
+    lists: Vec<(Vec<u16>, Vec<Vec<u8>>)>,
+    /// Region list → the delta set list that still has room.
+    list_index: HashMap<Vec<u16>, usize>,
+    stored: HashMap<(Vec<u16>, Vec<i32>), u32>,
+    /// (input index, fields) → output index.
+    done: HashMap<(u32, u32), u32>,
+    values: usize,
+}
+
+impl Rebuild<'_, '_> {
+    /// The output index of the delta set `v` used with the transform fields `fields` (0 for axis
+    /// values and conditions, which hold no lengths).
+    fn store(&mut self, v: u32, fields: u32, scale: &dyn Fn(i32) -> i32) -> Result<u32> {
+        if v == NO_VARIATION {
+            return Ok(v);
+        }
+        if let Some(new) = self.done.get(&(v, fields)) {
+            return Ok(*new);
+        }
+        let missing = || TablesError::invalid(format!("the 'VARC' table refers to delta set {v:#x}, which its variation store lacks"));
+        let old = self.old.ok_or_else(missing)?;
+        let at = *self.old_index.get(&v).ok_or_else(missing)?;
+        let data = old.datas.get((at >> 16) as usize).ok_or_else(missing)?;
+        let item = data.items.get((at & 0xFFFF) as usize).copied().ok_or_else(missing)?;
+        let count = packed_count(&Data::new(TAG, item), item)?;
+        charge(&mut self.values, count, "the deltas of the VARC variation store", MAX_SCALED_DELTAS)?;
+        let (mut values, _) = read_deltas(item, 0, count)?;
+        if fields != 0 {
+            let columns: Vec<bool> = TRANSFORM_FIELDS.iter().filter(|(flag, _)| fields & flag != 0).map(|(_, length)| *length).collect();
+            if data.regions.is_empty() || values.len() != columns.len() * data.regions.len() {
+                return Err(TablesError::invalid("a 'VARC' transform delta set does not hold one value a field and region"));
+            }
+            for (value, length) in values.iter_mut().zip(columns.iter().cycle()) {
+                if *length {
+                    *value = scale(*value);
+                }
+            }
+        }
+        let new = if values.iter().all(|d| *d == 0) { NO_VARIATION } else { self.add(&data.regions, values)? };
+        self.done.insert((v, fields), new);
+        Ok(new)
+    }
+
+    fn add(&mut self, old_regions: &[u16], values: Vec<i32>) -> Result<u32> {
+        let old = self.old.map(|o| o.regions.as_slice()).unwrap_or_default();
+        let mut regions = Vec::with_capacity(old_regions.len());
+        for r in old_regions {
+            let region = old.get(usize::from(*r)).ok_or_else(|| TablesError::invalid("a 'VARC' delta set list names a missing region"))?;
+            let mut key = region.clone();
+            key.sort_unstable();
+            let new = match self.region_index.get(&key) {
+                Some(new) => *new,
+                None => {
+                    let new = to_u16(self.regions.len(), "the variation regions")?;
+                    self.region_index.insert(key, new);
+                    self.regions.push(region.clone());
+                    new
+                }
+            };
+            regions.push(new);
+        }
+        let key = (regions, values);
+        if let Some(index) = self.stored.get(&key) {
+            return Ok(*index);
+        }
+        let room = self.list_index.get(&key.0).copied().filter(|i| self.lists.get(*i).is_some_and(|(_, items)| items.len() < 0xFFFF));
+        let outer = match room {
+            Some(outer) => outer,
+            None => {
+                self.lists.push((key.0.clone(), Vec::new()));
+                self.list_index.insert(key.0.clone(), self.lists.len() - 1);
+                self.lists.len() - 1
+            }
+        };
+        let major = u32::from(to_u16(outer, "the delta set lists")?);
+        let mut packed = Vec::new();
+        pack_deltas(&key.1, &mut packed)?;
+        let (_, items) = self.lists.get_mut(outer).ok_or_else(|| TablesError::invalid("a delta set list is missing"))?;
+        let index = major << 16 | items.len() as u32;
+        items.push(packed);
+        self.stored.insert(key, index);
+        Ok(index)
+    }
+}
+
+/// The `VARC` table at new units per em, as fontTools' `scaleUpem` writes it: the components'
+/// translations and centres and their deltas go through `scale`, and the variation store is
+/// built again. A table without glyph records is given back unchanged.
+pub(crate) fn scale_upem(bytes: &[u8], scale: &dyn Fn(i32) -> i32) -> Result<Vec<u8>> {
+    let mut varc = Varc::parse(bytes)?;
+    let d = varc.d;
+    let mut records = Vec::with_capacity(varc.records.len());
+    for (g, i) in &varc.records.clone() {
+        records.push((to_u16(*g as usize, "a glyph id in the coverage table")?, varc.visit(*i)?));
+    }
+    let mut conditions = Vec::new();
+    if varc.conditions_at != 0 {
+        let at = varc.conditions_at;
+        let count = d.u32_usize(at)?;
+        d.slice(at.saturating_add(4), count.saturating_mul(4))?;
+        let mut nodes = MAX_CONDITION_NODES;
+        for i in 0..count {
+            let off = d.u32_usize(at + 4 + 4 * i)?;
+            if off == 0 {
+                return Err(d.bad("has a null condition offset"));
+            }
+            conditions.push(read_condition(&d, at.saturating_add(off), 0, &mut nodes)?);
+        }
+    }
+    let components = || records.iter().flat_map(|(_, cs)| cs.iter());
+    let mut condition_vars = BTreeSet::new();
+    conditions.iter().for_each(|c| c.var_indices(&mut condition_vars));
+    condition_vars.remove(&NO_VARIATION);
+    let mut used_var: BTreeSet<u32> = components().flat_map(|c| [c.axis_values_var, c.transform_var]).collect();
+    used_var.extend(&condition_vars);
+    let mut budget = MAX_VARC_BYTES;
+    let (part, old_index) = subset_store(&d, varc.store_at, &used_var, &mut budget)?;
+    // A store no delta set is used of still has to be written.
+    let has_store = varc.store_at != 0;
+    let mut store = Rebuild {
+        old: part.as_ref(),
+        old_index,
+        regions: Vec::new(),
+        region_index: HashMap::new(),
+        lists: Vec::new(),
+        list_index: HashMap::new(),
+        stored: HashMap::new(),
+        done: HashMap::new(),
+        values: MAX_SCALED_DELTAS,
+    };
+
+    let same = |used: BTreeSet<u32>| used.into_iter().map(|i| (i, i)).collect::<BTreeMap<u32, u32>>();
+    let condition_map = same(components().filter_map(|c| c.condition).collect());
+    let axis_map = same(components().filter_map(|c| c.axis_indices).collect());
+    let maps = Maps { glyphs: &|g| Some(g), conditions: &condition_map, axes: &axis_map, var: None };
+    let mut written = Vec::with_capacity(records.len());
+    for (g, cs) in &records {
+        let mut record = Vec::new();
+        for c in cs.iter() {
+            let fields = TRANSFORM_FIELDS.iter().filter(|(flag, _)| c.flags & flag != 0);
+            let mut transform = c.transform.to_vec();
+            for (at, (_, length)) in fields.enumerate() {
+                if !*length {
+                    continue;
+                }
+                let slot = transform.get_mut(2 * at..2 * at + 2).ok_or_else(|| d.bad("has a component with a short transform"))?;
+                let old = i16::from_be_bytes(<[u8; 2]>::try_from(&*slot).unwrap_or_default());
+                let new = scale(i32::from(old));
+                let new = i16::try_from(new).map_err(|_| TablesError::Invalid(format!("a 'VARC' translation would be {new}, outside ±32,767")))?;
+                slot.copy_from_slice(&new.to_be_bytes());
+            }
+            let axis_values_var = store.store(c.axis_values_var, 0, scale)?;
+            let transform_var = store.store(c.transform_var, c.flags & TRANSFORM_FLAGS, scale)?;
+            let new = Component { transform: &transform, axis_values_var, transform_var, ..*c };
+            write_component(&mut record, &new, &maps)?;
+        }
+        charge(&mut budget, record.len(), "the VARC table", MAX_VARC_BYTES)?;
+        written.push((*g, record));
+    }
+    let mut condition_vars_map = BTreeMap::new();
+    for v in condition_vars {
+        condition_vars_map.insert(v, store.store(v, 0, scale)?);
+    }
+    condition_vars_map.insert(NO_VARIATION, NO_VARIATION);
+
+    let mut writer = VarcWriter::new(varc.version);
+    writer.records = written;
+    for c in &conditions {
+        writer.conditions.push(c.write(&condition_vars_map)?);
+    }
+    if let Some(list) = varc.axis_indices {
+        for i in 0..list.count {
+            writer.axis_lists.push(list.get(i)?);
+        }
+    }
+    writer.has_store = has_store;
+    writer.store = StorePart {
+        regions: store.regions,
+        datas: store
+            .lists
+            .iter()
+            .map(|(regions, items)| VarData { regions: regions.clone(), items: items.iter().map(Vec::as_slice).collect() })
+            .collect(),
+    };
+    Ok(writer.write()?.unwrap_or_else(|| bytes.to_vec()))
+}
+
 /// Builds a `VARC` table from the glyph records of one or more tables: the condition lists,
 /// axis indices lists and variation stores of the tables are joined (equal regions shared), and
 /// each table's components renumbered for its part.
@@ -727,11 +982,24 @@ pub(crate) struct VarcWriter<'a> {
     axis_lists: Vec<&'a [u8]>,
     has_store: bool,
     store: StorePart<'a>,
+    /// Where each region of `store` is.
+    region_index: HashMap<Vec<&'a [u8]>, usize>,
+    /// Bytes left under [`MAX_VARC_BYTES`].
+    bytes: usize,
 }
 
 impl<'a> VarcWriter<'a> {
     pub fn new(version: u32) -> Self {
-        VarcWriter { version, records: Vec::new(), conditions: Vec::new(), axis_lists: Vec::new(), has_store: false, store: StorePart::default() }
+        VarcWriter {
+            version,
+            records: Vec::new(),
+            conditions: Vec::new(),
+            axis_lists: Vec::new(),
+            has_store: false,
+            store: StorePart::default(),
+            region_index: HashMap::new(),
+            bytes: MAX_VARC_BYTES,
+        }
     }
 
     /// Adds the glyph records `kept` (output glyph, record index in `varc`), their components'
@@ -740,7 +1008,7 @@ impl<'a> VarcWriter<'a> {
         let d = varc.d;
         let mut records: Vec<(u16, Rc<Vec<Component<'a>>>)> = Vec::with_capacity(kept.len());
         for (new, i) in kept {
-            records.push((*new, varc.record(*i)?));
+            records.push((*new, varc.visit(*i)?));
         }
         let components = || records.iter().flat_map(|(_, cs)| cs.iter());
         let used_axes: BTreeSet<u32> = components().filter_map(|c| c.axis_indices).collect();
@@ -779,7 +1047,7 @@ impl<'a> VarcWriter<'a> {
         // Conditions can use the store too, so their indices count.
         let mut used_var: BTreeSet<u32> = components().flat_map(|c| [c.axis_values_var, c.transform_var]).collect();
         conditions.iter().for_each(|c| c.var_indices(&mut used_var));
-        let (part, mut var_map) = subset_store(&d, varc.store_at, &used_var)?;
+        let (part, mut var_map) = subset_store(&d, varc.store_at, &used_var, &mut self.bytes)?;
         if let Some(part) = part {
             self.has_store = true;
             let base = to_u16(self.store.datas.len(), "the delta set lists")?;
@@ -792,11 +1060,13 @@ impl<'a> VarcWriter<'a> {
             }
             let mut regions = Vec::with_capacity(part.regions.len());
             for r in part.regions {
-                let at = match self.store.regions.iter().position(|e| *e == r) {
-                    Some(at) => at,
+                let at = match self.region_index.get(&r) {
+                    Some(at) => *at,
                     None => {
+                        let at = self.store.regions.len();
+                        self.region_index.insert(r.clone(), at);
                         self.store.regions.push(r);
-                        self.store.regions.len() - 1
+                        at
                     }
                 };
                 regions.push(to_u16(at, "the variation regions")?);
@@ -807,12 +1077,13 @@ impl<'a> VarcWriter<'a> {
             }
         }
 
-        let maps = Maps { glyphs, conditions: &condition_map, axes: &axis_map, var: &var_map };
+        let maps = Maps { glyphs, conditions: &condition_map, axes: &axis_map, var: Some(&var_map) };
         for (g, cs) in &records {
             let mut record = Vec::new();
             for c in cs.iter() {
                 write_component(&mut record, c, &maps)?;
             }
+            charge(&mut self.bytes, record.len(), "the VARC table", MAX_VARC_BYTES)?;
             self.records.push((*g, record));
         }
         for c in &conditions {
@@ -820,7 +1091,9 @@ impl<'a> VarcWriter<'a> {
         }
         if let (Some(list), false) = (varc.axis_indices, used_axes.is_empty()) {
             for i in &used_axes {
-                self.axis_lists.push(list.get(*i as usize)?);
+                let item = list.get(*i as usize)?;
+                charge(&mut self.bytes, item.len(), "the VARC table", MAX_VARC_BYTES)?;
+                self.axis_lists.push(item);
             }
         }
         Ok(())

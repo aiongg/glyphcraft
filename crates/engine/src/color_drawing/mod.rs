@@ -196,8 +196,24 @@ fn static_layers<'g>(glyph: &'g Glyph, master: &str) -> Vec<(&'g Layer, ColorLay
     kinds::color_layers(glyph, master).into_iter().filter(|(l, _)| l.info.attrs.coordinates.is_empty()).collect()
 }
 
+/// What a colour drawing is made from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Vector colour layers, or a layered font's masters.
+    Paint,
+    /// An svg layer's file.
+    Svg,
+    /// An iColor layer's image.
+    Bitmap,
+}
+
 /// What `glyph` draws in `mode`. `exact` is the edited glyph's shown layer, drawn itself when it is a colour layer.
 pub fn content(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Layer>, src: &mut Sources<'_>) -> Option<Content> {
+    content_from(font, glyph, mode, exact, src).map(|(_, content)| content)
+}
+
+/// [`content`] with what the drawing is made from.
+pub fn content_from(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Layer>, src: &mut Sources<'_>) -> Option<(Source, Content)> {
     let (master, kind) = match mode {
         Mode::Layered { masters } => {
             let items = masters
@@ -208,19 +224,22 @@ pub fn content(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Layer>, s
                     (!outline.elements().is_empty()).then(|| Item::Fill(Drawable { clips: vec![outline], leaf: Leaf::Solid(*c) }))
                 })
                 .collect();
-            return Some(Content::Items(items));
+            return Some((Source::Paint, Content::Items(items)));
         }
         Mode::Layers { master, kind } => (master.as_str(), *kind),
     };
+    let tag = |source: Source| move |content: Content| (source, content);
     if let Some(layer) = exact {
         return match kinds::kind(layer)? {
-            ColorLayerKind::IColor(_) => bitmap(layer, src),
-            ColorLayerKind::Svg => svg(layer, src),
-            ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => vector(font, glyph, master, src),
+            ColorLayerKind::IColor(_) => bitmap(layer, src).map(tag(Source::Bitmap)),
+            ColorLayerKind::Svg => svg(layer, src).map(tag(Source::Svg)),
+            ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => vector(font, glyph, master, src).map(tag(Source::Paint)),
         };
     }
-    let svg_layer =
-        |src: &mut Sources<'_>| static_layers(glyph, master).into_iter().filter(|(_, k)| *k == ColorLayerKind::Svg).find_map(|(l, _)| svg(l, src));
+    let paint = |src: &mut Sources<'_>| vector(font, glyph, master, src).map(tag(Source::Paint));
+    let svg_layer = |src: &mut Sources<'_>| {
+        static_layers(glyph, master).into_iter().filter(|(_, k)| *k == ColorLayerKind::Svg).find_map(|(l, _)| svg(l, src)).map(tag(Source::Svg))
+    };
     let icolor = |src: &mut Sources<'_>| {
         let sized: Vec<(&Layer, u16)> = static_layers(glyph, master)
             .into_iter()
@@ -231,13 +250,41 @@ pub fn content(font: &Font, glyph: &Glyph, mode: &Mode, exact: Option<&Layer>, s
             ColorLayerKind::IColor(n) => sized.iter().find(|(_, size)| *size == n),
             _ => None,
         };
-        same.or_else(|| sized.iter().max_by_key(|(_, size)| *size)).and_then(|(l, _)| bitmap(l, src))
+        same.or_else(|| sized.iter().max_by_key(|(_, size)| *size)).and_then(|(l, _)| bitmap(l, src)).map(tag(Source::Bitmap))
     };
     match kind {
-        ColorLayerKind::IColor(_) => icolor(src).or_else(|| vector(font, glyph, master, src)).or_else(|| svg_layer(src)),
-        ColorLayerKind::Svg => svg_layer(src).or_else(|| vector(font, glyph, master, src)).or_else(|| icolor(src)),
-        ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => vector(font, glyph, master, src).or_else(|| svg_layer(src)).or_else(|| icolor(src)),
+        ColorLayerKind::IColor(_) => icolor(src).or_else(|| paint(src)).or_else(|| svg_layer(src)),
+        ColorLayerKind::Svg => svg_layer(src).or_else(|| paint(src)).or_else(|| icolor(src)),
+        ColorLayerKind::Palette(_) | ColorLayerKind::FullColor => paint(src).or_else(|| svg_layer(src)).or_else(|| icolor(src)),
     }
+}
+
+/// A key of a drawing that is the same in every call and process of one build while the drawing is the same, unlike
+/// [`ColorArt::key`], which stands for decoded images by their place in memory.
+pub fn data_key(content: &Content) -> String {
+    let mut h = DefaultHasher::new();
+    match content {
+        Content::Items(items) => {
+            0u8.hash(&mut h);
+            for item in items {
+                match item {
+                    Item::Pattern { outline, pattern } => {
+                        format!("{outline:?}").hash(&mut h);
+                        (pattern.image.width, pattern.image.height, pattern.unit.to_bits()).hash(&mut h);
+                        pattern.image.pixels.hash(&mut h);
+                    }
+                    other => format!("{other:?}").hash(&mut h),
+                }
+            }
+        }
+        Content::Bitmap { bitmap, place } => {
+            1u8.hash(&mut h);
+            (bitmap.image.width, bitmap.image.height).hash(&mut h);
+            bitmap.image.pixels.hash(&mut h);
+            place.as_coeffs().map(f64::to_bits).hash(&mut h);
+        }
+    }
+    format!("{:016x}", h.finish())
 }
 
 /// A Font View cell's colour drawing of `glyph` in `mode` (see [`cell_mode`]); `None` when it has none.

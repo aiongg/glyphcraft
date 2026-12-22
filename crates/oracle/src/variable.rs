@@ -2,14 +2,16 @@
 //!
 //! A variable font is compared by what its variation tables give at a set of locations
 //! ([`Space::locations`]): the masters, the virtual masters, the static instances inside the
-//! axis ranges, and the midpoint between each two neighbouring masters on each axis (the other
-//! axes at their defaults). At each location both fonts are read through skrifa:
+//! axis ranges, the midpoint between each two neighbouring masters on each axis (the other
+//! axes at their defaults), and the locations of the glyphs' intermediate layers, for the
+//! outlines, the advances and the marks. At each location both fonts are read through skrifa:
 //!
 //! | Check | What is compared |
 //! |---|---|
 //! | `outlines` | every glyph both fonts have, drawn at the location, within half a unit, start points free |
 //! | `advances` | the advance width (`HVAR`, or the `gvar` phantom points without it) |
 //! | `phantom` | the advance width the outline scaler gives from the phantom points |
+//! | `vertical advances` | the advance height (`vmtx` with `VVAR`), when a font has `vmtx` |
 //! | `MVAR` | each value tag's delta; a tag one font lacks counts as 0 |
 //! | `GSUB variations` | the single substitutions the feature variations put in place |
 //! | `GPOS kerning` | pair adjustments with their device deltas |
@@ -37,7 +39,7 @@ use skrifa::{FontRef, MetadataProvider};
 
 use crate::evaluate::{self, Names};
 use crate::outline::{self, Match};
-use crate::{Difference, GlyphCounts, Ours, OursError, Outcome, Settings, SourceReport, Status, TableResult, compare, tools};
+use crate::{Difference, Finding, FindingKind, GlyphCounts, Ours, OursError, Outcome, Settings, SourceReport, Status, TableResult, compare, tools};
 
 /// Locations evaluated per source; the rest are left out with a note.
 pub const MAX_LOCATIONS: usize = 64;
@@ -71,6 +73,8 @@ pub enum Kind {
     VirtualMaster,
     Instance,
     Midpoint,
+    /// Where some glyph has an intermediate layer.
+    Intermediate,
 }
 
 impl Kind {
@@ -80,6 +84,7 @@ impl Kind {
             Kind::VirtualMaster => "virtual master",
             Kind::Instance => "instance",
             Kind::Midpoint => "midpoint",
+            Kind::Intermediate => "intermediate layer",
         }
     }
 }
@@ -114,6 +119,8 @@ pub struct Space {
     pub masters: Vec<(String, Vec<f64>)>,
     pub virtual_masters: Vec<(String, Vec<f64>)>,
     pub instances: Vec<(String, Vec<f64>)>,
+    /// The locations of the glyphs' intermediate layers.
+    pub intermediate: Vec<Vec<f64>>,
 }
 
 impl Space {
@@ -161,7 +168,7 @@ impl Space {
     }
 
     /// The locations to evaluate, in order: masters, virtual masters, instances inside the axis
-    /// ranges, midpoints. A location equal to an earlier one is left out. Returns the locations
+    /// ranges, midpoints, intermediate layers. A location equal to an earlier one is left out. Returns the locations
     /// and how many were left out for [`MAX_LOCATIONS`] or for lying outside the axes.
     pub fn locations(&self) -> (Vec<Place>, usize) {
         let mut out: Vec<Place> = Vec::new();
@@ -205,6 +212,9 @@ impl Space {
                     push(&mut out, Kind::Midpoint, "", &c);
                 }
             }
+        }
+        for c in &self.intermediate {
+            push(&mut out, Kind::Intermediate, "", c);
         }
         (out, dropped)
     }
@@ -272,7 +282,27 @@ impl Check {
 }
 
 /// The location checks in report order.
-pub const CHECKS: &[&str] = &["outlines", "advances", "phantom", "MVAR", "GSUB variations", "GPOS kerning", "GPOS marks"];
+pub const CHECKS: &[&str] = &["outlines", "advances", "phantom", "MVAR", "GSUB variations", "GPOS kerning", "GPOS marks", "vertical advances"];
+
+/// Compares one advance of a glyph, in either direction. A width only one font states differs.
+fn compare_advance(check: &mut Check, key: impl FnOnce() -> String, a: Option<f64>, b: Option<f64>) {
+    let same = match (a, b) {
+        (Some(x), Some(y)) => (x - y).abs() <= TOLERANCE,
+        (None, None) => true,
+        _ => false,
+    };
+    if !same {
+        let show = |v: Option<f64>| v.map(number).unwrap_or_else(|| "absent".into());
+        check.push(key(), show(a), show(b));
+    }
+}
+
+/// A glyph's advance height at `coords`: `vmtx`, with the `VVAR` delta where the font has one.
+fn advance_height(font: &FontRef, gid: GlyphId, coords: &[skrifa::raw::types::F2Dot14]) -> Option<f64> {
+    let height = f64::from(font.vmtx().ok()?.advance(gid)?);
+    let delta = font.vvar().ok().and_then(|v| v.advance_delta(gid, coords)).map_or(0.0, |d| d.to_f64());
+    Some(height + delta)
+}
 
 fn values(v: &[f64]) -> String {
     match v {
@@ -311,6 +341,8 @@ fn compare_maps<const N: usize>(
 /// The result of comparing two variable fonts.
 pub struct VarComparison {
     pub tables: Vec<TableResult>,
+    /// Glyphs only one of the fonts has.
+    pub source_reading: Vec<Finding>,
     pub notes: Vec<String>,
     pub locations: usize,
 }
@@ -335,18 +367,32 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
     }
     // Glyphs both fonts have, in GlyphCraft's order.
     let mut common: Vec<(String, GlyphId, GlyphId)> = Vec::new();
-    let mut ours_only = 0usize;
+    let mut ours_only: Vec<&str> = Vec::new();
     let mut gids: Vec<(&u32, &String)> = a.names.iter().collect();
     gids.sort();
     for (gid, name) in gids {
         match b.by_name.get(name) {
             Some(g) => common.push((name.clone(), GlyphId::new(*gid), *g)),
-            None => ours_only += 1,
+            None => ours_only.push(name),
         }
     }
-    let theirs_only = b.names.len().saturating_sub(common.len());
-    if ours_only + theirs_only > 0 {
-        notes.push(format!("glyphs only GlyphCraft's font has: {ours_only}; only the reference has: {theirs_only} (not compared)"));
+    let mut theirs_only: Vec<&str> = b.by_name.keys().filter(|n| !a.by_name.contains_key(*n)).map(String::as_str).collect();
+    theirs_only.sort_unstable();
+    if common.is_empty() && !(a.names.is_empty() && b.names.is_empty()) {
+        return Err("the two fonts have no glyph name in common, so nothing can be compared".into());
+    }
+    let mut source_reading = Vec::new();
+    if !(ours_only.is_empty() && theirs_only.is_empty()) {
+        source_reading.push(Finding {
+            kind: FindingKind::GlyphSet,
+            message: format!(
+                "glyph sets differ: {} only in GlyphCraft's ({}), {} only in the reference's ({})",
+                ours_only.len(),
+                compare::list(&ours_only),
+                theirs_only.len(),
+                compare::list(&theirs_only)
+            ),
+        });
     }
     if common.len() > MAX_GLYPHS {
         notes.push(format!("{} glyphs compared per location, of {}", MAX_GLYPHS, common.len()));
@@ -379,36 +425,38 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
                     }
                 }
             }
-            if let (Some(x), Some(y), Some(c)) = (ma.advance_width(*ga), mb.advance_width(*gb), checks.get_mut(1))
-                && (f64::from(x) - f64::from(y)).abs() > TOLERANCE
-            {
-                c.push(format!("{name} advance at {at}"), number(f64::from(x)), number(f64::from(y)));
+            if let Some(c) = checks.get_mut(1) {
+                compare_advance(c, || format!("{name} advance at {at}"), ma.advance_width(*ga).map(f64::from), mb.advance_width(*gb).map(f64::from));
             }
-            if let (Ok((_, Some(x))), Ok((_, Some(y))), Some(c)) = (&da, &db, checks.get_mut(2))
-                && (f64::from(*x) - f64::from(*y)).abs() > TOLERANCE
-            {
-                c.push(format!("{name} phantom advance at {at}"), number(f64::from(*x)), number(f64::from(*y)));
+            // A glyph that cannot be drawn is an outline difference.
+            if let (Ok((_, x)), Ok((_, y)), Some(c)) = (&da, &db, checks.get_mut(2)) {
+                compare_advance(c, || format!("{name} phantom advance at {at}"), x.map(f64::from), y.map(f64::from));
+            }
+            if let Some(c) = checks.get_mut(7) {
+                compare_advance(c, || format!("{name} vertical advance at {at}"), advance_height(&a.font, *ga, ca), advance_height(&b.font, *gb, cb));
             }
         }
         if let Some(c) = checks.get_mut(0) {
             c.glyphs.get_or_insert_with(GlyphCounts::default).add(&glyphs);
         }
         let to1 = |m: BTreeMap<String, f64>| m.into_iter().map(|(k, v)| (k, [v])).collect::<BTreeMap<_, _>>();
-        if let Some(c) = checks.get_mut(3) {
+        // An intermediate layer changes nothing outside its glyph's outline, advance and anchors.
+        let whole_font = place.kind != Kind::Intermediate;
+        if whole_font && let Some(c) = checks.get_mut(3) {
             compare_maps(c, "delta", &at, &to1(evaluate::mvar(&a.font, ca)), &to1(evaluate::mvar(&b.font, cb)), Some([0.0]));
         }
-        if let Some(c) = checks.get_mut(4) {
+        if whole_font && let Some(c) = checks.get_mut(4) {
             let (x, y) = (evaluate::substitutions(&a.font, ca, &a.names), evaluate::substitutions(&b.font, cb, &b.names));
             for line in x.symmetric_difference(&y) {
                 let (o, t) = if x.contains(line) { ("present", "absent") } else { ("absent", "present") };
                 c.push(format!("{line} at {at}"), o.into(), t.into());
             }
         }
-        let ((ka, cut_a), (kb, cut_b)) = (evaluate::kerning(&a.font, ca, &a.names), evaluate::kerning(&b.font, cb, &b.names));
-        if cut_a || cut_b {
-            cut.insert("kerning");
-        }
-        if let Some(c) = checks.get_mut(5) {
+        if whole_font && let Some(c) = checks.get_mut(5) {
+            let ((ka, cut_a), (kb, cut_b)) = (evaluate::kerning(&a.font, ca, &a.names), evaluate::kerning(&b.font, cb, &b.names));
+            if cut_a || cut_b {
+                cut.insert("kerning");
+            }
             compare_maps(c, "kerning", &at, &ka, &kb, Some([0.0; 4]));
         }
         let ((xa, cut_a), (xb, cut_b)) = (evaluate::attachments(&a.font, ca, &a.names), evaluate::attachments(&b.font, cb, &b.names));
@@ -428,7 +476,24 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
         tables.push(compare_structure(tag, s(&a.font), s(&b.font)));
     }
     tables.extend(CHECKS.iter().zip(checks).map(|(tag, c)| c.into_result(tag)));
-    Ok(VarComparison { tables, notes, locations: places.len() })
+    Ok(VarComparison { tables, source_reading, notes, locations: places.len() })
+}
+
+/// `STAT` of two static fonts, record by record.
+pub(crate) fn compare_stat(a: &FontRef, b: &FontRef) -> TableResult {
+    compare_structure("STAT", structure_stat(a), structure_stat(b))
+}
+
+/// Adds a record under `key`; a second record with the same key gets a number, so that neither
+/// hides the other.
+fn put(out: &mut BTreeMap<String, String>, key: String, value: String) {
+    let mut free = key.clone();
+    let mut n = 1usize;
+    while out.contains_key(&free) {
+        n += 1;
+        free = format!("{key} #{n}");
+    }
+    out.insert(free, value);
 }
 
 fn compare_structure(tag: &str, a: Option<BTreeMap<String, String>>, b: Option<BTreeMap<String, String>>) -> TableResult {
@@ -484,7 +549,7 @@ fn structure_fvar(font: &FontRef) -> Option<BTreeMap<String, String>> {
     for i in font.named_instances().iter().take(MAX_RECORDS) {
         let coords: Vec<String> = tags.iter().zip(i.user_coords()).map(|(t, v)| format!("{}={}", t.trim_end(), number(f64::from(v)))).collect();
         let ps = i.postscript_name_id().map(|id| format!(" postscript {}", english(font, id))).unwrap_or_default();
-        out.insert(format!("fvar instance {}", english(font, i.subfamily_name_id())), format!("{}{ps}", coords.join(",")));
+        put(&mut out, format!("fvar instance {}", english(font, i.subfamily_name_id())), format!("{}{ps}", coords.join(",")));
     }
     Some(out)
 }
@@ -494,7 +559,14 @@ fn structure_avar(font: &FontRef) -> Option<BTreeMap<String, String>> {
     let tags: Vec<String> = font.axes().iter().take(MAX_AXES).map(|a| a.tag().to_string()).collect();
     let mut out = BTreeMap::new();
     for (k, map) in avar.axis_segment_maps().iter().take(MAX_AXES).enumerate() {
-        let Ok(map) = map else { continue };
+        let key = format!("avar {}", tags.get(k).cloned().unwrap_or_else(|| format!("axis {k}")));
+        let map = match map {
+            Ok(map) => map,
+            Err(e) => {
+                out.insert(key, format!("unreadable: {e}"));
+                continue;
+            }
+        };
         let pairs: Vec<String> = map
             .axis_value_maps()
             .iter()
@@ -504,7 +576,7 @@ fn structure_avar(font: &FontRef) -> Option<BTreeMap<String, String>> {
         // An identity map (only −1, 0 and 1 mapped to themselves) is no map.
         let identity = map.axis_value_maps().iter().all(|m| m.from_coordinate() == m.to_coordinate());
         if !identity {
-            out.insert(format!("avar {}", tags.get(k).cloned().unwrap_or_else(|| format!("axis {k}"))), pairs.join(" "));
+            out.insert(key, pairs.join(" "));
         }
     }
     Some(out)
@@ -522,7 +594,14 @@ fn structure_stat(font: &FontRef) -> Option<BTreeMap<String, String>> {
         out.insert("STAT elided fallback name".into(), english(font, id));
     }
     if let Some(Ok(values)) = stat.offset_to_axis_values() {
-        for v in values.axis_values().iter().take(MAX_RECORDS).flatten() {
+        for v in values.axis_values().iter().take(MAX_RECORDS) {
+            let v = match v {
+                Ok(v) => v,
+                Err(e) => {
+                    put(&mut out, "STAT value".into(), format!("unreadable: {e}"));
+                    continue;
+                }
+            };
             let (key, extra) = match &v {
                 AxisValue::Format1(f) => (format!("{}={}", tag(f.axis_index()), number(f.value().to_f64())), String::new()),
                 AxisValue::Format2(f) => (
@@ -538,7 +617,8 @@ fn structure_stat(font: &FontRef) -> Option<BTreeMap<String, String>> {
                     (parts.join(","), String::new())
                 }
             };
-            out.insert(
+            put(
+                &mut out,
                 format!("STAT value {key}"),
                 format!("format {} flags {} name {}{extra}", v.format(), v.flags().bits(), english(font, v.value_name_id())),
             );
@@ -623,6 +703,7 @@ pub fn check_variable(
             Ok(c) => {
                 r.notes.push(format!("{} locations evaluated", c.locations));
                 r.notes.extend(c.notes);
+                r.source_reading = c.source_reading;
                 r.tables = c.tables;
                 crate::apply_allow(&mut r.tables, &settings.allow, settings.oracle.name(), label);
                 for t in &mut r.tables {
@@ -630,7 +711,7 @@ pub fn check_variable(
                 }
             }
             Err(e) => {
-                r.outcome = Outcome::BothFailed;
+                r.outcome = crate::unread(&o.bytes, theirs);
                 r.messages.push(e);
             }
         },
@@ -742,7 +823,7 @@ pub fn check_instances(
                     }
                 }
                 Err(e) => {
-                    r.outcome = Outcome::BothFailed;
+                    r.outcome = crate::unread(&o.bytes, t);
                     r.messages.push(e);
                 }
             }

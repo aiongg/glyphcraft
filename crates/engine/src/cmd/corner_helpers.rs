@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use glyphcraft_geom::Point;
+use glyphcraft_geom::{Point, Vec2};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_COORDINATE, Master, Node, NodeKind, Path};
 use glyphcraft_pathops::{self as po, corner_helpers as ch};
 use serde_json::{Value, json};
@@ -369,25 +369,32 @@ fn align_to_mask(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Align Points to Background", |font| {
         t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(LayerSide::Foreground);
+            // The shifts each handle gets. The only handle of a quadratic segment belongs to both
+            // its nodes: when both move, it takes the mean of their shifts.
+            let mut handles: BTreeMap<(usize, usize), (Vec2, u32)> = BTreeMap::new();
             for &((shape, node), to) in &moves {
                 let Some(path) = parts.path_mut(shape) else { continue };
                 let Some(from) = path.nodes.get(node).map(Node::point) else { continue };
-                let d = to - from;
                 let followers = if path.nodes.get(node).is_some_and(Node::on_curve) { handles_of(path, node) } else { Vec::new() };
                 for k in followers.into_iter().filter(|&k| !selected.contains(&(shape, k))) {
-                    if let Some(h) = path.nodes.get_mut(k) {
-                        let (x, y) = (h.x + d.x, h.y + d.y);
-                        if !(in_range(x) && in_range(y)) {
-                            return Err(p.bad(format!("a handle would move beyond ±{MAX_COORDINATE}")));
-                        }
-                        h.x = x;
-                        h.y = y;
-                    }
+                    let sum = handles.entry((shape, k)).or_insert((Vec2::ZERO, 0));
+                    sum.0 += to - from;
+                    sum.1 += 1;
                 }
                 if let Some(n) = path.nodes.get_mut(node) {
                     n.x = to.x;
                     n.y = to.y;
                 }
+            }
+            for ((shape, k), (sum, count)) in handles {
+                let Some(h) = parts.path_mut(shape).and_then(|path| path.nodes.get_mut(k)) else { continue };
+                let d = sum / f64::from(count.max(1));
+                let (x, y) = (h.x + d.x, h.y + d.y);
+                if !(in_range(x) && in_range(y)) {
+                    return Err(p.bad(format!("a handle would move beyond ±{MAX_COORDINATE}")));
+                }
+                h.x = x;
+                h.y = y;
             }
             Ok(())
         })

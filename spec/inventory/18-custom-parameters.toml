@@ -38,9 +38,10 @@ milestone = "M7"
 summary = "UFO-derived parameter names are accepted both in the full UFO spelling and in a short form with the keyword prefix dropped, for example `description` for `openTypeNameDescription` and `blueScale` for `postscriptBlueScale`. Both spellings must be read as the same parameter."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. The compiler reads both spellings already for the names it handles (M2, crates/compile/src/info.rs); the catalogue lists every alias so the picker, `describe` and the compiler share one table. M7 plan § 4: M7.2."
+notes = "Documented, not yet observed. At export every spelling the catalogue lists reads as the catalogue's name (crates/model/src/param_names.rs), so a more specific level's long spelling overrides a less specific short one; curly quotes in a name read as straight ones. Stored parameters keep their spelling. The name parameters fill name properties by their own rules. M7 plan § 4: M7.2."
 guesses = [
   "A parameter added under another spelling is stored under the catalogue's spelling (the short name), and set and remove find rows of either spelling; the saved file of the observe step settles which spelling the reference app keeps.",
+  "Where one list holds both spellings of a parameter, the short one is used at export, as glyphsLib does; exporting a font that states both settles it.",
 ]
 observe = [
   "In font A (m7-one), add the parameter `description`, then search the picker for `openTypeNameDescription`: note which spelling the list shows and which the saved file uses.",
@@ -121,6 +122,10 @@ effect = "hinting"
 summary = "Turns autohinting on for the instance it is set on, overriding the choice made in the export dialog. The source does not say whether this covers PostScript, TrueType or both."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
+notes = "Documented, not yet observed. It covers whichever outlines are written: the PostScript autohinter for CFF and CFF2, the TrueType autohinter for TrueType (export.autohintCff, export.autohintTrueType). On a variable font setting it stands in for the export option of that variable font."
+guesses = [
+  "On a variable font setting it hints the variable font, or keeps it unhinted, as on an instance; a reference export of a setting with it on settles it.",
+]
 
 [[parameter]]
 name = "Axis Location"
@@ -545,7 +550,7 @@ effect = "interpolation"
 summary = "List of masters to ignore. Meant for special production setups and for testing, such as checking how interpolation behaves without an in-between master."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Neither oracle reads it and no corpus source sets it (M9 planning pass). An entry matching no master id or name gives a warning when added or set; the value is kept (M7.21)."
+notes = "Neither oracle reads it and no corpus source sets it (M9 planning pass). An entry names a master by its name or its id, in the check and at export alike. One matching neither gives a warning when added or set; the value is kept (M7.21)."
 
 [[parameter]]
 name = "Disable Subroutines"
@@ -665,7 +670,7 @@ effect = "other"
 summary = "Name of a subfolder appended to the normal export destination. Must contain only characters valid in folder names."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): folder names separated by `/`, none empty, `.` or `..`, none holding \\ : * ? \" < > | or a control character."
+notes = "Checked when added or set (M7.21): folder names separated by `/`, none empty, `.` or `..`, none holding \\ : * ? \" < > | or a control character. At export it places the files of a static instance and of a variable font setting alike (export.instanceExportFolder)."
 guesses = [
   "Nested folders separated by `/` are accepted and a path that leaves the export folder is refused; typing `a/b` and `../a` in the reference app settles it.",
 ]
@@ -883,12 +888,13 @@ effect = "export-filter"
 summary = "Applies a filter or app function to the instance's outlines at export, after decomposition; the value is the filter name followed by semicolon-separated arguments. Built-ins: AddExtremes, Autohinting, HatchOutlineFilter, OffsetCurve, RemoveOverlap, Roughenizer, RoundCorner, RoundedFont, Transformations (argument syntax in docs/spec/18-custom-parameters.md); `include:` or `exclude:` plus glyph names limits the glyphs."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it on masters and instances, not on the font, and loads only filters that exist in ufo2ft under that name (Transformations works; RemoveOverlap, AddExtremes, RoundCorner and OffsetCurve are skipped with an error); include: and exclude: work; fontc ignores it. GlyphCraft (M7.10) runs the handbook's filter names through the M3.12 filter registry; the strings of the font, the master and the instance all run, in that order, at most 64 with PreFilter."
+notes = "fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it on masters and instances, not on the font, and loads only filters that exist in ufo2ft under that name (Transformations works; RemoveOverlap, AddExtremes, RoundCorner and OffsetCurve are skipped with an error); include: and exclude: work; fontc ignores it. GlyphCraft (M7.10) runs the handbook's filter names through the M3.12 filter registry; the strings of the font, the master and the instance all run, in that order, at most 64 with PreFilter. A variable font runs the strings of its variable font setting on every master and special layer (variableFontSetting.wholeFontParameters)."
 guesses = [
   "Locked glyphs and locked paths are filtered at export like any other, since a lock guards editing; a Filter on a locked glyph in the reference app settles it.",
   "Before decomposing, each composite takes the anchors its components pass on, so mark attachment is kept; reading the mark feature of a filtered export from the reference app settles it.",
   "The filter runs on every glyph of the instance with its components decomposed first, so a TrueType export of an instance with a Filter has no composites; a Transformations Filter on an instance with a composite in the reference app settles it.",
-  "A Filter on a master applies to every export of that master; on the font it applies to every export, which fontmake ignores but no source forbids; the reference app's picker settles where it may be added.",
+  "A Filter on a master applies to every static export of that master; on the font it applies to every static export, which fontmake ignores but no source forbids; the reference app's picker settles where it may be added.",
+  "A variable font does not run the Filter and PreFilter parameters of the font and its masters; one warning says so; a font-wide Filter exported as a variable font settles it.",
 ]
 observe = [
   "In font C (m7-export), put Filter `Transformations;Slant:10` on an instance and export a TTF; read the exported TTF with ttx: note whether Aacute stays a composite.",
@@ -1200,9 +1206,10 @@ effect = "table-value"
 summary = "Replaces the master's italic angle, in degrees clockwise from vertical; a `script: value` form (for example `cyrillic: 9`) limits it to one script. It feeds post.italicAngle, CFF ItalicAngle, the hhea caret slope and, in OS/2, the horizontal offsets for subscript and superscript."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): an angle above -90 and below 90 degrees, with or without a script prefix."
+notes = "Checked when added or set (M7.21): an angle above -90 and below 90 degrees, with or without a script prefix. At export the value without a script replaces the master's metric in post, CFF, the hhea caret slope and the OS/2 sub- and superscript x offsets, per master in a variable font; an entry for one script does not reach the tables, and a more specific level's entry for one script leaves a plain one in force. Outlines are not slanted. In the editor the entry for a glyph's script, else the one without a script, else the master's metric is the angle of that glyph (`glyphcraft_model::shown_metrics`): sidebearings, anchor alignment, default anchors, glyph construction, the slant-aware filters, the measurement queries and `guide.displayLines` use it. `font.master.get`, the Master Compatibility checks and AFM export read the master's metric."
 guesses = [
   "Angles of 90 degrees or more either way are refused; the handbook gives no range.",
+  "The italic style flags (fsSelection, macStyle) follow the master's metric and the style linking, not the parameter; a regular master with `italicAngle` 9 exported from the reference app settles it.",
 ]
 
 [[parameter]]
@@ -1408,7 +1415,7 @@ effect = "ui"
 summary = "Colour of the Edit View canvas whenever the master carrying the parameter is the active one."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6 (canvas/tokens.rs `master_background`, canvas/paint/background.rs): while its master is the active one and the canvas is drawn light, the canvas is painted in it over the Appearance canvas colour."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6 (canvas/tokens.rs `master_background`, canvas/paint/background.rs): while its master is the active one and the canvas is drawn light, the canvas is painted in it over the Appearance canvas colour. appearance.resolve applies it headless. `font.master.list` returns it in `colors`."
 guesses = [
   "The background and stroke colours take Master Color's forms (`R,G,B[,A]` or `#RRGGBB[AA]`); the handbook gives no syntax for them, and a value saved by the reference app settles it.",
   "A translucent value is painted over the Appearance canvas colour, so the canvas colour shows through it.",
@@ -1427,7 +1434,7 @@ effect = "ui"
 summary = "Dark-mode counterpart of Master Background Color."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6: used in place of Master Background Color while the canvas is drawn dark (a dark window without Always use Light Mode for Edit View)."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6: used in place of Master Background Color while the canvas is drawn dark (a dark window without Always use Light Mode for Edit View). appearance.resolve applies it headless. `font.master.list` returns it in `colors`."
 guesses = [
   "A dark canvas without this parameter keeps the Appearance canvas colour and does not fall back to Master Background Color, whose light value would hide the light outline.",
 ]
@@ -1488,7 +1495,7 @@ effect = "ui"
 summary = "With the Select All Layers tool (Shift+V) in use, this master's outlines are drawn in this colour. Display only, never exported."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. `font.master.list` returns it in `colors`."
 
 [[parameter]]
 name = "Master Stroke Color Dark"
@@ -1500,7 +1507,7 @@ effect = "ui"
 summary = "Dark-mode counterpart of Master Stroke Color."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. `font.master.list` returns it in `colors`."
 
 [[parameter]]
 name = "meta Table"
@@ -1692,9 +1699,9 @@ effect = "export-filter"
 summary = "Same value syntax as Filter, applied before decomposition. Only works for static fonts."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it as Filter (master and instance level, ufo2ft filter names only); fontc ignores it. GlyphCraft (M7.10) runs it on the target master's layers before Scale to UPM, with components in place."
+notes = "Documented, not yet observed. fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it as Filter (master and instance level, ufo2ft filter names only); fontc ignores it. GlyphCraft (M7.10) runs it on the target master's layers before Scale to UPM, with components in place; on a variable font setting, on every master and special layer of the variable font."
 guesses = [
-  "On a variable font setting PreFilter is skipped with a warning, not an error; the reference app settles it.",
+  "On a variable font setting PreFilter runs, before the setting's Scale to UPM and Filter, though the handbook limits it to static fonts; the reference app settles it.",
 ]
 observe = [
   "In font C (m7-export), put PreFilter `RemoveOverlap` on a variable font setting and export the variable font: note whether it is refused, ignored or applied.",
@@ -2005,9 +2012,10 @@ effect = "export-filter"
 summary = "Integer target UPM; everything in the font is scaled to it at export, for example to 2048 (or another power of two from 16 to 16384) for TrueType."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Neither oracle reads it (fontmake 3.12.1 with glyphsLib 6.15.0, fontc 1.0.0; probe of the M7 planning pass), so GlyphCraft follows the handbook and nothing is compared. The scaling is font.info.scaleToUnitsPerEm's, run on a copy of the font before the instance is built. M7 plan § 4: M7.4 (scaling), M7.10 (the export step). Checked when added or set: a whole number from 16 to 16384."
+notes = "Documented, not yet observed. Neither oracle reads it (fontmake 3.12.1 with glyphsLib 6.15.0, fontc 1.0.0; probe of the M7 planning pass), so GlyphCraft follows the handbook and nothing is compared. The scaling is font.info.scaleToUnitsPerEm's, run on a copy of the font before the instance or variable font is built, after every PreFilter and before any Filter. A variable font is scaled whole: every master, intermediate and alternate layer, and the kerning. M7 plan § 4: M7.4 (scaling), M7.10 (the export step). Checked when added or set: a whole number from 16 to 16384."
 guesses = [
   "The instance's value wins over the master's and the font's; a value that is not a whole number from 16 to 16384 is skipped with a warning, and a scaling that cannot be done refuses the export; a Scale to UPM on a master and another on its instance in the reference app settle the first part.",
+  "A variable font takes the value of its variable font setting, else the font's; one on a master is reported as not used, since the font has one size; a Scale to UPM on a master of a variable export in the reference app settles it.",
 ]
 observe = [
   "In font C (m7-export), export with Scale to UPM 2048; read the exported TTF with ttx: note the head, outline, hmtx, kerning, OS/2 and post values and how they were rounded.",
@@ -2020,12 +2028,14 @@ kind = "number"
 area = "guides-metrics"
 milestone = "M3"
 effect = "ui"
-summary = "Integer height shown as a metric line instead of the x-height in glyphs of those scripts. Automatic alignment-zone creation takes it into account."
+summary = "Integer height shown as a metric line instead of the x-height in glyphs of Middle Eastern, South Asian and Southeast Asian scripts. Automatic alignment-zone creation takes it into account."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft (M3.43): `glyphcraft_model::shown_metrics` adds a `shoulder height` line, from the entry for the glyph's script else the entry without one; the canvas draws it with the other metric lines. It does not replace the x-height line and is not a snap target."
+notes = "Documented, not yet observed. GlyphCraft: `glyphcraft_model::shown_metrics` puts a `shoulder height` line in place of the x-height line, with its overshoot, in `guide.displayLines`, the canvas, its zones and snapping. The entry for the glyph's script (as stored, else as the glyph data gives it) applies, else, in a glyph of those scripts, the entry without a script. Automatic zone creation does not exist."
 guesses = [
-  "The shoulder height shows beside the x-height line, not in its place, and the tools do not snap to it.",
+  "The scripts are those the Unicode Standard's chapters on the Middle East, South Asia and Southeast Asia (Indonesia and the Philippines included) cover, as far as the glyph data names them, and Tibetan; N'Ko, Adlam and Mongolian are not among them.",
+  "An entry with a script prefix (`greek: 480`) applies to glyphs of that script, whichever it is.",
+  "A small cap shows the small-cap height when both parameters apply, and a font without an x-height metric shows the shoulder height as a line of its own.",
 ]
 
 [[parameter]]
@@ -2038,7 +2048,7 @@ effect = "ui"
 summary = "Integer height that takes the place of the x-height line for small-cap glyphs while metrics are visible. Automatic alignment-zone creation takes it into account."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft (M3.43): for a glyph whose case is small caps, `glyphcraft_model::shown_metrics` puts it in place of the x-height line (the entry for the glyph's script, else the entry without one), in `guide.displayLines`, the canvas, its zones and snapping."
+notes = "Documented, not yet observed. GlyphCraft (M3.43): for a glyph whose case is small caps, as stored or else as the glyph data gives it (`a.sc`), `glyphcraft_model::shown_metrics` puts it in place of the x-height line (the entry for the glyph's script, else the entry without one), in `guide.displayLines`, the canvas, its zones and snapping."
 
 [[parameter]]
 name = "strikeoutPosition"
@@ -2470,7 +2480,10 @@ effect = "table-value"
 summary = "Integer UPM value; default 1000 for CFF-flavoured fonts, and normally a power of two from 16 to 16384 (usually 2048) for TrueType. It changes only the declared value, not coordinates or measurements; use Scale to UPM to rescale."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set: a whole number from 16 to 16384."
+notes = "Checked when added or set: a whole number from 16 to 16384. At export it sets head.unitsPerEm and the CFF FontMatrix, static and variable; a value outside the range is reported and not used."
+guesses = [
+  "Values derived from the units per em (default line gap, sub- and superscript sizes, curve tolerance, hinting and bitmap metrics) come from the source's units per em, not the declared one, since the parameter changes no measurement; comparing OS/2 of an export with and without it settles it.",
+]
 
 [[parameter]]
 name = "Update Features"
@@ -2701,6 +2714,7 @@ guesses = [
 name = "Variation Font Origin"
 scope = []
 kind = "string"
+names = "master"
 area = "interpolation"
 milestone = "M9"
 effect = "interpolation"

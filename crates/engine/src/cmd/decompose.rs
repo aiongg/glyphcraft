@@ -6,7 +6,7 @@
 //! A component is replaced by what the editor draws for it: a smart component by its outline
 //! interpolated at its values ([`smart::component_shapes`]), any other by its base glyph's layer
 //! (chosen as anchor propagation chooses it, [`base_layer`]) with that layer's corner components
-//! fitted in ([`corner::insert_corners`]), moved by the component's transform. A contour under a
+//! fitted in ([`glyphcraft_model::attach::fit_layer`]), moved by the component's transform. A contour under a
 //! mirroring transform is reversed, as export decomposition reverses it. Decomposed shapes take
 //! the component's place in the layer's shape order, and the layer's hints are renumbered so they
 //! keep pointing at the same nodes.
@@ -92,7 +92,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Corner",
             [],
             None,
-            "{glyph: name, layer?: id, corners?: [indices]} fit the chosen corner components (positions in the layer's hint list; default: every corner component of the layer) into their paths and remove them; the other corners keep their nodes. For a corner on an extra node the two paths are joined there, as it is drawn; the other hints of the layer move to the joined outline, and those on a part that went are removed. A corner whose paths no longer cross there, or whose corner glyph does not exist, is an error → {glyph, layer, decomposed: number, selection: {glyph, layer}}",
+            "{glyph: name, layer?: id, corners?: [indices]} fit the chosen corner components (positions in the layer's hint list; default: every corner component of the layer) into their paths and remove them; the other corners and the hints on the paths keep their nodes. For a corner on an extra node the two paths are joined there, as it is drawn; the other hints of the layer move to the joined outline, and those on a part that went are removed. A corner whose paths no longer cross there, or whose corner glyph does not exist, is an error → {glyph, layer, decomposed: number, selection: {glyph, layer}}",
             has_doc,
             decompose_corners
         )
@@ -218,18 +218,16 @@ impl<'f, 'b> Expander<'f, 'b> {
             Err(reason) => self.warnings.push(format!("the smart component `{}` was decomposed from its base layer: {reason}", c.glyph)),
         }
         let from = base_layer(font, base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
-        let attached = match glyphcraft_model::attach::insert_attachments(font, from) {
-            Ok(shapes) => shapes,
-            Err(e) => {
-                self.warnings.push(format!("glyph `{}` was decomposed without its cap components, segment components and brushes: {e}", c.glyph));
-                None
+        let cornered = match glyphcraft_model::attach::fit_layer(font, from) {
+            Ok(Some(fit)) => {
+                for f in fit.failed {
+                    self.warnings.push(format!("glyph `{}` was decomposed without its {f}", c.glyph));
+                }
+                Some(fit.shapes)
             }
-        };
-        let fitted = if attached.is_some() { Ok(attached) } else { corner::insert_corners(font, from) };
-        let cornered = match fitted {
-            Ok(shapes) => shapes,
+            Ok(None) => None,
             Err(e) => {
-                self.warnings.push(format!("glyph `{}` was decomposed without its corner components: {e}", c.glyph));
+                self.warnings.push(format!("glyph `{}` was decomposed without its corners and attachments: {e}", c.glyph));
                 None
             }
         };
@@ -326,24 +324,30 @@ fn decompose_shapes(
 
 /// `shapes` (one side of `layer`) with every component of a glyph `doomed` accepts decomposed,
 /// including those that decomposing brings in from nested glyphs; other components are kept,
-/// with the transforms combined (glyph.removeGlyph with `components: "decompose"`).
+/// with the transforms combined (glyph.removeGlyph with `components: "decompose"`). Also gives the
+/// new index of each of `shapes`, `None` for a decomposed component.
 pub(crate) fn decompose_where(
     font: &Font,
     layer: &Layer,
     shapes: &[Shape],
     doomed: impl Fn(&str) -> bool,
-) -> std::result::Result<Vec<Shape>, String> {
+) -> std::result::Result<(Vec<Shape>, Vec<Option<usize>>), String> {
     let mut side = layer.clone();
     side.shapes = shapes.to_vec();
+    let mut map: Vec<Option<usize>> = (0..shapes.len()).map(Some).collect();
     let mut call = CallBudget::new();
     // Each pass descends one level of nesting.
     for _ in 0..=MAX_COMPONENT_DEPTH {
         let which: BTreeSet<usize> =
             side.shapes.iter().enumerate().filter(|(_, s)| matches!(s, Shape::Component(c) if doomed(&c.glyph))).map(|(i, _)| i).collect();
         if which.is_empty() {
-            return Ok(side.shapes);
+            return Ok((side.shapes, map));
         }
-        side.shapes = decompose_shapes(font, &side, Some(&which), false, &mut call)?.shapes;
+        let d = decompose_shapes(font, &side, Some(&which), false, &mut call)?;
+        for slot in &mut map {
+            *slot = slot.and_then(|i| d.map.get(i).copied().flatten());
+        }
+        side.shapes = d.shapes;
     }
     Err(format!("components nest more than {MAX_COMPONENT_DEPTH} deep, or a glyph uses itself"))
 }
@@ -418,11 +422,17 @@ fn indices(p: &Params, key: &str) -> Result<Option<BTreeSet<usize>>> {
     Ok(Some(out))
 }
 
-/// The one layer a single-layer command names.
-fn layer_target(p: &Params, command: &'static str) -> Result<Targets> {
+/// Refuses a `side` other than the foreground.
+fn foreground_only(p: &Params) -> Result<()> {
     if p.get("side").is_some_and(|v| v.as_str() != Some(LayerSide::Foreground.as_str())) {
         return Err(p.bad("works on the foreground of a layer"));
     }
+    Ok(())
+}
+
+/// The one layer a single-layer command names.
+fn layer_target(p: &Params, command: &'static str) -> Result<Targets> {
+    foreground_only(p)?;
     Ok(Targets::new(command, p.str("glyph")?, p.opt_str("layer")?.map(str::to_string)))
 }
 
@@ -430,6 +440,7 @@ fn layer_target(p: &Params, command: &'static str) -> Result<Targets> {
 
 fn decompose_glyph(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("glyph.decomposeGlyph", value)?;
+    foreground_only(&p)?;
     let sc = scope(&p, s.font()?)?;
     decompose_in_scope(s, &p, &sc, "Decompose Glyph", true)
 }
@@ -561,6 +572,26 @@ fn decompose_components(s: &mut Session, value: &Value) -> Result<Value> {
 
 // ── Decompose Corner ────────────────────────────────────────────────────────────────────────────
 
+/// `new`, made from `old` (a layer of glyph `glyph`) by fitting corners, with its PostScript hints
+/// and TrueType instructions moved to where their nodes went. Fitting keeps the other corners and
+/// attachments on their nodes itself, so the session's hint upkeep, which compares whole hint
+/// lists, cannot follow them.
+fn keep_path_hints(old: &Layer, mut new: Layer, glyph: &str, report: &mut glyphcraft_hinting::RemapReport) -> Layer {
+    // Without shapes only the hints that count paths are followed: no corner or attachment.
+    let on_paths = |h: &Hint| glyphcraft_hinting::follows_nodes(h, &[]);
+    let all = std::mem::take(&mut new.info.hints);
+    let mut before = old.clone();
+    before.info.hints = all.iter().filter(|h| on_paths(h)).cloned().collect();
+    new.info.hints.clone_from(&before.info.hints);
+    let Some(moved) = remap_layer(&before, &new, glyph, RemapMode::Edit, report) else {
+        new.info.hints = all;
+        return new;
+    };
+    let mut moved = moved.info.hints.into_iter();
+    new.info.hints = all.into_iter().filter_map(|h| if on_paths(&h) { moved.next() } else { Some(h) }).collect();
+    new
+}
+
 fn decompose_corners(s: &mut Session, value: &Value) -> Result<Value> {
     const ID: &str = "cornerComponent.decompose";
     let p = Params::new(ID, value)?;
@@ -610,7 +641,9 @@ fn decompose_corners(s: &mut Session, value: &Value) -> Result<Value> {
                 done.insert(&t.glyph, &new.id, LayerSide::Foreground);
                 remap_layer(&before, &new, &t.glyph, RemapMode::OverlapRemoval, &mut done.report).unwrap_or(new)
             } else {
-                corner::decompose_corners(font, r.layer, &which).map_err(|e| p.bad(e.to_string()))?
+                let new = corner::decompose_corners(font, r.layer, &which).map_err(|e| p.bad(e.to_string()))?;
+                done.insert(&t.glyph, &new.id, LayerSide::Foreground);
+                keep_path_hints(r.layer, new, &t.glyph, &mut done.report)
             };
             (layer, which.len())
         };

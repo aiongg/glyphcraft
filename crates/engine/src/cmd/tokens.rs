@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Expand Text Tokens",
         [],
         None,
-        "{font?: path, text: string (at most 65,535 bytes), master?: id, name or index, instance?: id, name or index} `text` with its {{{token}}} tokens replaced as an export would replace them: versionString and buildNumber anywhere; glyph:path (width, LSB, RSB, bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height, anchors.<name>.x, anchors.<name>.y) on the master's layer, else the first master's; with `instance` the instance's names and classes, then the font's fields; with `master` alone its number values; otherwise the font's fields (familyName, versionMajor, versionMinor, unitsPerEm, date, copyright, designer, manufacturer, license, description, vendorID…). Reads the active document, or the font file at `font` without opening it. A token that names nothing is kept as written → {text, unresolved: [token], context: \"font\" | \"master\" | \"instance\"}",
+        "{font?: path, text: string (at most 65,535 bytes), master?: id, name or index, instance?: id, name or index} `text` with its {{{token}}} tokens replaced as an export would replace them: versionString and buildNumber anywhere; glyph:path (width, LSB, RSB, TSB, BSB, bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height, anchors.<name>.x, anchors.<name>.y) on the master's layer, else the first master's; with `instance` the instance's names and classes, then the font's fields, then number values, and number values and glyph properties are read on the master it lies on or interpolated; with `master` alone its number values; otherwise the font's fields (familyName, versionMajor, versionMinor, unitsPerEm, date, copyright, designer, manufacturer, license, description, vendorID…). Reads the active document, or the font file at `font` without opening it. A token that names nothing is kept as written → {text, unresolved: [token], context: \"font\" | \"master\" | \"instance\"}",
         always,
         expand
     ).files(const { &[FileParam::read("font")] })]
@@ -50,8 +50,19 @@ fn expand(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => None,
     };
-    let width = |glyph: &str, master: &str| font.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
-    let ctx = TokenContext { font, master, instance, glyph_width: &width };
+    // An instance has no master of its own: the one it lies on, else its interpolated font.
+    let index = instance.and_then(|i| font.instances.iter().position(|other| std::ptr::eq(other, i)));
+    let at = instance.filter(|_| master.is_none() && tokens::has_tokens(text)).map(|i| font.master_at(&i.location));
+    let made = match (&at, index) {
+        (Some(None), Some(index)) => glyphcraft_interp::instance::options_for(font, index)
+            .and_then(|options| glyphcraft_interp::instance::instance_font(font, index, &options))
+            .ok(),
+        _ => None,
+    };
+    let values = made.as_ref().unwrap_or(font);
+    let master = master.or_else(|| at.flatten()).or_else(|| made.as_ref().and_then(|m| m.masters.first()));
+    let width = |glyph: &str, master: &str| values.glyph(glyph).and_then(|g| g.layer(master)).map(|l| l.width);
+    let ctx = TokenContext { font: values, master, instance, glyph_width: &width };
     let out = tokens::expand(text, &ctx);
     let context = if instance.is_some() {
         "instance"
@@ -120,6 +131,9 @@ mod tests {
         let out = run(&mut s, json!({"text": "{{{fullName}}}, {{{designer}}}, {{{versionString}}}", "instance": "i1"}));
         assert_eq!(out["text"], format!("Token Sans Bold, Ada, {}", tokens::APP_VERSION));
         assert_eq!(out["context"], "instance");
+        // The instance lies on the only master, so it reads that master's numbers and layers.
+        let out = run(&mut s, json!({"text": "{{{gap}}} {{{H:LSB}}}", "instance": "i1"}));
+        assert_eq!(out["text"], "40 60");
 
         // A field's own tokens are expanded once, not again inside a value.
         let out = run(&mut s, json!({"text": "{{{description}}}"}));

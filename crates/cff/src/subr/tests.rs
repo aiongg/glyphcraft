@@ -101,6 +101,7 @@ fn cs(program: &str) -> Vec<u8> {
             "endchar" => &[14],
             "vsindex" => &[15],
             "blend" => &[16],
+            "div" => &[12, 12],
             "hstemhm" => &[18],
             "hintmask" => &[19],
             "rmoveto" => &[21],
@@ -276,6 +277,34 @@ fn cff2_blends_keep_their_operands_and_need_no_return() {
         assert!(!operators(s).contains(&11) && !operators(s).contains(&14), "CFF2 has no return or endchar");
     }
     assert_eq!(desubroutinize(&sub).unwrap().charstrings, glyphs);
+}
+
+#[test]
+fn a_division_becomes_its_quotient_when_the_calls_are_expanded() {
+    let expand = |glyph: &str, cff2: bool| {
+        let max_stack = if cff2 { CFF2_DEFAULT_STACK } else { CFF_STACK };
+        desubroutinize(&CharstringSet {
+            cff2,
+            charstrings: vec![cs(glyph)],
+            global_subrs: vec![cs("4 div return")],
+            max_stack,
+            ..CharstringSet::default()
+        })
+        .map(|s| s.charstrings[0].clone())
+    };
+    assert_eq!(expand("200 100 div 7 rmoveto endchar", false).unwrap(), cs("2 7 rmoveto endchar"));
+    // 30 / 4 is 7.5: 16.16, with the divisor pushed in a subroutine, and -1000 / 8 / 5 = -25.
+    let half = [vec![255, 0, 7, 0x80, 0], cs("-25 rmoveto endchar")].concat();
+    assert_eq!(expand("30 -107 callgsubr -1000 8 div 5 div rmoveto endchar", false).unwrap(), half);
+    assert!(matches!(expand("5 0 div 0 rmoveto endchar", false), Err(SubrError::Invalid(_))));
+    assert!(matches!(expand("5 div 0 rmoveto endchar", false), Err(SubrError::Invalid(_))));
+    assert!(matches!(expand("30 4 div 0 rmoveto", true), Err(SubrError::Unsupported(_))), "CFF2 has no div");
+    // What is subroutinised draws the same.
+    let body = "15 2 div 20 rlineto 30 40 rlineto 50 60 rlineto 70 80 rlineto";
+    let set = CharstringSet { charstrings: (0..12).map(|g| cs(&format!("{g} 0 rmoveto {body} endchar"))).collect(), ..CharstringSet::default() };
+    let sub = subroutinize(&set, &SubrOptions::default()).unwrap();
+    assert!(sub.index_bytes() < set.index_bytes());
+    assert_eq!(desubroutinize(&sub).unwrap().charstrings, desubroutinize(&set).unwrap().charstrings);
 }
 
 #[test]

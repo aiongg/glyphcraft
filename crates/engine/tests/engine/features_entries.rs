@@ -179,3 +179,14 @@ fn disable_copy_and_paste_refuse_bad_requests_and_change_nothing() {
     refused(&mut s, "font.features.pasteEntries", json!({"text": bad}), "class name");
     refused(&mut s, "font.features.pasteEntries", json!({"text": "feature liga {\n  sub a by b;\n"}), "never closed");
 }
+
+#[test]
+fn an_automatic_entry_needs_code_written_for_its_kind() {
+    let mut s = Session::with_document();
+    // Update writes the feature liga and no class of that name.
+    refused(&mut s, "font.features.addClass", json!({"name": "liga", "automatic": true}), "no automatic code");
+    run(&mut s, "font.features.addClass", json!({"name": "liga", "code": "A B"}));
+    refused(&mut s, "font.features.setAutomatic", json!({"kind": "class", "name": "liga", "automatic": true}), "no automatic code");
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "automatic": true}));
+    assert_eq!(get(&mut s, "class", "liga")["code"], "A B");
+}

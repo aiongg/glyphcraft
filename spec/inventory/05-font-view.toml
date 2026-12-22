@@ -320,13 +320,13 @@ label = "Remove Glyph"
 menu = ["Glyph"]
 shortcut = "Cmd+Delete"
 kind = "engine"
-params = "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool} → {removed, usedAsComponent, metricsKeys, needs}"
+params = "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool} → {removed, usedAsComponent, usedAsAttachment, metricsKeys, needs}"
 area = "font-view"
 milestone = "M4"
 summary = "Deletes the selected glyphs after a confirmation dialog (Remove / Cancel). Applies to glyphs selected in Font View, to the glyph being edited in Edit View and to a Text-tool selection; the minus button at the bottom left of Font View does the same. Follow-up choices cover glyphs used as components and metrics keys that point at a deleted glyph."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm). Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
+notes = "Corner, cap, segment and brush glyphs count as used too: `usedAsAttachment` lists their users and `components` answers for them (removeGlyph.usedAsComponent). The answers are parameters: without a needed `components` or `metricsKeys` answer the command refuses and names it; `confirm: false` changes nothing and returns what the dialog asks about (removeGlyph.confirm). Kerning pairs that name a removed glyph stay, as obsolete pairs until Clean Up removes them (kerning.obsoletePairs). Group membership leaves with the glyph. Documented, not yet observed. Release notes: deleting glyphs also clears width keys that name them (version 3, build 3091, updates.glyphsapp.com/Glyphs3.4-3434.html); GlyphCraft covers every metric field."
 guesses = [
   "Decompose replaces each component of a removed glyph with that glyph's shapes from the matching layer; components inside it that point at glyphs that stay remain components. Settled by observation.",
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
@@ -376,7 +376,7 @@ milestone = "M4"
 summary = "Opens the Glyph Info window: a searchable, sortable table of every entry in the glyph database."
 ref = "Font View › Names & Unicode › Glyph Info Database"
 status = "handbook"
-notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) lists the columns: glyph name, Unicode value, category, subcategory, script and composition. Multiple rows are selected with Shift or Cmd. The composition column is left out until M6 provides decomposition data. Documented, not yet observed. GlyphCraft: crates/ui/src/shell/glyph_info.rs; the table shows what glyphData.search returns for the search field and the sorted column, so the window and the headless query agree. Add to Font runs glyphInfo.addToFont with the selected names. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): Next and Previous buttons (version 3, build 3169). Version 4 redesigned the window: better search, more information and the character shown in any installed font (news page \"Glyphs 4: Create. Love the process.\")."
+notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) lists the columns: glyph name, Unicode value, category, subcategory, script and composition. Multiple rows are selected with Shift or Cmd. glyphData.search gives each record its composition and sorts by it; the window has no composition column. Documented, not yet observed. GlyphCraft: crates/ui/src/shell/glyph_info.rs; the table shows what glyphData.search returns for the search field and the sorted column, so the window and the headless query agree. Add to Font runs glyphInfo.addToFont with the selected names. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): Next and Previous buttons (version 3, build 3169). Version 4 redesigned the window: better search, more information and the character shown in any installed font (news page \"Glyphs 4: Create. Love the process.\")."
 guesses = [
   "The table adds a Description column (ours). Settled by observing the window.",
   "With an empty search field the table lists the whole database in the sorted order, up to the search's limit of 10,000 rows (the CJK ideographs past it are reached by searching). Settled by observing the window when it opens.",
@@ -456,13 +456,14 @@ label = "Paste Special"
 menu = ["Edit"]
 shortcut = "Cmd+Alt+V"
 kind = "engine"
-params = "{json | text: string, mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"], allMasters?: bool, targets?: [names], master?: id} → {mode, glyphs, added, skipped}"
+params = "{json | text: string, mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"], allMasters?: bool, targets?: [names], master?: id, background?: bool} → {mode, glyphs, added, skipped}"
 area = "font-view"
 milestone = "M4"
 summary = "Pastes copied glyphs over existing ones through a dialog with three modes (Glyphs With Same Name, Selected Glyphs, As Components) and, for the first two, a choice of which parts of each glyph to transfer. The menu item appears in place of Paste while Option is held."
 ref = "Font View › Copying Glyphs Between Files"
 status = "handbook"
 guesses = [
+  "Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.",
   "Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).",
   "Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).",
   "Copied masters are matched to the target's by id, then by name, then by position; layers of an unmatched master are not pasted. Settled by pasting between fonts with different masters.",
@@ -556,7 +557,7 @@ status = "handbook"
 notes = "The tutorial adds that a Private Use Area value set on a glyph stays when the glyph is renamed to a name the database does not know. Documented, not yet observed. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): a dialog about the uses of renamed glyphs also appears after a rename in Edit View and through Find and Replace (4.0, build 3854). Forum answers of earlier versions say components follow and manual feature code does not (thread \"Changing glyph names and updating feature code\", forum.glyphsapp.com/t/15765)."
 guesses = [
   "When the base name changes, the Unicode values become the glyph data's for the new name whenever the data knows the name, directly or through the suffix, ligature or code-point rules, so renaming B to A.alt clears them; a name the data does not know keeps the stored values. Settled by observation (05 question 4).",
-  "Rename updates the font's references by name: components (also in backgrounds), kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, and metrics keys of the glyph and its layers. Feature code, kerning contexts, other custom parameters, hints and display strings are not rewritten; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
+  "Rename updates the font's references by name: components (also in backgrounds), corner, cap, segment and brush components, kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, metrics keys of the glyph and its layers, the links of global power guides, math variants and the CID map. Feature code, kerning contexts, other custom parameters, other hints and display strings are not rewritten; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
   "A typed production, alternative or code-point name becomes the nice name (as for a new glyph), unless the font uses custom naming. Settled by observation.",
   "A name that breaks the naming rules is refused, as Find and Replace refuses one. Settled by observing whether the reference accepts an illegal name typed in Font View.",
   "dryRun gives the reply of the real rename (the new name, the Unicode values, `updated` and `stillUsed`) and leaves the font and the undo history as they are, so a rename dialog can list the uses first; what the reference's dialog offers to choose from is not documented, so the command updates every use it can and does not take a subset.",
@@ -868,7 +869,7 @@ label = "Search Glyph Data"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query: string, sortBy?: string, limit?: number}"
+params = "{query: string, sortBy?: string, limit?: number} → {results: [{…, composition, anchors, marks}], count}"
 area = "font-view"
 milestone = "M4"
 summary = "Our query behind the Glyph Info window's search field: returns database entries matching the text, optionally sorted by one field."
@@ -878,10 +879,28 @@ notes = "The tutorial \"Adding glyphs to your font\" (glyphsapp.com/learn) says 
 guesses = [
   "A query matches as a case-insensitive substring of the name, the description, the hex code point, or equals the character. Settled by observation.",
   "Results are sorted by name unless another field is asked for, and at most 10,000 are returned. An empty query matches every record.",
+  "A record's composition is its decompose list, else the parts Create Composite would use in the open font, by their default names where the font lacks them. Sorting by it compares the part names joined by commas, records without a composition last.",
 ]
 observe = [
   "In Glyph Info search `ACUTE`, `00C1`, `Á` and `with acute`: note what each finds.",
   "Note the order of the results and whether the list is cut off when the term is empty.",
+]
+
+[[command]]
+id = "glyphData.characterInfo"
+label = "Get Character Information"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{char?: string, unicode?: hex | number, glyph?: name}"
+area = "font-view"
+milestone = "M4"
+summary = "Our query behind the Unicode information popover: a character's code point, Unicode name, block, general category, script and decompositions, and the glyphs of the font that carry it."
+ref = "Font View › Names & Unicode; release notes, build 3841"
+status = "inferred"
+guesses = [
+  "A glyph with several code points is described by its first; the others are listed and can be asked for. Settled by opening the popover on such a glyph.",
+  "Only canonical decompositions are given, and Hangul syllables have neither a name nor a decomposition. Settled by opening the popover on a ligature character and a Hangul syllable.",
 ]
 
 [[command]]
@@ -1035,7 +1054,7 @@ label = "List Font View Rows"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [names] | query?: {entries?, rules?, search?}, columns?: [column], sort?: {column, ascending?}, master?: id, from?: n, count?: n (at most 5,000)} → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text], derived: [column], status: {code, name, color}|null}], total, next}"
+params = "{glyphs?: [names] | query?: {entries?, rules?, search?}, columns?: [column, also topGroup|bottomGroup|tsb|bsb|vertWidth|vertOrigin], sort?: {column, ascending?}, master?: id, from?: n, count?: n (at most 5,000)} → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text], derived: [column], status: {code, name, color}|null}], total, next}"
 area = "font-view"
 milestone = "M4"
 summary = "Our headless List View: the text of every requested column for a page of rows, in the order the list shows them, so a UI draws the table without computing cells or sort keys itself."
@@ -1046,7 +1065,7 @@ guesses = [
   "Numbers sort as numbers, everything else as lowercased text; Color sorts by label index with own colours after the twelve labels; Exports sorts exported glyphs first.",
   "Column labels come back in English beside the stable column id; a UI translates by the id.",
 ]
-notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1). Column ids are the ones fontView.setColumns and fontView.sortByColumn take."
+notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1). The default column ids are the ones fontView.setColumns and fontView.sortByColumn take."
 
 [[command]]
 id = "fontView.visibleGlyphs"
@@ -1054,7 +1073,7 @@ label = "List Visible Glyphs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query?: {entries?, rules?, search?}, sort?: {column, ascending?}, master?: id} → {glyphs: [names], count}"
+params = "{query?: {entries?, rules?, search?}, sort?: {column, ascending?}, master?: id} → {glyphs: [names], count, sections?: [{title, at}]}"
 area = "font-view"
 milestone = "M4"
 summary = "Our headless query for the glyphs Font View shows, in the order it shows them; Edit › Select All and Invert Selection act on this list while Font View shows."
@@ -1166,10 +1185,11 @@ kind = "engine"
 params = "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?} | string, master?: id, sidebar?: bool, knownCompatibility?: bool}"
 area = "font-view"
 milestone = "M4"
-summary = "Our headless filter evaluation: returns the glyph names matching the given sidebar entries, an ad-hoc smart-filter rule tree and/or a search query, without touching the window state."
+summary = "Our headless filter evaluation: returns the glyph names matching the given sidebar entries, an ad-hoc smart-filter rule tree and/or a search query, with the glyphOrder section headers among them, without touching the window state."
 ref = "Font View › Filtering Font View"
 status = "inferred"
 guesses = [
+  "Glyphs the glyphOrder parameter does not name follow its last section header and count to that section. A section with no glyph shown has no header.",
   "Our own query for agents; it must give the glyphs the sidebar and search would show for the same entries and text.",
 ]
 notes = "Paths name the section first (all, categories/Letter/Uppercase, languages/latin/<language>, filters/<folder>/<filter>), as text or as a list of names. `master` picks the layer the layer rules read (default the first master). `sidebar: true` adds every entry with its count and, for entries that know their full set, how many of the expected glyphs the font has. The evaluator is crates/glyphquery. The engine gives it the built-in language sets (crates/glyphdata/data/sets.bin) and the entries of the user's Groups*.plist files (Session::set_user_groups; the desktop app reads them from the Info folder of its settings folder). `knownCompatibility: true` takes the Master Compatible rule's answers from the glyphs already checked, which the window uses while it checks a large font in slices; `compatibilityPending` counts the others."
@@ -1511,6 +1531,7 @@ controls = [
   "Categories section with expandable subcategories",
   "Languages section with expandable scripts and a plus button",
   "Filters section: smart filters (gear icon), list filters (list icon), folders",
+  "one read-only section per CustomFilter file beside the source",
   "count, grey current/total badge or checkmark per entry",
 ]
 area = "font-view"
@@ -1518,8 +1539,13 @@ milestone = "M4"
 summary = "Left column of Font View that restricts which glyphs are shown. Entries can be combined by Cmd-clicking, and entries with a known full glyph set offer the missing glyphs for creation."
 ref = "Font View › Filtering Font View"
 status = "handbook"
-notes = "Entries, counts and badges come from fontView.queryGlyphs with sidebar: true. The actions menu at the sidebar's foot holds Add Smart Filter, Add List Filter, Add Folder, Edit Filter, Remove Filter and Edit Languages List; an entry's context menu offers Show Missing Glyphs, and for filters Edit Filter and Remove Filter. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option hides the counts beside the sidebar's items (4.0, build 3852), and CJK Unicode blocks are listed (build 3845)."
+notes = "Entries, counts and badges come from fontView.queryGlyphs with sidebar: true. The actions menu at the sidebar's foot holds Add Smart Filter, Add List Filter, Add Folder, Edit Filter, Remove Filter and Edit Languages List; an entry's context menu offers Show Missing Glyphs, and for filters Edit Filter and Remove Filter. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option hides the counts beside the sidebar's items (4.0, build 3852), and CJK Unicode blocks are listed (build 3845). A CustomFilter <title>.plist beside a source lists filters for that font (tutorial \"Custom sidebar entries in Font View\", glyphsapp.com/learn): the query lists each file as a section fileFilters/<title>."
 guesses = [
+  "Each filter file is a section of its own after Filters, titled by what follows CustomFilter in the file name (CustomFilter for a bare CustomFilter.plist). The tutorial shows the entries under Filters with that title; settled by a screenshot.",
+  "Entries of a filter file narrow the result as the Filters section's do, the file's title stands for the union of its entries, and a second entry of one name is left out. Settled by observation.",
+  "An entry of a filter file that cannot be read stays listed and matches nothing; folders in these files are not read. Settled by observation.",
+  "A predicate compares a yes-or-no property with 0 or 1 as well as true or false.",
+  "The CJK Unicode blocks are entries under the Han script (languages/han/<block>): the two radical blocks and the ideograph and compatibility ideograph blocks, by code point, listed when the Han script is. A block expects its assigned code points.",
   "The sections start open; categories, scripts, folders and groups start closed. Settled by opening a new document in the reference.",
   "The actions menu sits at the foot of the sidebar, below the entries. Settled by a screenshot of the reference's Font View.",
   "A script entry shows the Unicode Script property value its glyph-data id stands for (`Latin`, `Tibetan`, `Canadian Aboriginal`), not the id; paths and parameters keep the id. Settled by a screenshot of the reference's Languages section.",
@@ -2164,8 +2190,9 @@ milestone = "M4"
 summary = "List View has a column for every property the Glyph Properties section describes: besides ID, Char, Name, Unicode, Note, Components and Last Changed, these are the metrics (LSB, RSB, width), kerning groups, Exports, colour label, tags, production name, script, category, subcategory, case, writing direction and sort name."
 ref = "Font View › List View"
 status = "handbook"
-notes = "The handbook says each column is a glyph property and points at Glyph Properties for the list (05 question 14, checked in the M4 planning pass). Every cell with a setter is edited in place (M4.32): metric cells take a number or a key and set the layer of the master Font View shows. Documented, not yet observed."
+notes = "The handbook says each column is a glyph property and points at Glyph Properties for the list (05 question 14, checked in the M4 planning pass). Every cell with a setter is edited in place (M4.32): metric cells take a number or a key and set the layer of the master Font View shows. Documented, not yet observed. The kerning groups and metrics of vertical text (topGroup, bottomGroup, tsb, bsb, vertWidth, vertOrigin) are columns too."
 guesses = [
+  "The six columns of vertical text are not shown by default.",
   "Every column is shown by default, in this order: ID, Char, Name, Unicode, Production Name, Script, Category, Subcategory, Case, Direction, Exports, Color, Tags, Sort Name, Note, Components, Last Changed, LSB, RSB, Width, Left Group, Right Group. Settled by observation (05 question 14).",
   "Besides the four cells the handbook calls editable (Name, Unicode, Note, Components), cells of properties that have a set command (Exports, colour, tags, production name, script, category, subcategory, case, direction, sort name) are editable too. Settled by observation.",
 ]
@@ -2626,7 +2653,7 @@ milestone = "M4"
 summary = "Glyph removal always asks for confirmation first; Cancel leaves the font unchanged."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
-notes = "The dialog belongs to the shell; running glyph.removeGlyph is the confirmed action. With `confirm: false` the command changes nothing and returns the components and metrics keys the follow-up questions concern, so the dialog knows which buttons to show."
+notes = "The dialog belongs to the shell; running glyph.removeGlyph is the confirmed action. With `confirm: false` the command changes nothing and returns the components, attachments (corners, caps, segment components, brushes) and metrics keys the follow-up questions concern, so the dialog knows which buttons to show."
 
 [[behavior]]
 id = "removeGlyph.usedAsComponent"
@@ -2636,9 +2663,13 @@ summary = "When a glyph to be deleted is referenced by components elsewhere, the
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
 notes = "Moved from M6 to M4: glyph.removeGlyph takes the answer as `components`, and decomposing needs only the layers, not M6's component editing. In dialog.removeGlyph, Decompose is the default button. Documented, not yet observed."
-guesses = ["Decompose reverses each path that a mirroring component transform (negative determinant) places, as export decomposition does, so the outline keeps its direction. Settled by decomposing a mirrored component in the reference app and checking the path direction."]
+guesses = [
+  "A corner, cap, segment component or brush of a removed glyph gets the same answer as a component: Remove drops it, Decompose fits it into its path first, in the background too. One that cannot be fitted (its path is gone) refuses Decompose. The handbook speaks of components only. Settled by deleting a corner glyph that is in use.",
+  "Decompose reverses each path that a mirroring component transform (negative determinant) places, as export decomposition does, so the outline keeps its direction. Settled by decomposing a mirrored component in the reference app and checking the path direction.",
+]
 observe = [
   "Decompose a component mirrored with a negative scale and note the path's direction.",
+  "Delete a `_corner.` glyph that a stem uses: note whether the dialog mentions it, and what the stem looks like after each button.",
 ]
 
 [[behavior]]
@@ -2737,7 +2768,7 @@ milestone = "M4"
 summary = "Nice names start from the Adobe Glyph List with adjustments; glyphs outside it get a short invented name based on the Unicode description. A hyphen plus script tag separates scripts: short tags for common scripts (-ar, -cy), the full script name for most others."
 ref = "GlyphsInfo README.md"
 status = "docs"
-notes = "GlyphData::nice_name (code point to name) and GlyphData::canonical_name (legacy, production, alternative and code-point names to the nice name, suffixes kept) in crates/glyphdata (M4.1)."
+notes = "GlyphData::nice_name (code point to name) and GlyphData::canonical_name (legacy, production, alternative and code-point names to the nice name, suffixes kept) in crates/glyphdata (M4.1). A ligature of code-point names gets no nice name when the joined name would read as other glyphs (uni002C_uni0627 is not comma_alef-ar, which reads as an Arabic comma and an alef)."
 
 [[behavior]]
 id = "glyphData.implicitProductionName"
@@ -2848,13 +2879,14 @@ milestone = "M4"
 summary = "A user-supplied GlyphData.xml changes glyph properties for all files on the machine and can teach the app custom names, so that Unicode values and categories are still assigned automatically for them. Per-file overrides on individual glyphs remain possible on top."
 ref = "Font View › Names & Unicode › Glyph Info Database; Naming Glyphs"
 status = "handbook"
-notes = "crates/glyphdata reads custom files (GlyphData::with_custom): files later in the list win per record. The session merges the user's files (GlyphData*.xml in the Info folder of the settings folder, read once at launch by Session::load_user_info, in the window and in glyphcraft-cli run and mcp --headless (crates/engine/src/settings_file.rs)) and the files beside the document's source (read by file.open); a malformed file is skipped and reported, the others still apply (crates/engine/src/glyph_data.rs). A custom file whose XML is broken is ignored (tutorial \"Roll your own glyph data\", glyphsapp.com/learn, updated 2022-08-08). Glyph data, groups and filters also load from the Info folder of the system-wide Application Support folder (4.0 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html), build 3837)."
+notes = "crates/glyphdata reads custom files (GlyphData::with_custom): files later in the list win per record. The session merges the user's files (GlyphData*.xml in the Info folder of the settings folder, read once at launch by Session::load_info together with those of the system-wide Info folder, which give way to the user's, in the window and in glyphcraft-cli run and mcp --headless (crates/engine/src/settings_file.rs)) and the files beside the document's source (read by file.open); a malformed file is skipped and reported, the others still apply (crates/engine/src/glyph_data.rs). A custom file whose XML is broken is ignored (tutorial \"Roll your own glyph data\", glyphsapp.com/learn, updated 2022-08-08). Glyph data, groups and filters also load from the Info folder of the system-wide Application Support folder (4.0 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html), build 3837)."
 guesses = [
   "A custom record replaces the built-in record of the same name as a whole: fields it leaves out are empty, not taken from the built-in record. Settled by observation.",
   "A file over a limit (16 MB, 200,000 records, 1,024 bytes per attribute value, two levels of elements) or with an entity declaration is rejected as a whole, as a file with broken XML is (note); attributes the format does not define are skipped with a warning.",
-  "The user's files are read once, when the window opens; a changed file applies at the next launch. GlyphCraft reads no system-wide folder.",
+  "The user's files are read once, when the window opens; a changed file applies at the next launch.",
+  "The system-wide folder is /Library/Application Support/GlyphCraft/Info on macOS, %ProgramData%\\GlyphCraft\\Info on Windows and /usr/local/share/glyphcraft/Info elsewhere. A user's record or group entry replaces the system's of the same name. It is not read when the settings are kept in memory, and no CustomFilter file is read from it.",
   "The command-line hosts (run, mcp --headless) read the app's settings folder by default, as the window does, so custom glyph data applies the same way headless; --settings-dir names another folder and an empty one reads none.",
-  "Beside a source file and in the Info folder beside it, every file named GlyphData*.xml is read, in name order, those beside the file first; at most 32 files of the user's and 32 of a document's. The reference also reads the user's Info folder and, from 4.0 build 3837, a system-wide one; the order between several files is not documented.",
+  "Beside a source file and in the Info folder beside it, every file named GlyphData*.xml is read, in name order, those beside the file first; at most 32 files of the user's and system's together (system ones are left out first) and 32 of a document's. The reference also reads the user's Info folder and, from 4.0 build 3837, a system-wide one; the order between several files is not documented.",
 ]
 observe = [
   "Give a custom record for A with only name and category, restart, and read A's Unicode value, script and production name.",
@@ -3881,7 +3913,7 @@ notes = "Evaluated by crates/glyphquery, the same evaluator smart-filter rules c
 guesses = [
   "lastChange compares dates in time order and ignores a time zone: the files we read store UTC dates (+0000), and a date without a time counts as midnight.",
   "hasAlignedWidth holds when every master layer holds automatically aligned components and no paths, the layers whose width alignment writes; the reference's layer property is read for all masters, as isAligned is.",
-  "baseString is the glyph's first code point as text, else the characters the glyph data gives the `_`-separated parts of its name before the first dot (f_i.alt gives fi), and empty when a part has none.",
+  "baseString is the glyph's first code point as text, else the characters the glyph data gives the `_`-separated parts of its name before the first dot (f_i.alt gives fi; a script suffix at the end counts for every part, as in lam_alef-ar), and empty when a part has none.",
   "glyphDataEntryString is the glyph's effective record written as a line of the glyph data file: <glyph unicode=… name=… category=… subCategory=… case=… script=… production=… description=… />, each attribute only when it has a value.",
   "The language adds matches (a regular expression over the whole value), which fea-rs refuses, because the Glyph Name rule offers matches and compiles to this language; && and || stand for AND and OR, and a yes-or-no attribute alone means == true. A comparison on tags holds when it holds for one tag. Settled by trying these forms in the reference's Custom rule.",
 ]
@@ -3930,6 +3962,10 @@ milestone = "M4"
 summary = "A list filter is a named list of glyph names separated by spaces or line breaks. Selecting it shows the glyphs of the font whose names are in the list; listed names the font lacks count as missing and can be generated from the sidebar."
 ref = "Font View › Filtering Font View › List Filters"
 status = "handbook"
+notes = "Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): a list filter takes single characters as well as names (version 3, build 3177)."
+guesses = [
+  "A one-character word that names no glyph of the open font stands for the glyph data's name for that character; ASCII letters stay names. It is replaced when the filter is added or edited, so the stored filter holds names.",
+]
 
 [[behavior]]
 id = "listFilter.order"
@@ -4158,7 +4194,7 @@ label = "Convert to Quadratic"
 menu = ["Path", "Other"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?} | {glyphs: [names], layer?: id | layers?: [ids]} | {glyphs | glyph, allMasters: true}, tolerance?: units (default 0.001 em) → {glyphs, skipped, segments: count}"
+params = "{glyph: name, layer?: id, side?} | {glyphs: [names], layer?: id | layers?: [ids]} | {glyphs | glyph, allMasters: true}, tolerance?: units (default 0.001 em), mixed?: bool (keep a cubic that one quadratic cannot replace) → {glyphs, skipped, segments: count}"
 area = "path-ops"
 milestone = "M3"
 summary = "Rewrites cubic segments as quadratic ones, approximating within a tolerance (the compiler's by default), as TrueType outlines need. The opposite is path.convertToCubic."
@@ -4308,6 +4344,25 @@ status = "inferred"
 own = true
 guesses = [
   "The layer swatches colour the layer of the master named by `master`, the first master by default; the window passes the master it shows.",
+]
+
+[[command]]
+id = "font.glyphArtwork"
+label = "Describe Glyph Artwork"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names], from?: index, count?: 1-2000, master?: id, layer?: {glyph, id}, location?: {axis tag: internal coordinate}, dark?: bool, palette?: index, since?: revision} → {revision, master, palette, dark, glyphs: [{name, width, kind, svg, box, key, missing, warnings} | {name, unchanged: true}], next}"
+area = "font-view"
+milestone = "M11"
+summary = "Query returning the colour drawings of many glyphs as SVG elements in font units, with each drawing's box and a key: as Font View cells draw them on a master or at a location, or as Edit View's tab draws them while a layer of the edited glyph is shown. Pages through the glyph order, and with `since` lists unchanged glyphs by name only. Our own command."
+ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/glyph_artwork.rs`, over `color_drawing` (the drawing) and `render::color::artwork_svg` (the SVG). The key is a hash of the drawing, which `preview.line` with `color` reports for the same master, palette and appearance. An svg layer is its file's paths and paints, as Font View draws it, without its filters."
+guesses = [
+  "A glyph with nothing to draw in colour is listed with kind `none` and the caller draws its outline.",
+  "Gradients SVG cannot hold are images at 256 pixels per em; a glyph's drawing past 8 MB is left out with a warning.",
 ]
 
 [[command]]

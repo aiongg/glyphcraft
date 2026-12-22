@@ -106,7 +106,7 @@ const MENU_PROPERTIES: [&str; 9] = [
 ];
 /// Parameters that hold a name record's text (the compiler's name parameters and the UFO
 /// spellings), with whether each is a menu name.
-const NAME_PARAMS: [(&str, bool); 22] = [
+const NAME_PARAMS: [(&str, bool); 31] = [
     ("copyright", false),
     ("trademark", false),
     ("manufacturer", false),
@@ -122,6 +122,15 @@ const NAME_PARAMS: [(&str, bool); 22] = [
     ("uniqueID", false),
     ("openTypeNameUniqueID", false),
     ("postscriptFontName", false),
+    ("sampleText", false),
+    ("openTypeNameSampleText", false),
+    ("WWSFamilyName", false),
+    ("openTypeNameWWSFamilyName", false),
+    ("WWSSubfamilyName", false),
+    ("openTypeNameWWSSubfamilyName", false),
+    ("familyName", true),
+    ("compatibleFullName", true),
+    ("openTypeNameCompatibleFullName", true),
     ("postscriptFullName", true),
     ("styleMapFamilyName", true),
     ("styleMapStyleName", true),
@@ -147,7 +156,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sync Version String",
             [],
             None,
-            "{dryRun?: bool = false} rewrites every version string the source sets (the font's and the instances' versionString, and the versionString and openTypeNameVersion parameters) to `Version <major>.<minor, three digits>` from the font's version, keeping what follows the first `;`. A string with a placeholder the compiler fills in is left alone; a source without a version string needs no fix. One undo step → {changed: [{scope, target, field, old, new}], dryRun}",
+            "{dryRun?: bool = false} rewrites every version string the source sets (the font's, the masters' and the instances' versionString, and the versionString and openTypeNameVersion parameters) to `Version <major>.<minor, three digits>` from the font's version, keeping what follows the first `;`. A string with a placeholder the compiler fills in is left alone; a source without a version string needs no fix. One undo step → {changed: [{scope, target, field, old, new}], dryRun}",
             has_doc,
             sync_version
         ),
@@ -156,7 +165,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sync Style Linking",
             [],
             None,
-            "{dryRun?: bool = false} sets the style linking of each static instance from its style name: Bold, Italic and Bold Italic are linked to Regular with their Bold and Italic flags; Regular has neither flag and no link; another style with the word Italic is the italic of the style without that word (when the font has it) and keeps a Bold flag set by hand; the other styles are left as they are. The compiler derives fsSelection, macStyle and the subfamily name from these settings. One undo step → {changed: [{scope: \"instance\", target, field: \"isBold\"|\"isItalic\"|\"linkStyle\", old, new}], dryRun}",
+            "{dryRun?: bool = false} sets the style linking of each static instance from its style name: Bold, Italic and Bold Italic are linked to Regular with their Bold and Italic flags; Regular has neither flag and no link; another style with the word Italic is the italic of the style without that word, and keeps a Bold flag set by hand; the other styles are left as they are. A link is made only to a static instance the font exports; without one the instance keeps the link it has. The compiler derives fsSelection, macStyle and the subfamily name from these settings. One undo step → {changed: [{scope: \"instance\", target, field: \"isBold\"|\"isItalic\"|\"linkStyle\", old, new}], dryRun}",
             has_doc,
             sync_style_linking
         ),
@@ -174,7 +183,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Clean Up Names",
             [],
             None,
-            "{keepLineBreaks?: bool = false, dryRun?: bool = false} tidies every name the source sets (the family name, the instance names, the name properties of the font, masters and instances in every language, and the name parameters): line breaks become spaces unless keepLineBreaks, white space at either end is removed, runs of white space inside menu names become one space, and a value left empty is deleted (a property with no value left goes too). An empty family or instance name keeps its old value. One undo step → {changed: [{scope, target, field, old, new}], dryRun}",
+            "{keepLineBreaks?: bool = false, dryRun?: bool = false} tidies every name the source sets (the family name, the instance names and the style names they link to, the name properties of the font, masters and instances in every language, and the name parameters): line breaks become spaces unless keepLineBreaks, white space at either end is removed, runs of white space inside menu names become one space, and a value left empty is deleted (a property with no value left goes too). An empty family, instance or link style name keeps its old value. One undo step → {changed: [{scope, target, field, old, new}], dryRun}",
             has_doc,
             clean_names
         ),
@@ -465,9 +474,19 @@ fn sync_version(s: &mut Session, v: &Value) -> Result<Value> {
         for name in VERSION_PARAMS {
             edit_text_params(&mut info.params, name, ("font", ""), log, fix);
         }
-        let touches =
-            |i: &Instance| i.properties.get(VERSION_PROPERTY).is_some() || VERSION_PARAMS.iter().any(|n| i.params.0.iter().any(|r| r.name == *n));
-        if font.instances.iter().any(touches) {
+        let sets = |properties: &Properties, params: &InfoParams| {
+            properties.get(VERSION_PROPERTY).is_some() || VERSION_PARAMS.iter().any(|n| params.0.iter().any(|r| r.name == *n))
+        };
+        if font.masters.iter().any(|m| sets(&m.properties, &m.params)) {
+            for m in Arc::make_mut(&mut font.masters).iter_mut() {
+                let name = m.name.clone();
+                edit_property(&mut m.properties, VERSION_PROPERTY, ("master", &name), log, fix);
+                for param in VERSION_PARAMS {
+                    edit_text_params(&mut m.params, param, ("master", &name), log, fix);
+                }
+            }
+        }
+        if font.instances.iter().any(|i| sets(&i.properties, &i.params)) {
             for inst in Arc::make_mut(&mut font.instances).iter_mut() {
                 let name = inst.name.clone();
                 edit_property(&mut inst.properties, VERSION_PROPERTY, ("instance", &name), log, fix);
@@ -483,8 +502,8 @@ fn sync_version(s: &mut Session, v: &Value) -> Result<Value> {
 // ── font.instance.syncStyleLinking ──────────────────────────────────────────────────────────────
 
 /// The style linking the handbook recommends for an instance called `name`: (bold, italic,
-/// base style), or `None` to leave the instance alone. `styles` are the names of the font's
-/// static instances; a link is made only to one of them.
+/// base style), or `None` to leave the instance alone. `styles` are the names of the static
+/// instances the font exports; a link is made only to one of them, and otherwise stays as it was.
 fn recommended_link(name: &str, inst: &Instance, styles: &[&str]) -> Option<(bool, bool, Option<String>)> {
     let words: Vec<&str> = name.split_whitespace().collect();
     if words.is_empty() {
@@ -492,13 +511,14 @@ fn recommended_link(name: &str, inst: &Instance, styles: &[&str]) -> Option<(boo
     }
     let italic = words.contains(&"Italic");
     let base = words.iter().filter(|w| **w != "Italic").copied().collect::<Vec<_>>().join(" ");
-    let link_to = |style: &str| styles.contains(&style).then(|| style.to_string());
+    let kept = || inst.link_style.clone().filter(|l| !l.is_empty());
+    let link_to = |style: &str| styles.contains(&style).then(|| style.to_string()).or_else(kept);
     match (base.as_str(), italic) {
         ("Regular", false) => Some((false, false, None)),
         ("Bold", _) => Some((true, italic, link_to("Regular"))),
         ("" | "Regular", true) => Some((false, true, link_to("Regular"))),
-        (_, true) if inst.is_bold => Some((true, true, inst.link_style.clone())),
-        (other, true) => Some((false, true, link_to(other).or_else(|| inst.link_style.clone()))),
+        (_, true) if inst.is_bold => Some((true, true, kept())),
+        (other, true) => Some((false, true, link_to(other))),
         _ => None,
     }
 }
@@ -510,7 +530,7 @@ fn sync_style_linking(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new(SYNC_STYLE_LINKING, v)?;
     let dry = p.bool_or("dryRun", false)?;
     apply(s, "Sync Style Linking", dry, |font, log| {
-        let styles: Vec<String> = font.instances.iter().filter(|i| i.kind.is_none()).map(|i| i.name.trim().to_string()).collect();
+        let styles: Vec<String> = font.instances.iter().filter(|i| i.kind.is_none() && i.exports).map(|i| i.name.trim().to_string()).collect();
         let styles: Vec<&str> = styles.iter().map(String::as_str).collect();
         let plans: Vec<(usize, StyleLink)> = font
             .instances
@@ -667,7 +687,7 @@ fn clean_properties(props: &mut Properties, keep_breaks: bool, (scope, target): 
         match &mut prop.value {
             PropertyValue::Single(text) => {
                 let new = clean_text(text, menu, keep_breaks);
-                if new != *text {
+                if new != *text || new.is_empty() {
                     log.note(scope, target, &key, json!(text), if new.is_empty() { Value::Null } else { json!(new) });
                     *text = new;
                 }
@@ -675,7 +695,7 @@ fn clean_properties(props: &mut Properties, keep_breaks: bool, (scope, target): 
             PropertyValue::Localized(values) => {
                 for l in values.iter_mut() {
                     let new = clean_text(&l.value, menu, keep_breaks);
-                    if new != l.value {
+                    if new != l.value || new.is_empty() {
                         let field = format!("{key}[{}]", l.language);
                         log.note(scope, target, &field, json!(l.value), if new.is_empty() { Value::Null } else { json!(new) });
                         l.value = new;
@@ -697,7 +717,7 @@ fn clean_params(params: &mut InfoParams, keep_breaks: bool, (scope, target): (&s
         let Some((_, menu)) = NAME_PARAMS.iter().find(|(n, _)| *n == row.name) else { continue };
         let Plist::String(text) = &row.value else { continue };
         let new = clean_text(text.as_str(), *menu, keep_breaks);
-        if new != text.as_str() {
+        if new != text.as_str() || new.is_empty() {
             log.note(scope, target, &row.name, json!(text.as_str()), if new.is_empty() { Value::Null } else { json!(new) });
             row.value = Plist::String(Str::new(new));
         }
@@ -745,6 +765,16 @@ fn clean_names(s: &mut Session, v: &Value) -> Result<Value> {
                 instances_changed = true;
             }
             let name = inst.name.clone();
+            // The style-linked instances name their base style; it goes into the menu names and
+            // must follow the base instance's cleaned name.
+            if let Some(link) = inst.link_style.clone() {
+                let new = clean_text(&link, true, keep);
+                if new != link && !new.is_empty() {
+                    log.note("instance", &name, "linkStyle", json!(link), json!(new));
+                    inst.link_style = Some(new);
+                    instances_changed = true;
+                }
+            }
             let mut parts = FontInfoParts::of(&inst.properties, &inst.params);
             if parts.clean(keep, ("instance", &name), log) {
                 (inst.properties, inst.params) = (parts.properties, parts.params);
@@ -813,11 +843,12 @@ fn clean_instances(s: &mut Session, v: &Value) -> Result<Value> {
                 kept.push(inst.clone());
             }
         }
-        let before: Vec<String> = kept.iter().map(|i| i.name.clone()).collect();
-        kept.sort_by(|a, b| instance_order(a, b, weight, axes));
-        let after: Vec<String> = kept.iter().map(|i| i.name.clone()).collect();
-        if before != after {
-            log.note("instance", "", "order", json!(before), json!(after));
+        let names = |list: &[Instance]| list.iter().map(|i| i.name.clone()).collect::<Vec<String>>();
+        // Compared by location: two instances of one name can be out of order.
+        if !kept.is_sorted_by(|a, b| instance_order(a, b, weight, axes).is_le()) {
+            let before = names(&kept);
+            kept.sort_by(|a, b| instance_order(a, b, weight, axes));
+            log.note("instance", "", "order", json!(before), json!(names(&kept)));
         }
         if log.0.is_empty() {
             return Ok(());

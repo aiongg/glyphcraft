@@ -65,7 +65,7 @@ fn font_transform_scales_units_per_em_and_rotates_a_binary() {
 }
 
 #[test]
-fn font_transform_scales_a_source_and_refuses_its_glyph_transforms() {
+fn font_transform_scales_a_source_and_refuses_to_convert_it() {
     let dir = scratch("source");
     let s = drawn();
     let source = dir.join("in.glyphcraft");
@@ -79,7 +79,7 @@ fn font_transform_scales_a_source_and_refuses_its_glyph_transforms() {
     let (input, _) = crate::io::open(&source, None).unwrap();
     assert_eq!(input.units_per_em, 1000, "the input is never changed");
     let refused = dir.join("refused.glyphcraft");
-    assert!(session.execute("font.transform", &json!({"font": source, "rotate": 90, "output": refused})).is_err());
+    assert!(session.execute("font.transform", &json!({"font": source, "to": "otf", "output": refused})).is_err());
     assert!(!refused.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

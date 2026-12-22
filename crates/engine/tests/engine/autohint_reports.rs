@@ -67,6 +67,52 @@ fn autohint_ps_report_zones_lists_the_glyph_extent() {
 }
 
 #[test]
+fn the_reports_measure_overlapping_glyphs_without_their_overlaps_on_request() {
+    let mut s = session();
+    // `n`: strokes from 100 to 180 and 140 to 220, one stem of 120 once merged. `t`: a bar whose
+    // lower edge, at 300, lies inside a box from 0 to 400, and whose top is at 350.
+    s.edit("overlap", |font| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| Shape::Path(Path::new(true, vec![n(x0, y0), n(x1, y0), n(x1, y1), n(x0, y1)]));
+        font.glyph_mut("n")?.layer_mut("m01").unwrap().shapes = vec![rect(100.0, 0.0, 180.0, 700.0), rect(140.0, 0.0, 220.0, 700.0)];
+        font.glyph_mut("t")?.layer_mut("m01").unwrap().shapes = vec![rect(0.0, 0.0, 400.0, 400.0), rect(100.0, 300.0, 300.0, 350.0)];
+        Ok(())
+    })
+    .unwrap();
+    let before = s.font().unwrap().clone();
+    let stems = |s: &mut Session, options: Value| {
+        let mut p = json!({"glyphs": ["n", "l"]});
+        p.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        let r = run(s, "autohint.ps.reportStems", p);
+        assert_eq!(r["warnings"], json!([]), "{r}");
+        r["vertical"].clone()
+    };
+    let as_drawn = stems(&mut s, json!({}));
+    let merged = json!([{"width": 120.0, "count": 1, "glyphs": ["n"]}, {"width": 80.0, "count": 1, "glyphs": ["l"]}]);
+    for options in [json!({"overlap": "all"}), json!({"overlapGlyphs": ["n"]}), json!({"overlap": "all", "looseOverlapMapping": true})] {
+        assert_eq!(stems(&mut s, options.clone()), merged, "{options}");
+    }
+    // A report measures one master, so by default, as with "none", no overlap is removed.
+    assert_ne!(as_drawn, merged);
+    for options in [json!({"overlap": "auto"}), json!({"overlap": "none", "overlapGlyphs": ["n"]}), json!({"looseOverlapMapping": true})] {
+        assert_eq!(stems(&mut s, options.clone()), as_drawn, "{options}");
+    }
+
+    // The bar inside the box has no edge of its own once the two are merged.
+    let r = run(&mut s, "autohint.ps.reportZones", json!({"glyphs": ["t"]}));
+    assert!(row(&r["top"], "height", 350.0).is_some(), "{r}");
+    let r = run(&mut s, "autohint.ps.reportZones", json!({"glyphs": ["t"], "overlap": "all"}));
+    assert!(row(&r["top"], "height", 350.0).is_none() && row(&r["top"], "height", 400.0).is_some(), "{r}");
+
+    for id in ["autohint.ps.reportStems", "autohint.ps.reportZones"] {
+        for bad in [json!({"overlap": "some"}), json!({"overlapGlyphs": 3}), json!({"looseOverlapMapping": 1})] {
+            assert!(s.execute(id, &bad).is_err(), "{id} {bad}");
+        }
+    }
+    assert_eq!(*s.font().unwrap(), before, "a report changes nothing");
+}
+
+#[test]
 fn a_gasp_parameter_that_cannot_be_read_does_not_stop_the_reports() {
     let mut s = session();
     s.edit("gasp", |font| {

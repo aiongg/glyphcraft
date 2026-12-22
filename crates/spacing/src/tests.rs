@@ -468,6 +468,48 @@ fn update_order_puts_a_composites_bases_first() {
     assert_eq!(names(&given), ["n.alt.left", "n.right", "n.width"]);
 }
 
+/// A key that reads a composite waits for the left sidebearings of the glyphs the composite shows,
+/// through components of components too.
+#[test]
+fn update_order_puts_the_bases_of_a_composite_a_key_reads_first() {
+    let mut f = font();
+    f.add_glyph("n.alt2", vec![], 500.0).unwrap();
+    for l in &mut f.glyph_mut("n.alt2").unwrap().layers {
+        l.shapes = vec![Shape::Component(Component::new("n.alt", 0.0, 0.0))];
+    }
+    set_glyph_key(&mut f, "A", Field::Left, "=n.alt2");
+    set_glyph_key(&mut f, "B", Field::Width, "=n.alt2");
+    set_glyph_key(&mut f, "n", Field::Left, "=o");
+    let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
+    let given = [slot("A", Field::Left), slot("B", Field::Width), slot("n", Field::Left), slot("o", Field::Left)];
+    let names: Vec<String> = update_order(&f, &given).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect();
+    assert_eq!(names, ["B.width", "o.left", "n.left", "A.left"], "the base leaves the composite's width alone");
+}
+
+/// Setting the left sidebearing changes the width, the top one the vertical width, and the
+/// vertical origin the bottom sidebearing, so the changed metric's own key is applied after them,
+/// even when it is ready first.
+#[test]
+fn update_order_puts_a_metric_after_the_ones_that_change_it_on_its_layer() {
+    let mut f = font();
+    set_glyph_key(&mut f, "A", Field::Left, "=n");
+    set_glyph_key(&mut f, "A", Field::Width, "=500");
+    for (field, text) in [(Field::Top, "=n"), (Field::VertWidth, "=900"), (Field::Bottom, "=10"), (Field::VertOrigin, "=20")] {
+        set_glyph_key(&mut f, "B", field, text);
+    }
+    let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
+    let names = |slots: &[Slot]| -> Vec<String> { update_order(&f, slots).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect() };
+    assert_eq!(names(&[slot("A", Field::Left), slot("A", Field::Width), slot("n", Field::Left)]), ["n.left", "A.left", "A.width"]);
+    assert_eq!(names(&[slot("B", Field::Bottom), slot("B", Field::VertOrigin)]), ["B.vertOrigin", "B.bottom"]);
+    assert_eq!(names(&[slot("B", Field::VertWidth), slot("B", Field::Top)]), ["B.top", "B.vertWidth"]);
+    // The right sidebearing and the width change each other: the given order stays.
+    assert_eq!(names(&[slot("A", Field::Right), slot("A", Field::Width)]), ["A.right", "A.width"]);
+    // A key that reads the other metric keeps its place after it.
+    set_glyph_key(&mut f, "A", Field::Left, "=|");
+    let order = update_order(&f, &[slot("A", Field::Left), slot("A", Field::Width)]);
+    assert_eq!(order.iter().map(|s| s.field).collect::<Vec<_>>(), [Field::Width, Field::Left]);
+}
+
 #[test]
 fn linked_masters_name_their_source() {
     let mut f = font();
@@ -646,6 +688,22 @@ fn a_key_can_name_the_master_it_reads() {
     assert!(parse_field("=n@200@Bold", Field::Left, |_| true).is_err());
 }
 
+/// A master's name or id may start with digits: only a whole number after the `@` is a height.
+#[test]
+fn a_key_can_name_a_master_that_starts_with_digits() {
+    let mut f = font();
+    Arc::make_mut(&mut f.masters)[1].name = "75 Bold".into();
+    assert_eq!(eval(&f, "=n@75 Bold", Field::Left), Ok(60.0));
+    assert_eq!(eval(&f, "=H@75 Bold@350", Field::Left), Ok(100.0));
+    assert_eq!(key(&f, "=n+5@75 Bold", Field::Left).stored(), "=n+5@75Bold");
+    assert_eq!(key(&f, "=n@3E7589AA-0B1C", Field::Left).master.as_deref(), Some("3E7589AA-0B1C"));
+    assert_eq!(key(&f, "=n@123456789012-0B1C", Field::Left).master.as_deref(), Some("123456789012-0B1C"));
+    for (text, height) in [("=n@75", 75.0), ("=n@-75", -75.0), ("=n@7.5", 7.5), ("=n@75.", 75.0), ("=n@.5", 0.5)] {
+        let k = key(&f, text, Field::Left);
+        assert_eq!((k.at, k.master), (Some(height), None), "{text}");
+    }
+}
+
 /// A key is out of sync when it differs from the metric by more than the tolerance: none on its
 /// own, one unit with a width key and a sidebearing key on the layer, plus the master's
 /// extra-threshold parameter.
@@ -663,4 +721,45 @@ fn the_sync_tolerance_grows_with_a_width_key_and_the_master_parameter() {
     assert!(!left(&f), "two units off with the master's extra threshold");
     set_glyph_key(&mut f, "o", Field::Left, "=45");
     assert!(left(&f), "five units off");
+}
+
+/// A key that reads an aligned composite is in a batch after everything that changes the composite's bases; a cycle
+/// through a composite ends in one last batch.
+#[test]
+fn update_batches_break_where_the_composites_are_aligned_again() {
+    let mut f = font();
+    f.add_glyph("n.alt2", vec![], 500.0).unwrap();
+    for l in &mut f.glyph_mut("n.alt2").unwrap().layers {
+        l.shapes = vec![Shape::Component(Component::new("n", 0.0, 0.0))];
+    }
+    set_glyph_key(&mut f, "A", Field::Width, "=n.alt2");
+    set_glyph_key(&mut f, "B", Field::Width, "=A");
+    set_glyph_key(&mut f, "n", Field::Width, "=o");
+    let slot = |g: &str| Slot { glyph: g.into(), layer: "m01".into(), field: Field::Width };
+    let given = [slot("B"), slot("A"), slot("n"), slot("o")];
+    let names =
+        |f: &Font| -> Vec<Vec<String>> { update_batches_with(f, &given, None).iter().map(|b| b.iter().map(|s| s.glyph.clone()).collect()).collect() };
+    assert_eq!(names(&f), [vec!["o", "n"], vec!["A", "B"]]);
+    set_glyph_key(&mut f, "o", Field::Width, "=A");
+    assert_eq!(names(&f), [["B", "A", "n", "o"]], "a cycle keeps the given order");
+}
+
+#[test]
+fn a_scripts_italic_angle_measures_its_glyphs_and_the_cache_notices_it() {
+    let mut f = font();
+    set_glyph_key(&mut f, "o", Field::Left, "=n");
+    f.glyph_mut("o").unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 430.0, 500.0))];
+    f.glyph_mut("n").unwrap().info.script = Some("cyrillic".into());
+    let mut font = Arc::new(f);
+    let mut cache = SyncCache::default();
+    same_as_scan(&mut cache, &font, "setup");
+    let left = |font: &Font, g: &str| metric(font, &font.glyph(g).unwrap().layers[0], Field::Left).unwrap().unwrap();
+    assert_eq!(cache.glyph("o").iter().filter(|f| f.layer == "m01").count(), 0);
+
+    Arc::make_mut(&mut Arc::make_mut(&mut font).info).params.set("italicAngle", Value::String(Str::new("cyrillic: 9")));
+    let slanted = 50.0 - 250.0 * 9f64.to_radians().tan();
+    assert!((left(&font, "n") - slanted).abs() < 1e-6, "{}", left(&font, "n"));
+    assert_eq!(left(&font, "o"), 50.0, "a Latin glyph keeps the master's upright measure");
+    same_as_scan(&mut cache, &font, "the parameter");
+    assert_eq!(cache.glyph("o").iter().filter(|f| f.layer == "m01").count(), 1, "o reads n, which measures differently now");
 }

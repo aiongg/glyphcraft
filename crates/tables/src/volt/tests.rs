@@ -335,3 +335,42 @@ fn volt_corpus_projects_equal_the_reference_conversion() {
         assert_eq!(text, expected, "{name}");
     }
 }
+
+#[test]
+fn volt_advance_adjustments_and_comment_lines_survive() {
+    let text = fea(concat!(
+        "DEF_LOOKUP \"sup\" PROCESS_BASE PROCESS_MARKS ALL DIRECTION LTR\nCOMMENTS \"first\\nsub a by b;\"\nIN_CONTEXT\nEND_CONTEXT\n",
+        "AS_POSITION\nADJUST_SINGLE GLYPH \"one\" BY POS ADV -30 ADJUST_BY 2 AT 12 END_POS\nEND_ADJUST\nEND_POSITION",
+    ));
+    assert_eq!(
+        text,
+        concat!(
+            "\n# Lookups\nlookup sup {\n    # first\n    # sub a by b;\n",
+            "    pos one <0 0 -30 0 <device NULL> <device NULL> <device 12 2> <device NULL>>;\n} sup;\n",
+        )
+    );
+}
+
+#[test]
+fn volt_contexts_repeated_for_every_pair_count_against_the_limit() {
+    // 4,000 pairs in a context of 4,000 glyphs: 16 million names from 200 KB.
+    let glyphs: String = (0..4_000).map(|i| format!("GLYPH \"g{i}\" ")).collect();
+    let first: String = (0..4_000).map(|i| format!("FIRST GLYPH \"g{i}\"\n")).collect();
+    let pairs: String = (1..=4_000).map(|i| format!("{i} 1 BY POS ADV -1 END_POS POS END_POS\n")).collect();
+    let project = format!(
+        "DEF_LOOKUP \"k\" IN_CONTEXT LEFT ENUM {glyphs} END_ENUM END_CONTEXT\nAS_POSITION ADJUST_PAIR\n{first}SECOND GLYPH \"V\"\n{pairs}END_ADJUST END_POSITION"
+    );
+    assert!(matches!(volt_to_fea(&project), Err(TablesError::TooLarge { .. })));
+}
+
+#[test]
+fn volt_projects_on_one_line_are_read_in_linear_time_and_keep_their_columns() {
+    let start = std::time::Instant::now();
+    let mut project: String = (0..200_000).map(|i| format!("DEF_GLYPH \"é{i}\" ID {i} END_GLYPH ")).collect();
+    volt_to_fea(&project).unwrap();
+    assert!(start.elapsed() < std::time::Duration::from_secs(30), "{:?}", start.elapsed());
+    let columns = project.chars().count();
+    project.push('?');
+    let e = volt_to_fea(&project).unwrap_err().to_string();
+    assert!(e.starts_with(&format!("<volt>:1:{}: Unexpected character", columns + 1)), "{e}");
+}

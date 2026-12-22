@@ -5,7 +5,7 @@
 //!
 //! | Stage | Where | What it does |
 //! |---|---|---|
-//! | Source preparation | [`prepare_source`] | corner components fitted into their paths, then smart components drawn as outlines, as both reference compilers do when they load a source |
+//! | Source preparation | [`prepare_source`] | caps, segments, brushes and corners fitted into their paths, then smart and pinned components drawn, as both reference compilers do when they load a source |
 //! | Resolve | [`drawing::resolve`] | one master, or an instance at a master (an instance elsewhere first becomes a one-master font, [`sources_at`]), as the compiler reads it: glyphs, contours, components, metrics, names; strokes expanded and masks applied |
 //! | Preflight | [`preflight`] | component cycles refused, missing components dropped, non-exported glyphs inlined and removed, code point conflicts refused |
 //! | Glyph data | [`fill_glyph_data`] | production names and categories a glyph does not store, from the glyph database; non-spacing marks get no advance |
@@ -46,6 +46,7 @@ pub mod cff_hints;
 pub mod cid;
 pub mod color;
 pub mod components_opt;
+pub mod cubic;
 pub mod device_tables;
 pub mod drawing;
 pub mod export_params;
@@ -60,6 +61,7 @@ pub mod layout;
 pub mod layout_tables;
 pub mod makeotf;
 mod marks;
+mod marks_located;
 pub mod math;
 pub mod names;
 pub mod order;
@@ -73,8 +75,10 @@ pub mod thickness;
 pub mod tt_hints;
 mod ufo_flags;
 pub mod var;
+pub mod woff_metadata;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -83,6 +87,7 @@ use glyphcraft_model::{Font, ModelError, Resolved, ResolvedGlyph, Target};
 use write_fonts::types::Tag;
 
 pub use glyphcraft_geom::stop;
+pub use marks::token_values;
 pub use outline::Flavour;
 
 /// Largest coordinate, in font units, an outline point may have in a TrueType outline. `glyf`
@@ -229,7 +234,7 @@ pub struct Options {
     /// What a project compile adds to the built font (`makeotf::finish`); `None` otherwise.
     pub project: Option<makeotf::Finish>,
     /// How TrueType curves are made (`compile.ttfCurveModes`): converted from cubic (the
-    /// default) or written as the source draws them.
+    /// default), or written with the source's cubic curves, all or some of them.
     pub curves: outline::CurveMode,
     /// Leave out of TrueType glyphs every on-curve point exactly halfway between two off-curve
     /// points (`compile.dropImpliedOnCurves`; on by default, as fontc writes them). Off: only the
@@ -443,49 +448,53 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
     Ok(compiled)
 }
 
-/// `font` as the compile stages read it: the cap components of every layer fitted into its paths
-/// with the corners of those layers ([`glyphcraft_model::attach::insert_all_attachments`]), the
-/// corner components of the other layers ([`glyphcraft_model::corner::insert_all_corner_components`]), then every smart component
-/// drawn as outlines ([`glyphcraft_model::smart::draw_smart_components`]), the order in which
-/// both reference compilers apply them when they load a source. Corners go first because a
-/// smart glyph's pole layers can hold corners. Last, components pinned to another master or layer
-/// become the paths they draw ([`glyphcraft_model::pinned::draw_pinned_components`]). A layer whose corners cannot be fitted, and a
-/// smart component that cannot be drawn, stay as they are, with a warning. A font with none
+/// `font` as the compile stages read it: corners, caps, segments, brushes, smart and pinned
+/// components drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
+/// cap, segment or brush that cannot be fitted is left out on every master, and a
+/// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
+/// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
 /// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
 /// pass the source as it is stored.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
-    let mut out = Cow::Borrowed(font);
-    let has_attachments = font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::attach::is_attachment)));
-    if has_attachments {
-        let (fitted, report) = glyphcraft_model::attach::insert_all_attachments(&out);
-        warnings.extend(
-            report
-                .failed
-                .into_iter()
-                .map(|e| format!("cap components, segment components and brushes were not fitted, so the paths were written without them: {e}")),
-        );
-        out = Cow::Owned(fitted);
+    missing_attachment_glyphs(font, warnings);
+    let (out, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
+    warnings.extend(done.attachments.failed.into_iter().map(|e| format!("a corner, cap, segment component or brush was not fitted: {e}")));
+    // One export prepares a source several times.
+    for note in done.attachments.notes {
+        if !warnings.contains(&note) {
+            warnings.push(note);
+        }
     }
-    let has_corners = out.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::corner::is_corner)));
-    if has_corners {
-        let (fitted, report) = glyphcraft_model::corner::insert_all_corner_components(&out);
-        warnings.extend(report.failed.into_iter().map(|e| format!("corner components were not fitted, so the paths were written without them: {e}")));
-        out = Cow::Owned(fitted);
-    }
-    if out.glyphs.iter().any(|g| !g.info.parts.is_empty()) {
-        let (drawn, report) = glyphcraft_model::smart::draw_smart_components(&out);
-        warnings.extend(report.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
-        out = Cow::Owned(drawn);
-    }
-    let pinned = |l: &glyphcraft_model::Layer| {
-        l.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(c) if glyphcraft_model::pinned::is_redirected(&out, c, l)))
-    };
-    if out.glyphs.iter().any(|g| g.layers.iter().any(pinned)) {
-        let (drawn, report) = glyphcraft_model::pinned::draw_pinned_components(&out);
-        warnings.extend(report.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
-        out = Cow::Owned(drawn);
-    }
+    warnings.extend(done.smart.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
+    warnings.extend(done.pinned.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
     out
+}
+
+/// Warns once for each corner, cap, segment or brush glyph that hints name and `font` lacks, with the
+/// number of glyphs that use it. A glyph `warnings` already names is left out: one export prepares
+/// a source several times. Layers that do not export (backups) and backgrounds are not read.
+fn missing_attachment_glyphs(font: &Font, warnings: &mut Vec<String>) {
+    // (kind, missing glyph) → the glyphs that use it, and the last one counted.
+    let mut missing: BTreeMap<(&str, &str), (usize, usize)> = BTreeMap::new();
+    for (i, g) in font.glyphs.iter().enumerate() {
+        let layers = g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.is_empty());
+        for (kind, name) in layers.flat_map(|l| &l.info.hints).filter_map(glyphcraft_model::attach::used_glyph) {
+            if font.glyph(name).is_some() {
+                continue;
+            }
+            let (count, last) = missing.entry((kind, name)).or_insert((0, usize::MAX));
+            if *last != i {
+                (*count, *last) = (count.saturating_add(1), i);
+            }
+        }
+    }
+    for ((kind, name), (count, _)) in missing {
+        let head = format!("there is no {kind} glyph `{name}`:");
+        if !warnings.iter().any(|w| w.starts_with(&head)) {
+            let users = if count == 1 { "1 glyph that uses it was".to_string() } else { format!("{count} glyphs that use it were") };
+            warnings.push(format!("{head} {users} written without it"));
+        }
+    }
 }
 
 /// `font` as stored and as prepared ([`prepare_source`]) for a compile at `target`: for a static
@@ -506,14 +515,17 @@ pub fn sources_at<'a>(font: &'a Font, target: &Target, warnings: &mut Vec<String
 
 /// The static instance `target` names when the compile must interpolate it: it lies away from
 /// every master, it sets manual weights, InterpolationWeightY or Local Interpolation, it lies
-/// at a master where some glyph's alternate layer applies, a designspace rule holds there, or a
-/// glyph has a source left out of interpolation.
+/// at a master where some glyph's alternate layer applies, a designspace rule holds there, a
+/// glyph has a source left out of interpolation, the instance has `public.fontInfo` overrides,
+/// or it takes its source's OpenType class map.
 pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     let Target::Instance(index) = *target else { return None };
     let inst = font.instances.get(index).filter(|i| i.kind.is_none())?;
     if font.master_at(&inst.location).is_none()
         || glyphcraft_interp::instance::adjusts_interpolation(font, index)
         || glyphcraft_interp::sources::has_inactive(font)
+        || glyphcraft_io_ufo::public_info::stated(font, index)
+        || glyphcraft_interp::instance::source_categories(font, &inst.location).is_some()
     {
         return Some(index);
     }
@@ -568,6 +580,7 @@ pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<Stri
     warnings.extend(tt_hints::tt_count_note(font, index, &options));
     let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
+    glyphcraft_io_ufo::public_info::apply(font, index, &mut out, Some(index), warnings);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
     tt_hints::finish_instance(font, index, &mut out, warnings);
     Ok(out)
@@ -597,6 +610,8 @@ pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, 
 pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
     pub names: Vec<(u16, String)>,
+    /// Records of [`Self::names`] in other languages: ID, Windows language id, text.
+    pub localized_names: Vec<(u16, u16, String)>,
     /// The `CFF2` table of a CFF2 variable font, which replaces the static `CFF ` table.
     pub cff2: Option<glyphcraft_cff::cff2::Cff2Built>,
     /// The source's math data, written to `MATH` with the glyph boxes.
@@ -767,7 +782,9 @@ pub(crate) fn layout_tables(
     // The code's own name IDs start above the source's and a variable font's axis, instance and
     // `STAT` names (`compile.nameFeaOverrides`).
     let first_name_id = match font {
-        Some(f) if !f.features.is_empty() => info::first_free_name_id(resolved, &options.style_name).max(variable.map_or(256, |v| v.first_name_id)),
+        Some(f) if !f.features.is_empty() || f.master(&resolved.master).is_ok_and(|m| has_own_features(f, m)) => {
+            info::first_free_name_id(resolved, &options.style_name).max(variable.map_or(256, |v| v.first_name_id))
+        }
         _ => 256,
     };
     let input = layout::LayoutInput {
@@ -790,6 +807,11 @@ pub(crate) fn layout_tables(
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());
     }
     Ok(tables)
+}
+
+/// Whether `master` compiles a feature file of its own.
+fn has_own_features(font: &Font, master: &glyphcraft_model::Master) -> bool {
+    matches!(glyphcraft_features::per_master::master_code(font, master), glyphcraft_features::per_master::MasterCode::Own(code) if !code.is_empty())
 }
 
 /// An empty `GSUB` table, version 1.0: a script list, feature list and lookup list with no
@@ -848,6 +870,8 @@ pub(crate) fn u16_of(v: f64) -> u16 {
 mod feature_writers_tests;
 #[cfg(test)]
 mod instance_names_tests;
+#[cfg(test)]
+mod localized_names_tests;
 #[cfg(test)]
 mod subr_export_tests;
 #[cfg(test)]

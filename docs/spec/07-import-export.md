@@ -69,6 +69,9 @@ Destinations:
 - Always TrueType outlines (`export.variableAlwaysTrueType`).
 - File formats and destination behave as on the OTF tab. The handbook names nothing else on
   this tab.
+- A setting's `Export Folder` places its files as an instance's does (section 1.1), its `Scale to UPM` scales the whole
+  font and its `Autohint` hints it; the tab has no option for either (**guesses** on `export.instanceExportFolder`,
+  `Scale to UPM` and `Autohint`).
 
 ### 1.3 UFO tab (`file.exportUfo`, `dialog.exportUfo`)
 
@@ -80,7 +83,9 @@ Destinations:
   name and is listed in the losses.
 - Decompose Smart Stuff: on, editor-only constructs (smart components, corner components and
   similar) become plain paths; off, they are omitted from the UFO
-  (`export.ufoDecomposeSmartStuff`).
+  (`export.ufoDecomposeSmartStuff`). GlyphCraft draws corners, caps, segments, brushes, smart and
+  pinned components in the compile's order (`glyphcraft_model::smart_stuff`); off, they stay as
+  data in the glyphs and their lib.
 - Next… asks for the destination folder. Output is always UFO 3 (`export.ufoWritesVersion3`).
 
 ### 1.4 Metrics tab (`file.exportMetrics`, `dialog.exportMetrics`)
@@ -143,6 +148,9 @@ add formats (`open.compiledFormats`).
 - GlyphCraft: edits run in a view-only document and only Save is refused; the title and a bar over the
   document say so, and the bar counts the warnings of the open (`file.openReport` lists them). A font
   collection of several fonts asks which to open; each opens as its own document.
+- Without a window, `file.questions` gives what a person is asked before Open, Save, Save As and
+  Export UFO, with the params each answer runs; `document.openReport` gives what a document opened
+  with; `file.changedOnDisk` lists documents whose files changed.
 - Glyph order is stored as a `glyphOrder` custom parameter on the font
   (`open.recordsGlyphOrder`).
 - Glyph names are converted to the built-in scheme unless the setting Keep Glyph Names from
@@ -173,6 +181,9 @@ add formats (`open.compiledFormats`).
   When the rebuilt entries open turned off (glyph names feature syntax cannot hold, or glyph ids
   past the font's glyphs), the kerning read stays and the `kern` entry holds none of the pair
   lookups it came from, so turning the entry back on kerns each pair once.
+  A pair has one value per direction in the document. A font in which a second script gives a pair
+  another value, or one language of a script kerns by lookups of its own, keeps its `kern` feature
+  as code and opens without kerning, with a warning.
 - Variable fonts (TrueType and CFF2) open into axes, masters and intermediate layers. Limits:
   1,024 masters and intermediate locations; 2,000,000 added layers (glyphs times the masters
   other than the default, plus intermediate layers); 20,000,000 nodes and components; and
@@ -181,11 +192,12 @@ add formats (`open.compiledFormats`).
   65,535 glyphs keeps its variations only with at most 30 regions.
 - `GSUB` feature variations that switch glyphs (how a variable export carries alternate layers)
   open as alternate layers of the glyphs they replace, one per master, with the box around the
-  records' regions as axis ranges in design coordinates; a bound at an axis end stays open. The
+  records' regions as axis ranges in design coordinates; a bound at an axis end stays open. A
+  substitution that does not hold in exactly one box (heavy or narrow, say) stays a glyph and code. The
   substitute glyph is removed with its lookups, kerning pairs and glyph-order entry, and its
   components name the parent glyphs. It stays a glyph, and its whole record stays feature code
-  with a warning, when it has a code point, is reached from two glyphs, a glyph that stays uses it
-  as a component, or other feature code names it (mark attachment, for one). Features other than
+  with a warning, when it has a code point, is reached from two glyphs, its records do not fill one
+  box (two separate ranges), a glyph that stays uses it as a component, or other feature code names it (mark attachment, for one). Features other than
   `rvrn` go into the Feature for Feature Variations parameter. Limits: 4,096 records and
   2,000,000 lookups, subtables and coverage entries read; past them nothing is converted.
 - PostScript hints: glyph-level stem hints (mostly), alignment zones and standard stems are

@@ -1,10 +1,11 @@
 //! Units per em on CFF and CFF2 fonts built here. The expected charstrings, DICT values and
 //! metrics are what fontTools 4.66.1's `ttLib.scaleUpem` wrote for the same table bytes (the
-//! oracle font had a `cmap` and a version 2 `post` besides; neither changes these values).
+//! oracle font had a `cmap` and a version 2 `post` besides; neither changes these values), but for
+//! the FontMatrix of a table without one, which fontTools writes from 4.69 on.
 
 use super::{numbers, scale_upem_within};
 use crate::TablesError;
-use crate::dehint::cff::Table;
+use crate::dehint::cff::{Entry, Table};
 use crate::instance::cff2::{dict_number, put_cs_number};
 use crate::sfnt::{Flavour, SfntFont};
 use crate::transform::{TransformOptions, transform, transform_with_report};
@@ -285,6 +286,38 @@ pub(crate) fn top_value(t: &Table<'_>, op: u16) -> Option<Vec<f64>> {
     dict(&t.top).into_iter().find(|(o, _)| *o == op).map(|(_, v)| v)
 }
 
+/// The Top DICT's FontMatrix scales by `em` both ways, to the eight digits a real is written with.
+fn assert_matrix(t: &Table<'_>, em: f64) {
+    let m = top_value(t, 1207).expect("a FontMatrix");
+    for (got, want) in m.iter().zip([em, 0.0, 0.0, em, 0.0, 0.0]) {
+        assert!((got - want).abs() < 1e-10, "{m:?} against {em}");
+    }
+}
+
+/// A CID-keyed font's matrix may sit in its Font DICTs: then they change and the Top DICT, whose
+/// matrix would multiply with theirs, stays without one.
+#[test]
+fn a_font_matrix_in_the_font_dicts_changes_there() {
+    let bytes = cff_table(&CFF_GLYPHS, Some([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]));
+    let mut t = Table::read(&bytes, false).unwrap();
+    let own: Vec<Entry> = t.top.iter().filter(|e| e.op == 1207).cloned().collect();
+    t.top.retain(|e| e.op != 1207);
+    t.font_dicts = Some(vec![own, Vec::new()]);
+    super::scale_font_matrix(&mut t, 2.0, 2000).unwrap();
+    assert_eq!(top_value(&t, 1207), None);
+    for fd in t.font_dicts.as_ref().unwrap() {
+        let m = dict(fd).into_iter().find(|(op, _)| *op == 1207).map(|(_, v)| v).unwrap();
+        assert!((m[0] - 0.0005).abs() < 1e-12 && (m[3] - 0.0005).abs() < 1e-12, "{m:?}");
+    }
+    // With a matrix in both, only the Top DICT's changes.
+    let top = t.font_dicts.as_ref().unwrap()[0].clone();
+    t.top.extend(top);
+    super::scale_font_matrix(&mut t, 2.0, 4000).unwrap();
+    assert_matrix(&t, 0.00025);
+    let m = dict(&t.font_dicts.as_ref().unwrap()[0]);
+    assert!((m[0].1[0] - 0.0005).abs() < 1e-12, "{m:?}");
+}
+
 #[test]
 fn cff_units_per_em_matches_scale_upem() {
     let input = cff_font(None, 1000);
@@ -316,7 +349,7 @@ fn cff_units_per_em_matches_scale_upem() {
     assert_eq!(top_value(&t, 1203), Some(vec![-112.0]));
     assert_eq!(top_value(&t, 1204), Some(vec![75.0]), "the default thickness is scaled and written");
     assert_eq!(top_value(&t, 5), Some(vec![2.0, -16.0, 314.0, 184.0]), "FontBBox from the scaled outlines");
-    assert_eq!(top_value(&t, 1207), None, "a missing FontMatrix stays missing");
+    assert_matrix(&t, 1.0 / 1500.0);
 
     assert_eq!(metrics(&out), ([2, -16, 314, 184], 1500, [1107, 2, 648, 314, 1200, -300], (-150, 75)));
     assert_eq!(hmtx(&out), vec![(506, 0), (956, 17), (752, 2), (1107, 77)]);
@@ -337,7 +370,7 @@ fn cff2_units_per_em_keeps_vsindex_and_blend_counts() {
         assert_eq!(*got, cs(want).as_slice(), "glyph {gid}: scaleUpem writes {want}");
     }
     assert_eq!(dict(&t.privates[0].entries), vec![(6, vec![-25.0, 25.0, 1024.0, 25.0]), (10, vec![84.0])]);
-    assert_eq!(top_value(&t, 1207), None);
+    assert_matrix(&t, 1.0 / 2048.0);
     assert_eq!(metrics(&out), ([10, -14, 230, 250], 2048, [1434, 10, 999, 230, 1638, -410], (-205, 102)));
     assert_eq!(hmtx(&out), vec![(1024, 0), (1229, 23), (1434, 10)]);
 }
@@ -382,8 +415,8 @@ fn hostile_cff_tables_are_refused() {
         let f = font(*b"CFF ", table[..cut].to_vec(), 1000, &[(500, 0); 4]);
         assert!(transform(&f, &upem(2048)).is_err(), "a table cut at {cut} is refused");
     }
-    assert!(matches!(scale_upem_within(&table, false, 2.0, 64), Err(TablesError::TooLarge { .. })), "the memory budget holds");
-    assert!(scale_upem_within(&table, false, f64::NAN, 1 << 20).is_err());
+    assert!(matches!(scale_upem_within(&table, false, 2.0, 2000, 64), Err(TablesError::TooLarge { .. })), "the memory budget holds");
+    assert!(scale_upem_within(&table, false, f64::NAN, 1000, 1 << 20).is_err());
 }
 
 #[test]

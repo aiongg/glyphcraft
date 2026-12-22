@@ -5,14 +5,13 @@
 //! `registry/variations_source.rs`.
 //!
 //! The heuristic tests (contour order, start point, kink, under- and overweight), the contour
-//! statistics they compare and the order in which masters are compared are ported from fontTools
+//! statistics they compare (in `glyphcraft_geom::contour_match`, with the matching) and the order in which masters are compared are ported from fontTools
 //! 4.66.1 (`varLib/interpolatable.py`, `interpolatableHelpers.py`,
 //! `interpolatableTestContourOrder.py`, `interpolatableTestStartingPoint.py`,
 //! `pens/statisticsPen.py`), Copyright (c) 2017 Just van Rossum and the fontTools authors, MIT
 //! License. fontTools integrates the area moments with generated closed forms; here they are
 //! integrated with six-point Gauss–Legendre quadrature, which is exact for the polynomials a
-//! cubic segment gives. The minimum-cost matching is the Hungarian method, where fontTools calls
-//! SciPy.
+//! cubic segment gives.
 //!
 //! Each master is compared with its neighbour toward the default master
 //! (`audit.interpolationComparesNeighbours`): the masters' normalised locations form a minimum
@@ -21,7 +20,8 @@
 
 use std::collections::VecDeque;
 
-use glyphcraft_geom::{BezPath, PathEl, Point, Vec2};
+use glyphcraft_geom::contour_match::{MAX_MATCHED_CONTOURS, Moments, Op, Stats, better_order, contour, outline_moments};
+use glyphcraft_geom::{BezPath, Point, Vec2};
 use glyphcraft_model::{Font, Glyph, Layer, NodeKind, Path, Shape, axes};
 
 use crate::services::{CompatIssue, CompatKind, CompatibilityReport, MAX_COMPAT_ISSUES};
@@ -31,9 +31,6 @@ use crate::{GlyphCtx, Hit, Location, MAX_LAYER_NODES, MAX_LAYER_SHAPES, Nth, Par
 pub(crate) const MAX_COMPAT_MASTERS: usize = 256;
 /// Most intermediate layers of one glyph taken into the comparison.
 pub(crate) const MAX_INTERMEDIATE_LAYERS: usize = 256;
-/// Most contours and components the contour-order test matches (the matching takes cubic time;
-/// [`MAX_COMPAT_GLYPH_WORK`] bounds the whole glyph).
-pub(crate) const MAX_MATCHED_CONTOURS: usize = 256;
 /// Most points a contour may have for the start-point and weight tests (they take quadratic
 /// time); larger contours are left out of those two tests.
 pub(crate) const MAX_START_POINT_NODES: usize = 2_000;
@@ -646,31 +643,6 @@ pub(crate) fn instance_outside_axis_range(ctx: &SourceCtx<'_>, _: &Params<'_>, s
 // ---------------------------------------------------------------------------
 // Contours as the heuristic tests read them
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Op {
-    Line(Point),
-    Quad(Point, Point),
-    Cubic(Point, Point, Point),
-}
-
-impl Op {
-    fn end(self) -> Point {
-        match self {
-            Op::Line(p) | Op::Quad(_, p) | Op::Cubic(_, _, p) => p,
-        }
-    }
-
-    fn lerp(self, other: Op) -> Option<Op> {
-        let m = |a: Point, b: Point| a.midpoint(b);
-        match (self, other) {
-            (Op::Line(a), Op::Line(b)) => Some(Op::Line(m(a, b))),
-            (Op::Quad(a, b), Op::Quad(c, d)) => Some(Op::Quad(m(a, c), m(b, d))),
-            (Op::Cubic(a, b, c), Op::Cubic(d, e, f)) => Some(Op::Cubic(m(a, d), m(b, e), m(c, f))),
-            _ => None,
-        }
-    }
-}
-
 /// The rotations and reflections of a contour that keep its sequence of on- and off-curve points
 /// (`add_isomorphisms`): the complex vectors of the points forward and reversed, and per
 /// isomorphism whether it is reversed, the rotation, and the point it would start at.
@@ -696,238 +668,29 @@ struct Item {
     iso: Option<Iso>,
 }
 
-fn quads(offs: &[Point], end: Point, out: &mut Vec<Op>) {
-    let mut it = offs.iter().peekable();
-    while let Some(&c) = it.next() {
-        match it.peek() {
-            Some(&&next) => out.push(Op::Quad(c, c.midpoint(next))),
-            None => out.push(Op::Quad(c, end)),
-        }
-    }
-}
-
 fn path_item(shape: usize, path: &Path) -> Item {
     let n = path.nodes.len();
-    let mut ops = Vec::new();
+    let contour = contour(&path.node_points());
     let mut points = Vec::new();
     let mut nodes = Vec::new();
-    let start;
-    match path.nodes.iter().position(|x| x.on_curve()) {
-        Some(first) => {
-            start = path.nodes.get(first).map_or(Point::ZERO, |x| x.point());
-            let mut pending: Vec<Point> = Vec::new();
-            for step in 1..=n {
-                let Some(node) = path.nodes.get((first + step) % n) else { continue };
-                let p = node.point();
-                match node.kind {
-                    NodeKind::OffCurve => pending.push(p),
-                    NodeKind::Line => ops.push(Op::Line(p)),
-                    NodeKind::Curve => match pending.as_slice() {
-                        [] => ops.push(Op::Line(p)),
-                        [a] => ops.push(Op::Quad(*a, p)),
-                        [a, b] => ops.push(Op::Cubic(*a, *b, p)),
-                        more => quads(more, p, &mut ops),
-                    },
-                    NodeKind::QCurve => match pending.as_slice() {
-                        [] => ops.push(Op::Line(p)),
-                        more => quads(more, p, &mut ops),
-                    },
-                }
-                if node.on_curve() {
-                    pending.clear();
-                }
-            }
-            for step in 0..n {
-                let k = (first + step) % n;
-                if let Some(node) = path.nodes.get(k) {
-                    points.push((node.point(), node.on_curve()));
-                    nodes.push(k);
-                }
+    // A contour without on-curve points takes no part in the start-point and kink tests.
+    if let Some(first) = contour.first {
+        for step in 0..n {
+            let k = (first + step) % n;
+            if let Some(node) = path.nodes.get(k) {
+                points.push((node.point(), node.on_curve()));
+                nodes.push(k);
             }
         }
-        None => {
-            // A closed quadratic contour without on-curve points starts between its last and
-            // first off-curve points. Its points take no part in the start-point and kink tests.
-            let offs: Vec<Point> = path.nodes.iter().map(|x| x.point()).collect();
-            start = match (offs.first(), offs.last()) {
-                (Some(a), Some(b)) => b.midpoint(*a),
-                _ => Point::ZERO,
-            };
-            quads(&offs, start, &mut ops);
-        }
     }
-    let mut stats = Stats::new(start);
-    for op in &ops {
-        stats.op(*op);
-    }
-    stats.close();
-    let (green, control) = stats.vectors();
+    let Moments { green, control } = contour.moments();
     let iso = isomorphisms(&points);
-    Item { shape, start, ops, points, nodes, green, control, iso }
+    Item { shape, start: contour.start, ops: contour.ops, points, nodes, green, control, iso }
 }
 
 fn component_item(shape: usize, outline: Option<BezPath>) -> Item {
-    let mut stats = Stats::empty();
-    let mut started = false;
-    for el in outline.iter().flat_map(|b| b.elements()) {
-        match *el {
-            PathEl::MoveTo(p) => {
-                if started {
-                    stats.close();
-                }
-                stats.move_to(p);
-                started = true;
-            }
-            PathEl::LineTo(p) => stats.op(Op::Line(p)),
-            PathEl::QuadTo(a, p) => stats.op(Op::Quad(a, p)),
-            PathEl::CurveTo(a, b, p) => stats.op(Op::Cubic(a, b, p)),
-            PathEl::ClosePath => {
-                stats.close();
-                started = false;
-            }
-        }
-    }
-    if started {
-        stats.close();
-    }
-    let (green, control) = stats.vectors();
+    let Moments { green, control } = outline_moments(outline.as_ref());
     Item { shape, start: Point::ZERO, ops: Vec::new(), points: Vec::new(), nodes: Vec::new(), green, control, iso: None }
-}
-
-// ---------------------------------------------------------------------------
-// Contour statistics (statisticsPen.py)
-
-/// Six-point Gauss–Legendre nodes and weights on 0…1: exact for polynomials up to degree 11,
-/// and the moment integrands of a cubic segment are of degree 11 at most.
-const GAUSS: [(f64, f64); 6] = [
-    (0.033_765_242_898_423_975, 0.085_662_246_189_585_17),
-    (0.169_395_306_766_867_74, 0.180_380_786_524_069_3),
-    (0.380_690_406_958_401_5, 0.233_956_967_286_345_53),
-    (0.619_309_593_041_598_5, 0.233_956_967_286_345_53),
-    (0.830_604_693_233_132_3, 0.180_380_786_524_069_3),
-    (0.966_234_757_101_576, 0.085_662_246_189_585_17),
-];
-
-/// The area moments of the closed contours drawn so far (Green's theorem: each is the integral of
-/// a function of x and y times dx along the outline, with the sign that makes counter-clockwise
-/// areas positive), and the control points for the control-polygon statistics.
-struct Stats {
-    area: f64,
-    mx: f64,
-    my: f64,
-    mxx: f64,
-    mxy: f64,
-    myy: f64,
-    start: Point,
-    current: Point,
-    control: Vec<Point>,
-}
-
-impl Stats {
-    fn new(start: Point) -> Self {
-        Self { area: 0.0, mx: 0.0, my: 0.0, mxx: 0.0, mxy: 0.0, myy: 0.0, start, current: start, control: vec![start] }
-    }
-
-    /// Statistics of an outline whose contours each begin with [`Stats::move_to`].
-    fn empty() -> Self {
-        Self { control: Vec::new(), ..Self::new(Point::ZERO) }
-    }
-
-    fn move_to(&mut self, p: Point) {
-        self.start = p;
-        self.current = p;
-        self.control.push(p);
-    }
-
-    fn op(&mut self, op: Op) {
-        let p0 = self.current;
-        match op {
-            Op::Line(p) => {
-                self.cubic(p0, p0.lerp(p, 1.0 / 3.0), p0.lerp(p, 2.0 / 3.0), p);
-                self.control.push(p);
-            }
-            Op::Quad(c, p) => {
-                self.cubic(p0, p0.lerp(c, 2.0 / 3.0), p.lerp(c, 2.0 / 3.0), p);
-                self.control.extend([c, p]);
-            }
-            Op::Cubic(a, b, p) => {
-                self.cubic(p0, a, b, p);
-                self.control.extend([a, b, p]);
-            }
-        }
-        self.current = op.end();
-    }
-
-    fn close(&mut self) {
-        if self.current != self.start {
-            self.op(Op::Line(self.start));
-        }
-    }
-
-    fn cubic(&mut self, p0: Point, p1: Point, p2: Point, p3: Point) {
-        for (t, w) in GAUSS {
-            let mt = 1.0 - t;
-            let (b0, b1, b2, b3) = (mt * mt * mt, 3.0 * mt * mt * t, 3.0 * mt * t * t, t * t * t);
-            let x = b0 * p0.x + b1 * p1.x + b2 * p2.x + b3 * p3.x;
-            let y = b0 * p0.y + b1 * p1.y + b2 * p2.y + b3 * p3.y;
-            let dx = 3.0 * (mt * mt * (p1.x - p0.x) + 2.0 * mt * t * (p2.x - p1.x) + t * t * (p3.x - p2.x));
-            let f = -w * dx;
-            self.area += f * y;
-            self.mx += f * x * y;
-            self.my += f * y * y / 2.0;
-            self.mxx += f * x * x * y;
-            self.mxy += f * x * y * y / 2.0;
-            self.myy += f * y * y * y / 3.0;
-        }
-    }
-
-    /// The statistics vectors of the outline and of its control polygon
-    /// (`contour_vector_from_stats`).
-    fn vectors(&self) -> ([f64; 6], [f64; 6]) {
-        let green = if self.area.abs() < 1e-12 {
-            [0.0; 6]
-        } else {
-            let a = self.area;
-            let (mean_x, mean_y) = (self.mx / a, self.my / a);
-            let var_x = self.mxx / a - mean_x * mean_x;
-            let var_y = self.myy / a - mean_y * mean_y;
-            let cov = self.mxy / a - mean_x * mean_y;
-            vector(a, mean_x, mean_y, var_x, var_y, cov)
-        };
-        let nodes = &self.control;
-        let n = nodes.len();
-        let control = if n == 0 {
-            [0.0; 6]
-        } else {
-            let next = nodes.iter().cycle().skip(1);
-            let area = nodes.iter().zip(next).map(|(p, q)| p.x * q.y - q.x * p.y).sum::<f64>() / 2.0;
-            let count = n as f64;
-            let (sx, sy) = nodes.iter().fold((0.0, 0.0), |(x, y), p| (x + p.x, y + p.y));
-            let (var_x, var_y, cov) = if n > 1 {
-                let sxx: f64 = nodes.iter().map(|p| p.x * p.x).sum();
-                let syy: f64 = nodes.iter().map(|p| p.y * p.y).sum();
-                let sxy: f64 = nodes.iter().map(|p| p.x * p.y).sum();
-                ((sxx - sx * sx / count) / (count - 1.0), (syy - sy * sy / count) / (count - 1.0), (sxy - sx * sy / count) / (count - 1.0))
-            } else {
-                (0.0, 0.0, 0.0)
-            };
-            vector(area, sx / count, sy / count, var_x, var_y, cov)
-        };
-        (finite_or_zero(green), finite_or_zero(control))
-    }
-}
-
-fn finite_or_zero(v: [f64; 6]) -> [f64; 6] {
-    if v.iter().all(|x| x.is_finite()) { v } else { [0.0; 6] }
-}
-
-/// `StatisticsBase._update` followed by `contour_vector_from_stats`.
-fn vector(area: f64, mean_x: f64, mean_y: f64, var_x: f64, var_y: f64, cov: f64) -> [f64; 6] {
-    let (sd_x, sd_y) = (var_x.abs().sqrt(), var_y.abs().sqrt());
-    let correlation = if sd_x * sd_y == 0.0 { 0.0 } else { (cov / (sd_x * sd_y)).clamp(-1.0, 1.0) };
-    let correlation = if correlation.abs() > 1e-3 { correlation } else { 0.0 };
-    let size = area.abs().sqrt();
-    [size.copysign(area), mean_x, mean_y, sd_x * 2.0, sd_y * 2.0, correlation * size]
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,141 +810,11 @@ fn start_point(g0: &[Item], g1: &[Item], ix: usize, tolerance: f64, matching: &[
 }
 
 // ---------------------------------------------------------------------------
-// The contour-order test (interpolatableTestContourOrder.py)
+// The contour-order test (the matching is `glyphcraft_geom::contour_match`)
 
-fn cost_matrix(m0: &[[f64; 6]], m1: &[[f64; 6]]) -> Vec<Vec<f64>> {
-    m0.iter().map(|a| m1.iter().map(|b| a.iter().zip(b).map(|(x, y)| (y - x) * (y - x)).sum()).collect()).collect()
-}
-
-fn cell(g: &[Vec<f64>], i: usize, j: usize) -> f64 {
-    g.get(i).and_then(|r| r.get(j)).copied().unwrap_or(f64::INFINITY)
-}
-
-/// The minimum-cost perfect matching of a square cost matrix (the Hungarian method with
-/// potentials): `matching[row]` is the column. `None` when a cost is not finite.
-fn min_cost_matching(g: &[Vec<f64>]) -> Option<Vec<usize>> {
-    let n = g.len();
-    if g.iter().any(|r| r.len() != n || r.iter().any(|v| !v.is_finite())) {
-        return None;
-    }
-    // 1-based, column 0 is the virtual start.
-    let mut u = vec![0.0f64; n + 1];
-    let mut v = vec![0.0f64; n + 1];
-    let mut p = vec![0usize; n + 1];
-    let mut way = vec![0usize; n + 1];
-    for i in 1..=n {
-        *p.get_mut(0)? = i;
-        let mut j0 = 0usize;
-        let mut minv = vec![f64::INFINITY; n + 1];
-        let mut used = vec![false; n + 1];
-        // Each round adds one column to the tree, so at most n + 1 rounds.
-        let mut rounds = 0;
-        loop {
-            rounds += 1;
-            if rounds > n + 1 {
-                return None;
-            }
-            *used.get_mut(j0)? = true;
-            let i0 = *p.get(j0)?;
-            let row = i0.checked_sub(1)?;
-            let mut delta = f64::INFINITY;
-            let mut j1 = 0usize;
-            for j in 1..=n {
-                if *used.get(j)? {
-                    continue;
-                }
-                let cur = cell(g, row, j - 1) - u.get(i0)? - v.get(j)?;
-                if cur < *minv.get(j)? {
-                    *minv.get_mut(j)? = cur;
-                    *way.get_mut(j)? = j0;
-                }
-                if *minv.get(j)? < delta {
-                    delta = *minv.get(j)?;
-                    j1 = j;
-                }
-            }
-            if j1 == 0 {
-                return None;
-            }
-            for j in 0..=n {
-                if *used.get(j)? {
-                    let row = *p.get(j)?;
-                    *u.get_mut(row)? += delta;
-                    *v.get_mut(j)? -= delta;
-                } else {
-                    *minv.get_mut(j)? -= delta;
-                }
-            }
-            j0 = j1;
-            if *p.get(j0)? == 0 {
-                break;
-            }
-        }
-        for _ in 0..=n {
-            let j1 = *way.get(j0)?;
-            *p.get_mut(j0)? = *p.get(j1)?;
-            j0 = j1;
-            if j0 == 0 {
-                break;
-            }
-        }
-    }
-    let mut matching = vec![0usize; n];
-    for j in 1..=n {
-        let row = *p.get(j)?;
-        *matching.get_mut(row.checked_sub(1)?)? = j - 1;
-    }
-    Some(matching)
-}
-
-/// The best matching, its cost and the cost of keeping the stored order (`matching_for_vectors`).
-fn matching_for(m0: &[[f64; 6]], m1: &[[f64; 6]]) -> Option<(Vec<usize>, f64, f64)> {
-    let g = cost_matrix(m0, m1);
-    let matching = min_cost_matching(&g)?;
-    let cost = matching.iter().enumerate().map(|(i, &j)| cell(&g, i, j)).sum();
-    let identity = (0..g.len()).map(|i| cell(&g, i, i)).sum();
-    Some((matching, cost, identity))
-}
-
-/// The contour-order score and, when another order is cheaper, the matching: `matching[i]` is the
-/// item of `g1` that pairs with item `i` of `g0`.
 fn contour_order(g0: &[Item], g1: &[Item]) -> (f64, Option<Vec<usize>>) {
-    let n = g0.len();
-    if n <= 1 || n > MAX_MATCHED_CONTOURS || g1.len() != n {
-        return (1.0, None);
-    }
-    let control0: Vec<[f64; 6]> = g0.iter().map(|x| x.control).collect();
-    let control1: Vec<[f64; 6]> = g1.iter().map(|x| x.control).collect();
-    let green0: Vec<[f64; 6]> = g0.iter().map(|x| x.green).collect();
-    let green1: Vec<[f64; 6]> = g1.iter().map(|x| x.green).collect();
-    let Some((m_control, cost_control, id_control)) = matching_for(&control0, &control1) else { return (1.0, None) };
-    if cost_control == id_control {
-        return (1.0, None);
-    }
-    let Some((m_green, cost_green, id_green)) = matching_for(&green0, &green1) else { return (1.0, None) };
-    if cost_green == id_green {
-        return (1.0, None);
-    }
-    // Contours that only run the other way are the start-point test's business.
-    let flipped = |v: &[[f64; 6]]| -> Vec<[f64; 6]> {
-        v.iter()
-            .map(|x| {
-                let mut y = *x;
-                y[0] = -y[0];
-                y
-            })
-            .collect()
-    };
-    if matching_for(&control0, &flipped(&control1)).is_some_and(|(_, c, i)| c == i) {
-        return (1.0, None);
-    }
-    if matching_for(&green0, &flipped(&green1)).is_some_and(|(_, c, i)| c == i) {
-        return (1.0, None);
-    }
-    let (matching, cost, identity) =
-        if cost_control * id_green < cost_green * id_control { (m_control, cost_control, id_control) } else { (m_green, cost_green, id_green) };
-    let score = if identity != 0.0 { cost / identity } else { 1.0 };
-    (score, Some(matching))
+    let moments = |g: &[Item]| -> Vec<Moments> { g.iter().map(|x| Moments { green: x.green, control: x.control }).collect() };
+    better_order(&moments(g0), &moments(g1))
 }
 
 // ---------------------------------------------------------------------------

@@ -234,3 +234,29 @@ fn layout_list_features_picks_a_face_by_its_name() {
     assert!(e.contains("No Such Face"), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn layout_lint_features_gives_the_specification_warnings_and_unreachable_notes() {
+    let dir = temp("advice");
+    let fea = dir.join("advice.fea");
+    std::fs::write(&fea, "table head { FontRevision 1.5; } head;\nfeature calt {\n    ignore sub a b';\n    sub a b' by c;\n} calt;\n").unwrap();
+    let mut s = Session::new();
+    let find = |r: &Value, needle: &str| {
+        r["diagnostics"].as_array().unwrap().iter().find(|d| d["message"].as_str().is_some_and(|m| m.contains(needle))).cloned()
+    };
+    for glyphs in [json!(null), json!([".notdef", "a", "b", "c"])] {
+        let mut params = json!({ "source": fea });
+        if !glyphs.is_null() {
+            params["glyphNames"] = glyphs.clone();
+        }
+        let plain = run(&mut s, "layout.lintFeatures", params.clone());
+        assert_eq!(find(&plain, "three decimal places").expect("a warning")["severity"], "warning", "{plain}");
+        assert!(find(&plain, "never matches").is_none(), "{plain}");
+        params["warnings"] = json!("all");
+        let all = run(&mut s, "layout.lintFeatures", params);
+        let note = find(&all, "never matches").expect("a note");
+        assert_eq!((note["severity"].as_str(), note["line"].as_u64()), (Some("note"), Some(4)), "{all}");
+        assert_eq!((all["errors"].as_u64(), all["notes"].as_u64()), (Some(0), Some(1)), "{glyphs}: {all}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

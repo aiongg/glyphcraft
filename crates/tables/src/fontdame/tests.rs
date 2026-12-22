@@ -337,3 +337,15 @@ fn fontdame_long_blocks_convert_in_linear_time() {
     assert!(defined.iter().all(|l| l.len() < 48), "{:?}", defined.iter().max_by_key(|l| l.len()));
     assert!(start.elapsed() < std::time::Duration::from_secs(30), "{:?}", start.elapsed());
 }
+
+#[test]
+fn fontdame_reverse_contexts_repeated_for_every_glyph_count_against_the_limit() {
+    // 4,000 glyphs whose replacements sort the other way, so each is a rule of its own, after a
+    // context of 4,000 glyphs: 16 million names from 100 KB.
+    let context: String = (0..4_000).map(|i| format!("c{i}\n")).collect();
+    let mapping: String = (0..4_000).map(|i| format!("a{i:04}\tb{:04}\n", 4_000 - i)).collect();
+    let text = format!(
+        "FontDame GSUB table\n\nlookup\tr\treversechained\nbacktrackcoverage definition begin\n{context}coverage definition end\n{mapping}lookup end\n"
+    );
+    assert!(matches!(fontdame_to_fea(&text, &[]), Err(TablesError::TooLarge { .. })));
+}

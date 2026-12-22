@@ -13,7 +13,8 @@ keys and are spelled exactly as in the reference; GlyphCraft must read and write
   on the font at export (`customParameters.nameCaseConvention`).
 - UFO-derived names are accepted with or without their keyword prefix: `description` and
   `openTypeNameDescription`, `blueScale` and `postscriptBlueScale`
-  (`customParameters.shortAndLongNames`).
+  (`customParameters.shortAndLongNames`). At export a more specific level wins in either spelling;
+  within one list the short name does.
 - Scope column: F font, M master, I instance, as stated by the appendix entry itself. `?` means the
   entry does not say; settle it from the Font Info chapter or by observation.
 - Table field column: stated by the source unless marked otherwise. `-` means none or not stated.
@@ -366,8 +367,8 @@ Nothing here reaches the exported font.
 | `ascender` | ? | Per-script ascender used for glyphs of that script while editing. | - |
 | `capHeight` | ? | Per-script cap height used for glyphs of that script while editing. | - |
 | `descender` | ? | Per-script descender used for glyphs of that script while editing. | - |
-| `shoulderHeight` | ? | Shoulder-height metric line for Middle Eastern and South/Southeast Asian scripts. | - |
-| `smallCapHeight` | ? | Small-cap height metric line. | - |
+| `shoulderHeight` | ? | Shoulder-height metric line in place of the x-height for Middle Eastern and South/Southeast Asian scripts; for a glyph of the entry's script it takes the x-height line's place. | - |
+| `smallCapHeight` | ? | Small-cap height metric line in place of the x-height for small caps. | - |
 
 ### Editing grids and guides
 
@@ -531,6 +532,9 @@ decomposed; `PreFilter` runs before and only in static fonts. Built-in filters a
 - A trailing `include:` or `exclude:` argument with space- or comma-separated glyph names limits the
   filter to, or keeps it away from, those glyphs: `RemoveOverlap; exclude:x,y,z`.
 - Third-party filters define their own argument strings and may not support `include`/`exclude`.
+- **Guess** (`variableFontSetting.wholeFontParameters`): a variable font runs both parameters of its variable font
+  setting, on every master and special layer, with Scale to UPM between them. Those of the font and its masters are not
+  run, with one warning.
 
 ### `Remove Glyphs` and `Keep Glyphs`
 
@@ -768,7 +772,8 @@ Apparent duplicates and conflicting descriptions
   variable exports? **Open for M6 and M9.**
 
 Behaviour left unclear
-- `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Open for M10.**
+- `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Guess** on the row: whichever applies,
+  for a variable font setting as for an instance.
 - `DisableAllAutomaticBehaviour`: only two of the "most" automatic steps are named. **Guess** on
   the row: zero-width marks, feature regeneration, anchor propagation and moving `space`.
 - `Export OpenType`: which tables count as "most OpenType tables"? **Open for M8.**

@@ -12,6 +12,10 @@ pub(crate) const MAX_DRAW_WORK: usize = 100_000_000;
 /// What a hinted draw that ran out of the TrueType interpreter's own allowance is charged: the
 /// interpreter runs up to a million instructions before it gives up, none of which reach the pen.
 const INTERPRETER_RUN: usize = 1_000_000;
+/// Charstring operations counted as one work unit: most are numbers and take far less time than a pen command.
+const OPS_PER_UNIT: usize = 4;
+/// Most operations the charstring reader runs for one glyph before it gives up.
+const CHARSTRING_RUN: usize = 1_000_000;
 /// Drawing and hint operations the CFF hinting checks may read from one font's charstrings.
 pub(crate) const MAX_CHARSTRING_EVENTS: usize = 20_000_000;
 
@@ -27,6 +31,12 @@ impl Default for WorkLimits {
     fn default() -> Self {
         Self { draw_work: MAX_DRAW_WORK, charstring_events: MAX_CHARSTRING_EVENTS }
     }
+}
+
+/// The work units one run of a charstring takes, from the `ops` operations counted beforehand; `None` when they could not
+/// be counted, which is charged as the longest run there is.
+pub(crate) fn charstring_units(ops: Option<usize>) -> usize {
+    ops.unwrap_or(CHARSTRING_RUN).min(CHARSTRING_RUN) / OPS_PER_UNIT
 }
 
 /// The draw budget of one check on one font.
@@ -52,6 +62,12 @@ impl DrawBudget {
         };
         let cost = commands.saturating_add(1).saturating_add(interpreter);
         self.left = self.left.saturating_sub(cost);
+    }
+
+    /// Charges `units` of work that reaches no pen: what running a glyph's charstring takes
+    /// ([`crate::BinaryCtx::charstring_work`]).
+    pub(crate) fn charge_units(&mut self, units: usize) {
+        self.left = self.left.saturating_sub(units);
     }
 
     /// The skip reason of a check that stopped before glyph `gid` of `total`.

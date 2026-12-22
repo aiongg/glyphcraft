@@ -24,7 +24,9 @@
 //! drawn, then `path.setCurveTension` without a `tension` for every segment that has a Tunni
 //! point and no tension of its own, so the engine sets them to the master's `curveTension`
 //! parameter. The preview uses the same parameter, which the shell passes in
-//! [`ToolSettings::curve_tension`](crate::tool::ToolSettings::curve_tension). A segment whose tension point was dragged keeps the dragged value.
+//! [`ToolSettings::curve_tension`](crate::tool::ToolSettings::curve_tension). In a layer whose new curves are quadratic
+//! `path.addPath` alone adds the contour: it turns the curves, drawn at that tension, into quadratic splines, which have
+//! no curve tension and other node numbers. A segment whose tension point was dragged keeps the dragged value.
 
 use std::f64::consts::SQRT_2;
 
@@ -252,11 +254,22 @@ pub struct RapidTool {
     /// The command target and the number of shapes of the layer, from the last event.
     target: Map<String, Value>,
     shapes: usize,
+    /// The layer's new curves are quadratic, from the last event.
+    quadratic: bool,
 }
 
 impl Default for RapidTool {
     fn default() -> Self {
-        Self { nodes: Vec::new(), tensions: Vec::new(), latched: None, default_tension: DEFAULT_TENSION, held: None, target: Map::new(), shapes: 0 }
+        Self {
+            nodes: Vec::new(),
+            tensions: Vec::new(),
+            latched: None,
+            default_tension: DEFAULT_TENSION,
+            held: None,
+            target: Map::new(),
+            shapes: 0,
+            quadratic: false,
+        }
     }
 }
 
@@ -326,7 +339,7 @@ impl RapidTool {
         }
         let tension_of = |i: usize| tensions.get(i).copied().flatten();
         let segs = segments(&nodes, closed, |i| tension_of(i).unwrap_or(self.default_tension));
-        match commit(&self.target, self.shapes, &segs, closed, |i| tension_of(i).is_none()) {
+        match commit(&self.target, self.shapes, &segs, closed, |i| !self.quadratic && tension_of(i).is_none()) {
             Some(invocation) => Output::with(Action::Run { invocation }),
             None => Output::handled(),
         }
@@ -408,6 +421,7 @@ impl Tool for RapidTool {
         }
         self.target = cx.scene.target();
         self.shapes = cx.scene.layer.shapes.len();
+        self.quadratic = cx.scene.draws_quadratic();
         self.set_default_tension(cx.settings.curve_tension);
         match ev.kind {
             PointerKind::Down => {
@@ -587,6 +601,20 @@ mod tests {
         let tension = &inv.params["steps"][1];
         assert_eq!(tension["command"], "path.setCurveTension");
         assert_eq!(tension["params"], json!({"glyph": "A", "layer": "m01", "segments": [[1, 3], [1, 6], [1, 9], [1, 0]]}));
+    }
+
+    #[test]
+    fn in_a_quadratic_layer_the_contour_is_added_without_a_tension_step() {
+        let mut layer = layer();
+        let off = Node::new(50.0, 60.0, NodeKind::OffCurve);
+        layer.shapes.push(Shape::Path(Path::new(false, vec![Node::new(0.0, 50.0, NodeKind::Line), off, Node::new(100.0, 50.0, NodeKind::QCurve)])));
+        let mut tool = RapidTool::default();
+        for (x, y) in [(300.0, 0.0), (200.0, 100.0), (100.0, 0.0), (200.0, -100.0)] {
+            click(&mut tool, &layer, x, y, Modifiers::NONE);
+        }
+        // path.addPath makes other nodes of the curves, so no segment can be named after it.
+        let inv = run(&click(&mut tool, &layer, 300.0, 0.0, Modifiers::NONE));
+        assert_eq!((inv.id.as_str(), inv.params["nodes"].as_array().map(Vec::len)), ("path.addPath", Some(12)));
     }
 
     #[test]

@@ -104,15 +104,31 @@ struct Section {
 }
 
 /// A budget of glyphs and pairs to read.
-pub(super) struct Work(pub(super) usize);
+pub(super) struct Work {
+    left: usize,
+    /// Rules of the lookup being read were left out for a limit.
+    cut: bool,
+}
 
 impl Work {
     pub(super) fn take(&mut self) -> bool {
-        if self.0 == 0 {
+        if self.left == 0 {
+            self.cut = true;
             return false;
         }
-        self.0 -= 1;
+        self.left -= 1;
         true
+    }
+
+    /// Whether there is room for one more rule than the `have` read so far, of at most `most`.
+    pub(super) fn room(&mut self, have: usize, most: usize) -> bool {
+        self.cut |= have >= most;
+        have < most
+    }
+
+    /// Whether rules were left out since the last call.
+    fn take_cut(&mut self) -> bool {
+        std::mem::take(&mut self.cut)
     }
 }
 
@@ -124,7 +140,7 @@ pub(crate) fn sheet(
     gids: &[u32],
     request: Request<'_>,
 ) -> Result<(), ProofError> {
-    let mut work = Work(MAX_WORK);
+    let mut work = Work { left: MAX_WORK, cut: false };
     let glyph_count = u32::try_from(face.names.len()).unwrap_or(u32::MAX);
     let mut sections: Vec<Section> = Vec::new();
     let wanted = |tag: &[u8; 4]| request.tags.is_empty() || request.tags.contains(tag);
@@ -137,7 +153,7 @@ pub(crate) fn sheet(
                     Ok(lookup) => gsub_rules(&lookup, glyph_count, &mut work),
                     Err(_) => ("unreadable lookup", false, Vec::new()),
                 };
-                shown.push(Shown { index, kind, drawn, users, rules, cut: work.0 == 0 });
+                shown.push(Shown { index, kind, drawn, users, rules, cut: work.take_cut() });
             }
             sections.push(Section { table: "GSUB", tag, lookups: shown });
         }
@@ -151,7 +167,7 @@ pub(crate) fn sheet(
                     Ok(lookup) => gpos_rules(&lookup, glyph_count, &mut work),
                     Err(_) => ("unreadable lookup", false, Vec::new()),
                 };
-                shown.push(Shown { index, kind, drawn, users, rules, cut: work.0 == 0 });
+                shown.push(Shown { index, kind, drawn, users, rules, cut: work.take_cut() });
             }
             sections.push(Section { table: "GPOS", tag, lookups: shown });
         }
@@ -279,8 +295,8 @@ fn features_of(scripts: &ScriptList<'_>, features: &FeatureList<'_>) -> Vec<Feat
 /// The kind of a `GSUB` lookup, whether the sheet draws it, and its rules.
 fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work) -> (&'static str, bool, Vec<Rule>) {
     let mut rules = Vec::new();
-    let push = |input: Vec<u32>, output: Vec<u32>, rules: &mut Vec<Rule>| {
-        if rules.len() < MAX_RULES {
+    let push = |input: Vec<u32>, output: Vec<u32>, rules: &mut Vec<Rule>, work: &mut Work| {
+        if work.room(rules.len(), MAX_RULES) {
             rules.push(Rule::Sub { input, output });
         }
     };
@@ -296,7 +312,7 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work
                             if !work.take() {
                                 break;
                             }
-                            push(vec![g.to_u32()], vec![u32::from(g.to_u16().wrapping_add_signed(delta))], &mut rules);
+                            push(vec![g.to_u32()], vec![u32::from(g.to_u16().wrapping_add_signed(delta))], &mut rules, work);
                         }
                     }
                     SingleSubst::Format2(t) => {
@@ -305,7 +321,7 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work
                             if !work.take() {
                                 break;
                             }
-                            push(vec![g.to_u32()], vec![out.get().to_u32()], &mut rules);
+                            push(vec![g.to_u32()], vec![out.get().to_u32()], &mut rules, work);
                         }
                     }
                 }
@@ -321,7 +337,7 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work
                     if !work.take() {
                         break;
                     }
-                    push(vec![g.to_u32()], ids(sequence.substitute_glyph_ids()), &mut rules);
+                    push(vec![g.to_u32()], ids(sequence.substitute_glyph_ids()), &mut rules, work);
                 }
             }
             ("multiple substitution", true)
@@ -335,7 +351,7 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work
                     if !work.take() {
                         break;
                     }
-                    push(vec![g.to_u32()], ids(set.alternate_glyph_ids()), &mut rules);
+                    push(vec![g.to_u32()], ids(set.alternate_glyph_ids()), &mut rules, work);
                 }
             }
             ("alternate substitution", true)
@@ -352,7 +368,7 @@ fn gsub_rules(lookup: &SubstitutionLookup<'_>, glyph_count: u32, work: &mut Work
                         }
                         let mut input = vec![g.to_u32()];
                         input.extend(ids(ligature.component_glyph_ids()));
-                        push(input, vec![ligature.ligature_glyph().to_u32()], &mut rules);
+                        push(input, vec![ligature.ligature_glyph().to_u32()], &mut rules, work);
                     }
                 }
             }
@@ -393,7 +409,7 @@ fn gpos_rules(lookup: &PositionLookup<'_>, glyph_count: u32, work: &mut Work) ->
                         let Ok(coverage) = t.coverage() else { continue };
                         let value = values(&t.value_record());
                         for g in coverage.iter() {
-                            if !work.take() || rules.len() >= MAX_RULES {
+                            if !work.take() || !work.room(rules.len(), MAX_RULES) {
                                 break;
                             }
                             rules.push(Rule::Single { glyph: g.to_u32(), value });
@@ -404,7 +420,7 @@ fn gpos_rules(lookup: &PositionLookup<'_>, glyph_count: u32, work: &mut Work) ->
                         let records = t.value_records();
                         for (i, g) in coverage.iter().enumerate() {
                             let Ok(record) = records.get(i) else { continue };
-                            if !work.take() || rules.len() >= MAX_RULES {
+                            if !work.take() || !work.room(rules.len(), MAX_RULES) {
                                 break;
                             }
                             rules.push(Rule::Single { glyph: g.to_u32(), value: values(&record) });
@@ -470,7 +486,7 @@ fn pair_rules(subtable: &PairPos<'_>, glyph_count: u32, work: &mut Work, rules: 
             for (i, first) in coverage.iter().enumerate() {
                 let Ok(set) = sets.get(i) else { continue };
                 for record in set.pair_value_records().iter().filter_map(Result::ok) {
-                    if !work.take() || rules.len() >= MAX_RULES {
+                    if !work.take() || !work.room(rules.len(), MAX_RULES) {
                         return;
                     }
                     let value = advance(record.value_record1());
@@ -489,7 +505,7 @@ fn pair_rules(subtable: &PairPos<'_>, glyph_count: u32, work: &mut Work, rules: 
                 // Every glyph of the font has a class in the second class definition; class 0 holds
                 // the glyphs the definition does not list.
                 for second in 0..glyph_count.min(65_536) {
-                    if !work.take() || rules.len() >= MAX_RULES {
+                    if !work.take() || !work.room(rules.len(), MAX_RULES) {
                         return;
                     }
                     let Ok(second_id) = u16::try_from(second) else { break };
@@ -569,7 +585,8 @@ fn draw_rule(face: &Face<'_>, doc: &mut Document, d: &Display, flow: &mut Flow, 
         Rule::Single { glyph, value } => {
             let i = glyphs.get(face, doc, *glyph)?;
             let a = doc.glyphs.get(i).map_or(0.0, |g| g.outline.advance);
-            let [xp, yp, xa, _] = *value;
+            let [sx, sy] = face.scale;
+            let (xp, yp, xa) = (value[0] * sx, value[1] * sy, value[2] * sx);
             let width = flow.cell(a) + arrow_w + flow.cell(a + xa);
             let origin = flow.place(doc, width)?;
             let (mut x, y) = (origin[0], origin[1]);
@@ -653,7 +670,8 @@ fn draw_rule(face: &Face<'_>, doc: &mut Document, d: &Display, flow: &mut Flow, 
             let (x, y) = (origin[0], origin[1]);
             glyph_at(face, doc, d, flow, i, [x, y]);
             let ink = Ink::Rgb(colour);
-            let at = |p: &[f64; 2]| (x + p[0] * flow.scale, y - p[1] * flow.scale);
+            let [sx, sy] = face.scale;
+            let at = |p: &[f64; 2]| (x + p[0] * sx * flow.scale, y - p[1] * sy * flow.scale);
             let mut text = Vec::new();
             if let Some(p) = entry {
                 let (px, py) = at(p);
@@ -676,9 +694,10 @@ fn draw_rule(face: &Face<'_>, doc: &mut Document, d: &Display, flow: &mut Flow, 
             let (x, y) = (origin[0], origin[1]);
             glyph_at(face, doc, d, flow, bi, [x, y]);
             let scale = flow.scale;
-            let at = [x + (base_anchor[0] - mark_anchor[0]) * scale, y - (base_anchor[1] - mark_anchor[1]) * scale];
+            let [sx, sy] = face.scale.map(|s| s * scale);
+            let at = [x + (base_anchor[0] - mark_anchor[0]) * sx, y - (base_anchor[1] - mark_anchor[1]) * sy];
             draw_glyph(face, doc, d, mi, at, scale, &mut flow.items);
-            flow.items.push(Item::Point { x: x + base_anchor[0] * scale, y: y - base_anchor[1] * scale, on_curve: true, ink: Ink::Rgb(colour) });
+            flow.items.push(Item::Point { x: x + base_anchor[0] * sx, y: y - base_anchor[1] * sy, on_curve: true, ink: Ink::Rgb(colour) });
             if d.numeric_labels {
                 let name = doc.glyphs.get(mi).map_or("", |g| g.name.as_str());
                 flow.value([x, y], format!("{name} {note}  {} {}", num(base_anchor[0]), num(base_anchor[1])), colour);
@@ -688,7 +707,7 @@ fn draw_rule(face: &Face<'_>, doc: &mut Document, d: &Display, flow: &mut Flow, 
             let (i1, i2) = (glyphs.get(face, doc, *first)?, glyphs.get(face, doc, *second)?);
             let a1 = doc.glyphs.get(i1).map_or(0.0, |g| g.outline.advance);
             let a2 = doc.glyphs.get(i2).map_or(0.0, |g| g.outline.advance);
-            let step = (a1 + value).max(0.0) * flow.scale;
+            let step = (a1 + value * face.scale[0]).max(0.0) * flow.scale;
             let origin = flow.place(doc, step + flow.cell(a2))?;
             let (x, y) = (origin[0], origin[1]);
             glyph_at(face, doc, d, flow, i1, [x, y]);
@@ -717,4 +736,20 @@ fn arrow(flow: &mut Flow, at: [f64; 2], colour: [u8; 3]) {
     flow.items.push(Item::Line { from: [x + s * 0.15, y], to: [x + s * 0.75, y], ink });
     flow.items.push(Item::Line { from: [x + s * 0.6, y - s * 0.1], to: [x + s * 0.75, y], ink });
     flow.items.push(Item::Line { from: [x + s * 0.6, y + s * 0.1], to: [x + s * 0.75, y], ink });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Work;
+
+    #[test]
+    fn a_limit_reached_is_reported_once_per_lookup() {
+        let mut work = Work { left: 1, cut: false };
+        assert!(work.take() && work.room(3, 4));
+        assert!(!work.take_cut());
+        assert!(!work.room(4, 4));
+        assert!(work.take_cut() && !work.take_cut());
+        assert!(!work.take(), "nothing left to spend");
+        assert!(work.take_cut());
+    }
 }

@@ -13,7 +13,9 @@
 //! (`fontir/src/ir/feature_writers.rs`), the lookup order of generated features
 //! (`fea-rs/src/compile/feature_writer.rs`) and the caret order (`fea-rs/src/compile/tables/gdef.rs`).
 //! fontc's writer follows ufo2ft's `markFeatureWriter.py`, `cursFeatureWriter.py` and
-//! `gdefFeatureWriter.py` (MIT License). The `GDEF` class rules are in [`gdef`].
+//! `gdefFeatureWriter.py` (MIT License). The `GDEF` class rules are in [`gdef`]. Suffixed cursive
+//! pairs (`entry.1`, `exit.RTL`), which fontc does not write, are ported from ufo2ft's
+//! `cursFeatureWriter.py` as of 3.9.1.
 //!
 //! Contract:
 //! - The input is plain data ([`MarkInput`]): per glyph, in glyph-id order, its code points, its
@@ -35,7 +37,8 @@
 //! 1. Reads each glyph's anchors on the master. A name repeated on one glyph keeps its first
 //!    place and its last position. Names say what an anchor is: `_top` a mark's, `top` a base's,
 //!    `top_2` the second component's of a ligature, `_2` a ligature component without anchors,
-//!    `caret_1` and `vcaret_1` caret positions, `entry` and `exit` cursive attachment. A name the
+//!    `caret_1` and `vcaret_1` caret positions, `entry` and `exit`, alone or with a suffix after a
+//!    dot (`entry.1`, `exit.RTL`), cursive attachment. A name the
 //!    reference compilers refuse (`_`, `_top_1`, a number 0) is left out with a warning.
 //! 2. Gives the glyphs their `GDEF` class ([`gdef`]).
 //! 3. Keeps the anchors that take part: a glyph outside the base, mark and ligature classes takes
@@ -43,12 +46,14 @@
 //!    occur; cursive anchors always.
 //! 4. Groups attachments by anchor name: one mark-to-base, mark-to-ligature and mark-to-mark
 //!    lookup per name, in name order. Mark-to-mark lookups use a mark filtering set of the marks
-//!    of their name.
+//!    of their name. A glyph that offers one mark two of its names is warned about.
 //! 5. Splits the lookups between `abvm`/`blwm` and `mark`/`mkmk` by the scripts of the bases:
 //!    when the font encodes a character of the Indic scripts, the Universal Shaping Engine's or
 //!    Khmer, its glyphs go to `abvm` (names other than `bottom…` and `nukta…`) and `blwm`.
-//! 6. Writes `curs` when the font has both an `entry` and an `exit` anchor: one lookup for
-//!    left-to-right glyphs and one, right to left, for the others, both skipping marks.
+//! 6. Writes `curs` for each suffix, the empty one first, that the font has both an `entry` and an
+//!    `exit` anchor of: one lookup for left-to-right glyphs (by their code points, or by the feature
+//!    code's substitutions from such glyphs) and one, right to left, for the others, both skipping
+//!    marks. A suffix ending in `.LTR` or `.RTL` gives one lookup of that direction for every glyph.
 //! 7. Registers every feature for each language system of the feature code (`DFLT dflt` without
 //!    one), lookups in the order `curs`, `abvm`, `blwm`, `mark`, `mkmk`.
 
@@ -75,6 +80,8 @@ use read_fonts::tables::gsub::Gsub;
 pub mod contextual;
 #[path = "gdef.rs"]
 mod gdef;
+#[path = "mark_sources.rs"]
+pub(crate) mod sources;
 
 /// Most steps (glyphs, anchors and attachment rules visited) the writer may take for one master.
 pub const MAX_MARK_WORK: usize = 100_000_000;
@@ -90,9 +97,10 @@ pub struct MarkAnchor {
     pub y: f64,
 }
 
-/// A glyph's anchors on one master.
+/// A glyph's anchors on one master, or at the location of an intermediate layer.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MasterAnchors {
+    /// The master's id, or the location's in [`crate::var_layout::VarLayout::intermediate`].
     pub master: String,
     pub anchors: Vec<MarkAnchor>,
 }
@@ -108,7 +116,8 @@ pub struct MarkGlyph {
     /// The class a UFO's `public.openTypeCategories` states: `base`, `mark`, `ligature`,
     /// `component` or `unassigned`. Read only when [`MarkInput::explicit_classes`] is set.
     pub opentype_category: Option<String>,
-    /// The effective anchors, one entry per master that has a layer.
+    /// The effective anchors, one entry per master the glyph has a layer for; in a variable
+    /// font also one per intermediate location the glyph has anchors of its own at.
     pub anchors: Vec<MasterAnchors>,
 }
 
@@ -137,7 +146,7 @@ pub struct MarkTags {
     /// The `GDEF` glyph classes and ligature carets. Mark filtering sets are written whenever a
     /// lookup uses one.
     pub gdef: bool,
-    /// The mark writer's `quantization` option: anchor positions are rounded to a multiple of it
+    /// The mark writer's `quantization` option: mark and base anchor positions are rounded to a multiple of it
     /// (1 by default, which changes nothing).
     pub quantization: u32,
 }
@@ -215,7 +224,8 @@ pub enum MarkRules {
 pub struct MarkLookup {
     /// `mark`, `mkmk`, `abvm`, `blwm` or `curs`.
     pub feature: Tag,
-    /// The anchor name the lookup attaches by (`top`); empty for `curs`.
+    /// The anchor name the lookup attaches by (`top`); for `curs`, the pair's suffix with its dot
+    /// (`.1`, `.RTL`), empty for plain `entry` and `exit`.
     pub class: String,
     pub flags: LookupFlag,
     /// The glyphs of the lookup's mark filtering set, sorted, when it has one.
@@ -367,7 +377,7 @@ fn flag(value: &Value) -> Option<bool> {
 // ---------------------------------------------------------------------------------------------
 
 /// What an anchor is, from its name.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum AnchorKind {
     /// `top`: marks of the group attach to it.
     Base(String),
@@ -384,17 +394,19 @@ pub(crate) enum AnchorKind {
     Caret(usize),
     /// `vcaret_1`
     VCaret(usize),
-    CursiveEntry,
-    CursiveExit,
+    /// `entry` (empty suffix) or `entry.…` (the rest, from the dot).
+    CursiveEntry(String),
+    CursiveExit(String),
 }
 
 /// The kind of anchor `name` names, or why the reference compilers refuse the name.
 pub(crate) fn anchor_kind(name: &str) -> Result<AnchorKind, &'static str> {
-    if name == "entry" {
-        return Ok(AnchorKind::CursiveEntry);
+    let cursive = |plain: &str| name.strip_prefix(plain).filter(|rest| rest.is_empty() || rest.starts_with('.')).map(str::to_string);
+    if let Some(suffix) = cursive("entry") {
+        return Ok(AnchorKind::CursiveEntry(suffix));
     }
-    if name == "exit" {
-        return Ok(AnchorKind::CursiveExit);
+    if let Some(suffix) = cursive("exit") {
+        return Ok(AnchorKind::CursiveExit(suffix));
     }
     let vertical = name.starts_with('v');
     if let Some(suffix) = name.strip_prefix("caret_").or_else(|| name.strip_prefix("vcaret_")) {
@@ -434,6 +446,7 @@ pub(crate) fn anchor_kind(name: &str) -> Result<AnchorKind, &'static str> {
 /// One anchor of a glyph, its position rounded.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Anchor {
+    pub(crate) name: String,
     pub(crate) kind: AnchorKind,
     pub(crate) x: i16,
     pub(crate) y: i16,
@@ -448,7 +461,7 @@ impl Anchor {
     }
 
     fn is_cursive(&self) -> bool {
-        matches!(self.kind, AnchorKind::CursiveEntry | AnchorKind::CursiveExit)
+        matches!(self.kind, AnchorKind::CursiveEntry(_) | AnchorKind::CursiveExit(_))
     }
 
     fn is_mark(&self) -> bool {
@@ -476,13 +489,71 @@ fn round_i16(v: f64) -> Option<i16> {
     (r >= f64::from(i16::MIN) && r <= f64::from(i16::MAX)).then_some(r as i16)
 }
 
+/// The anchors [`read_list`] left out, the first few named.
+#[derive(Default)]
+struct LeftOut {
+    refused: Vec<String>,
+    refused_count: usize,
+    unplaced: Vec<String>,
+    unplaced_count: usize,
+}
+
+/// The anchors of `glyph` in `list`, read as the reference compilers read them.
+fn read_list(glyph: &str, list: &[MarkAnchor], quantization: u32, left_out: &mut LeftOut) -> Vec<Anchor> {
+    // A repeated name keeps its first place and its last position, as ufo2ft reads it.
+    let mut order: Vec<&MarkAnchor> = Vec::with_capacity(list.len());
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    for a in list {
+        if let Some(&k) = at.get(a.name.as_str()) {
+            if let Some(slot) = order.get_mut(k) {
+                *slot = a;
+            }
+        } else {
+            at.insert(a.name.as_str(), order.len());
+            order.push(a);
+        }
+    }
+    let mut anchors = Vec::with_capacity(order.len());
+    for a in order {
+        let kind = match anchor_kind(&a.name) {
+            Ok(kind) => kind,
+            Err(why) => {
+                left_out.refused_count += 1;
+                if left_out.refused.len() < NAMED_IN_WARNING {
+                    left_out.refused.push(format!("`{}` of `{glyph}` ({why})", a.name));
+                }
+                continue;
+            }
+        };
+        if kind_index(&kind).is_some_and(|n| n > MAX_LIGATURE_COMPONENTS) {
+            left_out.refused_count += 1;
+            if left_out.refused.len() < NAMED_IN_WARNING {
+                left_out.refused.push(format!("`{}` of `{glyph}` (a component number above {MAX_LIGATURE_COMPONENTS})", a.name));
+            }
+            continue;
+        }
+        let q = f64::from(quantization);
+        let position = |v: f64| {
+            // The option is the mark writer's: carets and cursive anchors are other writers'.
+            let marks = !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_) | AnchorKind::CursiveEntry | AnchorKind::CursiveExit);
+            if quantization > 1 && marks { q * (v / q + 0.5).floor() } else { v }
+        };
+        let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
+            left_out.unplaced_count += 1;
+            if left_out.unplaced.len() < NAMED_IN_WARNING {
+                left_out.unplaced.push(format!("`{}` of `{glyph}`", a.name));
+            }
+            continue;
+        };
+        anchors.push(Anchor { name: a.name.clone(), kind, x, y });
+    }
+    anchors
+}
+
 /// The anchors of each glyph on the master, by glyph id; glyphs without anchors are left out.
 fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<String>) -> Result<BTreeMap<GlyphId16, Vec<Anchor>>, FeatureError> {
     let mut out = BTreeMap::new();
-    let mut refused: Vec<String> = Vec::new();
-    let mut refused_count = 0usize;
-    let mut unplaced: Vec<String> = Vec::new();
-    let mut unplaced_count = 0usize;
+    let mut left_out = LeftOut::default();
     for (i, glyph) in req.input.glyphs.iter().enumerate() {
         let Ok(id) = u16::try_from(i) else {
             warnings.push(format!("only the first {} glyphs take part in mark attachment", u16::MAX));
@@ -491,55 +562,12 @@ fn read_anchors(req: &MarkRequest, budget: &mut Budget, warnings: &mut Vec<Strin
         budget.spend(1)?;
         let Some(master) = glyph.anchors.iter().find(|m| m.master == req.master) else { continue };
         budget.spend(master.anchors.len())?;
-        // A repeated name keeps its first place and its last position, as ufo2ft reads it.
-        let mut order: Vec<&MarkAnchor> = Vec::with_capacity(master.anchors.len());
-        let mut at: HashMap<&str, usize> = HashMap::new();
-        for a in &master.anchors {
-            if let Some(&k) = at.get(a.name.as_str()) {
-                if let Some(slot) = order.get_mut(k) {
-                    *slot = a;
-                }
-            } else {
-                at.insert(a.name.as_str(), order.len());
-                order.push(a);
-            }
-        }
-        let mut anchors = Vec::with_capacity(order.len());
-        for a in order {
-            let kind = match anchor_kind(&a.name) {
-                Ok(kind) => kind,
-                Err(why) => {
-                    refused_count += 1;
-                    if refused.len() < NAMED_IN_WARNING {
-                        refused.push(format!("`{}` of `{}` ({why})", a.name, glyph.name));
-                    }
-                    continue;
-                }
-            };
-            if kind_index(&kind).is_some_and(|n| n > MAX_LIGATURE_COMPONENTS) {
-                refused_count += 1;
-                if refused.len() < NAMED_IN_WARNING {
-                    refused.push(format!("`{}` of `{}` (a component number above {MAX_LIGATURE_COMPONENTS})", a.name, glyph.name));
-                }
-                continue;
-            }
-            let q = f64::from(req.tags.quantization);
-            let position = |v: f64| {
-                if req.tags.quantization > 1 && !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_)) { q * (v / q + 0.5).floor() } else { v }
-            };
-            let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
-                unplaced_count += 1;
-                if unplaced.len() < NAMED_IN_WARNING {
-                    unplaced.push(format!("`{}` of `{}`", a.name, glyph.name));
-                }
-                continue;
-            };
-            anchors.push(Anchor { kind, x, y });
-        }
+        let anchors = read_list(&glyph.name, &master.anchors, req.tags.quantization, &mut left_out);
         if !anchors.is_empty() {
             out.insert(GlyphId16::new(id), anchors);
         }
     }
+    let LeftOut { refused, refused_count, unplaced, unplaced_count } = left_out;
     if refused_count > 0 {
         warnings.push(format!(
             "{refused_count} anchors were left out of mark attachment, their names are not valid: {}",
@@ -927,48 +955,71 @@ impl<'a> MarkWriter<'a> {
         })
     }
 
-    /// The `curs` lookups: left-to-right glyphs, then the rest right to left, both skipping
-    /// marks. None unless the font has both an `entry` and an `exit` anchor.
-    fn cursive_lookups(&self, char_map: &HashMap<u32, GlyphId16>, glyph_count: usize) -> Vec<MarkLookup> {
-        let kinds = || self.anchors.values().flatten().map(|a| &a.kind);
-        if !kinds().any(|k| *k == AnchorKind::CursiveEntry) || !kinds().any(|k| *k == AnchorKind::CursiveExit) {
-            return Vec::new();
-        }
-        let mut ltr_glyphs = GlyphSet::none(glyph_count);
-        for (cp, gid) in char_map {
-            if script_direction(*cp) == Some(ScriptDirection::LeftToRight) {
-                ltr_glyphs.insert(*gid);
-            }
-        }
-        let mut ltr = Vec::new();
-        let mut rtl = Vec::new();
+    /// The `curs` lookups of each pair of cursive anchors the font has, in suffix order:
+    /// left-to-right glyphs, then the rest right to left, both skipping marks. A `.LTR` or `.RTL`
+    /// pair has one lookup of its direction.
+    fn cursive_lookups(
+        &self,
+        char_map: &HashMap<u32, GlyphId16>,
+        glyph_count: usize,
+        gsub: Option<&Gsub>,
+        budget: &mut Budget,
+    ) -> Result<Vec<MarkLookup>, FeatureError> {
+        // Per suffix, the entry and exit of each glyph that has one.
+        let mut pairs: BTreeMap<&str, BTreeMap<GlyphId16, (Option<Point16>, Option<Point16>)>> = BTreeMap::new();
         for (gid, anchors) in &self.anchors {
-            let mut entry = None;
-            let mut exit = None;
+            budget.spend(anchors.len())?;
             for anchor in anchors {
-                match anchor.kind {
-                    AnchorKind::CursiveEntry => entry = Some(anchor.point()),
-                    AnchorKind::CursiveExit => exit = Some(anchor.point()),
+                match &anchor.kind {
+                    AnchorKind::CursiveEntry(suffix) => pairs.entry(suffix).or_default().entry(*gid).or_default().0 = Some(anchor.point()),
+                    AnchorKind::CursiveExit(suffix) => pairs.entry(suffix).or_default().entry(*gid).or_default().1 = Some(anchor.point()),
                     _ => {}
                 }
             }
-            if entry.is_none() && exit.is_none() {
-                continue;
-            }
-            (if ltr_glyphs.contains(*gid) { &mut ltr } else { &mut rtl }).push((*gid, entry, exit));
         }
-        [(ltr, LookupFlag::empty()), (rtl, LookupFlag::RIGHT_TO_LEFT)]
-            .into_iter()
-            .filter(|(glyphs, _)| !glyphs.is_empty())
-            .map(|(glyphs, flags)| MarkLookup {
-                feature: CURS,
-                class: String::new(),
-                flags: LookupFlag::IGNORE_MARKS | flags,
-                filter_set: None,
-                rules: MarkRules::Cursive { glyphs },
-            })
-            .collect()
+        pairs.retain(|_, glyphs| glyphs.values().any(|(entry, _)| entry.is_some()) && glyphs.values().any(|(_, exit)| exit.is_some()));
+        if pairs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ltr_glyphs = GlyphSet::none(glyph_count);
+        for gid in glyphs_matching(char_map, |cp| script_direction(cp).map(|d| d == ScriptDirection::LeftToRight), gsub).iter() {
+            ltr_glyphs.insert(gid);
+        }
+        let mut out = Vec::new();
+        for (suffix, glyphs) in pairs {
+            let forced = if suffix.ends_with(".LTR") {
+                Some(true)
+            } else if suffix.ends_with(".RTL") {
+                Some(false)
+            } else {
+                None
+            };
+            let mut ltr = Vec::new();
+            let mut rtl = Vec::new();
+            for (gid, (entry, exit)) in glyphs {
+                let is_ltr = forced.unwrap_or_else(|| ltr_glyphs.contains(gid));
+                (if is_ltr { &mut ltr } else { &mut rtl }).push((gid, entry, exit));
+            }
+            for (glyphs, direction) in [(ltr, LookupFlag::empty()), (rtl, LookupFlag::RIGHT_TO_LEFT)] {
+                if !glyphs.is_empty() {
+                    out.push(MarkLookup {
+                        feature: CURS,
+                        class: suffix.to_string(),
+                        flags: LookupFlag::IGNORE_MARKS | direction,
+                        filter_set: None,
+                        rules: MarkRules::Cursive { glyphs },
+                    });
+                }
+            }
+        }
+        Ok(out)
     }
+}
+
+/// Whether the cursive writer attaches the glyph of `cp` left to right; it attaches the glyphs
+/// of every other character, and those without one, right to left.
+pub fn cursive_left_to_right(cp: u32) -> bool {
+    script_direction(cp) == Some(ScriptDirection::LeftToRight)
 }
 
 /// The writing direction of a character's script (its Script property, not the extensions);
@@ -1063,6 +1114,63 @@ fn tag_of(text: &str) -> Option<Tag> {
     Some(Tag::new(&raw))
 }
 
+/// Warns about glyphs that offer one mark two anchors to attach by (`top` and `topright` on a
+/// glyph, `_top` and `_topright` on a mark): the later lookup then decides where the mark goes.
+/// The anchors of a ligature's components are told apart.
+fn warn_two_attachments(writer: &MarkWriter, names: &[MarkGlyph], budget: &mut Budget, warnings: &mut Vec<String>) -> Result<(), FeatureError> {
+    // Each set of two or more names a mark attaches by, with the first mark that has it.
+    let mut mark_sets: BTreeMap<BTreeSet<&str>, GlyphId16> = BTreeMap::new();
+    for gid in &writer.mark_glyphs {
+        let anchors = writer.anchors.get(gid).into_iter().flatten();
+        let set: BTreeSet<&str> = anchors.filter(|a| a.is_mark()).filter_map(|a| a.group()).collect();
+        if set.len() > 1 {
+            mark_sets.entry(set).or_insert(*gid);
+        }
+    }
+    if mark_sets.is_empty() {
+        return Ok(());
+    }
+    let name = |gid: GlyphId16| names.get(usize::from(gid.to_u16())).map_or("?", |g| g.name.as_str());
+    let mut named: Vec<String> = Vec::new();
+    let mut count = 0usize;
+    for (gid, anchors) in &writer.anchors {
+        // Base anchors by ligature component; `None` for a glyph's own.
+        let mut offered: BTreeMap<Option<usize>, BTreeSet<&str>> = BTreeMap::new();
+        for anchor in anchors.iter().filter(|a| !a.is_mark()) {
+            if let Some(group) = anchor.group() {
+                offered.entry(anchor.ligature_index()).or_default().insert(group);
+            }
+        }
+        let mut found = None;
+        for offer in offered.values().filter(|offer| offer.len() > 1) {
+            for (set, mark) in &mark_sets {
+                budget.spend(set.len())?;
+                let mut shared = set.iter().filter(|group| offer.contains(*group));
+                if let (Some(a), Some(b)) = (shared.next(), shared.next()) {
+                    found = Some((*mark, *a, *b));
+                    break;
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        if let Some((mark, a, b)) = found {
+            count += 1;
+            if named.len() < NAMED_IN_WARNING {
+                named.push(format!("`{}` with `{}` (`{a}` and `{b}`)", name(*gid), name(mark)));
+            }
+        }
+    }
+    if count > 0 {
+        warnings.push(format!(
+            "{count} glyphs offer a mark two anchors to attach by, so the later lookup decides where it goes: {}",
+            listed(&named, count)
+        ));
+    }
+    Ok(())
+}
+
 /// The lookups, classes and carets of `req.master` as plain data ([`GeneratedMarks`]).
 pub fn generate_marks(req: &MarkRequest, warnings: &mut Vec<String>) -> Result<GeneratedMarks, FeatureError> {
     let mut budget = Budget::new(req.limits.work);
@@ -1090,6 +1198,9 @@ pub fn generate_marks(req: &MarkRequest, warnings: &mut Vec<String>) -> Result<G
 
     let writer = MarkWriter::new(&all, classes.clone(), &mut budget)?;
     let groups = Groups { base: writer.mark_to_base_groups(), lig: writer.mark_to_ligature_groups(&mut budget)?, mark: writer.mark_to_mark_groups() };
+    if tags.mark || tags.mkmk || tags.abvm || tags.blwm {
+        warn_two_attachments(&writer, &req.input.glyphs, &mut budget, warnings)?;
+    }
     let gsub: Option<Gsub> = req.gsub.and_then(|bytes| read_fonts::FontRead::read(read_fonts::FontData::new(bytes)).ok());
     let (abvm_glyphs, mark_glyphs) = split_abvm(&char_map, glyph_count, &language_systems, gsub.as_ref());
 
@@ -1110,7 +1221,7 @@ pub fn generate_marks(req: &MarkRequest, warnings: &mut Vec<String>) -> Result<G
         let blwm = if tags.blwm { MarkWriter::lookups(&groups, BLWM, BLWM, &abvm_glyphs, is_below_mark, &mut budget)? } else { ByType::default() };
         (abvm, blwm)
     };
-    let curs = if tags.curs { writer.cursive_lookups(&char_map, glyph_count) } else { Vec::new() };
+    let curs = if tags.curs { writer.cursive_lookups(&char_map, glyph_count, gsub.as_ref(), &mut budget)? } else { Vec::new() };
 
     // The order of the reference compilers: curs, then the mark writer's features in tag order,
     // abvm and blwm with their mark-to-mark lookups inside, mark-to-mark of `mark` in `mkmk`.
@@ -1292,3 +1403,7 @@ pub fn gpos_from_keys(keys: BTreeMap<(Tag, Tag, Tag), Vec<u16>>, lookups: Vec<Po
 #[cfg(test)]
 #[path = "marks_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cursive_tests.rs"]
+mod cursive_tests;

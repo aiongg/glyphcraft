@@ -539,12 +539,12 @@ impl Compiler<'_, '_> {
         }
     }
 
-    /// The neighbour of `index` on its contour along which it should move: exactly one
-    /// neighbour flat across `d`, the other a slanted straight line.
+    /// The neighbour of the on-curve point `index` on its contour along which it should move:
+    /// exactly one neighbour flat across `d`, the other a slanted straight line.
     fn diagonal_neighbour(&self, index: u16, d: Direction) -> Option<u16> {
         let o = &self.cx.outline;
         let k = usize::from(index);
-        let p = o.points.get(k)?;
+        let p = o.points.get(k).filter(|p| p.on_curve)?;
         let mut start = 0usize;
         let mut end = None;
         for &e in o.contour_ends {

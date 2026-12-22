@@ -25,6 +25,7 @@ mod figures;
 mod fractions;
 mod indic;
 mod indic_positional;
+mod joining;
 mod langsys;
 mod ligatures;
 mod locl;
@@ -37,6 +38,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, Snippet, glyph_props};
 
 use crate::FeatureError;
+use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
 
 pub use locl::locl_languages;
@@ -99,24 +101,101 @@ impl AutoShape {
     }
 }
 
+/// The words the feature syntax reads as keywords where a glyph name may stand.
+const RESERVED_WORDS: [&str; 53] = [
+    "Character",
+    "FeatUILabelNameID",
+    "FeatUITooltipTextNameID",
+    "IgnoreBaseGlyphs",
+    "IgnoreLigatures",
+    "IgnoreMarks",
+    "MarkAttachmentType",
+    "NULL",
+    "ParamUILabelNameID",
+    "RightToLeft",
+    "SampleTextNameID",
+    "UseMarkFilteringSet",
+    "anchor",
+    "anchorDef",
+    "anon",
+    "anonymous",
+    "by",
+    "conditionset",
+    "contourpoint",
+    "cursive",
+    "cvParameters",
+    "device",
+    "enum",
+    "enumerate",
+    "excludeDFLT",
+    "exclude_dflt",
+    "feature",
+    "from",
+    "ignore",
+    "include",
+    "includeDFLT",
+    "include_dflt",
+    "language",
+    "languagesystem",
+    "lookup",
+    "lookupflag",
+    "mark",
+    "markClass",
+    "nameid",
+    "parameters",
+    "pos",
+    "position",
+    "required",
+    "reversesub",
+    "rsub",
+    "script",
+    "sub",
+    "substitute",
+    "subtable",
+    "table",
+    "useExtension",
+    "valueRecordDef",
+    "variation",
+];
+
+/// Whether generated code can name the glyph `name`: a letter or `_`, then letters, digits and
+/// the punctuation the compiler takes inside a name, and no keyword. A model name may hold
+/// anything but control characters (`A copy`, `あ.vert`), and one such name in a rule or class
+/// stops the whole feature file from compiling.
+pub(crate) fn is_writable(name: &str) -> bool {
+    if matches!(name, ".notdef" | ".null") {
+        return true;
+    }
+    let starts = name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_');
+    starts
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b':' | b'^' | b'|' | b'~'))
+        && !RESERVED_WORDS.contains(&name)
+}
+
 /// What the generators read: the target's exporting glyphs in the font's order and the entries
-/// the font has.
+/// the font has. Glyphs whose names the feature syntax cannot write are left out.
 #[derive(Clone, Debug, Default)]
 pub struct AutoContext {
     glyphs: Vec<AutoGlyph>,
     index: HashMap<String, usize>,
     existing: Arc<Features>,
     shapes: HashMap<String, AutoShape>,
+    /// The first glyph left out for its name, and how many there are.
+    unwritable: Option<(String, usize)>,
 }
 
 impl AutoContext {
     /// Refused: more than `glyphcraft_model::MAX_GLYPHS` glyphs.
-    pub fn new(glyphs: Vec<AutoGlyph>, existing: Arc<Features>) -> Result<Self, FeatureError> {
+    pub fn new(mut glyphs: Vec<AutoGlyph>, existing: Arc<Features>) -> Result<Self, FeatureError> {
         if glyphs.len() > glyphcraft_model::MAX_GLYPHS {
             return Err(FeatureError::Limit { what: "glyphs", limit: glyphcraft_model::MAX_GLYPHS });
         }
+        let given = glyphs.len();
+        let first = glyphs.iter().find(|g| !is_writable(&g.name)).map(|g| g.name.clone());
+        glyphs.retain(|g| is_writable(&g.name));
+        let unwritable = first.map(|name| (name, given.saturating_sub(glyphs.len())));
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
-        Ok(Self { glyphs, index, existing, shapes: HashMap::new() })
+        Ok(Self { glyphs, index, existing, shapes: HashMap::new(), unwritable })
     }
 
     /// The context with these production names, widths and anchors; shapes of glyphs it lacks
@@ -220,6 +299,11 @@ pub trait Generator: Sync {
     /// order.
     fn names(&self) -> &'static [&'static str];
 
+    /// The kind of entry it writes under those names.
+    fn kind(&self) -> EntryKind {
+        EntryKind::Feature
+    }
+
     /// The entries it writes for `cx`; none when the glyphs do not call for them.
     fn generate(&self, cx: &AutoContext) -> Result<Vec<AutoEntry>, FeatureError>;
 }
@@ -254,7 +338,8 @@ pub struct UpdateReport {
     /// Automatic entries removed because their generator no longer writes them (the glyphs that
     /// called for them are gone).
     pub removed: Vec<(EntryKind, String)>,
-    /// Entries Update recognised but does not generate, with the reason.
+    /// Entries Update recognised but does not generate, and a glyph no rule could name, with the
+    /// reason.
     pub not_generated: Vec<(String, String)>,
 }
 
@@ -300,9 +385,10 @@ fn list(features: &Features, kind: EntryKind) -> &[Snippet] {
     }
 }
 
-/// Every name some generator may write.
-fn known_names() -> HashSet<&'static str> {
-    generators().iter().flat_map(|g| g.names().iter().copied()).collect()
+/// Whether some generator may write an entry of this kind and name: a class named `case` is not
+/// the feature of that name.
+pub fn is_generated(kind: EntryKind, name: &str) -> bool {
+    generators().iter().any(|g| g.kind() == kind && g.names().contains(&name))
 }
 
 /// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
@@ -333,8 +419,31 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
     } else {
         snippets.len()
     };
+    // vatu calls lookups the rkrf entry defines, and a lookup is defined before it is called.
+    let at = if kind == EntryKind::Feature && entry.name == "vatu" {
+        at.max(snippets.iter().rposition(|s| s.name == "rkrf").map_or(0, |i| i.saturating_add(1)))
+    } else {
+        at
+    };
     report.added.push((kind, entry.name.clone()));
     snippets.insert(at, Snippet { name: entry.name, code: entry.code, automatic: true, ..Snippet::default() });
+}
+
+/// [`merge_one`], unless the font lacks the entry and one of the prefixes `written` says it by hand.
+fn merge_unwritten(entries: &mut Features, entry: AutoEntry, written: &[(String, TopLevel)], report: &mut UpdateReport) {
+    let by_hand = |code: &TopLevel| match entry.kind {
+        EntryKind::Feature => code.features.contains(&entry.name),
+        EntryKind::Prefix => entry.name == langsys::NAME && code.languagesystem,
+        EntryKind::Class => false,
+    };
+    if !entry.optional
+        && !list(entries, entry.kind).iter().any(|s| s.name == entry.name)
+        && let Some((prefix, _)) = written.iter().find(|(_, code)| by_hand(code))
+    {
+        report.not_generated.push((entry.name.clone(), format!("the prefix `{prefix}` writes it by hand")));
+        return;
+    }
+    merge_one(entries, entry, report);
 }
 
 /// Update: every generator run on `cx`, merged into `entries`:
@@ -343,8 +452,22 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
 ///   generator writes nothing (the glyphs that called for it are gone);
 /// - an entry the font lacks is added in [`FEATURE_ORDER`], unless it is optional (the classes,
 ///   cpsp), which Update only refreshes;
+/// - a feature that a prefix writes as a `feature tag { … }` block (a UFO's feature file is one
+///   prefix) is not added beside it, nor is the Languagesystems prefix beside `languagesystem`
+///   statements in another one, since the compiler refuses a second `languagesystem DFLT dflt;`:
+///   they are listed in [`UpdateReport::not_generated`];
 /// - aalt and the Languagesystems prefix are computed last, from the merged features.
 pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
+    regenerate(entries, cx, true)
+}
+
+/// [`update`] of the entries the font has, adding none, as an export refreshes them: aalt and the
+/// Languagesystems prefix are computed from what is there, so they name no feature the font lacks.
+pub fn refresh(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
+    regenerate(entries, cx, false)
+}
+
+fn regenerate(entries: &Features, cx: &AutoContext, add: bool) -> Result<UpdateReport, FeatureError> {
     let mut generated = Vec::new();
     for generator in generators() {
         if generator.names().iter().any(|n| DERIVED.contains(n)) {
@@ -352,13 +475,17 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
         }
         generated.extend(generator.generate(cx)?);
     }
-    let known = known_names();
     let mut report = UpdateReport::default();
+    if let Some((name, count)) = &cx.unwritable {
+        let others = count.saturating_sub(1);
+        let more = if others == 0 { String::new() } else { format!(" (nor can those of {others} more glyphs)") };
+        report.not_generated.push((name.clone(), format!("its name cannot be written in feature code, so no generated rule uses the glyph{more}")));
+    }
     let mut merged = entries.clone();
     for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
         list_mut(&mut merged, kind).retain(|s| {
             let stays = !s.automatic
-                || !known.contains(s.name.as_str())
+                || !is_generated(kind, &s.name)
                 || DERIVED.contains(&s.name.as_str())
                 || generated.iter().any(|e| e.kind == kind && e.name == s.name);
             if !stays && !report.removed.iter().any(|(k, n)| *k == kind && *n == s.name) {
@@ -367,41 +494,65 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
             stays
         });
     }
+    let wanted = |merged: &Features, entry: &AutoEntry| add || list(merged, entry.kind).iter().any(|s| s.name == entry.name);
+    let written: Vec<(String, TopLevel)> =
+        merged.prefixes.iter().filter(|p| !p.disabled && p.name != langsys::NAME).map(|p| (p.name.clone(), top_level(&p.code))).collect();
     for entry in generated {
-        merge_one(&mut merged, entry, &mut report);
+        if wanted(&merged, &entry) {
+            merge_unwritten(&mut merged, entry, &written, &mut report);
+        }
     }
 
     let features = merged.features.iter().map(|s| (s.name.as_str(), s.code.as_str(), s.disabled));
     let aalt = aalt::code_for(features)?;
     let aalt_manual = merged.features.iter().any(|s| s.name == "aalt" && !s.automatic);
     match aalt {
-        Some(code) => merge_one(&mut merged, AutoEntry { kind: EntryKind::Feature, name: "aalt".into(), code, optional: false }, &mut report),
+        Some(code) => {
+            let entry = AutoEntry { kind: EntryKind::Feature, name: "aalt".into(), code, optional: false };
+            if wanted(&merged, &entry) {
+                merge_unwritten(&mut merged, entry, &written, &mut report);
+            }
+        }
         None if !aalt_manual && merged.features.iter().any(|s| s.name == "aalt") => {
             merged.features.retain(|s| s.name != "aalt");
             report.removed.push((EntryKind::Feature, "aalt".into()));
         }
         None => {}
     }
-    let code = langsys::code_for(&merged, cx.glyphs());
-    merge_one(&mut merged, AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false }, &mut report);
+    let code = langsys::code_for(&merged, cx);
+    let entry = AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false };
+    if wanted(&merged, &entry) {
+        merge_unwritten(&mut merged, entry, &written, &mut report);
+    }
 
     report.features = merged;
     Ok(report)
 }
 
-/// Update Entry: one automatic entry regenerated, the rest left as they are. An entry whose
-/// generator no longer writes it keeps its place with empty code. Refused: a manual entry, or
-/// one no generator writes.
+/// Update Entry: one automatic entry regenerated, the rest left as they are. aalt and the
+/// Languagesystems prefix describe the entries as they are, not those Update would add. An entry
+/// whose generator no longer writes it keeps its place with empty code. Refused: a manual entry,
+/// or one no generator writes.
 pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Result<Features, FeatureError> {
     let snippet = list(entries, entry.kind).get(entry.index).ok_or_else(|| FeatureError::Unsupported("there is no such entry".to_string()))?;
     if !snippet.automatic {
         return Err(FeatureError::Unsupported(format!("`{}` is written by hand; Update leaves it alone", snippet.name)));
     }
-    if !known_names().contains(snippet.name.as_str()) {
+    if !is_generated(entry.kind, &snippet.name) {
         return Err(FeatureError::Unsupported(format!("no automatic code is written for `{}`", snippet.name)));
     }
-    let report = update(entries, cx)?;
-    let code = list(&report.features, entry.kind).iter().find(|s| s.name == snippet.name).map(|s| s.code.clone()).unwrap_or_default();
+    let code = match (entry.kind, snippet.name.as_str()) {
+        (EntryKind::Feature, "aalt") => {
+            aalt::code_for(entries.features.iter().map(|s| (s.name.as_str(), s.code.as_str(), s.disabled)))?.unwrap_or_default()
+        }
+        (EntryKind::Prefix, langsys::NAME) => langsys::code_for(entries, cx),
+        _ => {
+            let report = update(entries, cx)?;
+            // A manual entry of the same name may stand before this one.
+            let written = list(&report.features, entry.kind).iter().find(|s| s.automatic && s.name == snippet.name);
+            written.map(|s| s.code.clone()).unwrap_or_default()
+        }
+    };
     let mut out = entries.clone();
     if let Some(s) = list_mut(&mut out, entry.kind).get_mut(entry.index) {
         s.code = code;
@@ -458,6 +609,15 @@ mod tests {
         assert!(report.updated.contains(&(EntryKind::Feature, "smcp".to_string())));
         assert!(report.not_generated.is_empty());
 
+        // A refresh adds nothing, and aalt lists only the features that are there.
+        let mut stored = entries.clone();
+        stored.features.insert(0, entry("aalt", "", true));
+        let refreshed = refresh(&stored, &cx).unwrap().features;
+        assert_eq!(names(&refreshed.features), ["aalt", "calt", "smcp", "case"]);
+        assert_eq!(refreshed.features.first().map(|s| s.code.as_str()), Some("feature calt;\nfeature smcp;\n"));
+        assert_eq!(refreshed.features.get(2).map(|s| s.code.as_str()), Some("sub a by a.sc;\nsub b by b.sc;\n"));
+        assert!(refreshed.prefixes.is_empty());
+
         // Update Entry: one entry, nothing else.
         let one = update_entry(&entries, EntryRef { kind: EntryKind::Feature, index: 1 }, &cx).unwrap();
         assert_eq!(names(&one.features), names(&entries.features));
@@ -468,5 +628,107 @@ mod tests {
         let again = update(&report.features, &cx).unwrap();
         assert_eq!(again.features, report.features);
         assert!(again.added.is_empty() && again.updated.is_empty() && again.removed.is_empty());
+    }
+
+    #[test]
+    fn update_does_not_add_what_a_prefix_writes_by_hand() {
+        let glyphs = || ["f", "b", "f_f", "b.sc"].iter().map(|n| glyph(n, Some("Lowercase"))).collect::<Vec<_>>();
+        let run = |entries: &Features| update(entries, &AutoContext::new(glyphs(), Arc::new(entries.clone())).unwrap()).unwrap();
+        // A UFO's feature file, read as one prefix.
+        let code = "languagesystem DFLT dflt;\nfeature liga useExtension {\n sub f f by f_f;\n} liga;\n# feature smcp { } smcp;\n";
+        let mut entries = Features { prefixes: vec![entry("features", code, false)], ..Features::default() };
+        let report = run(&entries);
+        assert_eq!(names(&report.features.prefixes), ["features"]);
+        assert_eq!(names(&report.features.features), ["aalt", "smcp"], "a comment writes no feature");
+        let listed: Vec<&str> = report.not_generated.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(listed, ["liga", langsys::NAME]);
+        // A prefix that is switched off writes nothing.
+        entries.prefixes[0].disabled = true;
+        let report = run(&entries);
+        assert!(names(&report.features.features).contains(&"liga") && report.not_generated.is_empty());
+        // An automatic entry the font has is refreshed whatever the prefix says.
+        entries.prefixes[0].disabled = false;
+        entries.features.push(entry("liga", "", true));
+        let liga = run(&entries).features.features.into_iter().find(|s| s.name == "liga").unwrap();
+        assert!(liga.code.contains("sub f f by f_f;"), "{}", liga.code);
+    }
+
+    fn prefix(name: &str, code: &str) -> Snippet {
+        entry(name, code, false)
+    }
+
+    /// `A copy` and `あ.vert` are names a font may hold and feature code may not; so are the
+    /// syntax's own words. They stay out of rules and classes, and Update says so.
+    #[test]
+    fn glyphs_whose_names_cannot_be_written_stay_out_of_the_code() {
+        let names_given = ["a", "a.ss01", "A copy", "A copy.ss01", "あ", "あ.ss01", "mark", "mark.ss01", "ka-deva", "ka-deva.ss01", "_x", "2.ss01"];
+        let glyphs = names_given.iter().map(|n| glyph(n, None)).collect();
+        let entries = Features { classes: vec![entry("All", "", true)], ..Features::default() };
+        let cx = AutoContext::new(glyphs, Arc::new(entries.clone())).unwrap();
+        let report = update(&entries, &cx).unwrap();
+        let code = |list: &[Snippet], name: &str| list.iter().find(|s| s.name == name).map(|s| s.code.clone()).unwrap_or_default();
+        assert_eq!(code(&report.features.features, "ss01"), "sub a by a.ss01;\nsub ka-deva by ka-deva.ss01;\n");
+        assert_eq!(code(&report.features.classes, "All"), "a\na.ss01\nmark.ss01\nka-deva\nka-deva.ss01\n_x\n");
+        assert_eq!(report.not_generated.len(), 1);
+        assert!(report.not_generated.iter().any(|(n, why)| n == "A copy" && why.contains("5 more")), "{:?}", report.not_generated);
+    }
+
+    /// The compiler refuses a second `languagesystem DFLT dflt;`, so a font whose own prefix has
+    /// one keeps it alone.
+    #[test]
+    fn update_leaves_language_systems_written_in_another_prefix_alone() {
+        let own = prefix("Prefix", "# all of it\nlanguagesystem DFLT dflt;\nlanguagesystem latn dflt;\n");
+        let cx = AutoContext::new(vec![glyph("a", None)], Arc::default()).unwrap();
+        let entries = Features { prefixes: vec![own.clone()], ..Features::default() };
+        let report = update(&entries, &cx).unwrap();
+        assert_eq!(report.features.prefixes, [own.clone()]);
+        // A disabled prefix, or one that only mentions the word, declares nothing.
+        for other in [Snippet { disabled: true, ..own }, prefix("Prefix", "# languagesystem DFLT dflt;\n@x = [a];")] {
+            let entries = Features { prefixes: vec![other], ..Features::default() };
+            assert_eq!(names(&update(&entries, &cx).unwrap().features.prefixes), ["Languagesystems", "Prefix"]);
+        }
+    }
+
+    /// An automatic class or prefix that shares a feature's name is not that feature.
+    #[test]
+    fn update_keeps_an_automatic_class_named_like_a_feature() {
+        let entries = Features { classes: vec![entry("case", "a b", true)], ..Features::default() };
+        let cx = AutoContext::new(vec![glyph("a", None), glyph("b", None)], Arc::new(entries.clone())).unwrap();
+        let report = update(&entries, &cx).unwrap();
+        assert_eq!(report.features.classes, entries.classes);
+        assert!(report.removed.is_empty(), "{:?}", report.removed);
+        assert!(update_entry(&entries, EntryRef { kind: EntryKind::Class, index: 0 }, &cx).is_err());
+    }
+
+    /// vatu calls the lookups of rkrf, so it is added after an rkrf that stands late in the list.
+    #[test]
+    fn update_adds_vatu_after_the_rkrf_whose_lookups_it_calls() {
+        let rkrf = "lookup rakar {\n\tsub ka-deva halant-deva ra-deva by k_ra-deva;\n} rakar;\n";
+        let entries =
+            Features { features: vec![entry("calt", "", false), entry("dlig", "# none", false), entry("rkrf", rkrf, false)], ..Features::default() };
+        let cx = AutoContext::new(vec![glyph("ka-deva", None)], Arc::new(entries.clone())).unwrap();
+        let report = update(&entries, &cx).unwrap();
+        let order = names(&report.features.features);
+        let at = |tag: &str| order.iter().position(|t| *t == tag);
+        assert_eq!(at("vatu"), at("rkrf").map(|i| i + 1), "{order:?}");
+    }
+
+    /// Update Entry touches one entry, so what it writes describes the others as they are.
+    #[test]
+    fn update_entry_reads_the_entries_the_font_has() {
+        let glyphs = ["a", "a.sc", "b", "b.ss01"].iter().map(|n| glyph(n, Some("Lowercase"))).collect();
+        let entries = Features {
+            features: vec![entry("aalt", "", true), entry("ss01", "sub b by b.ss01;", false), entry("ss01", "", true)],
+            ..Features::default()
+        };
+        let cx = AutoContext::new(glyphs, Arc::new(entries.clone())).unwrap();
+        let code = |index: usize| {
+            let updated = update_entry(&entries, EntryRef { kind: EntryKind::Feature, index }, &cx).unwrap();
+            updated.features.get(index).map(|s| s.code.clone()).unwrap_or_default()
+        };
+        // smcp is not in the font: aalt does not name it.
+        assert_eq!(code(0), "feature ss01;\n");
+        // The automatic ss01 takes generated code, not that of the manual one before it.
+        assert_eq!(code(2), "sub b by b.ss01;\n");
     }
 }

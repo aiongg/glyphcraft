@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Annotation",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", annotation: index, position?: [x, y], text?: string (text only; \"\" clears it), width?: number (text only), angle?: degrees (arrow only), diameter?: number (circle only), amend?: true | revision (fold the edit into the add: when the newest undo step is the Add Annotation that made this note, nothing was undone after it and, given a number, the document's revision is still that number, the edit joins that step; with an empty or blank `text` the note is deleted, and folded, the add is gone with it)} change one annotation; give at least one value. An annotation of a type GlyphCraft does not know takes only `position` → {glyph, layer, annotation: index | null (deleted), amended: bool, deleted: bool, selection: {glyph, layer, annotations: [index]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", annotation: index, position?: [x, y], text?: string (text only; \"\" clears it), width?: number (text only), angle?: degrees (arrow only), diameter?: number (circle only), amend?: true | revision (fold the edit into the add: when the newest undo step is the Add Annotation that made this note, nothing was undone after it, the document was not saved since and, given a number, the document's revision is still that number, the edit joins that step; with an empty or blank `text` the note is deleted, and folded, the add is gone with it)} change one annotation; give at least one value. An annotation of a type GlyphCraft does not know takes only `position` → {glyph, layer, annotation: index | null (deleted), amended: bool, deleted: bool, selection: {glyph, layer, annotations: [index]}}",
             has_doc,
             update
         )
@@ -305,7 +305,11 @@ fn update(s: &mut Session, p: &Value) -> Result<Value> {
     let mut amended = false;
     if amend && s.undo_len() == steps.saturating_add(1) {
         // A deleted note takes its add with it; an edited one joins it.
-        s.fold_newest_undo_steps(if delete { 2 } else { 1 })?;
+        if delete {
+            s.withdraw_newest_undo_steps(2)?;
+        } else {
+            s.fold_newest_undo_steps(1)?;
+        }
         amended = true;
     }
     if delete {

@@ -807,3 +807,29 @@ fn save_as_truetype_and_webfont_formats_choose_the_files_of_their_instance() {
     assert!(dir.join("all.otc").is_file());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A variable export to one file writes what the file's extension says or nothing, and a setting named twice is built
+/// once. An instance is found by its name beside a variable font setting of that name.
+#[test]
+fn a_variable_export_to_one_file_matches_its_extension_and_builds_each_setting_once() {
+    let dir = temp("variable-file");
+    let file = dir.join("x.ttf");
+    let mut s = two_masters(&dir, TWO_MASTERS);
+    for containers in [json!(["woff2"]), json!(["plain", "woff2"])] {
+        assert!(s.execute("file.exportVariable", &json!({ "destination": file, "containers": containers })).is_err());
+    }
+    let setting =
+        "instances = (\n{\ncustomParameters = (\n{\nname = \"Webfont Formats\";\nvalue = (\nWOFF2\n);\n}\n);\nname = Regular;\ntype = variable;\n},";
+    let mut s = two_masters(&dir, &TWO_MASTERS.replacen("instances = (", setting, 1));
+    let e = s.execute("file.exportVariable", &json!({ "destination": file })).unwrap_err().to_string();
+    assert!(e.contains("Webfont Formats"), "{e}");
+    let e = s.execute("font.compile", &json!({ "formats": ["variable"], "destination": file })).unwrap_err().to_string();
+    assert!(e.contains("Webfont Formats"), "{e}");
+    assert!(!file.exists());
+
+    let r = run(&mut s, "file.exportVariable", json!({ "settings": ["Regular", "Regular"], "timestamp": 0 }));
+    assert_eq!(r["fonts"].as_array().unwrap().len(), 1, "{r}");
+    let r = run(&mut s, "font.compile", json!({ "formats": ["ttf"], "instances": ["Regular"], "timestamp": 0 }));
+    assert_eq!(r["fonts"][0]["source"], "instance", "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -13,6 +13,8 @@
 //!    (`glyphcraft_features::auto::update`), unless the target's Update Features parameter is
 //!    off or DisableAllAutomaticBehaviour on; Update adds no entry here. Then the instance parameters (Add, Replace and Remove
 //!    Classes, Prefixes and Features).
+//!    A UFO master with a feature file of its own compiles that file, and a variable font the
+//!    masters' files merged (`glyphcraft_features::per_master`).
 //! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`).
 //! 3. The first pass (`glyphcraft_fea::first_pass`): `GSUB` alone, the code's language systems
 //!    and the features it declares with or without an `# Automatic Code` marker.
@@ -32,15 +34,18 @@
 //! values are applied after the table builders (`crate::layout_tables`).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use glyphcraft_fea::{CompileRequest, Compiled as FeaCompiled, Diagnostic, GlyphOrder, Severity};
 use glyphcraft_features::implicit::{ImplicitRequest, generated};
 use glyphcraft_features::marks::contextual as contextual_marks;
 use glyphcraft_features::marks::{MarkLimits, MarkRequest};
 use glyphcraft_features::optical::BoundsTarget;
+use glyphcraft_features::per_master::{self, MasterCode};
 use glyphcraft_features::{
     EntryDiagnostic, EntryKind, FEATURE_WRITERS_KEY, KernRequest, MasterValues, SourceMap, Target, append_tags, unknown_writers,
 };
+use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
@@ -131,10 +136,16 @@ pub struct OtherMaster<'a> {
 }
 
 /// What a variable font's layout stage reads beyond the origin: the masters and their model,
-/// the other masters' glyphs for their anchors, and the alternate layers' feature variations.
+/// the other masters' glyphs and each glyph's sources for the anchors, and the alternate layers'
+/// feature variations.
 pub struct VariableLayout<'a> {
     pub layout: &'a glyphcraft_features::var_layout::VarLayout,
     pub masters: Vec<OtherMaster<'a>>,
+    pub designspace: &'a glyphcraft_interp::Designspace,
+    /// The sources of each glyph of the source font, by name.
+    pub glyph_sources: &'a std::collections::HashMap<String, glyphcraft_interp::GlyphSources>,
+    /// Where glyphs have intermediate layers, in the order of `layout`'s intermediate locations.
+    pub locations: Vec<glyphcraft_interp::Location>,
     pub alternates: Option<&'a crate::var::featvar::AlternateRules>,
     /// The first name ID above the axis, instance and `STAT` names, which are allocated before
     /// the layout stage as fontc allocates them: the code's own names start at or above it.
@@ -183,25 +194,13 @@ fn entries(input: &LayoutInput, font: &Font, opts: &LayoutOptions, warnings: &mu
     {
         let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();
         match glyphcraft_features::auto::AutoContext::from_font(font, data, Some(&names))
-            .and_then(|cx| glyphcraft_features::auto::update(&entries, &cx))
+            .and_then(|cx| glyphcraft_features::auto::refresh(&entries, &cx))
         {
-            Ok(report) => entries = refreshed(&entries, report.features),
+            Ok(report) => entries = report.features,
             Err(e) => warnings.push(format!("the automatic feature code was compiled as stored: it could not be regenerated: {e}")),
         }
     }
     glyphcraft_features::params::apply_instance_params(&entries, &resolved.params).map_err(|e| request_error(e.to_string()))
-}
-
-/// `updated` without the entries Update added: at export only the entries the font has are
-/// regenerated.
-fn refreshed(stored: &Features, mut updated: Features) -> Features {
-    let keep = |list: &mut Vec<glyphcraft_model::Snippet>, stored: &[glyphcraft_model::Snippet]| {
-        list.retain(|e| stored.iter().any(|s| s.name == e.name));
-    };
-    keep(&mut updated.prefixes, &stored.prefixes);
-    keep(&mut updated.classes, &stored.classes);
-    keep(&mut updated.features, &stored.features);
-    updated
 }
 
 /// A tag's four bytes, padded with spaces.
@@ -239,7 +238,21 @@ fn describe(entries: &Features, d: &EntryDiagnostic) -> String {
 pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<LayoutTables, CompileError> {
     let resolved = input.resolved;
     let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();
-    let glyph_order = GlyphOrder::new(names.clone()).map_err(|d| CompileError::Features(vec![EntryDiagnostic { place: None, diagnostic: d }]))?;
+    let mut glyph_order = GlyphOrder::new(names.clone()).map_err(|d| CompileError::Features(vec![EntryDiagnostic { place: None, diagnostic: d }]))?;
+    // The code may name a glyph by its production name, and by its CID in a CID-keyed font.
+    glyph_order = glyph_order.with_production_names(input.order.iter().filter_map(|g| g.production_name.as_deref().map(|p| (g.name.as_str(), p))));
+    match input.font.map(CidFont::read) {
+        Some(Ok(Some(cid))) => {
+            let cids = cid.cid_map();
+            let sources = input.edits.source_names();
+            glyph_order = glyph_order.with_cids(names.iter().filter_map(|n| {
+                let source = sources.get(n.as_str()).copied().unwrap_or(n.as_str());
+                cids.get(source).map(|&c| (n.as_str(), c))
+            }));
+        }
+        Some(Err(e)) => warnings.push(format!("the feature code cannot name glyphs by CID: the CID-keyed data cannot be read: {e}")),
+        _ => {}
+    }
 
     // Steps 1 and 2: the assembled code, when the source has any.
     let mut entries = Features::default();
@@ -254,13 +267,39 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         None => Vec::new(),
     };
-    if let Some(font) = input.font.filter(|f| !f.features.is_empty() || !optical.is_empty()) {
+    // The masters of a designspace may have feature files of their own.
+    let own_code = input.font.and_then(|font| {
+        let code = match input.variable {
+            Some(variable) => {
+                let merged = per_master::merge(font, variable.layout);
+                warnings.extend(merged.warnings);
+                merged.code?
+            }
+            None => {
+                let master = font.master(&resolved.master).ok()?;
+                match per_master::master_code(font, master) {
+                    MasterCode::Own(code) => code.to_string(),
+                    MasterCode::Outdated => {
+                        warnings.push(per_master::outdated_warning(master));
+                        return None;
+                    }
+                    MasterCode::Shared => return None,
+                }
+            }
+        };
+        let mut font = font.clone();
+        font.features = Arc::new(per_master::features_of(&code));
+        Some(font)
+    });
+    if let Some(font) = own_code.as_ref().or(input.font).filter(|f| !f.features.is_empty() || !optical.is_empty()) {
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;
                 crate::info::expand_feature_labels(font, resolved, &mut entries, warnings);
                 glyphcraft_features::optical::add_missing(&mut entries, optical);
-                let mut values = MasterValues::new(font, data, &resolved.master).map_err(|e| request_error(e.to_string()))?;
+                let mut values = MasterValues::new(font, data, &resolved.master)
+                    .map_err(|e| request_error(e.to_string()))?
+                    .with_anchors(crate::marks::token_anchors(font, data, &resolved.params));
                 if let Some((axes, location)) = input.feature_axes {
                     values = values.with_feature_axes(axes.clone(), location.clone());
                 }
@@ -363,7 +402,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
             (Some(font), Some(index)) => {
                 let has_kerning = [Direction::Ltr, Direction::Rtl, Direction::Vertical]
                     .into_iter()
-                    .any(|d| index.table(d, &resolved.master).is_ok_and(|t| t.pairs().next().is_some()));
+                    .any(|d| index.table(d, &resolved.master).is_ok_and(|t| t.pairs().next().is_some()))
+                    // The index holds no pair of a group only this master has.
+                    || glyphcraft_interp::kern_groups::own_kern_groups(font, &resolved.master).is_some();
                 has_kerning.then(|| KernRequest {
                     font,
                     index,
@@ -379,8 +420,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
             _ => None,
         };
         let systems: Vec<(String, String)> = first.language_systems.iter().map(|(s, l)| (s.to_string(), l.to_string())).collect();
-        let others = input.variable.map_or(&[][..], |v| v.masters.as_slice());
-        let mark_input = crate::marks::input(input.font, input.data, resolved, input.order, systems, others, warnings);
+        let mark_input = crate::marks::input(input.font, input.data, resolved, input.order, &sources, systems, input.variable, warnings);
         let any_anchor = mark_input.glyphs.iter().any(|g| g.anchors.iter().any(|m| !m.anchors.is_empty()));
         let mark_tags = match input.font {
             Some(font) => crate::marks::tags(font, &resolved.master, any_anchor, &declared, warnings),
@@ -389,7 +429,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         let mut mark_request =
             MarkRequest { input: &mark_input, master: &resolved.master, tags: mark_tags, limits: MarkLimits::default(), gsub: first.gsub.as_deref() };
         // Contextual anchors (M8.21): the mark writer's features become code appended to the file;
-        // in a variable font with an anchor value per master (H2.ot.5).
+        // in a variable font with an anchor value per source (H2.ot.5).
         if let Some(font) = input.font.filter(|_| opts.gpos) {
             let pairs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), sources.get(n.as_str()).copied().unwrap_or(n.as_str()))).collect();
             let classes = contextual_marks::classes_in(&files);
@@ -403,13 +443,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         if let Some(found) = &contextual {
             mark_request.tags = found.tags_left(mark_request.tags);
         }
-        // A variable font's mark positions: the writer runs for each other master too.
-        let other_marks: Vec<MarkRequest> = input
-            .variable
-            .map(|v| v.layout.masters().iter().skip(1).map(|m| MarkRequest { master: &m.id, ..mark_request }).collect())
-            .unwrap_or_default();
-        let master_marks = input.variable.map(|v| (v.layout, other_marks.as_slice()));
-        let implicit = generated(&ImplicitRequest { kern: kern_request.as_ref(), marks: Some(&mark_request), master_marks });
+        let variable = input.variable.map(|v| v.layout);
+        let implicit = generated(&ImplicitRequest { kern: kern_request.as_ref(), marks: Some(&mark_request), variable });
         warnings.extend(implicit.warnings);
         generated_lookups = implicit.lookups;
         generated_lookups.axes = input.variable.map(|v| v.layout.axes().to_vec()).unwrap_or_default();

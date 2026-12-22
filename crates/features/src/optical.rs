@@ -15,7 +15,8 @@
 //! - [`add_missing`] leaves a feature out when the font's code already writes it.
 //!
 //! A glyph without outlines or components (a space) takes no global offset; a guide still gives
-//! it a bound. A bound outside a value record's 16-bit range leaves the glyph out with a warning.
+//! it a bound. A bound outside a value record's 16-bit range leaves the glyph out with a warning,
+//! and so does a glyph name the feature syntax cannot write.
 
 use std::fmt::Write as _;
 
@@ -23,7 +24,7 @@ use glyphcraft_model::guide_follow::placed_x;
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Features, Font, Guide, Layer, Master, Snippet};
 
-use crate::auto::MAX_GENERATED_BYTES;
+use crate::auto::{MAX_GENERATED_BYTES, is_writable};
 use crate::fea_variable::FeatureAxes;
 
 /// The master parameter that holds the global offsets.
@@ -148,6 +149,12 @@ pub fn bounds_features(font: &Font, glyphs: &[(&str, &str)], target: BoundsTarge
             warnings.push(format!("the optical bounds of {name} were left out: one is beyond {MAX_BOUND} units"));
             continue;
         };
+        if !is_writable(name) {
+            if lefts.iter().chain(&rights).any(|&v| v != 0) {
+                warnings.push(format!("the optical bounds of {name} were left out: its name cannot be written in feature code"));
+            }
+            continue;
+        }
         let written = value_text(&lefts, axes.as_ref()).and_then(|l| Ok((l, value_text(&rights, axes.as_ref())?)));
         match written {
             Ok((l, r)) => {

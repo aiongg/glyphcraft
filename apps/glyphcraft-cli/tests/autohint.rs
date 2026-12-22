@@ -68,12 +68,10 @@ fn autohint_writes_a_hinted_copy_and_never_changes_the_input() {
     assert!(stdout.lines().any(|l| l.starts_with("l ")), "{stdout}");
     assert!(!elsewhere.exists());
 
-    // A compiled font can be analysed, not hinted in place of its source.
-    let (code, _, stderr) = cli(&["autohint", &ttf]);
-    assert_eq!(code, 3, "{stderr}");
-    assert!(stderr.contains("--report-only"), "{stderr}");
-    let (code, _, stderr) = cli(&["autohint", &ttf, "--report-only"]);
-    assert_eq!(code, 0, "{stderr}");
+    // A compiled TrueType font after a source would get the PostScript autohinter: it is refused.
+    let (code, _, stderr) = cli(&["autohint", &source, &ttf, "--output-dir", &dir.join("mixed").to_string_lossy()]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("TrueType outlines"), "{stderr}");
 
     // Unknown glyphs in the selection are warnings, as in the reference tool.
     let (code, _, stderr) = cli(&["autohint", &source, "--report-only", "--glyphs", "l,nope"]);
@@ -187,6 +185,72 @@ fn autohint_hints_with_the_override_sets_beside_each_input() {
     let (code, _, _) = cli(&["autohint", &font, "--fontinfo-file", &moved.to_string_lossy()]);
     assert_ne!(code, 0, "a glyph set without its FDDict is refused");
     assert!(!dir.join("T.autohinted.ufo").exists());
+}
+
+#[test]
+fn autohint_takes_the_overlap_options_for_a_variable_cff2_font() {
+    use glyphcraft_engine::model::Axis;
+    let dir = scratch("cff2-overlap");
+    let source = two_master_source(&dir);
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source})).unwrap();
+    s.edit("axis", |font| {
+        font.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        for (master, wght) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
+            master.location = vec![wght];
+        }
+        // The other glyphs draw the same in both masters.
+        for i in 0..font.glyphs.len() {
+            if let Some(mut g) = font.glyphs.get_mut_at(i) {
+                if g.name == "t" || g.name == "l" {
+                    continue;
+                }
+                let shapes = g.layer("m01").map(|l| l.shapes.clone()).unwrap_or_default();
+                if let Some(bold) = g.layer_mut("m02") {
+                    bold.shapes = shapes;
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let font = dir.join("VF.otf");
+    s.execute("file.exportVariable", &json!({"outlines": "cff2", "destination": font, "timestamp": 0})).unwrap();
+    let font = font.to_string_lossy().into_owned();
+    let output = dir.join("Out.otf").to_string_lossy().into_owned();
+    for options in [&[][..], &["--force-overlap"][..], &["--overlap-glyphs", "t"][..], &["--force-no-overlap"][..], &["--loose-overlap-mapping"][..]]
+    {
+        let mut args = vec!["autohint", font.as_str(), "-o", output.as_str(), "--json"];
+        args.extend_from_slice(options);
+        let (code, stdout, stderr) = cli(&args);
+        assert_eq!(code, 0, "{options:?}: {stderr}");
+        let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+        assert!(line["result"]["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "t"), "{options:?}: {line}");
+        assert!(Path::new(&output).exists(), "{options:?}");
+        std::fs::remove_file(&output).unwrap();
+    }
+    let (code, _, stderr) = cli(&["autohint", &font, "-o", &output, "--force-overlap", "--loose-overlap-mapping"]);
+    assert_eq!(code, 2, "one option of the overlap group: {stderr}");
+    assert!(!Path::new(&output).exists());
+}
+
+#[test]
+fn a_second_run_on_the_processed_layer_hints_nothing_unless_all() {
+    let dir = scratch("write-layer");
+    let font = ufo(&dir);
+    let hinted = |more: &[&str]| {
+        let mut args = vec!["autohint", font.as_str(), "--in-place", "--json", "--write-layer", "processed"];
+        args.extend_from_slice(more);
+        let (code, stdout, stderr) = cli(&args);
+        assert_eq!(code, 0, "{stderr}");
+        let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+        line["result"]["hinted"].as_array().unwrap().len()
+    };
+    let before = std::fs::read_to_string(Path::new(&font).join("glyphs/l.glif")).unwrap();
+    assert_eq!(hinted(&[]), 2);
+    assert_eq!(hinted(&[]), 0);
+    assert_eq!(hinted(&["--all"]), 2);
+    assert_eq!(std::fs::read_to_string(Path::new(&font).join("glyphs/l.glif")).unwrap(), before, "the default layer is as it was");
 }
 
 /// A source with two masters whose `t` is a cross of two overlapping bars and whose `l` is a
@@ -321,4 +385,77 @@ fn autohint_hints_the_charstrings_of_a_compiled_cff_font() {
     let (code, _, stderr) = cli(&["autohint", &otf, "--overlap-glyphs", "l", "-o", &listed.to_string_lossy()]);
     assert_eq!(code, 0, "{stderr}");
     assert!(listed.exists());
+}
+
+#[test]
+fn autohint_hints_the_glyphs_of_a_compiled_truetype_font() {
+    let dir = scratch("ttf");
+    let (_, ttf) = fixtures(&dir);
+    let before = std::fs::read(&ttf).unwrap();
+
+    let (code, stdout, stderr) = cli(&["autohint", &ttf, "--json", "--tt-options", "--hinting-limit=100 --adjust-subglyphs"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let output = dir.join("Src.autohinted.ttf");
+    assert_eq!((&line["output"], &line["written"], &line["hinter"]), (&json!(output.to_string_lossy()), &json!(true), &json!("truetype")), "{line}");
+    let l = line["result"]["hinted"].as_array().unwrap().iter().find(|h| h["glyph"] == "l").unwrap();
+    assert!(l["instructions"].as_u64() > Some(0), "{line}");
+    assert_eq!(line["result"]["ignoredOptions"], json!(["adjust-subglyphs"]));
+    assert_eq!(std::fs::read(&ttf).unwrap(), before, "the input is left as it was");
+    assert_ne!(std::fs::read(&output).unwrap(), before);
+
+    // --report-only writes nothing; selectors work as for a source.
+    let elsewhere = dir.join("Other.ttf");
+    let (code, stdout, stderr) = cli(&["autohint", &ttf, "--report-only", "-o", &elsewhere.to_string_lossy(), "--glyphs", "l"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.lines().any(|l| l == "l"), "{stdout}");
+    assert!(!elsewhere.exists());
+
+    // Options that cannot be read refuse the run.
+    let (code, _, stderr) = cli(&["autohint", &ttf, "-o", &elsewhere.to_string_lossy(), "--tt-options", "--frobnicate"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("frobnicate"), "{stderr}");
+    assert!(!elsewhere.exists());
+
+    // The TrueType autohinter does not take a CFF font.
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": dir.join("Src.glyphcraft")})).unwrap();
+    let otf = dir.join("Src.otf");
+    s.execute("file.exportStatic", &json!({"destination": otf, "outlines": "cff", "autohint": false, "timestamp": 0})).unwrap();
+    let (code, _, stderr) = cli(&["autohint", &otf.to_string_lossy(), "--tt-options", "--hinting-limit=100"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("PostScript outlines"), "{stderr}");
+}
+
+#[test]
+fn autohint_writes_a_type_1_font_as_a_hinted_bare_cff_table() {
+    let dir = scratch("type1");
+    let zeros = format!("{}\n", "0".repeat(64)).repeat(8);
+    // A stem 80 wide and 700 high, in the plain-text form the reader takes after `eexec`.
+    let text = format!(
+        "%!PS-AdobeFont-1.0: HintTest-Regular 001.000\n11 dict begin\n/FontName /HintTest-Regular def\n/PaintType 0 def\n\
+/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding StandardEncoding def\n\
+/FontBBox {{0 0 700 700}} readonly def\ncurrentdict end\n%currentfile eexec\n\
+dup\n/Private 9 dict dup begin\n/RD{{string currentfile exch readstring pop}}executeonly def\n/ND{{noaccess def}}executeonly def\n\
+/NP{{noaccess put}}executeonly def\n/BlueValues [-10 0 700 710] def\n/StdHW [80] def\n/StdVW [80] def\n/lenIV 4 def\n\
+/Subrs 1 array\ndup 0 ## RD {{ return }} NP\nND\n2 index /CharStrings 2 dict dup begin\n\
+/.notdef ## RD {{ 0 500 hsbw endchar }} ND\n\
+/A ## RD {{ 0 280 hsbw 100 0 rmoveto 80 0 rlineto 0 700 rlineto -80 0 rlineto closepath endchar }} ND\n\
+end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmark currentfile closefile\n{zeros}cleartomark\n"
+    );
+    let pfa = dir.join("T.pfa");
+    std::fs::write(&pfa, &text).unwrap();
+    let input = pfa.to_string_lossy().into_owned();
+
+    let (code, _, stderr) = cli(&["autohint", &input, "--in-place"]);
+    assert_ne!(code, 0, "a Type 1 font cannot be written: {stderr}");
+    assert_eq!(std::fs::read_to_string(&pfa).unwrap(), text);
+
+    let (code, stdout, stderr) = cli(&["autohint", &input, "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let output = dir.join("T.autohinted.cff");
+    assert_eq!(line["output"], json!(output.to_string_lossy()), "{line}");
+    assert_eq!(std::fs::read(&output).unwrap()[..2], [1, 0]);
+    assert!(line["result"]["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "A"), "{line}");
 }

@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{Font, Glyph, glyph_props};
 
-use crate::control::{ControlInstructions, StyleForm, StyleLine};
+use crate::control::{ControlInstructions, GlyphNames, StyleForm, StyleLine};
 use crate::settings::glyph_data;
 use crate::{HintSettings, MAX_TT_ZONES, TtAutohintOptions, TtZone};
 
@@ -187,6 +187,9 @@ pub struct Styles {
     /// The horizontal TT stems (indexes into the settings' list) the control instructions'
     /// `width` form gives a group's glyphs, in place of the master's.
     widths: BTreeMap<usize, Vec<usize>>,
+    /// The first stem the `width` form appended: from there on every stem belongs to one group, or to
+    /// none when a later line replaced it.
+    first_width: Option<usize>,
 }
 
 impl Styles {
@@ -218,7 +221,7 @@ impl Styles {
     /// The horizontal TT stems of a glyph of `group`: the control instructions' widths for the
     /// group when there are any, else `stems`; vertical stems stay as they are.
     pub fn stems_of(&self, group: usize, settings: &HintSettings, stems: Vec<usize>) -> Vec<usize> {
-        let others = |i: &usize| !self.widths.iter().any(|(g, w)| *g != group && w.contains(i));
+        let others = |i: &usize| self.first_width.is_none_or(|first| *i < first);
         let Some(widths) = self.widths.get(&group) else { return stems.into_iter().filter(others).collect() };
         let vertical = |i: &usize| settings.tt_stems.get(*i).is_some_and(|s| !s.horizontal);
         stems.into_iter().filter(vertical).chain(widths.iter().copied()).collect()
@@ -231,6 +234,7 @@ impl Styles {
     /// when they give no zone, the glyphs stay with their script. A line that cannot act is warned
     /// about, with its line number.
     pub(crate) fn apply_control(&mut self, font: &Font, settings: &mut HintSettings, control: &ControlInstructions, warnings: &mut Vec<String>) {
+        let mut glyph_names = GlyphNames::new(font);
         let keys: Vec<Option<StyleKey>> = control
             .styles
             .iter()
@@ -243,7 +247,7 @@ impl Styles {
             })
             .collect();
         // The style of each glyph an `@` line names, and the feature styles in order of their first such line.
-        let mut chosen: BTreeMap<&str, StyleKey> = BTreeMap::new();
+        let mut chosen: BTreeMap<String, StyleKey> = BTreeMap::new();
         let mut features: Vec<(StyleKey, usize)> = Vec::new();
         for (s, key) in control.styles.iter().zip(&keys) {
             let (Some(key), StyleForm::Glyphs(names)) = (key, &s.form) else { continue };
@@ -251,8 +255,8 @@ impl Styles {
                 features.push((key.clone(), s.line));
             }
             for name in names {
-                if font.glyph(name).is_some() {
-                    chosen.insert(name.as_str(), key.clone());
+                if let Some(name) = glyph_names.find(name) {
+                    chosen.insert(name, key.clone());
                 } else {
                     warnings.push(format!("control instructions, line {}: there is no glyph `{name}`", s.line));
                 }
@@ -262,7 +266,7 @@ impl Styles {
         for (key, line) in features {
             let StyleKey::Feature(script, feature) = &key else { continue };
             let glyphs: Vec<(Class, String)> =
-                chosen.iter().filter(|(_, k)| **k == key).map(|(n, _)| (Class::Caseless, (*n).to_string())).take(MAX_LETTERS).collect();
+                chosen.iter().filter(|(_, k)| **k == key).map(|(n, _)| (Class::Caseless, n.clone())).take(MAX_LETTERS).collect();
             match self.feature_group(font, settings, *script, feature, &glyphs) {
                 Some(group) => {
                     made.insert(key.clone(), group);
@@ -281,7 +285,7 @@ impl Styles {
         };
         for (name, key) in &chosen {
             if let Some(group) = group_of(key) {
-                self.assigned.insert((*name).to_string(), group);
+                self.assigned.insert(name.clone(), group);
             }
         }
         for (s, key) in control.styles.iter().zip(&keys) {
@@ -297,6 +301,7 @@ impl Styles {
             }
             let style = if s.feature == "dflt" { s.script.clone() } else { format!("{} {}", s.script, s.feature) };
             let first = settings.tt_stems.len();
+            self.first_width = self.first_width.or(Some(first));
             for (i, size) in sizes.iter().enumerate() {
                 let name = format!("autohint {style} width {}", i.saturating_add(1));
                 settings.tt_stems.push(crate::TtStem { name, horizontal: true, size: f64::from(*size), ..Default::default() });
@@ -651,6 +656,41 @@ fn zone(name: String, m: &Measured) -> TtZone {
     TtZone { name, position: flat, size: if size == 0.0 { one } else { size }, ..TtZone::default() }
 }
 
+/// The letters the Latin zones are measured on ([`measured_zones`]): the name of the zone, its
+/// side and the letters that end there. The x-height and cap-height letters are those the
+/// ttfautohint manual lists.
+const LATIN_ZONES: [(&str, bool, &[char]); 5] = [
+    ("baseline", false, &['H', 'E', 'Z', 'O', 'C', 'S', 'x', 'z', 'o', 'e', 's', 'c', 'n', 'r']),
+    ("xHeight", true, &['u', 'v', 'x', 'z', 'o', 'e', 's', 'c']),
+    ("capHeight", true, &['T', 'H', 'E', 'Z', 'O', 'C', 'Q', 'S']),
+    ("ascender", true, &['b', 'd', 'f', 'h', 'k', 'l']),
+    ("descender", false, &['g', 'j', 'p', 'q', 'y']),
+];
+
+/// The TT zones of a font that states none, such as a compiled one: the baseline, x-height, cap
+/// height, ascender and descender of its Latin letters on `master`, each from the median flat edge
+/// to the median round edge of the largest cluster of its letters. A zone without a drawn letter
+/// is left out, and so is one whose edges lie in an earlier zone of its side (ascenders as tall as
+/// the capitals). [`crate::prepare_settings`] adds the zones of the other scripts.
+pub fn measured_zones(font: &Font, master: &str) -> Vec<TtZone> {
+    let mut out: Vec<TtZone> = Vec::new();
+    for (name, top, list) in LATIN_ZONES {
+        let names: Vec<&String> = list
+            .iter()
+            .filter_map(|c| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(*c))))
+            .filter(|g| g.layer(master).is_some_and(|l| !l.shapes.is_empty()))
+            .map(|g| &g.name)
+            .collect();
+        let Some(largest) = clusters(font, master, &names, top).into_iter().max_by_key(|c| c.letters.len()) else { continue };
+        let Some(at) = edges(font, master, &largest.letters, top) else { continue };
+        let measured = Measured { top, main: at, here: at, letters: largest.letters.len(), class: Class::Caseless };
+        if held(&out, 0.0, &measured).is_none() {
+            out.push(zone(name.to_string(), &measured));
+        }
+    }
+    out
+}
+
 /// What [`measure_scripts`] adds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ScriptZones {
@@ -715,7 +755,7 @@ pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use glyphcraft_model::{Path, Shape};
+    use glyphcraft_model::{Node, NodeKind, Path, Shape};
 
     use super::*;
     use crate::tt_testfont as tt;
@@ -739,6 +779,42 @@ mod tests {
             font.glyph_mut(&name).unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 450.0, *height))];
         }
         font
+    }
+
+    #[test]
+    fn latin_zones_are_measured_on_the_letters_that_end_there() {
+        let ends =
+            |font: &Font| -> Vec<(String, f64, f64)> { measured_zones(font, "m01").into_iter().map(|z| (z.name, z.position, z.size)).collect() };
+        let zone = |name: &str, position: f64, size: f64| (name.to_string(), position, size);
+        assert!(ends(&Font::new("Empty")).is_empty(), "no letter is drawn");
+
+        // Flat letters give zones one unit high; `z` is an outlier the cluster leaves out.
+        let font = boxes(&[('x', 500.0), ('v', 500.0), ('z', 600.0), ('H', 700.0), ('l', 740.0)]);
+        assert_eq!(
+            ends(&font),
+            [zone("baseline", 0.0, -1.0), zone("xHeight", 500.0, 1.0), zone("capHeight", 700.0, 1.0), zone("ascender", 740.0, 1.0)]
+        );
+
+        // A round letter gives the overshoot; ascenders as tall as the capitals share their zone.
+        let mut font = boxes(&[('x', 500.0), ('o', 0.0), ('H', 700.0), ('l', 700.0), ('p', 500.0)]);
+        let off = |x, y| Node::new(x, y, NodeKind::OffCurve);
+        let on = |x, y| Node::new(x, y, NodeKind::QCurve);
+        let ring = vec![
+            off(500.0, -12.0),
+            on(500.0, 250.0),
+            off(500.0, 512.0),
+            on(250.0, 512.0),
+            off(0.0, 512.0),
+            on(0.0, 250.0),
+            off(0.0, -12.0),
+            on(250.0, -12.0),
+        ];
+        font.glyph_mut("o").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::new(true, ring))];
+        font.glyph_mut("p").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, -210.0, 450.0, 500.0))];
+        assert_eq!(
+            ends(&font),
+            [zone("baseline", 0.0, -12.0), zone("xHeight", 500.0, 12.0), zone("capHeight", 700.0, 1.0), zone("descender", -210.0, -1.0)]
+        );
     }
 
     fn name_of(font: &Font, c: char) -> String {
@@ -967,6 +1043,25 @@ mod tests {
         assert!(!widths(&x, 0).contains(&40.0), "the script's other glyphs keep their stems");
         assert!(m.warnings.iter().any(|w| w.contains("line 3") && w.contains("onum")), "{:?}", m.warnings);
         assert_eq!(m.warnings.len(), 1, "{:?}", m.warnings);
+    }
+
+    /// A later `width` line for a script replaces the earlier one everywhere: its stems fall to no
+    /// other script either.
+    #[test]
+    fn a_replaced_width_line_gives_its_stems_to_no_glyph() {
+        let font = boxes(&[('x', 500.0), ('o', 500.0), ('п', 550.0), ('н', 550.0), ('т', 550.0)]);
+        let (x, cyr) = (name_of(&font, 'x'), name_of(&font, 'п'));
+        let options = TtAutohintOptions::default();
+        let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+        let control = crate::control::parse("latn dflt width 40\nlatn dflt width 60").unwrap();
+        let m = crate::prepare_settings_with(&font, &mut settings, &options, &control);
+        let sizes = |name: &str| -> Vec<f64> {
+            let GlyphStyle::Group(group) = m.styles.of(&font, name, &options) else { panic!("{name} is hinted") };
+            let stems = m.styles.stems_of(group, &settings, settings.tt_stems_for(&font, name));
+            stems.iter().filter_map(|i| settings.tt_stems.get(*i)).filter(|s| s.horizontal).map(|s| s.size).collect()
+        };
+        assert_eq!(sizes(&x), [60.0]);
+        assert!(!sizes(&cyr).is_empty() && sizes(&cyr).iter().all(|s| ![40.0, 60.0].contains(s)), "{:?}", sizes(&cyr));
     }
 
     /// Outside the hint set range the origin of a stem in no zone is placed as at the range's end,

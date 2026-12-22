@@ -59,7 +59,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "iColor",
             [],
             None,
-            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other colour kind it had is replaced and it takes its master layer's width → {glyph, layer, master, kind: \"iColor\", label, size, width}",
+            "{glyph: name, layer: id (not a master layer), size?: int 1 to 4096 pixels per em (default: the layer's size if it is an iColor layer, else 128)} make the layer an iColor layer, one bitmap at that size for the sbix table; any other colour kind it had is replaced and it takes its master layer's width; a new size for an iColor layer scales its image as layer.setIColorSize does → {glyph, layer, master, kind: \"iColor\", label, size, width}",
             has_doc,
             convert_to_icolor
         )
@@ -164,6 +164,7 @@ fn convert_to_icolor(s: &mut Session, v: &Value) -> Result<Value> {
             (None, Some(ColorLayerKind::IColor(size))) if ICOLOR_SIZES.contains(&size) => size,
             (None, _) => DEFAULT_ICOLOR_SIZE,
         };
+        resize_image(&p, layer, size)?;
         convert(layer, master, ColorLayerKind::IColor(size));
         Ok(())
     })
@@ -173,23 +174,30 @@ fn set_icolor_size(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layer.setIColorSize", v)?;
     let size = icolor_size(&p)?.ok_or_else(|| p.bad("`size` is required"))?;
     edit_color_layer(s, &p, "Set iColor Size", |layer, _| {
-        let old = expect_kind(&p, layer, "an iColor layer", |k| matches!(k, ColorLayerKind::IColor(_)))?;
-        if let ColorLayerKind::IColor(old) = old
-            && ICOLOR_SIZES.contains(&old)
-            && old != size
-            && let Some(image) = layer.info.image.as_ref()
-        {
-            let transform = rescale(image.transform, f64::from(old) / f64::from(size));
-            if !scale_in_range(&transform) {
-                return Err(p.bad(format!("at {size} pixels per em the image would be scaled to 0 or beyond ±{MAX_COORDINATE}")));
-            }
-            if let Some(image) = layer.info.image.as_mut() {
-                image.transform = transform;
-            }
-        }
+        expect_kind(&p, layer, "an iColor layer", |k| matches!(k, ColorLayerKind::IColor(_)))?;
+        resize_image(&p, layer, size)?;
         layer.info.attrs = layers::with_kind(&layer.info.attrs, Some(ColorLayerKind::IColor(size)));
         Ok(())
     })
+}
+
+/// Scales the image of an iColor layer about its bottom-left corner for the new size `size`, so it stays at
+/// unitsPerEm ÷ size units per pixel. A layer that is not an iColor layer keeps its image as it is.
+fn resize_image(p: &Params, layer: &mut Layer, size: u16) -> Result<()> {
+    if let Some(ColorLayerKind::IColor(old)) = layers::kind(layer)
+        && ICOLOR_SIZES.contains(&old)
+        && old != size
+        && let Some(image) = layer.info.image.as_ref()
+    {
+        let transform = rescale(image.transform, f64::from(old) / f64::from(size));
+        if !scale_in_range(&transform) {
+            return Err(p.bad(format!("at {size} pixels per em the image would be scaled to 0 or beyond ±{MAX_COORDINATE}")));
+        }
+        if let Some(image) = layer.info.image.as_mut() {
+            image.transform = transform;
+        }
+    }
+    Ok(())
 }
 
 fn set_icolor_image(s: &mut Session, v: &Value) -> Result<Value> {

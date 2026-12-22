@@ -9,7 +9,7 @@
 //!
 //! | Piece | Shape |
 //! |---|---|
-//! | Each segment | The area between its two offset curves (kurbo's offset curves) |
+//! | Each segment | The area between its two offset curves (kurbo's offset curves); a curve that turns tighter than the pen reaches is stroked in stretches, each united on its own first |
 //! | Each corner, outer side | Miter (bevel beyond [`MITER_LIMIT`]), bevel, or a round sector |
 //! | Each corner, inner side, round full join | A round fillet of half the stroke width |
 //! | Each end of an open path | Butt (none), round, square, round inset, axis-aligned |
@@ -26,8 +26,9 @@ use std::f64::consts::PI;
 use glyphcraft_geom::{Affine, BezPath, CubicBez, Line, ParamCurve, PathEl, Point, Shape, Vec2};
 use kurbo::{ParamCurveArclen, PathSeg};
 
+use crate::contour::unit_roots;
 pub use crate::stroker::MITER_LIMIT;
-use crate::stroker::{Bez, CapShape, Fit, arc, cap_edge, cut_normal, miter_tip, offset_piece, to_cut};
+use crate::stroker::{Bez, CapShape, Fit, arc, cap_edge, cut_normal, folds, miter_tip, offset_piece, to_cut, turn_stretches, unit};
 use crate::{PathOpError, check, union};
 
 /// Widest stroke, in font units, either way.
@@ -42,15 +43,15 @@ pub const MAX_STROKE_SEGMENTS: usize = 10_000;
 pub const STROKE_TOLERANCE: f64 = 0.05;
 
 /// Accuracy of arc-length measures when an end is trimmed.
-const ARCLEN_ACCURACY: f64 = 1e-3;
+pub(crate) const ARCLEN_ACCURACY: f64 = 1e-3;
 /// A corner whose wedge would be narrower than this, in units, is no corner.
-const JOIN_GAP: f64 = 1e-3;
+pub(crate) const JOIN_GAP: f64 = 1e-3;
 /// An axis-aligned cut more than this many half stroke widths from the butt line falls back to
 /// a butt end: the path ends nearly along the forced axis.
-const MAX_CAP_SLANT: f64 = 10.0;
+pub(crate) const MAX_CAP_SLANT: f64 = 10.0;
 /// A round full join gets no inner fillet when the corner is sharper than this (the tangent of
 /// half the turn): the fillet would reach far along the segments.
-const MAX_FILLET_TAN: f64 = 4.0;
+pub(crate) const MAX_FILLET_TAN: f64 = 4.0;
 /// Pieces with less area than this are dropped.
 const MIN_PIECE_AREA: f64 = 1e-9;
 
@@ -257,14 +258,17 @@ pub fn stroke_outline(path: &BezPath, style: &StrokeStyle) -> Result<Vec<BezPath
     let mut budget = 0usize;
     let mut pieces = Vec::new();
     for sub in &subpaths {
-        let segs: Vec<Bez> = sub.segs.iter().map(|s| straighten(pen.into * *s, pen.tolerance)).filter(|s| !degenerate(s)).collect();
-        let mut built = Vec::new();
+        let segs: Vec<Bez> = sub.segs.iter().flat_map(|s| straighten(pen.into * *s, pen.tolerance)).filter(|s| !degenerate(s)).collect();
+        let (mut built, mut folded) = (Vec::new(), Vec::new());
         if sub.closed {
-            pen.closed_pieces(&segs, style, &mut built, &mut budget)?;
+            pen.closed_pieces(&segs, style, &mut built, &mut folded, &mut budget)?;
         } else {
-            pen.open_pieces(segs, style, &mut built, &mut budget)?;
+            pen.open_pieces(segs, style, &mut built, &mut folded, &mut budget)?;
         }
         pieces.extend(built.into_iter().map(|p| pen.back * p));
+        for band in folded.into_iter().filter_map(|p| oriented(pen.back * p)) {
+            pieces.extend(union(&[band])?);
+        }
         if sub.closed && style.fill {
             pieces.push(path_of(sub.start, &sub.segs, true));
         }
@@ -356,27 +360,34 @@ fn degenerate(seg: &Bez) -> bool {
     }
 }
 
-/// `seg` as a cubic, or as a line when its control points lie within `tolerance` of its chord:
-/// kurbo's offset curves need a cubic whose control points are not all on one line.
-fn straighten(seg: PathSeg, tolerance: f64) -> Bez {
+/// `seg` as a cubic, or as lines when its control points lie within `tolerance` of the line
+/// through its ends: kurbo's offset curves need a cubic whose control points are not all on one
+/// line. A straight curve whose handles reach past its ends goes there and back: one line for each
+/// way it goes.
+pub(crate) fn straighten(seg: PathSeg, tolerance: f64) -> Vec<Bez> {
     let c = match seg {
-        PathSeg::Line(l) => return Bez::Line(l.p0, l.p1),
+        PathSeg::Line(l) => return vec![Bez::Line(l.p0, l.p1)],
         PathSeg::Quad(q) => q.raise(),
         PathSeg::Cubic(c) => c,
     };
-    let chord = c.p3 - c.p0;
-    let len = chord.hypot();
-    if len <= f64::EPSILON {
-        // A loop that ends where it starts: straight only if it has no width at all.
-        let flat = (c.p1 - c.p0).cross(c.p2 - c.p0).abs() <= tolerance * tolerance;
-        return if flat { Bez::Line(c.p0, c.p3) } else { Bez::Cubic(c) };
+    // Along the chord, or along a handle of a curve that ends where it starts.
+    let Some(along) = [c.p3 - c.p0, c.p1 - c.p0, c.p2 - c.p0].into_iter().find_map(unit) else { return vec![Bez::Line(c.p0, c.p3)] };
+    let off = |p: Point| (p - c.p0).cross(along).abs();
+    if off(c.p1) > tolerance || off(c.p2) > tolerance {
+        return vec![Bez::Cubic(c)];
     }
-    let off = |p: Point| (p - c.p0).cross(chord).abs() / len;
-    if off(c.p1) <= tolerance && off(c.p2) <= tolerance { Bez::Line(c.p0, c.p3) } else { Bez::Cubic(c) }
+    let [d0, d1, d2] = [c.p1 - c.p0, c.p2 - c.p1, c.p3 - c.p2].map(|d| d.dot(along));
+    let mut out = Vec::new();
+    let mut from = c.p0;
+    for to in unit_roots(d0 - 2.0 * d1 + d2, 2.0 * (d1 - d0), d0).into_iter().map(|t| c.eval(t)).chain([c.p3]) {
+        out.push(Bez::Line(from, to));
+        from = to;
+    }
+    out
 }
 
 /// The unit normal on the right of direction `t` (y up).
-fn right(t: Vec2) -> Vec2 {
+pub(crate) fn right(t: Vec2) -> Vec2 {
     Vec2::new(t.y, -t.x)
 }
 
@@ -491,9 +502,32 @@ impl Pen {
         Ok(Some(p))
     }
 
-    fn closed_pieces(&self, segs: &[Bez], style: &StrokeStyle, out: &mut Vec<BezPath>, budget: &mut usize) -> Result<(), PathOpError> {
-        for (i, seg) in segs.iter().enumerate() {
+    /// The band of `seg`: one piece in `out`, or for a curve that turns tighter than the band's
+    /// edges are from it, the pieces of its [`turn_stretches`] in `folded`. Those cover some of
+    /// their area backwards, so each is to be united on its own first.
+    fn band(&self, seg: &Bez, out: &mut Vec<BezPath>, folded: &mut Vec<BezPath>, budget: &mut usize) -> Result<(), PathOpError> {
+        if let Bez::Cubic(c) = seg
+            && [self.d1, self.d2].iter().any(|d| folds(c, Vec2::new(1.0, 1.0), -d))
+        {
+            for (from, to) in turn_stretches(c) {
+                folded.extend(self.strip(&Bez::Cubic(c.subsegment(from..to)), budget)?);
+            }
+        } else {
             out.extend(self.strip(seg, budget)?);
+        }
+        Ok(())
+    }
+
+    fn closed_pieces(
+        &self,
+        segs: &[Bez],
+        style: &StrokeStyle,
+        out: &mut Vec<BezPath>,
+        folded: &mut Vec<BezPath>,
+        budget: &mut usize,
+    ) -> Result<(), PathOpError> {
+        for (i, seg) in segs.iter().enumerate() {
+            self.band(seg, out, folded, budget)?;
             let next = segs.get(i + 1).or_else(|| segs.first());
             if let Some(next) = next {
                 self.join(seg, next, style.join, out);
@@ -502,7 +536,14 @@ impl Pen {
         Ok(())
     }
 
-    fn open_pieces(&self, mut segs: Vec<Bez>, style: &StrokeStyle, out: &mut Vec<BezPath>, budget: &mut usize) -> Result<(), PathOpError> {
+    fn open_pieces(
+        &self,
+        mut segs: Vec<Bez>,
+        style: &StrokeStyle,
+        out: &mut Vec<BezPath>,
+        folded: &mut Vec<BezPath>,
+        budget: &mut usize,
+    ) -> Result<(), PathOpError> {
         let (Some(first), Some(last)) = (segs.first().copied(), segs.last().copied()) else { return Ok(()) };
         let (Some(t0), Some(t1)) = (first.start_dir(), last.end_dir()) else { return Ok(()) };
         let start = End { p: first.start(), t: t0, out: -t0 };
@@ -525,7 +566,7 @@ impl Pen {
         trim_front(&mut segs, trim_start);
         trim_back(&mut segs, trim_end);
         for (i, seg) in segs.iter().enumerate() {
-            out.extend(self.strip(seg, budget)?);
+            self.band(seg, out, folded, budget)?;
             if let Some(next) = segs.get(i + 1) {
                 self.join(seg, next, style.join, out);
             }
@@ -821,6 +862,37 @@ mod tests {
         let out = stroke_outline(&arc, &StrokeStyle::new(20.0)).unwrap();
         let want = PI * (60.0 * 60.0 - 40.0 * 40.0) / 2.0;
         assert!(near(area(&out), want, want * 0.01), "{} vs {want}", area(&out));
+    }
+
+    #[test]
+    fn a_curve_tighter_than_the_stroke_has_no_hole() {
+        // A circle of radius 5 stroked 40 wide is a disc of radius 25, round pen or not.
+        let k = 5.0 * 0.552_284_75;
+        let circle = open(&format!("M5,0 C5,{k} {k},5 0,5 C-{k},5 -5,{k} -5,0 C-5,-{k} -{k},-5 0,-5 C{k},-5 5,-{k} 5,0 Z"));
+        for path in [circle.clone(), circle.reverse_subpaths()] {
+            let out = stroke_outline(&path, &StrokeStyle::new(40.0)).unwrap();
+            assert!(near(area(&out), PI * 625.0, 20.0), "{}", area(&out));
+            for (x, y) in [(0.0, 0.0), (10.0, 0.0), (0.0, -14.0), (-24.0, 0.0)] {
+                assert!(covers(&out, x, y), "({x}, {y})");
+            }
+        }
+        // One curve that turns by more than half a circle.
+        let hook = open("M0,0 C40,0 40,30 10,10");
+        let out = stroke_outline(&hook, &StrokeStyle::new(60.0)).unwrap();
+        for t in 1..10 {
+            let p = CubicBez::new((0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (10.0, 10.0)).eval(f64::from(t) / 10.0);
+            assert!(covers(&out, p.x, p.y), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_straight_curve_that_goes_past_its_end_is_stroked_all_the_way() {
+        // Out to about x = 166 and back to 100.
+        let path = open("M0,0 C200,0 200,0 100,0");
+        let out = stroke_outline(&path, &StrokeStyle::new(20.0)).unwrap();
+        let far = CubicBez::new((0.0, 0.0), (200.0, 0.0), (200.0, 0.0), (100.0, 0.0));
+        let reach = (0..=1000).map(|t| far.eval(f64::from(t) / 1000.0).x).fold(0.0, f64::max);
+        assert!(reach > 150.0 && near(area(&out), reach * 20.0, 1.0), "{} for {reach}", area(&out));
     }
 
     #[test]

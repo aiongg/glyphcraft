@@ -16,13 +16,13 @@ use std::sync::Arc;
 
 use glyphcraft_compile::CompileError;
 use glyphcraft_features::params::apply_instance_params;
-use glyphcraft_features::{EntryDiagnostic, EntryKind, MasterValues};
+use glyphcraft_features::{EntryDiagnostic, EntryKind};
 use glyphcraft_interp::{InterpError, Mismatch};
 use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Features, Font, Target};
 use serde_json::{Map, Value, json};
 
-use super::compile::{self, Job, Report, Request, Sink};
+use super::compile::{self, Dest, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::{entry_json, group, positions, snippet_of};
 use super::features_targets::{CheckTarget, check_targets};
@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write for the fonts checked (otf)}",
         has_doc,
         export_check
     )]
@@ -301,9 +301,10 @@ pub(super) enum Build<'a> {
         jobs: &'a [Job],
         req: &'a Request,
     },
-    /// The variable fonts of these settings (`None`: the whole designspace).
+    /// The variable fonts of these settings (`None`: the whole designspace), written to `dest`.
     Variable {
         settings: &'a [Option<usize>],
+        dest: &'a Dest,
     },
 }
 
@@ -320,11 +321,18 @@ pub(super) struct Subject<'a> {
     pub outside: bool,
 }
 
+/// The warning of a check that looked at `checked` of an export's `all` fonts.
+fn not_all_checked(checked: usize, all: usize) -> String {
+    format!("only the first {checked} of the export's {all} fonts were checked")
+}
+
 /// What a check of one font found besides its problems.
 #[derive(Default)]
 struct Checked {
     skipped: Vec<Value>,
     warnings: Vec<String>,
+    /// How many files a static export would write; of a variable export, how many of the fonts
+    /// checked are not skipped.
     files: usize,
 }
 
@@ -336,6 +344,7 @@ impl Subject<'_> {
             Build::Static { jobs, req } => {
                 let mut report = Report::default();
                 let sink = Sink::new(&req.dest, false, self.outside)?;
+                let all = jobs.len();
                 let jobs = jobs.get(..limit).unwrap_or(jobs);
                 compile::check(self.font, self.title, self.path, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
@@ -346,22 +355,39 @@ impl Subject<'_> {
                 // Each job reports what preparing the font reports.
                 let mut seen = BTreeSet::new();
                 report.warnings.retain(|w| seen.insert(w.clone()));
+                if jobs.len() < all {
+                    report.warnings.push(not_all_checked(jobs.len(), all));
+                }
                 Ok(Checked { skipped: report.skipped, warnings: report.warnings, files: report.planned })
             }
-            Build::Variable { settings } => {
+            Build::Variable { settings, dest } => {
                 let mut warnings = Vec::new();
+                let (mut skipped, mut files) = (Vec::new(), 0usize);
+                let sink = Sink::new(dest, false, self.outside)?;
                 let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
+                let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
+                let font = own.as_ref().unwrap_or(&font);
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
-                    match glyphcraft_compile::var::incompatible_glyphs(&font, setting) {
+                    // Names that cannot be made are the compile's to report.
+                    let stem = glyphcraft_compile::var::names::variable_names(&font, setting).map(|n| n.file_stem).unwrap_or_default();
+                    if let Err(reason) = compile::variable_folder(&font, setting, dest, &sink, std::iter::once(format!("{stem}.ttf"))) {
+                        skipped.push(compile::skip_variable(label.unwrap_or("default"), &reason));
+                        continue;
+                    }
+                    files = files.saturating_add(1);
+                    match glyphcraft_compile::var::incompatible_glyphs(font, setting) {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }
                 }
-                codepoints(&font, found);
-                self.variable_feature_code(&font, found)?;
-                Ok(Checked { warnings, ..Checked::default() })
+                codepoints(font, found);
+                self.variable_feature_code(font, found)?;
+                if limit < settings.len() {
+                    warnings.push(not_all_checked(limit, settings.len()));
+                }
+                Ok(Checked { skipped, warnings, files })
             }
         }
     }
@@ -373,7 +399,7 @@ impl Subject<'_> {
         let Ok(master) = font.default_master() else { return };
         let raw = json!({});
         let Ok(p) = Params::new("file.exportCheck", &raw) else { return };
-        let Ok(values) = MasterValues::new(font, &self.data, &master.id) else { return };
+        let Ok(values) = glyphcraft_compile::token_values(font, &self.data, &master.id) else { return };
         let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
         if let Ok(list) = compile_entries(font, &font.features, &master.id, &cx, &values, &p) {
             features(found, font, None, &list);
@@ -504,19 +530,23 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
         "otf" => {
             let p = Params::new("file.exportStatic", &given)?;
             let plan = super::compile_export::static_plan(s, &p, &doc.font)?;
-            subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?
+            let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
+            // The instances the export leaves out before it builds.
+            checked.skipped.splice(0..0, plan.skipped);
+            checked
         }
         "variable" => {
             let p = Params::new("file.exportVariable", &given)?;
             let settings = compile::picked_settings(&p, &doc.font)?;
-            subject(s, doc, Build::Variable { settings: &settings })?.check(&mut found, MAX_JOBS)?
+            let dest = Dest::read(&p)?;
+            subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),
     };
     let mut out = found.json();
     out.insert("tab".into(), json!(tab));
     out.insert("document".into(), json!(doc.title));
-    out.insert("ok".into(), json!(found.is_empty() && (tab != "otf" || checked.files > 0)));
+    out.insert("ok".into(), json!(found.is_empty() && checked.files > 0));
     out.insert("skipped".into(), json!(checked.skipped));
     out.insert("warnings".into(), json!(checked.warnings));
     if tab == "otf" {

@@ -753,3 +753,27 @@ fn the_family_suffix_renames_an_autohinted_export() {
     let texts: Vec<&str> = list.iter().map(|r| r.text.as_str()).collect();
     assert_eq!(texts, ["Foo Light 1", "Foo Light 1 Italic", "Foo1-LightItalic", "Foo 1", "Foo 1", "Italic"]);
 }
+
+/// The program of a split mixed glyph is its contours' new glyph's; a glyph with cubic curves has
+/// none, and says so.
+#[test]
+fn split_glyphs_are_hinted_and_cubic_ones_are_not() {
+    let mut f = x_and_h("", "");
+    f.glyph_mut("H").unwrap().layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("x", 700.0, 0.0)));
+    let split = Options { components: crate::components_opt::ComponentOptions { split_mixed: true, ..Default::default() }, ..autohinted() };
+    let out = crate::compile_ttf(&f, &split).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    assert!(!program(&font, gid(&out, "H.0")).is_empty(), "{:?}", out.warnings);
+    assert!(!program(&font, gid(&out, "x")).is_empty());
+
+    let n = |x: f64, y: f64, kind| glyphcraft_model::Node::new(x, y, kind);
+    use glyphcraft_model::NodeKind::{Curve, Line, OffCurve};
+    let bowl = vec![n(50.0, 0.0, Line), n(450.0, 0.0, Line), n(450.0, 400.0, OffCurve), n(50.0, 700.0, OffCurve), n(50.0, 500.0, Curve)];
+    f.glyph_mut("o").unwrap().layers[0].shapes.push(Shape::Path(Path::new(true, bowl)));
+    let out = crate::compile_ttf(&f, &Options { curves: crate::outline::CurveMode::KeepCubic, ..autohinted() }).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    assert!(program(&font, gid(&out, "o")).is_empty());
+    assert!(!program(&font, gid(&out, "x")).is_empty(), "the other glyphs are still hinted");
+    let warned: Vec<&String> = out.warnings.iter().filter(|w| w.contains("no TrueType instructions")).collect();
+    assert!(matches!(warned.as_slice(), [w] if w.contains("`o`") && !w.contains("`x`")), "{warned:?}");
+}

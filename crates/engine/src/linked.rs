@@ -107,7 +107,7 @@ pub(crate) fn linked_paths(font: &Font, host: Option<&Path>) -> Vec<std::path::P
     let mut out: Vec<std::path::PathBuf> = Vec::new();
     for rel in fonts.chain(masters) {
         let written = Path::new(rel);
-        let full = if written.is_absolute() {
+        let full = if glyphcraft_format::output::is_absolute(written) {
             written.to_path_buf()
         } else {
             let Some(dir) = host.and_then(Path::parent) else { continue };
@@ -148,7 +148,7 @@ pub(crate) fn unlinked(font: &Font) -> Cow<'_, Font> {
     Cow::Owned(out)
 }
 
-fn is_linked(data: &UserData) -> bool {
+pub(crate) fn is_linked(data: &UserData) -> bool {
     data.get(LINKED_SOURCE).is_some()
 }
 
@@ -215,7 +215,7 @@ impl Files {
 /// it cannot be read.
 fn load(param: &str, rel: &str, host: Option<&Path>, warnings: &mut Vec<String>) -> Option<Font> {
     let written = Path::new(rel);
-    let full = if written.is_absolute() {
+    let full = if glyphcraft_format::output::is_absolute(written) {
         written.to_path_buf()
     } else {
         let Some(dir) = host.and_then(Path::parent) else {

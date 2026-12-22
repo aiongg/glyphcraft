@@ -102,6 +102,19 @@ fn a_stroked_path_keeps_its_centre_line_and_styling_and_text_are_reported() {
     assert!(summary.contains("stroke") && summary.contains("text"), "{summary}");
 }
 
+#[test]
+fn hidden_parts_stay_hidden_however_they_are_hidden() {
+    let doc = svg(r#"<g style="fill:red; display : none !important"><path d="M0 0L10 0L10 10z"/></g>
+        <g display="none"><path d="M0 0L10 0L10 10z"/></g>
+        <path style="visibility:hidden" d="M0 0L10 0L10 10z"/>
+        <g visibility="hidden"><path d="M0 0L10 0L10 10z"/><path style="visibility:visible" d="M20 0L30 0L30 10z"/></g>
+        <path display="none" style="display:inline" d="M40 0L50 0L50 10z"/>"#);
+    let out = read_svg(doc.as_bytes(), UNSCALED).unwrap();
+    let starts: Vec<f64> = out.paths.iter().filter_map(|p| p.nodes.first()).map(|n| n.x).collect();
+    assert_eq!(starts, [20.0, 40.0], "{:?}", out.paths);
+    assert!(!out.dropped.attributes.contains_key("visibility") && !out.dropped.attributes.contains_key("display"), "{:?}", out.dropped);
+}
+
 fn curve_path() -> Path {
     let n = Node::new;
     Path::new(

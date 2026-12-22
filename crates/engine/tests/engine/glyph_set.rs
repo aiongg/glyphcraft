@@ -509,3 +509,58 @@ fn removing_nested_glyphs_decomposes_them_with_their_corner_components() {
     assert!(paths[0].nodes.len() > 4, "the corner component is part of the outline: {:?}", paths[0].nodes);
     assert!(paths[0].nodes.iter().all(|n| n.x >= 50.0), "moved with B's component");
 }
+
+#[test]
+fn paste_special_can_leave_the_background_out() {
+    let mut source = Fixture::Drawn.session();
+    run(&mut source, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 10.0, 10.0), "side": "background"}));
+    let text = run(&mut source, "edit.copy", json!({"glyphs": ["A"]}))["json"].as_str().unwrap().to_string();
+    let target = || {
+        let mut s = Session::with_document();
+        run(&mut s, "path.addPath", json!({"glyph": "H", "nodes": rect(0.0, 0.0, 30.0, 30.0), "side": "background"}));
+        s
+    };
+    let background = |s: &Session, g: &str| glyph(s, g).layers[0].info.background.clone();
+    let own = background(&target(), "H");
+    let copied = background(&source, "A");
+    assert!(own.is_some() && copied.is_some() && own != copied);
+
+    for parts in ["all", "activeLayer"] {
+        let mut s = target();
+        let p = json!({"json": text, "mode": "selected", "targets": ["H"], "parts": [parts], "background": false});
+        run(&mut s, "edit.pasteSpecial", p);
+        assert_eq!(background(&s, "H"), own, "{parts}");
+        assert_eq!(xs(&s, "H"), xs(&source, "A"), "{parts}: the outline is still pasted");
+
+        let mut s = target();
+        run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["H"], "parts": [parts]}));
+        assert_eq!(background(&s, "H"), copied, "{parts}: pasted by default");
+    }
+    let mut s = target();
+    run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["H"], "parts": ["width"], "background": false}));
+    assert_eq!(background(&s, "H"), own);
+
+    // An added glyph gets none.
+    let mut s = target();
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
+    run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "sameName", "background": false}));
+    assert_eq!(background(&s, "A"), None);
+}
+
+#[test]
+fn paste_special_refuses_more_components_than_an_outline_may_have() {
+    let mut s = Session::with_document();
+    s.edit("many glyphs", |f| {
+        for i in 0..710 {
+            f.add_glyph(&format!("g{i}"), Vec::new(), 600.0)?;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let many: Vec<String> = (0..710).map(|i| format!("g{i}")).collect();
+    let text = run(&mut s, "edit.copy", json!({"glyphs": many}))["json"].clone();
+    let before = s.doc().unwrap().font.clone();
+    let e = s.execute("edit.pasteSpecial", &json!({"mode": "asComponents", "json": text, "targets": many})).unwrap_err();
+    assert!(e.to_string().contains("components"), "{e}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}

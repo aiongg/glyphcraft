@@ -101,7 +101,7 @@ milestone = "M13"
 summary = "Plug-ins can register their own Palette sections, which appear alongside the built-in ones and collapse the same way."
 ref = "Palette"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M13.6: every installed filter module that declares parameters has a Palette section after the built-in ones, titled with the module's name, with one field per parameter and an Apply button; it collapses with palette.toggleSection like the built-in sections. Modules run no interface code (plugin.kind.palette)."
+notes = "Documented, not yet observed. Built in M13.6: every installed filter module that declares parameters has a Palette section after the built-in ones, titled with the module's name, with one field per parameter and an Apply button; it collapses with palette.toggleSection like the built-in sections. Modules run no interface code (plugin.kind.palette). The form is engine data too: `dialog.describe {command: \"plugin.runFilter\", params: {id}, glyphs}`."
 guesses = [
   "Module sections follow the built-in sections in the order of the modules' names; the handbook does not say where plug-in sections go.",
   "Values typed into a module's form are kept for the session only, and a module replaced by another version starts again from its defaults.",
@@ -214,6 +214,7 @@ milestone = "M3"
 summary = "Which measurement fields the Dimensions section offers follows the script assigned to the current glyph. That script can be overridden per glyph through Edit > Info for Selection."
 ref = "Palette › Dimensions"
 status = "handbook"
+notes = "Documented, not yet observed. `dimensions.getValues` with a glyph reads the script the glyph stores, else the one the glyph data gives for its name and code points."
 
 [[behavior]]
 id = "dimensions.noEffectOnFont"
@@ -538,7 +539,7 @@ milestone = "M3"
 summary = "Restores a backup layer: its content becomes the master layer's content, the previous master content is saved to a newly created backup layer, and the restored backup is removed. Dragging a backup row onto a master row does the same."
 ref = "Palette › Layers › Backup Layers"
 status = "handbook"
-notes = "Dropping a backup row on its own master's row runs this command (M3.40)."
+notes = "Dropping a backup row on its own master's row runs this command (M3.40). The master layer keeps its name, its visibility and its layer attributes: in a smart glyph, the ends of the properties it draws. The new backup has none of these attributes."
 guesses = [
   "Use as Master takes backup layers only (Palette question 4).",
 ]

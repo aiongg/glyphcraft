@@ -274,6 +274,23 @@ fn recompile_layout_writes_contextual_positioning_as_chained_positioning() {
 }
 
 #[test]
+fn clean_instances_removes_a_repeat_that_the_new_names_make() {
+    let dir = scratch("instances-default");
+    let (mut s, vf) = variable_font(&dir);
+    let mut font = read(&vf);
+    // Two names for the default location: both become the font's own subfamily name.
+    let old = font.get(*b"fvar").unwrap().to_vec();
+    let default = f64::from(i32::from_be_bytes(old[usize::from(be16(&old, 4)) + 8..][..4].try_into().unwrap())) / 65536.0;
+    font.insert(*b"fvar", fvar_with_instances(&old, &[(257, default, None), (258, default, None)]));
+    save(&vf, &font);
+    let r = run(&mut s, "tables.cleanInstances", json!({"font": vf}));
+    assert_eq!(r["removed"], json!(1), "{r}");
+    let got = instances(&table(&dir.join("TestSansVF.fixed.ttf"), b"fvar").unwrap());
+    assert_eq!(got.len(), 1, "{got:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn clean_instances_removes_repeats_sorts_and_names_the_default() {
     let dir = scratch("instances");
     let (mut s, vf) = variable_font(&dir);

@@ -187,7 +187,7 @@ milestone = "M11"
 summary = "Turns a layer into an iColor layer, the bitmap layer type that feeds the sbix table; chosen from the context menu of the layer entry. The layer carries a pixel size and is labelled iColor plus that size; the default size of a fresh iColor layer is not documented."
 ref = "Color Fonts › sbix Fonts › Adding Images to Glyphs"
 status = "handbook"
-notes = "Built in M11.3. Without `size` a layer that already is an iColor layer keeps its size. Documented, not yet observed."
+notes = "Built in M11.3. Without `size` a layer that already is an iColor layer keeps its size; with another `size` its image is scaled as layer.setIColorSize scales it. Documented, not yet observed."
 guesses = [
   "Without `size` a new iColor layer gets 128 pixels per em. Settled by the label of a new iColor layer in the reference.",
 ]
@@ -316,9 +316,42 @@ milestone = "M11"
 summary = "Query behind the Attributes panel: what the selected paths of a full-colour layer share (fill, stroke width, alignment and colour, gradient with its type and stops, shadows), with {mixed: true} where they differ."
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
 status = "inferred"
-notes = "Without `shapes` it describes every path of the layer. `attributes` lists each path as the attribute commands report it. A field is compared as reported: two paths with the same fill but different gradients share the fill and have a mixed gradient. Colours are reported as stored (`#RRGGBBAA` or a palette entry), not resolved to the palette."
+notes = "Without `shapes` it describes every path of the layer. `attributes` lists each path as the attribute commands report it. A field is compared as reported: two paths with the same fill but different gradients share the fill and have a mixed gradient. Colours are reported as stored (`#RRGGBBAA`, or a palette entry `{palette, alpha}`); a palette entry also carries `resolved`, its hex in palette 0 of the layer's master. Every attribute command takes either form back."
 guesses = [
   "Gradient stops are compared as a whole list: paths whose stops differ in any entry are mixed.",
+]
+
+[[command]]
+id = "attributes.removeAttribute"
+label = "Remove Attribute"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index], attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\"}"
+area = "color"
+milestone = "M11"
+summary = "Takes one added style off the selected paths: the gradient, which shows the fill again, a shadow, an inner shadow or the pattern image. Refused when none of the paths has it."
+ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
+status = "inferred"
+guesses = [
+  "Each added style can be removed by itself, as stroke and fill have minus buttons. Settled by adding a shadow in the reference's inspector and looking for a way to remove it.",
+]
+
+[[command]]
+id = "attributes.setGradientGeometry"
+label = "Set Gradient Geometry"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index], startRadius?, endRadius?, angle?, startAngle?, sweep?}"
+area = "color"
+milestone = "M11"
+summary = "Sets the radii and ellipse angle of a radial gradient, or the start angle and sweep of a conic one, which the version 4 file format stores."
+ref = "GlyphsSDK GlyphsFileFormatv4.md › gradient"
+status = "inferred"
+own = true
+guesses = [
+  "Radii are accepted from 0 to 1000 times the path's width and angles within 360 degrees either way.",
 ]
 
 [[command]]
@@ -382,7 +415,7 @@ label = "Set Stroke Color"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\" | {palette, alpha?}, side?}"
 area = "color"
 milestone = "M11"
 summary = "Sets the stroke colour of the selected paths, from the swatch button in the Stroke row."
@@ -413,7 +446,7 @@ label = "Set Fill Color"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\" | {palette, alpha?}, side?}"
 area = "color"
 milestone = "M11"
 summary = "Sets the solid fill colour of the selected paths, from the swatch button in the Fill row. Not available while the paths carry a gradient."
@@ -496,7 +529,7 @@ label = "Add Gradient Stop"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], offset?: 0..1, color?: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], offset?: 0..1, color?: \"#RRGGBBAA\" | {palette, alpha?}, side?}"
 area = "color"
 milestone = "M11"
 summary = "Inserts a colour stop at a position along the gradient; in the UI, a click at any spot on the gradient bar does this. The colour a new stop starts with is not documented (interpolating the bar at that position is our default)."
@@ -514,7 +547,7 @@ label = "Set Gradient Stops"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, side?, shapes?: [index], stops: [{offset: 0..1, color: \"#RRGGBBAA\"}]} → {glyph, layer, shapes, attributes}"
+params = "{glyph: name, layer: id, side?, shapes?: [index], stops: [{offset: 0..1, color: \"#RRGGBBAA\" | {palette, alpha?}}]} → {glyph, layer, shapes, attributes}"
 area = "color"
 milestone = "M11"
 summary = "Replaces the colour stops of the gradient of each path with the given list, sorted by offset, as one undo step: one gradient bar edit that adds, removes, moves and recolours stops at once. Two to 256 stops; a path without a gradient refuses it."
@@ -545,7 +578,7 @@ label = "Set Gradient Stop Color"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], stop: int, color?: \"#RRGGBBAA\", offset?: 0..1, side?}"
+params = "{glyph: name, layer: id, shapes?: [index], stop: int, color?: \"#RRGGBBAA\" | {palette, alpha?}, offset?: 0..1, side?}"
 area = "color"
 milestone = "M11"
 summary = "Edits one colour stop: clicking its knob under the gradient bar opens the colour picker for that stop. Moving a stop along the bar is assumed (not stated in the chapter) and is covered by the optional offset."
@@ -587,7 +620,7 @@ summary = "Query: for one instance (or all) reports which colour tables would be
 ref = "Color Fonts › Working with Color Fonts › Exporting Color Fonts"
 status = "inferred"
 own = true
-notes = "Reads the same export plan the compiler builds its tables from. Without `instance` or `master` it covers every static instance that exports, or the first master when there is none, as a plain export does. `master` describes an export of that master; `cbdt` adds the export option that writes CBDT and CBLC. Each export lists its resolved switches, its tables, the CPAL version with each palette's type bits (1 light, 2 dark) and label and the number of named colours, the COLR glyphs with the layers they are made from, the strikes, the SVG documents and their sources, and the warnings and refusals."
+notes = "Reads the same export plan the compiler builds its tables from. Without `instance` or `master` it covers every static instance that exports, or the first master of a font without static instances, as a plain export does; a font whose static instances are all switched off gives no export. `master` describes an export of that master; `cbdt` adds the export option that writes CBDT and CBLC. Each export lists its resolved switches, its tables, the CPAL version with each palette's type bits (1 light, 2 dark) and label and the number of named colours, the COLR glyphs with the layers they are made from, the strikes, the SVG documents and their sources, and the warnings and refusals."
 
 # ───────────────────────────── Panels ─────────────────────────────
 
@@ -673,7 +706,7 @@ summary = "Style inspector for the selected paths of a full-colour layer, shown 
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
 notes = "Built in M11.15. Shown while a path of a full-colour layer is selected; every control runs an attributes command on the selected paths, and a colour picked in a swatch runs once, when its picker closes. In the craft UI (`crates/ui`) the Attributes panel shows each colour as a swatch beside its `#RRGGBBAA` text field, which runs its command when it commits; it follows the layer the canvas edits. Documented, not yet observed."
 guesses = [
-  "The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset) because no command removes them yet. Settled by adding a shadow in the reference's inspector.",
+  "The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset), without a minus button. Settled by adding a shadow in the reference's inspector.",
   "With several paths selected the bar shows the first path's gradient and the other controls show a value only when every path has it. Settled by selecting two paths with different gradients in the reference.",
 ]
 status = "handbook"
@@ -763,7 +796,7 @@ observe = [
   "Palette font: select a palette layer of A and type AB in the Edit View tab; note whether B is drawn in colour and with which palette.",
   "svg layer whose file has an feDropShadow: select the layer and note whether Edit View draws the shadow.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Drawn by `crates/ui/src/canvas/color/paint.rs` from the paint graph the COLR writer reads (`glyphcraft_engine::color_drawing`). svg layers are drawn from their file's paths and strokes; clip paths, masks, filters, patterns, text and embedded images are not drawn, and even-odd fills are filled non-zero. An svg layer whose file has SVG filters is drawn as Text Preview draws an SVG glyph (`glyphcraft_render::color::SvgFile`): with its filters, clip paths, masks, patterns and embedded images, rasterised only within the canvas and a margin of 256 pixels around it; a glyph wholly outside that is not rasterised. When that drawing is refused (its part within the canvas past 2,097,152 pixels or 4,096 on a side, or its work budget) the file is drawn from its paths and strokes, and is not tried again until the zoom, the file or the glyph changes; a group whose filters would paint more than 1,048,576 pixels of that part is drawn unfiltered. A line at the canvas's bottom left names the first such glyph, the reason and how many others there are."
+notes = "Documented in the handbook; not yet observed in the reference app. Drawn by `crates/ui/src/canvas/color/paint.rs` from the paint graph the COLR writer reads (`glyphcraft_engine::color_drawing`). svg layers are drawn from their file's paths and strokes; clip paths, masks, filters, patterns, text and embedded images are not drawn, and even-odd fills are filled non-zero. An svg layer whose file has SVG filters is drawn as Text Preview draws an SVG glyph (`glyphcraft_render::color::SvgFile`): with its filters, clip paths, masks, patterns and embedded images, rasterised only within the canvas and a margin of 256 pixels around it; a glyph wholly outside that is not rasterised. When that drawing is refused (its part within the canvas past 2,097,152 pixels or 4,096 on a side, or its work budget) the file is drawn from its paths and strokes, and is not tried again until the zoom, the file or the glyph changes; a group whose filters would paint more than 1,048,576 pixels of that part is drawn unfiltered. A line at the canvas's bottom left names the first such glyph, the reason and how many others there are. Without a window, `font.glyphArtwork` with `layer` gives the drawings of the tab's glyphs, and `file.exportWindowContents` with `color` draws them into the file."
 
 [[behavior]]
 id = "color.preview.previewArea"
@@ -786,7 +819,7 @@ milestone = "M11"
 summary = "Text Preview (Window › Text Preview) shows the font as the system text engine renders it (Core Text in the reference), so it reflects what the compiled colour tables really do. GlyphCraft must feed it the compiled font, not the editor's own colour drawing."
 ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
 status = "handbook"
-notes = "Documented in the handbook; not yet observed in the reference app. GlyphCraft compiles the shown master, or the instance the style pop-up names, with its colour tables and export switches on a thread of its own once editing pauses, and draws each colour glyph from that font (`glyphcraft_render::color`): COLR versions 0 and 1 with palette 0 of CPAL, SVG documents (gzip-compressed or not, with their embedded PNG and JPEG images, clip paths, masks, patterns and filters), sbix PNG and JPEG images, and CBDT strikes. An SVG document whose root gives a viewBox, width or height is fitted to the em square, as the OpenType SVG table specification defines. SVG filters are run by GlyphCraft's own filter code on the glyph's pixels: feGaussianBlur, feOffset, feFlood, feColorMatrix, feComposite, feMerge, feBlend, feDropShadow, feComponentTransfer, feConvolveMatrix, feMorphology, feDisplacementMap, feTile, feTurbulence (the SVG 1.1 reference algorithm) and feImage (an embedded PNG or JPEG, or an element of the same file), and feDiffuseLighting and feSpecularLighting with distant, point and spot lights, with SourceGraphic, SourceAlpha and named results as inputs, within the filter region and primitive subregions (`glyphcraft_color::svg_filter`, `glyphcraft_render::color`); clip paths of enclosing elements apply to the filter's result, as the SVG rendering model has it. An feImage is placed with its origin at its primitive subregion's top left; a reference to anything outside the file refuses the document. Such warnings, and why a colour glyph is drawn as its outline, show under the text: the first with its glyph's name and a count of the others. Glyphs without colour in the compiled font, and colour glyphs past the drawing limits, are drawn as their outlines; when the colour font cannot be built, every glyph is an outline and the reason shows under the text."
+notes = "Documented in the handbook; not yet observed in the reference app. GlyphCraft compiles the shown master, or the instance the style pop-up names, with its colour tables and export switches on a thread of its own once editing pauses, and draws each colour glyph from that font (`glyphcraft_render::color`): COLR versions 0 and 1 with palette 0 of CPAL, SVG documents (gzip-compressed or not, with their embedded PNG and JPEG images, clip paths, masks, patterns and filters), sbix PNG and JPEG images, and CBDT strikes. An SVG document whose root gives a viewBox, width or height is fitted to the em square, as the OpenType SVG table specification defines. SVG filters are run by GlyphCraft's own filter code on the glyph's pixels: feGaussianBlur, feOffset, feFlood, feColorMatrix, feComposite, feMerge, feBlend, feDropShadow, feComponentTransfer, feConvolveMatrix, feMorphology, feDisplacementMap, feTile, feTurbulence (the SVG 1.1 reference algorithm) and feImage (an embedded PNG or JPEG, or an element of the same file), and feDiffuseLighting and feSpecularLighting with distant, point and spot lights, with SourceGraphic, SourceAlpha and named results as inputs, within the filter region and primitive subregions (`glyphcraft_color::svg_filter`, `glyphcraft_render::color`); clip paths of enclosing elements apply to the filter's result, as the SVG rendering model has it. An feImage is placed with its origin at its primitive subregion's top left; a reference to anything outside the file refuses the document. Such warnings, and why a colour glyph is drawn as its outline, show under the text: the first with its glyph's name and a count of the others. Glyphs without colour in the compiled font, and colour glyphs past the drawing limits, are drawn as their outlines; when the colour font cannot be built, every glyph is an outline and the reason shows under the text. `textPreview.render` draws the same without a window, from the font `glyphcraft_engine::preview_font` keeps per revision, and takes any static instance; the window's style pop-up offers only the instances that sit on a master."
 guesses = [
   "A glyph in more than one colour table is drawn from COLR, else SVG, else sbix, the order Edit View picks a glyph's colour layers in. Settled by exporting a glyph with palette, svg and iColor layers and looking at it in the reference's Text Preview.",
   "The sbix image is drawn from the smallest strike at least as large as the pixel size, else the largest, with its bottom left at the record's origin offsets from the glyph origin and no side bearing added. Settled by previewing an iColor font with two sizes at several text sizes in the reference.",
@@ -799,7 +832,7 @@ guesses = [
   "SVG filters work on 8-bit premultiplied pixels in linear RGB unless color-interpolation-filters says sRGB; blur deviations and offsets scale by the lengths of the transform's axes, so a rotated element's blur is not rotated, and offsets round to whole pixels. Settled by previewing an SVG glyph with a blur and an offset shadow in the reference.",
   "An SVG element whose filters use a transfer function of more than 1,024 values or a convolution kernel more than 16 cells on a side, hold more than 32 primitives (each feMerge input counting as one), nest inside 4 filtered elements, could paint more than 1,048,576 sprite pixels (what the element draws grown by its blurs, offsets, dilations, convolutions and displacements, or the whole filter region when a flood, tile, turbulence or light paints where its input is clear), or would take the glyph past its work budget is drawn unfiltered with a warning, and the glyph is still drawn in colour; blurs past a deviation of 256 pixels blur by 256, dilations and erosions past a radius of 256 pixels reach 256, and turbulence runs at most 10 octaves. Settled by previewing an SVG glyph with a transfer table of 2,000 values in the reference.",
   "An feImage draws its image or element with the origin at its primitive subregion's top left, whatever the filter's transform (resvg's placement, its element references included), over the whole filter region, and its pixels are sRGB. An image past the document's decode budget is left out and the feImage is clear. Settled by previewing an SVG glyph with an feImage element reference in the reference.",
-  "feTurbulence takes the noise at each pixel's top left corner in user space; feConvolveMatrix adds its bias by the Filter Effects formula (the bias to the alpha, the bias times that alpha to each premultiplied colour, or the bias to straight colour with preserveAlpha), ignores kernelUnitLength and reads its kernel cells as sprite pixels; feMorphology radii and feDisplacementMap moves round to whole pixels. Settled by previewing an SVG glyph with each primitive at two text sizes in the reference.",
+  "feTurbulence takes the noise at each pixel's top left corner in user space; feConvolveMatrix adds its bias by the Filter Effects formula (the bias to the alpha, the bias times that alpha to each premultiplied colour, or with preserveAlpha the bias times the input's alpha to each straight colour), ignores kernelUnitLength and reads its kernel cells as sprite pixels; feMorphology radii and feDisplacementMap moves round to whole pixels. Settled by previewing an SVG glyph with each primitive at two text sizes in the reference.",
   "feDisplacementMap converts only its map (in2) to the color-interpolation-filters space and moves the in image's pixels in the space they are in, as the Filter Effects specification says. Settled by previewing an SVG glyph displaced by a gradient map in linearRGB and in sRGB in the reference.",
   "A negative diffuseConstant or specularConstant lights nothing, so the lit result is black; the specification calls such a value an error. Settled by previewing an SVG glyph lit with diffuseConstant=-1 in the reference.",
   "Lighting takes light positions through the filter's transform, z scaled by the square root of its determinant, uses the Filter Effects specification's Sobel kernels with its edge kernels, clamps specularExponent to 1 to 128 and gives a spot light's cone a hard edge. Settled by previewing an SVG glyph lit by a point and a spot light in the reference.",
@@ -824,7 +857,7 @@ milestone = "M11"
 summary = "Once the Color Palettes parameter exists, glyphs with palette layers are previewed in colour in Font View cells as well as in Edit View."
 ref = "Appendix › Custom Parameters › Color Palettes"
 status = "handbook"
-notes = "Documented, not yet observed. A cell draws a glyph with colour layers in Font View's master in colour, in place of its outline, through the same paint graph as Edit View: palette and full-colour layers, else an svg layer, else an iColor image. When the master has a Master Color, every glyph is drawn with the layers of each master that has one, in its colour."
+notes = "Documented, not yet observed. A cell draws a glyph with colour layers in Font View's master in colour, in place of its outline, through the same paint graph as Edit View: palette and full-colour layers, else an svg layer, else an iColor image. When the master has a Master Color, every glyph is drawn with the layers of each master that has one, in its colour. Without a window, `font.glyphArtwork` gives the cells' drawings for a master and a palette."
 guesses = [
   "Cells use palette 0 of the master's palettes, as Edit View does. Settled by the palette font with two palettes in Font View in the reference.",
   "Of several iColor layers, a cell draws the largest size. Settled by a glyph with iColor 64 and iColor 128 layers in Font View in the reference.",
@@ -878,7 +911,7 @@ observe = ["Layered font: show all masters in Edit View; note whether each maste
 guesses = [
   "The other glyphs of the tab are filled in the same masters' colours as the edited glyph. Settled by typing several glyphs in a tab of a layered font with all masters shown in the reference.",
 ]
-notes = "Documented in the handbook; not yet observed in the reference app. Edit View fills every glyph of the tab in the colours of the shown masters while the active layer is a master layer whose master has a Master Color."
+notes = "Documented in the handbook; not yet observed in the reference app. Edit View fills every glyph of the tab in the colours of the shown masters while the active layer is a master layer whose master has a Master Color. Without a window, `font.glyphArtwork` gives these drawings, with `dark` taking Master Color Dark."
 
 [[behavior]]
 id = "color.layered.masterColorDark"
@@ -1182,7 +1215,7 @@ summary = "The chapter describes two gradient types, linear and radial, each wit
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs › Gradient; GlyphsSDK GlyphsFileFormatv4.md › gradient"
 status = "handbook"
 observe = ["Full-colour font: look in the Attributes inspector for conic gradients and for extend modes (pad, repeat, reflect); note whether any UI offers them."]
-notes = "A version 3 file stores radial gradients as `type = circle` without radii; they are read with both radii 0 and written back the same way."
+notes = "A version 3 file stores radial gradients as `type = circle` without radii; they are read with both radii 0 and written back the same way. `attributes.setGradientGeometry` sets the radii, the ellipse angle and a conic gradient's start angle and sweep."
 guesses = [
   "A radial gradient with an end radius of 0 reaches from its centre to the farthest corner of the shape's bounds, which is how both oracles draw a version 3 `circle` gradient; a version 4 file writes such a gradient without `endRadius`. Settled by saving a version 3 radial gradient from the reference app as version 4.",
 ]
@@ -1561,7 +1594,7 @@ milestone = "M11"
 summary = "An svg layer holds one SVG file dropped onto it, which may contain vector and embedded bitmap content. In the Glyphs file format it is the boolean layer attribute svg."
 ref = "Color Fonts › SVG Color Fonts › Importing Existing SVG Files; GlyphsSDK GlyphsFileFormatv3.md › layerAttr"
 status = "handbook"
-notes = "Documented but not yet observed. At export the file is read through the asset store, parsed with usvg without text or system fonts, and written back with its ids prefixed `svg-`; embedded PNG, JPEG, GIF and WebP images are kept."
+notes = "Documented but not yet observed. At export the file is read through the asset store, parsed with usvg without text or system fonts, and written back with its ids prefixed `svg-`; embedded PNG, JPEG, GIF, WebP and uncompressed SVG images are kept. Text and embedded images that cannot be used are left out with a warning. A file whose `use`, marker, clip path, mask, filter and pattern references copy more than 64 MiB into place, or whose embedded SVG images do, is refused or loses those images."
 guesses = [
   "A compressed SVG file (svgz), a file with a link outside itself (an image file, another SVG, a style sheet), or one nested more than 256 elements deep is refused with a warning, and the glyph has no SVG document. Settled by dropping such files on an svg layer in the reference and exporting.",
 ]
@@ -1653,7 +1686,7 @@ summary = "Opening a compiled font reads its CPAL into the Color Palettes parame
 ref = "Color Fonts"
 status = "inferred"
 own = true
-notes = "Every master gets the colour layers, each made from the layer glyph's layer of that master and given the base glyph's width. H10.col.2: transformation paints (PaintTransform, PaintTranslate, PaintScale, PaintRotate, PaintSkew and their variable forms, read at the default location) are applied. Around a PaintGlyph they move the copied outline (path nodes mapped, a component's transformation combined, a path drawn through a mirror reversed) and its fill; between a PaintGlyph and its brush they move the fill only. A linear gradient maps exactly under any transformation (its end point moves so the colour bands stay at right angles to it); a sweep gradient maps only under a similarity, and a squashed or skewed one leaves the glyph with its plain outline with the reason in the warning, as does a transformation that flattens the glyph or scales it more than 1,000 times. Blends and nested clips leave the glyph with its plain outline, and the warnings name it. H10.col.1: a radial gradient's circles drawn through any transformation are ellipses, read against the box of the layer glyph's outline on each master: circles in a square box open as they are, an ellipse with the box's proportions opens with its radii as fractions of the box width and its turn as the gradient's angle (compile.colrGradientGeometry), circles in a box that is not square open only when they are the version 3 form (radius 0 out to the farthest corner, both radii 0), and any other ellipse leaves the glyph with its plain outline, named in the warning. The layer glyphs a colour glyph used are removed, as an export makes them again; one with a code point, one that is a colour glyph itself and one a remaining glyph uses as a component stay. M13.65b: a CPAL version 1 table whose palette types, palette labels or palette entry labels say something opens as the version 4 Color Palettes dictionary: type bit 0 becomes the `light` background style, bit 1 `dark`, a palette label the palette's `name` and an entry label the row's entry in `names`, each read from the label's English name record, else its first; a version 0 table, or one whose arrays hold only defaults, opens as version 3 integer lists. Each sbix strike of 1 to 4,096 pixels per em becomes an iColor layer per glyph that has an image, on every master, with the master layer's width; the image is a layer image whose bottom-left corner sits at the record's origin offsets (one pixel is units per em ÷ ppem units, as the export reads it), stored under `Images/sbix-<ppem>-<glyph id>.<png|jpg|tif>`. `png `, `jpg ` and `tiff` data is kept as read; a `dupe` record takes the image of the glyph it names with its own offsets; `pdf `, `mask` and unknown types are left out, and the warning names them. At most 64 strikes and 256 MiB of image data are read; a strike or record that cannot be read is left out with a warning. CBDT and CBLC strikes (image formats 17, 18 and 19, all PNG) become the same layers, stored under `Images/cbdt-<ppem>-<glyph id>.png`, the image's bottom edge at bearing y minus its height; a CBDT strike of a size that sbix has is left out and the warning says sbix wins; other image formats are left out with a warning. Each SVG table document becomes an svg layer for every glyph of its range, on every master, with the master layer's width: gzip documents are inflated (at most 16 MiB each), a document shared by a range keeps only the glyph's own `glyph<id>` element, and the file is the document's content in a square of units-per-em placed with the baseline at its bottom (stored under `Images/svg-<glyph id>.svg`, layer image transform the identity). Documents made from paints come back as svg layers; no paint is recovered, and exporting the layers writes documents that draw the same, not the same bytes."
+notes = "Every master gets the colour layers, each made from the layer glyph's layer of that master and given the base glyph's width. H10.col.2: transformation paints (PaintTransform, PaintTranslate, PaintScale, PaintRotate, PaintSkew and their variable forms, read at the default location) are applied. Around a PaintGlyph they move the copied outline (path nodes mapped, a component's transformation combined, a path drawn through a mirror reversed) and its fill; between a PaintGlyph and its brush they move the fill only. A linear gradient maps exactly under any transformation (its end point moves so the colour bands stay at right angles to it); a sweep gradient maps only under a similarity, and a squashed or skewed one leaves the glyph with its plain outline with the reason in the warning, as does a transformation that flattens the glyph or scales it more than 1,000 times. Blends and nested clips leave the glyph with its plain outline, and the warnings name it. H10.col.1: a radial gradient's circles drawn through any transformation are ellipses, read against the box of the layer glyph's outline on each master: circles in a square box open as they are, an ellipse with the box's proportions opens with its radii as fractions of the box width and its turn as the gradient's angle (compile.colrGradientGeometry), circles in a box that is not square open exactly when they are the version 3 form (radius 0 out to the farthest corner, both radii 0) and otherwise as an approximation, their radii as fractions of the box width, which a warning names, and any other ellipse leaves the glyph with its plain outline, named in the warning. The layer glyphs a colour glyph used are removed, as an export makes them again; one with a code point, one that is a colour glyph itself and one a remaining glyph uses as a component stay. M13.65b: a CPAL version 1 table whose palette types, palette labels or palette entry labels say something opens as the version 4 Color Palettes dictionary: type bit 0 becomes the `light` background style, bit 1 `dark`, a palette label the palette's `name` and an entry label the row's entry in `names`, each read from the label's English name record, else its first; a version 0 table, or one whose arrays hold only defaults, opens as version 3 integer lists. Each sbix strike of 1 to 4,096 pixels per em becomes an iColor layer per glyph that has an image, on every master, with the master layer's width; the image is a layer image whose bottom-left corner sits at the record's origin offsets (one pixel is units per em ÷ ppem units, as the export reads it), stored under `Images/sbix-<ppem>-<glyph id>.<png|jpg|tif>`. `png `, `jpg ` and `tiff` data is kept as read; a `dupe` record takes the image of the glyph it names with its own offsets; `pdf `, `mask` and unknown types are left out, and the warning names them. At most 64 strikes and 256 MiB of image data are read; a strike or record that cannot be read is left out with a warning. CBDT and CBLC strikes (image formats 17, 18 and 19, all PNG) become the same layers, stored under `Images/cbdt-<ppem>-<glyph id>.png`, the image's bottom edge at bearing y minus its height; a CBDT strike of a size that sbix has is left out and the warning says sbix wins; other image formats are left out with a warning. Each SVG table document becomes an svg layer for every glyph of its range, on every master, with the master layer's width: gzip documents are inflated (at most 16 MiB each), a document shared by a range keeps only the glyph's own `glyph<id>` element, and the file is the document's content in a square of units-per-em placed with the baseline at its bottom (stored under `Images/svg-<glyph id>.svg`, layer image transform the identity). Documents made from paints come back as svg layers; no paint is recovered, and exporting the layers writes documents that draw the same, not the same bytes. The root element's namespace declarations and the attributes its children inherit (fill, style and the like) are kept. Paints that vary along the axes are read at the default location, with a warning. A gradient on a layer glyph made of components is measured against the box the components draw."
 guesses = [
   "A CPAL version 1 table with palette types or labels opens as the version 4 Color Palettes dictionary, the only form that holds them, even in a document that is later saved in another format. Settled by opening, in the reference, a font whose CPAL has palette types and labels and reading the saved parameter.",
   "Opening a compiled colour font recovers palettes and vector colour layers and reports bitmap and SVG glyphs as lost. Settled by opening a COLR font in the reference.",

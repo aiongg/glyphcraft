@@ -3,9 +3,11 @@
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
 //!
-//! A WOFF, WOFF2 or collection input gives a plain font file of the chosen face. Sources are
-//! refused for now: clearing their stored hints belongs to the PostScript and TrueType hint
-//! commands of the editor.
+//! A WOFF, WOFF2 or collection input gives a plain font file of the chosen face. A source opens
+//! in a session of its own: `hint.ps.clearGlyphHints` removes the PostScript hints of its
+//! layers, `hint.tt.removeHints` the TrueType instructions of its main master, and the document
+//! is saved to the output. Its font-wide hinting data (zones, stems, font programs and settings)
+//! stays: it belongs to the design as much as to the hints.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -31,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Remove Hinting",
         [],
         None,
-        "{input: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, keepFontHints?: bool, hintingTables?: [tag], keepFlex?: bool, gasp?: \"keep\"|\"smooth\"|\"remove\", output?: path, inPlace?: bool}",
+        "{input: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, keepFontHints?: bool, hintingTables?: [tag], keepFlex?: bool, gasp?: \"keep\"|\"smooth\"|\"remove\", output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Removes hints from a compiled font or a source; the input is never changed without inPlace. A compiled font → {output, bytes, glyphsChanged, tablesRemoved, tablesChanged}. A source (face is a number there): the PostScript hints of every layer and the TrueType instructions of the main master go; keepFontHints, hintingTables, keepFlex and gasp do not apply and are warned about; locked glyphs are left and listed, a locked glyph that is named is refused for its PostScript hints; selector entries also take name ranges (a-b) and /CID, and an entry that names nothing is a warning → {output, glyphsChanged, layersCleared, instructionsRemoved, tablesRemoved: [], locked: [names], warnings}",
         always,
         remove_hints
     ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]
@@ -52,13 +54,20 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
         Some(tags) => tags.iter().map(|t| parse_tag(t)).collect::<std::result::Result<_, _>>().map_err(|e| p.bad(e.to_string()))?,
     };
 
-    let file = file_io::read_input(&input)?;
-    if !file.kind.is_font() {
-        return Err(EngineError::Unsupported(format!(
-            "removing hints from {}: give a compiled font (sources keep their hints until the hint commands clear them)",
-            input.display()
-        )));
+    let font_wide = keep_font_hints
+        || keep_flex
+        || gasp != GaspMode::Keep
+        || hinting_tables.as_slice() != glyphcraft_tables::dehint::DEFAULT_HINTING_TABLES.as_slice();
+    if input.is_dir() {
+        return source::dehint(&p, &input, &request, font_wide);
     }
+    let file = file_io::read_input(&input)?;
+    match file.kind {
+        InputKind::Other => return source::dehint(&p, &input, &request, font_wide),
+        InputKind::Ttx => return Err(EngineError::Unsupported("removing hints from TTX files: compile the TTX first".into())),
+        _ => {}
+    }
+    file_io::check_in_place(&file, &request)?;
     let face = face_index(&p, &file.bytes)?;
     let font = glyphcraft_tables::read(&file.bytes, face)?;
 
@@ -81,6 +90,19 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
         "tablesRemoved": report.tables_removed.iter().map(|t| tag_str(*t)).collect::<Vec<_>>(),
         "tablesChanged": report.tables_changed.iter().map(|t| tag_str(*t)).collect::<Vec<_>>(),
     }))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "dehint_source.rs"]
+mod source;
+
+#[cfg(target_arch = "wasm32")]
+mod source {
+    use super::*;
+
+    pub(super) fn dehint(_: &Params<'_>, _: &std::path::Path, _: &OutputRequest, _: bool) -> Result<Value> {
+        Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
+    }
 }
 
 /// `face`: an index, or a PostScript name looked up in the collection.
@@ -143,7 +165,7 @@ pub(super) fn selection(p: &Params<'_>, font: &SfntFont) -> Result<Option<BTreeS
 }
 
 /// A selector given as a list of strings or as one comma- or space-separated string.
-fn selector_items(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
+pub(super) fn selector_items(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
     let items: Vec<String> = match p.get(key) {
         None => return Ok(None),
         Some(Value::String(s)) => s.split([',', ' ']).filter(|w| !w.is_empty()).map(str::to_string).collect(),
@@ -274,8 +296,48 @@ mod tests {
         assert_eq!(kept["tablesRemoved"], json!([]), "a selection keeps font-wide data");
 
         let source = dir.join("A.glyphs");
-        std::fs::write(&source, "{}").unwrap();
+        std::fs::write(&source, "not a font").unwrap();
         assert!(session.execute("hints.remove", &json!({"input": source.display().to_string()})).is_err());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn hints_remove_clears_the_stored_hints_of_a_source() {
+        use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+        let dir = std::env::temp_dir().join(format!("glyphcraft-dehint-source-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut drawn = Session::with_document();
+        for glyph in ["A", "B"] {
+            let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 700}, {"x": 0, "y": 700}]);
+            drawn.execute("path.addPath", &json!({"glyph": glyph, "nodes": nodes})).unwrap();
+        }
+        drawn
+            .edit("hints", |font| {
+                for glyph in ["A", "B"] {
+                    let mut g = font.glyph_mut(glyph)?;
+                    let Some(layer) = g.layers.first_mut() else { continue };
+                    let edge = |node| Edge::Node(NodeRef { path: 0, node });
+                    set_ps_hints(layer, &[PsHint::stem(false, edge(0), edge(1))]).unwrap();
+                }
+                Ok(())
+            })
+            .unwrap();
+        let input = dir.join("in.glyphcraft");
+        crate::io::save(drawn.font().unwrap(), &input, crate::io::SaveFormat::Native).unwrap();
+        let original = std::fs::read(&input).unwrap();
+        let hints = |path: &std::path::Path, glyph: &str| {
+            let (font, _) = crate::io::open(path, None).unwrap();
+            ps_hints(&font.glyph(glyph).unwrap().layers[0]).unwrap().len()
+        };
+
+        let out = dir.join("out.glyphcraft");
+        let params = json!({"input": input, "glyphs": "A nosuch", "keepFlex": true, "output": out});
+        let r = Session::new().execute("hints.remove", &params).unwrap();
+        assert_eq!(r["glyphsChanged"], json!(1), "{r}");
+        assert_eq!((hints(&out, "A"), hints(&out, "B")), (0, 1));
+        assert_eq!(r["warnings"].as_array().unwrap().len(), 2, "the compiled-font option and the unknown glyph: {r}");
+        assert_eq!(std::fs::read(&input).unwrap(), original, "the input is never changed");
+        assert!(Session::new().execute("hints.remove", &json!({"input": input, "output": out, "noClobber": true})).is_err());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

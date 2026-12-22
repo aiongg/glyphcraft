@@ -1,5 +1,5 @@
-//! The editing tools of a headless session: `edit_tool_select`, `edit_tool_list`, `edit_pointer`, `edit_key` and
-//! `edit_selection`. Each calls the `edit.*` method of the same name on the backend
+//! The editing tools of a headless session: `edit_tool_select`, `edit_tool_list`, `edit_pointer`, `edit_key`,
+//! `edit_selection` and `edit_command`. Each calls the `edit.*` method of the same name on the backend
 //! ([`glyphcraft_editing::ToolSession`]), so an agent draws with the pointer tools without a window.
 //!
 //! The pointer and the keyboard reach commands the policy cannot name before they run, so a restricted server
@@ -25,6 +25,7 @@ const TOOLS: &[(&str, &str, Reach)] = &[
     ("edit_pointer", "edit.pointer", Reach::Input),
     ("edit_key", "edit.key", Reach::Input),
     ("edit_selection", "edit.selection", Reach::Safe),
+    ("edit_command", "edit.command", Reach::Safe),
 ];
 
 /// The tools a server offers: all of them, or without the input tools when `restricted`.
@@ -86,6 +87,14 @@ fn definition(name: &str) -> Value {
             }),
             &["key"],
         ),
+        "edit_command" => (
+            "Change which objects are selected, or which paths are focused, on the edited glyph (edit_selection names it). Never changes the font. Returns the tools' state, with selection and focus.",
+            json!({
+                "id": {"type": "string", "enum": glyphcraft_editing::commands::IDS, "description": "The command."},
+                "params": {"type": "object", "description": "selection.set: points ([[shape, node]]), shapes, anchors, guides, annotations, mode (replace, add, remove or toggle). selection.selectInRegion: rect ([x, y, width, height]) with angle (degrees, about (x, y)), or polygon ([[x, y]]); nodesOnly, components, mode. edit.recallSelection: name. path.focusOnSelectedPath: shapes (default the paths with a selected point). The others take none. glyph and layer, where given, must name what is edited (path.clearFocusOnPaths ignores them)."}
+            }),
+            &["id"],
+        ),
         _ => (
             "Name what the pointer tools edit and select: the glyph (default the font's first), its layer, the master and the side, and optionally replace the selection (points as [shape, node], shapes, anchors, guides) or clear it. Without arguments it reads the state. Changing the glyph, layer or side empties the selection. Returns the tools' state.",
             json!({
@@ -95,7 +104,7 @@ fn definition(name: &str) -> Value {
                 "side": {"type": "string", "enum": ["foreground", "background"]},
                 "selection": {"type": "object", "description": "The new selection, as the commands take targets: points, shapes, anchors, guides, annotations."},
                 "clear": {"type": "boolean", "description": "Empty the selection."},
-                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal), showHints (true or false: PostScript hint marks can be picked and dragged with the Select tool), hoiAxis (an axis tag: the Higher-Order Interpolation tool's axis), showImage (true or false, true at the start: placed images take presses), masterCompatibility (true or false: compatibility line ends can be dragged to swap shapes)."},
+                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal), showHints (true or false: PostScript hint marks can be picked and dragged with the Select tool), hoiAxis (an axis tag: the Higher-Order Interpolation tool's axis), showImage (true or false, true at the start: placed images take presses), masterCompatibility (true or false: compatibility line ends can be dragged to swap shapes), slide (true or false: arrow keys slide the one selected on-curve node along its outline)."},
                 "view": view
             }),
             &[],

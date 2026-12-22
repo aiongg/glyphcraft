@@ -41,6 +41,7 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
+use crate::param_names::{canonical_params, replaces};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
@@ -85,7 +86,7 @@ pub struct Resolved {
     /// place.
     pub properties: Properties,
     /// The font's enabled parameters, with the master's and then the instance's of the same name
-    /// in their place.
+    /// in their place, each under its catalogue name ([`crate::param_names`]).
     pub params: Params,
     /// Some layer of the font has a vertical width or origin of its own.
     pub vertical_layers: bool,
@@ -304,7 +305,8 @@ impl Font {
         };
 
         let mut properties = self.info.properties.clone();
-        let mut params = Params(self.info.params.0.iter().filter(|p| !p.disabled).cloned().collect());
+        let enabled = Params(self.info.params.0.iter().filter(|p| !p.disabled).cloned().collect());
+        let mut params = canonical_params(&enabled);
         let ufo_instance = instance.is_some() && is_ufo_family(self.source.format);
         let lone = self.masters.len() == 1;
         if ufo_instance && !lone {
@@ -667,7 +669,8 @@ fn is_on(v: &glyphcraft_plist::Value) -> bool {
     crate::param_flag(v).unwrap_or(false)
 }
 
-/// Puts `own` properties and enabled parameters in place of those of the same key or name. An
+/// Puts `own` properties and enabled parameters in place of those of the same key or name, in
+/// any spelling ([`crate::param_names`]; `params` is under catalogue names already). An
 /// own parameter of [`NAME_PARAMS`] also takes the place of the property it holds, as glyphsLib
 /// writes a master's parameters over the font's names; one of [`SELECTION_PARAMS`] that is off
 /// does not replace one that is on; one of [`ADDED_PARAMS`] is added after the others.
@@ -683,11 +686,12 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
             properties.remove(property);
         }
     }
+    let own_params = canonical_params(own_params);
     let kept_on = |p: &crate::Param| {
         SELECTION_PARAMS.contains(&p.name.as_str()) && !is_on(&p.value) && params.0.iter().any(|q| q.name == p.name && is_on(&q.value))
     };
     let own: Vec<&crate::Param> = own_params.0.iter().filter(|p| !p.disabled && !kept_on(p)).collect();
-    params.0.retain(|p| ADDED_PARAMS.contains(&p.name.as_str()) || !own.iter().any(|o| o.name == p.name));
+    params.0.retain(|p| ADDED_PARAMS.contains(&p.name.as_str()) || !own.iter().any(|o| replaces(o, p)));
     params.0.extend(own.into_iter().cloned());
 }
 

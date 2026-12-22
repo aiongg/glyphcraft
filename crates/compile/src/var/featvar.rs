@@ -484,9 +484,13 @@ pub fn alternate_rules(font: &Font, designspace: &Designspace, warnings: &mut Ve
 /// The `<rules>` of a designspace source that its reader did not make alternate layers
 /// ([`glyphcraft_interp::doc_rules`]), after the alternate layers' own: one rule per `<rule>`, its
 /// condition sets as boxes, its substitutions of exported glyphs as the payload, as varLib reads
-/// them. None for a variable font setting that leaves axes out.
+/// them. None for a variable font setting whose disabled masters drop an axis; on a pinned or
+/// narrowed axis a condition set holds only where it reaches the variable font's part.
 fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<OverlayRule<Substitutions>>, CompileError> {
-    if !glyphcraft_model::is_ufo_family(font.source.format) || designspace.axes().len() != font.axes.len() {
+    // Rules of a setting whose disabled masters drop an axis are left out; a pinned axis is
+    // checked against each condition instead.
+    let axes = designspace.axes().len() + designspace.pinned().len();
+    if !glyphcraft_model::is_ufo_family(font.source.format) || axes != font.axes.len() {
         return Ok(Vec::new());
     }
     let Some(doc) = glyphcraft_interp::doc_rules::document_rules(font) else { return Ok(Vec::new()) };
@@ -501,7 +505,18 @@ fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<Str
         if payload.is_empty() || r.sets.is_empty() {
             continue;
         }
-        let boxes = r.sets.iter().map(|set| glyphcraft_interp::RangeSet { axes: set.clone() }.to_box(designspace)).collect::<Result<Vec<_>, _>>()?;
+        let boxes = r
+            .sets
+            .iter()
+            .filter(|set| designspace.admits_rules(set))
+            .map(|set| {
+                let axes = designspace.axes().iter().map(|a| set.get(a.font_axis).copied().unwrap_or_default()).collect();
+                glyphcraft_interp::RangeSet { axes }.to_box(designspace)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if boxes.is_empty() {
+            continue;
+        }
         out.push(OverlayRule { boxes, payload });
     }
     Ok(out)
@@ -729,6 +744,7 @@ mod tests {
                 .map(|t| VarAxis {
                     tag: Tag::new_checked(t.as_bytes()).unwrap(),
                     name: t.to_string(),
+                    translations: Vec::new(),
                     min: 100.0,
                     default: 100.0,
                     max: 900.0,
@@ -922,6 +938,7 @@ mod tests {
             axes: vec![VarAxis {
                 tag: Tag::new(b"wght"),
                 name: "Weight".into(),
+                translations: Vec::new(),
                 min: 400.0,
                 default: 400.0,
                 max: 1000.0,

@@ -548,7 +548,7 @@ mod tests {
         }]}))
         .unwrap();
         let index = Index::parse(&bytes).unwrap();
-        app.session.extensions_mut().indexes.push(LoadedIndex { source: "https://example.test/index.json".into(), index });
+        app.session.extensions_mut().indexes.push(LoadedIndex { source: "https://example.test/index.json".into(), index, manual_updates: false });
 
         let error = shell(&mut app, "pluginManager.openWebsite", json!({"id": "tighten"})).unwrap_err();
         assert!(error.contains("browser"), "{error}");

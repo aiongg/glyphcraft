@@ -75,10 +75,14 @@ fn renaming_by_name_list_updates_components_and_kerning() {
 
     // Without updateReferences only the glyphs are renamed.
     let mut plain = built();
-    run(&mut plain, "font.renameGlyphsByNamelist", json!({"namelist": file, "glyphs": ["A"], "updateReferences": false}));
+    let r = run(&mut plain, "font.renameGlyphsByNamelist", json!({"namelist": file, "glyphs": ["A"], "updateReferences": false}));
     assert!(plain.font().unwrap().glyph("Alpha").is_some());
     assert!(plain.font().unwrap().glyph("A.sc").is_some(), "only the glyphs asked for are renamed");
     assert_eq!(component_of_b(&plain), "A");
+    assert_eq!(r["updated"], json!([]));
+    let still = r["stillUsed"].as_array().unwrap();
+    assert!(still.contains(&json!({"name": "A", "place": "component in `B`, layer `m01`"})), "the reply lists what keeps the old name: {r}");
+    assert!(still.contains(&json!({"name": "A", "place": "kerning (left to right), master `m01`"})), "{r}");
     let _ = std::fs::remove_file(&file);
 }
 
@@ -340,4 +344,144 @@ fn a_bare_name_that_cannot_name_a_glyph_refuses_the_whole_list() {
     let e = s.execute("font.renameGlyphsByNamelist", &json!({"text": "0x0041 Alpha\n1digit\n", "createMissing": true})).unwrap_err().to_string();
     assert!(e.contains("1digit") && e.contains("nothing was done"), "{e}");
     assert_eq!(*s.font().unwrap(), before, "the rename did not happen either");
+}
+
+/// The list filter stored at the top of the Filters section under `name`.
+fn list_filter(s: &Session, name: &str) -> Vec<Value> {
+    let filters = s.settings().get("fontView.filters").unwrap();
+    filters.as_array().unwrap().iter().filter(|f| f["name"] == name).cloned().collect()
+}
+
+#[test]
+fn an_encoding_becomes_a_list_filter_and_keeps_its_empty_slots_in_the_query() {
+    let path = temp_file("filter", "enc");
+    // Slot 1 and 3 are empty, `zz` is not in the font, `A` is named twice (by name and by code).
+    std::fs::write(&path, "B 0\nzz 2\n0x04 0x0041\nA 5\n").unwrap();
+    let mut s = Session::with_document();
+
+    let r = run(&mut s, "font.encodingSlots", json!({"path": path}));
+    assert_eq!(r, json!({"title": null, "slots": ["B", null, "zz", null, "A", "A"], "missing": ["zz"]}));
+
+    let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+    let r = run(&mut s, "fontView.addEncodingFilter", json!({"path": path}));
+    assert_eq!(r, json!({"filter": [stem.clone()], "slots": 6, "empty": [1, 3]}));
+    assert_eq!(list_filter(&s, &stem)[0]["glyphs"], json!(["B", "zz", "A"]));
+
+    std::fs::write(&path, "C 0\n").unwrap();
+    run(&mut s, "fontView.addEncodingFilter", json!({"path": path}));
+    let stored = list_filter(&s, &stem);
+    assert_eq!(stored.len(), 1, "a list filter of the same name is replaced");
+    assert_eq!(stored[0]["glyphs"], json!(["C"]));
+
+    // A folder holds the name: it stays, and the filter is numbered.
+    run(&mut s, "fontView.addFilterFolder", json!({"name": "Set"}));
+    let r = run(&mut s, "fontView.addEncodingFilter", json!({"path": path, "name": " Set "}));
+    assert_eq!(r["filter"], json!(["Set 2"]));
+    assert_eq!(list_filter(&s, "Set")[0]["kind"], "folder");
+
+    let before = s.settings().get("fontView.filters").unwrap();
+    let empty = temp_file("filter-empty", "enc");
+    std::fs::write(&empty, "% nothing\n").unwrap();
+    for bad in [
+        json!({}),
+        json!({"path": path, "builtin": "ascii"}),
+        json!({"builtin": "klingon"}),
+        json!({"path": empty}),
+        json!({"path": path, "name": "a\u{7}b"}),
+    ] {
+        assert!(s.execute("fontView.addEncodingFilter", &bad).is_err(), "{bad}");
+    }
+    assert_eq!(s.settings().get("fontView.filters").unwrap(), before, "a refused run changes nothing");
+
+    let r = run(&mut s, "font.encodingSlots", json!({"builtin": "windows1252"}));
+    assert_eq!(r["slots"].as_array().unwrap().len(), 256);
+    assert_eq!(r["slots"][0x81], Value::Null);
+    assert_eq!(r["slots"][0x41], "A");
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(&empty);
+}
+
+#[test]
+fn an_encoding_outside_the_read_root_is_refused() {
+    let base = temp_file("enc-roots", "d");
+    for d in ["in", "outside"] {
+        std::fs::create_dir_all(base.join(d)).unwrap();
+        std::fs::write(base.join(d).join("set.enc"), "A 0\n").unwrap();
+    }
+    let roots = AutomationRoots::new(Some(&base.join("in")), Some(&base.join("in"))).unwrap().unwrap();
+    let mut s = Session::with_document();
+    confine(Some(&roots), || {
+        for id in ["font.encodingSlots", "fontView.addEncodingFilter"] {
+            let e = s.execute(id, &json!({"path": base.join("outside/set.enc")})).unwrap_err().to_string();
+            assert!(e.contains("outside the read root"), "{id}: {e}");
+            assert!(s.execute(id, &json!({"path": base.join("in/set.enc")})).is_ok(), "{id}");
+        }
+    });
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_compare_query_reads_masters_by_name_and_pages_the_rows() {
+    let mut s = Session::with_document();
+    let first = s.font().unwrap().masters[0].name.clone();
+    let mut other = Font::new("Other");
+    let mut bold = other.masters[0].clone();
+    bold.id = "bold".into();
+    bold.name = "Bold".into();
+    other.masters.push(bold);
+    {
+        let mut a = other.glyph_mut("A").unwrap();
+        let mut layer = Layer::new("bold", 700.0);
+        layer.master = "bold".into();
+        a.layers.push(layer);
+    }
+    other.glyphs.push({
+        let mut g = Glyph::new("extra");
+        g.layers.push(Layer::new("m01", 100.0));
+        g
+    });
+    s.add_document(other, None).unwrap();
+    let glyphs = s.documents()[0].font.glyphs.len();
+
+    let r = run(&mut s, "font.compareTable", json!({"property": "width", "master": "Bold", "onlyDifferences": true}));
+    assert_eq!(r["masters"], json!([{"name": first, "fallback": true}, {"name": "Bold", "fallback": false}]));
+    let rows = r["rows"].as_array().unwrap();
+    let a = rows.iter().find(|row| row["glyph"] == "A").unwrap();
+    assert_eq!(a["values"], json!([600.0, 700.0]));
+    assert_eq!(r["total"], json!(rows.len()));
+
+    let r = run(&mut s, "font.compareTable", json!({"property": "width"}));
+    assert_eq!(r["total"], json!(glyphs + 1));
+    assert_eq!(r["masters"][1]["fallback"], false);
+    let last = run(&mut s, "font.compareTable", json!({"property": "width", "from": glyphs, "count": 5}));
+    assert_eq!(last["rows"], json!([{"glyph": "extra", "values": [null, 100.0], "differ": true}]));
+    let past = run(&mut s, "font.compareTable", json!({"property": "width", "from": glyphs + 9, "onlyDifferences": true}));
+    assert_eq!(past["rows"], json!([]));
+    let none = run(&mut s, "font.compareTable", json!({"property": "width", "count": 0}));
+    assert_eq!((none["rows"].clone(), none["total"].clone()), (json!([]), json!(glyphs + 1)));
+
+    for bad in [
+        json!({}),
+        json!({"property": "colour"}),
+        json!({"property": "width", "fonts": []}),
+        json!({"property": "width", "fonts": [7]}),
+        json!({"property": "width", "count": 10_001}),
+        json!({"property": "width", "from": -1}),
+    ] {
+        assert!(s.execute("font.compareTable", &bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn glyph_related_lists_alternates_and_both_directions() {
+    let mut s = built();
+    let r = run(&mut s, "glyph.related", json!({"glyph": "A"}));
+    assert_eq!(r["alternates"], json!(["A.sc"]), "{r}");
+    assert_eq!(r["usedBy"], json!(["B"]), "{r}");
+    assert_eq!(r["components"], json!([]));
+    assert_eq!(r["decomposesInto"], json!([]));
+    assert!(r["decomposedFrom"].as_array().unwrap().contains(&json!({"codePoint": 0xC1, "glyph": null})), "{r}");
+    assert_eq!(run(&mut s, "glyph.related", json!({"glyph": "B"}))["components"], json!(["A"]));
+    assert!(s.execute("glyph.related", &json!({"glyph": "nosuchglyph"})).is_err());
+    assert!(s.execute("glyph.related", &json!({})).is_err());
 }

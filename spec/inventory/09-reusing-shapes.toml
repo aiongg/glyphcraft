@@ -171,7 +171,7 @@ ref = "Reusing Shapes › Components"
 status = "handbook"
 notes = "Positions and widths follow through alignment: after every font-changing command the engine re-aligns the composites that depend on the changed glyphs, in dependency order and in the same undo step (`glyphcraft_components::metrics::realign`, M6.2). Documented, not yet observed. M6.1: the reverse component index (crates/components/src/index.rs) gives the glyphs that follow an edit of a base glyph, directly and through nesting, in dependency order; the engine's re-alignment and the canvas read it. M6.10: Edit View resolves component outlines from the font every frame, and the composite cache drops an entry holding a component whenever the document changes, so the composites in the tab text follow a base-glyph drag before the button comes up. M6.23: a component pinned to another master follows its base glyph's layer on that master."
 guesses = [
-  "Re-alignment after an edit touches only the masters whose layers the edit changed, and on other masters only the layers whose components are pinned to one of them (and the composites built on those layers), so stale stored positions on other masters stay as the file has them; editing a base on one master in the reference app and reading the other masters' composites settles it.",
+  "Re-alignment after an edit touches only the masters whose layers the edit changed, and on other masters only the layers whose components are pinned to one of them or read their base at an intermediate layer's location (and the composites built on those layers), so stale stored positions on other masters stay as the file has them; editing a base on one master in the reference app and reading the other masters' composites settles it.",
   "A locked composite is not re-aligned when its base changes, because a lock keeps the glyph's drawing; locking a composite in the reference app and editing its base settles it.",
 ]
 
@@ -354,7 +354,7 @@ label = "List Glyphs Using Glyph as Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, recursive?: bool}"
+params = "{glyph: name, recursive?: bool, attachments?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Read-only query returning the names of all glyphs that reference the given glyph as a component; the data behind the context-menu item above. The recursive option (users of users) is our addition."
@@ -363,6 +363,7 @@ status = "inferred"
 notes = "Our own query."
 guesses = [
   "`recursive` adds glyphs that use the composites, to the component depth limit; it has no counterpart in the reference app.",
+  "`attachments` adds the glyphs that use the glyph as a corner, cap, segment component or brush; without it they are left out, because the context-menu item names components only. Settled by running that item on a `_corner.` glyph.",
 ]
 own = true
 
@@ -396,6 +397,7 @@ notes = "Documented, not yet observed. The layer is laid out at once, also when 
 guesses = [
   "Enable stores 0 (decided by the layer) on a layer of components only and 1 (forced) on a layer that has paths, so the item always aligns the component; enabling alignment on a component next to a path in the reference app settles it.",
   "With aligned and unaligned components selected both Enable and Disable Automatic Alignment show, each for the components whose state it changes; the context menu of such a selection in the reference app settles it.",
+  "Enable refuses a locked component that is not aligned, since aligning would move it, and refuses every component while the font's Disable Automatic Alignment option is on, since nothing would be aligned; the context menu then leaves the item out. The context menu of a locked component in the reference app settles the first, that of a component in such a font the second.",
 ]
 
 [[command]]
@@ -445,7 +447,7 @@ notes = "Documented, not yet observed."
 guesses = [
   "The anchors that decomposition brings in are the propagated anchors the layer lacks, so mark attachment is unchanged; decomposing a composite with propagated anchors in the reference app settles it.",
   "Decomposed paths take the component's place in the shape order and the layer's hints are renumbered to keep their nodes; a hinted composite in the reference app settles it.",
-  "A base glyph whose corner components cannot be fitted is decomposed without them, as the editor draws it, with a warning; the reference app with a broken corner settles it.",
+  "A corner, cap, segment component or brush of a base glyph that cannot be fitted is left out of the decomposition, as the editor draws it, with a warning that names it; the reference app with a broken corner settles it.",
 ]
 
 [[command]]
@@ -553,7 +555,7 @@ milestone = "M6"
 summary = "On a layer that has paths, the first Select All (Cmd+A) takes only the paths; a second Select All adds all components (and, per the Edit View chapter, anchors)."
 ref = "Reusing Shapes › Components › Editing Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.10: edit.selectAll takes every point first; when they are all selected already, or the layer has no paths, it takes the components and anchors too."
+notes = "Documented, not yet observed. M6.10: edit.selectAll takes every point first; when they are all selected already, or the layer has no paths, it takes the components and anchors too. A third Select All, once nodes, components and anchors are all selected, takes the corners, caps, segment components and brushes too (foreground, paths in focus)."
 
 [[behavior]]
 id = "components.transformVia"
@@ -788,7 +790,7 @@ milestone = "M6"
 summary = "The anchor chooser in the component Info box is hidden unless the selected attached component has more than one anchor it could attach to."
 ref = "Reusing Shapes › Components › Anchors"
 status = "handbook"
-notes = "Documented, not yet observed. M6.11: the menu lists the anchors of the components before the selected one named X or X_suffix, where _X is an attaching anchor of the component's own glyph, and shows when there are two or more; choosing one runs component.setAnchor."
+notes = "Documented, not yet observed. M6.11: the menu lists the anchors of the components before the selected one named X or X_suffix, where _X is an attaching anchor of the component's own glyph, all as the components' flips name them (a mark with _bottom flipped vertically is offered top), and shows when there are two or more; choosing one runs component.setAnchor."
 guesses = [
   "The menu shows the stored anchor, else the plain name of the anchor the component attaches to, and choosing an entry stores its name, the plain one included; the reference app's menu after choosing the plain anchor settles it.",
 ]
@@ -1004,9 +1006,11 @@ milestone = "M6"
 summary = "Base components can be chained with cursive-attachment anchors: when one component's glyph has an anchor #exit and the next one's has #entry, the second is positioned so the two anchors coincide. A part carrying both can be repeated (m from _part.stem and two _part.arch)."
 ref = "Reusing Shapes › Components › Automatic Alignment › Multiple Base Components"
 status = "handbook"
-notes = "Documented, not yet observed. Both oracles copy `#exit` and `#entry` anchors into composites like any name, and their mark writers ignore them, so they never reach curs."
+notes = "Documented, not yet observed. Both oracles copy `#exit` and `#entry` anchors into composites like any name, and their mark writers ignore them, so they never reach curs. A base that is not aligned starts a chain of its own. Code: `crates/components/src/align.rs` (`layout`)."
 guesses = [
-  "Only the #-prefixed anchors connect components; the plain exit and entry anchors serve cursive attachment alone; the composite's width is the connected bases' widths after the shift, ending at the last base's advance. The corpus alignment measure (M6 plan § 5) checks it where sources use it.",
+  "Only the #-prefixed anchors connect components; the plain exit and entry anchors serve cursive attachment alone; connected bases are as wide as from the leftmost to the rightmost of their advance boxes. The corpus alignment measure (M6 plan § 5) checks it where sources use it.",
+  "Bases connected towards the left (a first base with #exit at its left edge, as in a right-to-left ligature) are moved right with their marks, so that the leftmost advance box starts where the first base would have; a composite of two such parts in the reference app settles it.",
+  "When the first of the connected bases is not aligned automatically, the others stay connected to it where it stands, even left of the origin.",
 ]
 
 # =====================================================================================
@@ -1060,6 +1064,14 @@ milestone = "M6"
 summary = "A glyph is a smart glyph when its name starts with _smart. or _part. ; in addition every CJK radical glyph and every Korean base glyph is smart. Components that point at a smart glyph are smart components."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
+notes = "Documented, not yet observed. `glyphcraft_model::smart::is_smart_glyph` decides it from the glyph's properties, name, code points and glyph data; `smartGlyph.listProperties` returns it as `canBeSmart`, and Info for Selection (`selection.infoCommand`) uses it. A component draws by interpolation once its glyph has properties."
+guesses = [
+  "The Korean base glyphs are the Hangul Jamo (U+1100 to U+11FF and the extended blocks A and B); compatibility Jamo and syllables are not among them.",
+  "A CJK radical glyph is one encoded in CJK Radicals Supplement or Kangxi Radicals (U+2E80 to U+2FDF), or a suffixed variant of one; a unified ideograph used as a radical is not.",
+]
+observe = [
+  "Open a glyph for U+1100, one for U+3131 and one for U+2F08, none with properties, select nothing and choose Edit › Info for Selection: each that opens Smart Glyph Settings counts as a smart glyph.",
+]
 
 [[behavior]]
 id = "smart.layersHoldVariants"
@@ -1068,7 +1080,7 @@ milestone = "M6"
 summary = "The alternative shapes of a smart glyph live on extra layers of that glyph (smart layers), added with the plus button of the Layers palette. A new layer is named with the current date and time and should be renamed, by double-clicking, to describe the variant (Narrow, Low Contrast)."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. The file format stores the properties per glyph (`partsSettings`) and the pole per layer (`partSelection`, 1 bottom, 2 top); a smart layer belongs to one master (`associatedMasterId`), so each master has its own smart layers (file-format specification v3)."
+notes = "Documented, not yet observed. The file format stores the properties per glyph (`partsSettings`) and the pole per layer (`partSelection`, 1 bottom, 2 top); a smart layer belongs to one master (`associatedMasterId`), so each master has its own smart layers (file-format specification v3). `layers.useAsMaster` leaves the master layer the pole assignments it had."
 
 [[behavior]]
 id = "smart.layersMustBeCompatible"
@@ -1085,7 +1097,7 @@ milestone = "M6"
 summary = "Smart properties act like variation axes that exist only inside one glyph; each component instance carries its own value per property and the component outline is interpolated from the glyph's smart layers."
 ref = "Reusing Shapes › Smart Components"
 status = "handbook"
-notes = "Documented, not yet observed. At export both oracles draw smart components as outlines when they load the source (glyphsLib `instantiate_smart_component`, fontc `glyphs-reader/src/smart_components.rs`), propagate the interpolated anchors, and keep a plain component when no layer maps to a pole. GlyphCraft's `model/smart.rs` (M2) draws them the glyphsLib way. Outline resolution (`Font::outline`, M6.4) draws every smart component through it, after the layer's other shapes as both oracles order them, so the editor, measurements and metrics see the interpolated outline; a smart component that cannot be interpolated is drawn as a plain component, as glyphsLib keeps it (fontc fails the build). Corpus: 10 smart glyphs and 15 smart components, all in fontc test data and the format samples. Compile (`glyphcraft_compile::prepare_source`, M6.int1) draws every smart component as outlines before it resolves the master, after corner components are fitted, so the exported glyph holds the interpolated contours. Automatic alignment (`components/align.rs`) advances past a smart part by its pole layers' widths interpolated the same way (`smart::component_width`), and the derived sidebearings read the interpolated outline; a smart part that cannot be interpolated advances by its layer's stored width."
+notes = "Documented, not yet observed. At export both oracles draw smart components as outlines when they load the source (glyphsLib `instantiate_smart_component`, fontc `glyphs-reader/src/smart_components.rs`), propagate the interpolated anchors, and keep a plain component when no layer maps to a pole. A master layer is a pole layer while its master has a mapped one; an end the default layer does not name is the top (glyphsLib's tests with the reference's own outlines, `tests/smart_components_test.py`). GlyphCraft's `model/smart.rs` (M2) draws them the glyphsLib way. Outline resolution (`Font::outline`, M6.4) draws every smart component through it, after the layer's other shapes as both oracles order them, so the editor, measurements and metrics see the interpolated outline; a smart component that cannot be interpolated is drawn as a plain component, as glyphsLib keeps it (fontc fails the build). Corpus: 10 smart glyphs and 15 smart components, all in fontc test data and the format samples. Compile (`glyphcraft_compile::prepare_source`, M6.int1) draws every smart component as outlines before it resolves the master, after corner components are fitted, so the exported glyph holds the interpolated contours. Automatic alignment (`components/align.rs`) advances past a smart part by its pole layers' widths interpolated the same way (`smart::component_width`), and the derived sidebearings read the interpolated outline; a smart part that cannot be interpolated advances by its layer's stored width."
 guesses = [
   "An aligned smart component advances by the pole layers' widths interpolated at its values, not by the master layer's width; no source says which width the reference uses.",
 ]
@@ -1105,11 +1117,10 @@ milestone = "M6"
 summary = "Opens the Smart Glyph Settings (tabs Properties and Layers) for a smart glyph. Reached from the component context menu, or with Edit › Info for Selection (Cmd+Alt+I) while in the smart glyph."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. A window that blocks nothing; open: false closes it. In Edit View, Edit › Info for Selection in a smart glyph with nothing selected opens this window (M6.32); a smart glyph is one with properties, or one named `_smart.…` or `_part.…` (documented), so the first property can be added from this window; the component context menu's Show Smart Glyph Settings opens it for the clicked component's glyph."
+notes = "Documented, not yet observed. A window that blocks nothing; open: false closes it. In Edit View, Edit › Info for Selection in a smart glyph with nothing selected opens this window (M6.32); a smart glyph is one with properties, one named `_smart.…` or `_part.…`, a CJK radical or a Hangul Jamo (`smart.glyphDetection`), so the first property can be added from this window; the component context menu's Show Smart Glyph Settings opens it for the clicked component's glyph."
 guesses = [
   "Info for Selection in a smart glyph with nodes or other objects selected opens the Selection Info panel; trying it with a node selected in a smart glyph in the reference app settles it.",
   "With no glyph given, the window shows the edited glyph, else the first glyph selected in Font View; using Info for Selection in the reference app with nothing selected in a smart glyph settles it.",
-  "CJK radical and Korean base glyphs, which the handbook also counts as smart glyphs, open the Selection Info window until they have a property; Info for Selection in such a glyph in the reference app settles it.",
 ]
 
 [[command]]
@@ -1216,7 +1227,7 @@ kind = "engine"
 params = "{glyph: name}"
 area = "components"
 milestone = "M6"
-summary = "Read-only query returning a smart glyph's properties (name, min, max) and the pole each layer holds for each property. Our addition for headless use."
+summary = "Read-only query returning a smart glyph's properties (name, min, max), the pole each layer holds for each property, and whether the glyph counts as a smart glyph without properties (`canBeSmart`). Our addition for headless use."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "inferred"
 own = true
@@ -1411,10 +1422,15 @@ milestone = "M6"
 summary = "A glyph is a corner glyph when its name starts with _corner. followed by any name (_corner.serif). It holds an open path lying on both sides of the layer origin."
 ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. Both oracles apply corner components (the Corner hint type) when they build: glyphsLib's `cornerComponents` filter and fontc's `corner_components.rs`, both Apache-2.0; GlyphCraft ports fontc's (`model/corner.rs`, M6.4): outline resolution fits every corner of a layer, earlier paths and nodes first, and rounds the inserted nodes to whole units, and draws a layer whose corners cannot be fitted without them; `corner::insert_all_corner_components` rewrites a whole font the same way for export. Corpus: 29 corner hints in 3 sources. Compile (`glyphcraft_compile::prepare_source`, M6.int1) fits the corners of every layer before it resolves the master, then draws smart components; a layer whose corners cannot be fitted is exported without them, with a warning. A corner hint counts a closed path's nodes in the file's order, start node last (glyphsLib keeps that numbering in a UFO's hints), while the model keeps the start node first; the fitting turns each closed path to the file's order and back. Measured against the reference app's outputs stored in fontc's `CornerComponents.glyphs`: 24 of 25 glyphs equal node for node (`au_left_anchoronpath` differs, see `corner.entryAnchor`)."
+notes = "Documented, not yet observed. Both oracles apply corner components (the Corner hint type) when they build: glyphsLib's `cornerComponents` filter and fontc's `corner_components.rs`, both Apache-2.0; GlyphCraft ports fontc's (`model/corner.rs`, M6.4): outline resolution fits every corner of a layer, earlier paths and nodes first, and rounds the inserted nodes to whole units, and leaves out, on its own, each corner that cannot be fitted; `attach::insert_all` rewrites a whole font the same way for export. Corpus: 29 corner hints in 3 sources. Compile (`glyphcraft_compile::prepare_source`, M6.int1) fits the corners of every layer before it resolves the master, then draws smart components; a corner, cap, segment component or brush that cannot be fitted is left out of the export on the master, intermediate and alternate layers that interpolate with its layer, with a warning, so the masters stay compatible. `layer.display` lists what a layer is drawn without under `unfitted`, the setters' `warning` names the first, and the decompose commands refuse when a chosen one cannot be fitted. A corner, cap, segment or brush whose glyph is missing is left out, with one warning per missing glyph that counts the glyphs using it. Renaming the glyph renames it in every hint (glyph.rename), and removing it asks what happens to the uses (removeGlyph.usedAsComponent). A corner hint counts a closed path's nodes in the file's order, start node last (glyphsLib keeps that numbering in a UFO's hints), while the model keeps the start node first; the fitting turns each closed path to the file's order and back. Measured against the reference app's outputs stored in fontc's `CornerComponents.glyphs`: 24 of 25 glyphs equal node for node (`au_left_anchoronpath` differs, see `corner.entryAnchor`)."
 guesses = [
-  "A layer with a corner that cannot be fitted (its path deleted, a zero-length segment next to it) is drawn in the editor without any of its corners, as the export leaves it; a hint whose path was deleted in the reference app shows what it draws.",
+  "A corner that cannot be fitted (its path deleted, its node an off-curve one, unreadable keys) is left out on its own, in the editor and the export: the nodes under it stay and the layer's other corners are fitted. A layer past a work or node limit is drawn with none. A hint whose path was deleted in the reference app shows what it draws.",
+  "With two nodes in the same place, a corner aligned right or to both strokes also reads the missing incoming stroke as running straight up; the reference's output is known for corners aligned left.",
   "Corners are fitted on the layer's stored shapes, whose indices the hints name, before its smart components are drawn; fontc draws smart components first and then reads the indices against the shapes that result, which differs only in a layer that has both. A layer with a smart component before a path with a corner, built in the reference app, settles it.",
+]
+observe = [
+  "Put a corner aligned right on one of two nodes in the same place and note where it points.",
+  "Fit a corner whose path ends tilted, with a left anchor, into the inside corner of an L and note whether it is sheared or only rotated.",
 ]
 
 [[behavior]]
@@ -1484,7 +1500,7 @@ label = "Replace Corner Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, corners: [hint indices], corner: name}"
+params = "{glyph: name, layer?: id, corners: [hint indices], corner: name, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Swaps the corner glyph an attached corner component uses, keeping its node, scale and alignment. In the UI: click the component name in its Info box and pick another."
@@ -1498,7 +1514,7 @@ label = "Set Corner Scale"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, corners: [hint indices], scaleX?: percent, scaleY?: percent, flip?: horizontal | vertical}"
+params = "{glyph: name, layer?: id, corners: [hint indices], scaleX?: percent, scaleY?: percent, flip?: horizontal | vertical, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Sets the horizontal and vertical scale of a corner component in percent. A negative value mirrors the corner on that axis, so one serif glyph serves left and right or bottom and top."
@@ -1508,6 +1524,10 @@ notes = "Documented, not yet observed. M6.9: `cmd/corner.rs`. The hint stores th
 guesses = [
   "A scale of 0 percent is refused with a message, because it collapses the corner to a point; typing 0 in the reference app's scale field settles it.",
 ]
+observe = [
+  "Put a serif corner at -100 % horizontally on the right foot of an upright stem with no alignment, and note whether it is drawn unturned; both reference compilers turn it by a quarter.",
+  "Put a serif corner at -100 % vertically on the top left node of an upright stem with the middle alignment, and note whether it points along the stem; both reference compilers turn it by half a turn.",
+]
 
 [[command]]
 id = "cornerComponent.setAlignment"
@@ -1515,7 +1535,7 @@ label = "Set Corner Alignment"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, corners: [hint indices], mode: left | right | both | none}"
+params = "{glyph: name, layer?: id, corners: [hint indices], mode: left | right | both | none, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Chooses how a corner adapts to a diagonal stem. left: the start node follows the diagonal and the end node stays; right: the end node follows and the start node stays; both: a blend of the two; none: neither end is adjusted."
@@ -1601,12 +1621,13 @@ milestone = "M6"
 summary = "In Edit View a corner component is tinted with a faint blue background. A click selects it, Shift-click extends the selection to several corners, and Delete removes the selected ones."
 ref = "Reusing Shapes › Corner Components › Using Corner Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.10: Edit View tints each corner component on a node with a faint disc (`corner_highlight`); X.fix107: a corner on an extra node is marked and selected on the outline of its two paths with their overlap removed, where it is drawn. M6.20: a click on a corner's fitted outline (the segments between the nodes fitting put in) selects it as a hint item (`Item::Hint`, its position in the layer's hint list), Shift-click toggles it, and a marquee leaves corners out (`crates/tools/src/attachment.rs`, `hit.rs`); a selected corner's band is drawn in `attachment_band_selected`; Delete sends the selected corners to `edit.delete` as `hints`, one undo step; the corner Info box shows the selected corner. Select All does not cycle to corners yet. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the corner tutorial (W8) shows corner components as blue particles and selects them by a click or Shift-click on their blue line; the release-notes screenshot of caps (W5) and the tutorial screenshots of segment components and brushes (W6, W7) draw the highlight as a wide, faint blue band along the fitted outline of the attachment. The disc drawn by M6.10 differs from that and is a UI follow-up. W8 also says Select All, pressed repeatedly, cycles through all paths, all paths and anchors, all corner components and all anchors, so Delete can remove every corner at once."
+notes = "Documented, not yet observed. M6.10: Edit View tints each corner component on a node with a faint disc (`corner_highlight`); X.fix107: a corner on an extra node is marked and selected on the outline of its two paths with their overlap removed, where it is drawn. M6.20: a click on a corner's fitted outline (the segments between the nodes fitting put in) selects it as a hint item (`Item::Hint`, its position in the layer's hint list), Shift-click toggles it, and a marquee leaves corners out (`crates/tools/src/attachment.rs`, `hit.rs`); a selected corner's band is drawn in `attachment_band_selected`; Delete sends the selected corners to `edit.delete` as `hints`, one undo step; the corner Info box shows the selected corner. A third Select All reaches the corners, caps, segment components and brushes (`select_all` in `crates/tools/src/selection.rs`). Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the corner tutorial (W8) shows corner components as blue particles and selects them by a click or Shift-click on their blue line; the release-notes screenshot of caps (W5) and the tutorial screenshots of segment components and brushes (W6, W7) draw the highlight as a wide, faint blue band along the fitted outline of the attachment. The disc drawn by M6.10 differs from that and is a UI follow-up. W8 also says Select All, pressed repeatedly, cycles through all paths, all paths and anchors, all corner components and all anchors, so Delete can remove every corner at once."
 guesses = [
   "The highlight is a wide, faint blue band along the corner's fitted outline, as the sources show for caps, segments and brushes; its width and colour are ours, and a corner at 400 % zoom in the reference app settles them.",
   "A click hits a corner along the segments between its inserted nodes; the host node itself stays a node hit, and where a path segment is as near as the corner, the corner wins.",
   "A selected corner's band is drawn in a stronger tint of the same blue.",
   "A drag that starts on a corner moves nothing: a corner moves with its node.",
+  "A third Select All adds every corner, cap and segment component and brush once nodes, components and anchors are all selected; with no components or anchors the second press does. With every node selected, Copy, Cut and the mirrors act on the outlines, not on the attachments alone.",
 ]
 observe = [
   "Attach a corner component at 400 % zoom and note the width and colour of its blue band, and how a selected corner differs from an unselected one.",
@@ -1664,7 +1685,7 @@ notes = "Documented, not yet observed. Neither oracle uses the left and right an
 guesses = [
   "The entry anchor slides the fitted corner along its own baseline until the anchor lies on the incoming stroke, and the corner is then fitted as without it; the reference app's output for `av_left_anchoroffpath` agrees, and a left anchor on a curved stem in the reference app settles the rest.",
   "A corner path faces right when its second node lies right of its start node; it then takes `right` as its entry anchor and `left` as its exit anchor. A right-facing corner glyph with both anchors in the reference app settles it.",
-  "A mirrored corner (one negative scale) ignores its entry and exit anchors; a mirrored corner with a left anchor in the reference app settles it.",
+  "On a mirrored corner (one negative scale) the entry anchor slides the corner along its baseline until the anchor lies on the outgoing stroke, where the mirrored path's start node ends up; a mirrored corner with a left anchor on a slanted stem in the reference app settles it.",
 ]
 
 [[behavior]]
@@ -1677,6 +1698,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Neither oracle uses it yet."
 guesses = [
   "The exit anchor stands in for the end node when the corner is rotated and when the outgoing segment is cut (where it is nearest to the anchor); the end node stays where it is drawn and the outgoing segment runs on from it. A cupped serif in the reference app settles it.",
+  "On a mirrored corner (one negative scale) the exit anchor does the same at the incoming stroke, so a corner whose first segment is straight is the mirror image of the plain one with left and right alignment exchanged. A cupped serif on both sides of a slanted stem in the reference app settles it.",
 ]
 
 [[behavior]]
@@ -1697,7 +1719,9 @@ ref = "Reusing Shapes › Corner Components › Adjusting the Width and Height"
 status = "handbook"
 notes = "Documented, not yet observed. Neither oracle handles these layers; the file format does not say how the Width and Height percentages are stored. M6.35: Intermediate on a layer of a corner glyph opens `popover.cornerLayerSize`, which writes the name."
 guesses = [
-  "The percentages are read from the intermediate layer's name (for example `Width 150 Height 100`, a missing one is 100); on each axis the layers that vary it with the other axis at 100 % are interpolated piecewise linearly with the master layer at 100 %, scales beyond them are extrapolated, negative scales mirror after interpolation, and layers that vary both axes are not used. A corner glyph saved by the reference app with such a layer settles it.",
+  "The percentages are read from the intermediate layer's name (for example `Width 150 Height 100`, a missing one is 100); on each axis the layers that vary it with the other axis at 100 % are interpolated piecewise linearly with the master layer at 100 %, scales beyond them are extrapolated, and negative scales mirror after interpolation. A corner glyph saved by the reference app with such a layer settles it.",
+  "The differences the width layers and the height layers make are added, as for smart components (`smart.cornerLayersInferred`). A layer that varies both axes overrides that sum at its size; its share fades linearly to nothing towards 100 % on either axis, so with a 150 % by 150 % layer alone, 125 % by 125 % is halfway to it, while 150 % by 100 % is stretched.",
+  "The origin, entry and exit anchors of the corner glyph are interpolated with its nodes, each layer measured from its own origin anchor; an anchor missing on an intermediate layer is where the master layer has it, and one the master layer lacks is ignored.",
 ]
 observe = [
   "In a corner glyph, make an Intermediate layer with a Width of 150 % and a Height of 100 %: note the fields of its editor (are the font's axes among them?) and the keys of the layer in the saved file.",
@@ -1744,6 +1768,7 @@ status = "handbook"
 notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): a forum thread (15594, 2020) reports that a cap glyph named with an underscore after `_cap` in place of the dot is not offered. Third-party scripts (W3, W4) treat corner, cap and segment glyphs as glyph category `Corner`. Built in M13.40 on the guesses below (no export from the reference app exists yet): `crates/model/src/attach.rs` fits the cap, `crates/engine/src/cmd/attach_cap.rs` holds the commands."
 guesses = [
   "A name of `_cap.` alone is not a cap glyph: the name needs at least one character after the dot.",
+  "A cap, segment component or brush that cannot be fitted is left out on its own, keeping the nodes under it, and the layer's others are fitted; an export leaves it out on every layer that interpolates with the one it fails on. A cap on a zero-length stem end in one master of a variable font, exported by the reference app, settles it.",
 ]
 
 [[behavior]]
@@ -1839,7 +1864,7 @@ label = "Fit Cap to Stroke"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], fit: bool}"
+params = "{glyph: name, layer?: id, caps: [indices], fit: bool, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Toggles the Fit option of a cap component. When on, the cap is resized automatically to the width of the stroke end it sits on, that is the distance between its two nodes."
@@ -1862,7 +1887,7 @@ label = "Replace Cap Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], cap: name}"
+params = "{glyph: name, layer?: id, caps: [indices], cap: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Swaps the cap glyph used by an attached cap component. The handbook says caps are replaced the same way as corners, that is through the name in the Info box."
@@ -1882,7 +1907,7 @@ label = "Set Cap Scale"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], scaleX?: percent, scaleY?: percent}"
+params = "{glyph: name, layer?: id, caps: [indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Sets the horizontal and vertical scale of a cap component; negative values flip it. The Info box has a horizontal and a vertical scale field, and with Fit on the horizontal value is computed from the stroke and the stored one is not used."
@@ -1892,6 +1917,8 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "Scale applies in the cap glyph's own frame, about its origin or node1, before the cap is turned and placed on the stem; exporting a cap with each scale field at 50 % settles it.",
   "A negative scale mirrors the cap about its origin or node1 without reversing its path.",
+  "With Fit on, a horizontal flip negates the stored horizontal scale, which is not used, and the computed one keeps its sign, so the outline does not change.",
+  "Match Moves reaches every setting of an attachment (glyph, scale, alignment, Fit): the hint of the same kind on the same node of each compatible layer, paired in hint order where a node holds several; a layer without one is listed as skipped.",
 ]
 observe = [
   "Type 50 into each scale field of an attached cap with Fit off and export: note whether the cap shrinks along the stroke end, across it, and about which point.",
@@ -1903,7 +1930,7 @@ label = "Set Cap Alignment"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], mode: left | right | both | none}"
+params = "{glyph: name, layer?: id, caps: [indices], mode: left | right | both | none, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Sets the alignment mode of a cap component using the same four modes as corners. The handbook says caps align like corners without describing what each mode does on a two-node attachment."
@@ -1967,7 +1994,7 @@ milestone = "M13"
 summary = "A cap component is tinted with a faint blue background in Edit View. Click selects, Shift-click selects several, Delete removes the selected caps."
 ref = "Reusing Shapes › Cap Components › Using Cap Components"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the 3.0.3 screenshot (W5) shows each cap's highlight as a wide, faint blue band along the fitted cap outline, and one Info box for several selected caps. GlyphCraft's band is the cap's own outline, from its first node to its last, without the two sides it cuts (`crates/tools/src/attachment.rs`)."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the 3.0.3 screenshot (W5) shows each cap's highlight as a wide, faint blue band along the fitted cap outline, and one Info box for several selected caps. GlyphCraft's band is the cap's own outline, from its first node to its last, without the two sides it cuts (`crates/tools/src/attachment.rs`). A third Select All reaches the caps (guess on `corner.highlightAndSelection`)."
 observe = [
   "Screenshot a selected and an unselected cap at 400 % zoom to record how a selected cap differs from the plain highlight.",
 ]
@@ -2047,7 +2074,7 @@ label = "Add Segment Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, segments: [[shape, node]], segmentGlyph: name}"
+params = "{glyph: name, layer?: id, segments: [[shape, node]], segmentGlyph: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Attaches a segment component to a selected path segment (a segment counts as selected after a click on it or when its two nodes are both selected). In the UI it is a context-menu item that opens a picker listing only segment glyphs; Return inserts the highlighted one."
@@ -2090,7 +2117,7 @@ label = "Replace Segment Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, segmentComponents: [hint indices], segmentGlyph: name}"
+params = "{glyph: name, layer?: id, segmentComponents: [hint indices], segmentGlyph: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Swaps the segment glyph used by an attached segment component; in the UI by clicking the component name in its Info box."
@@ -2152,7 +2179,7 @@ milestone = "M13"
 summary = "A segment component is tinted with a faint blue background in Edit View. Click selects, Shift-click selects several, Delete removes the selected ones."
 ref = "Reusing Shapes › Segment Components › Using Segment Components"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the segment tutorial's curve screenshot (W6) shows the highlight as a faint blue band along the fitted segment outline."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the segment tutorial's curve screenshot (W6) shows the highlight as a faint blue band along the fitted segment outline. A third Select All reaches the segment components (guess on `corner.highlightAndSelection`)."
 guesses = [
   "A segment component whose glyph puts no node inside its host segment is highlighted, and hit, along the host segment itself.",
 ]
@@ -2182,8 +2209,8 @@ ref = "Reusing Shapes › Brushes › Creating Brush Glyphs"
 status = "handbook"
 notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the brush tutorial (W7) says further shapes in a brush glyph are ignored, and makes a counter part of the single outline by reconnecting nodes across a hidden gap. Built in M13.41 on the guesses of the segment and brush rows (no export from the reference app exists yet): `crates/model/src/attach.rs` bends the glyph along its host segment, `crates/engine/src/cmd/attach_segment.rs` holds the commands."
 guesses = [
-  "A brush uses the brush glyph's first path; when that path is open, the brush draws nothing and its glyph is reported. A brush glyph whose first path is open, in the reference app, settles it.",
-  "A brush glyph with more than one closed path is refused with a message instead of having its further shapes ignored; open paths after its closed path are ignored.",
+  "A brush uses the brush glyph's first closed path, also when an open path comes before it; a glyph without a closed path draws nothing and is reported. A brush glyph whose first path is open, in the reference app, settles it.",
+  "Further shapes of a brush glyph are ignored, and an export says so once for each such brush glyph.",
   "A name of `_brush.` alone is not a brush glyph: the name needs at least one character after the dot.",
 ]
 observe = [
@@ -2239,7 +2266,7 @@ label = "Add Brush"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, segments?: [[shape, node]], points?: [[shape, node]], brush: name}"
+params = "{glyph: name, layer?: id, segments?: [[shape, node]], points?: [[shape, node]], brush: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Attaches a brush to every selected segment. If nodes are selected in place of segments, brushes are added so that each selected node is the end node of a new brush. In the UI it is a context-menu item that opens a picker listing only brush glyphs; Return inserts the highlighted one."
@@ -2280,7 +2307,7 @@ label = "Replace Brush"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, brushes: [hint indices], brush: name}"
+params = "{glyph: name, layer?: id, brushes: [hint indices], brush: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Swaps the brush glyph used by an attached brush; in the UI by clicking the component name in its Info box."
@@ -2342,7 +2369,7 @@ milestone = "M13"
 summary = "A brush is tinted with a faint blue background in Edit View. Clicking on the brush's outline selects it, Shift-click selects several, Delete removes the selected brushes."
 ref = "Reusing Shapes › Brushes › Using Brushes"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the brush tutorial's screenshot (W7) shows a faint blue band along each brush outline. A staff answer (forum 21893, 2024) says pressing Cmd-A several times selects all brushes."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the brush tutorial's screenshot (W7) shows a faint blue band along each brush outline. A staff answer (forum 21893, 2024) says pressing Cmd-A several times selects all brushes. A third Select All reaches the brushes (guess on `corner.highlightAndSelection`)."
 guesses = [
   "A brush is highlighted along the whole outline it draws, and a click anywhere on that outline selects it.",
 ]

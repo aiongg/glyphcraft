@@ -20,9 +20,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use glyphcraft_color::AssetStore;
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
 
+use crate::cmd::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY};
 use crate::{EngineError, Result};
 
 mod bitmap_font;
@@ -202,7 +205,7 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
 
 /// Whether `path` is a regular file, on disk or in the memory store.
 pub(crate) fn is_file(path: &Path) -> bool {
-    glyphcraft_format::output::held(path).is_some() || path.is_file()
+    glyphcraft_format::output::held_file(path) || path.is_file()
 }
 
 /// Whether `path` is a folder, on disk or in the memory store.
@@ -294,7 +297,7 @@ pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<S
 /// [`open`], which sets `native` when the file is a native one, whatever its name and whatever
 /// format its font was first read from ([`Font::source`]).
 pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> Result<(Font, Vec<String>)> {
-    open_source_reporting(path, face, native, &mut None)
+    open_source_reporting(path, face, native, &mut None, None)
 }
 
 /// [`open_source`], which also sets `metrics_from` to the name of the AFM or PFM file beside a
@@ -304,6 +307,7 @@ pub(crate) fn open_source_reporting(
     face: Option<u32>,
     native: &mut bool,
     metrics_from: &mut Option<String>,
+    mut newer: Option<&mut Option<u32>>,
 ) -> Result<(Font, Vec<String>)> {
     let held = glyphcraft_format::output::held(path).is_some();
     let held_folder = !held && glyphcraft_format::output::held_dir(path);
@@ -334,15 +338,27 @@ pub(crate) fn open_source_reporting(
     }
     if glyphcraft_format::is_compressed(&bytes) {
         *native = true;
-        return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
+        return open_native(&bytes, newer.take());
     }
     if let Some(kind) = glyphcraft_decompile::sniff(&bytes) {
         // A WOFF or WOFF2 is unwrapped once, for the decompiler and for the stored tables. One
         // that cannot be unwrapped goes to the decompiler as it is, which says why.
-        let sfnt = glyphcraft_decompile::to_sfnt(&bytes).ok();
+        let web = match glyphcraft_container::sniff(&bytes) {
+            Some(glyphcraft_container::Kind::Woff) => glyphcraft_container::woff::decode(&bytes).ok(),
+            Some(glyphcraft_container::Kind::Woff2) => glyphcraft_container::woff2::decode(&bytes).ok(),
+            _ => None,
+        };
+        let sfnt = match &web {
+            Some(web) => Some(std::borrow::Cow::Borrowed(web.sfnt.as_slice())),
+            None => glyphcraft_decompile::to_sfnt(&bytes).ok(),
+        };
         let mut d = glyphcraft_decompile::decompile(sfnt.as_deref().unwrap_or(&bytes), face)?;
         if let Some(sfnt) = &sfnt {
             keep_stored_tables(&mut d.font, sfnt, face);
+        }
+        if let Some(web) = &web {
+            let limit = glyphcraft_container::MAX_METADATA;
+            glyphcraft_compile::woff_metadata::keep(&mut d.font, web.metadata.as_deref(), web.private.as_deref(), limit, &mut d.warnings);
         }
         // A Type 1 font carries no kerning of its own: the AFM or PFM beside it does.
         if kind == "Type 1" {
@@ -374,9 +390,26 @@ pub(crate) fn open_source_reporting(
     }
     if is_native(body) {
         *native = true;
-        return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
+        return open_native(&bytes, newer.take());
     }
     Ok(glyphcraft_io_glyphs::read_reporting(text)?)
+}
+
+/// A native file. With `newer`, one of a newer format version is read as far as this build
+/// understands it and `newer` gets that version; without, it is refused.
+fn open_native(bytes: &[u8], newer: Option<&mut Option<u32>>) -> Result<(Font, Vec<String>)> {
+    let Some(newer) = newer else { return Ok((glyphcraft_format::load(bytes)?, Vec::new())) };
+    let (font, mut warnings, version) = glyphcraft_format::load_any_version(bytes)?;
+    if let Some(version) = version {
+        warnings.insert(0, format!("{}; it is view-only: Save As writes another file", newer_than_this(version)));
+    }
+    *newer = version;
+    Ok((font, warnings))
+}
+
+/// What a newer native file is told as, naming both versions.
+pub(crate) fn newer_than_this(version: u32) -> String {
+    format!("the file was written by a newer GlyphCraft (format version {version}; this build reads up to {})", glyphcraft_format::VERSION)
 }
 
 /// Keeps in `font` the tables of the sfnt `sfnt` (a font or a collection) that a compile can copy
@@ -567,6 +600,16 @@ impl Lost {
     }
 }
 
+/// `x` without its native entries under `keys`: path data that the format's own writer either
+/// keeps or names in its loss report.
+fn without(x: &glyphcraft_model::Extra, keys: &[&str]) -> glyphcraft_model::Extra {
+    let mut x = x.clone();
+    for k in keys {
+        x.remove(Family::Native, k);
+    }
+    x
+}
+
 /// What saving could not keep: extra entries and kept shapes of other format families. The UFO
 /// and designspace readers' entries are records of the files as read; only the data some of them
 /// hold is reported ([`glyphcraft_io_ufo::ufo::kept_data_losses`]), not the file layout, and
@@ -606,8 +649,8 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
             for s in l.shapes.iter().chain(background.into_iter().flat_map(|b| b.shapes.iter())) {
                 match s {
                     Shape::Path(p) => {
-                        count(&p.extra);
-                        count(&p.info.attrs.extra);
+                        count(&without(&p.extra, &[CONTOUR_NAME]));
+                        count(&without(&p.info.attrs.extra, &[CAP_AXIS_KEY, MASK_MODE_KEY]));
                         // A node's other attribute keys travel in a UFO's node user data.
                         for n in &p.nodes {
                             let mut x = n.info.extra.clone();
@@ -619,7 +662,7 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
                     }
                     Shape::Component(c) => {
                         count(&c.extra);
-                        count(&c.info.attrs.extra);
+                        count(&without(&c.info.attrs.extra, &[CAP_AXIS_KEY, MASK_MODE_KEY]));
                     }
                     Shape::Image(i) => count(&i.extra),
                     Shape::Raw(_) => {}
@@ -876,7 +919,7 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
         }
         SaveFormat::GlyphsPackage => {
             let files = glyphcraft_io_glyphs::write_package(font)?;
-            if path.exists() && !path.is_dir() {
+            if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
                 return Err(EngineError::Io(format!("cannot write a package to {}: it is a file", path.display())));
             }
             write_allowed(path)?;
@@ -966,10 +1009,40 @@ pub struct Exported {
 /// What [`export_ufos`] would leave out of `font`, worked out without writing, as [`save_losses`]
 /// works it out for a save.
 pub fn export_losses(font: &Font) -> Vec<Value> {
+    export_losses_with(font, None)
+}
+
+/// [`export_losses`] for an export that reads the image files in `assets`.
+pub(crate) fn export_losses_with(font: &Font, assets: Option<&dyn AssetStore>) -> Vec<Value> {
     let mut font = font.clone();
     font.source.ufo_version = Some(3);
     let converted = ufo_images_as_png_by_header(&font, FilesFrom::PerMaster);
-    export_loss_report(converted.as_ref().unwrap_or(&font))
+    let font = converted.as_ref().unwrap_or(&font);
+    match assets {
+        Some(assets) => export_report_with_images(font, assets),
+        None => export_loss_report(font),
+    }
+}
+
+/// [`export_loss_report`] with the image files the layers name counted as files of a UFO, so that
+/// only those that cannot be read or decoded are losses. The files beside a source of another
+/// kind are a loss all the same.
+fn export_report_with_images(font: &Font, assets: &dyn AssetStore) -> Vec<Value> {
+    let mut out = font.clone();
+    let beside = (!out.files.is_empty() && !glyphcraft_model::is_ufo_family(out.source.format)).then(|| side_files(&out.files, out.source.format));
+    if beside.is_some() {
+        out.files = Default::default();
+    }
+    let folder = |_: &str| None;
+    let to = crate::image_carry::IntoUfo { files: FilesFrom::PerMaster, only: None, folder: &folder, decode: true };
+    let made = crate::image_carry::into_ufo(&mut out, &to, assets);
+    if !made.is_empty() {
+        out.source.format = SourceFormat::Ufo;
+        Arc::make_mut(&mut out.files).0.extend(made);
+    }
+    let mut losses = export_loss_report(&out);
+    losses.extend(beside);
+    losses
 }
 
 /// The losses of exporting `font`, as [`export_ufos`] has prepared it.
@@ -983,22 +1056,41 @@ fn export_loss_report(font: &Font) -> Vec<Value> {
     losses
 }
 
-/// Writes each of `masters` as its own UFO 3 into the folder `destination`.
-pub fn export_ufos(font: &Font, masters: &[String], destination: &Path) -> Result<Exported> {
+/// Writes each of `masters` as its own UFO 3 into the folder `destination`. With `assets`, the
+/// image files the master's layers name outside a UFO go into its `images/` folder
+/// ([`crate::image_carry::into_ufo`]).
+pub fn export_ufos(font: &Font, masters: &[String], destination: &Path, assets: Option<&dyn AssetStore>) -> Result<Exported> {
     let mut font = font.clone();
     font.source.ufo_version = Some(3);
     if let Some(converted) = ufo_images_as_png(&font, FilesFrom::PerMaster) {
         font = converted;
     }
-    let losses = export_loss_report(&font);
+    let losses = match assets {
+        Some(assets) => export_report_with_images(&font, assets),
+        None => export_loss_report(&font),
+    };
     let mut taken = Vec::new();
     let mut files = Vec::new();
     for id in masters {
         let master = font.master(id)?;
         let name = glyphcraft_io_ufo::designspace::ufo_file_name(&font, master, &taken);
         taken.push(name.clone());
-        let ufo = glyphcraft_io_ufo::ufo::write_one(&font, id)?;
         let path = destination.join(&name);
+        let mut one = font.clone();
+        let images = match assets {
+            Some(assets) => {
+                let folder = |_: &str| Some(path.clone());
+                let to = crate::image_carry::IntoUfo { files: FilesFrom::PerMaster, only: Some(id), folder: &folder, decode: true };
+                crate::image_carry::into_ufo(&mut one, &to, assets)
+            }
+            None => Default::default(),
+        };
+        let mut ufo = glyphcraft_io_ufo::ufo::write_one(&one, id)?;
+        for (key, bytes) in images {
+            if let Some(file) = key.rsplit('/').next() {
+                ufo.insert(format!("images/{file}"), bytes.to_vec());
+            }
+        }
         let (written, _) = write_ufo(&path, &ufo)?;
         files.push((path, id.clone(), written));
     }
@@ -1010,7 +1102,7 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path) -> Resul
 /// layer index files and standard files the document no longer has. Refuses to write into a
 /// folder that is neither empty nor a UFO.
 fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
-    if path.exists() && !path.is_dir() {
+    if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: it is a file", path.display())));
     }
     if glyphcraft_format::output::held_dir(path) && !is_file(&path.join("metainfo.plist")) {

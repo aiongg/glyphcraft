@@ -85,6 +85,16 @@ fn bad_sizes_and_paths_are_errors_not_crashes() {
     assert_eq!(Image::from_rgba_premultiplied(2, 2, vec![0; 15]), Err(RenderError::BadPixels));
 }
 
+#[test]
+fn a_lines_outlines_are_counted_up_to_a_limit() {
+    let mut path = BezPath::new();
+    path.move_to(Point::new(0.0, 0.0));
+    path.line_to(Point::new(8.0, 0.0));
+    let mut elements = MAX_LINE_ELEMENTS - 2;
+    assert_eq!(count_elements(&mut elements, &path), Ok(()));
+    assert!(count_elements(&mut elements, &path).is_err());
+}
+
 /// A layer holding a smart component draws the component at its value, interpolated between the
 /// part's pole layers, not the base glyph's master layer.
 #[test]

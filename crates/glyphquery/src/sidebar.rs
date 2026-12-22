@@ -4,7 +4,8 @@
 //!
 //! An entry is addressed by a path whose first segment names the section: `all`,
 //! `categories/Letter`, `categories/Letter/Uppercase`, `languages/latin`, `languages/latin/de`,
-//! `filters/Folder/My filter`. Entries of a `Groups*.plist` file follow the built-in ones in
+//! `filters/Folder/My filter`, `fileFilters/Title/My filter` (a filter file beside the source; read only). The CJK Unicode blocks are entries under the Han script
+//! (`languages/han/cjk-ext-a`, [`CJK_BLOCKS`]). Entries of a `Groups*.plist` file follow the built-in ones in
 //! Categories and Languages, by name.
 //!
 //! Combination: entries of Categories add up (union), and so do entries of Languages; entries of
@@ -13,12 +14,13 @@
 //! except that a selected list filter shows its glyphs in list order.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::filter_file::{FileFilter, FileRule, FilterFile};
 use crate::filters::{Filter, filter_at};
 use crate::predicate::{Attr, Expr, Literal, Op, Test, parse_predicate};
 use crate::rules::{CASE_GROUPS, category_expr};
@@ -27,13 +29,32 @@ use crate::{
     Env, MAX_ENTRIES, MAX_FILTER_NAME_BYTES, MAX_GROUP_ENTRIES, MAX_GROUP_NESTING, MAX_GROUPS_BYTES, MAX_LANGUAGE_CHARACTERS, MAX_LANGUAGES,
     MAX_PATH_SEGMENTS, QueryError, Subject, fail, short,
 };
-use glyphcraft_glyphdata::{Category, GlyphData, SubCategory};
+use glyphcraft_glyphdata::{Block, Category, GlyphData, SubCategory, block_named, parse_code_point_name};
 use glyphcraft_model::{data_props, glyph_order};
 use glyphcraft_plist::Value as Plist;
 
 /// The scripts the Languages section lists until the user chooses others. Scripts the font has
 /// glyphs for are listed as well.
 pub const DEFAULT_VISIBLE_SCRIPTS: &[&str] = &["latin", "greek", "cyrillic"];
+
+/// The CJK blocks listed under the Han script: the id in the path and the Unicode block name.
+const CJK_BLOCKS: &[(&str, &str)] = &[
+    ("cjk-radicals-supplement", "CJK Radicals Supplement"),
+    ("kangxi-radicals", "Kangxi Radicals"),
+    ("cjk-ext-a", "CJK Unified Ideographs Extension A"),
+    ("cjk-unified", "CJK Unified Ideographs"),
+    ("cjk-compatibility", "CJK Compatibility Ideographs"),
+    ("cjk-ext-b", "CJK Unified Ideographs Extension B"),
+    ("cjk-ext-c", "CJK Unified Ideographs Extension C"),
+    ("cjk-ext-d", "CJK Unified Ideographs Extension D"),
+    ("cjk-ext-e", "CJK Unified Ideographs Extension E"),
+    ("cjk-ext-f", "CJK Unified Ideographs Extension F"),
+    ("cjk-ext-i", "CJK Unified Ideographs Extension I"),
+    ("cjk-compatibility-supplement", "CJK Compatibility Ideographs Supplement"),
+    ("cjk-ext-g", "CJK Unified Ideographs Extension G"),
+    ("cjk-ext-h", "CJK Unified Ideographs Extension H"),
+    ("cjk-ext-j", "CJK Unified Ideographs Extension J"),
+];
 
 /// One entry of the Languages section below a script: a language or subset and the characters
 /// it needs. The data comes from the caller (the language tables of the glyph database).
@@ -96,15 +117,18 @@ pub struct Entry {
     pub section: Section,
     member: Member,
     expected: Option<Vec<Expected>>,
+    /// A CJK block expects its assigned code points. They are named only when listed.
+    block: Option<&'static Block>,
 }
 
 impl Entry {
     /// Whether the entry knows its full glyph set (and so can list missing glyphs).
     pub fn knows_set(&self) -> bool {
-        self.expected.is_some()
+        self.expected.is_some() || self.block.is_some()
     }
 
-    /// Every glyph the entry expects, present or not, when it knows its full set.
+    /// Every glyph the entry expects, present or not, when it knows its full set; `None` for a CJK block, whose
+    /// count is [`Catalog::expected_count`] and whose missing glyphs [`Catalog::missing`] gives.
     pub fn expected(&self) -> Option<&[Expected]> {
         self.expected.as_deref()
     }
@@ -115,8 +139,19 @@ impl Entry {
 enum Member {
     Everything,
     Pred(Expr),
-    Names { order: Vec<String>, set: HashSet<String> },
-    Codes { codes: HashSet<u32>, names: HashSet<String> },
+    Names {
+        order: Vec<String>,
+        set: HashSet<String>,
+    },
+    Codes {
+        codes: HashSet<u32>,
+        names: HashSet<String>,
+    },
+    /// The glyphs with a code point of the block, or the name of one.
+    Block {
+        block: &'static Block,
+        names: HashSet<String>,
+    },
     Union(Vec<Member>),
     Intersect(Vec<Member>),
 }
@@ -132,6 +167,7 @@ impl Member {
             Member::Pred(e) => e.matches(s, env),
             Member::Names { set, .. } => set.contains(&s.glyph.name),
             Member::Codes { codes, names } => s.glyph.unicodes.iter().any(|c| codes.contains(c)) || names.contains(&s.glyph.name),
+            Member::Block { block, names } => s.glyph.unicodes.iter().any(|c| in_block(block, *c)) || names.contains(&s.glyph.name),
             Member::Union(v) => v.iter().any(|m| m.contains(s, env)),
             Member::Intersect(v) => v.iter().all(|m| m.contains(s, env)),
         }
@@ -152,7 +188,7 @@ pub struct Selection {
 pub struct SidebarItem {
     pub path: Vec<String>,
     pub label: String,
-    /// `all`, `section`, `category`, `subcategory`, `case`, `script`, `language`, `group`,
+    /// `all`, `section`, `category`, `subcategory`, `case`, `script`, `language`, `block`, `group`,
     /// `smart`, `list` or `folder`.
     pub kind: &'static str,
     pub count: usize,
@@ -195,8 +231,12 @@ pub fn parse_path(v: &Value) -> Result<Vec<String>, QueryError> {
     Ok(segments)
 }
 
-/// A usable script id: lowercase letters, digits, `_` or `-`, at most 64 bytes.
-pub fn check_script_id(id: &str) -> Result<String, QueryError> {
+/// A usable script id: one the glyph data gives a glyph (`latin`, `phaistosDisc`, `old georgian`),
+/// or lowercase letters, digits, `_` or `-`, at most 64 bytes.
+pub fn check_script_id(id: &str, data: &GlyphData) -> Result<String, QueryError> {
+    if data.has_script(id) {
+        return Ok(id.to_string());
+    }
     if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') {
         return fail(format!("`{}` is not a script id (lowercase letters such as latin)", short(id)));
     }
@@ -425,6 +465,7 @@ pub struct Catalog<'a> {
     env: Env<'a>,
     subjects: Vec<Subject<'a>>,
     filters: &'a [Filter],
+    filter_files: &'a [FilterFile],
     languages: &'a [LanguageSet],
     /// The languages named through the glyph data: shared, or built when first needed.
     index: Option<&'a LanguageIndex>,
@@ -463,6 +504,7 @@ impl<'a> Catalog<'a> {
             env,
             subjects,
             filters: &[],
+            filter_files: &[],
             languages: &[],
             index: None,
             own_index: OnceCell::new(),
@@ -478,11 +520,18 @@ impl<'a> Catalog<'a> {
     /// reference does; a glyph with the character under another name then counts as missing.
     pub fn with_missing_by_name(mut self, by_name: bool) -> Self {
         self.missing_by_name = by_name;
+        self.hits = OnceCell::new();
         self
     }
 
     pub fn with_filters(mut self, filters: &'a [Filter]) -> Self {
         self.filters = filters;
+        self
+    }
+
+    /// The filter files beside the document's source; each is a section of its own.
+    pub fn with_filter_files(mut self, files: &'a [FilterFile]) -> Self {
+        self.filter_files = files;
         self
     }
 
@@ -524,7 +573,7 @@ impl<'a> Catalog<'a> {
             {
                 glyphs.push(i);
             }
-            let present = !glyphs.is_empty();
+            let present = if self.missing_by_name { self.env.font.glyphs.position(name).is_some() } else { !glyphs.is_empty() };
             Hit { present, glyphs }
         }))
     }
@@ -563,17 +612,9 @@ impl<'a> Catalog<'a> {
     /// glyphs for, alphabetically.
     pub fn shown_scripts(&self) -> Vec<String> {
         let mut out = self.visible_scripts.clone();
-        let mut more: Vec<String> = Vec::new();
-        for s in &self.subjects {
-            if let Some(script) = s.props(&self.env).script.as_deref()
-                && !out.iter().any(|o| o == script)
-                && !more.iter().any(|o| o == script)
-            {
-                more.push(script.to_string());
-            }
-        }
-        more.sort();
-        out.extend(more);
+        let used: BTreeSet<&str> = self.subjects.iter().filter_map(|s| s.props(&self.env).script.as_deref()).collect();
+        let chosen: HashSet<&str> = self.visible_scripts.iter().map(String::as_str).collect();
+        out.extend(used.into_iter().filter(|s| !chosen.contains(s)).map(str::to_string));
         out
     }
 
@@ -603,7 +644,80 @@ impl<'a> Catalog<'a> {
     /// The glyphs an entry expects that the font lacks; `None` when the entry does not know its
     /// full set.
     pub fn missing(&self, entry: &Entry) -> Option<Vec<Expected>> {
+        if let Some(block) = entry.block {
+            let have = self.block_present(block, &self.named_code_points());
+            return Some(
+                self.assigned(block)
+                    .filter(|cp| !have.contains(cp))
+                    .map(|cp| Expected { name: self.env.data.nice_name(cp), code_point: Some(cp) })
+                    .collect(),
+            );
+        }
         entry.expected.as_ref().map(|v| v.iter().filter(|e| !self.present(e)).cloned().collect())
+    }
+
+    /// How many glyphs an entry expects; 0 when it does not know its full set.
+    pub fn expected_count(&self, entry: &Entry) -> usize {
+        match entry.block {
+            Some(block) => self.assigned(block).count(),
+            None => entry.expected.as_ref().map_or(0, Vec::len),
+        }
+    }
+
+    // ── CJK blocks ──
+
+    /// The block's assigned code points.
+    fn assigned(&self, block: &'static Block) -> impl Iterator<Item = u32> {
+        let data = self.env.data;
+        (block.first..=block.last).filter(move |cp| data.is_assigned(*cp))
+    }
+
+    /// The font's glyphs named as the glyph data names a code point, each with that code point. It looks at the
+    /// font's names, so no name is made for the code points of a block.
+    fn named_code_points(&self) -> Vec<(u32, &'a str)> {
+        let data = self.env.data;
+        self.env
+            .font
+            .glyphs
+            .iter()
+            .filter_map(|g| {
+                let name: &'a str = &g.name;
+                let cp = parse_code_point_name(name).or_else(|| data.record(name).and_then(|r| r.unicode))?;
+                (data.nice_name(cp) == name).then_some((cp, name))
+            })
+            .collect()
+    }
+
+    /// The block's assigned code points the font has a glyph for, by name or (unless missing is by name) code.
+    fn block_present(&self, block: &'static Block, named: &[(u32, &str)]) -> HashSet<u32> {
+        let by_code = self.by_code.keys().copied().filter(|_| !self.missing_by_name);
+        named.iter().map(|(cp, _)| *cp).chain(by_code).filter(|cp| in_block(block, *cp) && self.env.data.is_assigned(*cp)).collect()
+    }
+
+    fn block_member(&self, block: &'static Block, named: &[(u32, &str)]) -> Member {
+        let names = named.iter().filter(|(cp, _)| in_block(block, *cp)).map(|(_, n)| (*n).to_string()).collect();
+        Member::Block { block, names }
+    }
+
+    fn block_items(&self) -> Vec<SidebarItem> {
+        let named = self.named_code_points();
+        CJK_BLOCKS
+            .iter()
+            .filter_map(|(id, name)| {
+                let block = block_named(name)?;
+                let expected = self.assigned(block).count();
+                (expected > 0).then(|| SidebarItem {
+                    path: vec!["languages".into(), "han".into(), (*id).into()],
+                    label: block.name.into(),
+                    kind: "block",
+                    count: self.count(&self.block_member(block, &named)),
+                    expected: Some(expected),
+                    present: Some(self.block_present(block, &named).len()),
+                    children: Vec::new(),
+                    problem: None,
+                })
+            })
+            .collect()
     }
 
     /// The names of the glyphs an entry contains, in glyph order.
@@ -615,7 +729,7 @@ impl<'a> Catalog<'a> {
 
     pub fn resolve(&self, path: &[String]) -> Result<Entry, QueryError> {
         let Some((section, rest)) = path.split_first() else { return fail("the sidebar path is empty") };
-        let entry = |section, member, expected| Entry { path: path.to_vec(), section, member, expected };
+        let entry = |section, member, expected| Entry { path: path.to_vec(), section, member, expected, block: None };
         match section.as_str() {
             "all" if rest.is_empty() => Ok(entry(Section::All, Member::Everything, None)),
             "categories" => {
@@ -623,6 +737,13 @@ impl<'a> Catalog<'a> {
                 Ok(entry(Section::Categories, member, expected))
             }
             "languages" => {
+                if let [script, id] = rest
+                    && script == "han"
+                    && let Some(block) = CJK_BLOCKS.iter().find(|(b, _)| b == id).and_then(|(_, name)| block_named(name))
+                {
+                    let member = self.block_member(block, &self.named_code_points());
+                    return Ok(Entry { block: Some(block), ..entry(Section::Languages, member, None) });
+                }
                 let (member, expected) = self.language(rest)?;
                 Ok(entry(Section::Languages, member, expected))
             }
@@ -634,7 +755,26 @@ impl<'a> Catalog<'a> {
                 };
                 Ok(entry(Section::Filters, filter_member(f)?, expected))
             }
-            _ => fail(format!("`{}`: a sidebar path starts with all, categories, languages or filters", short(&path.join("/")))),
+            "fileFilters" => {
+                let (member, expected) = self.file_filter(rest)?;
+                Ok(entry(Section::Filters, member, expected))
+            }
+            _ => fail(format!("`{}`: a sidebar path starts with all, categories, languages, filters or fileFilters", short(&path.join("/")))),
+        }
+    }
+
+    /// A file's title stands for the union of its filters.
+    fn file_filter(&self, rest: &[String]) -> Result<(Member, Option<Vec<Expected>>), QueryError> {
+        let missing = || QueryError(format!("there is no filter `fileFilters/{}`", short(&rest.join("/"))));
+        let (title, rest_of) = rest.split_first().ok_or_else(missing)?;
+        let file = self.filter_files.iter().find(|f| &f.title == title).ok_or_else(missing)?;
+        match rest_of {
+            [] => Ok((Member::Union(file.filters.iter().map(file_member).collect()), None)),
+            [name] => {
+                let filter = file.filters.iter().find(|f| &f.name == name).ok_or_else(missing)?;
+                Ok((file_member(filter), file_expected(filter)))
+            }
+            _ => Err(missing()),
         }
     }
 
@@ -671,7 +811,9 @@ impl<'a> Catalog<'a> {
         }
         match rest {
             [script] => {
-                let script = check_script_id(script)?;
+                // A glyph may store any text as its script, and the sidebar lists it.
+                let used = self.subjects.iter().any(|s| s.props(&self.env).script.as_deref() == Some(script.as_str()));
+                let script = if used { script.clone() } else { check_script_id(script, self.env.data)? };
                 let member = Member::Pred(Expr::Test(Test::new(Attr::Script, Op::Eq, Literal::Str(script.clone()))?));
                 Ok((member, self.script_expected(&script)))
             }
@@ -737,6 +879,15 @@ impl<'a> Catalog<'a> {
     }
 
     // ── Selecting ──
+
+    /// Whether [`Catalog::select`] gives these entries in a list filter's order instead of glyph order.
+    pub fn keeps_list_order(&self, entries: &[Vec<String>]) -> bool {
+        entries.iter().any(|path| match path.split_first() {
+            Some((section, rest)) if section == "filters" => matches!(filter_at(self.filters, rest), Ok(Filter::List { .. })),
+            Some((section, _)) if section == "fileFilters" => matches!(self.resolve(path), Ok(Entry { member: Member::Names { .. }, .. })),
+            _ => false,
+        })
+    }
 
     /// The names of the glyphs a selection shows, in glyph order, or in list order when a list
     /// filter is selected.
@@ -818,7 +969,36 @@ impl<'a> Catalog<'a> {
         }
         let mut filters = item(vec!["filters".into()], "Filters".into(), "section", total);
         filters.children = self.filters.iter().map(|f| self.filter_item(f, vec!["filters".into()])).collect();
-        vec![item(vec!["all".into()], "All".into(), "all", total), categories, languages, filters]
+        let mut out = vec![item(vec!["all".into()], "All".into(), "all", total), categories, languages, filters];
+        out.extend(self.filter_files.iter().map(|f| {
+            let path = vec!["fileFilters".to_string(), f.title.clone()];
+            let mut section = item(path.clone(), f.title.clone(), "section", total);
+            section.children = f.filters.iter().map(|c| self.file_item(c, path.clone())).collect();
+            section
+        }));
+        out
+    }
+
+    fn file_item(&self, f: &FileFilter, parent: Vec<String>) -> SidebarItem {
+        let mut path = parent;
+        path.push(f.name.clone());
+        let (kind, problem) = match &f.rule {
+            FileRule::Predicate(_) => ("smart", None),
+            FileRule::List(_) => ("list", None),
+            FileRule::Unreadable(e) => ("smart", Some(e.clone())),
+        };
+        let mut it = SidebarItem {
+            path,
+            label: f.name.clone(),
+            kind,
+            count: self.count(&file_member(f)),
+            expected: None,
+            present: None,
+            children: Vec::new(),
+            problem,
+        };
+        self.badge(&mut it, file_expected(f).iter().flatten());
+        it
     }
 
     fn badge<'e>(&self, item: &mut SidebarItem, expected: impl IntoIterator<Item = &'e Expected>) {
@@ -837,10 +1017,12 @@ impl<'a> Catalog<'a> {
 
     fn category_items(&self) -> Vec<SidebarItem> {
         // A font has a handful of categories and labels: short lists beat hashing every glyph's.
+        // A glyph may store any text for either; only the ones listed below are counted, so the
+        // lists stay short.
         let mut counts: Vec<CategoryCount> = Vec::new();
         for s in &self.subjects {
             let p = s.props(&self.env);
-            let Some(cat) = p.category.as_deref() else { continue };
+            let Some(cat) = p.category.as_deref().filter(|c| Category::parse(c).is_some()) else { continue };
             let at = match counts.iter().position(|(c, ..)| *c == cat) {
                 Some(at) => at,
                 None => {
@@ -850,7 +1032,8 @@ impl<'a> Catalog<'a> {
             };
             let Some((_, n, children)) = counts.get_mut(at) else { continue };
             *n += 1;
-            for label in child_labels(p.sub_category.as_deref(), p.case.as_deref()) {
+            let sub = p.sub_category.as_deref().filter(|s| SubCategory::parse(s).is_some() || CASE_GROUPS.iter().any(|(l, _)| l == s));
+            for label in child_labels(sub, p.case.as_deref()) {
                 match children.iter_mut().find(|(l, _)| *l == label) {
                     Some((_, n)) => *n += 1,
                     None => children.push((label, 1)),
@@ -959,6 +1142,9 @@ impl<'a> Catalog<'a> {
                     self.badge_ids(&mut child, ids);
                     it.children.push(child);
                 }
+                if script == "han" {
+                    it.children.extend(self.block_items());
+                }
                 it
             })
             .collect()
@@ -1012,12 +1198,31 @@ impl<'a> Catalog<'a> {
     }
 }
 
+fn in_block(block: &Block, cp: u32) -> bool {
+    (block.first..=block.last).contains(&cp)
+}
+
 fn filter_member(f: &Filter) -> Result<Member, QueryError> {
     Ok(match f {
         Filter::Smart { rules, .. } => Member::Pred(rules.compile()?),
         Filter::List { glyphs, .. } => Member::names(glyphs),
         Filter::Folder { children, .. } => Member::Union(children.iter().map(filter_member).collect::<Result<_, _>>()?),
     })
+}
+
+fn file_member(f: &FileFilter) -> Member {
+    match &f.rule {
+        FileRule::Predicate(e) => Member::Pred(e.clone()),
+        FileRule::List(names) => Member::names(names),
+        FileRule::Unreadable(_) => Member::Union(Vec::new()),
+    }
+}
+
+fn file_expected(f: &FileFilter) -> Option<Vec<Expected>> {
+    match &f.rule {
+        FileRule::List(names) => Some(names.iter().map(|n| Expected { name: n.clone(), code_point: None }).collect()),
+        _ => None,
+    }
 }
 
 fn group_member(e: &GroupEntry) -> (Member, Option<Vec<Expected>>) {

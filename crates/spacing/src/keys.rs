@@ -12,7 +12,8 @@
 //! ```
 //! One operation at most; `@` parts come last, after the operation (`=H+8@200`). An `@` followed by
 //! a number is a height; an `@` followed by anything else names a master of the font whose layer
-//! the key reads (`=H@Bold`, `=H+8@Bold@200`); the master comes before the height. Spaces inside a
+//! the key reads (`=H@Bold`, `=H@55 Roman`, `=H+8@Bold@200`); the master comes before the height. A
+//! number that a letter, a digit or one of `-_.` continues starts a master's name. Spaces inside a
 //! master's name are ignored when it is looked up. The width, vertical
 //! width and vertical origin fields take no `|` and no `@`; the top and bottom fields take no
 //! `@`. In a `=` key a name ends at `+`, `*`,
@@ -275,7 +276,7 @@ fn tail(c: &Compact, from: usize) -> Result<Tail, KeyError> {
         None => None,
     };
     let mut master = None;
-    if s.get(i) == Some(&b'@') && !s.get(i + 1).is_some_and(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b'.')) {
+    if s.get(i) == Some(&b'@') && !starts_height(c.text.get(i + 1..).unwrap_or("")) {
         let rest = c.text.get(i + 1..).unwrap_or("");
         let len = rest.find('@').unwrap_or(rest.len());
         if len == 0 {
@@ -296,6 +297,21 @@ fn tail(c: &Compact, from: usize) -> Result<Tail, KeyError> {
         Some('+' | '-' | '*' | '/') if op.is_some() && at.is_none() => Err(c.err(i, KeyErrorKind::TwoOperations)),
         Some(ch) => Err(c.err(i, KeyErrorKind::Unexpected(ch))),
     }
+}
+
+/// Whether what follows an `@` is a height: a sign or a point, or a number that no letter, digit or
+/// `-_.` continues (`55Roman` and an id such as `3E7589AA-…` name masters).
+fn starts_height(text: &str) -> bool {
+    let text = text.split('@').next().unwrap_or("");
+    if text.starts_with(['+', '-', '.']) {
+        return true;
+    }
+    let digits = text.trim_start_matches(|c: char| c.is_ascii_digit());
+    if digits.len() == text.len() {
+        return false;
+    }
+    let rest = digits.strip_prefix('.').map_or(digits, |r| r.trim_start_matches(|c: char| c.is_ascii_digit()));
+    !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'))
 }
 
 /// A number from byte `from`: `[sign] digits ["." digits]` (or `.5`). Returns it and the byte

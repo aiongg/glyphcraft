@@ -29,8 +29,9 @@
 //! value (an unusual order, a malformed value) is kept as a parameter under its UFO name, marked
 //! [`RAW`], and written as it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
@@ -172,23 +173,6 @@ fn kind_of(ufo_key: &str) -> Option<Kind> {
     UFO_KEYS.iter().find(|(k, _)| *k == ufo_key).map(|(_, kind)| *kind)
 }
 
-/// Names: (UFO key, property key, localised, name id of its localised records).
-const NAMES: &[(&str, &str, bool, Option<u16>)] = &[
-    ("copyright", "copyrights", true, Some(0)),
-    ("trademark", "trademarks", true, Some(7)),
-    ("openTypeNameManufacturer", "manufacturers", true, Some(8)),
-    ("openTypeNameManufacturerURL", "manufacturerURL", false, None),
-    ("openTypeNameDesigner", "designers", true, Some(9)),
-    ("openTypeNameDesignerURL", "designerURL", false, None),
-    ("openTypeNameDescription", "descriptions", true, Some(10)),
-    ("openTypeNameLicense", "licenses", true, Some(13)),
-    ("openTypeNameLicenseURL", "licenseURL", false, None),
-    ("openTypeNameSampleText", "sampleTexts", true, Some(19)),
-    ("openTypeNameVersion", "versionString", false, None),
-    ("openTypeOS2VendorID", "vendorID", false, None),
-    ("openTypeNameUniqueID", "uniqueID", false, None),
-];
-
 /// The family name's localised values live in a property of their own; its default value is the
 /// font's family name.
 const FAMILY_NAMES: &str = "familyNames";
@@ -203,49 +187,6 @@ const PROPERTY_PARAMS: &[(&str, &str)] = &[
     ("preferredSubfamilyNames", "openTypeNamePreferredSubfamilyName"),
     ("WWSFamilyName", "openTypeNameWWSFamilyName"),
     ("WWSSubfamilyName", "openTypeNameWWSSubfamilyName"),
-];
-
-/// Parameters whose reference name differs from the UFO key: (reference name, UFO key). A value
-/// is the same on both sides, except `winAscent` and `winDescent`, which are absolute values.
-const RENAMED: &[(&str, &str)] = &[
-    ("compatibleFullName", "openTypeNameCompatibleFullName"),
-    ("preferredFamilyName", "openTypeNamePreferredFamilyName"),
-    ("preferredSubfamilyName", "openTypeNamePreferredSubfamilyName"),
-    ("WWSFamilyName", "openTypeNameWWSFamilyName"),
-    ("WWSSubfamilyName", "openTypeNameWWSSubfamilyName"),
-    ("hheaAscender", "openTypeHheaAscender"),
-    ("hheaDescender", "openTypeHheaDescender"),
-    ("hheaLineGap", "openTypeHheaLineGap"),
-    ("panose", "openTypeOS2Panose"),
-    ("fsType", "openTypeOS2Type"),
-    ("typoAscender", "openTypeOS2TypoAscender"),
-    ("typoDescender", "openTypeOS2TypoDescender"),
-    ("typoLineGap", "openTypeOS2TypoLineGap"),
-    ("unicodeRanges", "openTypeOS2UnicodeRanges"),
-    ("strikeoutSize", "openTypeOS2StrikeoutSize"),
-    ("strikeoutPosition", "openTypeOS2StrikeoutPosition"),
-    ("subscriptXSize", "openTypeOS2SubscriptXSize"),
-    ("subscriptYSize", "openTypeOS2SubscriptYSize"),
-    ("subscriptXOffset", "openTypeOS2SubscriptXOffset"),
-    ("subscriptYOffset", "openTypeOS2SubscriptYOffset"),
-    ("superscriptXSize", "openTypeOS2SuperscriptXSize"),
-    ("superscriptYSize", "openTypeOS2SuperscriptYSize"),
-    ("superscriptXOffset", "openTypeOS2SuperscriptXOffset"),
-    ("superscriptYOffset", "openTypeOS2SuperscriptYOffset"),
-    ("vheaVertAscender", "openTypeVheaVertTypoAscender"),
-    ("vheaVertDescender", "openTypeVheaVertTypoDescender"),
-    ("vheaVertLineGap", "openTypeVheaVertTypoLineGap"),
-    ("blueScale", "postscriptBlueScale"),
-    ("blueShift", "postscriptBlueShift"),
-    ("isFixedPitch", "postscriptIsFixedPitch"),
-    ("underlinePosition", "postscriptUnderlinePosition"),
-    ("underlineThickness", "postscriptUnderlineThickness"),
-    ("winAscent", "openTypeOS2WinAscent"),
-    ("winDescent", "openTypeOS2WinDescent"),
-    ("weightClass", "openTypeOS2WeightClass"),
-    ("widthClass", "openTypeOS2WidthClass"),
-    // glyphsLib's other spelling of the gasp parameter's name is handled with it.
-    ("GASP Table", "openTypeGaspRangeRecords"),
 ];
 
 /// Further reference names for the same UFO keys, accepted when writing. The last ones are the
@@ -278,41 +219,6 @@ const GASP_PARAM: &str = "GASP Table";
 const RECORDS: &str = "openTypeNameRecords";
 const NAME_ENTRY: &str = "Name Table Entry";
 const CREATED: &str = "openTypeHeadCreated";
-
-/// Windows code pages and their `ulCodePageRange` bits (from glyphsLib's `CODEPAGE_RANGES`).
-const CODE_PAGE_BITS: &[(i64, i64)] = &[
-    (1252, 0),
-    (1250, 1),
-    (1251, 2),
-    (1253, 3),
-    (1254, 4),
-    (1255, 5),
-    (1256, 6),
-    (1257, 7),
-    (1258, 8),
-    (874, 16),
-    (932, 17),
-    (936, 18),
-    (949, 19),
-    (950, 20),
-    (1361, 21),
-    (869, 48),
-    (866, 49),
-    (865, 50),
-    (864, 51),
-    (863, 52),
-    (862, 53),
-    (861, 54),
-    (860, 55),
-    (857, 56),
-    (855, 57),
-    (852, 58),
-    (775, 59),
-    (737, 60),
-    (708, 61),
-    (850, 62),
-    (437, 63),
-];
 
 /// Languages whose value is the property's default rather than a name record.
 const DEFAULT_LANGUAGES: [&str; 3] = [DEFAULT_LANGUAGE, "default", "ENG"];
@@ -487,6 +393,7 @@ pub(crate) fn read(info: &Dict, upm: f64) -> Info {
         if bad.is_empty() {
             return built;
         }
+        let known = (raw.len(), records == Records::Fold);
         for key in bad {
             if key == RECORDS && records == Records::Fold {
                 records = Records::Entries;
@@ -500,27 +407,42 @@ pub(crate) fn read(info: &Dict, upm: f64) -> Info {
                 }
             }
         }
+        if known == (raw.len(), records == Records::Fold) {
+            break;
+        }
     }
     // Every key written as it is.
     let params = info.entries.iter().filter(|(k, _)| !ELSEWHERE.contains(&k.as_str())).map(|(k, v)| raw_param(k.as_str(), v)).collect();
     Info { params: Params(params), ..Default::default() }
 }
 
-/// The handled keys whose written value differs from the file's.
+/// The handled keys whose written value differs from the file's (the first, for a key that
+/// repeats, as [`Dict::get`] reads it).
 pub(crate) fn mismatches(info: &Dict, written: &BTreeMap<String, Value>) -> Vec<String> {
     let mut bad: Vec<String> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for (k, v) in &info.entries {
         let k = k.as_str();
-        if !ELSEWHERE.contains(&k) && written.get(k) != Some(v) {
+        if seen.insert(k) && !ELSEWHERE.contains(&k) && written.get(k) != Some(v) {
             bad.push(k.to_string());
         }
     }
-    for k in written.keys() {
-        if info.get(k).is_none() && !bad.contains(k) {
-            bad.push(k.clone());
-        }
-    }
+    bad.extend(written.keys().filter(|k| !seen.contains(k.as_str())).cloned());
     bad
+}
+
+/// `v` with whole numbers, for a key the specification gives integers; `None` when it has no
+/// others.
+fn whole_numbers(kind: Kind, v: &Value) -> Option<Value> {
+    let fraction = |v: &Value| v.as_num().is_some_and(|n| n.as_f64().fract() != 0.0);
+    let round = |v: &Value| v.as_num().map_or_else(|| v.clone(), |n| number(n.as_f64().round()));
+    match (kind, v) {
+        (Kind::Int, v) if fraction(v) => Some(round(v)),
+        (Kind::IntList, Value::Array(a)) if a.items.iter().any(fraction) => {
+            Some(Value::Array(Array { items: a.items.iter().map(round).collect(), ..Default::default() }))
+        }
+        _ => None,
+    }
 }
 
 fn derive(info: &Dict, upm: f64, raw: &[String], records: Records) -> Vec<Item> {
@@ -645,6 +567,52 @@ fn assemble(items: Vec<Item>) -> Info {
         }
     }
     info
+}
+
+/// The model's properties and parameters for font information laid over an instance
+/// (`public.fontInfo`, [`crate::public_info`]): only the keys `info` states, a value equal to a
+/// default included, name records as `Name Table Entry` parameters. The keys of [`ELSEWHERE`]
+/// are the caller's. The second value names what was left out.
+pub(crate) fn overrides(info: &Dict, upm: f64) -> (Info, Vec<String>) {
+    let mut clean = Dict::new();
+    let mut left_out = Vec::new();
+    for (key, v) in &info.entries {
+        let key = key.as_str();
+        if ELSEWHERE.contains(&key) {
+            continue;
+        }
+        let Some(kind) = kind_of(key) else {
+            left_out.push(format!("`{key}` is not a font information key"));
+            continue;
+        };
+        if design::KEYS.contains(&key) {
+            left_out.push(format!("`{key}` is a master's design value and is not taken from an instance"));
+            continue;
+        }
+        let value = coerce(kind, v).filter(|v| match key {
+            SELECTION | CODE_PAGES => ints_of(v).is_some(),
+            GASP => gasp_to_model(v).is_some(),
+            RECORDS => v.as_array().is_some_and(|a| a.items.iter().all(|r| record_of(r).is_some())),
+            CREATED => v.as_str().and_then(ufo_date_to_model).is_some(),
+            _ => true,
+        });
+        match value {
+            Some(value) => clean.insert(key, value),
+            None => left_out.push(format!("`{key}` has a value of the wrong type")),
+        }
+    }
+    let mut out = assemble(derive(&clean, upm, &[], Records::Entries));
+    // `derive` reads a whole file: a missing key means ufo2ft's default there, and the
+    // reference's default is no parameter. Here a missing key changes nothing.
+    for key in DEFAULTED {
+        let name = RENAMED.iter().find(|(_, u)| *u == key).map_or(key, |(g, _)| *g);
+        match clean.get(key) {
+            None => out.params.0.retain(|p| p.name != name),
+            Some(v) if out.params.get(name).is_none() => out.params.0.push(Param::new(name, v.clone())),
+            Some(_) => {}
+        }
+    }
+    (out, left_out)
 }
 
 /// `openTypeGaspRangeRecords` as the reference's `GASP Table`: maximum size (as text) → the
@@ -775,7 +743,7 @@ pub(crate) fn holds(name: &str, mine: Option<&Dict>) -> bool {
 }
 
 /// The UFO key a parameter of the model is written to, when it has one of its own.
-fn ufo_key_of(name: &str) -> &str {
+pub(crate) fn ufo_key_of(name: &str) -> &str {
     RENAMED.iter().chain(ALIASES.iter()).find(|(g, _)| *g == name).map_or(name, |(_, u)| *u)
 }
 
@@ -973,6 +941,14 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
                         _ => v,
                     })
                 };
+                // ufoLib refuses a UFO 3 with a fraction there. A file's own stays.
+                let value = value.map(|v| match kind_of(ufo).and_then(|k| whole_numbers(k, &v)) {
+                    Some(whole) if mine.and_then(|m| m.get(ufo)) != Some(&v) => {
+                        lost.push(format!("{what}: rounded, as `{ufo}` holds whole numbers"));
+                        whole
+                    }
+                    _ => v,
+                });
                 match value {
                     Some(v) => set(&mut out, &mut lost, ufo, v, &what),
                     None => lost.push(format!("{what}: not a value `{ufo}` can hold")),
@@ -1003,9 +979,27 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
         let items = records.iter().map(record_value).collect();
         set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localised names");
     }
+    for key in design::replaced(&info.design, &raw_keys) {
+        raw_keys.retain(|k| k != key);
+        out.remove(key);
+        lost.push(format!("`{key}` as the file had it, which the values set since replace"));
+    }
+    // Guides added beside a list the reader could not take follow it.
+    let mut raw_guides: Vec<Value> = Vec::new();
+    if !info.design.guides.is_empty() && raw_keys.iter().any(|k| k == design::GUIDELINES) {
+        raw_keys.retain(|k| k != design::GUIDELINES);
+        if let Some(Value::Array(a)) = out.remove(design::GUIDELINES) {
+            raw_guides = a.items;
+        }
+    }
     let mut typed = Vec::new();
     design::write(&info.design, &raw_keys, mine, &mut typed, &mut lost);
-    for (k, v) in typed {
+    for (k, mut v) in typed {
+        if k == design::GUIDELINES
+            && let Value::Array(a) = &mut v
+        {
+            a.items.splice(0..0, std::mem::take(&mut raw_guides));
+        }
         set(&mut out, &mut lost, &k, v, &format!("`{k}`"));
     }
     if let Some(d) = &info.date {

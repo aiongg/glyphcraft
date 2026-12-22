@@ -4,14 +4,17 @@
 //!
 //! [`subset`] drops the tables the options remove, resolves the selection into a [`Plan`]
 //! ([`closure`]), then each table module writes its tables into the output: [`core`] (M12.17),
-//! [`layout`] (M12.18), [`var`] and [`other`] (M12.19), `varc` (M12.19c); [`core`] hands `CFF2`
-//! and the subroutine steps of both CFF flavours to `cff2` (M12.19b). Each module has
+//! [`layout`] (M12.18), [`var`] and [`other`] (M12.19), `varc` (M12.19c), `aat` (the Apple
+//! layout tables); [`core`] hands `CFF2` and the subroutine steps of both CFF flavours to `cff2`
+//! (M12.19b). Each module has
 //! `apply(plan, input, output) -> Result<()>` and leaves the tables it does not handle alone.
 //! A table of the input that no module wrote is dropped, and [`SubsetResult::dropped`] says why:
-//! no table that indexes glyphs is ever copied unchanged into a subset. Last, `finish` (M12.18b)
+//! no table that indexes glyphs is ever copied unchanged into a subset that leaves glyphs out
+//! ([`GLYPH_TABLES`] lists the ones no module subsets). Last, `finish` (M12.18b)
 //! applies the options that act on the font as a whole: name obfuscation and the recalculated
 //! bounds, `OS/2` fields and timestamp.
 
+mod aat;
 mod cff2;
 pub mod closure;
 pub mod core;
@@ -27,6 +30,7 @@ pub(crate) mod varc;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::Result;
+use crate::reorder::be::Data;
 use crate::sfnt::{SfntFont, Tag};
 
 /// Tables pyftsubset drops unless told otherwise.
@@ -37,6 +41,16 @@ pub const DEFAULT_DROP_TABLES: [Tag; 12] =
 pub const DEFAULT_NO_SUBSET_TABLES: [Tag; 20] = [
     *b"avar", *b"BASE", *b"fvar", *b"gasp", *b"head", *b"hhea", *b"maxp", *b"vhea", *b"OS/2", *b"loca", *b"name", *b"cvt ", *b"fpgm", *b"prep",
     *b"VDMX", *b"DSIG", *b"CPAL", *b"MVAR", *b"cvar", *b"STAT",
+];
+
+/// Tables that refer to glyphs by id, or hold one entry per glyph, and that no module subsets:
+/// Apple's shaping, kerning and glyph information tables and legacy bitmaps, Graphite's glyph
+/// tables, `JSTF`, `LTSH`, `MERG`, incremental font transfer, and the sources VTT, VOLT and
+/// FontForge store. They are copied only when the subset keeps every glyph (`JSTF` only when it
+/// keeps every layout lookup too).
+pub const GLYPH_TABLES: [Tag; 27] = [
+    *b"morx", *b"mort", *b"kerx", *b"just", *b"Zapf", *b"acnt", *b"cidg", *b"gcid", *b"fmtx", *b"bloc", *b"bdat", *b"Silf", *b"Glat", *b"Gloc",
+    *b"JSTF", *b"LTSH", *b"MERG", *b"IFT ", *b"IFTX", *b"TSI0", *b"TSI1", *b"TSI2", *b"TSI3", *b"TSI5", *b"TSIV", *b"PfEd", *b"TeX ",
 ];
 
 /// Font-wide tables `hinting: false` drops (pyftsubset's default `--hinting-tables`).
@@ -57,7 +71,8 @@ pub struct SubsetOptions {
     pub unicodes: Vec<u32>,
     /// Keep every code point the `cmap` maps.
     pub all_unicodes: bool,
-    /// Glyph names to keep.
+    /// Glyph names to keep. A font that stores no names takes `glyphNNNNN` and the names of the
+    /// code points `cmap` maps.
     pub glyphs: Vec<String>,
     /// Glyph ids to keep.
     pub gids: Vec<u32>,
@@ -111,7 +126,8 @@ pub struct SubsetOptions {
     pub name_legacy: bool,
     /// Keep the `kern` table even when there is a `GPOS` table.
     pub legacy_kern: bool,
-    /// Keep tables the subsetter knows nothing about.
+    /// Keep tables the subsetter knows nothing about. The ones in [`GLYPH_TABLES`] stay only
+    /// when the subset keeps every glyph.
     pub passthrough_tables: bool,
     /// Clear the `OS/2` Unicode range bits no kept code point falls in.
     pub prune_unicode_ranges: bool,
@@ -120,8 +136,9 @@ pub struct SubsetOptions {
     /// Tables to drop before subsetting (default [`DEFAULT_DROP_TABLES`]).
     pub drop_tables: Vec<Tag>,
     /// Tables copied without subsetting (default [`DEFAULT_NO_SUBSET_TABLES`]). A table the
-    /// subsetter does not know is kept when listed here; one of the default tables left out is
-    /// dropped unless `passthrough_tables`; a table that indexes glyphs is subset all the same.
+    /// subsetter does not know is kept when listed here (one of [`GLYPH_TABLES`] only when the
+    /// subset keeps every glyph); one of the default tables left out is dropped unless
+    /// `passthrough_tables`; a table the subsetter subsets is subset all the same.
     pub no_subset_tables: Vec<Tag>,
     /// Replace the family, subfamily, unique, full and PostScript names (IDs 1 to 4 and 6) with
     /// placeholders and drop the typographic names (IDs 16 to 18), so the font cannot be
@@ -328,6 +345,7 @@ pub fn subset(font: &SfntFont, options: &SubsetOptions) -> Result<SubsetResult> 
     var::apply(&plan, &input, &mut output)?;
     varc::apply(&plan, &input, &mut output)?;
     other::apply(&plan, &input, &mut output)?;
+    aat::apply(&plan, &input, &mut output)?;
     // The name table also keeps the names the other output tables refer to.
     let referenced = var::name_ids_in_use(&output);
     if let Some(name) = input.get(*b"name")
@@ -340,7 +358,11 @@ pub fn subset(font: &SfntFont, options: &SubsetOptions) -> Result<SubsetResult> 
     }
 
     for tag in input.tags() {
-        let known = LAYOUT_TABLES.contains(&tag) || VARIATION_TABLES.contains(&tag) || OTHER_TABLES.contains(&tag) || core::is_core(tag);
+        let known = LAYOUT_TABLES.contains(&tag)
+            || VARIATION_TABLES.contains(&tag)
+            || OTHER_TABLES.contains(&tag)
+            || aat::AAT_TABLES.contains(&tag)
+            || core::is_core(tag);
         let listed = options.no_subset_tables.contains(&tag);
         if listed && known && !DEFAULT_NO_SUBSET_TABLES.contains(&tag) {
             plan.warnings.borrow_mut().push(format!(
@@ -362,7 +384,12 @@ pub fn subset(font: &SfntFont, options: &SubsetOptions) -> Result<SubsetResult> 
             }
             continue;
         }
-        if (options.passthrough_tables || listed) && !known {
+        let keep_unknown = (options.passthrough_tables || listed) && !known;
+        // A subset with as many glyphs as the input has the same glyph ids, and layout tables
+        // with as many lookups have the same lookup indices, which JSTF also stores.
+        let stale = GLYPH_TABLES.contains(&tag) && plan.new_to_old.len() != plan.num_glyphs
+            || tag == *b"JSTF" && [*b"GSUB", *b"GPOS"].into_iter().any(|t| lookup_count(font, t) != lookup_count(&output, t));
+        if keep_unknown && !stale {
             if let Some(bytes) = input.get(tag) {
                 output.insert(tag, bytes.to_vec());
             }
@@ -372,8 +399,10 @@ pub fn subset(font: &SfntFont, options: &SubsetOptions) -> Result<SubsetResult> 
             "its bitmap location or data table is missing"
         } else if tag == *b"CPAL" {
             "no color table uses its palettes"
-        } else if core::is_core(tag) || LAYOUT_TABLES.contains(&tag) || VARIATION_TABLES.contains(&tag) || OTHER_TABLES.contains(&tag) {
+        } else if known {
             "empty after subsetting"
+        } else if keep_unknown {
+            "it refers to glyphs or lookups by number, and the subsetter cannot renumber it"
         } else {
             "the subsetter does not know this table"
         };
@@ -397,6 +426,18 @@ pub fn subset(font: &SfntFont, options: &SubsetOptions) -> Result<SubsetResult> 
     })
 }
 
+/// How many lookups the `GSUB` or `GPOS` table of `font` has; 0 without the table.
+fn lookup_count(font: &SfntFont, tag: Tag) -> u16 {
+    let Some(bytes) = font.get(tag) else { return 0 };
+    let d = Data::new(tag, bytes);
+    match d.u16(8) {
+        Ok(at) if at != 0 => d.u16(usize::from(at)).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod fixtures_tests;
 #[cfg(test)]
 mod select_tests;
 #[cfg(test)]

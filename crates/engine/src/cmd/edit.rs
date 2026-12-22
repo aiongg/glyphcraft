@@ -9,7 +9,8 @@ use glyphcraft_model::Font;
 
 use crate::changes;
 use crate::params::Params;
-use crate::{DocState, EngineError, HistoryEntry};
+use crate::text_session::follow_glyphs;
+use crate::{DocState, EngineError, HistoryEntry, glyph_renames};
 
 /// Most steps one `edit.undo`, `edit.redo` or `edit.history` call takes or lists.
 const MAX_STEPS: i64 = 1_000;
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Undo History",
             [],
             None,
-            "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}. `document` is a document's id; without it the active document. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved. `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it.",
+            "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}. `document` is a document's id; without it the active document. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved (for a document never saved: as it was created). `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it.",
             has_doc,
             history
         ),
@@ -92,9 +93,21 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let Some(step) = popped else { break };
         let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), ufo);
         let current = std::mem::replace(&mut doc.font, font);
+        if redoing {
+            follow_glyphs(doc, &current, &step.renames);
+        } else {
+            follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
+        }
         // The step's size counts against the font that now replaces it, as when it was first recorded.
-        let approx_bytes = crate::unshared_bytes(&current, &doc.font);
-        let entry = HistoryEntry { label: step.label.clone(), font: current, path: doc.path.clone(), revision: doc.revision, approx_bytes };
+        let approx_bytes = crate::unshared_bytes(&current, &doc.font).saturating_add(glyph_renames::approx_bytes(&step.renames));
+        let entry = HistoryEntry {
+            label: step.label.clone(),
+            font: current,
+            path: doc.path.clone(),
+            revision: doc.revision,
+            renames: step.renames,
+            approx_bytes,
+        };
         if redoing {
             doc.history.undo.push(entry);
         } else {

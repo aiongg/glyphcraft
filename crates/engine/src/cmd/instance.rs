@@ -73,7 +73,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
     let req = OutputRequest::from_params(&p)?;
     let face = p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0);
     // A UFO or a package is a folder, which no compiled font is.
-    if Path::new(path).is_dir() {
+    if crate::io::is_folder(Path::new(path)) {
         return instantiate_source(&p, Path::new(path), &req);
     }
     let input = file_io::read_input(Path::new(path))?;
@@ -100,6 +100,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         (Some("ufo"), _) => return Err(p.bad("`to: \"ufo\"` applies to sources only")),
         (Some(other), _) => return Err(p.bad(format!("`to` must be \"same\", \"ttf\" or \"otf\", got \"{other}\""))),
     };
+    file_io::check_in_place(&input, &req)?;
     let font = glyphcraft_tables::read(&input.bytes, face)?;
     let remove_overlaps = p.bool_or("removeOverlaps", false)?;
     let ignore_overlap_errors = p.bool_or("ignoreOverlapErrors", false)?;
@@ -180,7 +181,7 @@ fn build_all(
             return Err(p.bad(format!("two instances would both be written to {}", out.display())));
         }
         file_io::check_write(&out)?;
-        if req.no_clobber && !req.in_place && out.exists() {
+        if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         staged.push(stage(&out, &bytes, staged.len())?);
@@ -227,7 +228,7 @@ fn jobs(p: &Params<'_>, font: &SfntFont) -> Result<Vec<Job>> {
     let list = instance::named_instances(font)?;
     let picked: Vec<NamedInstance> = if let Some(source) = pattern {
         // The pattern may match anywhere in the subfamily or PostScript name.
-        let re = glyphcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
+        let re = glyphcraft_glyphquery::Pattern::anywhere(source, false).map_err(|e| p.bad(e.to_string()))?;
         list.into_iter()
             .filter(|n| n.subfamily_name.as_deref().is_some_and(|s| re.is_match(s)) || n.postscript_name.as_deref().is_some_and(|s| re.is_match(s)))
             .collect()
@@ -318,21 +319,21 @@ fn named_path(input: &Path, req: &OutputRequest, named: &NamedInstance, extensio
     let ext = extension.map(str::to_string).or_else(|| input.extension().map(|e| e.to_string_lossy().into_owned())).unwrap_or_else(|| "ttf".into());
     let dir = req.output_dir.clone().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = dir.join(format!("{base}.{ext}"));
-    if path == input {
+    if file_io::resolved(&path) == file_io::resolved(input) {
         return Err(EngineError::Io(format!("the output {} would replace the input: give outputDir", path.display())));
     }
     Ok(path)
 }
 
 /// The `head.modified` time to set, in Unix seconds; `None` for "keep".
-fn timestamp(p: &Params<'_>) -> Result<Option<i64>> {
+pub(super) fn timestamp(p: &Params<'_>) -> Result<Option<i64>> {
     if p.get("timestamp").and_then(Value::as_str) == Some("keep") {
         return Ok(None);
     }
     super::compile::timestamp(p).map(Some)
 }
 
-fn set_modified(font: &mut SfntFont, unix: i64) {
+pub(super) fn set_modified(font: &mut SfntFont, unix: i64) {
     let stamp = unix.saturating_add(HEAD_EPOCH_OFFSET).max(0);
     if let Some(slot) = font.tables.get_mut(b"head").and_then(|h| h.get_mut(28..36)) {
         slot.copy_from_slice(&stamp.to_be_bytes());

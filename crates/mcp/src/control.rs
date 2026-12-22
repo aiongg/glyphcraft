@@ -21,8 +21,8 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -39,7 +39,8 @@ use crate::backend::NEEDS_APP;
 pub const MAX_LINE: u64 = 4 << 20;
 /// Most connections served at once.
 pub const MAX_CONNECTIONS: usize = 16;
-/// A connection that sends nothing for this long is closed, so idle clients cannot hold every slot.
+/// A connection that sends nothing for this long is closed, so idle clients cannot hold every slot. A subscriber
+/// (`events.subscribe`) only listens, and stays.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// A line the client does not take for this long closes the connection.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -55,6 +56,8 @@ pub const MAX_PROGRESS: u32 = 1_000;
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Longest progress message, in characters.
 const MAX_PROGRESS_MESSAGE: usize = 200;
+/// The least time between two calls of [`crate::Backend::idle`] while no request comes.
+pub const MIN_IDLE: Duration = Duration::from_millis(20);
 /// Default port: the one the window app and `mcp --connect` use.
 pub const DEFAULT_PORT: u16 = 7985;
 
@@ -112,8 +115,9 @@ const METHOD_DOCS: &[MethodDoc] = &[
     doc("edit.tool.select", "{tool}", "the tool state and previous (the tool before)"),
     doc("edit.tool.list", "{}", "{active, tools: [{id, label, shortcut, group}]}"),
     doc("edit.pointer", "{events: [{kind, x, y, mods?}]} (at most 10,000, font units of the edited glyph)", "the tool state"),
-    doc("edit.key", "{key, mods?, shift?, alt?, cmd?, ctrl?, action?}", "the tool state and handled"),
-    doc("edit.selection", "{glyph?, layer?, master?, side?, selection?, clear?, options?}", "the tool state"),
+    doc("edit.key", "{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}", "the tool state, handled and command"),
+    doc("edit.selection", "{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}", "the tool state"),
+    doc("edit.command", "{id (a selection or path focus command), params?}", "the tool state"),
 ];
 
 /// Answers methods beyond [`METHODS`] (the tool driver of the new UI framework): `Some(reply)` for a method it knows,
@@ -205,21 +209,24 @@ impl Control {
         }
     }
 
+    /// The backend's work beside the requests; how long until it has more. A bug is logged.
+    fn idle(&mut self) -> Option<Duration> {
+        guard::catch_panic(|| self.server.backend.idle()).unwrap_or_else(|panic| {
+            log::error!("control channel: work beside the requests failed unexpectedly: {panic}");
+            None
+        })
+    }
+
     /// The event log after `since`, as `events.list` answers it. A bug becomes an error.
     fn events_after(&mut self, since: u64) -> Result<Value, String> {
         guard::catch_panic(|| self.server.backend.events(&ListQuery::since(since)))
             .unwrap_or_else(|panic| Err(format!("reading the event log failed unexpectedly: {panic}")))
     }
 
-    /// Cancels the running interaction if it is still the one labelled `label`: the connection that began it has
-    /// closed.
-    fn abandon_interaction(&mut self, label: &str) {
+    /// Whether an interaction runs in this process's session. The running app drives its own, so with it none does here.
+    fn interaction_runs(&mut self) -> bool {
         let state = self.answer("interaction.state", &json!({}), Token::new(), None);
-        let state = state.get("result");
-        let running = state.and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true);
-        if running && state.and_then(|s| s.get("label")).and_then(Value::as_str) == Some(label) {
-            let _ = self.answer("interaction.cancel", &json!({}), Token::new(), None);
-        }
+        state.get("result").and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true)
     }
 
     fn method_names(&self) -> Vec<String> {
@@ -251,6 +258,8 @@ enum Inbound {
     Request(Job),
     /// The connection with this id has closed.
     Closed(u64),
+    /// The backend asks for its [`crate::Backend::idle`].
+    Wake,
 }
 
 /// A request on its way to the engine thread.
@@ -264,13 +273,15 @@ struct Job {
     /// The request's `id`, put first in its reply and progress lines.
     id: Value,
     peer: Peer,
-    /// Signalled once the reply has gone to the writer, so the connection reads its next request.
+    /// Goes with the reply: signalled once it is written, so the connection reads its next request.
     done: Sender<()>,
 }
 
 /// One line for a connection's writer thread.
 enum Out {
     Line(Value),
+    /// A line whose sender waits until it is written, so a client that does not read its replies cannot pile them up.
+    Reply(Value, Sender<()>),
     /// A pushed event: counted in the connection's unsent events until it is written.
     Event(Value),
     /// Ends the writer and closes the socket, after the lines sent before it.
@@ -284,6 +295,8 @@ struct Peer {
     out: Sender<Out>,
     /// Pushed events sent to the writer and not yet written.
     unsent: Arc<AtomicUsize>,
+    /// Whether it is subscribed to events, so that sending nothing does not close it.
+    subscribed: Arc<AtomicBool>,
 }
 
 /// A connection that asked for events with `events.subscribe`.
@@ -354,12 +367,21 @@ fn subscribe(control: &mut Control, subscribers: &mut Vec<Subscriber>, peer: &Pe
     let (since, kinds) = subscription(params)?;
     let page = control.events_after(u64::MAX)?;
     let newest = page.get("last").and_then(Value::as_u64).unwrap_or(0);
-    subscribers.retain(|s| s.peer.conn != peer.conn);
+    unsubscribe(subscribers, peer);
     if subscribers.len() >= MAX_CONNECTIONS {
         return Err(format!("events.subscribe: at most {MAX_CONNECTIONS} connections can subscribe"));
     }
     subscribers.push(Subscriber { peer: peer.clone(), kinds, last: since.map_or(newest, |since| since.min(newest)) });
+    peer.subscribed.store(true, Ordering::SeqCst);
     Ok(json!({"subscribed": true, "last": newest}))
+}
+
+/// Ends the subscription of `peer`; false when it had none.
+fn unsubscribe(subscribers: &mut Vec<Subscriber>, peer: &Peer) -> bool {
+    peer.subscribed.store(false, Ordering::SeqCst);
+    let before = subscribers.len();
+    subscribers.retain(|s| s.peer.conn != peer.conn);
+    subscribers.len() < before
 }
 
 /// Sends every subscriber the events it has not had yet, reading the log once.
@@ -374,7 +396,13 @@ fn push_events(control: &mut Control, subscribers: &mut Vec<Subscriber>) {
     };
     let events = page.get("events").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let newest = page.get("last").and_then(Value::as_u64).unwrap_or(since);
-    subscribers.retain_mut(|s| s.push(events, newest));
+    subscribers.retain_mut(|s| {
+        let kept = s.push(events, newest);
+        if !kept {
+            s.peer.subscribed.store(false, Ordering::SeqCst);
+        }
+        kept
+    });
 }
 
 /// A request that `control.cancel` finds by its key, until it is dropped.
@@ -450,13 +478,17 @@ fn reporter(peer: Peer, id: Value) -> work::Report {
 }
 
 /// Serves `control` on `listener` until the process ends. The calling thread runs the requests (the engine session
-/// need not be `Send`); threads of its own accept and read the connections. Returns early only when the accepting
-/// thread cannot be started.
+/// need not be `Send`) and, between them, the backend's own work ([`crate::Backend::idle`]); threads of its own accept
+/// and read the connections. Returns early only when the accepting thread cannot be started.
 pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
     let (jobs, inbox): (Sender<Inbound>, Receiver<Inbound>) = channel();
     let running = Running::default();
     let open = Arc::new(AtomicUsize::new(0));
     let ids = AtomicU64::new(0);
+    let wake = jobs.clone();
+    control.server.backend.on_wake(Arc::new(move || {
+        let _ = wake.send(Inbound::Wake);
+    }));
     std::thread::Builder::new().name("control-accept".into()).spawn(move || {
         for stream in listener.incoming() {
             let stream = match stream {
@@ -487,20 +519,32 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
         }
     })?;
     let mut subscribers: Vec<Subscriber> = Vec::new();
-    // The connection that began the running interaction, and its label: closing it cancels the interaction.
-    let mut began: Option<(u64, String)> = None;
-    for inbound in inbox {
+    // The connection that began the running interaction, a preview or a pointer drag: closing it cancels the
+    // interaction, which would hold up every other connection's editing commands.
+    let mut began: Option<u64> = None;
+    loop {
+        let inbound = match control.idle() {
+            Some(wait) => match inbox.recv_timeout(wait.max(MIN_IDLE)) {
+                Ok(inbound) => inbound,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match inbox.recv() {
+                Ok(inbound) => inbound,
+                Err(_) => break,
+            },
+        };
         let job = match inbound {
             Inbound::Request(job) => job,
+            Inbound::Wake => continue,
             Inbound::Closed(conn) => {
                 subscribers.retain(|s| s.peer.conn != conn);
-                if let Some((owner, label)) = began.take() {
-                    if owner == conn {
-                        control.abandon_interaction(&label);
-                        push_events(&mut control, &mut subscribers);
-                    } else {
-                        began = Some((owner, label));
+                if began == Some(conn) {
+                    began = None;
+                    if control.interaction_runs() {
+                        let _ = control.answer("interaction.cancel", &json!({}), Token::new(), None);
                     }
+                    push_events(&mut control, &mut subscribers);
                 }
                 continue;
             }
@@ -511,24 +555,22 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
         } else if method == "events.subscribe" {
             reply(subscribe(&mut control, &mut subscribers, &peer, &params))
         } else if method == "events.unsubscribe" {
-            let subscribed = subscribers.iter().any(|s| s.peer.conn == peer.conn);
-            subscribers.retain(|s| s.peer.conn != peer.conn);
-            reply(Ok(json!({"unsubscribed": subscribed})))
+            reply(Ok(json!({"unsubscribed": unsubscribe(&mut subscribers, &peer)})))
         } else {
             let report = progress.then(|| reporter(peer.clone(), id.clone()));
             control.answer(&method, &params, token, report)
         };
         drop(registered);
-        if answer.get("ok").and_then(Value::as_bool) == Some(true) {
-            match method.as_str() {
-                "interaction.begin" => began = Some((peer.conn, params.get("label").and_then(Value::as_str).unwrap_or_default().to_string())),
-                "interaction.commit" | "interaction.cancel" => began = None,
-                _ => {}
+        // One request begins or ends at most one interaction for good, so one that runs with no owner began here.
+        if method.starts_with("interaction.") || method.starts_with("edit.") {
+            if !control.interaction_runs() {
+                began = None;
+            } else if began.is_none() {
+                began = Some(peer.conn);
             }
         }
         // The connection may have gone while the request ran.
-        let _ = peer.out.send(Out::Line(with_id(answer, &id)));
-        let _ = done.send(());
+        let _ = peer.out.send(Out::Reply(with_id(answer, &id), done));
         push_events(&mut control, &mut subscribers);
     }
     Ok(())
@@ -541,7 +583,7 @@ fn connection(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, conn
     let socket = stream.try_clone()?;
     let (out, lines) = channel::<Out>();
     let unsent = Arc::new(AtomicUsize::new(0));
-    let peer = Peer { conn, out, unsent: Arc::clone(&unsent) };
+    let peer = Peer { conn, out, unsent: Arc::clone(&unsent), subscribed: Arc::default() };
     let writer = std::thread::Builder::new().name("control-writer".into()).spawn(move || write_lines(socket, &lines, &unsent))?;
     let result = requests(stream, jobs, running, &peer);
     let _ = peer.out.send(Out::Close);
@@ -553,19 +595,23 @@ fn connection(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, conn
 /// Writes `lines` to `socket`, one JSON value per line, until [`Out::Close`] or a failed write; then closes it.
 fn write_lines(mut socket: TcpStream, lines: &Receiver<Out>, unsent: &AtomicUsize) {
     for out in lines {
-        let (line, event) = match out {
-            Out::Line(line) => (line, false),
-            Out::Event(line) => (line, true),
+        let (line, event, done) = match out {
+            Out::Line(line) => (line, false, None),
+            Out::Reply(line, done) => (line, false, Some(done)),
+            Out::Event(line) => (line, true, None),
             Out::Close => break,
         };
         let mut text = line.to_string();
         text.push('\n');
         let written = socket.write_all(text.as_bytes());
         if event {
-            let _ = unsent.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
+            let _ = unsent.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
         }
         if written.is_err() {
             break;
+        }
+        if let Some(done) = done {
+            let _ = done.send(());
         }
     }
     let _ = socket.shutdown(Shutdown::Both);
@@ -573,11 +619,24 @@ fn write_lines(mut socket: TcpStream, lines: &Receiver<Out>, unsent: &AtomicUsiz
 
 /// Reads one connection's requests, one line each; each reply goes out with the request's `id`.
 fn requests(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, peer: &Peer) -> io::Result<()> {
-    let write = |line: Value| peer.out.send(Out::Line(line)).map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
+    let write = |line: Value| {
+        let (done, written) = channel::<()>();
+        let sent = peer.out.send(Out::Reply(line, done)).is_ok() && written.recv().is_ok();
+        if sent { Ok(()) } else { Err(io::Error::from(io::ErrorKind::BrokenPipe)) }
+    };
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = Vec::new();
-        let read = (&mut reader).take(MAX_LINE + 1).read_until(b'\n', &mut line)?;
+        let read = match (&mut reader).take(MAX_LINE + 1).read_until(b'\n', &mut line) {
+            Ok(read) => read,
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                if line.is_empty() && peer.subscribed.load(Ordering::SeqCst) {
+                    continue;
+                }
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
         if read == 0 {
             return Ok(());
         }
@@ -731,6 +790,63 @@ mod tests {
         assert_eq!(refused["ok"], false);
         assert!(refused["error"].as_str().unwrap().contains("mouse and keyboard"), "{refused}");
         assert_eq!(denied.call("edit.tool.list", json!({}))["ok"], true);
+        // A selection command changes no font, so a restricted server runs it.
+        assert_eq!(denied.call("edit.command", json!({"id": "edit.selectAll"}))["ok"], true);
+    }
+
+    /// A session that counts its idle calls and wants one soon after the first; later ones only when woken.
+    struct Idles {
+        session: Headless,
+        calls: Arc<AtomicUsize>,
+        wake: Sender<crate::Wake>,
+    }
+
+    impl Backend for Idles {
+        fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+            self.session.execute(command, params)
+        }
+        fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
+            self.session.commands(pattern)
+        }
+        fn inspect(&mut self) -> Result<Value, String> {
+            self.session.inspect()
+        }
+        fn describe(&self) -> String {
+            self.session.describe()
+        }
+        fn idle(&mut self) -> Option<Duration> {
+            let before = self.calls.fetch_add(1, Ordering::SeqCst);
+            assert_ne!(before, 3, "the fourth call fails");
+            (before == 0).then_some(Duration::ZERO)
+        }
+        fn on_wake(&mut self, wake: crate::Wake) {
+            self.wake.send(wake).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_backend_works_beside_the_requests_when_its_time_has_come_and_when_woken() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (wake, woken) = channel();
+        let counted = Arc::clone(&calls);
+        let addr = start(move || Server::new(Box::new(Idles { session: Headless::with_document(), calls: counted, wake })));
+        let reached = |n: usize| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while calls.load(Ordering::SeqCst) < n && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            calls.load(Ordering::SeqCst)
+        };
+        assert_eq!(reached(2), 2, "once at the start and once when its time had passed");
+        let wake = woken.recv_timeout(Duration::from_secs(20)).unwrap();
+        wake();
+        assert_eq!(reached(3), 3);
+        wake();
+        assert_eq!(reached(4), 4);
+        // The fourth call panicked; the channel still answers.
+        let mut c = Client::connect(addr);
+        assert_eq!(c.call("document.inspect", json!({}))["ok"], true);
+        assert_eq!(reached(5), 5, "and works again after the request");
     }
 
     #[test]
@@ -791,7 +907,7 @@ mod tests {
     #[test]
     fn a_subscriber_that_does_not_read_is_dropped_with_one_line() {
         let (out, lines) = channel();
-        let peer = Peer { conn: 1, out, unsent: Arc::new(AtomicUsize::new(MAX_UNSENT_EVENTS)) };
+        let peer = Peer { conn: 1, out, unsent: Arc::new(AtomicUsize::new(MAX_UNSENT_EVENTS)), subscribed: Arc::default() };
         let mut subscriber = Subscriber { peer, kinds: None, last: 0 };
         assert!(!subscriber.push(&[json!({"seq": 1, "kind": "command"})], 1));
         let Ok(Out::Line(line)) = lines.try_recv() else { panic!("a dropped line") };
@@ -874,6 +990,21 @@ mod tests {
             c.call("interaction.state", json!({}))["result"]["running"] == false
         });
         assert!(ended, "the closed connection's interaction is cancelled");
+        assert_eq!(outline(&mut c), scaled);
+
+        // So does one that closes in the middle of a pointer drag.
+        let mut d = Client::connect(addr);
+        assert_eq!(d.call("edit.tool.select", json!({"tool": "rectangle"}))["ok"], true);
+        assert_eq!(d.call("edit.selection", json!({"glyph": "A"}))["ok"], true);
+        let events = json!([{"kind": "down", "x": 0, "y": 0}, {"kind": "drag", "x": 60, "y": 60}, {"kind": "drag", "x": 120, "y": 120}]);
+        let dragged = d.call("edit.pointer", json!({"events": events}));
+        assert_eq!(c.call("interaction.state", json!({}))["result"]["running"], true, "{dragged}");
+        drop(d);
+        let ended = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            c.call("interaction.state", json!({}))["result"]["running"] == false
+        });
+        assert!(ended, "the closed connection's drag is cancelled");
         assert_eq!(outline(&mut c), scaled);
     }
 
@@ -1022,11 +1153,12 @@ mod tests {
     fn names_in_doc() -> Vec<String> {
         let doc = include_str!("../../../docs/control-protocol.md");
         let start = doc.find("\n## Without a window").expect("the doc has a \"Without a window\" section");
-        let rest = &doc[start + 1..];
-        let section = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
+        let rest = doc.get(start + 1..).unwrap_or_default();
+        let section = rest.find("\n## ").and_then(|end| rest.get(..end)).unwrap_or(rest);
         let is_name = |w: &str| {
-            let w = w.strip_suffix(".*").unwrap_or(w);
-            w.contains('.') && w.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
+            let family = w.strip_suffix(".*");
+            let name = family.unwrap_or(w);
+            (family.is_some() || name.contains('.')) && name.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
         };
         let mut names: Vec<String> = section
             .split('`')
@@ -1043,8 +1175,8 @@ mod tests {
 
     #[test]
     fn the_protocol_doc_names_every_method_and_no_other() {
-        // Engine commands the section mentions, which are not methods of this server.
-        const COMMANDS: &[&str] = &["file.open"];
+        // Engine commands and settings the section mentions, which are not methods of this server.
+        const COMMANDS: &[&str] = &["file.open", "app.recoverDocuments", "sharing.enableExternalPreview", "sharing.status", "sharing.answerDevice"];
         let names = names_in_doc();
         let families: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix('*')).collect();
         for d in METHOD_DOCS {

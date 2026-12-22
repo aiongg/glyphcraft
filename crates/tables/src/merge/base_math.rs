@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::base::{Axis, Base, BaseCoord, BaseScriptList, BaseTagList, MinMax};
-use write_fonts::tables::layout::CoverageTable;
+use write_fonts::tables::layout::{CoverageTable, DeviceOrVariationIndex};
 use write_fonts::tables::math::{
     MathConstants, MathGlyphConstruction, MathGlyphInfo, MathItalicsCorrectionInfo, MathKernInfo, MathKernInfoRecord, MathTopAccentAttachment,
     MathValueRecord, MathVariants,
@@ -68,7 +68,7 @@ pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTr
     let bases = present(BASE);
     if !bases.is_empty() {
         // The variation stores are concatenated, each font's variation indices moved to its
-        // part; a static result keeps the default coordinates and no devices.
+        // part; a static result keeps the default coordinates and no variation indices.
         let mut tables: Vec<Option<&[u8]>> = vec![None; fonts.len()];
         for (i, bytes) in &bases {
             if let Some(slot) = tables.get_mut(*i) {
@@ -92,7 +92,7 @@ pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTr
                                 if let Some(d) = f.device.as_mut() {
                                     stores.move_index(i, d);
                                 }
-                            } else {
+                            } else if f.device.as_ref().is_some_and(|d| matches!(d, DeviceOrVariationIndex::VariationIndex(_))) {
                                 *c = BaseCoord::format_1(f.coordinate);
                             }
                         }
@@ -113,7 +113,7 @@ fn new_id(plan: &Plan, font: usize, gid: u16) -> Result<u16> {
     plan.new_id(font, gid).ok_or_else(|| TablesError::invalid(format!("a glyph id ({gid}) of font {} is past its glyphs", font + 1)))
 }
 
-type Map<'a> = dyn Fn(u16) -> Result<u16> + 'a;
+pub(crate) type Map<'a> = dyn Fn(u16) -> Result<u16> + 'a;
 
 /// Items keyed by glyph, as one coverage table and the items in its order. Glyphs come out in
 /// id order; a glyph listed twice keeps its first item.
@@ -134,7 +134,7 @@ fn keyed<T: Clone>(cov: &CoverageTable, values: &[T], map: &Map<'_>) -> Result<V
 
 /// The `MATH` subtables of the fonts seen so far; `None` where no font had the subtable.
 #[derive(Default)]
-struct MathParts {
+pub(crate) struct MathParts {
     constants: Option<MathConstants>,
     italics: Option<Vec<(u16, MathValueRecord)>>,
     accents: Option<Vec<(u16, MathValueRecord)>>,
@@ -150,7 +150,7 @@ fn extend<T>(slot: &mut Option<Vec<T>>, items: Vec<T>) {
 }
 
 impl MathParts {
-    fn add(&mut self, table: &write_fonts::tables::math::Math, map: &Map<'_>) -> Result<()> {
+    pub(crate) fn add(&mut self, table: &write_fonts::tables::math::Math, map: &Map<'_>) -> Result<()> {
         if self.constants.is_none() {
             self.constants = Some((*table.math_constants).clone());
         }
@@ -195,7 +195,7 @@ impl MathParts {
         Ok(())
     }
 
-    fn finish(self) -> Result<write_fonts::tables::math::Math> {
+    pub(crate) fn finish(self) -> Result<write_fonts::tables::math::Math> {
         let constants = self.constants.ok_or_else(|| TablesError::invalid("no font has a 'MATH' table"))?;
         let italics = self.italics.map(covered).transpose()?.map(|(c, v)| MathItalicsCorrectionInfo::new(c, v));
         let accents = self.accents.map(covered).transpose()?.map(|(c, v)| MathTopAccentAttachment::new(c, v));
@@ -255,7 +255,7 @@ fn each_coord(axis: &mut Axis, f: &mut Visit<'_>) -> Result<()> {
 }
 
 /// Moves the reference glyphs of an axis's coordinates to the merged glyph ids.
-fn remap_axis(axis: &mut Axis, map: &Map<'_>) -> Result<()> {
+pub(crate) fn remap_axis(axis: &mut Axis, map: &Map<'_>) -> Result<()> {
     each_coord(axis, &mut |c| remap_coord(c, map))
 }
 

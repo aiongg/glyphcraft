@@ -7,7 +7,8 @@
 //! Contract:
 //! - The main sources are the glyph's master layers (of the designspace's masters) and its
 //!   intermediate layers. An intermediate layer's location is its `coordinates`, a missing
-//!   coordinate taking its master's value. Layers of masters a setting disabled are left out.
+//!   coordinate taking its master's value. Layers of masters a setting disabled are left out,
+//!   as are layers outside a variable font's part of the designspace ([`crate::regions`]).
 //! - Alternate layers are grouped by their distinct range sets (at most
 //!   [`crate::MAX_RANGE_SETS`]). A set's sources are its alternate layers, at their masters'
 //!   locations or, for a layer that is both alternate and intermediate, at its own coordinates.
@@ -39,7 +40,7 @@ use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
 
 use crate::designspace::{Designspace, Location, MasterInfo};
-use crate::instance::{InterpOptions, interpolate_layer};
+use crate::instance::{InterpOptions, interpolate_layer_in};
 use crate::rules::RangeSet;
 use crate::{InterpError, MAX_AXES, MAX_COORDINATE, MAX_RANGE_SETS, MAX_SOURCES};
 
@@ -127,7 +128,7 @@ pub fn with_inactive_interpolated(font: &Font, designspace: &Designspace, option
             let mut out = Glyph::clone(g);
             for s in sources.inactive.iter().filter(|s| s.is_master) {
                 let Some(layer) = out.layers.iter_mut().find(|l| l.id == s.layer_id && l.is_master_layer()) else { continue };
-                let Ok(new) = interpolate_layer(font, &sources, &s.location, options) else { continue };
+                let Ok(new) = interpolate_layer_in(font, designspace, &sources, &s.location, options) else { continue };
                 layer.width = new.width;
                 layer.shapes = new.shapes;
                 layer.anchors = new.anchors;
@@ -166,6 +167,9 @@ impl GlyphSources {
                 continue;
             }
             let Some(m) = designspace.master(&layer.master) else { continue };
+            if !designspace.admits(|i| a.coordinates.get(i).copied().flatten()) {
+                continue;
+            }
             let list = if is_inactive(layer) { &mut out.inactive } else { &mut out.main };
             push_limited(
                 list,
@@ -180,6 +184,10 @@ impl GlyphSources {
                 continue;
             }
             let Some(m) = designspace.master(&layer.master) else { continue };
+            let attrs = &layer.info.attrs;
+            if !designspace.admits_rules(&attrs.axis_rules) || !designspace.admits(|i| attrs.coordinates.get(i).copied().flatten()) {
+                continue;
+            }
             let ranges = RangeSet::from_rules(designspace, &layer.info.attrs.axis_rules)?;
             let key = range_box(designspace, &ranges);
             let (location, is_master) =
@@ -218,23 +226,17 @@ impl GlyphSources {
         Ok(out)
     }
 
-    /// The sources that apply at `location`: the main sources with each alternate set that
-    /// contains the location put in place of the master layers it replaces.
+    /// The sources that apply at `location`: those of the alternate set that contains it, else
+    /// the main ones. The two never mix: an intermediate layer of the normal shape is no source
+    /// of the alternate one, and one that is alternate too is.
     ///
-    /// Bounds are inclusive. When several sets contain the location, every one applies, the sets
-    /// with more bounds last, so the most specific set wins for a master both replace.
+    /// Bounds are inclusive. When several sets contain the location, the one with the most bounds
+    /// applies, the last of those in the glyph.
     pub fn at(&self, location: &Location) -> Vec<&Source> {
-        let mut out: Vec<&Source> = self.main.iter().collect();
-        let mut sets: Vec<&AlternateSet> = self.alternates.iter().filter(|a| a.ranges.contains(location)).collect();
-        sets.sort_by_key(|a| a.ranges.axes.iter().map(|r| usize::from(r.min.is_some()) + usize::from(r.max.is_some())).sum::<usize>());
-        for set in sets {
-            for slot in out.iter_mut().filter(|s| s.is_master) {
-                if let Some(alt) = set.sources.iter().find(|a| a.is_master && a.master == slot.master) {
-                    *slot = alt;
-                }
-            }
-        }
-        out
+        let bounds = |a: &&AlternateSet| a.ranges.axes.iter().map(|r| usize::from(r.min.is_some()) + usize::from(r.max.is_some())).sum::<usize>();
+        // `max_by_key` gives the last of equals.
+        let set = self.alternates.iter().filter(|a| a.ranges.contains(location)).max_by_key(bounds);
+        set.map_or(&self.main, |a| &a.sources).iter().collect()
     }
 
     /// Whether the glyph has intermediate layers (a source that is not at a master's location).
@@ -245,13 +247,13 @@ impl GlyphSources {
 
 /// A layer that draws the glyph's outline, as opposed to a colour, SVG, bitmap or smart-glyph
 /// pole layer.
-fn is_outline_layer(layer: &Layer) -> bool {
+pub(crate) fn is_outline_layer(layer: &Layer) -> bool {
     let a = &layer.info.attrs;
     a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty()
 }
 
 /// An alternate layer with at least one bound.
-fn has_range(layer: &Layer) -> bool {
+pub(crate) fn has_range(layer: &Layer) -> bool {
     layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
 }
 
@@ -265,7 +267,7 @@ fn partner<'a>(g: &'a Glyph, master: &str) -> Option<&'a Layer> {
 
 /// An intermediate layer's location: its coordinates matched to the designspace's axes, a
 /// missing one taking its master's value.
-fn own_location(designspace: &Designspace, master: &MasterInfo, layer: &Layer) -> Result<Location, InterpError> {
+pub(crate) fn own_location(designspace: &Designspace, master: &MasterInfo, layer: &Layer) -> Result<Location, InterpError> {
     let coords = &layer.info.attrs.coordinates;
     if coords.len() > MAX_AXES {
         return Err(InterpError::LimitExceeded { what: "coordinates on one layer", limit: MAX_AXES });
@@ -296,12 +298,15 @@ fn bits(v: f64) -> u64 {
 }
 
 /// The box a range set covers, an empty bound standing for the axis end.
-fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u64, u64)> {
+pub(crate) fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u64, u64)> {
     designspace
         .axes()
         .iter()
         .zip(&ranges.axes)
-        .map(|(axis, r)| (bits(r.min.unwrap_or(axis.internal.minimum)), bits(r.max.unwrap_or(axis.internal.maximum))))
+        .map(|(axis, r)| {
+            let (lowest, highest) = axis.internal_span();
+            (bits(r.min.unwrap_or(lowest)), bits(r.max.unwrap_or(highest)))
+        })
         .collect()
 }
 
@@ -482,6 +487,32 @@ pub(crate) mod tests {
         assert_eq!(sources(&font, "b").unwrap().missing_masters, ["black"]);
         assert!(matches!(sources(&font, "c"), Err(InterpError::BadNumber { .. })));
         assert!(matches!(sources(&font, "zz"), Err(InterpError::UnknownGlyph(_))));
+    }
+
+    /// An axis whose internal values fall as the external ones rise: an open bound still stands
+    /// for the lowest or the highest internal value, and the box covers the same locations as the
+    /// range.
+    #[test]
+    fn a_range_on_a_falling_axis_keeps_its_box() {
+        let g = glyph(
+            "g",
+            vec![
+                layer("light", "light", vec![rect(100.0)]),
+                layer("bold", "bold", vec![rect(300.0)]),
+                ranged(layer("light", "alt-light", vec![rect(110.0)]), &[(None, Some(60.0))]),
+                ranged(layer("bold", "alt-bold", vec![rect(310.0)]), &[(Some(50.0), Some(60.0))]),
+            ],
+        );
+        let mut font =
+            font_with(&[("Weight", "wght")], vec![master("light", "Light", &[100.0]), master("bold", "Bold", &[50.0])], Vec::new(), vec![g]);
+        let info = Arc::make_mut(&mut font.info);
+        info.params = crate::params::set_axis_mappings(&info.params, "wght", &[(300.0, 100.0), (700.0, 50.0)]).unwrap();
+        let ds = Designspace::new(&font).unwrap();
+        let s = GlyphSources::of(&font, &ds, "g").unwrap();
+        assert_eq!(s.alternates.len(), 1, "the axis end written out is the same range as an empty bound");
+        let region = s.alternates.first().unwrap().ranges.to_box(&ds).unwrap();
+        let spans: Vec<(usize, f64, f64)> = region.0.iter().map(|x| (x.axis, x.min, x.max)).collect();
+        assert_eq!(spans, [(0, 0.8, 1.0)], "from internal 60 to the Bold end, not the whole axis");
     }
 
     #[test]

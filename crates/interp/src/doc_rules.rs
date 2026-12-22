@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Value, xml};
-use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Shape};
+use glyphcraft_model::{AxisRule, Extra, Family, Font, Glyph, Group, KernTable, Kerning, Master, Shape};
 
 /// Most rules, condition sets per rule, conditions per set and substitutions per rule read.
 pub const MAX_RULE_ITEMS: usize = 10_000;
@@ -28,7 +28,11 @@ pub const MAX_RULE_TOTAL: usize = 100_000;
 pub struct DocRule {
     /// Any of these sets; each is parallel to [`Font::axes`] in design coordinates, an open
     /// bound where a condition leaves it out or names no axis. A rule without sets holds nowhere.
+    /// Of several conditions on one axis the last counts, as varLib reads them for a variable font.
     pub sets: Vec<Vec<AxisRule>>,
+    /// The same sets for static instances, where designspaceLib asks for every condition to hold:
+    /// several on one axis leave the range they share.
+    pub static_sets: Vec<Vec<AxisRule>>,
     pub subs: Vec<(String, String)>,
 }
 
@@ -78,6 +82,7 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
         left = after;
         let mut spent = false;
         let mut sets = Vec::new();
+        let mut static_sets = Vec::new();
         let direct = r.elements().any(|e| e.name() == "condition").then_some(r);
         let set_els = || r.elements().filter(|e| e.name() == "conditionset");
         truncated |= past_cap(set_els());
@@ -88,7 +93,10 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
             };
             left = after;
             match condition_set(font, s, &mut left, &mut truncated) {
-                Read::Set(set) => sets.push(set),
+                Read::Set { last, all } => {
+                    sets.push(last);
+                    static_sets.push(all);
+                }
                 Read::Nowhere => {}
                 Read::Spent => {
                     spent = true;
@@ -109,7 +117,7 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
                 subs.push((name.to_string(), with.to_string()));
             }
         }
-        rules.push(DocRule { sets, subs });
+        rules.push(DocRule { sets, static_sets, subs });
         if spent {
             truncated = true;
             break;
@@ -120,7 +128,8 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
 
 /// What [`condition_set`] read.
 enum Read {
-    Set(Vec<AxisRule>),
+    /// The set with the last condition on each axis, and with all of them.
+    Set { last: Vec<AxisRule>, all: Vec<AxisRule> },
     /// A condition names an axis the font does not have, or a bound that is not a finite number.
     Nowhere,
     /// The document's budget ran out.
@@ -131,6 +140,7 @@ enum Read {
 /// the set is read with conditions past [`MAX_RULE_ITEMS`] left out.
 fn condition_set(font: &Font, parent: &xml::Element, left: &mut usize, truncated: &mut bool) -> Read {
     let mut set = vec![AxisRule::default(); font.axes.len()];
+    let mut all = set.clone();
     let conditions = || parent.elements().filter(|e| e.name() == "condition");
     for c in conditions().take(MAX_RULE_ITEMS) {
         let Some(after) = left.checked_sub(1) else { return Read::Spent };
@@ -145,9 +155,13 @@ fn condition_set(font: &Font, parent: &xml::Element, left: &mut usize, truncated
         let (Some(slot), Some(min), Some(max)) = (set.get_mut(axis), bound("minimum"), bound("maximum")) else { return Read::Nowhere };
         slot.min = min;
         slot.max = max;
+        if let Some(slot) = all.get_mut(axis) {
+            slot.min = slot.min.into_iter().chain(min).reduce(f64::max);
+            slot.max = slot.max.into_iter().chain(max).reduce(f64::min);
+        }
     }
     *truncated |= past_cap(conditions());
-    Read::Set(set)
+    Read::Set { last: set, all }
 }
 
 /// Whether a set holds at a design `location` (parallel to the font's axes): every bound it
@@ -165,7 +179,7 @@ pub fn swaps_at(rules: &DocRules, location: &[f64], has: impl Fn(&str) -> bool) 
     rules
         .rules
         .iter()
-        .filter(|r| r.sets.iter().any(|s| holds(s, location)))
+        .filter(|r| r.static_sets.iter().any(|s| holds(s, location)))
         .flat_map(|r| r.subs.iter())
         .filter(|(old, new)| old != new && has(old))
         .cloned()
@@ -175,14 +189,25 @@ pub fn swaps_at(rules: &DocRules, location: &[f64], has: impl Fn(&str) -> bool) 
 /// Swaps glyphs `a` and `b` of a static instance's glyphs as ufo2ft's `swap_glyph_names` does:
 /// their master layers' outlines, widths and anchors, every component of either, and their
 /// kerning groups; code points stay. Returns `false` (changing nothing) when either is missing.
+/// Kerning pairs and other groups name glyphs outside them: [`rename_references`].
 pub fn swap_glyphs(glyphs: &mut [Arc<Glyph>], a: &str, b: &str) -> bool {
-    apply_swaps(glyphs, &[(a.to_string(), b.to_string())]).is_empty()
+    apply_swaps(glyphs, &[(a.to_string(), b.to_string())]).failed.is_empty()
+}
+
+/// What [`apply_swaps`] did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Swapped {
+    /// The pairs that named a glyph without a master layer, or none, and changed nothing.
+    pub failed: Vec<(String, String)>,
+    /// What every reference to a glyph becomes: name before the swaps → name after them. Names
+    /// that stay are left out.
+    pub renamed: HashMap<String, String>,
 }
 
 /// [`swap_glyphs`] for each pair in order, with one index of the glyphs: the swaps compose into
 /// one move of master-layer contents between glyphs and one renaming of components, applied
-/// once. Gives the pairs that named a glyph without a master layer, or none, and changed nothing.
-pub fn apply_swaps(glyphs: &mut [Arc<Glyph>], swaps: &[(String, String)]) -> Vec<(String, String)> {
+/// once.
+pub fn apply_swaps(glyphs: &mut [Arc<Glyph>], swaps: &[(String, String)]) -> Swapped {
     let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
     let has_master = |i: usize| glyphs.get(i).is_some_and(|g| g.layers.iter().any(|l| l.is_master_layer()));
     // `content[i]`: the glyph whose master-layer contents and kerning groups end up in glyph i.
@@ -246,7 +271,51 @@ pub fn apply_swaps(glyphs: &mut [Arc<Glyph>], swaps: &[(String, String)]) -> Vec
             }
         }
     }
-    failed
+    Swapped { failed, renamed }
+}
+
+/// The rest of ufo2ft's `swap_glyph_names`: the glyph names of the kerning pairs (both sides, in
+/// every direction), of the font's groups and of the master's kept `groups.plist` become what
+/// `renamed` ([`Swapped::renamed`]) says. Kerning group sides stay, as their members are the ones
+/// renamed. `renamed` is a permutation, so no two pairs meet.
+pub(crate) fn rename_references(renamed: &HashMap<String, String>, kerning: &mut Kerning, groups: &mut Arc<Vec<Group>>, master: &mut Master) {
+    if renamed.is_empty() {
+        return;
+    }
+    let rename = |name: &mut String| {
+        if let Some(to) = renamed.get(name.as_str()) {
+            name.clone_from(to);
+        }
+    };
+    let table = |t: &mut KernTable| {
+        for f in t.0.iter_mut().flat_map(|m| m.firsts.iter_mut()) {
+            if glyphcraft_model::side_group(&f.first).is_none() {
+                rename(&mut f.first);
+            }
+            for (second, _) in &mut f.seconds {
+                if glyphcraft_model::side_group(second).is_none() {
+                    rename(second);
+                }
+            }
+        }
+    };
+    table(&mut kerning.ltr);
+    table(&mut kerning.rtl);
+    table(&mut kerning.vertical);
+    if groups.iter().any(|g| g.members.iter().any(|m| renamed.contains_key(m))) {
+        Arc::make_mut(groups).iter_mut().flat_map(|g| g.members.iter_mut()).for_each(&rename);
+    }
+    if let Some(Value::Dict(mut kept)) = master.extra.get(Family::Ufo, "groups.plist").cloned() {
+        for (_, members) in &mut kept.entries {
+            let Value::Array(a) = members else { continue };
+            for item in &mut a.items {
+                if let Some(to) = item.as_str().and_then(|n| renamed.get(n)) {
+                    *item = Value::String(to.as_str().into());
+                }
+            }
+        }
+        master.extra.insert(Family::Ufo, "groups.plist", Value::Dict(kept));
+    }
 }
 
 #[cfg(test)]
@@ -323,7 +392,7 @@ mod tests {
             }
         }
         let mut together = start.clone();
-        assert_eq!(apply_swaps(&mut together, &swaps), failed);
+        assert_eq!(apply_swaps(&mut together, &swaps).failed, failed);
         assert_eq!(failed, [("A".to_string(), "missing".to_string())]);
         assert_eq!(together, one_by_one);
         let widths: Vec<f64> = together.iter().map(|g| g.layers[0].width).collect();
@@ -360,7 +429,7 @@ mod tests {
             .collect();
         let swaps = swaps_at(&rules, &[400.0], |_| true);
         assert!(swaps.len() > 95_000, "{}", swaps.len());
-        assert!(apply_swaps(&mut glyphs, &swaps).is_empty());
+        assert!(apply_swaps(&mut glyphs, &swaps).failed.is_empty());
     }
 
     #[test]
@@ -386,6 +455,20 @@ mod tests {
         assert!(document_rules(&font(&one)).unwrap().truncated, "the condition past the cap is reported");
     }
 
+    /// Static instances need both conditions to hold (designspaceLib's `evaluateConditions`); a
+    /// variable font takes the last one (varLib).
+    #[test]
+    fn two_conditions_on_one_axis_both_hold_in_a_static_instance() {
+        let doc = r#"<designspace format="5.0"><rules><rule name="a"><conditionset>
+<condition name="Weight" minimum="600"/><condition name="Weight" maximum="700"/></conditionset><sub name="A" with="A.alt"/></rule>
+</rules></designspace>"#;
+        let rules = document_rules(&font(doc)).unwrap();
+        for (at, swaps) in [(500.0, 0), (600.0, 1), (700.0, 1), (800.0, 0)] {
+            assert_eq!(swaps_at(&rules, &[at], |n| n == "A").len(), swaps, "at {at}");
+        }
+        assert_eq!(rules.rules[0].sets, [vec![AxisRule { min: None, max: Some(700.0) }]]);
+    }
+
     #[test]
     fn condition_sets_are_charged_per_axis() {
         // 10,000 empty condition sets in each of 20 rules, in a font of 64 axes: each set holds
@@ -404,5 +487,66 @@ mod tests {
         let rules = document_rules(&f).unwrap();
         let sets: usize = rules.rules.iter().map(|r| r.sets.len()).sum();
         assert!(sets <= MAX_RULE_TOTAL / 64, "{sets}");
+    }
+
+    /// Regular (400) and Bold (700) UFO-family masters with glyph exceptions on both sides, a
+    /// kerning group, another group and a rule list; `a`, `a.swap`, `a.tail` are 500, 600 and
+    /// 650 wide.
+    fn kerned(rules: &str) -> Font {
+        let mut f = font(&format!(r#"<designspace format="5.0"><rules>{rules}</rules></designspace>"#));
+        f.source.format = glyphcraft_model::SourceFormat::Designspace;
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        f.masters = Arc::new(vec![master("r", 400.0), master("b", 700.0)]);
+        f.instances = Arc::new(vec![glyphcraft_model::Instance { name: "Bold".into(), location: vec![700.0], ..Default::default() }]);
+        let mut glyphs = Vec::new();
+        for (name, width) in [("a", 500.0), ("a.swap", 600.0), ("a.tail", 650.0), ("y", 450.0)] {
+            let mut g = Glyph::new(name);
+            g.layers = vec![Layer::new("r", width), Layer::new("b", width)];
+            if name == "y" {
+                g.kern_groups.left = Some("y".into());
+            }
+            glyphs.push(Arc::new(g));
+        }
+        f.glyphs = glyphcraft_model::GlyphTable::from_glyphs(glyphs);
+        let kerning = Arc::make_mut(&mut f.kerning);
+        for (m, base) in [("r", 0.0), ("b", -100.0)] {
+            for (first, second, v) in [("a", "y", -1.0), ("a.swap", "y", -2.0), ("y", "a", -3.0), ("a", "a.swap", -4.0), ("a.tail", "@MMK_R_y", -5.0)]
+            {
+                kerning.ltr.set(m, first, second, base + v);
+            }
+        }
+        f.groups = Arc::new(vec![Group { name: "lower".into(), members: vec!["a".into(), "y".into(), "gone".into()] }]);
+        f
+    }
+
+    fn pair(f: &Font, first: &str, second: &str) -> Option<f64> {
+        f.kerning.ltr.get("r", first, second)
+    }
+
+    #[test]
+    fn a_rule_swap_renames_kerning_pairs_and_other_groups() {
+        let f = kerned(r#"<rule name="s"><conditionset/><sub name="a" with="a.swap"/></rule>"#);
+        let out = crate::instance::instance_font(&f, 0, &Default::default()).unwrap();
+        // The instance's one master has the origin's id and Bold's values.
+        assert_eq!(pair(&out, "a", "y"), Some(-102.0), "the pair of the glyph now drawn as `a`");
+        assert_eq!(pair(&out, "a.swap", "y"), Some(-101.0));
+        assert_eq!(pair(&out, "y", "a.swap"), Some(-103.0), "second sides too");
+        assert_eq!(pair(&out, "y", "a"), None);
+        assert_eq!(pair(&out, "a.swap", "a"), Some(-104.0), "a pair naming both glyphs");
+        assert_eq!(pair(&out, "a.tail", "@MMK_R_y"), Some(-105.0), "a group side stays");
+        assert_eq!(out.groups[0].members, ["a.swap", "y", "gone"]);
+    }
+
+    #[test]
+    fn chained_swaps_rename_kerning_in_rule_order() {
+        let f = kerned(
+            r#"<rule name="s"><conditionset/><sub name="a" with="a.swap"/></rule><rule name="t"><conditionset/><sub name="a" with="a.tail"/></rule>"#,
+        );
+        let out = crate::instance::instance_font(&f, 0, &Default::default()).unwrap();
+        // (a a.swap) then (a a.tail): a → a.swap, a.swap → a.tail, a.tail → a.
+        assert_eq!(pair(&out, "a.swap", "y"), Some(-101.0));
+        assert_eq!(pair(&out, "a.tail", "y"), Some(-102.0));
+        assert_eq!(pair(&out, "a", "@MMK_R_y"), Some(-105.0));
+        assert_eq!(pair(&out, "a.swap", "a.tail"), Some(-104.0));
     }
 }

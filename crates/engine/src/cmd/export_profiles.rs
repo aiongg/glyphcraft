@@ -127,7 +127,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Export Profile",
             [],
             None,
-            "{name: string} remove one of the user's export profiles; built-in profiles cannot be removed → {removed: name, profiles: count left}",
+            "{name: string} remove one of the user's export profiles, or a stored one that cannot be read; built-in profiles cannot be removed → {removed: name, profiles: count left}",
             always,
             remove_profile
         ),
@@ -136,7 +136,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Export Profiles",
             [],
             None,
-            "{} the export profiles: the built-in ones first, then the user's in the order they were made. problems lists stored profiles that cannot be read, which are left out → {profiles: [{name, builtIn, params: {folder, outlines, containers, removeOverlap, autohint, cbdt, compile?}}], problems: [text]}",
+            "{} the export profiles: the built-in ones first, then the user's in the order they were made. problems lists stored profiles that cannot be read, which are left out and stay stored until they are saved over or removed by name → {profiles: [{name, builtIn, params: {folder, outlines, containers, removeOverlap, autohint, cbdt, compile?}}], problems: [text]}",
             always,
             list_profiles
         ),
@@ -403,9 +403,21 @@ pub fn profiles(s: &Session) -> (Vec<Profile>, Vec<String>) {
     (all, problems)
 }
 
-fn save_store(s: &mut Session, user: &[Profile]) -> Result<()> {
-    let items: Vec<Value> = user.iter().map(|p| json!({ "name": p.name, "params": p.params })).collect();
-    s.settings_mut().set_reserved(Reserved::ExportProfiles, &items)?;
+/// The stored list as it is, with the entries that cannot be read: saving or removing one profile keeps them.
+fn stored_items(s: &Session) -> Vec<Value> {
+    match s.settings().reserved::<Value>(Reserved::ExportProfiles) {
+        Ok(Some(Value::Array(items))) => items,
+        _ => Vec::new(),
+    }
+}
+
+/// Whether the stored entry `item` is the profile `name`, readable or not.
+fn is_entry(item: &Value, name: &str) -> bool {
+    item.get("name").and_then(Value::as_str).is_some_and(|n| n.trim() == name)
+}
+
+fn save_store(s: &mut Session, items: &[Value]) -> Result<()> {
+    s.settings_mut().set_reserved(Reserved::ExportProfiles, items)?;
     Ok(())
 }
 
@@ -423,7 +435,7 @@ fn save_profile(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let settings = p.opt_object("settings")?.ok_or_else(|| p.bad("`settings` is required (an object; {} keeps the base's settings)"))?;
     let (all, _) = profiles(s);
-    let (mut user, _) = stored(s);
+    let (user, _) = stored(s);
     let existing = user.iter().position(|q| q.name == name);
     let base: Map<String, Value> = match p.opt_str("basedOn")? {
         Some(based) => {
@@ -439,21 +451,20 @@ fn save_profile(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let params = merge_settings(&base, settings, &name).map_err(|e| p.bad(e))?;
     let profile = Profile { name: name.clone(), built_in: false, params };
-    let created = match existing.and_then(|i| user.get_mut(i)) {
-        Some(slot) => {
-            *slot = profile.clone();
-            false
+    let mut items = stored_items(s);
+    let entry = json!({ "name": profile.name, "params": profile.params });
+    match items.iter().position(|item| is_entry(item, &name)) {
+        Some(at) => {
+            items.retain(|item| !is_entry(item, &name));
+            items.insert(at.min(items.len()), entry);
         }
-        None => {
-            if user.len() + BUILT_IN.len() >= MAX_PROFILES {
-                return Err(p.bad(format!("there are {MAX_PROFILES} export profiles already; remove one first")));
-            }
-            user.push(profile.clone());
-            true
+        None if items.len() + BUILT_IN.len() >= MAX_PROFILES => {
+            return Err(p.bad(format!("there are {MAX_PROFILES} export profiles already; remove one first")));
         }
-    };
-    save_store(s, &user)?;
-    Ok(json!({ "profile": profile.to_json(), "created": created }))
+        None => items.push(entry),
+    }
+    save_store(s, &items)?;
+    Ok(json!({ "profile": profile.to_json(), "created": existing.is_none() }))
 }
 
 fn remove_profile(s: &mut Session, v: &Value) -> Result<Value> {
@@ -462,11 +473,15 @@ fn remove_profile(s: &mut Session, v: &Value) -> Result<Value> {
     if is_built_in(name) {
         return Err(p.bad(format!("`{name}` is a built-in profile and cannot be removed")));
     }
-    let (mut user, _) = stored(s);
-    let i = user.iter().position(|q| q.name == name).ok_or_else(|| p.bad(format!("there is no export profile `{name}` of the user's")))?;
-    user.remove(i);
-    save_store(s, &user)?;
-    Ok(json!({ "removed": name, "profiles": user.len() + BUILT_IN.len() }))
+    let mut items = stored_items(s);
+    let before = items.len();
+    items.retain(|item| !is_entry(item, name));
+    if items.len() == before {
+        return Err(p.bad(format!("there is no export profile `{name}` of the user's")));
+    }
+    save_store(s, &items)?;
+    let (all, _) = profiles(s);
+    Ok(json!({ "removed": name, "profiles": all.len() }))
 }
 
 // ---------- exporting through profiles ----------
@@ -1252,6 +1267,11 @@ impl PdfParts {
     fn fill(&mut self, item: &Item, d: &Drawable, frame: Rect, scale: f64) -> std::result::Result<(), String> {
         use std::fmt::Write as _;
         let Some((last, outer)) = d.clips.split_last() else { return Ok(()) };
+        // An outline without a closed contour holds no area. As a clipping path it would have no operators, and
+        // the fill would show unclipped.
+        if d.clips.iter().any(|clip| glyphcraft_render::closed_contours(clip).elements().is_empty()) {
+            return Ok(());
+        }
         match d.leaf.solid() {
             Some([_, _, _, a]) if a <= 0.0 => {}
             Some([r, g, b, a]) => {
@@ -1290,11 +1310,18 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
     let s = if longest > PDF_MAX_PAGE { PDF_MAX_PAGE / longest } else { 1.0 };
     let mut parts = PdfParts::default();
     if !marks.is_empty() {
-        let _ = writeln!(parts.content, "{} 0 0 {} {} {} cm", num(s), num(s), num(-frame.x0 * s), num(-frame.y0 * s));
+        // The scale is written in full: rounded to three decimals it would draw a wide picture smaller than its page.
+        let _ = writeln!(parts.content, "{s} 0 0 {s} {} {} cm", num(-frame.x0 * s), num(-frame.y0 * s));
         for mark in marks {
             parts.mark(mark, frame, scale)?;
         }
     }
+    Ok(pdf_document(parts, frame.width() * s, frame.height() * s))
+}
+
+/// The file of the one page `parts` draws, `width` by `height` points.
+fn pdf_document(parts: PdfParts, width: f64, height: f64) -> Vec<u8> {
+    use std::fmt::Write as _;
     let mut resources = String::new();
     if !parts.images.is_empty() {
         resources.push_str("/XObject <<");
@@ -1314,12 +1341,8 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
     let mut objects: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << {resources}>> /Contents 4 0 R >>",
-            num(frame.width() * s),
-            num(frame.height() * s)
-        )
-        .into_bytes(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << {resources}>> /Contents 4 0 R >>", num(width), num(height))
+            .into_bytes(),
         pdf_stream("", content.as_bytes()),
     ];
     objects.extend(parts.objects);
@@ -1338,7 +1361,59 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
     }
     let _ = writeln!(tail, "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF", objects.len() + 1);
     out.extend_from_slice(tail.as_bytes());
-    Ok(out)
+    out
+}
+
+/// What [`placed_pdf`] draws at one glyph origin, in font units.
+pub(super) enum PlacedArt<'a> {
+    /// Filled black.
+    Outline(&'a BezPath),
+    /// Colour artwork, bottom first.
+    Items(&'a [Item]),
+    /// An image whose pixels (y up from its bottom left) `place` maps to font units.
+    Bitmap { image: &'a glyphcraft_imagery::Rgba8, place: Affine },
+}
+
+/// Image pixels per point of the images in a [`placed_pdf`] page.
+const PLACED_PIXELS_PER_POINT: f64 = 4.0;
+
+/// A one-page PDF of `size` points with each glyph of `placed` (name, origin from the bottom left in points, drawing)
+/// at `scale` points per font unit, marked with its name.
+pub(super) fn placed_pdf(size: [f64; 2], scale: f64, placed: &[(&str, [f64; 2], PlacedArt)]) -> std::result::Result<Vec<u8>, String> {
+    use std::fmt::Write as _;
+    let mut parts = PdfParts::default();
+    for (name, [x, y], art) in placed {
+        let name: String = name.chars().filter(|c| c.is_ascii_graphic() && !matches!(c, '(' | ')' | '\\')).collect();
+        let _ = writeln!(parts.content, "/Glyph << /Name ({name}) >> BDC\nq {s} 0 0 {s} {} {} cm", num(*x), num(*y), s = scale);
+        match art {
+            PlacedArt::Outline(outline) => parts.mark(&Mark::Outline(outline), Rect::ZERO, 1.0)?,
+            PlacedArt::Items(items) => {
+                if let Some(frame) = artwork::bounds(items) {
+                    let longest = frame.width().max(frame.height()).max(1.0);
+                    let per_unit = (scale * PLACED_PIXELS_PER_POINT).min(f64::from(glyphcraft_render::MAX_SIDE - 1) / longest);
+                    for item in *items {
+                        parts.mark(&Mark::Item(item), frame, per_unit)?;
+                    }
+                }
+            }
+            PlacedArt::Bitmap { image, place } => {
+                let pixels = image.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, a]| {
+                    let over = |c: &u8| ((u32::from(*c) * u32::from(*a) + 127) / 255) as u8;
+                    [over(r), over(g), over(b), *a]
+                });
+                let premultiplied =
+                    glyphcraft_render::Image::from_rgba_premultiplied(image.width, image.height, pixels.collect()).map_err(|e| e.to_string())?;
+                let c = place.as_coeffs();
+                if c.iter().all(|v| v.is_finite()) {
+                    let _ = writeln!(parts.content, "q {} {} {} {} {} {} cm", c[0], c[1], c[2], c[3], c[4], c[5]);
+                    parts.image(&premultiplied, Rect::new(0.0, 0.0, f64::from(image.width), f64::from(image.height)))?;
+                    parts.content.push_str("Q\n");
+                }
+            }
+        }
+        parts.content.push_str("Q\nEMC\n");
+    }
+    Ok(pdf_document(parts, size[0], size[1]))
 }
 
 // ---------- staging pictures on disk ----------
@@ -1420,6 +1495,41 @@ mod tests {
         assert_eq!(names.next("CON", "png"), "_CON.png");
         assert_eq!(names.next("nul.alt", "png"), "_nul.alt.png");
         assert_eq!(names.next("console", "png"), "console.png");
+    }
+
+    /// The operators of a PDF's page.
+    fn page_content(pdf: &[u8]) -> String {
+        let find = |from: usize, what: &[u8]| from + pdf[from..].windows(what.len()).position(|w| w == what).unwrap();
+        let start = find(find(0, b"4 0 obj\n"), b"stream\n") + 7;
+        let end = find(start, b"\nendstream");
+        String::from_utf8(miniz_oxide::inflate::decompress_to_vec_zlib(&pdf[start..end]).unwrap()).unwrap()
+    }
+
+    fn triangle(closed: bool) -> BezPath {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        path.line_to((50.0, 100.0));
+        path.line_to((100.0, 0.0));
+        if closed {
+            path.close_path();
+        }
+        path
+    }
+
+    #[test]
+    fn a_pdf_wider_than_the_largest_page_is_drawn_at_the_page_scale() {
+        let content = page_content(&pdf(Rect::new(0.0, 0.0, 1_000_000.0, 1000.0), &[Mark::Outline(&triangle(true))], 1.0).unwrap());
+        assert!(content.starts_with("0.0144 0 0 0.0144 0 0 cm\n"), "{content}");
+    }
+
+    #[test]
+    fn a_pdf_fill_inside_an_open_outline_draws_nothing() {
+        let frame = Rect::new(0.0, 0.0, 500.0, 500.0);
+        for (outer_closed, drawn) in [(true, true), (false, false)] {
+            let fill = Item::Fill(Drawable { clips: vec![triangle(outer_closed), triangle(true)], leaf: Leaf::Solid([1.0, 0.0, 0.0, 1.0]) });
+            let content = page_content(&pdf(frame, &[Mark::Item(&fill)], 1.0).unwrap());
+            assert_eq!(content.contains("1 0 0 rg"), drawn, "{content}");
+        }
     }
 
     #[test]

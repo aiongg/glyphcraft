@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-//! Behaviour tests of the variable compile on fonts built in code.
+//! Behaviour tests of the variable compile on fonts built in code. The divergent kerning groups
+//! and their kerning are the fixture of fontc's `divergent_kern_groups_resolved_against_each_master`
+//! (`fontc/src/lib.rs`, Apache-2.0, see `NOTICE`), as is the case of the kernless master.
 
 use std::sync::Arc;
 
@@ -16,6 +18,7 @@ use skrifa::{FontRef, MetadataProvider};
 use super::*;
 
 mod interpolatable;
+mod locations;
 
 fn rect(w: f64) -> Shape {
     Shape::Path(Path::rect(0.0, 0.0, w, 700.0))
@@ -290,6 +293,26 @@ fn each_setting_is_a_font_and_disable_masters_narrows_it() {
     assert_eq!((max(&full), max(&reduced)), (900.0, 400.0));
     assert_eq!(at(&reduced, "a", &[("wght", 400.0)]).0.2, 300.0);
     assert_eq!(at(&full, "a", &[("wght", 900.0)]).0.2, 300.0);
+}
+
+#[test]
+fn a_variable_font_reads_long_spellings_units_per_em_and_the_italic_angle() {
+    use glyphcraft_model::plist::{Number, Str, Value};
+    let number = |v: i64| Value::Number(Number::int(v));
+    let mut f = with_settings();
+    for (m, angle) in Arc::make_mut(&mut f.masters).iter_mut().zip(["8", "10", "12"]) {
+        m.params.0.push(Param::new("italicAngle", Value::String(Str::new(angle))));
+        m.params.0.push(Param::new("typoAscender", number(700)));
+    }
+    Arc::make_mut(&mut f.info).params.0.push(Param::new("unitsPerEm", number(2048)));
+    Arc::make_mut(&mut f.instances)[0].params.0.push(Param::new("openTypeOS2TypoAscender", number(950)));
+    for v in [build(&f, Some(0)), build_cff2(&f, Some(0))] {
+        let font = FontRef::new(&v.compiled.bytes).unwrap();
+        assert_eq!(font.head().unwrap().units_per_em(), 2048);
+        assert_eq!(font.os2().unwrap().s_typo_ascender(), 950, "the setting's long name over the masters' short one");
+        assert_eq!(font.post().unwrap().italic_angle().to_f64(), -8.0, "the origin master's angle");
+        assert_eq!(font.hhea().unwrap().caret_slope_run(), 141);
+    }
 }
 
 #[test]
@@ -966,7 +989,22 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     glyphs.push(glyph("s", 0x73, vec![layer("thin", 400.0, bars(140.0)), layer("black", 500.0, bars(300.0))]));
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
     let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
-    let v = compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap();
+    let cff2 = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
+    let v = compile_variable(&f, None, &options, &cff2).unwrap();
+    // `Autohint`: a setting's value stands in for the option, on as well as off.
+    let setting = |on: bool| {
+        let mut inst = Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() };
+        inst.params.set("Autohint", glyphcraft_model::plist::Value::Bool(on));
+        inst
+    };
+    let mut with = f.clone();
+    with.instances = Arc::new(vec![setting(true), setting(false)]);
+    let plain = Options { subroutinize: Some(false), ..Options::default() };
+    let on = compile_variable(&with, Some(0), &plain, &cff2).unwrap();
+    assert_eq!(cff2_stems(&on, "s", 900.0), cff2_stems(&v, "s", 900.0));
+    let off = compile_variable(&with, Some(1), &options, &cff2).unwrap();
+    assert_eq!(cff2_stems(&off, "s", 100.0), (Vec::new(), Vec::new(), 0));
+
     assert!(!v.compiled.warnings.iter().any(|w| w.contains("without hints") || w.contains("autohinted together")), "{:?}", v.compiled.warnings);
     let (thin_h, thin_v, thin_masks) = cff2_stems(&v, "s", 100.0);
     let (black_h, black_v, black_masks) = cff2_stems(&v, "s", 900.0);
@@ -976,6 +1014,93 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     assert!(thin_masks > 0 && thin_masks == black_masks, "{thin_masks} and {black_masks} masks");
     // The middle of the design space has Thin's structure with the stems in between.
     assert_eq!(cff2_stems(&v, "s", 500.0).1, vec![(100, 180), (220, 300)]);
+}
+
+/// A stem crossed by a bar whose left end lies inside it: hinted with the overlap, the hidden end
+/// makes a second vertical stem.
+#[test]
+fn cff2_autohints_the_sources_of_a_glyph_without_their_overlaps() {
+    let mut f = two_masters();
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    for m in Arc::make_mut(&mut f.masters).iter_mut() {
+        m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+        m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
+        m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
+    }
+    let tee = |x: f64| vec![Shape::Path(Path::rect(x, 0.0, x + 80.0, 700.0)), Shape::Path(Path::rect(x + 40.0, 300.0, x + 400.0, 380.0))];
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    glyphs.push(glyph("t", 0x74, vec![layer("thin", 600.0, tee(100.0)), layer("black", 620.0, tee(110.0))]));
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
+    let v = compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap();
+    assert_eq!(cff2_stems(&v, "t", 100.0).1, vec![(100, 180)], "{:?}", v.compiled.warnings);
+    assert_eq!(cff2_stems(&v, "t", 900.0).1, vec![(110, 190)]);
+}
+
+#[test]
+fn cff2_hints_overlapping_contours_as_their_merged_shape_in_every_master() {
+    let mut f = two_masters();
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    for m in Arc::make_mut(&mut f.masters).iter_mut() {
+        m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+        m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
+        m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
+    }
+    let bar = |x0: f64, y0: f64, x1: f64, y1: f64| Shape::Path(Path::rect(x0, y0, x1, y1));
+    // `t`: a stem and a bar that starts inside it, 10 units further right in Black. The hidden
+    // left end of the bar is no stem edge.
+    let tee = |dx: f64| vec![bar(100.0 + dx, 0.0, 180.0 + dx, 700.0), bar(140.0 + dx, 300.0, 500.0 + dx, 380.0)];
+    // `n`: two strokes of 80 that merge into a stem of 120 in Thin and 140 in Black.
+    let strokes = |x: f64| vec![bar(100.0, 0.0, 180.0, 700.0), bar(x, 0.0, x + 80.0, 700.0)];
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    glyphs.push(glyph("t", 0x74, vec![layer("thin", 600.0, tee(0.0)), layer("black", 600.0, tee(10.0))]));
+    glyphs.push(glyph("n", 0x6E, vec![layer("thin", 400.0, strokes(140.0)), layer("black", 500.0, strokes(160.0))]));
+    // `m`: Thin's strokes with no Black layer, so it does not vary.
+    glyphs.push(glyph("m", 0x6D, vec![layer("thin", 400.0, strokes(140.0))]));
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    let export = |autohint: bool| {
+        let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint, strip: false }, ..Options::default() };
+        compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap()
+    };
+    let (v, plain) = (export(true), export(false));
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("hinted with its overlaps") || w.contains("without hints")), "{:?}", v.compiled.warnings);
+    for (wght, dx) in [(100.0, 0), (500.0, 5), (900.0, 10)] {
+        let (h, stems, masks) = cff2_stems(&v, "t", wght);
+        assert_eq!((stems, masks), (vec![(100 + dx, 180 + dx)], 0), "`t` at {wght}");
+        assert!(h.contains(&(300, 380)), "`t` at {wght}: {h:?}");
+    }
+    for (wght, right) in [(100.0, 220), (500.0, 230), (900.0, 240)] {
+        assert_eq!(cff2_stems(&v, "n", wght).1, vec![(100, right)], "`n` at {wght}");
+        assert_eq!(cff2_stems(&v, "m", wght).1, vec![(100, 220)], "`m` at {wght}");
+    }
+    // The outline written keeps its contours.
+    for name in ["t", "n", "m"] {
+        for wght in [100.0, 500.0, 900.0] {
+            assert_eq!(moves_at(&v, name, wght), 2, "`{name}` at {wght}");
+            assert_eq!(drawn_at(&v, name, wght), drawn_at(&plain, name, wght), "`{name}` at {wght}");
+        }
+    }
+}
+
+/// The number of contours `name` draws in the `CFF2` table of `v` at `wght`.
+fn moves_at(v: &VariableFont, name: &str, wght: f32) -> usize {
+    #[derive(Default)]
+    struct Moves(usize);
+    impl OutlinePen for Moves {
+        fn move_to(&mut self, _: f32, _: f32) {
+            self.0 += 1;
+        }
+        fn line_to(&mut self, _: f32, _: f32) {}
+        fn quad_to(&mut self, _: f32, _: f32, _: f32, _: f32) {}
+        fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+        fn close(&mut self) {}
+    }
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let location = font.axes().location([("wght", wght)]);
+    let mut pen = Moves::default();
+    font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen).unwrap();
+    pen.0
 }
 
 #[test]
@@ -1004,6 +1129,31 @@ fn cff2_exports_are_subroutinised_and_draw_as_without_subroutines() {
             assert_eq!(drawn_at(&plain, name, w), drawn_at(&subroutinised, name, w), "`{name}` at {w}");
         }
     }
+}
+
+#[test]
+fn unfilled_loops_are_kept_where_a_master_lacks_the_loop() {
+    let eared = |ear: f64| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        Shape::Path(Path::new(true, vec![n(0.0, 0.0), n(100.0, 0.0), n(100.0, 100.0 + ear), n(100.0 + ear, 100.0), n(0.0, 100.0)]))
+    };
+    let with_black = |ear: f64| {
+        let mut f = two_masters();
+        Arc::make_mut(&mut f.info).params.0.push(glyphcraft_model::Param::new("unfilledLoops", glyphcraft_model::plist::Value::Bool(true)));
+        let mut glyphs: Vec<Arc<Glyph>> = f.glyphs.as_arcs().to_vec();
+        glyphs[0] = Arc::new(glyph("a", 0x61, vec![layer("thin", 300.0, vec![eared(40.0)]), layer("black", 500.0, vec![eared(ear)])]));
+        f.glyphs = GlyphTable::from_glyphs(glyphs);
+        build(&f, None)
+    };
+    // A loop too large to be an open corner goes too.
+    let both = with_black(150.0);
+    for w in [100.0, 500.0, 900.0] {
+        assert_eq!(at(&both, "a", &[("wght", w)]).0, (0.0, 0.0, 100.0, 100.0));
+    }
+    // A negative ear is a chamfer: the black master has no loop.
+    let one = with_black(-20.0);
+    assert_eq!(at(&one, "a", &[("wght", 100.0)]).0, (0.0, 0.0, 140.0, 140.0));
+    assert!(one.compiled.warnings.iter().any(|w| w.contains("open corners were kept") && w.contains(": a")), "{:?}", one.compiled.warnings);
 }
 
 #[test]
@@ -1342,6 +1492,49 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
     }
 }
 
+/// P12.layout.3: property tokens vary with the masters in rules and table fields, and read the
+/// anchors a composite inherits from its base.
+#[test]
+fn property_tokens_vary_and_read_inherited_anchors() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::tables::variations::DeltaSetIndex;
+    use skrifa::raw::types::F2Dot14;
+
+    let mut f = two_masters();
+    for (master, x) in [("thin", 100.0), ("black", 200.0)] {
+        let mut a = f.glyph_mut("a").unwrap();
+        a.layer_mut(master).unwrap().anchors.push(glyphcraft_model::Anchor::new("top", x, 600.0));
+    }
+    // `d` is `a` moved by 0 and by 50, so its inherited `top` is at x 100 and 250.
+    let code = "table OS/2 { XHeight ${a:width}; } OS/2;\ntable hhea { CaretOffset ${d:anchors.top.x}; } hhea;";
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(glyphcraft_model::Snippet { name: "Blocks".into(), code: code.into(), ..Default::default() });
+    features.features.push(glyphcraft_model::Snippet { name: "kern".into(), code: "pos e e ${a:width};".into(), ..Default::default() });
+
+    let v = build(&f, None);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let location = font.axes().location([("wght", 500.0)]);
+    assert_eq!(font.metrics(Size::unscaled(), &location).x_height, Some(400.0));
+    assert_eq!(font.hhea().unwrap().caret_offset(), 100);
+    let mvar = font.mvar().unwrap();
+    let store = mvar.item_variation_store().unwrap().unwrap();
+    let record = mvar.value_records().iter().find(|r| r.value_tag() == "hcof").unwrap();
+    let hcof = DeltaSetIndex { outer: record.delta_set_outer_index(), inner: record.delta_set_inner_index() };
+    assert_eq!(store.compute_delta(hcof, &[F2Dot14::from_f32(0.5)]).unwrap().to_f64().round(), 75.0);
+    let dflt = skrifa::raw::types::Tag::new(b"DFLT");
+    let pair = |bytes: &[u8], order: &[String]| {
+        let e = order.iter().position(|g| g == "e").unwrap() as u16;
+        PairEvaluator::new(bytes).unwrap().value(dflt, e, e)
+    };
+    assert_eq!(pair(&v.compiled.bytes, &v.compiled.glyph_order), 300);
+
+    let black = crate::compile(&f, &Target::Master("black".into()), Flavour::TrueType, &Options::default()).unwrap();
+    let font = FontRef::new(&black.bytes).unwrap();
+    assert_eq!(font.os2().unwrap().sx_height(), Some(500));
+    assert_eq!(font.hhea().unwrap().caret_offset(), 250);
+    assert_eq!(pair(&black.bytes, &black.glyph_order), 500);
+}
+
 /// Variable values in the feature code's table blocks (H.fea.1): `MVAR`, the `GDEF` carets and
 /// the `BASE` coordinates vary with the masters; a static master or instance gets the values at
 /// its location.
@@ -1630,5 +1823,277 @@ fn composites_take_the_intermediate_layers_of_what_they_inline_or_decompose() {
     for name in ["Amoved", "Aplain", "Adot"] {
         assert_eq!(at(&v, name, &[("wght", 700.0)]).1, 520.0, "{name}");
         assert_eq!(phantom_advance(&v, name, 700.0), 520.0, "{name}");
+    }
+}
+
+/// [`two_masters`] with `m`, a rectangle and the component `a` that moves by 40; `n`, whose
+/// component is scaled in Black only; and `p`, a composite of `m`.
+fn with_mixed() -> Font {
+    let mut f = two_masters();
+    let part = |dx: f64| Shape::Component(Component::new("a", dx, 0.0));
+    let mut brace = layer("thin", 700.0, vec![Shape::Path(Path::rect(400.0, 0.0, 480.0, 100.0)), part(0.0)]);
+    brace.id = "m-brace".into();
+    brace.info.attrs.coordinates = vec![Some(300.0)];
+    let own = |x: f64| Shape::Path(Path::rect(400.0, 0.0, x, 100.0));
+    let composite = || Shape::Component(Component::new("m", 0.0, 0.0));
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    glyphs.extend([
+        glyph("m", 0x6D, vec![layer("thin", 500.0, vec![own(450.0), part(0.0)]), layer("black", 900.0, vec![own(650.0), part(40.0)]), brace]),
+        glyph("n", 0x6E, vec![layer("thin", 500.0, vec![own(450.0), scaled("a", 1.0)]), layer("black", 900.0, vec![own(650.0), scaled("a", 1.5)])]),
+        glyph("p", 0x70, vec![layer("thin", 500.0, vec![composite()]), layer("black", 900.0, vec![composite()])]),
+    ]);
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+fn split_options() -> Options {
+    Options { components: crate::components_opt::ComponentOptions { split_mixed: true, ..Default::default() }, ..Options::default() }
+}
+
+#[test]
+fn a_split_mixed_glyph_varies_as_the_whole_one() {
+    let f = with_mixed();
+    let plain = build(&f, None);
+    let split = compile_variable(&f, None, &split_options(), &VariableOptions::default()).unwrap();
+    assert!(!plain.compiled.glyph_order.iter().any(|g| g == "m.0"));
+    let made: Vec<&String> = split.compiled.glyph_order.iter().filter(|g| g.contains('.') && *g != ".notdef").collect();
+    assert_eq!(made, ["m.0"], "`n` is decomposed, so its contours stay in it");
+    let font = FontRef::new(&split.compiled.bytes).unwrap();
+    let gid = |name: &str| GlyphId::new(split.compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let glyf = font.glyf().unwrap();
+    let is_composite =
+        |name: &str| matches!(font.loca(None).unwrap().get_glyf(gid(name), &glyf).unwrap(), Some(skrifa::raw::tables::glyf::Glyph::Composite(_)));
+    assert!(is_composite("m") && is_composite("p") && !is_composite("m.0") && !is_composite("n"));
+    for wght in [100.0, 300.0, 600.0, 900.0] {
+        for name in ["m", "n", "p"] {
+            assert_eq!(at(&split, name, &[("wght", wght)]), at(&plain, name, &[("wght", wght)]), "{name} at {wght}");
+        }
+    }
+    // The contours follow the intermediate layer too.
+    assert_eq!(at(&split, "m.0", &[("wght", 300.0)]), ((400.0, 0.0, 480.0, 100.0), 700.0));
+    // A CFF2 font holds no components: the option changes nothing there.
+    let cff2 = VariableOptions { flavour: VarFlavour::Cff2, ..Default::default() };
+    let cff2 = compile_variable(&f, None, &split_options(), &cff2).unwrap();
+    assert!(!cff2.compiled.glyph_order.iter().any(|g| g == "m.0"));
+}
+
+#[test]
+fn interpolatable_masters_split_the_same_glyphs() {
+    let mut f = with_mixed();
+    // Without its intermediate layer, so the fonts are the two masters and the one of `b`.
+    f.glyph_mut("m").unwrap().layers.retain(|l| l.id != "m-brace");
+    let fonts = crate::var::interpolatable::compile_masters(&f, Flavour::TrueType, &split_options()).unwrap();
+    let orders: Vec<&Vec<String>> = fonts.iter().take(2).map(|m| &m.compiled.glyph_order).collect();
+    assert_eq!(orders[0], orders[1]);
+    assert_eq!(orders[0].iter().filter(|g| g.starts_with("m.") || g.starts_with("n.")).collect::<Vec<_>>(), ["m.0"]);
+}
+
+/// Cubic curves in `glyf`: the deltas number the cubic points, so each master's handles come back.
+#[test]
+fn keep_cubic_varies_the_handles() {
+    let options = |curves| Options { curves, keep_direction: true, ..Options::default() };
+    let build =
+        |curves| compile_variable(&two_masters(), None, &options(curves), &VariableOptions { optimize_deltas: Some(false), ..Default::default() });
+    let v = build(crate::outline::CurveMode::KeepCubic).unwrap();
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    assert_eq!(font.head().unwrap().glyph_data_format(), 1);
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("glyphDataFormat 1")).count(), 1, "{:?}", v.compiled.warnings);
+    let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == "o").unwrap() as u32);
+    let Some(skrifa::raw::tables::glyf::Glyph::Simple(o)) = font.loca(None).unwrap().get_glyf(gid, &font.glyf().unwrap()).unwrap() else {
+        panic!("a simple glyph")
+    };
+    let thin: Vec<(i32, i32)> = o.points().map(|p| (i32::from(p.x), i32::from(p.y))).collect();
+    let nodes = |w: f64| -> Vec<(i32, i32)> {
+        let Shape::Path(p) = bowl(w) else { panic!("a path") };
+        p.nodes.iter().map(|n| (n.x as i32, n.y as i32)).collect()
+    };
+    assert_eq!(thin, nodes(200.0), "the source's nodes, handles included");
+    let data = font.gvar().unwrap().glyph_variation_data(gid).unwrap().unwrap();
+    let tuple = data.tuples().next().unwrap();
+    let mut black = thin.clone();
+    for d in tuple.deltas() {
+        if let Some(p) = black.get_mut(usize::from(d.position)) {
+            *p = (p.0 + d.x_delta, p.1 + d.y_delta);
+        }
+    }
+    assert_eq!(black, nodes(600.0));
+    let converted = build(crate::outline::CurveMode::Cu2Qu).unwrap();
+    assert_eq!(FontRef::new(&converted.compiled.bytes).unwrap().head().unwrap().glyph_data_format(), 0);
+    let refused = build(crate::outline::CurveMode::KeepQuad).unwrap_err().to_string();
+    assert!(refused.contains("`o`") && refused.contains("cubic"), "{refused}");
+}
+
+/// `two_masters` as a designspace whose Black master has a feature file of its own.
+fn with_feature_files(thin: &str, black: &str) -> Font {
+    use glyphcraft_model::plist::{Array, Value};
+    let mut f = two_masters();
+    f.features = Arc::new(glyphcraft_features::per_master::features_of(thin));
+    let pair = vec![Value::String(thin.into()), Value::String(black.into())];
+    let value = Value::Array(Array { items: pair, ..Default::default() });
+    Arc::make_mut(&mut f.masters)[1].extra.push(glyphcraft_model::Family::Ufo, glyphcraft_model::feature_text::UFO_FEATURES, value);
+    f
+}
+
+/// `compile.featureCompilation`: each master's static build compiles its own file, and the
+/// variable font what the same numbers written as variable values give.
+#[test]
+fn feature_files_that_differ_in_numbers_vary_in_the_variable_font() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::tables::variations::DeltaSetIndex;
+    use skrifa::raw::types::{F2Dot14, Tag};
+    let code = |pair: &str| format!("feature kern {{ pos a o {pair}; }} kern;\n");
+    let f = with_feature_files(&code("-40"), &code("-80"));
+
+    let v = build(&f, None);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("feature code")), "{:?}", v.compiled.warnings);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let store = font.gdef().unwrap().item_var_store().unwrap().unwrap();
+    let delta = store.compute_delta(DeltaSetIndex { outer: 0, inner: 0 }, &[F2Dot14::from_f32(0.5)]).unwrap().to_f64().round();
+    assert_eq!(delta, -20.0);
+
+    let mut explicit = two_masters();
+    explicit.features = Arc::new(glyphcraft_features::per_master::features_of(&code("(wght=0n:-40 wght=1n:-80)")));
+    let explicit = build(&explicit, None);
+    let one_shot = FontRef::new(&explicit.compiled.bytes).unwrap();
+    for tag in [Tag::new(b"GPOS"), Tag::new(b"GDEF")] {
+        assert_eq!(font.table_data(tag).map(|d| d.as_bytes().to_vec()), one_shot.table_data(tag).map(|d| d.as_bytes().to_vec()), "{tag}");
+    }
+
+    for (master, want) in [("thin", -40), ("black", -80)] {
+        let compiled = crate::compile(&f, &Target::Master(master.into()), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = |n: &str| compiled.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        let eval = PairEvaluator::new(&compiled.bytes).unwrap();
+        assert_eq!(eval.value(Tag::new(b"DFLT"), gid("a"), gid("o")), want, "{master}");
+    }
+}
+
+/// An instance between masters keeps the default source's code; one at a master has its file.
+#[test]
+fn instances_compile_the_file_of_the_master_they_lie_on() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::types::Tag;
+    let mut f = with_feature_files("feature kern { pos a o -40; } kern;", "feature kern { pos a o -80; } kern;");
+    let instance = |name: &str, wght: f64| Instance { name: name.into(), location: vec![wght], ..Instance::default() };
+    Arc::make_mut(&mut f.instances).extend([instance("Medium", 500.0), instance("Black", 900.0)]);
+    for (index, want) in [(0, -40), (1, -80)] {
+        let compiled = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = |n: &str| compiled.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        let eval = PairEvaluator::new(&compiled.bytes).unwrap();
+        assert_eq!(eval.value(Tag::new(b"DFLT"), gid("a"), gid("o")), want, "{index}");
+    }
+}
+
+/// Glyphs in one group of `groups.plist`, and the pairs of `kerning.plist`.
+type Lists<'a> = &'a [(&'a str, &'a [&'a str])];
+type Pairs<'a> = &'a [(&'a str, &'a str, f64)];
+
+const DIVERGENT: [&str; 11] = ["A", "B", "C", "D", "E", "H", "T", "W", "X", "Y", "Z"];
+const REGULAR_GROUPS: Lists = &[("public.kern1.in_both", &["C", "D", "E"]), ("public.kern2.in_both", &["X", "W", "Y"])];
+const REGULAR_PAIRS: Pairs =
+    &[("public.kern1.in_both", "T", 200.0), ("public.kern1.in_both", "public.kern2.in_both", 300.0), ("A", "public.kern2.in_both", 100.0)];
+const BOLD_GROUPS: Lists = &[
+    ("public.kern1.bold_only_e", &["E"]),
+    ("public.kern1.in_both", &["C", "D", "H"]),
+    ("public.kern2.bold_only_y", &["Y"]),
+    ("public.kern2.bold_only_z", &["Z"]),
+    ("public.kern2.in_both", &["X", "W"]),
+];
+const BOLD_PAIRS: Pairs = &[
+    ("A", "public.kern2.bold_only_y", -50.0),
+    ("A", "public.kern2.in_both", 100.0),
+    ("B", "public.kern2.bold_only_z", -30.0),
+    ("public.kern1.bold_only_e", "T", -60.0),
+    ("public.kern1.bold_only_e", "public.kern2.bold_only_y", -10.0),
+    ("public.kern1.in_both", "T", 200.0),
+    ("public.kern1.in_both", "public.kern2.in_both", 300.0),
+];
+
+fn group_of<'a>(groups: Lists<'a>, side: &str, glyph: &str) -> Option<&'a str> {
+    groups.iter().find(|(name, members)| name.starts_with(side) && members.contains(&glyph)).map(|(name, _)| *name)
+}
+
+/// The UFO's kerning value lookup, on one master's own files.
+fn looked_up(groups: Lists, pairs: Pairs, first: &str, second: &str) -> i32 {
+    let (g1, g2) = (group_of(groups, "public.kern1.", first), group_of(groups, "public.kern2.", second));
+    [(Some(first), Some(second)), (Some(first), g2), (g1, Some(second)), (g1, g2)]
+        .into_iter()
+        .find_map(|(a, b)| pairs.iter().find(|(x, y, _)| Some(*x) == a && Some(*y) == b))
+        .map_or(0, |(_, _, v)| *v as i32)
+}
+
+/// Regular at 0 and Bold at 1000, each with its own groups; the glyphs hold Regular's. `medium`
+/// adds a master with other groups and no kerning.
+fn divergent(medium: bool) -> Font {
+    use glyphcraft_model::plist::{Array, Dict, Value};
+    let mut f = Font::new("Divergent");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, at: f64, groups: Lists| {
+        let mut dict = Dict::new();
+        for (name, members) in groups {
+            let items = members.iter().map(|m| Value::String((*m).into())).collect();
+            dict.insert(*name, Value::Array(Array { items, ..Default::default() }));
+        }
+        let mut m = Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        m.extra.push(glyphcraft_model::Family::Ufo, "groups.plist", Value::Dict(dict));
+        m
+    };
+    let mut masters = vec![master("regular", 0.0, REGULAR_GROUPS), master("bold", 1000.0, BOLD_GROUPS)];
+    if medium {
+        let groups: Lists = &[("public.kern1.other", &["D"]), ("public.kern2.in_both", &["X", "Y"])];
+        masters.push(master("medium", 500.0, groups));
+    }
+    let ids: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
+    f.masters = Arc::new(masters);
+    let glyphs = DIVERGENT.iter().map(|name| {
+        let layers = ids.iter().map(|id| layer(id, 500.0, vec![rect(100.0)])).collect();
+        let mut g = glyph(name, u32::from(name.as_bytes()[0]), layers);
+        let short = |side: &str| group_of(REGULAR_GROUPS, side, name).map(|n| n.trim_start_matches(side).to_string());
+        g.kern_groups.right = short("public.kern1.");
+        g.kern_groups.left = short("public.kern2.");
+        Arc::new(g)
+    });
+    f.glyphs = GlyphTable::from_glyphs(glyphs.collect());
+    let kerning = Arc::make_mut(&mut f.kerning);
+    let stored = |side: &str| side.replace("public.kern1.", "@MMK_L_").replace("public.kern2.", "@MMK_R_");
+    for (master, pairs) in [("regular", REGULAR_PAIRS), ("bold", BOLD_PAIRS)] {
+        for (first, second, value) in pairs {
+            kerning.ltr.set(master, &stored(first), &stored(second), *value);
+        }
+    }
+    f
+}
+
+fn assert_kerning(bytes: &[u8], order: &[String], groups: Lists, pairs: Pairs, what: &str) {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    let eval = PairEvaluator::new(bytes).unwrap();
+    let gid = |n: &str| order.iter().position(|g| g == n).unwrap() as u16;
+    let dflt = skrifa::raw::types::Tag::new(b"DFLT");
+    for first in DIVERGENT {
+        for second in DIVERGENT {
+            let want = looked_up(groups, pairs, first, second);
+            assert_eq!(eval.value(dflt, gid(first), gid(second)), want, "{what}: {first} {second}");
+        }
+    }
+}
+
+/// `compile.kernGroupReconciliation`: every pair has, at each master, the value that master's own
+/// groups give it, in the variable font (read at its default, with either master as the origin)
+/// and in the master's static font. A master without kerning changes nothing.
+#[test]
+fn kerning_groups_that_differ_between_masters_are_read_per_master() {
+    use glyphcraft_model::plist::Value;
+    assert_eq!(looked_up(BOLD_GROUPS, BOLD_PAIRS, "A", "Y"), -50);
+    assert_eq!(looked_up(BOLD_GROUPS, BOLD_PAIRS, "H", "T"), 200);
+    assert_eq!(looked_up(REGULAR_GROUPS, REGULAR_PAIRS, "H", "T"), 0);
+    for medium in [false, true] {
+        for (origin, groups, pairs) in [("regular", REGULAR_GROUPS, REGULAR_PAIRS), ("bold", BOLD_GROUPS, BOLD_PAIRS)] {
+            let mut f = divergent(medium);
+            Arc::make_mut(&mut f.info).params.0.push(Param::new("Variable Font Origin", Value::String(origin.into())));
+            let v = build(&f, None);
+            assert_kerning(&v.compiled.bytes, &v.compiled.glyph_order, groups, pairs, &format!("variable at {origin}, {medium}"));
+
+            let compiled = crate::compile(&f, &Target::Master(origin.into()), Flavour::TrueType, &Options::default()).unwrap();
+            assert_kerning(&compiled.bytes, &compiled.glyph_order, groups, pairs, &format!("static {origin}"));
+        }
     }
 }

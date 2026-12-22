@@ -261,11 +261,11 @@ pub(crate) fn read_file(lines: &mut Lines<'_>, raw: &mut RawFont, report: &mut R
             _ if k.starts_with("MATH:") => report.skip("MATH table constants", &lines.at()),
             _ if k.starts_with("Jstf") => report.skip("JSTF data", &lines.at()),
             _ if VALUES.contains(&k) => {
-                let value = lines.value(v)?;
+                let value = plain_or_quoted(lines, v)?;
                 raw.header.entry(k.to_string()).or_insert_with(|| value.into_owned());
             }
             _ if IGNORED.contains(&k) => {
-                lines.value(v)?;
+                plain_or_quoted(lines, v)?;
             }
             _ => {
                 lines.value(v)?;
@@ -278,6 +278,12 @@ pub(crate) fn read_file(lines: &mut Lines<'_>, raw: &mut RawFont, report: &mut R
         }
     }
     Ok(())
+}
+
+/// A header value: a quoted string, which may run over several lines, or the rest of the line as it
+/// is. A quotation mark inside plain text (`Copyright: 5" type`) opens nothing.
+fn plain_or_quoted<'s>(lines: &mut Lines<'_>, v: &'s str) -> Result<std::borrow::Cow<'s, str>> {
+    if v.starts_with('"') { lines.value(v) } else { Ok(v.into()) }
 }
 
 fn is_private_key(k: &str) -> bool {

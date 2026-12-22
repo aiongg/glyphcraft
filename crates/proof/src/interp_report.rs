@@ -101,7 +101,7 @@ pub fn write_interpolation_report(report: &InterpolationReport, format: ProofFor
 /// The report as pages. With `problems_on_page` each page lists its problems under the drawings.
 /// A report without glyphs has one page with the title and a sentence saying so.
 fn layout(report: &InterpolationReport, problems_on_page: bool) -> Document {
-    let mut doc = Document { title: report.title.clone(), pages: Vec::new(), glyphs: Vec::new(), embedded: None };
+    let mut doc = Document { title: report.title.clone(), pages: Vec::new(), glyphs: Vec::new(), embedded: None, art: Vec::new() };
     if report.glyphs.is_empty() {
         let items = vec![
             label(MARGIN, MARGIN + TITLE_SIZE, TITLE_SIZE, &report.title, Ink::Text),

@@ -27,6 +27,11 @@ fn production_names_follow_the_rules() {
         ("one_parenleftsmall-han.vert", "uni3021FE59.vert"),
         ("myGlyph", "myGlyph"),
         ("uni4E00", "uni4E00"),
+        // `union` and `universal` begin like code-point names but are none.
+        ("union.sc", "union.sc"),
+        ("union_A", "union_A"),
+        ("universal_union", "universal_union"),
+        ("union_alef-ar", "uni222A0627"),
     ] {
         assert_eq!(d.production_name(name, &[]), production, "{name}");
     }
@@ -124,6 +129,14 @@ fn names_convert_both_ways() {
     assert_eq!(d.canonical_name("uni0644_uni0627").as_deref(), Some("lam_alef-ar"));
     assert_eq!(d.canonical_name("adieresis").as_deref(), Some("adieresis"));
     assert_eq!(d.canonical_name("myGlyph"), None);
+    assert_eq!(d.canonical_name("uni0644_uni0627.fina").as_deref(), Some("lam_alef-ar.fina"));
+    assert_eq!(d.canonical_name("uniFB00_uni0069").as_deref(), Some("f_f_i"));
+    // Nice names that would read as other glyphs once joined are not used: the Latin comma and
+    // capital A would become the Arabic comma and the Cyrillic A, `A.circled` a suffixed A.
+    for name in ["uni002C_uni0627", "uni0041_uni0411.sc", "uni24B6_uni0042"] {
+        assert_eq!(d.canonical_name(name), None, "{name}");
+    }
+    assert_eq!(d.production_name("comma_alef-ar", &[]), "uni060C0627");
     assert_eq!(d.name_to_text("f_f_i.alt"), "ffi");
     assert!(d.is_aglfn_name("Aacute") && !d.is_aglfn_name("A-cy"));
 }
@@ -144,6 +157,14 @@ fn custom_records_come_first() {
     assert_eq!(d.nice_name(0xE001), "myGlyph");
     assert_eq!(d.lookup("whatever", &[0xE001]).found.map(|f| f.record.name), Some("myGlyph".into()));
     assert!(d.search("myGlyph", None, 10).iter().any(|r| r.unicode == Some(0xE001)));
+    assert!(d.has_script("phaistosDisc") && !d.has_script("klingon"));
+    let legacy = br#"<glyphData>
+        <glyph name="first" unicodeLegacy="FB04" category="Letter" script="klingon" />
+        <glyph name="second" unicodeLegacy="FB04" category="Letter" />
+    </glyphData>"#;
+    let d = GlyphData::with_custom_files(&[legacy]).unwrap();
+    assert_eq!(d.by_legacy_code_point(0xFB04).map(|r| r.name), Some("first".into()));
+    assert!(d.has_script("klingon"));
     assert!(GlyphData::with_custom_files(&[b"<glyphData><glyph/></glyphData>"]).is_err());
 }
 

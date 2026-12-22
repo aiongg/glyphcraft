@@ -31,21 +31,19 @@ use crate::{MAX_SIDE, RenderError, closed_contours};
 /// Most bytes of PNG images embedded in one picture.
 pub const MAX_EMBEDDED_BYTES: usize = 256 << 20;
 
+/// `items` as elements to place inside another SVG picture: font units with y up, in one group that declares the
+/// `xlink` namespace, with their definitions. Every id starts with `ids`, so fragments with different prefixes share a
+/// document. Gradients SVG cannot hold are images at `scale` pixels per unit over their part of `frame`.
+pub fn fragment(items: &[Item], frame: Rect, scale: f64, ids: &str) -> Result<String, RenderError> {
+    let w = written(items, frame, scale, ids)?;
+    let defs = if w.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", w.defs) };
+    Ok(format!(r#"<g xmlns:xlink="http://www.w3.org/1999/xlink">{defs}{}</g>"#, w.body))
+}
+
 /// The SVG document of `items` (font units, bottom first) over `frame`, one user unit per font
 /// unit. Gradients SVG cannot hold are drawn as images at `scale` pixels per unit.
 pub fn svg(items: &[Item], frame: Rect, scale: f64) -> Result<String, RenderError> {
-    if !(scale.is_finite() && scale > 0.0) {
-        return Err(RenderError::BadNumber("the pixels per unit"));
-    }
-    let mut w = Writer { frame, scale, ..Writer::default() };
-    for item in items {
-        match item {
-            Item::Fill(d) => w.fill(d)?,
-            Item::Shadow { outlines, effect } => w.shadow(item, outlines, effect),
-            Item::InnerShadow { outline, effect } => w.inner_shadow(outline, effect),
-            Item::Pattern { outline, pattern } => w.pattern(outline, pattern)?,
-        }
-    }
+    let w = written(items, frame, scale, "")?;
     let (x0, y0, x1, y1) = (frame.x0, frame.y0, frame.x1, frame.y1);
     let width = if (x1 - x0).is_finite() && x1 - x0 >= 0.001 { x1 - x0 } else { 1.0 };
     let height = if (y1 - y0).is_finite() && y1 - y0 >= 0.001 { y1 - y0 } else { 1.0 };
@@ -67,8 +65,27 @@ pub fn svg(items: &[Item], frame: Rect, scale: f64) -> Result<String, RenderErro
     Ok(out)
 }
 
+/// The definitions and elements of `items`.
+fn written(items: &[Item], frame: Rect, scale: f64, ids: &str) -> Result<Writer, RenderError> {
+    if !(scale.is_finite() && scale > 0.0) {
+        return Err(RenderError::BadNumber("the pixels per unit"));
+    }
+    let mut w = Writer { frame, scale, ids: ids.to_string(), ..Writer::default() };
+    for item in items {
+        match item {
+            Item::Fill(d) => w.fill(d)?,
+            Item::Shadow { outlines, effect } => w.shadow(item, outlines, effect),
+            Item::InnerShadow { outline, effect } => w.inner_shadow(outline, effect),
+            Item::Pattern { outline, pattern } => w.pattern(outline, pattern)?,
+        }
+    }
+    Ok(w)
+}
+
 #[derive(Default)]
 struct Writer {
+    /// What every id starts with.
+    ids: String,
     frame: Rect,
     scale: f64,
     defs: String,
@@ -91,7 +108,7 @@ enum Fill {
 impl Writer {
     fn id(&mut self, prefix: char) -> String {
         self.next_id += 1;
-        format!("{prefix}{}", self.next_id)
+        format!("{}{prefix}{}", self.ids, self.next_id)
     }
 
     fn data_uri(&mut self, png: &[u8]) -> Result<String, RenderError> {
@@ -357,10 +374,10 @@ fn unit_stops(stops: &Stops) -> Option<Vec<(f64, [f32; 4])>> {
     }
     let mut out: Vec<(f64, [f32; 4])> = stops.at.iter().filter(|(o, _)| (0.0..=1.0).contains(o)).copied().collect();
     if out.first().is_none_or(|(o, _)| *o > 0.0) {
-        out.insert(0, (0.0, artwork::sample(stops, 0.0)));
+        out.insert(0, (0.0, artwork::color_at(stops, 0.0)));
     }
     if out.last().is_none_or(|(o, _)| *o < 1.0) {
-        out.push((1.0, artwork::sample(stops, 1.0)));
+        out.push((1.0, artwork::color_at(stops, 1.0)));
     }
     Some(out)
 }
@@ -483,6 +500,13 @@ mod tests {
         assert!(svg.contains(r#"<feGaussianBlur in="SourceAlpha" stdDeviation="5"/><feOffset dx="20" dy="-20""#), "{svg}");
         assert!(svg.contains(r#"operator="out"/><feOffset dx="5" dy="-5"/>"#), "{svg}");
         assert_eq!(svg.matches("<filter ").count(), 2);
+    }
+
+    #[test]
+    fn a_repeating_gradient_keeps_its_last_colour_up_to_the_end() {
+        let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        let stops = Stops { at: vec![(0.0, red), (0.8, blue)], extend: Extend::Repeat };
+        assert_eq!(unit_stops(&stops), Some(vec![(0.0, red), (0.8, blue), (1.0, blue)]));
     }
 
     #[test]

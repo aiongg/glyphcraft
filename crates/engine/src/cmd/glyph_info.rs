@@ -11,7 +11,8 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::glyphdata::{
-    Case, Category, Direction, GlyphData, Info, MAX_NAME_BYTES, MAX_QUERY_BYTES, MAX_RESULTS, NameProblem, Record, SortBy, SubCategory, Via, validate,
+    Case, Category, Direction, GlyphData, Info, MAX_NAME_BYTES, MAX_QUERY_BYTES, MAX_RESULTS, NameProblem, Record, SortBy, SubCategory, Via,
+    block_of, validate,
 };
 use glyphcraft_model::{
     ColorLabel, Font, GlyphInfo, MAX_GLYPH_TAGS, MAX_NAME_LEN, Prop, RenameReport, glyph_order, glyph_props, keeps_alternates, place_by_sort_key,
@@ -46,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyph",
             [],
             None,
-            "{glyph: name, newName: string, updateInfo?: bool (default true), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components, metrics keys, kerning pairs, groups and the glyphOrder parameter. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; a name the glyph data does not know keeps them. The glyph then moves to the place the default sort order gives it. Refused when the name is taken, breaks the naming rules, or a locked glyph uses the glyph as a component. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{glyph: name, newName: string, updateInfo?: bool (default true), dryRun?: bool (default false)} renames a glyph and every reference the font holds by name: components (corner, cap, segment and brush components too), metrics keys, kerning pairs, groups, the glyphOrder parameter, power guide links, math variants and the CID map. With updateInfo, a production, alternative or code-point name becomes the glyph data's nice name unless the font uses custom naming, and when the base name (before the first dot) changes, the Unicode values become the glyph data's for the new name; a name the glyph data does not know keeps them. The glyph then moves to the place the default sort order gives it. Refused when the name is taken, breaks the naming rules, or a locked glyph uses the glyph as a component. With dryRun the font stays as it is, and the reply is the one the real rename gives, so a dialog can list the uses the rename would update and those it leaves (`updated`, `stillUsed`) first → {glyph: the new name, unicodes: [hex], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -235,7 +236,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Look Up Glyph Data",
             [],
             None,
-            "{name?: string, unicode?: hex | number, char?: string} give one: what the glyph data says about a glyph name, or about the glyph for a code point or a character (custom files first). Each value has its source: custom, database, synthesised or default → {name, found: {name, via: \"name\" | \"altName\" | \"productionName\" | \"codePoint\", custom} | null, unicode, category, subCategory, productionName, script, case, direction, description: {value, source} | null, altNames: [names], legacyUnicode: hex | null}",
+            "{name?: string, unicode?: hex | number, char?: string} give one: what the glyph data says about a glyph name, or about the glyph for a code point or a character (custom files first). Each value has its source: custom, database, synthesised or default → {name, found: {name, via: \"name\" | \"altName\" | \"productionName\" | \"codePoint\", custom} | null, unicode, category, subCategory, productionName, script, case, direction, description: {value, source} | null, altNames: [names], legacyUnicode: hex | null, composition: [names] | null, anchors: string | null, marks: string | null}. composition is the record's decompose list, else the parts Create Composite would use, by their default names where the font lacks them; anchors and marks are as a custom glyph data file writes them",
             always,
             lookup
         ),
@@ -244,9 +245,18 @@ pub fn specs() -> Vec<CommandSpec> {
             "Search Glyph Data",
             [],
             None,
-            "{query: string, sortBy?: \"name\" | \"unicode\" | \"category\" | \"subCategory\" | \"script\" | \"description\" | \"production\", limit?: 1..10000 (default 10000)} glyph data records whose name, description or hex code point contains the query (ignoring case), or whose character it is; an empty query gives every record, up to limit. Custom records shadow built-in ones. The query is at most 256 bytes → {results: [{name, unicode, category, subCategory, script, case, direction, production, description, altNames, legacyUnicode}], count}",
+            "{query: string, sortBy?: \"name\" | \"unicode\" | \"category\" | \"subCategory\" | \"script\" | \"description\" | \"production\" | \"composition\", limit?: 1..10000 (default 10000)} glyph data records whose name, description or hex code point contains the query (ignoring case), or whose character it is; an empty query gives every record, up to limit. Custom records shadow built-in ones. The query is at most 256 bytes → {results: [{name, unicode, category, subCategory, script, case, direction, production, description, altNames, legacyUnicode, composition, anchors, marks}], count}; composition, anchors and marks as in glyphData.lookup",
             always,
             search
+        ),
+        cmd!(
+            query "glyphData.characterInfo",
+            "Get Character Information",
+            [],
+            None,
+            "{char?: string, unicode?: hex | number, glyph?: name} give one: what Unicode says about a character; a glyph stands for its first code point, and one without a code point is refused. name is null where the built-in data has none, block between blocks, character for a code point that is not a character. decompositions are the canonical ones, one level and full. codePoints are the glyph's, or the one asked about; glyphs are the open font's glyphs that carry the code point → {character, codePoint: hex, codePoints: [hex], name, block, generalCategory, script, decompositions: {canonical: [hex] | null, full: [hex] | null}, glyphs: [names]}",
+            always,
+            character_info
         ),
         cmd!(
             query "glyphData.productionName",
@@ -404,11 +414,19 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     if dry_run {
         let mut copy = font.clone();
         let report = apply_renames(&mut copy, &data, &pairs, &by_name)?;
+        // The real rename is refused by the lock check of `Session::edit`; say so here too.
+        if let Some(name) = crate::locked_glyph_changed(&copy, font) {
+            return Err(crate::EngineError::Locked(name));
+        }
         let (_, updated, still_used) = report_json(&report);
         let unicodes: Vec<String> = copy.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
         return Ok(json!({ "glyph": new, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }));
     }
-    let report = s.edit("Rename Glyph", |font| apply_renames(font, &data, &pairs, &by_name))?;
+    let report = s.edit_renaming("Rename Glyph", |font, renames| {
+        let report = apply_renames(font, &data, &pairs, &by_name)?;
+        renames.extend_from_slice(&report.renamed);
+        Ok(report)
+    })?;
     let (_, updated, still_used) = report_json(&report);
     let unicodes: Vec<String> = s.font()?.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
     Ok(json!({ "glyph": new, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }))
@@ -469,7 +487,11 @@ fn find_and_replace(s: &mut Session, v: &Value) -> Result<Value> {
         let stored = font.glyph(old).map(|g| g.unicodes.clone()).unwrap_or_default();
         codes.insert(new.clone(), renamed_unicodes(&data, old, new, &stored));
     }
-    let report = s.edit("Find and Replace", |font| apply_renames(font, &data, &pairs, &codes))?;
+    let report = s.edit_renaming("Find and Replace", |font, renames| {
+        let report = apply_renames(font, &data, &pairs, &codes)?;
+        renames.extend_from_slice(&report.renamed);
+        Ok(report)
+    })?;
     let (renamed, updated, still_used) = report_json(&report);
     Ok(json!({ "renamed": renamed, "updated": updated, "stillUsed": still_used }))
 }
@@ -511,7 +533,7 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
         }
         finals.push(nice);
     }
-    let report = s.edit("Update Glyph Info", |font| {
+    let report = s.edit_renaming("Update Glyph Info", |font, renames| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if let Some(cps) = codes.get(name)
@@ -532,7 +554,9 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
                 info.tidy();
             }
         }
-        apply_renames(font, &data, &pairs, &HashMap::new())
+        let report = apply_renames(font, &data, &pairs, &HashMap::new())?;
+        renames.extend_from_slice(&report.renamed);
+        Ok(report)
     })?;
     let (renamed, updated, still_used) = report_json(&report);
     Ok(json!({ "glyphs": finals, "renamed": renamed, "kept": kept, "updated": updated, "stillUsed": still_used }))
@@ -1027,11 +1051,70 @@ fn lookup(s: &mut Session, v: &Value) -> Result<Value> {
         };
         data.lookup(&data.nice_name(cp), &[cp])
     };
-    Ok(info_json(&info))
+    let record = info.found.as_ref().map(|f| &f.record);
+    let blank = Font::new("");
+    let composition = composition(s.font().unwrap_or(&blank), &data, &info.name);
+    let mut out = info_json(&info);
+    if let Value::Object(m) = &mut out {
+        m.insert("composition".into(), json!(composition));
+        m.insert("anchors".into(), json!(record.and_then(|r| r.anchors.as_deref())));
+        m.insert("marks".into(), json!(record.and_then(|r| r.marks.as_deref())));
+    }
+    Ok(out)
 }
 
-fn record_json(r: &Record) -> Value {
+/// The parts `name` is composed of; a list the database cannot turn into parts gives `None`.
+fn composition(font: &Font, data: &GlyphData, name: &str) -> Option<Vec<String>> {
+    glyphcraft_components::compose::composition_of(font, data, name).ok().flatten()
+}
+
+fn character_info(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("glyphData.characterInfo", v)?;
+    let given = ["char", "unicode", "glyph"].iter().filter(|k| p.get(k).is_some()).count();
+    if given != 1 {
+        return Err(p.bad("give exactly one of `char`, `unicode` and `glyph`"));
+    }
+    let code_points: Vec<u32> = if let Some(u) = p.get("unicode") {
+        vec![codepoint(u).ok_or_else(|| p.bad(format!("`unicode` must be a code point as hex text or a number, got {u}")))?]
+    } else if p.get("char").is_some() {
+        let mut chars = p.str("char")?.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => vec![u32::from(c)],
+            _ => return Err(p.bad("`char` must be exactly one character")),
+        }
+    } else {
+        let name = p.str("glyph")?;
+        let glyph = s.font()?.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
+        glyph.unicodes.clone()
+    };
+    let Some(&cp) = code_points.first() else {
+        return Err(p.bad("the glyph has no code point"));
+    };
+    let data = s.glyph_data()?;
+    let glyphs: Vec<String> =
+        s.font().map(|f| f.glyphs.iter().filter(|g| g.unicodes.contains(&cp)).map(|g| g.name.clone()).collect()).unwrap_or_default();
+    let hexes = |list: Vec<u32>| list.into_iter().map(hex).collect::<Vec<_>>();
+    Ok(json!({
+        "character": char::from_u32(cp),
+        "codePoint": hex(cp),
+        "codePoints": hexes(code_points.clone()),
+        "name": data.unicode_name(cp),
+        "block": block_of(cp).map(|b| b.name),
+        "generalCategory": data.general_category(cp).as_str(),
+        "script": data.unicode_script(cp),
+        "decompositions": {
+            "canonical": data.canonical_decomposition(cp).map(hexes),
+            "full": data.full_canonical_decomposition(cp).map(hexes),
+        },
+        "glyphs": glyphs,
+    }))
+}
+
+fn record_json(r: &Record, font: &Font, data: &GlyphData) -> Value {
     json!({
+        "composition": composition(font, data, &r.name),
+        "anchors": r.anchors,
+        "marks": r.marks,
         "name": r.name,
         "unicode": r.unicode.map(hex),
         "category": r.category.map(Category::as_str),
@@ -1052,16 +1135,24 @@ fn search(s: &mut Session, v: &Value) -> Result<Value> {
     if query.len() > MAX_QUERY_BYTES {
         return Err(p.bad(format!("`query` must be at most {MAX_QUERY_BYTES} bytes")));
     }
-    let sort_by = match p.opt_str("sortBy")? {
+    let by_composition = p.opt_str("sortBy")? == Some("composition");
+    let sort_by = match p.opt_str("sortBy")?.filter(|_| !by_composition) {
         None => None,
         Some(text) => Some(SortBy::parse(text).ok_or_else(|| {
-            p.bad(format!("`sortBy` must be name, unicode, category, subCategory, script, description or production, got \"{text}\""))
+            p.bad(format!("`sortBy` must be name, unicode, category, subCategory, script, description, production or composition, got \"{text}\""))
         })?),
     };
     let max = i64::try_from(MAX_RESULTS).unwrap_or(i64::MAX);
     let limit = p.opt_int("limit", 1, max)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(MAX_RESULTS);
     let data = s.glyph_data()?;
-    let results: Vec<Value> = data.search(query, sort_by, limit).iter().map(record_json).collect();
+    let blank = Font::new("");
+    let font = s.font().unwrap_or(&blank);
+    let records = if by_composition {
+        data.search_by_key(query, |r| composition(font, &data, &r.name).map(|c| c.join(", ")), limit)
+    } else {
+        data.search(query, sort_by, limit)
+    };
+    let results: Vec<Value> = records.iter().map(|r| record_json(r, font, &data)).collect();
     Ok(json!({ "count": results.len(), "results": results }))
 }
 

@@ -85,8 +85,8 @@ pub enum Literal {
     List(Vec<Literal>),
 }
 
-/// A regular expression, or a `like` pattern with wildcards, anchored to the whole value and
-/// built within [`REGEX_SIZE_LIMIT`].
+/// A regular expression, or a `like` pattern with wildcards, anchored to the whole value
+/// (except by [`Pattern::anywhere`]) and built within [`REGEX_SIZE_LIMIT`].
 #[derive(Clone, Debug)]
 pub struct Pattern {
     source: String,
@@ -97,7 +97,7 @@ pub struct Pattern {
 
 impl PartialEq for Pattern {
     fn eq(&self, other: &Self) -> bool {
-        self.source == other.source && self.case_insensitive == other.case_insensitive && self.wildcard == other.wildcard
+        self.regex.as_str() == other.regex.as_str() && self.case_insensitive == other.case_insensitive && self.wildcard == other.wildcard
     }
 }
 
@@ -118,7 +118,15 @@ pub(crate) fn limited_regex(source: &str, compiled: &str, case_insensitive: bool
 
 impl Pattern {
     pub fn new(source: &str, case_insensitive: bool) -> Result<Pattern, QueryError> {
+        // `a)|(b` would close the group it is wrapped in: it has to be an expression by itself.
+        limited_regex(source, source, case_insensitive)?;
         let regex = limited_regex(source, &format!("^(?:{source})$"), case_insensitive)?;
+        Ok(Pattern { source: source.to_string(), case_insensitive, wildcard: false, regex })
+    }
+
+    /// A regular expression that may match anywhere in the value.
+    pub fn anywhere(source: &str, case_insensitive: bool) -> Result<Pattern, QueryError> {
+        let regex = limited_regex(source, source, case_insensitive)?;
         Ok(Pattern { source: source.to_string(), case_insensitive, wildcard: false, regex })
     }
 
@@ -644,6 +652,26 @@ impl Expr {
         false
     }
 
+    /// Whether a test of the expression reads the shown layer's anchors (`Env::with_anchors`).
+    pub fn reads_anchors(&self) -> bool {
+        let mut stack = vec![self];
+        while let Some(e) = stack.pop() {
+            match e {
+                Expr::All(v) | Expr::Any(v) => stack.extend(v.iter()),
+                Expr::Not(inner) => stack.push(inner),
+                Expr::Test(t) => {
+                    if matches!(
+                        t.attr,
+                        Attr::Layer(LayerAttr::HasAnchors | LayerAttr::CountOfAnchors | LayerAttr::AnchorX(_) | LayerAttr::AnchorY(_))
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// The class names `name in class(…)` tests read, each once, in the order they appear.
     pub fn classes(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
@@ -750,15 +778,17 @@ fn layer_has_paths(layer: &Layer) -> bool {
 }
 
 /// The characters `glyph` stands for: its first code point, else the code points the glyph data
-/// gives the `_`-separated parts of its name before the first dot (`f_i.alt` → `fi`); none when
-/// a part has no code point.
+/// gives the `_`-separated parts of its name before the first dot (`f_i.alt` → `fi`), a script
+/// suffix at the end counting for every part (`lam_alef-ar`); none when a part has no code point.
 fn base_string(glyph: &Glyph, env: &Env) -> Option<String> {
     if let Some(c) = glyph.unicodes.first().and_then(|&u| char::from_u32(u)) {
         return Some(c.to_string());
     }
     let base = glyph.name.split('.').next().unwrap_or_default();
     let mut out = String::new();
-    for part in base.split('_').filter(|p| !p.is_empty()) {
+    let parts = env.data.split_ligature(base).unwrap_or_else(|| vec![base.to_string()]);
+    // A name that starts with `_` has an empty first part, or only the shared suffix there.
+    for part in parts.iter().filter(|p| !p.is_empty() && !p.starts_with('-')) {
         out.push(env.data.lookup(part, &[]).unicode.and_then(|u| char::from_u32(u.value))?);
     }
     (!out.is_empty()).then_some(out)
@@ -940,6 +970,13 @@ impl Test {
             Attr::CountOfPartsSettings => count(g.info.parts.len()),
             Attr::Layer(la) => {
                 let layer = env.shown_layer(g);
+                // The anchors the caller passed for a glyph that has a layer here.
+                let passed = layer.and_then(|_| env.anchors_of(&g.name));
+                let anchor = |n: &str| match passed {
+                    Some(list) => list.iter().find(|(name, ..)| name == n).map(|&(_, x, y)| (x, y)),
+                    None => layer.and_then(|l| l.anchors.iter().find(|a| a.name == n)).map(|a| (a.x, a.y)),
+                };
+                let anchor_count = passed.map_or_else(|| layer.map_or(0, |l| l.anchors.len()), <[_]>::len);
                 let bound = |i: usize| Val::Num(s.bounds(env).and_then(|b| b.get(i).copied()));
                 match la {
                     L::ColorIndex => Val::Num(layer.and_then(|l| colour(l.info.color))),
@@ -950,21 +987,21 @@ impl Test {
                     L::HasHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, None))),
                     L::HasPostScriptHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, Some(HintFamily::PostScript)))),
                     L::HasTrueTypeHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, Some(HintFamily::TrueType)))),
-                    L::HasAnchors => Val::Bool(layer.is_some_and(|l| !l.anchors.is_empty())),
+                    L::HasAnchors => Val::Bool(anchor_count > 0),
                     L::HasComponent(n) => {
                         Val::Bool(layer.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if &c.glyph == n))))
                     }
                     L::CountOfPaths => count(layer.map_or(0, paths)),
                     L::CountOfComponents => count(layer.map_or(0, components)),
-                    L::CountOfAnchors => count(layer.map_or(0, |l| l.anchors.len())),
+                    L::CountOfAnchors => count(anchor_count),
                     L::Width => Val::Num(layer.map(|l| l.width)),
                     L::MinX | L::Lsb => bound(0),
                     L::MinY => bound(1),
                     L::MaxX => bound(2),
                     L::MaxY => bound(3),
                     L::Rsb => Val::Num(layer.zip(s.bounds(env)).map(|(l, [_, _, max_x, _])| l.width - max_x)),
-                    L::AnchorX(n) => Val::Num(layer.and_then(|l| l.anchors.iter().find(|a| &a.name == n)).map(|a| a.x)),
-                    L::AnchorY(n) => Val::Num(layer.and_then(|l| l.anchors.iter().find(|a| &a.name == n)).map(|a| a.y)),
+                    L::AnchorX(n) => Val::Num(anchor(n).map(|(x, _)| x)),
+                    L::AnchorY(n) => Val::Num(anchor(n).map(|(_, y)| y)),
                 }
             }
         }
@@ -981,15 +1018,24 @@ impl Test {
                 }
             }
             Val::List(items) => match (self.op, &self.value) {
-                (Op::Ne, value) => !items.iter().any(|t| text_holds(Op::Eq, value, t)),
                 (Op::Eq, Literal::Nil) => items.is_empty(),
-                (Op::InList, Literal::List(wanted)) => items.iter().any(|t| wanted.iter().any(|w| text_holds(Op::Eq, w, t))),
+                (Op::Ne, Literal::Nil) => !items.is_empty(),
+                (Op::Ne, value) => !items.iter().any(|t| text_holds(Op::Eq, value, t)),
+                (Op::InList, Literal::List(wanted)) => wanted.iter().any(|w| match w {
+                    Literal::Nil => items.is_empty(),
+                    w => items.iter().any(|t| text_holds(Op::Eq, w, t)),
+                }),
                 (op, value) => items.iter().any(|t| text_holds(op, value, t)),
             },
             Val::Date(v) => match (self.op, &self.value, v) {
                 (Op::Eq, Literal::Nil, v) => v.is_none(),
                 (Op::Ne, Literal::Nil, v) => v.is_some(),
                 (Op::Ne, Literal::Str(_), None) => true,
+                (Op::InList, Literal::List(items), v) => items.iter().any(|i| match (i, &v) {
+                    (Literal::Nil, None) => true,
+                    (Literal::Str(want), Some(have)) => want == have,
+                    _ => false,
+                }),
                 (op, Literal::Str(want), Some(have)) => {
                     let order = have.as_str().cmp(want.as_str());
                     match op {
@@ -1013,7 +1059,11 @@ impl Test {
             Val::Num(v) => match (self.op, &self.value) {
                 (Op::Eq, Literal::Nil) => v.is_none(),
                 (Op::Ne, Literal::Nil) => v.is_some(),
-                (Op::InList, Literal::List(items)) => v.is_some_and(|x| items.iter().any(|i| matches!(i, Literal::Num(n) if *n == x))),
+                (Op::InList, Literal::List(items)) => items.iter().any(|i| match (i, v) {
+                    (Literal::Nil, None) => true,
+                    (Literal::Num(n), Some(x)) => *n == x,
+                    _ => false,
+                }),
                 (Op::Between, Literal::List(items)) => match (v, items.as_slice()) {
                     (Some(x), [Literal::Num(low), Literal::Num(high)]) => *low <= x && x <= *high,
                     _ => false,
@@ -1113,6 +1163,8 @@ impl Test {
             },
             (Kind::Date, _, _) => return refuse("dates take ==, !=, <, <=, > or >= and a date in quotes"),
             (Kind::Bool, Op::Eq | Op::Ne, v @ Literal::Bool(_)) => v,
+            // Filter files write a yes-or-no value as a number too (`export == 1`).
+            (Kind::Bool, Op::Eq | Op::Ne, Literal::Num(n)) if n == 0.0 || n == 1.0 => Literal::Bool(n == 1.0),
             (Kind::Bool, _, _) => return refuse("yes-or-no attributes take == or != and true or false"),
         };
         Ok(Test { attr, op, value })

@@ -194,7 +194,9 @@ Rows: `hinting.ps.masters.mainMasterOnly`, `.transferByNodeLink`, `.fallbackToOt
     or if in any master the gap between them is below the overlap margin.
   - Checking masters is enough, provided the design space is interpolation only.
   - Overlapping contours stay in variable fonts; the hinter analyses the overlap-removed shape and
-    maps results back to the original segments.
+    maps results back to the original segments. GlyphCraft does this in the variable CFF2 export
+    and when it hints a compiled CFF2 font: each master's stems come from its own merged shape. A
+    glyph whose overlaps cannot be removed in every master is hinted as drawn, with a warning.
 
 ## 9. Testing
 
@@ -213,14 +215,14 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | otfautohint option | Row | Default | Effect |
 |---|---|---|---|
 | `-g`, `--glyphs-file`, `-x`, `--exclude-glyphs-file` | `autohint.ps.glyphSelection` | all glyphs | Include or exclude list; names, indexes, `/CID`, ranges; mutually exclusive |
-| `-m`, `--overlaps-file`, `--force-overlap`, `--force-no-overlap` | `autohint.ps.overlapCorrection` | on for variable / reference runs, off for static | Hint overlapped glyphs as if overlap were removed |
+| `-m`, `--overlaps-file`, `--force-overlap`, `--force-no-overlap` | `autohint.ps.overlapCorrection` | on for variable / reference runs, off for static | Hint overlapped glyphs as if overlap were removed; the stem and zone reports take the same options, off by default |
 | `--loose-overlap-mapping` | `autohint.ps.looseOverlapMapping` | off | Looser segment matching after overlap removal |
 | `-o` | `autohint.ps.output` | in place | Write to new files, one per input |
 | `-r`, `-b` | `autohint.ps.referenceFont` | none | Hint the inputs compatibly with a reference source; the reference is hinted and written too |
-| `-a` | `autohint.ps.hintAll` | off | Re-hint glyphs even if unchanged (UFO) |
+| `-a` | `autohint.ps.hintAll` | off | Re-hint glyphs even if unchanged (UFO, by the id in the hint dictionary) |
 | `-w` | `autohint.ps.writeToDefaultLayer` | off | Write into the default layer (UFO) |
 | `-k` | `autohint.ps.variable.keepConflicts` | off | Keep stems whose order inverts in the design space |
-| `-c` | `autohint.ps.allowChanges` | off | May reorder contours and flatten near-straight curves |
+| `-c` | `autohint.ps.allowChanges` | off | May reorder contours and flatten near-straight curves; GlyphCraft reorders the contours of a compiled CFF font, not of a source |
 | `--report-only` | `autohint.ps.output` | off | Analyse, change nothing; exclusive with `-c` |
 | `-d` | `autohint.ps.decimalCoordinates` | off | Keep fractional coordinates |
 | `--no-flex` | `autohint.ps.noFlex` | flex on | No flex |
@@ -228,10 +230,33 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | `--no-zones-stems` | `autohint.ps.noZonesStems` | off | Accept a font without zones or stems |
 | `--fontinfo-file`, `--ignore-fontinfo` | `autohint.ps.fontinfoOverrides` | `fontinfo` beside the font | Per-glyph-group zone and stem sets |
 | `--print-list-fddict`, `--print-all-fddict` | `autohint.ps.listFdDicts` | n/a | List zone/stem sets and their glyphs |
-| `--max-segments` | `autohint.ps.maxSegments` | 100 | Skip a direction for over-complex glyphs (not for explicitly named glyphs) |
+| `--max-segments` | `autohint.ps.maxSegments` | 100 | Skip a direction for over-complex glyphs (named glyphs: a lower value is ignored) |
 | `-p` | `autohint.ps.parallelism` | CPU count | Worker processes; negative = cores minus N |
 | `-v`, `--log` | `autohint.ps.diagnostics` | quiet | Verbosity, log file, near-miss reports |
 | stemhist `-z`, `-a` | `autohint.ps.reportZones`, `autohint.ps.reportStems` | stems, straight only | Zone report; include curved stems |
+
+### Hints in a UFO
+
+otfautohint keeps its result in the GLIF lib, and so does GlyphCraft (`crates/io-ufo/src/pskeys.rs`):
+
+- `com.adobe.type.autohint.v2`: `hintSetList`, each set a `pointTag` (the point before whose
+  segment the set takes over) and `stems`; `flexList`, the first point of each flex; `id`.
+- A stem is `hstem` or `vstem` with a position and a width; `hstem3` and `vstem3` list the pairs of
+  counter-controlling stems. Width −20 is a top ghost, −21 a bottom ghost.
+- The point of a line is its end, of a curve its first handle; a contour's start point also stands
+  for its closing line. Points without a name get `hintRef0000`, `hintRef0001`…
+- `id` is `w`, the advance, then per point the first letter of its type (nothing for a handle), x
+  and y, up to four decimals; its SHA-512 from 128 characters.
+- `public.postscript.hints` (UFO 3) has the same parts and `formatVersion` `"1"`; its id puts a
+  space for a handle, a comma between x and y, and up to three decimals. Read, and written back
+  while it is current; new hints go under the first key.
+
+The hints are used only while the id is the outline's. The model keeps the stems as PostScript
+hints and the dictionary beside them; an edit of the outline or of the hints ends the dictionary.
+
+**Compiled and font-program input** (`autohint.ps.runFont`): an OpenType `CFF ` or `CFF2` font
+keeps every other table. A bare CFF table is written bare. A Type 1 font is written as a bare CFF
+table, because Type 1 is read and not written. `-c` changes the outlines of a `CFF ` table only.
 
 ### Concepts
 
@@ -249,10 +274,10 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
   values are ignored and unmatched glyphs get a set with zones outside the font bounding box.
   Minimum content of a set: baseline pair, one top-zone pair, DominantH, DominantV.
 - **Segment limit** (`autohint.ps.maxSegments`): otfautohint compacts a direction's segments and
-  then skips the direction when more than the limit remain. GlyphCraft skips a direction without
-  compacting when it has more than 16 times the limit before compaction, assuming that no glyph
-  with that many raw segments compacts to within the limit; only the count in the warning
-  differs.
+  then skips the direction when more than the limit remain; for explicitly named glyphs it has no
+  limit. GlyphCraft keeps the limit of 100 for named glyphs, and skips a direction without
+  compacting when it has more than 8,192 raw segments (a glyph drawn as a grid of 53 by 53
+  squares), which otfautohint may still hint.
 
 GlyphCraft should hold overrides as structured data in the source (named hint sets with glyph
 filters) and may import/export the `fontinfo` text syntax; a CID-keyed or multi-FDDict export maps

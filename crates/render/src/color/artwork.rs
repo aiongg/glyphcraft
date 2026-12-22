@@ -35,6 +35,8 @@ use crate::{Image, RenderError, Style, check_size, render_path};
 
 /// Most fills one glyph is drawn with.
 pub const MAX_DRAWABLES: usize = 8_192;
+/// Most path elements the outlines of one glyph's fills hold together; the fills past them are left out.
+pub const MAX_DRAWN_ELEMENTS: usize = 4_000_000;
 /// Most paint nodes one glyph's drawing visits, references followed included.
 pub const MAX_PAINT_VISITS: usize = 65_536;
 /// Most pixel operations one [`rasterize`] may take (a piece's pixel box times its passes,
@@ -314,13 +316,15 @@ struct Collect<'f> {
     /// The glyphs being drawn: the drawn glyph, then each glyph a reference is following.
     glyphs: Vec<String>,
     visits: usize,
+    /// Path elements in the outlines the fills are clipped by, each counted for every fill.
+    elements: usize,
 }
 
 impl Collect<'_> {
     /// The fills of `paint` of `glyph`, bottom first, each within the outlines of the glyph
     /// nodes above it. `place` maps `glyph`'s font units to the drawn glyph's.
     fn collect(&mut self, glyph: &Glyph, paint: &Paint, clips: &mut Vec<BezPath>, place: Affine, depth: usize) {
-        if depth > MAX_PAINT_DEPTH || self.out.len() >= MAX_DRAWABLES || self.visits >= MAX_PAINT_VISITS {
+        if depth > MAX_PAINT_DEPTH || self.out.len() >= MAX_DRAWABLES || self.visits >= MAX_PAINT_VISITS || self.elements > MAX_DRAWN_ELEMENTS {
             return;
         }
         self.visits += 1;
@@ -333,6 +337,7 @@ impl Collect<'_> {
             Paint::Glyph { shape, paint } => {
                 let Some(outline) = self.shape_outline(glyph, shape) else { return };
                 clips.push(placed(outline, place));
+                self.count(clips);
                 match leaf(paint, self.palette, self.text) {
                     Some(l) => {
                         let source = (self.glyphs.len() == 1).then(|| shape.clone());
@@ -354,6 +359,7 @@ impl Collect<'_> {
                 }
                 let Some(outline) = self.shape_outline(glyph, shape) else { return };
                 clips.push(placed(outline, place));
+                self.count(clips);
                 if let Some(l) = leaf(&paint::outline_fill(), self.palette, self.text) {
                     self.push(clips, l, place, None);
                 }
@@ -363,10 +369,16 @@ impl Collect<'_> {
                 if !clips.is_empty()
                     && let Some(l) = leaf(other, self.palette, self.text)
                 {
+                    self.count(clips);
                     self.push(clips, l, place, None);
                 }
             }
         }
+    }
+
+    /// Counts the path elements of a fill clipped by `clips`.
+    fn count(&mut self, clips: &[BezPath]) {
+        self.elements = clips.iter().fold(self.elements, |n, c| n.saturating_add(c.elements().len()));
     }
 
     fn shape_outline(&self, glyph: &Glyph, shape: &ShapeRef) -> Option<BezPath> {
@@ -452,6 +464,7 @@ pub fn collect(font: &Font, glyph: &Glyph, master: &str, src: &mut Sources) -> O
         out: Vec::new(),
         glyphs: vec![glyph.name.clone()],
         visits: 0,
+        elements: 0,
     };
     c.collect(glyph, &graph, &mut Vec::new(), Affine::IDENTITY, 0);
     let drawn = c.out;
@@ -578,8 +591,12 @@ fn extend(t: f64, mode: Extend) -> f64 {
     }
 }
 
-pub(super) fn sample(stops: &Stops, t: f64) -> [f32; 4] {
-    let t = if t.is_finite() { extend(t, stops.extend) } else { 0.0 };
+fn sample(stops: &Stops, t: f64) -> [f32; 4] {
+    color_at(stops, if t.is_finite() { extend(t, stops.extend) } else { 0.0 })
+}
+
+/// The colour of `stops` at offset `t` itself, before the extend mode applies.
+pub(super) fn color_at(stops: &Stops, t: f64) -> [f32; 4] {
     let (Some(first), Some(last)) = (stops.at.first(), stops.at.last()) else { return [0.0; 4] };
     if t <= first.0 {
         return first.1;
@@ -633,10 +650,12 @@ fn eval(leaf: &Leaf, p: Point) -> Option<[f32; 4]> {
         }
         Leaf::Sweep { center, start, end, stops } => {
             let span = end - start;
-            if span.abs() < 1e-9 {
-                return stops.at.last().map(|(_, c)| *c);
-            }
             let angle = (p.y - center.y).atan2(p.x - center.x).to_degrees().rem_euclid(360.0);
+            if span.abs() < 1e-9 {
+                // A hard edge at the one angle, or nothing when the colours would repeat there.
+                let stop = if angle < *start { stops.at.first() } else { stops.at.last() };
+                return stop.filter(|_| stops.extend == Extend::Pad).map(|(_, c)| *c);
+            }
             Some(sample(stops, (angle - start) / span))
         }
         Leaf::Moved { to_leaf, leaf } => match leaf.as_ref() {
@@ -696,6 +715,27 @@ impl Canvas {
         self.to_pixels * Point::new(x, y) - self.to_pixels * Point::ZERO
     }
 
+    /// The pixel box a drop shadow of `outlines` is computed over; `None` when none is drawn.
+    fn shadow_box(&self, outlines: &[BezPath], e: &Effect) -> Option<PixBox> {
+        let rect = outlines.iter().filter(|o| !o.elements().is_empty()).map(|o| o.bounding_box()).reduce(|a, b| a.union(b))?;
+        let (_, margin) = self.sigma(e.blur);
+        let moved = Affine::translate(self.offset(e.offset)) * self.to_pixels;
+        let r = moved.transform_rect_bbox(rect).inflate(margin, margin);
+        pix_box(r, self.image.inflate(margin, margin)).filter(|b| area(*b) <= MAX_EFFECT_PIXELS)
+    }
+
+    /// The pixel box an inner shadow of `outline` is computed over; `None` when none is drawn.
+    fn inner_shadow_box(&self, outline: &BezPath, e: &Effect) -> Option<PixBox> {
+        if outline.elements().is_empty() {
+            return None;
+        }
+        let (_, margin) = self.sigma(e.blur);
+        let o = self.offset(e.offset);
+        // The outside of the moved outline is clear beyond the box: the box reaches far enough past
+        // the outline that the blur cannot carry that into it.
+        self.effect_box(outline.bounding_box(), (margin + o.x.abs(), margin + o.y.abs()))
+    }
+
     /// Pixels of the blur's standard deviation, and the margin it needs.
     fn sigma(&self, blur: f64) -> (f64, f64) {
         let sigma = blur.max(0.0) / 2.0 * self.scale;
@@ -703,17 +743,17 @@ impl Canvas {
     }
 }
 
-/// The pixel operations `item` takes, roughly: its pixel box times its passes.
+/// The pixel operations `item` takes, roughly: its pixel box times its passes. An effect's box
+/// holds its blur margin, which can be many times the image.
 fn work(item: &Item, c: &Canvas) -> u64 {
-    let Some(rect) = item.bounds() else { return 0 };
-    let Some(b) = pix_box(c.to_pixels.transform_rect_bbox(rect), c.image) else { return 0 };
-    let passes: u64 = match item {
-        Item::Fill(d) => u64::try_from(d.clips.len()).unwrap_or(u64::MAX).saturating_add(1),
-        Item::Shadow { outlines, .. } => u64::try_from(outlines.len()).unwrap_or(u64::MAX).saturating_add(8),
-        Item::InnerShadow { .. } => 10,
-        Item::Pattern { .. } => 2,
+    let drawn = || item.bounds().and_then(|rect| pix_box(c.to_pixels.transform_rect_bbox(rect), c.image));
+    let (b, passes) = match item {
+        Item::Fill(d) => (drawn(), u64::try_from(d.clips.len()).unwrap_or(u64::MAX).saturating_add(1)),
+        Item::Shadow { outlines, effect } => (c.shadow_box(outlines, effect), u64::try_from(outlines.len()).unwrap_or(u64::MAX).saturating_add(8)),
+        Item::InnerShadow { outline, effect } => (c.inner_shadow_box(outline, effect), 10),
+        Item::Pattern { .. } => (drawn(), 2),
     };
-    area(b).saturating_mul(passes)
+    b.map_or(0, |b| area(b).saturating_mul(passes))
 }
 
 /// Draws `items` into a new transparent `width × height` image; `to_pixels` maps font units to
@@ -796,13 +836,9 @@ fn blurred(alpha: &[f32], b: PixBox, sigma: f64) -> Vec<f32> {
 }
 
 fn paint_shadow(px: &mut Px, outlines: &[BezPath], e: &Effect, c: &Canvas) {
-    let Some(rect) = outlines.iter().filter(|o| !o.elements().is_empty()).map(|o| o.bounding_box()).reduce(|a, b| a.union(b)) else {
-        return;
-    };
-    let (sigma, margin) = c.sigma(e.blur);
+    let Some(b) = c.shadow_box(outlines, e) else { return };
+    let (sigma, _) = c.sigma(e.blur);
     let moved = Affine::translate(c.offset(e.offset)) * c.to_pixels;
-    let r = moved.transform_rect_bbox(rect).inflate(margin, margin);
-    let Some(b) = pix_box(r, c.image.inflate(margin, margin)).filter(|b| area(*b) <= MAX_EFFECT_PIXELS) else { return };
     let mut alpha = vec![0.0f32; usize::try_from(area(b)).unwrap_or(0)];
     for o in outlines {
         let Some(mask) = coverage(o, moved, b) else { continue };
@@ -820,14 +856,9 @@ fn paint_shadow(px: &mut Px, outlines: &[BezPath], e: &Effect, c: &Canvas) {
 }
 
 fn paint_inner_shadow(px: &mut Px, outline: &BezPath, e: &Effect, c: &Canvas) {
-    if outline.elements().is_empty() {
-        return;
-    }
-    let (sigma, margin) = c.sigma(e.blur);
+    let Some(b) = c.inner_shadow_box(outline, e) else { return };
+    let (sigma, _) = c.sigma(e.blur);
     let o = c.offset(e.offset);
-    // The outside of the moved outline is clear beyond the box: the box reaches far enough past
-    // the outline that the blur cannot carry that into it.
-    let Some(b) = c.effect_box(outline.bounding_box(), (margin + o.x.abs(), margin + o.y.abs())) else { return };
     let (Some(inside), Some(moved)) = (coverage(outline, c.to_pixels, b), coverage(outline, Affine::translate(o) * c.to_pixels, b)) else {
         return;
     };
@@ -920,6 +951,15 @@ mod tests {
     }
 
     #[test]
+    fn a_sweep_from_an_angle_to_itself_is_a_hard_edge_there() {
+        let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        let stops = Stops { at: vec![(0.0, red), (1.0, blue)], extend: Extend::Pad };
+        let leaf = Leaf::Sweep { center: Point::ZERO, start: 90.0, end: 90.0, stops };
+        assert_eq!(eval(&leaf, Point::new(1.0, 1.0)), Some(red));
+        assert_eq!(eval(&leaf, Point::new(-1.0, 1.0)), Some(blue));
+    }
+
+    #[test]
     fn a_pattern_tiles_from_the_origin_within_its_outline() {
         // Two by one pixels: red then green.
         let image = Arc::new(Rgba8 { width: 2, height: 1, pixels: vec![255, 0, 0, 255, 0, 255, 0, 255] });
@@ -929,5 +969,15 @@ mod tests {
         assert_eq!(img.pixel(15, 95), Some([0, 255, 0, 255]));
         assert_eq!(img.pixel(25, 55), Some([255, 0, 0, 255]), "repeats across and up");
         assert_eq!(alpha(&img, 75, 95), 0, "nothing outside the outline");
+    }
+
+    /// A blur far wider than the image is computed over a box far larger than it, and counts as that.
+    #[test]
+    fn many_wide_shadows_on_a_small_image_are_refused() {
+        let effect = Effect { blur: 1_000.0, offset: (0.0, 0.0), color: [0.0, 0.0, 0.0, 1.0] };
+        let shadow = Item::Shadow { outlines: vec![square(20.0, 40.0, 60.0, 80.0)], effect: effect.clone() };
+        assert!(rasterize(&std::iter::repeat_n(shadow, 60).collect::<Vec<_>>(), flip(), 100, 100).is_err());
+        let inner = Item::InnerShadow { outline: square(20.0, 40.0, 60.0, 80.0), effect };
+        assert!(rasterize(&std::iter::repeat_n(inner, 60).collect::<Vec<_>>(), flip(), 100, 100).is_err());
     }
 }

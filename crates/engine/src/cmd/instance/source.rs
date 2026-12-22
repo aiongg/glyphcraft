@@ -16,7 +16,8 @@
 //! ([`custom_params`]). Between masters, the PostScript weight name follows the interpolated
 //! weight class and PANOSE keeps only the digits every source shares ([`shared_panose`]); every
 //! instance takes glyphsLib's embedding type and underline where no source states them
-//! ([`glyphs_defaults`]). A designspace without axes whose sources or instances state a location,
+//! ([`glyphs_defaults`]). `public.fontInfo` of the designspace and of the instance is laid over
+//! the result ([`glyphcraft_io_ufo::public_info`]). A designspace without axes whose sources or instances state a location,
 //! or that has two or more sources, is refused, as fontTools refuses it ([`without_axes`]).
 //! Of two instances with one output file, the later is kept, as fontmake writes each in turn.
 //!
@@ -253,7 +254,7 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
     }
     let is_static = |inst: &Instance| inst.kind.is_none();
     let picked: Vec<usize> = if let Some(source) = pattern {
-        let re = glyphcraft_glyphquery::Pattern::new(&format!(".*(?:{source}).*"), false).map_err(|e| p.bad(e.to_string()))?;
+        let re = glyphcraft_glyphquery::Pattern::anywhere(source, false).map_err(|e| p.bad(e.to_string()))?;
         (0..font.instances.len())
             .filter(|&i| {
                 font.instances.get(i).is_some_and(|inst| {
@@ -376,7 +377,7 @@ fn set_aside_incompatible(p: &Params<'_>, font: &mut Font, ds: &Designspace) -> 
     let mut names = Vec::new();
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
         let sources = GlyphSources::of(font, ds, &g.name).map_err(|e| p.bad(e.to_string()))?;
-        if sources.main.len() > 1 && !compat::check_glyph(font, &sources, &scope).ok {
+        if sources.main.len() > 1 && !compat::check_stored(font, &sources, &scope).ok {
             names.push(g.name.clone());
         }
     }
@@ -473,8 +474,11 @@ fn build_ufos(
             other => other,
         })?;
         warnings.extend(notes.into_iter().map(|n| format!("instance `{label}`: {n}")));
-        let made = finish(p, font, made, inst, names, steps, skipped, &label, warnings)?;
-        if req.no_clobber && out.exists() {
+        let mut made = finish(p, font, made, inst, names, steps, skipped, &label, warnings)?;
+        // `public.fontInfo` wins over the names and classes `finish` sets. Its notes came with
+        // the instance's.
+        glyphcraft_io_ufo::public_info::apply(font, job.index, &mut made, None, &mut Vec::new());
+        if req.no_clobber && glyphcraft_format::output::exists(out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         let master = made.masters.first().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
@@ -483,7 +487,7 @@ fn build_ufos(
         let master = master.id.clone();
         let files = glyphcraft_io_ufo::ufo::write_one(&made, &master)?;
         created.push(make_parent(out)?);
-        let is_ufo = |dir: &Path| dir.join("metainfo.plist").is_file() || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
+        let is_ufo = |dir: &Path| crate::io::is_file(&dir.join("metainfo.plist")) || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
         staged.push(stage_folder(out, &files, staged.len(), is_ufo)?);
         let mut entry = json!({ "output": out.display().to_string(), "location": job.location.clone(), "static": true });
         if let Some(obj) = entry.as_object_mut() {
@@ -617,8 +621,12 @@ fn finish(
     let master = masters.first_mut().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
     glyphcraft_model::strip_instance_info(&mut master.properties, &mut master.params, lone);
     // The instance lists only the layers its glyphs use, not the ones the default source lists
-    // without having them on disk.
+    // without having them on disk or without glyphs.
     master.extra.remove(glyphcraft_model::Family::Ufo, "missingLayers");
+    if let Some(PValue::Dict(mut contents)) = master.extra.remove(glyphcraft_model::Family::Ufo, "contents") {
+        contents.entries.retain(|(_, v)| v.as_dict().is_none_or(|d| !d.is_empty()));
+        master.extra.insert(glyphcraft_model::Family::Ufo, "contents", PValue::Dict(contents));
+    }
     if !lone {
         // Before the class is set from the location below.
         let class = ["weightClass", "openTypeOS2WeightClass"]
@@ -961,7 +969,8 @@ fn compile_fonts(
             .into_iter()
             .flatten()
             .flat_map(|o| o.get("files").and_then(Value::as_array).into_iter().flatten());
-        if let Some(existing) = paths.filter_map(|f| f.get("path").and_then(Value::as_str)).find(|f| Path::new(f).exists()) {
+        if let Some(existing) = paths.filter_map(|f| f.get("path").and_then(Value::as_str)).find(|f| glyphcraft_format::output::exists(Path::new(f)))
+        {
             return Err(EngineError::Io(format!("{existing} exists and noClobber is set")));
         }
     }
@@ -1916,10 +1925,9 @@ mod tests {
         // Autohinting (the default for UFO instances) stores PostScript hints on the glyphs.
         let r = s.execute("font.instantiate", &json!({ "input": ds, "outputDir": dir.join("hinted") })).unwrap();
         let glyphs = Path::new(r["results"][0]["output"].as_str().unwrap()).join("glyphs");
-        let hinted = std::fs::read_dir(&glyphs)
-            .unwrap()
-            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
-            .any(|text| text.contains("<glyph name=\"A\"") && text.contains("com.schriftgestaltung.hints"));
+        let hinted = std::fs::read_dir(&glyphs).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).any(|text| {
+            text.contains("<glyph name=\"A\"") && (text.contains("com.adobe.type.autohint.v2") || text.contains("com.schriftgestaltung.hints"))
+        });
         assert!(hinted, "glyph A carries PostScript hints");
         let _ = std::fs::remove_dir_all(&dir);
     }

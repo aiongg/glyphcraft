@@ -13,6 +13,7 @@
 //! follows each element's association back to the main glyph, so every segment names an element
 //! of the main glyph.
 
+use crate::arcs::ArcExtremes;
 use crate::bezier::solve_cubic;
 use crate::glyph::{FlexPart, GlyphData, PeRef, Pt, SegmentSub, feq, fne};
 use crate::hinter::DimHinter;
@@ -24,9 +25,10 @@ use crate::state::{Links, OverlapState, SegType};
 
 /// Segments generated before compaction, per direction, beyond which a glyph is not compacted
 /// but left unhinted in that dimension at once, as [`DimHinter::limit_segs`] would after
-/// compaction. Compaction compares every pair of segments, so this bounds its work; no glyph
-/// that compacts to the segment limit comes near it.
-const RAW_SEGMENT_FACTOR: usize = 16;
+/// compaction. Compaction and flare removal compare pairs, so this bounds their work. A glyph
+/// drawn as a grid of squares gives three for each square and still compacts to one or two for
+/// each row, so the cap lies far above the segment limit and does not follow it.
+const MAX_RAW_SEGMENTS: usize = 8_192;
 
 /// `diffSign`: both non-zero and of different signs.
 pub fn diff_sign(a: f64, b: f64) -> bool {
@@ -121,6 +123,7 @@ impl DimHinter<'_> {
         let counter = try_counter && self.is_counter_glyph();
         self.gen_segs();
         self.limit_segs();
+        self.st.arcs = Some(ArcExtremes::new(self.glyph(), self.dim()));
         self.st.pruning = !counter;
         self.gen_stem_vals();
         self.prune_stem_vals();
@@ -595,7 +598,7 @@ impl DimHinter<'_> {
         self.st.hs.sort_segment_lists();
 
         let raw = self.st.hs.increasing_segs.len().max(self.st.hs.decreasing_segs.len());
-        if raw > self.st.options.segment_limit().saturating_mul(RAW_SEGMENT_FACTOR) {
+        if raw > MAX_RAW_SEGMENTS {
             return;
         }
         self.st.hs.compact_lists();

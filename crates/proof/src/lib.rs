@@ -50,8 +50,8 @@ pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingVa
 pub use page::grid_size_for;
 pub use select::{GlyphSort, Selection, known_glyphs, select_glyphs, select_glyphs_lenient};
 pub use vector::{
-    MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, VectorFormat, VectorGlyph, VectorInk, VectorPage,
-    write_vector,
+    MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, VectorArt, VectorFormat, VectorGlyph, VectorInk,
+    VectorPage, write_vector,
 };
 
 /// Most pages one proof writes.

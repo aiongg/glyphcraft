@@ -511,6 +511,28 @@ fn source_zones_and_stems_are_checked_per_master() {
 }
 
 #[test]
+fn two_metrics_with_one_zone_do_not_overlap() {
+    let mut font = Font::new("Test");
+    // The x-height's zone again, as a second metric at the same height would give it.
+    Arc::make_mut(&mut font.masters).get_mut(0).unwrap().zones.push(AlignmentZone { pos: 500.0, size: 16.0 });
+    let r = run_source(&font);
+    assert!(codes(&r, "check.hinting.zonesOverlapInSource").is_empty(), "{:#?}", r.findings);
+}
+
+#[test]
+fn tables_that_overlap_a_great_deal_are_not_read_without_end() {
+    let long = otf((0, 700), &[charstring(&[(&[], 14)])], vec![139; 70_000]);
+    let r = run(&long, "check.hinting.blueValuesCount");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("Private DICT is longer")), "{r:?}");
+
+    // Every other glyph is the whole 40,000 byte glyf table.
+    let loca: Vec<u8> = (0..=u16::MAX).flat_map(|i| (if i % 2 == 0 { 0u16 } else { 20_000 }).to_be_bytes()).collect();
+    let font = sfnt(false, vec![(b"head", head(8, 0, 100)), (b"maxp", maxp(u16::MAX)), (b"glyf", vec![0; 40_000]), (b"loca", loca)]);
+    let r = run(&font, "check.hinting.sizeImpact");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("overlap")), "{r:?}");
+}
+
+#[test]
 fn hinting_registry_matches_the_specification() {
     let all: Vec<&CheckSpec> = select(None, &["check.hinting.*"], &[]);
     assert_eq!(all.len(), 15);
@@ -542,4 +564,35 @@ fn cff_reading_stops_at_its_budget_and_keeps_what_it_read() {
         let skip = r.skipped.iter().find(|s| s.check == check).unwrap_or_else(|| panic!("{check} not stopped: {r:#?}"));
         assert!(skip.reason.contains("stopped before glyph 2 of 4"), "{}", skip.reason);
     }
+}
+
+#[test]
+fn cff_reading_stops_at_charstrings_that_run_long_and_draw_nothing() {
+    // Operator 2 is not one the count follows, so each glyph is charged the longest run.
+    let glyphs = vec![charstring(&[(&[], 2), (&[], 14)]); 4];
+    let font = otf((0, 700), &glyphs, blues(&[6], &[-12, 0, 700, 712]));
+    let services = NoServices;
+    let mut ctx = BinaryCtx::new("f0", &font, 0, &services).unwrap();
+    ctx.limits.draw_work = 300_000;
+    let r = audit_binary(&ctx, &select(None, &["check.hinting.sizeImpact"], &[]), &Config::default());
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("stopped before glyph 2 of 4")), "{r:#?}");
+}
+
+/// Two fonts in one collection file: the size reported is the face's own.
+#[test]
+fn size_impact_of_a_collection_is_that_of_the_face() {
+    let single = otf((0, 700), &[charstring(&[(&[], 14)]), rect_glyph(&[])], blues(&[6], &[-12, 0, 700, 712]));
+    // The header, one face's offset, and the font with its table offsets moved; then bytes of other faces.
+    let mut file = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10".to_vec();
+    file.extend(&single);
+    let tables = usize::from(u16::from_be_bytes([single[4], single[5]]));
+    for i in 0..tables {
+        let at = 16 + 12 + 16 * i + 8;
+        let offset = u32::from_be_bytes(file[at..at + 4].try_into().unwrap()) + 16;
+        file[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+    }
+    file.resize(file.len() + 50_000, 0);
+    let hinted = |bytes: &[u8]| run(bytes, "check.hinting.sizeImpact").findings[0].data["hinted"];
+    let (alone, face) = (hinted(&single), hinted(&file));
+    assert!((face - alone).abs() < 4.0, "{face} of {alone}: only the padding of the last table may differ");
 }

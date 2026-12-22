@@ -15,8 +15,10 @@
 //! | background | `background` `{shapes, anchors, guides, hints, annotations, backgroundImage}` | `paths` and `components` for `shapes`, `guideLines` for `guides` |
 //! | user data | `userData` | the same |
 //!
-//! A key becomes a field only when writing the field back gives the same text in the file's
-//! version; a list only when every item does; the background only as a whole. Anything else stays
+//! A key becomes a field only when writing the field back says the same ([`crate::same_value`]); a
+//! list only when every item does; the background only as a whole. When the text differs (quotes,
+//! key order, layout), the value as read stays beside the field and is written while the field
+//! still says it. Anything else stays
 //! in the layer's `Extra` as written, and so does a value the writer leaves out (`visible = 0`, an
 //! empty list or dictionary), which the writer then writes from there. Version 2 names stay names:
 //! the attributes read from them are the model's view, and a change to the attributes that the
@@ -68,7 +70,9 @@ pub(crate) fn same_text(a: &Value, b: &Value, version: u32) -> bool {
     x == y
 }
 
-/// The value under `key`, taken out of `d` when writing it back gives the same text.
+/// The value under `key`, taken out of `d` when writing it back says the same. One the writer
+/// would write as another text (a one-line dictionary, quotes a string does not need) stays beside
+/// the field ([`crate::LAYOUT_KEY`]).
 pub(crate) fn take_same<T>(
     d: &mut Dict,
     key: &str,
@@ -78,21 +82,9 @@ pub(crate) fn take_same<T>(
 ) -> Option<T> {
     let v = d.get(key)?;
     let t = read(v)?;
-    if !write(&t).is_some_and(|w| same_text(&w, v, version)) {
-        return None;
-    }
-    take(d, key);
-    Some(t)
-}
-
-/// [`take_same`], also taking a value the writer would lay out otherwise (a one-line
-/// dictionary): the value as read stays beside the field for its layout ([`crate::LAYOUT_KEY`]).
-fn take_relaid<T>(d: &mut Dict, key: &str, version: u32, read: impl Fn(&Value) -> Option<T>, write: impl Fn(&T) -> Option<Value>) -> Option<T> {
-    let v = d.get(key)?;
-    let t = read(v)?;
     let w = write(&t)?;
     let relayout = !same_text(&w, v, version);
-    if relayout && !same_text(&crate::relaid(&w, v), v, version) {
+    if relayout && !crate::same_value(&w, v) {
         return None;
     }
     if let Some(source) = take(d, key)
@@ -104,8 +96,7 @@ fn take_relaid<T>(d: &mut Dict, key: &str, version: u32, read: impl Fn(&Value) -
 }
 
 /// The list under `key`, item by item, when it has from 1 to `max` items and every item writes
-/// back as the same text, or as the same text in the layout it was read with (a one-line
-/// dictionary); the list as read then stays beside the field for its layout
+/// back as the same value; when the text differs, the list as read stays beside the field
 /// ([`crate::LAYOUT_KEY`]). Otherwise empty, and the list stays in `d`.
 fn take_list<T>(
     d: &mut Dict,
@@ -125,7 +116,7 @@ fn take_list<T>(
         let Some(t) = read(item) else { return Vec::new() };
         let Some(w) = write(&t) else { return Vec::new() };
         if !same_text(&w, item, version) {
-            if !same_text(&crate::relaid(&w, item), item, version) {
+            if !crate::same_value(&w, item) {
                 return Vec::new();
             }
             relayout = true;
@@ -169,7 +160,7 @@ pub(crate) fn take_text(d: &mut Dict, key: &str, version: u32) -> Option<String>
 }
 
 pub(crate) fn take_flag(d: &mut Dict, key: &str, version: u32) -> bool {
-    take_same(d, key, version, |v| matches!(v.as_num(), Some(Num::Int(1))).then_some(()), |_| Some(int(1))).is_some()
+    take_same(d, key, version, |v| crate::is_one(v).then_some(()), |_| Some(int(1))).is_some()
 }
 
 fn compact(items: Vec<Value>) -> Value {
@@ -291,9 +282,9 @@ fn read_poles(v: &Value) -> Option<Vec<SmartPole>> {
     d.entries
         .iter()
         .map(|(k, v)| {
-            let top = match v.as_num()? {
-                Num::Int(1) => false,
-                Num::Int(2) => true,
+            let top = match v.as_num() {
+                Some(Num::Int(2)) => true,
+                _ if crate::is_one(v) => false,
                 _ => return None,
             };
             Some(SmartPole { property: k.as_str().to_string(), top })
@@ -312,12 +303,14 @@ fn write_poles(poles: &[SmartPole]) -> Value {
 /// to n), the last one in the name, on the first axis; `Color n` or `Color *`. The reference app's
 /// other colour layer names, which glyphsLib does not read, give the other colour attributes:
 /// `Color` a full-colour layer, `iColor n` an sbix layer of n pixels per em, `svg` an svg layer.
+/// A number beyond the model's coordinate limit (a date in a backup's name, `[20240131]`) is not
+/// a coordinate or a rule.
 pub(crate) fn v2_attrs(name: &str) -> LayerAttrs {
     let mut a = LayerAttrs::default();
     if !name.contains(".background")
         && let (Some(open), Some(close)) = (name.find('{'), name.find('}'))
         && let Some(inner) = name.get(open + 1..close)
-        && let Some(c) = inner.split(',').map(|p| p.trim().parse::<f64>().ok().filter(|f| f.is_finite()).map(Some)).collect::<Option<Vec<_>>>()
+        && let Some(c) = inner.split(',').map(|p| p.trim().parse::<f64>().ok().filter(|f| in_range(*f)).map(Some)).collect::<Option<Vec<_>>>()
         && c.len() <= MAX_AXIS_VALUES
     {
         a.coordinates = c;
@@ -364,7 +357,7 @@ fn v2_bracket(name: &str) -> Option<(bool, f64)> {
         }
         let after = trimmed.get(digits.len()..)?.trim_start();
         if after.starts_with(']')
-            && let Ok(n) = digits.parse::<f64>()
+            && let Some(n) = digits.parse::<f64>().ok().filter(|n| in_range(*n))
         {
             found = Some((*b == b']', n));
         }
@@ -385,6 +378,9 @@ fn read_annotation(v: &Value, version: u32) -> Option<Annotation> {
         }
     } else if let Some(p) = take(&mut d, "pos") {
         (x, y) = as_pair(&p, "pos").ok()?;
+    }
+    if !(in_range(x) && in_range(y)) {
+        return None;
     }
     let angle = match take(&mut d, "angle") {
         Some(a) => number(&a)?,
@@ -452,12 +448,7 @@ pub(crate) fn read_image(v: &Value, version: u32) -> Option<Image> {
         if let Some(c) = take(&mut d, "crop") {
             i.crop = Some(read_crop_v2(c.as_str()?)?);
         }
-        if let Some(l) = take(&mut d, "locked") {
-            i.locked = l.as_str() == Some("1");
-            if !i.locked {
-                return None;
-            }
-        }
+        i.locked = take_same(&mut d, "locked", version, |v| crate::is_one(v).then_some(()), |_| Some(string("1"))).is_some();
     } else {
         let pair_or = |d: &mut Dict, k: &str, default: (f64, f64)| -> Option<(f64, f64)> {
             match take(d, k) {
@@ -724,7 +715,7 @@ pub(crate) fn take_layer_info(d: &mut Dict, version: u32, shapes: &Shapes) -> La
     if version == 2 {
         info.attrs = info.name.as_deref().map(v2_attrs).unwrap_or_default();
     } else {
-        info.attrs = take_relaid(d, "attr", version, |v| read_attrs(v, version), write_attrs).unwrap_or_default();
+        info.attrs = take_same(d, "attr", version, |v| read_attrs(v, version), write_attrs).unwrap_or_default();
         info.attrs.smart_poles = take_same(d, "partSelection", version, read_poles, |p: &Vec<SmartPole>| Some(write_poles(p))).unwrap_or_default();
     }
     info.vert_width = take_same(d, "vertWidth", version, number, |v| num(*v, "vertWidth").ok());

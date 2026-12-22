@@ -6,7 +6,7 @@
 //! subtables (platform 0, formats 4 and 12) are read, as the oracle reads them.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::glyphdata::GlyphData;
 use read_fonts::TableProvider;
@@ -14,7 +14,7 @@ use read_fonts::tables::cmap::{CmapSubtable, PlatformId};
 use read_fonts::tables::post::Post;
 use read_fonts::types::{GlyphId16, Version16Dot16};
 
-use crate::limits::MAX_CODE_POINTS;
+use crate::limits::{MAX_CODE_POINTS, MAX_TTX_CMAP_ENTRIES};
 use crate::{Result, TablesError};
 
 /// The names of the standard Macintosh glyph set that `post` version 2 indices below this refer
@@ -29,7 +29,7 @@ pub(super) struct NameMap {
 impl NameMap {
     pub(super) fn from_font<'a>(font: &impl TableProvider<'a>) -> Result<Self> {
         let num_glyphs = font.maxp().map_err(|_| TablesError::MissingTable("maxp".into()))?.num_glyphs();
-        let reverse = reverse_cmap(font);
+        let reverse = reverse_cmap(font)?;
         let post = font.post().ok().map(PostNames::new);
         let glyph_data = GlyphData::new().ok();
         let mut names = Vec::with_capacity(usize::from(num_glyphs).max(1));
@@ -71,27 +71,35 @@ fn aglfn_name(data: Option<&GlyphData>, c: char) -> Option<String> {
     data?.aglfn_name(u32::from(c)).map(str::to_string)
 }
 
-/// Glyph id to the lowest code point mapped to it by the Unicode-platform subtables.
-fn reverse_cmap<'a>(font: &impl TableProvider<'a>) -> HashMap<GlyphId16, u32> {
+/// Glyph id to the lowest code point mapped to it by the Unicode-platform subtables. A subtable
+/// that several records share is read once, and all of them within [`MAX_TTX_CMAP_ENTRIES`].
+fn reverse_cmap<'a>(font: &impl TableProvider<'a>) -> Result<HashMap<GlyphId16, u32>> {
     let mut reverse: HashMap<GlyphId16, u32> = HashMap::new();
-    let Ok(cmap) = font.cmap() else { return reverse };
+    let Ok(cmap) = font.cmap() else { return Ok(reverse) };
+    let mut read = HashSet::new();
+    let mut entries = 0usize;
     let data = cmap.offset_data();
     let mut add = |cp: u32, gid: GlyphId16| {
         let slot = reverse.entry(gid).or_insert(cp);
         *slot = cp.min(*slot);
     };
     for record in cmap.encoding_records().iter().filter(|r| r.platform_id() == PlatformId::Unicode) {
+        if !read.insert(record.subtable_offset().to_u32()) {
+            continue;
+        }
         let Ok(subtable) = record.subtable(data) else { continue };
         match subtable {
             CmapSubtable::Format4(sub) => {
-                for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
+                for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
+                    entries = entries.saturating_add(1);
                     if let Ok(gid) = GlyphId16::try_from(gid) {
                         add(cp, gid);
                     }
                 }
             }
             CmapSubtable::Format12(sub) => {
-                for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
+                for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
+                    entries = entries.saturating_add(1);
                     if let Ok(gid) = GlyphId16::try_from(gid) {
                         add(cp, gid);
                     }
@@ -99,18 +107,22 @@ fn reverse_cmap<'a>(font: &impl TableProvider<'a>) -> HashMap<GlyphId16, u32> {
             }
             _ => {}
         }
+        if entries > MAX_TTX_CMAP_ENTRIES {
+            return Err(TablesError::TooLarge { what: "the number of cmap mappings", limit: MAX_TTX_CMAP_ENTRIES });
+        }
     }
-    reverse
+    Ok(reverse)
 }
 
-/// The names of a `post` table, with the version 2 strings read once.
-struct PostNames<'a> {
+/// The names of a `post` table, with the version 2 strings read once: read-fonts finds each string
+/// by walking those before it, which takes seconds on a font of 65,535 named glyphs.
+pub(crate) struct PostNames<'a> {
     post: Post<'a>,
     strings: Vec<Option<&'a str>>,
 }
 
 impl<'a> PostNames<'a> {
-    fn new(post: Post<'a>) -> Self {
+    pub(crate) fn new(post: Post<'a>) -> Self {
         let mut strings = Vec::new();
         if post.version() == Version16Dot16::VERSION_2_0 {
             let bytes = post.offset_data().as_bytes().get(post.string_data_byte_range()).unwrap_or_default();
@@ -129,7 +141,7 @@ impl<'a> PostNames<'a> {
         PostNames { post, strings }
     }
 
-    fn name(&self, gid: GlyphId16) -> Option<&'a str> {
+    pub(crate) fn name(&self, gid: GlyphId16) -> Option<&'a str> {
         let version = self.post.version();
         if version == Version16Dot16::VERSION_1_0 {
             return self.post.glyph_name(gid);

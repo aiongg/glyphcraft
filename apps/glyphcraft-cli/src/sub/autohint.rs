@@ -2,6 +2,8 @@
 //! opens in a session of its own, `autohint.ps.run` (or `autohint.tt.run` for TrueType work)
 //! stores the hints on the master layers, and the document is saved to the output. The options
 //! are the reference tool's; those the autohinter does not offer yet are refused, never ignored.
+//! A compiled font is not opened as a document: `autohint.ps.runFont` hints its charstrings,
+//! `autohint.tt.runFont` its TrueType outlines.
 //! With --reference the inputs are hinted compatibly with a reference source (`autohint.ps.referenceFont`).
 //! Override sets come from `--fontinfo-file`, else from a file named `fontinfo` beside each input,
 //! as the reference reads them for each font.
@@ -31,14 +33,19 @@ const USAGE: &str = "\
       the masters of one glyph hinted together. Override sets in a file named fontinfo beside
       an input apply unless --ignore-fontinfo or --fontinfo-file. With --tt-options or --tt-control the TrueType
       autohinter stores its instructions on the main master instead. Layers that already have
-      hints are left alone unless --all. Each output is INPUT.autohinted.EXT unless -o (one
+      hints are left alone unless --all; with --write-layer, so are glyphs that layer already
+      holds hints for, made for the outline they have. Each output is INPUT.autohinted.EXT unless -o (one
       per input, comma-separated), --output-dir or --in-place says otherwise. In a compiled
       CFF or CFF2 font (OTF) every glyph's charstring is hinted again, as with --all, and the
       font is written with its other tables unchanged; in a variable CFF2 font the masters of
-      each glyph are hinted together and the stems written as blends. In a CFF font the overlap
-      options change its hints, never its outlines; a CFF2 font refuses them. A compiled
-      TrueType font can only be analysed
-      (--report-only): to hint one, autohint its source, or export it with autohinting on.
+      each glyph are hinted together and the stems written as blends, by default as if their
+      overlapping contours were merged. A bare CFF table or a Type 1 font is hinted the same way
+      and written as a bare CFF table (INPUT.autohinted.cff for Type 1, which is not written).
+      The overlap options change the hints of a compiled CFF or CFF2 font, never its outlines;
+      --allow-changes writes the contour order and straightened curves of a CFF font. A compiled
+      static TrueType font gets new glyph programs, cvt, fpgm, prep and gasp on its own points,
+      from the TrueType autohinter with --tt-options and --tt-control; its other tables are
+      unchanged, and existing hints are replaced, as with --all. A variable TrueType font is refused.
   glyphcraft-cli autohint INPUT --print-list-fddict | --print-all-fddict [--fontinfo-file FILE]
       List the zone-and-stem sets in effect and the glyphs each one hints, without hinting.
 ";
@@ -74,7 +81,12 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to hint from FILE (comma or whitespace separated)"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "hint every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to hint from FILE"),
-    OptSpec::switch("all", false, "also hint layers that already have hints, replacing them").short('a'),
+    OptSpec::switch(
+        "all",
+        false,
+        "also hint layers that already have hints, replacing them, and glyphs whose hints on the --write-layer layer are up to date",
+    )
+    .short('a'),
     OptSpec::value(
         "reference",
         "FONT",
@@ -94,12 +106,13 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("force-overlap", false, "account for overlaps in every glyph"),
     OptSpec::switch("force-no-overlap", false, "account for overlaps in no glyph (default: those hinted in several masters)"),
     OptSpec::switch("loose-overlap-mapping", false, "match the overlap-free outline to the original loosely"),
-    OptSpec::switch("write-to-default-layer", false, "write the hints to the default layer, where they always go").short('w'),
+    OptSpec::switch("write-to-default-layer", false, "write the hints to the default layer, where they go unless --write-layer names another")
+        .short('w'),
     OptSpec::switch("keep-conflicts", false, "keep a stem whose order against another changes between masters").short('k'),
     OptSpec::switch(
         "allow-changes",
         false,
-        "let the autohinter reorder contours and straighten nearly straight curves while it works (outlines are kept)",
+        "let the autohinter straighten nearly straight curves and, in a compiled CFF font, reorder contours (a source keeps its outlines)",
     )
     .short('c'),
     OptSpec::switch("report-only", false, "hint and report without writing anything"),
@@ -160,7 +173,7 @@ struct Done {
     output: Option<String>,
     written: bool,
     hinter: Hinter,
-    /// A compiled font whose charstrings were hinted (`autohint.ps.runFont`), not a source.
+    /// A compiled font (`autohint.ps.runFont`, `autohint.tt.runFont`), not a source.
     compiled: bool,
     result: Value,
 }
@@ -242,10 +255,6 @@ pub(super) fn set_verbosity(parsed: &Parsed) {
 /// `stems`' own --jobs.
 pub(super) fn jobs(parsed: &Parsed) -> Result<usize, Failure> {
     parsed.value("jobs").map_or(Ok(1), str::parse::<usize>).map_err(|_| usage("--jobs needs a number"))
-}
-
-pub(super) fn not_built(option: &str) -> Failure {
-    Failure::Failed(format!("--{option} is not built yet"))
 }
 
 /// `--reference`: the inputs hinted compatibly with the reference source (`autohint.ps.referenceFont`).
@@ -336,12 +345,34 @@ fn given(parsed: &Parsed, name: &str) -> bool {
     parsed.switch(name) || parsed.value(name).is_some() || !parsed.list(name).is_empty()
 }
 
-/// The combinations the reference refuses: more than one option of the overlap group, and
-/// --allow-changes with --report-only.
-fn refuse_conflicts(parsed: &Parsed) -> Outcome {
+/// Refuses more than one option of the overlap group, as the reference does.
+pub(super) fn refuse_overlap_conflicts(parsed: &Parsed) -> Outcome {
     let overlap: Vec<&str> = OVERLAP_OPTIONS.into_iter().filter(|name| given(parsed, name)).collect();
     if overlap.len() > 1 {
         return Err(usage(format!("give one of --{}", overlap.join(", --"))));
+    }
+    Ok(())
+}
+
+/// The engine parameters of the overlap switches; an overlap list resolves against each input.
+pub(super) fn overlap_params(parsed: &Parsed, params: &mut Map<String, Value>) {
+    params.insert("looseOverlapMapping".into(), json!(parsed.switch("loose-overlap-mapping")));
+    let overlap = if parsed.switch("force-overlap") {
+        "all"
+    } else if parsed.switch("force-no-overlap") {
+        "none"
+    } else {
+        "auto"
+    };
+    params.insert("overlap".into(), json!(overlap));
+}
+
+/// The combinations the reference refuses: more than one option of the overlap group, and
+/// --allow-changes with --report-only.
+fn refuse_conflicts(parsed: &Parsed) -> Outcome {
+    refuse_overlap_conflicts(parsed)?;
+    if parsed.switch("write-to-default-layer") && io::write_layer().is_some() {
+        return Err(usage("--write-to-default-layer and --write-layer name two layers for the hints: give one"));
     }
     if parsed.switch("allow-changes") && parsed.switch("report-only") {
         return Err(usage("--allow-changes changes what is written, and --report-only writes nothing: give one"));
@@ -350,10 +381,14 @@ fn refuse_conflicts(parsed: &Parsed) -> Outcome {
 }
 
 /// The TrueType autohinter when its options or control instructions are given, or when the
-/// first input is a compiled TrueType font; the PostScript one otherwise.
+/// first input is a compiled font with TrueType outlines; the PostScript one otherwise.
 fn choose_hinter(parsed: &Parsed) -> Result<Hinter, Failure> {
     let tt_options = parsed.value("tt-options").is_some() || parsed.value("tt-control").is_some();
-    let tt_input = parsed.positional.first().is_some_and(|p| is_truetype_font(Path::new(p)));
+    let face = parsed.value("face");
+    let tt_input = parsed
+        .positional
+        .first()
+        .is_some_and(|p| is_truetype_font(Path::new(p)) || compiled_outlines(p, face).is_some_and(|c| c.hinter == Hinter::TrueType));
     if !(tt_options || tt_input) {
         return Ok(Hinter::PostScript);
     }
@@ -385,17 +420,55 @@ fn is_truetype_font(path: &Path) -> bool {
     tag == [0, 1, 0, 0] || tag == b"true"
 }
 
-/// Whether `input` is a compiled font with a `CFF ` or `CFF2` table (plain, in WOFF or WOFF2, or
-/// the collection member `face`), whose charstrings `autohint.ps.runFont` hints. A source is not.
-fn has_cff_table(input: &str, face: Option<&str>) -> bool {
+/// The first four bytes of the file at `path`; zeros when it cannot be read.
+fn magic(path: &Path) -> [u8; 4] {
+    use std::io::Read as _;
+    let mut head = [0u8; 4];
+    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
+    if read.is_err() { [0; 4] } else { head }
+}
+
+/// A Type 1 font (PFA or PFB), by its first bytes.
+fn is_type1_font(path: &Path) -> bool {
+    matches!(magic(path), [b'%', b'!', ..] | [0x80, 1, ..])
+}
+
+/// A bare CFF table or a Type 1 font, by its first bytes.
+fn is_font_program(path: &Path) -> bool {
+    matches!(magic(path), [1, 0, 4..=u8::MAX, 1..=4]) || is_type1_font(path)
+}
+
+/// The outlines of a compiled font.
+struct Compiled {
+    /// The autohinter that takes them: PostScript with a `CFF ` or `CFF2` table, TrueType with a
+    /// `glyf` table.
+    hinter: Hinter,
+    variable: bool,
+}
+
+/// The outlines of the compiled font `input` (plain, in WOFF or WOFF2, or the collection member
+/// `face`), or of a bare CFF table or a Type 1 font. `None` for a source, and for a file that is
+/// no font.
+fn compiled_outlines(input: &str, face: Option<&str>) -> Option<Compiled> {
+    if is_font_program(Path::new(input)) {
+        return Some(Compiled { hinter: Hinter::PostScript, variable: false });
+    }
     let mut params = Map::new();
     params.insert("font".into(), json!(input));
     if let Some(n) = face.and_then(|f| f.parse::<u32>().ok()) {
         params.insert("face".into(), json!(n));
     }
-    let Ok(listed) = Session::new().execute("tables.list", &Value::Object(params)) else { return false };
-    let is_cff = |t: &Value| t.get("tag").and_then(Value::as_str).is_some_and(|tag| matches!(tag.trim_end(), "CFF" | "CFF2"));
-    listed.pointer("/faces/0/tables").and_then(Value::as_array).is_some_and(|tables| tables.iter().any(is_cff))
+    let listed = Session::new().execute("tables.list", &Value::Object(params)).ok()?;
+    let tables = listed.pointer("/faces/0/tables").and_then(Value::as_array)?;
+    let has = |tags: &[&str]| tables.iter().filter_map(|t| t.get("tag").and_then(Value::as_str)).any(|tag| tags.contains(&tag.trim_end()));
+    let hinter = if has(&["CFF", "CFF2"]) {
+        Hinter::PostScript
+    } else if has(&["glyf"]) {
+        Hinter::TrueType
+    } else {
+        return None;
+    };
+    Some(Compiled { hinter, variable: has(&["fvar", "gvar"]) })
 }
 
 /// The engine parameters every input shares.
@@ -409,17 +482,9 @@ fn hint_params(parsed: &Parsed, hinter: Hinter) -> Result<Map<String, Value>, Fa
             params.insert("allowChanges".into(), json!(parsed.switch("allow-changes")));
             params.insert("keepConflicts".into(), json!(parsed.switch("keep-conflicts")));
             params.insert("decimal".into(), json!(parsed.switch("decimal")));
-            params.insert("looseOverlapMapping".into(), json!(parsed.switch("loose-overlap-mapping")));
+            overlap_params(parsed, &mut params);
             // -v prints the autohinter's near misses, as the reference's verbose log does.
             params.insert("verbose".into(), json!(parsed.switch("verbose")));
-            let overlap = if parsed.switch("force-overlap") {
-                "all"
-            } else if parsed.switch("force-no-overlap") {
-                "none"
-            } else {
-                "auto"
-            };
-            params.insert("overlap".into(), json!(overlap));
             if let Some(text) = parsed.value("max-segments") {
                 let n: u32 = text.parse().map_err(|_| usage(format!("--max-segments takes a whole number, not `{text}`")))?;
                 params.insert("maxSegments".into(), json!(n));
@@ -451,7 +516,9 @@ pub(super) fn target(parsed: &Parsed, input: &str, named: Option<&str>, suffix: 
         Some(o) => PathBuf::from(o),
         None => {
             let stem = input_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "output".into());
-            let name = match input_path.extension() {
+            // A Type 1 font is read, not written: its hinted outlines are a bare CFF table.
+            let extension = if is_type1_font(input_path) { Some(std::ffi::OsStr::new("cff")) } else { input_path.extension() };
+            let name = match extension {
                 Some(ext) => format!("{stem}{suffix}.{}", ext.to_string_lossy()),
                 None => format!("{stem}{suffix}"),
             };
@@ -543,8 +610,20 @@ fn hint_one(
     extra: &Extra,
     write: bool,
 ) -> Result<Done, Failure> {
-    if hinter == Hinter::PostScript && has_cff_table(input, parsed.value("face")) {
-        return hint_compiled(parsed, input, target, shared, extra, write);
+    if let Some(font) = compiled_outlines(input, parsed.value("face")) {
+        // A variable TrueType font cannot be written, but its default instance can be analysed.
+        let analysed = !write && font.variable && font.hinter == Hinter::TrueType;
+        if font.hinter == hinter && !analysed {
+            return hint_compiled(parsed, input, target, hinter, shared, extra, write);
+        }
+        if write {
+            return Err(Failure::Input(match font.hinter {
+                Hinter::TrueType => {
+                    format!("{input} has TrueType outlines, and the PostScript autohinter runs on these inputs: hint it in a run of its own")
+                }
+                Hinter::PostScript => format!("{input} has PostScript outlines, which the TrueType autohinter does not hint"),
+            }));
+        }
     }
     let output = match target {
         Target::InPlace => input.to_string(),
@@ -556,9 +635,7 @@ fn hint_one(
     let mut session = Session::new();
     let opened = open(&mut session, input, parsed.value("face"))?;
     if write && opened.get("viewOnly").and_then(Value::as_bool) == Some(true) {
-        return Err(Failure::Input(format!(
-            "{input} is a compiled font, which autohint can only analyse (--report-only): autohint its source, or export the source with autohinting on"
-        )));
+        return Err(Failure::Input(format!("{input} opens view-only, so autohint can only analyse it (--report-only): autohint its source")));
     }
     let mut params = shared.clone();
     if let Some(sel) = extra.selection {
@@ -572,6 +649,9 @@ fn hint_one(
     if let Some(text) = extra.fontinfo.map(|f| f.text_for(input)).transpose()?.flatten() {
         params.insert("fontinfo".into(), json!(text));
     }
+    if let Some(layer) = io::write_layer().filter(|_| hinter == Hinter::PostScript) {
+        params.insert("writeLayer".into(), json!(layer));
+    }
     let result = execute(&mut session, hinter.command(), &Value::Object(params))?;
     if !write {
         return Ok(Done { input: input.to_string(), output: Some(output), written: false, hinter, compiled: false, result });
@@ -580,20 +660,37 @@ fn hint_one(
     Ok(Done { input: input.to_string(), output: Some(output), written: true, hinter, compiled: false, result })
 }
 
-/// Hints the charstrings of the compiled CFF font `input` with `autohint.ps.runFont`, which writes
-/// the font to `target` with its other tables unchanged. As otfautohint does for a compiled font,
-/// every glyph is hinted again whatever --all says, and the overlap options pick the glyphs
-/// hinted against their overlap-free outline (a compiled font has one master, so without them
-/// none is).
-fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<String, Value>, extra: &Extra, write: bool) -> Result<Done, Failure> {
+/// Hints the compiled font `input`, whose outlines are `hinter`'s, with `autohint.ps.runFont` or
+/// `autohint.tt.runFont`, which writes the font to `target` with its other tables unchanged. As
+/// otfautohint does for a compiled font, every glyph is hinted again whatever --all says, and the
+/// overlap options pick the glyphs hinted against their overlap-free outline (without them, those
+/// with several masters in a CFF2 font and none in a CFF font, which has one master).
+fn hint_compiled(
+    parsed: &Parsed,
+    input: &str,
+    target: &Target,
+    hinter: Hinter,
+    shared: &Map<String, Value>,
+    extra: &Extra,
+    write: bool,
+) -> Result<Done, Failure> {
+    let (command, keys): (&str, &[&str]) = match hinter {
+        Hinter::PostScript => (
+            "autohint.ps.runFont",
+            &["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"],
+        ),
+        Hinter::TrueType => ("autohint.tt.runFont", &["options", "controlInstructions"]),
+    };
     let mut params = Map::new();
-    for key in ["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"] {
-        if let Some(v) = shared.get(key) {
-            params.insert(key.into(), v.clone());
+    for key in keys {
+        if let Some(v) = shared.get(*key) {
+            params.insert((*key).into(), v.clone());
         }
     }
     params.insert("font".into(), json!(input));
-    params.insert("hintAll".into(), json!(true));
+    if hinter == Hinter::PostScript {
+        params.insert("hintAll".into(), json!(true));
+    }
     if let Some(face) = parsed.value("face") {
         let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;
         params.insert("face".into(), json!(n));
@@ -621,9 +718,9 @@ fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<Str
     params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     params.insert("dryRun".into(), json!(!write));
     let mut session = Session::new();
-    let result = execute(&mut session, "autohint.ps.runFont", &Value::Object(params))?;
+    let result = execute(&mut session, command, &Value::Object(params))?;
     let output = result.get("output").and_then(Value::as_str).map(str::to_string);
-    Ok(Done { input: input.to_string(), output, written: write, hinter: Hinter::PostScript, compiled: true, result })
+    Ok(Done { input: input.to_string(), output, written: write, hinter, compiled: true, result })
 }
 
 /// Saves the session's document to `target`, making the output's folder when it is missing.
@@ -832,32 +929,14 @@ impl Selection {
     }
 
     /// The glyphs `--overlap-glyphs` or `--overlaps-file` names, if either is given (the two
-    /// exclude each other, see [`refuse_conflicts`]).
-    fn overlaps(parsed: &Parsed) -> Result<Option<Selection>, Failure> {
+    /// exclude each other, see [`refuse_overlap_conflicts`]).
+    pub(super) fn overlaps(parsed: &Parsed) -> Result<Option<Selection>, Failure> {
         let entries = match parsed.value("overlaps-file") {
             Some(file) => read_entries(file)?,
             None if !parsed.list("overlap-glyphs").is_empty() => parsed.list("overlap-glyphs").to_vec(),
             None => return Ok(None),
         };
         Ok(Some(Selection { exclude: false, entries }))
-    }
-
-    /// The glyph names the selection resolves to in `order` (a font's glyph order): the entries
-    /// in the order given without repeats, or for an exclusion every other glyph in glyph
-    /// order. Entries the font cannot resolve are reported for `input` and left out.
-    pub(super) fn names_in(&self, order: &[String], input: &str) -> Vec<String> {
-        let (names, unresolved) = resolve_entries(&self.entries, order);
-        for warning in unresolved.iter().take(MAX_SELECTOR_WARNINGS) {
-            warn(&format!("{input}: {warning}"));
-        }
-        if unresolved.len() > MAX_SELECTOR_WARNINGS {
-            warn(&format!("{input}: {} more glyph selector entries not in the font", unresolved.len() - MAX_SELECTOR_WARNINGS));
-        }
-        if !self.exclude {
-            return names;
-        }
-        let excluded: std::collections::HashSet<&str> = names.iter().map(String::as_str).collect();
-        order.iter().filter(|n| !excluded.contains(n.as_str())).cloned().collect()
     }
 
     /// The parameter (`glyphs` or `excludeGlyphs`) and the glyph names the selection resolves
@@ -1004,6 +1083,7 @@ mod tests {
         // Built options get past the checks to the missing input.
         assert_eq!(code(&["/nonexistent/in.ufo", "--keep-conflicts", "--decimal", "--allow-changes", "-w", "--force-overlap"]), 3);
         assert_eq!(code(&["/nonexistent/in.ufo", "--write-layer", "processed"]), 3, "a layer to write to is built");
+        assert_eq!(code(&["/nonexistent/in.ufo", "-w", "--write-layer", "processed"]), 2, "two layers for the hints");
     }
 
     #[test]

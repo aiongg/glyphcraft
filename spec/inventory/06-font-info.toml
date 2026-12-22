@@ -673,7 +673,7 @@ ref = "Font Info › Font › Units per Em"
 status = "handbook"
 notes = "Documented, not yet observed. The same scaling serves the Scale to UPM parameter at export (M7 plan § 4: M7.4)."
 guesses = [
-  "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like); metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.",
+  "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like; a value for one script such as `greek: 705` keeps its script); metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.",
   "Scaled coordinates are rounded to the font's grid (none when the grid spacing is 0), and a scale that would put a coordinate beyond ±32768 is refused; the reference app settles the rounding.",
   "A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.",
   "Shapes the model keeps as stored (shape groups, quartic, Hobby and spiral paths) are scaled in their stored form: the first two numbers of each node, `pos`, the offset of `transform`, numeric stroke widths and the same keys in nested shapes; one whose data does not read keeps its size and is named in the warnings. The reference app on a font with a quartic path and a shape group settles it.",
@@ -699,7 +699,7 @@ milestone = "M7"
 summary = "Two custom parameters change the UPM of exported files only: Scale to UPM on an instance rescales outlines and metrics to the new value, while unitsPerEm changes the value without scaling anything."
 ref = "Font Info › Font › Units per Em"
 status = "handbook"
-notes = "Documented, not yet observed. The unitsPerEm parameter is read by the compiler since M2; Scale to UPM is M7.4."
+notes = "Documented, not yet observed. The compiler reads the unitsPerEm parameter for head and the CFF FontMatrix; Scale to UPM is M7.4."
 
 [[command]]
 id = "font.info.stepVersion"
@@ -819,10 +819,10 @@ milestone = "M9"
 summary = "Changes the name, the four-character tag or the Hidden flag of an axis. Choosing one of the predefined names also sets the matching tag."
 ref = "Font Info › Font › Axes"
 status = "handbook"
-notes = "Documented, not yet observed. The Axis Location and Virtual Master parameters name axes by name and the Axis Mappings parameter by tag, so their entries follow a rename or a new tag in the same step."
+notes = "Documented, not yet observed. The Axis Location and Virtual Master parameters name axes by name and the Axis Mappings parameter and the font's cross-axis mappings by tag, so their entries follow a rename or a new tag in the same step. So do the conditions of a designspace's rules and its axis subsets (by name), and Elidable STAT Axis Value Name, Style Name as STAT entry, cross-axis mappings, interpolation curves of nodes, component locations and ignored audit results (by tag). When two axes share the name or tag, what is keyed by it stays with the other axis. Feature code that names the tag is listed in the warnings and not changed."
 guesses = [
   "A tag must be one to four printable ASCII characters not starting with a space; a longer one is refused by the command, while a source's longer tag is kept and exports its first four characters. Settle by typing a five-character tag in the reference app's axis tag field.",
-  "Renaming an axis renames its entries in every Axis Location and Virtual Master parameter, and a new tag renames its Axis Mappings entry; settle by renaming an axis in a font with those parameters in the reference app and saving.",
+  "Renaming an axis renames its entries in every Axis Location and Virtual Master parameter, and a new tag renames everything keyed by the tag (Axis Mappings, the two STAT parameters, interpolation curves); feature code keeps the old tag. Settle by renaming an axis in a font with those parameters in the reference app and saving.",
 ]
 
 [[command]]
@@ -840,6 +840,9 @@ status = "handbook"
 guesses = [
   "Removing an axis drops its coordinate from every master, instance, virtual master, intermediate layer and alternate range; an alternate range that becomes empty on every axis stays an alternate layer `[]`. Settle in the reference app.",
   "The removed axis's entries in Axis Location, Virtual Master and Axis Mappings are dropped, and a parameter left without entries is removed; settle by removing an axis in a font with those parameters in the reference app and saving.",
+  "The removed axis's value goes from Local Interpolation, its STAT parameters are removed, and its interpolation curves and component locations are dropped; settle by removing an axis in a font with those in the reference app and saving.",
+  "A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.",
+  "The removed axis is dropped from both sides of every cross-axis mapping, and a mapping left without an input or an output goes.",
 ]
 observe = [
   "In F2 (special layers) with a second axis added, remove that axis: note the intermediate layer's coordinates and the alternate layers' ranges afterwards.",
@@ -1066,7 +1069,7 @@ ref = "Font Info › Font › Custom Parameters"
 status = "inferred"
 notes = "`enabled` is the row's checkbox (customParameters.enableCheckbox); the value is checked against the catalogue's kind for the name. `index` picks one of several rows of the same name. M7 plan § 4: M7.2. M7.21: the value lists, syntaxes and ranges of `crates/fontinfo/src/syntax.rs` apply as for add, and a refused value changes nothing; a value naming a missing master or palette is kept and listed under `warnings`. M7.31: `addMissing` adds the row to the targets that lack it."
 guesses = [
-  "A value is checked against the catalogue's kind before it is stored, and an unknown name is refused rather than stored as is; editing a row in the running app's Font Info would settle it.",
+  "A value is checked against the catalogue's kind before it is stored, and the value of an unknown name only against the size limits; editing a row in the running app's Font Info would settle it.",
 ]
 observe = [
   "In font A (m7-one), set Get Hints From Master to a name no master has: note whether the value is refused, kept, or kept with a warning, and where the message shows.",
@@ -1093,7 +1096,7 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution since M2 (font, then master, then instance values of the same name). M7 plan § 4: M7.2 (test)."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test)."
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"
@@ -1149,12 +1152,12 @@ kind = "engine"
 params = "{}"
 area = "interpolation"
 milestone = "M7"
-summary = "Returns the masters in list order with id, name, icon and axis coordinates."
+summary = "Returns the masters in list order with id, name, icon, axis coordinates and the colours each is displayed in: the Master Color, Master Background Color and Master Stroke Color parameters and their Dark forms."
 ref = "Font Info › Masters › Managing Masters"
 status = "inferred"
 notes = "M7 plan § 4: M7.5."
 guesses = [
-  "The list gives id, name, icon and axis coordinates only, our choice of the fields a script needs to pick a master; the reference app's scripting access to masters would settle it.",
+  "The list gives id, name, icon, axis coordinates and display colours only, our choice of the fields a script needs to pick a master; the reference app's scripting access to masters would settle it.",
 ]
 
 [[command]]
@@ -1186,7 +1189,10 @@ milestone = "M7"
 summary = "Writes properties of one or several masters in one step; with several masters each given property is set to the same value on all of them, as editing a multi-selection in the Masters tab does."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
+notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
+guesses = [
+  "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
+]
 
 [[command]]
 id = "font.master.add"
@@ -1281,7 +1287,7 @@ ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
 notes = "Documented, not yet observed. Removing the last master is refused (the file format needs one). M7 plan § 4: M7.5."
 guesses = [
-  "Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Link Metrics With Master, Get Hints From Master, Variable Font Origin) stay and the command's result names them in a warning; removing such a master in the reference app settles both.",
+  "Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Disable Masters, Link Metrics With Master, Get Hints From Master, Variable Font Origin, Variation Font Origin) stay, as do components pinned to it, and the command's result names them in a warning; removing such a master in the reference app settles both.",
   "An instance's manual interpolation weight for a removed master is dropped with it; removing a master an instance with manual interpolation uses in the reference app settles it.",
 ]
 observe = [
@@ -1666,7 +1672,7 @@ milestone = "M7"
 summary = "The master's italic angle feeds the sidebearing calculation, the alignment of anchors between selected nodes and every transformation that offers to respect the italic angle."
 ref = "Font Info › Masters › Metrics & Alignment Zones"
 status = "handbook"
-notes = "Documented, not yet observed. Spacing (M5), Align Selection (M3) and the transformations (M3) read the master's italic angle already. M7 plan § 4: M7.6 (test that editing the angle changes them)."
+notes = "Documented, not yet observed. Sidebearings, anchor alignment, the slant-aware filters and the measurement queries read the master's italic angle, or the glyph's script's `italicAngle` entry. M7 plan § 4: M7.6 (test that editing the angle changes them)."
 
 [[behavior]]
 id = "fontInfo.metrics.scopeHidesLine"
@@ -2437,7 +2443,7 @@ ref = "Font Info › Exports › Style Linking"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.7 (test over the compiled name tables of two linked instances). The message comes from glyphcraft_fontinfo::warnings (M7.23): the linking commands return it, and font.instance.list, font.instance.get and font.info.get list it under `warnings` with field styleLinking, for the Exports tab to show under Style Linking. The Exports tab names the style-linked family, the exports linked in it and the entries that take the same style (M7.32)."
 guesses = [
-  "font.instance.setStyleLinking and font.instance.set link anyway but warn when the base instance named in the same file exports under another family name (its familyNames field); a base in another file is not checked. Linking two instances with different familyNames in the reference app settles whether it warns.",
+  "font.instance.setStyleLinking and font.instance.set link anyway but warn when every instance of the base's name in the same file exports under another family name (its familyNames field); a base in another file is not checked. Linking two instances with different familyNames in the reference app settles whether it warns.",
 ]
 
 [[behavior]]
@@ -3709,7 +3715,7 @@ milestone = "M8"
 summary = "Lists the matches of a query in the feature code: in one entry (in the editor's unsaved text when given) or in every entry in sidebar order, with each match's entry, byte range and line. The data behind the Features tab's find bar."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. A query; it changes nothing. The query is plain text unless `regex` is set; both run as one regular expression in time linear in the text, with the pattern's length (1,000 bytes) and compiled size (1 MB) capped. Matches of no characters are skipped; at most 10,000 are listed, with `truncated` set past that. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
+notes = "Not in the handbook. A query; it changes nothing. The query is plain text unless `regex` is set; both run as one regular expression in time linear in the text, with the pattern's length (1,000 bytes) and compiled size (1 MB) capped. Matches of no characters are skipped; at most 10,000 are listed, with `truncated` set past that. `name`, `index` or `code` without `kind` is refused. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
 guesses = [
   "The find options are Match Case, Whole Word and Regular Expression, case-insensitive by default; using the find bar of the reference app's feature editor would settle which exist.",
   "Whole Word keeps a match that no letter, digit, `_` or `.` touches, so `a` does not find the `a` of `a.sc`.",

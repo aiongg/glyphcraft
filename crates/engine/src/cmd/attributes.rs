@@ -5,6 +5,10 @@
 //! and the paths as a target object (`glyph`, `layer?`, `side?`, `shapes?`); without `shapes` it
 //! acts on every path of the layer. A command that a single listed path refuses changes nothing.
 //!
+//! A colour parameter is `"#RRGGBB"`, `"#RRGGBBAA"` or the palette form `{palette, alpha?}` the
+//! commands report, whose index must be a row of the palettes of the layer's master (65535, the
+//! text colour, is always accepted). The `resolved` hex a report adds is ignored when sent back.
+//!
 //! Gradient geometry is stored as the file format stores it, as fractions of the path's bounds
 //! (0,0 bottom left, 1,1 top right); `attributes.setGradientPosition` takes font units and
 //! converts them. A gradient replaces the fill colour without clearing it, so removing the
@@ -16,9 +20,12 @@
 use std::collections::HashSet;
 
 use glyphcraft_color::Rgba;
+use glyphcraft_color::palette::{self, FOREGROUND_INDEX};
 use glyphcraft_geom::{Point, Shape as _};
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Color, ColorStop, Dimension, Extend, Family, Gradient, GradientKind, Layer, MAX_GRADIENT_STOPS, Path, Shadow, ShapeAttrs};
+use glyphcraft_model::{
+    Color, ColorStop, Dimension, Extend, Family, Font, Gradient, GradientKind, Layer, MAX_GRADIENT_STOPS, Path, Shadow, ShapeAttrs,
+};
 use glyphcraft_pathops::MAX_STROKE_WIDTH;
 use serde_json::{Map, Value, json};
 
@@ -71,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stroke Color",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\"} set the stroke colour of the paths → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}} set the stroke colour of the paths → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_stroke_color
         ),
@@ -89,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Fill Color",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\"} set the solid fill of the paths. Refused when a path has a gradient, which replaces the fill → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}} set the solid fill of the paths. Refused when a path has a gradient, which replaces the fill → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_fill_color
         ),
@@ -107,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Gradient",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), type?: \"linear\" | \"radial\" | \"conic\" (default linear), stops?: [{offset: 0..1, color: \"#RRGGBBAA\"}] (2 to 256; default: the path's fill colour at 0 and the same colour fully transparent at 1), extend?: \"pad\" | \"repeat\" | \"reflect\" (default pad)} give the paths a gradient, which replaces their fill; a gradient they had is replaced. A new linear gradient runs from the left middle to the right middle of the path's bounds; a radial one is centred, from radius 0 to half the width; a conic one is centred and turns 360° → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`; gradient positions are fractions of the path's bounds)",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), type?: \"linear\" | \"radial\" | \"conic\" (default linear), stops?: [{offset: 0..1, color: \"#RRGGBBAA\" | {palette, alpha?}}] (2 to 256; default: the path's fill colour at 0 and the same colour fully transparent at 1), extend?: \"pad\" | \"repeat\" | \"reflect\" (default pad)} give the paths a gradient, which replaces their fill; a gradient they had is replaced. A new linear gradient runs from the left middle to the right middle of the path's bounds; a radial one is centred, from radius 0 to half the width; a conic one is centred and turns 360° → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`; gradient positions are fractions of the path's bounds)",
             has_doc,
             add_gradient
         ),
@@ -134,7 +141,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Gradient Stop",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), offset?: 0..1 (default: the middle of the widest gap between the path's stops, 0 and 1 counting as ends), color?: \"#RRGGBB\" | \"#RRGGBBAA\" (default: the gradient's colour at `offset`)} insert a colour stop into the gradient of each path, after the stops at the same offset. Refused when a path has no gradient or already has 256 stops → {glyph, layer, shapes, attributes, stops: [index] (the new stop's index, path by path)}",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), offset?: 0..1 (default: the middle of the widest gap between the path's stops, 0 and 1 counting as ends), color?: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?} (default: the gradient's colour at `offset`)} insert a colour stop into the gradient of each path, after the stops at the same offset. Refused when a path has no gradient or already has 256 stops → {glyph, layer, shapes, attributes, stops: [index] (the new stop's index, path by path)}",
             has_doc,
             add_gradient_stop
         ),
@@ -152,7 +159,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Stop Color",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stop: index, color?: \"#RRGGBB\" | \"#RRGGBBAA\", offset?: 0..1} recolour or move one colour stop of the gradient of each path; at least one of `color` and `offset`. A moved stop is placed after the stops at its new offset. Refused when a path has no gradient or no such stop → {glyph, layer, shapes, attributes, stops: [index] (the stop's index afterwards, path by path)}",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stop: index, color?: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}, offset?: 0..1} recolour or move one colour stop of the gradient of each path; at least one of `color` and `offset`. A moved stop is placed after the stops at its new offset. Refused when a path has no gradient or no such stop → {glyph, layer, shapes, attributes, stops: [index] (the stop's index afterwards, path by path)}",
             has_doc,
             set_gradient_stop_color
         ),
@@ -161,7 +168,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Stops",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stops: [{offset: 0..1, color: \"#RRGGBB\" | \"#RRGGBBAA\"}] (2 to 256)} replace the colour stops of the gradient of each path with `stops`, sorted by offset (stops at one offset keep their order), as one undo step: what a gradient bar edit that adds, removes, moves and recolours stops at once sends. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), stops: [{offset: 0..1, color: \"#RRGGBB\" | \"#RRGGBBAA\" | {palette, alpha?}}] (2 to 256)} replace the colour stops of the gradient of each path with `stops`, sorted by offset (stops at one offset keep their order), as one undo step: what a gradient bar edit that adds, removes, moves and recolours stops at once sends. Refused when a path has no gradient → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_gradient_stops
         ),
@@ -179,7 +186,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Attributes",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, shadow, innerShadow} (each the value every path has, or {mixed: true} when they differ; colours as the attribute commands report them), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path)} what the paths share: → {glyph, layer, shapes, shared: {fill, strokeWidth, strokeAlignment, strokeColor, gradient, gradientType, gradientStops, strokeTransparent, fillTransparent, shadow, innerShadow, patternImage} (each the value every path has, or {mixed: true} when they differ; colours as the attribute commands report them: \"#RRGGBBAA\", or {palette, alpha, resolved?} with `resolved` the hex palette 0 gives), anyGradient: whether some path has a gradient, attributes: [one entry per path as the attribute commands report it]}",
             has_doc,
             describe_paths
         ),
@@ -188,10 +195,28 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Attribute",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\", …} add a style to the paths. `gradient` takes the parameters of `attributes.addGradient`. `shadow` and `innerShadow` take blur?: number (font units, 0 to 10000), offset?: [x, y] (font units, within ±10000), color?: \"#RRGGBBAA\"; a new one is black at 50 % opacity with blur 10 and offset [10, −10], and given keys change an existing one. `patternImage` takes image?: path (a file reference). Shadows and pattern images are drawn by image export only and never written to a font → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\", …} add a style to the paths. `gradient` takes the parameters of `attributes.addGradient`. `shadow` and `innerShadow` take blur?: number (font units, 0 to 10000), offset?: [x, y] (font units, within ±10000), color?: \"#RRGGBBAA\" | {palette, alpha?}; a new one is black at 50 % opacity with blur 10 and offset [10, −10], and given keys change an existing one. `patternImage` takes image?: path (a file reference). Shadows and pattern images are drawn by image export only and never written to a font → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             add_attribute
         ).files(const { &[FileParam::read("image")] }),
+        cmd!(
+            "attributes.removeAttribute",
+            "Remove Attribute",
+            [],
+            None,
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\"} remove one added style from the paths; without its gradient a path shows its fill colour again. Refused when none of the paths has that attribute → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            has_doc,
+            remove_attribute
+        ),
+        cmd!(
+            "attributes.setGradientGeometry",
+            "Set Gradient Geometry",
+            [],
+            None,
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), startRadius?, endRadius? (radial: fractions of the path's width, 0 to 1000), angle? (radial: the rotation of the ellipse in degrees, within ±360), startAngle?, sweep? (conic: degrees, within ±360; `sweep` is what a report calls the conic `angle`)} set the radii and angles of the gradient of each path; at least one. Refused when a path has no gradient or one of another type → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            has_doc,
+            set_gradient_geometry
+        ),
     ];
     specs.into_iter().map(|c| c.targets(&[TargetKind::Layer, TargetKind::Shapes])).collect()
 }
@@ -226,19 +251,29 @@ pub fn has_gradient(attrs: &ShapeAttrs) -> bool {
     attrs.gradient.is_some() || attrs.extra.get(Family::Glyphs, GLYPHS_GRADIENT_KEY).is_some()
 }
 
-/// A colour as the commands report it: `#RRGGBBAA`, or `{palette, alpha}` for a palette entry.
-pub fn color_json(color: &Color) -> Value {
+/// A colour as the commands report it: `#RRGGBBAA`, or `{palette, alpha}` for a palette entry,
+/// with `resolved`, its hex in `base` (palette 0), when that palette has the row.
+pub fn color_json(color: &Color, base: &[Rgba]) -> Value {
     match color {
         Color::Rgba(c) => {
             let [r, g, b, a] = c.map(|v| if v.is_finite() { (v.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 });
             json!(Rgba::new(r, g, b, a).hex())
         }
-        Color::Palette { index, alpha } => json!({"palette": index, "alpha": alpha}),
+        Color::Palette { index, alpha } => {
+            let mut out = json!({"palette": index, "alpha": alpha});
+            if let (Some(entry), Value::Object(m)) = (base.get(usize::from(*index)), &mut out) {
+                let [r, g, b, a] = entry.to_f64();
+                let resolved = color_json(&Color::Rgba([r, g, b, a * alpha]), base);
+                m.insert("resolved".into(), resolved);
+            }
+            out
+        }
     }
 }
 
-/// The attributes of one path as the commands report them.
-pub fn describe(index: usize, attrs: &ShapeAttrs) -> Value {
+/// The attributes of one path as the commands report them; `base` is palette 0.
+pub fn describe(index: usize, attrs: &ShapeAttrs, base: &[Rgba]) -> Value {
+    let color_json = |c: &Color| color_json(c, base);
     let dimension = |d: &Option<Dimension>| match d {
         None => Value::Null,
         Some(Dimension::Number(n)) => json!(n),
@@ -264,7 +299,7 @@ pub fn describe(index: usize, attrs: &ShapeAttrs) -> Value {
             "color": attrs.stroke_color.as_ref().map(color_json),
             "transparent": attrs.stroke_color.as_ref().is_some_and(is_transparent),
         },
-        "gradient": attrs.gradient.as_ref().map(gradient_json),
+        "gradient": attrs.gradient.as_ref().map(|g| gradient_json(g, base)),
         "shadow": shadow(&attrs.shadow),
         "innerShadow": shadow(&attrs.shadow_in),
         "patternImage": pattern,
@@ -281,7 +316,7 @@ fn alignment_name(position: f64) -> &'static str {
     }
 }
 
-fn gradient_json(g: &Gradient) -> Value {
+fn gradient_json(g: &Gradient, base: &[Rgba]) -> Value {
     let point = |p: Point| json!([p.x, p.y]);
     let mut m = Map::new();
     match g.kind {
@@ -306,7 +341,7 @@ fn gradient_json(g: &Gradient) -> Value {
             m.insert("controlRadius".into(), json!(control_radius));
         }
     }
-    let stops: Vec<Value> = g.stops.iter().map(|s| json!({"offset": s.offset, "color": color_json(&s.color)})).collect();
+    let stops: Vec<Value> = g.stops.iter().map(|s| json!({"offset": s.offset, "color": color_json(&s.color, base)})).collect();
     m.insert("stops".into(), Value::Array(stops));
     m.insert("extend".into(), json!(extend_name(g.extend)));
     Value::Object(m)
@@ -389,11 +424,34 @@ fn edit_paths<T>(s: &mut Session, p: &Params, t: &Targets, label: &str, mut f: i
     })
 }
 
+/// Palette 0 of the palettes of `master`; empty when there is none or they cannot be read.
+fn base_palette(font: &Font, master: &str) -> Vec<Rgba> {
+    palette::read(font, Some(master)).ok().and_then(|p| p.palette(0).map(<[Rgba]>::to_vec)).unwrap_or_default()
+}
+
+/// Refuses a palette colour whose row the palettes of the target layer's master lack.
+fn check_rows<'a>(p: &Params, s: &Session, t: &Targets, colors: impl IntoIterator<Item = &'a Color>) -> Result<()> {
+    let mut used = colors.into_iter().filter_map(|c| match c {
+        Color::Palette { index, .. } if *index != FOREGROUND_INDEX => Some(*index),
+        _ => None,
+    });
+    let Some(first) = used.next() else { return Ok(()) };
+    let highest = used.fold(first, u16::max);
+    let font = s.font()?;
+    let r = t.resolve(font)?;
+    let rows = palette::read(font, Some(&r.layer.master)).map_err(|e| p.bad(e.to_string()))?.rows();
+    if usize::from(highest) >= rows {
+        return Err(p.bad(format!("the palettes have {rows} colours, so there is no colour {highest}")));
+    }
+    Ok(())
+}
+
 /// The command's result: the target and the attributes of every target path afterwards.
 fn report(s: &Session, t: &Targets) -> Result<Value> {
     let font = s.font()?;
     let r = t.resolve(font)?;
-    let attributes: Vec<Value> = t.shapes.iter().filter_map(|&i| r.parts.path(i).map(|path| describe(i, &path.info.attrs))).collect();
+    let base = base_palette(font, &r.layer.master);
+    let attributes: Vec<Value> = t.shapes.iter().filter_map(|&i| r.parts.path(i).map(|path| describe(i, &path.info.attrs, &base))).collect();
     Ok(json!({"glyph": t.glyph, "layer": t.layer, "shapes": t.shapes, "attributes": attributes}))
 }
 
@@ -405,11 +463,36 @@ fn report_with(s: &Session, t: &Targets, key: &str, value: Value) -> Result<Valu
     Ok(out)
 }
 
-/// `#RRGGBB` or `#RRGGBBAA` as an RGBA colour.
+/// What a colour parameter may be.
+const COLOR_FORMS: &str = "\"#RRGGBB\", \"#RRGGBBAA\" or {palette, alpha?}";
+
+/// `#RRGGBB` or `#RRGGBBAA` as an RGBA colour, or `{palette, alpha?}` as a palette entry. Whether
+/// the palettes have the row is checked by [`check_rows`], which knows the layer.
 fn parse_color(p: &Params, key: &str, v: &Value) -> Result<Color> {
-    let text = v.as_str().ok_or_else(|| p.bad(format!("`{key}` must be a colour \"#RRGGBB\" or \"#RRGGBBAA\", found {}", kind(v))))?;
-    let rgba = Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{key}` must be a colour \"#RRGGBB\" or \"#RRGGBBAA\", got \"{text}\"")))?;
-    Ok(Color::Rgba(rgba.to_f64()))
+    match v {
+        Value::String(text) => {
+            let rgba = Rgba::parse_hex(text).ok_or_else(|| p.bad(format!("`{key}` must be a colour {COLOR_FORMS}, got \"{text}\"")))?;
+            Ok(Color::Rgba(rgba.to_f64()))
+        }
+        Value::Object(o) => {
+            if let Some(other) = o.keys().find(|k| !matches!(k.as_str(), "palette" | "alpha" | "resolved")) {
+                return Err(p.bad(format!("`{key}` has an unknown key `{other}`: a palette colour is {{palette, alpha?}}")));
+            }
+            let index = o
+                .get("palette")
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or_else(|| p.bad(format!("`{key}.palette` must be a colour index from 0 to 65535")))?;
+            let alpha = match o.get("alpha") {
+                None => 1.0,
+                Some(a) => {
+                    a.as_f64().filter(|a| (0.0..=1.0).contains(a)).ok_or_else(|| p.bad(format!("`{key}.alpha` must be a number from 0 to 1")))?
+                }
+            };
+            Ok(Color::Palette { index, alpha })
+        }
+        other => Err(p.bad(format!("`{key}` must be a colour {COLOR_FORMS}, found {}", kind(other)))),
+    }
 }
 
 fn opt_color(p: &Params, key: &str) -> Result<Option<Color>> {
@@ -417,7 +500,7 @@ fn opt_color(p: &Params, key: &str) -> Result<Option<Color>> {
 }
 
 fn color(p: &Params, key: &str) -> Result<Color> {
-    opt_color(p, key)?.ok_or_else(|| p.bad(format!("`{key}` is required: \"#RRGGBB\" or \"#RRGGBBAA\"")))
+    opt_color(p, key)?.ok_or_else(|| p.bad(format!("`{key}` is required: {COLOR_FORMS}")))
 }
 
 fn check_offset(p: &Params, key: &str, offset: f64) -> Result<f64> {
@@ -564,6 +647,7 @@ fn set_stroke_color(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("attributes.setStrokeColor", value)?;
     let c = color(&p, "color")?;
     let t = targets(&p, s)?;
+    check_rows(&p, s, &t, [&c])?;
     edit_paths(s, &p, &t, "Set Stroke Color", |_, path| {
         path.info.attrs.stroke_color = Some(c);
         Ok(())
@@ -588,6 +672,7 @@ fn set_fill_color(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("attributes.setFillColor", value)?;
     let c = color(&p, "color")?;
     let t = targets(&p, s)?;
+    check_rows(&p, s, &t, [&c])?;
     edit_paths(s, &p, &t, "Set Fill Color", |i, path| {
         refuse_gradient(&p, i, &path.info.attrs)?;
         path.info.attrs.fill_color = Some(c);
@@ -621,6 +706,11 @@ impl NewGradient {
         let gradient_kind = default_kind(p, p.opt_str("type")?.unwrap_or("linear"))?;
         let stops = stop_list(p, "stops")?;
         Ok(Self { kind: gradient_kind, stops, extend: opt_extend(p)?.unwrap_or_default() })
+    }
+
+    /// The colours the parameters name.
+    fn colors(&self) -> impl Iterator<Item = &Color> {
+        self.stops.iter().flatten().map(|s| &s.color)
     }
 
     fn apply(&self, attrs: &mut ShapeAttrs) {
@@ -670,6 +760,7 @@ fn add_gradient(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("attributes.addGradient", value)?;
     let new = NewGradient::read(&p)?;
     let t = targets(&p, s)?;
+    check_rows(&p, s, &t, new.colors())?;
     edit_paths(s, &p, &t, "Add Gradient", |_, path| {
         new.apply(&mut path.info.attrs);
         Ok(())
@@ -720,6 +811,7 @@ fn add_gradient_stop(s: &mut Session, value: &Value) -> Result<Value> {
     let given = opt_offset(&p)?;
     let c = opt_color(&p, "color")?;
     let t = targets(&p, s)?;
+    check_rows(&p, s, &t, &c)?;
     let indices = edit_paths(s, &p, &t, "Add Gradient Stop", |i, path| {
         let g = gradient_mut(&p, i, &mut path.info.attrs)?;
         if g.stops.len() >= MAX_GRADIENT_STOPS {
@@ -759,6 +851,7 @@ fn set_gradient_stop_color(s: &mut Session, value: &Value) -> Result<Value> {
         return Err(p.bad("give `color`, `offset` or both"));
     }
     let t = targets(&p, s)?;
+    check_rows(&p, s, &t, &c)?;
     let indices = edit_paths(s, &p, &t, "Set Gradient Stop Color", |i, path| {
         let g = gradient_mut(&p, i, &mut path.info.attrs)?;
         if stop >= g.stops.len() {
@@ -799,6 +892,7 @@ fn set_gradient_stops(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("attributes.setGradientStops", value)?;
     let stops = stop_list(&p, "stops")?.ok_or_else(|| p.bad("`stops` is required: [{offset, color}], at least two"))?;
     let t = targets(&p, s)?;
+    check_rows(&p, s, &t, stops.iter().map(|s| &s.color))?;
     edit_paths(s, &p, &t, "Set Gradient Stops", |i, path| {
         let g = gradient_mut(&p, i, &mut path.info.attrs)?;
         g.stops.clone_from(&stops);
@@ -845,6 +939,120 @@ fn set_gradient_position(s: &mut Session, value: &Value) -> Result<Value> {
         if !g.numbers().all(|n| n.is_finite() && n.abs() <= MAX_RELATIVE) {
             return Err(p.bad(format!("the gradient of path {i} would lie more than {MAX_RELATIVE} times its size away from the path")));
         }
+        Ok(())
+    })?;
+    report(s, &t)
+}
+
+// ── Gradient geometry ───────────────────────────────────────────────────────────────────────────
+
+/// Largest gradient angle either way, in degrees.
+const MAX_ANGLE: f64 = 360.0;
+
+fn set_gradient_geometry(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("attributes.setGradientGeometry", value)?;
+    let number = |key: &str, min: f64, max: f64| -> Result<Option<f64>> {
+        match p.opt_f64(key)? {
+            Some(n) if !(min..=max).contains(&n) => Err(p.bad(format!("`{key}` must be from {min} to {max}, got {n}"))),
+            other => Ok(other),
+        }
+    };
+    let start_r = number("startRadius", 0.0, MAX_RELATIVE)?;
+    let end_r = number("endRadius", 0.0, MAX_RELATIVE)?;
+    let turn = number("angle", -MAX_ANGLE, MAX_ANGLE)?;
+    let from = number("startAngle", -MAX_ANGLE, MAX_ANGLE)?;
+    let sweep = number("sweep", -MAX_ANGLE, MAX_ANGLE)?;
+    let radial = start_r.is_some() || end_r.is_some() || turn.is_some();
+    let conic = from.is_some() || sweep.is_some();
+    if !radial && !conic {
+        return Err(p.bad("give `startRadius`, `endRadius`, `angle`, `startAngle` or `sweep`"));
+    }
+    let t = targets(&p, s)?;
+    edit_paths(s, &p, &t, "Set Gradient Geometry", |i, path| {
+        let g = gradient_mut(&p, i, &mut path.info.attrs)?;
+        let found = kind_name(&g.kind);
+        match &mut g.kind {
+            GradientKind::Radial { start_radius, end_radius, angle, .. } if !conic => {
+                *start_radius = start_r.unwrap_or(*start_radius);
+                *end_radius = end_r.unwrap_or(*end_radius);
+                *angle = turn.unwrap_or(*angle);
+            }
+            GradientKind::Conic { start_angle, angle, .. } if !radial => {
+                *start_angle = from.unwrap_or(*start_angle);
+                *angle = sweep.unwrap_or(*angle);
+            }
+            _ => {
+                return Err(p.bad(format!(
+                    "the gradient of path {i} is {found}: `startRadius`, `endRadius` and `angle` belong to a radial gradient, `startAngle` and `sweep` to a conic one"
+                )));
+            }
+        }
+        Ok(())
+    })?;
+    report(s, &t)
+}
+
+// ── Remove Attribute ────────────────────────────────────────────────────────────────────────────
+
+/// An added style of a path.
+#[derive(Clone, Copy)]
+enum Style {
+    Gradient,
+    Shadow,
+    InnerShadow,
+    Pattern,
+}
+
+impl Style {
+    /// Whether the path has the style, typed or still kept as the value it was read from.
+    fn present(self, a: &ShapeAttrs) -> bool {
+        match self {
+            Style::Gradient => has_gradient(a),
+            Style::Shadow => a.shadow.is_some() || a.extra.get(Family::Glyphs, GLYPHS_SHADOW_KEY).is_some(),
+            Style::InnerShadow => a.shadow_in.is_some() || a.extra.get(Family::Glyphs, GLYPHS_INNER_SHADOW_KEY).is_some(),
+            Style::Pattern => a.extra.get(Family::Native, PATTERN_IMAGE_KEY).is_some(),
+        }
+    }
+
+    fn remove(self, a: &mut ShapeAttrs) {
+        match self {
+            Style::Gradient => {
+                a.gradient = None;
+                a.extra.remove(Family::Glyphs, GLYPHS_GRADIENT_KEY);
+            }
+            Style::Shadow => {
+                a.shadow = None;
+                a.extra.remove(Family::Glyphs, GLYPHS_SHADOW_KEY);
+            }
+            Style::InnerShadow => {
+                a.shadow_in = None;
+                a.extra.remove(Family::Glyphs, GLYPHS_INNER_SHADOW_KEY);
+            }
+            Style::Pattern => {
+                a.extra.remove(Family::Native, PATTERN_IMAGE_KEY);
+            }
+        }
+    }
+}
+
+fn remove_attribute(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("attributes.removeAttribute", value)?;
+    let style = match p.str("attribute")? {
+        "gradient" => Style::Gradient,
+        "shadow" => Style::Shadow,
+        "innerShadow" => Style::InnerShadow,
+        "patternImage" => Style::Pattern,
+        other => return Err(p.bad(format!("`attribute` must be gradient, shadow, innerShadow or patternImage, got \"{other}\""))),
+    };
+    let t = targets(&p, s)?;
+    {
+        let r = t.resolve(s.font()?)?;
+        if !t.shapes.iter().any(|&i| r.parts.path(i).is_some_and(|path| style.present(&path.info.attrs))) {
+            return Err(p.bad("none of the paths has that attribute"));
+        }
+    }
+    edit_paths(s, &p, &t, "Remove Attribute", |_, path| {
+        style.remove(&mut path.info.attrs);
         Ok(())
     })?;
     report(s, &t)
@@ -904,6 +1112,11 @@ fn add_attribute(s: &mut Session, value: &Value) -> Result<Value> {
         other => return Err(p.bad(format!("`attribute` must be gradient, shadow, innerShadow or patternImage, got \"{other}\""))),
     };
     let t = targets(&p, s)?;
+    match &edit {
+        Edit::Gradient(g) => check_rows(&p, s, &t, g.colors())?,
+        Edit::Shadow(e) | Edit::InnerShadow(e) => check_rows(&p, s, &t, &e.color)?,
+        Edit::Pattern(_) => {}
+    }
     edit_paths(s, &p, &t, "Add Attribute", |_, path| {
         let a = &mut path.info.attrs;
         match &edit {
@@ -947,6 +1160,9 @@ fn shared(paths: &[Value]) -> Value {
         "gradient": field(&gradient),
         "gradientType": field(&|v| at(&gradient(v), &["type"])),
         "gradientStops": field(&|v| at(&gradient(v), &["stops"])),
+        "strokeTransparent": field(&|v| at(v, &["stroke", "transparent"])),
+        "fillTransparent": field(&|v| at(v, &["fillTransparent"])),
+        "patternImage": field(&|v| at(v, &["patternImage"])),
         "shadow": field(&|v| at(v, &["shadow"])),
         "innerShadow": field(&|v| at(v, &["innerShadow"])),
     })
@@ -957,7 +1173,8 @@ fn describe_paths(s: &mut Session, value: &Value) -> Result<Value> {
     let t = targets(&p, s)?;
     let font = s.font()?;
     let r = t.resolve(font)?;
-    let paths: Vec<Value> = t.shapes.iter().filter_map(|&i| r.parts.path(i).map(|path| describe(i, &path.info.attrs))).collect();
+    let base = base_palette(font, &r.layer.master);
+    let paths: Vec<Value> = t.shapes.iter().filter_map(|&i| r.parts.path(i).map(|path| describe(i, &path.info.attrs, &base))).collect();
     let any_gradient = t.shapes.iter().any(|&i| r.parts.path(i).is_some_and(|path| has_gradient(&path.info.attrs)));
     Ok(json!({"glyph": t.glyph, "layer": t.layer, "shapes": t.shapes, "shared": shared(&paths), "anyGradient": any_gradient, "attributes": paths}))
 }

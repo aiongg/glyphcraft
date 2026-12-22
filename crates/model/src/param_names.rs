@@ -1,0 +1,147 @@
+//! The spellings of a custom parameter (`customParameters.shortAndLongNames`): which names mean
+//! one parameter when a font is compiled. Stored parameters keep the spelling they have.
+//!
+//! The name parameters (`description`, `openTypeNameDescription`…) are not here: they fill name
+//! properties, by rules of their own.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+
+use glyphcraft_plist::Value;
+
+use crate::{Param, Params};
+
+/// The parameter whose `script: value` entries each stand beside the entry without a script.
+pub const ITALIC_ANGLE: &str = "italicAngle";
+
+/// The parameters with other spellings: (the catalogue's name, the others). The catalogue
+/// (`glyphcraft_fontinfo::catalog`) lists the same spellings, which a test there checks.
+pub const VALUE_PARAM_ALIASES: &[(&str, &[&str])] = &[
+    ("blueFuzz", &["postscriptBlueFuzz"]),
+    ("blueScale", &["postscriptBlueScale"]),
+    ("blueShift", &["postscriptBlueShift"]),
+    ("codePageRanges", &["openTypeOS2CodePageRanges"]),
+    ("fsType", &["openTypeOS2Type"]),
+    ("hheaAscender", &["openTypeHheaAscender"]),
+    ("hheaDescender", &["openTypeHheaDescender"]),
+    ("hheaLineGap", &["openTypeHheaLineGap"]),
+    ("isFixedPitch", &["postscriptIsFixedPitch"]),
+    ("panose", &["openTypeOS2Panose"]),
+    ("strikeoutPosition", &["openTypeOS2StrikeoutPosition"]),
+    ("strikeoutSize", &["openTypeOS2StrikeoutSize"]),
+    ("subscriptXOffset", &["openTypeOS2SubscriptXOffset"]),
+    ("subscriptXSize", &["openTypeOS2SubscriptXSize"]),
+    ("subscriptYOffset", &["openTypeOS2SubscriptYOffset"]),
+    ("subscriptYSize", &["openTypeOS2SubscriptYSize"]),
+    ("superscriptXOffset", &["openTypeOS2SuperscriptXOffset"]),
+    ("superscriptXSize", &["openTypeOS2SuperscriptXSize"]),
+    ("superscriptYOffset", &["openTypeOS2SuperscriptYOffset"]),
+    ("superscriptYSize", &["openTypeOS2SuperscriptYSize"]),
+    ("typoAscender", &["openTypeOS2TypoAscender"]),
+    ("typoDescender", &["openTypeOS2TypoDescender"]),
+    ("typoLineGap", &["openTypeOS2TypoLineGap"]),
+    ("underlinePosition", &["postscriptUnderlinePosition"]),
+    ("underlineThickness", &["postscriptUnderlineThickness"]),
+    ("unicodeRanges", &["openTypeOS2UnicodeRanges"]),
+    ("vheaVertAscender", &["openTypeVheaVertTypoAscender", "vheaVertTypoAscender"]),
+    ("vheaVertDescender", &["openTypeVheaVertTypoDescender", "vheaVertTypoDescender"]),
+    ("vheaVertLineGap", &["openTypeVheaVertTypoLineGap", "vheaVertTypoLineGap"]),
+    ("winAscent", &["openTypeOS2WinAscent"]),
+    ("winDescent", &["openTypeOS2WinDescent"]),
+];
+
+/// The catalogue's spelling of a parameter name: curly quotes as straight ones, and another
+/// spelling of [`VALUE_PARAM_ALIASES`] as the name it stands for.
+pub fn catalogue_name(name: &str) -> Cow<'_, str> {
+    let straight: Cow<'_, str> = if name.contains(['\u{2018}', '\u{2019}', '\u{201c}', '\u{201d}']) {
+        Cow::Owned(name.replace(['\u{2018}', '\u{2019}'], "'").replace(['\u{201c}', '\u{201d}'], "\""))
+    } else {
+        Cow::Borrowed(name)
+    };
+    match VALUE_PARAM_ALIASES.iter().find(|(_, others)| others.contains(&straight.as_ref())) {
+        Some((main, _)) => Cow::Borrowed(*main),
+        None => straight,
+    }
+}
+
+/// `params` with each enabled parameter under its catalogue name. Where one list has a parameter
+/// under the catalogue's name and under another spelling, the catalogue's (the short name) wins,
+/// as in glyphsLib; of two other spellings, the first does.
+pub fn canonical_params(params: &Params) -> Params {
+    let stated: HashSet<&str> = params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()).collect();
+    let mut renamed: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(params.0.len());
+    for p in &params.0 {
+        let name = catalogue_name(&p.name);
+        if p.disabled || name == p.name {
+            out.push(p.clone());
+        } else if !stated.contains(name.as_ref()) && renamed.insert(name.to_string()) {
+            out.push(Param { name: name.into_owned(), ..p.clone() });
+        }
+    }
+    Params(out)
+}
+
+/// The script of a `script: value` text, in lower case.
+fn script_of(v: &Value) -> Option<String> {
+    v.as_str()?.split_once(':').map(|(script, _)| script.trim().to_lowercase())
+}
+
+/// Whether `own`, a parameter of a more specific level, takes the place of `other`: the same
+/// name in any spelling and, for [`ITALIC_ANGLE`], the same script or both without one.
+pub fn replaces(own: &Param, other: &Param) -> bool {
+    let name = catalogue_name(&own.name);
+    name == catalogue_name(&other.name) && (name != ITALIC_ANGLE || script_of(&own.value) == script_of(&other.value))
+}
+
+impl Params {
+    /// The value of the enabled parameter `name` (a catalogue name), else of the first enabled
+    /// one under another spelling of it.
+    pub fn get_spelled(&self, name: &str) -> Option<&Value> {
+        self.get(name).or_else(|| {
+            let (_, others) = VALUE_PARAM_ALIASES.iter().find(|(main, _)| *main == name)?;
+            self.0.iter().find(|p| !p.disabled && others.contains(&p.name.as_str())).map(|p| &p.value)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_plist::Str;
+
+    use super::*;
+
+    fn text(name: &str, value: &str) -> Param {
+        Param::new(name, Value::String(Str::from(value)))
+    }
+
+    fn pairs(params: &Params) -> Vec<(&str, &str)> {
+        params.0.iter().map(|p| (p.name.as_str(), p.value.as_str().unwrap_or(""))).collect()
+    }
+
+    #[test]
+    fn one_list_reads_every_spelling_as_the_catalogue_name() {
+        let params = Params(vec![
+            text("openTypeOS2TypoAscender", "1"),
+            text("typoAscender", "2"),
+            text("vheaVertTypoLineGap", "3"),
+            text("openTypeVheaVertTypoLineGap", "4"),
+            text("Don\u{2019}t use Production Names", "1"),
+        ]);
+        assert_eq!(pairs(&canonical_params(&params)), [("typoAscender", "2"), ("vheaVertLineGap", "3"), ("Don't use Production Names", "1")]);
+        assert_eq!(params.get_spelled("vheaVertLineGap").and_then(Value::as_str), Some("3"));
+        assert_eq!(params.get_spelled("typoAscender").and_then(Value::as_str), Some("2"));
+        // A switched-off short name leaves the long one in force.
+        let off = Params(vec![Param { disabled: true, ..text("typoAscender", "2") }, text("openTypeOS2TypoAscender", "1")]);
+        assert_eq!(canonical_params(&off).get("typoAscender").and_then(Value::as_str), Some("1"));
+    }
+
+    #[test]
+    fn a_scripted_italic_angle_does_not_replace_the_plain_one() {
+        let plain = text(ITALIC_ANGLE, "5");
+        assert!(!replaces(&text(ITALIC_ANGLE, "cyrillic: 9"), &plain));
+        assert!(replaces(&text(ITALIC_ANGLE, "7"), &plain));
+        assert!(replaces(&text(ITALIC_ANGLE, "Cyrillic: 7"), &text(ITALIC_ANGLE, "cyrillic:9")));
+        assert!(replaces(&text("openTypeOS2Type", ""), &text("fsType", "")));
+    }
+}

@@ -108,6 +108,11 @@ fn source_ranges(name: &str, value: &Value, ufo: bool, warnings: &mut Vec<String
     ranges
 }
 
+/// [`default_ranges`] as (largest size, flag bits), for a compiled font hinted after its export.
+pub fn hinted_ranges() -> Vec<(u16, u16)> {
+    default_ranges().iter().map(|r| (r.range_max_ppem, r.range_gasp_behavior.bits())).collect()
+}
+
 /// The ranges of a hinted font without a source: no grid-fitting with smoothing up to the first
 /// threshold, grid-fitting without grayscale up to the second, everything above.
 fn default_ranges() -> Vec<GaspRange> {

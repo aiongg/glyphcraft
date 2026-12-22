@@ -11,10 +11,10 @@ use glyphcraft_engine::format::write_atomic;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage};
+use crate::io::{Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage, warn};
 
 use super::Subcommand;
-use super::autohint::{Selection, jobs, not_built, open, set_verbosity};
+use super::autohint::{Selection, jobs, open, overlap_params, refuse_overlap_conflicts, set_verbosity};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "stems", summary: "Report stem widths and alignment zones", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -24,7 +24,9 @@ const USAGE: &str = "\
       Report the stem widths the autohinter finds in the first master, most frequent first, in
       BASEPATH.hstm.txt and BASEPATH.vstm.txt; with --zones the heights of glyph tops and
       bottoms, in BASEPATH.top.txt and BASEPATH.bot.txt. BASEPATH is the input's path unless -o
-      gives one per input; -o - prints the report instead. The input is not changed.
+      gives one per input; -o - prints the report instead. The input is not changed. Glyphs are
+      measured as drawn, overlaps included, unless --force-overlap or an overlap list says
+      otherwise.
 ";
 
 /// The options, as data (M12.39).
@@ -35,11 +37,11 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to measure from FILE"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "measure every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to measure from FILE"),
-    OptSpec::list("overlap-glyphs", "SELECTOR", "", "glyphs whose overlaps are removed first (not built yet)").short('m'),
-    OptSpec::value("overlaps-file", "FILE", "", "read the overlap glyphs from FILE (not built yet)"),
-    OptSpec::switch("force-overlap", false, "remove overlaps in every glyph first (not built yet)"),
-    OptSpec::switch("force-no-overlap", false, "remove overlaps in no glyph (what the report does)"),
-    OptSpec::switch("loose-overlap-mapping", false, "relax the overlap mapping (not built yet)"),
+    OptSpec::list("overlap-glyphs", "SELECTOR", "", "measure these glyphs as if their overlapping contours were merged").short('m'),
+    OptSpec::value("overlaps-file", "FILE", "", "read the overlap glyphs from FILE"),
+    OptSpec::switch("force-overlap", false, "account for overlaps in every glyph"),
+    OptSpec::switch("force-no-overlap", false, "account for overlaps in no glyph (the default)"),
+    OptSpec::switch("loose-overlap-mapping", false, "match the overlap-free outline to the original loosely"),
     OptSpec::list("output", "BASEPATH", "", "the base path of each input's report files, one per input; - prints the report").short('o'),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing report file"),
     OptSpec::value("face", "N", "", "the font of a collection to read"),
@@ -71,24 +73,16 @@ fn run(raw: &[String]) -> Outcome {
     if parsed.positional.is_empty() {
         return Err(usage(super::help(&SUBCOMMAND)));
     }
-    if parsed.value("overlaps-file").is_some() {
-        return Err(not_built("overlaps-file"));
-    }
-    if !parsed.list("overlap-glyphs").is_empty() {
-        return Err(not_built("overlap-glyphs"));
-    }
-    for name in ["force-overlap", "loose-overlap-mapping"] {
-        if parsed.switch(name) {
-            return Err(not_built(name));
-        }
-    }
+    refuse_overlap_conflicts(&parsed)?;
     let selection = Selection::from_options(&parsed)?;
+    let overlaps = Selection::overlaps(&parsed)?;
     let outputs = parsed.list("output");
     if !outputs.is_empty() && outputs.len() != parsed.positional.len() {
         return Err(usage(format!("{} inputs and {} base paths: give one per input", parsed.positional.len(), outputs.len())));
     }
     let zones = parsed.switch("zones");
     let (command, mut shared) = if zones { ("autohint.ps.reportZones", Map::new()) } else { ("autohint.ps.reportStems", Map::new()) };
+    overlap_params(&parsed, &mut shared);
     if !zones {
         shared.insert("includeCurved".into(), json!(parsed.switch("all-stems")));
     }
@@ -108,6 +102,10 @@ fn run(raw: &[String]) -> Outcome {
             let (key, names) = sel.resolve(&mut session, &input)?;
             params.insert(key.into(), json!(names));
         }
+        if let Some(sel) = &overlaps {
+            let (_, names) = sel.resolve(&mut session, &input)?;
+            params.insert("overlapGlyphs".into(), json!(names));
+        }
         let result = execute(&mut session, command, &Value::Object(params))?;
         if write && let Destination::Files(base) = &destination {
             write_reports(base, &result, zones, parsed.switch("no-clobber"))?;
@@ -117,16 +115,21 @@ fn run(raw: &[String]) -> Outcome {
     for r in &results {
         match r {
             Ok(m) if as_json => out_json_line(&json!({"input": m.input, "result": m.result}))?,
-            Ok(m) => match &m.destination {
-                Destination::Stdout => out(m.result.get("text").and_then(Value::as_str).unwrap_or_default().trim_end())?,
-                Destination::Files(base) => {
-                    let files: Vec<String> =
-                        report_files(base, &m.result, zones).into_iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect();
-                    let verb = if write { "wrote" } else { "would write" };
-                    let list = if files.is_empty() { "nothing to report".to_string() } else { format!("{verb} {}", files.join(", ")) };
-                    out(&format!("{}: {list}", m.input))?;
+            Ok(m) => {
+                for w in m.result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                    warn(&format!("{}: {w}", m.input));
                 }
-            },
+                match &m.destination {
+                    Destination::Stdout => out(m.result.get("text").and_then(Value::as_str).unwrap_or_default().trim_end())?,
+                    Destination::Files(base) => {
+                        let files: Vec<String> =
+                            report_files(base, &m.result, zones).into_iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect();
+                        let verb = if write { "wrote" } else { "would write" };
+                        let list = if files.is_empty() { "nothing to report".to_string() } else { format!("{verb} {}", files.join(", ")) };
+                        out(&format!("{}: {list}", m.input))?;
+                    }
+                }
+            }
             Err(e) => crate::io::error(e.message()),
         }
     }
@@ -242,9 +245,13 @@ mod tests {
     }
 
     #[test]
-    fn stems_refuses_overlap_options_and_unreadable_inputs() {
+    fn stems_refuses_two_overlap_options_and_unreadable_inputs() {
         let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert_eq!(run(&args(&["in.ufo", "--force-overlap"])).unwrap_err().exit_code(), 4);
+        // One option of the overlap group at a time, as the reference's parser has it.
+        assert_eq!(run(&args(&["in.ufo", "--force-overlap", "--force-no-overlap"])).unwrap_err().exit_code(), 2);
+        assert_eq!(run(&args(&["in.ufo", "--overlap-glyphs", "a", "--loose-overlap-mapping"])).unwrap_err().exit_code(), 2);
+        // Alone, each gets as far as the input that is not there.
+        assert_eq!(run(&args(&["/nonexistent/in.ufo", "--force-overlap"])).unwrap_err().exit_code(), 3);
         assert_eq!(run(&args(&["a.ufo", "b.ufo", "-o", "x"])).unwrap_err().exit_code(), 2);
         assert_eq!(run(&args(&["/nonexistent/in.ufo"])).unwrap_err().exit_code(), 3);
         assert!(run(&args(&["--help"])).is_ok());

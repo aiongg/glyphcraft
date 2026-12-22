@@ -2,12 +2,14 @@
 //!
 //! A document stays when it covers a kept glyph. Inside it, the elements with the id
 //! `glyph<N>` of the kept glyphs stay, with every element they reference (through
-//! `xlink:href="#…"`, `fill="url(#…)"`, `clip-path="url(#…)"` or the same in `style`), the
-//! ancestors of those, and the whole subtree of each kept element; every other element,
-//! comment and processing instruction goes, with the text after it. Unless glyph ids are
-//! retained, `glyph<N>` ids follow the output numbering (ids of glyphs not in the subset get a
-//! leading dot) and `xlink:href="#glyph…"` links follow them. The document is written from its
-//! root element; what is kept keeps its source text, except text that is only whitespace.
+//! `xlink:href="#…"` or `href="#…"`, and `url(#…)` in the properties of [`URL_PROPERTIES`],
+//! as attributes or in `style`; the reference follows only `xlink:href`, `fill` and
+//! `clip-path`, so it can drop a gradient that a stroke uses), the ancestors of those, and the
+//! whole subtree of each kept element; every other element, comment and processing instruction
+//! goes, with the text after it. Unless glyph ids are retained, `glyph<N>` ids follow the output
+//! numbering (ids of glyphs not in the subset get a leading dot) and links to them
+//! (`href="#glyph…"`) follow. The document is written from its root element; what is kept keeps
+//! its source text, except text that is only whitespace.
 //! With `pretty_svg` (`--pretty-svg`) the document is written again from its tree, as the
 //! reference's XML library prints a tree with indentation: the parser's blank-text rule
 //! ([`parser_blanks`]), then [`write_pretty`].
@@ -41,6 +43,9 @@ pub const MAX_SVG_DEPTH: usize = 256;
 /// Most node visits the subsetting of the whole table may make: each record's pass over its
 /// document plus its reference closure.
 pub const MAX_SVG_WORK: usize = 1 << 26;
+/// The bytes of a document that count as one node visit when a record goes through it: records
+/// can share one document, however few nodes its bytes hold.
+const SVG_BYTES_PER_VISIT: usize = 64;
 /// Most bytes the document reads of one table may scan together, as a multiple of the table's
 /// length. Documents that do not overlap scan at most the table once; records whose documents
 /// overlap (one start, many lengths) would otherwise scan the same bytes once per record.
@@ -204,47 +209,44 @@ impl<'a> Doc<'a> {
         }
     }
 
-    /// `e` has an attribute that can refer to an id, as the selection of `iter_referenced_ids`
-    /// tests it.
-    fn has_reference(&self, e: &Elem) -> bool {
-        self.attr(e, b"xlink:href").is_some_and(|v| v.starts_with(b"#"))
-            || self.attr(e, b"fill").is_some_and(|v| v.starts_with(b"url(#"))
-            || self.attr(e, b"clip-path").is_some_and(|v| v.starts_with(b"url(#"))
-            || self.attr(e, b"style").is_some_and(|v| v.windows(6).any(|w| w == b":url(#"))
-    }
-
-    /// The ids element `e` refers to (`iter_referenced_ids` on one element).
+    /// The ids element `e` refers to: a link to `#id`, or `url(#id)` in a property, given as an
+    /// attribute or in `style`, which wins.
     fn references(&self, e: &Elem, out: &mut Vec<Vec<u8>>) {
-        if let Some(href) = self.attr(e, b"xlink:href")
-            && href.len() > 1
-            && let Some(target) = href.strip_prefix(b"#")
-        {
-            out.push(target.to_vec());
+        for name in LINKS {
+            if let Some(target) = self.attr(e, name).and_then(|v| v.strip_prefix(b"#")).filter(|t| !t.is_empty()) {
+                out.push(target.to_vec());
+            }
         }
-        let mut fill = self.attr(e, b"fill").map(<[u8]>::to_vec);
-        let mut clip = self.attr(e, b"clip-path").map(<[u8]>::to_vec);
+        let mut values = URL_PROPERTIES.map(|name| self.attr(e, name));
         if let Some(style) = self.attr(e, b"style") {
             for decl in style.split(|b| *b == b';') {
-                if decl.iter().filter(|b| **b == b':').count() != 1 {
-                    continue;
-                }
                 let mut parts = decl.splitn(2, |b| *b == b':');
-                let (Some(k), Some(v)) = (parts.next(), parts.next()) else { continue };
-                match k.trim_ascii() {
-                    b"fill" => fill = Some(v.trim_ascii().to_vec()),
-                    b"clip-path" => clip = Some(v.trim_ascii().to_vec()),
-                    _ => {}
+                let (Some(name), Some(value)) = (parts.next(), parts.next()) else { continue };
+                let at = URL_PROPERTIES.iter().position(|p| *p == name.trim_ascii());
+                if let Some(slot) = at.and_then(|at| values.get_mut(at)) {
+                    *slot = Some(value);
                 }
             }
         }
-        for v in [fill, clip].into_iter().flatten() {
-            if let Some(inner) = v.strip_prefix(b"url(#").and_then(|r| r.strip_suffix(b")"))
-                && !inner.is_empty()
-            {
-                out.push(inner.to_vec());
-            }
-        }
+        out.extend(values.into_iter().flatten().filter_map(url_target).map(<[u8]>::to_vec));
     }
+}
+
+/// The attributes that link to an element.
+const LINKS: [&[u8]; 2] = [b"xlink:href", b"href"];
+
+/// The properties whose value can be `url(#id)`.
+const URL_PROPERTIES: [&[u8]; 9] = [b"fill", b"stroke", b"clip-path", b"mask", b"filter", b"marker", b"marker-start", b"marker-mid", b"marker-end"];
+
+/// The id in `url(#id)`, which may be quoted and followed by a fallback.
+fn url_target(value: &[u8]) -> Option<&[u8]> {
+    let rest = value.trim_ascii_start().strip_prefix(b"url(")?;
+    let inner = rest.split(|b| *b == b')').next()?.trim_ascii();
+    let inner = match inner {
+        [b'"', id @ .., b'"'] | [b'\'', id @ .., b'\''] => id,
+        _ => inner,
+    };
+    inner.strip_prefix(b"#").filter(|id| !id.is_empty())
 }
 
 fn attach(nodes: &mut [(XNode, (usize, usize))], stack: &[usize], idx: usize, root: &mut Option<usize>) -> Result<()> {
@@ -343,6 +345,78 @@ fn glyph_number(id: &[u8]) -> Option<u32> {
         return Some(0);
     }
     trimmed.parse().ok()
+}
+
+/// The glyph number and length in bytes of the `glyph<N>` that `text` starts with, written as a
+/// renderer looks it up: no leading zero, and no further name character after it.
+fn glyph_name(text: &[u8]) -> Option<(u32, usize)> {
+    let digits = text.strip_prefix(b"glyph")?;
+    let len = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    let number = digits.get(..len)?;
+    let ends = digits.get(len).is_none_or(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':') || *b >= 0x80));
+    if !ends || (len > 1 && number.starts_with(b"0")) {
+        return None;
+    }
+    Some((std::str::from_utf8(number).ok()?.parse().ok()?, 5 + len))
+}
+
+/// The document `src` with the ids `glyph<N>` and every `#glyph<N>` in an attribute or a `style`
+/// element renumbered by `map` (`None` keeps the number); everything else keeps its bytes.
+/// `None` when nothing changes. Character references are not decoded. OpenType documents may
+/// not refer to other files, so each `#glyph<N>` names an element of `src`.
+pub(crate) fn renumber_glyphs(src: &[u8], map: &dyn Fn(u32) -> Option<u32>) -> Result<Option<Vec<u8>>> {
+    let doc = Doc::parse(Cow::Borrowed(src))?;
+    // The numbers that change: (start, end, new number), in document order.
+    let mut edits: Vec<(usize, usize, u32)> = Vec::new();
+    let mut edit = |at: usize, name: &[u8]| {
+        if let Some((old, len)) = glyph_name(name)
+            && let Some(new) = map(old)
+            && new != old
+        {
+            edits.push((at + 5, at + len, new));
+        }
+    };
+    let references = |range: (usize, usize), edit: &mut dyn FnMut(usize, &[u8])| {
+        let text = doc.text(range);
+        for (i, _) in text.iter().enumerate().filter(|(_, b)| **b == b'#') {
+            edit(range.0 + i + 1, text.get(i + 1..).unwrap_or_default());
+        }
+    };
+    for (node, _) in &doc.nodes {
+        let XNode::Elem(e) = node else { continue };
+        for (name, value) in &e.attrs {
+            if doc.text(*name) == b"id" {
+                let id = doc.text(*value);
+                if glyph_name(id).is_some_and(|(_, len)| len == id.len()) {
+                    edit(value.0, id);
+                }
+            } else {
+                references(*value, &mut edit);
+            }
+        }
+        let tag = doc.name(e);
+        if tag == b"style" || tag.ends_with(b":style") {
+            for c in &e.children {
+                if let Some((XNode::Text, range)) = doc.nodes.get(*c) {
+                    references(*range, &mut edit);
+                }
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    // The text of a style element is read before the elements inside it.
+    edits.sort_unstable();
+    let mut out = Vec::with_capacity(src.len() + edits.len());
+    let mut at = 0;
+    for (start, end, new) in edits {
+        out.extend_from_slice(doc.text((at, start)));
+        out.extend_from_slice(new.to_string().as_bytes());
+        at = end;
+    }
+    out.extend_from_slice(doc.text((at, src.len())));
+    Ok(Some(out))
 }
 
 /// Writes `SVG ` subset to the kept glyphs; `None` when no document is left.
@@ -481,14 +555,14 @@ pub(crate) fn subset(plan: &Plan, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
 
 // ── gzip (RFC 1952) ──
 
-use glyphcraft_container::gzip::MAGIC as GZIP_MAGIC;
-pub(super) use glyphcraft_container::gzip::gzip;
+pub(crate) use glyphcraft_container::gzip::MAGIC as GZIP_MAGIC;
+pub(crate) use glyphcraft_container::gzip::gzip;
 #[cfg(test)]
 pub(super) use glyphcraft_container::gzip::{crc_table, crc32};
 
 /// The data of the gzip stream `src`, at most `left` bytes (`limit` is the table's whole
 /// budget, for the message).
-fn gunzip(src: &[u8], left: usize, limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn gunzip(src: &[u8], left: usize, limit: usize) -> Result<Vec<u8>> {
     glyphcraft_container::gzip::gunzip(src, left).map_err(|e| match e {
         GunzipError::TooLarge => TablesError::TooLarge { what: "the inflated SVG documents", limit },
         GunzipError::Invalid(what) => TablesError::invalid(format!("a gzip-compressed SVG document cannot be read: {what}")),
@@ -525,8 +599,9 @@ fn charge(work: &mut usize, visits: usize) -> Result<()> {
 /// The document of `parsed` keeping glyphs `gids` (input ids); `None` when nothing is left.
 fn subset_doc(plan: &Plan, parsed: &Parsed<'_>, gids: &[u32], work: &mut usize) -> Result<Option<Vec<u8>>> {
     let Parsed { doc, elements, .. } = parsed;
-    // The pruning, renaming and writing passes each visit the nodes once.
-    charge(work, doc.nodes.len())?;
+    // The pruning, renaming and writing passes each visit the nodes once, and writing copies
+    // their text.
+    charge(work, doc.nodes.len().saturating_add(doc.src.len() / SVG_BYTES_PER_VISIT))?;
 
     // The ids to keep: the glyphs', then everything they reference.
     let mut keep: HashSet<Vec<u8>> = gids.iter().map(|g| format!("glyph{g}").into_bytes()).collect();
@@ -537,12 +612,8 @@ fn subset_doc(plan: &Plan, parsed: &Parsed<'_>, gids: &[u32], work: &mut usize) 
         doc.descendants(*e, &mut under);
         charge(work, under.len())?;
         let mut refs = Vec::new();
-        for (k, n) in under.into_iter().enumerate() {
-            if let Some(el) = doc.elem(n)
-                && (k == 0 || doc.has_reference(el))
-            {
-                doc.references(el, &mut refs);
-            }
+        for el in under.into_iter().filter_map(|n| doc.elem(n)) {
+            doc.references(el, &mut refs);
         }
         for r in refs {
             if keep.insert(r.clone()) {
@@ -587,13 +658,10 @@ fn subset_doc(plan: &Plan, parsed: &Parsed<'_>, gids: &[u32], work: &mut usize) 
         }
         for e in &kept {
             let Some(el) = doc.elem(*e) else { continue };
-            let Some((_, value)) = el.attrs.iter().find(|(n, _)| doc.text(*n) == b"xlink:href") else { continue };
-            let href = doc.text(*value);
-            if !href.starts_with(b"#glyph") {
-                continue;
-            }
-            if let Some(new_id) = href.get(1..).and_then(|old| renamed.get(old)) {
-                edits.insert(*value, [b"#", new_id.as_slice()].concat());
+            for (_, value) in el.attrs.iter().filter(|(n, _)| LINKS.contains(&doc.text(*n))) {
+                if let Some(new_id) = doc.text(*value).strip_prefix(b"#").and_then(|old| renamed.get(old)) {
+                    edits.insert(*value, [b"#", new_id.as_slice()].concat());
+                }
             }
         }
     }
@@ -888,5 +956,20 @@ fn push_escaped(c: char, attr: bool, out: &mut Vec<u8>) {
         '\r' => out.extend_from_slice(b"&#13;"),
         c if c.is_ascii() => out.push(c as u8),
         c => out.extend_from_slice(format!("&#{};", u32::from(c)).as_bytes()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn a_record_is_charged_for_the_bytes_of_its_document() {
+        // Three nodes and a 1 MB comment, which is copied for every record that shares it.
+        let doc = [b"<svg><g id=\"glyph1\"><!--".to_vec(), vec![b'x'; 1 << 20], b"--></g></svg>".to_vec()].concat();
+        let parsed = Parsed::new(Cow::Borrowed(&doc), false).unwrap();
+        assert!(subset_doc(&Plan::default(), &parsed, &[1], &mut 20_000).unwrap().is_some());
+        assert!(subset_doc(&Plan::default(), &parsed, &[1], &mut 1_000).is_err());
     }
 }

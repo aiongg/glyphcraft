@@ -9,11 +9,13 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_ttasm::{AsmError, FunctionTable, analyse, assemble, disassemble};
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 fn fonts(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git") {
+        if p.file_name().is_some_and(|n| n == ".git" || is_suite(n)) {
             continue;
         }
         if p.is_dir() {

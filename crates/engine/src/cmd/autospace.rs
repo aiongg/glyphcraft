@@ -36,6 +36,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_components::ComponentIndex;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
@@ -62,8 +63,11 @@ const AREA_DEPTH_SHARE: f64 = 0.10;
 pub const MAX_REFERENCES: usize = 256;
 /// Largest weight calibration gives the depth inside a profile.
 pub const MAX_WEIGHT: f64 = 2.0;
-/// Sidebearing of method `custom` by default, in percent of the em.
-const DEFAULT_PERCENT: f64 = 5.0;
+/// The setting that names the method of a call without `method`.
+const METHOD_SETTING: &str = "spacing.autoSpaceMethod";
+/// The setting with the sidebearing of method `custom`, in percent of the em, of a call without
+/// `percentOfUpm`.
+const PERCENT_SETTING: &str = "spacing.autoSpacePercent";
 /// The control glyphs that calibrate each group, lowercase first: a straight, a round and a
 /// diagonal side.
 const CONTROLS: [[&str; 3]; 2] = [["n", "o", "v"], ["H", "O", "V"]];
@@ -76,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' (default) | 'tight' | 'custom', model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbours in units, twice `area` (give one of the two), percentOfUpm?: both sidebearings in percent of the em (custom, default 5), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
+            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbours in units, twice `area` (give one of the two), percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
             has_doc,
             auto_space
         )
@@ -138,6 +142,21 @@ fn check_width(w: f64) -> std::result::Result<(), String> {
     if WIDTH_RANGE.contains(&w) { Ok(()) } else { Err(format!("the width would be {w}, outside {} to {}", WIDTH_RANGE.start(), WIDTH_RANGE.end())) }
 }
 
+/// `names` with every composite after the glyphs of `names` it is built from. Moving a base glyph's outline moves it in
+/// its composites too, so a composite placed by hand is measured once its bases stand where they will stay.
+fn bases_first(font: &Font, names: Vec<String>) -> Vec<String> {
+    let mut last = ComponentIndex::new(font).dependents(names.iter().map(String::as_str));
+    {
+        let given: HashSet<&str> = names.iter().map(String::as_str).collect();
+        last.retain(|n| given.contains(n.as_str()));
+    }
+    if last.is_empty() {
+        return names;
+    }
+    let late: HashSet<&str> = last.iter().map(String::as_str).collect();
+    names.iter().filter(|n| !late.contains(n.as_str())).cloned().chain(last.iter().cloned()).collect()
+}
+
 // ── Auto Space ─────────────────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -145,6 +164,31 @@ enum Method {
     Optical,
     Tight,
     Custom,
+}
+
+impl Method {
+    fn from_name(name: &str) -> Option<Method> {
+        match name {
+            "optical" => Some(Method::Optical),
+            "tight" => Some(Method::Tight),
+            "custom" => Some(Method::Custom),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Method::Optical => "optical",
+            Method::Tight => "tight",
+            Method::Custom => "custom",
+        }
+    }
+}
+
+/// What the user's settings give a call that does not say.
+struct Defaults {
+    method: Method,
+    percent: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -175,20 +219,21 @@ struct Options {
     beam: Option<f64>,
 }
 
-fn options(p: &Params, font: &Font) -> Result<Options> {
-    let method = match p.opt_str("method")? {
-        None | Some("optical") => Method::Optical,
-        Some("tight") => Method::Tight,
-        Some("custom") => Method::Custom,
-        Some(other) => return Err(p.bad(format!("`method` must be optical, tight or custom, got `{other}`"))),
+fn options(p: &Params, font: &Font, defaults: &Defaults) -> Result<Options> {
+    let given = p.opt_str("method")?;
+    let method = match given {
+        None => defaults.method,
+        Some(name) => Method::from_name(name).ok_or_else(|| p.bad(format!("`method` must be optical, tight or custom, got `{name}`")))?,
     };
+    // A refusal below must say so when the method is not one the call named.
+    let from_setting = if given.is_none() { format!(" (the method is {}, from {METHOD_SETTING})", method.name()) } else { String::new() };
     let model = match p.opt_str("model")? {
         None | Some("classes") => Model::Classes,
         Some("area") => Model::Area,
         Some(other) => return Err(p.bad(format!("`model` must be classes or area, got `{other}`"))),
     };
     if method != Method::Optical && p.get("model").is_some() {
-        return Err(p.bad("`model` applies to method optical"));
+        return Err(p.bad(format!("`model` applies to method optical{from_setting}")));
     }
     if let Some(Value::Array(a)) = p.get("references")
         && a.len() > MAX_REFERENCES
@@ -197,7 +242,7 @@ fn options(p: &Params, font: &Font) -> Result<Options> {
     }
     let references = p.opt_glyphs("references", font)?.unwrap_or_default();
     if !references.is_empty() && (method != Method::Optical || model != Model::Classes) {
-        return Err(p.bad("`references` applies to method optical with model classes"));
+        return Err(p.bad(format!("`references` applies to method optical with model classes{from_setting}")));
     }
     let step = opt_in(p, "step", profile::MIN_PROFILE_STEP..=MAX_COORDINATE)?.unwrap_or(DEFAULT_STEP);
     let depth = opt_in(p, "depth", 0.0..=MAX_COORDINATE)?;
@@ -208,7 +253,7 @@ fn options(p: &Params, font: &Font) -> Result<Options> {
         (Some(a), None) => Some(a),
         (None, s) => s.map(|s| s / 2.0),
     };
-    let percent = opt_in(p, "percentOfUpm", -100.0..=100.0)?.unwrap_or(DEFAULT_PERCENT);
+    let percent = opt_in(p, "percentOfUpm", -100.0..=100.0)?.unwrap_or(defaults.percent);
     let min = opt_in(p, "min", SIDEBEARING_RANGE)?;
     let max = opt_in(p, "max", SIDEBEARING_RANGE)?;
     if let (Some(lo), Some(hi)) = (min, max)
@@ -218,7 +263,7 @@ fn options(p: &Params, font: &Font) -> Result<Options> {
     }
     let beam = opt_in(p, "beam", -MAX_COORDINATE..=MAX_COORDINATE)?;
     if beam.is_some() && method == Method::Optical {
-        return Err(p.bad("`beam` applies to methods tight and custom; optical measures the whole band"));
+        return Err(p.bad(format!("`beam` applies to methods tight and custom; optical measures the whole band{from_setting}")));
     }
     Ok(Options { method, model, references, step, depth, area, percent, min, max, beam })
 }
@@ -450,8 +495,6 @@ fn fit(sides: &[(f64, f64)]) -> Option<(f64, f64)> {
 
 /// One layer's new spacing: move the contents by `shift`, then set the width.
 struct Plan {
-    glyph: String,
-    layer: String,
     shift: f64,
     width: f64,
     left: f64,
@@ -560,14 +603,19 @@ fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpaci
     let shift = left - current.0;
     let width = l.width + shift + (right - current.1);
     check_width(width)?;
-    Ok(Plan { glyph: g.name.clone(), layer: l.id.clone(), shift, width, left, right, classes })
+    Ok(Plan { shift, width, left, right, classes })
 }
 
 fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.autoSpace", v)?;
     let data = s.glyph_data()?;
+    // A settings file drops values that fail their setting's check, so these always read.
+    let defaults = Defaults {
+        method: s.settings().get(METHOD_SETTING).ok().and_then(|v| v.as_str().and_then(Method::from_name)).unwrap_or(Method::Optical),
+        percent: s.settings().get(PERCENT_SETTING).ok().and_then(|v| v.as_f64()).unwrap_or(5.0),
+    };
     let font = s.font()?;
-    let opts = options(&p, font)?;
+    let opts = options(&p, font, &defaults)?;
     let names = match p.opt_glyphs("glyphs", font)? {
         Some(n) if n.is_empty() => return Err(p.bad("`glyphs` is empty")),
         Some(n) => n,
@@ -575,8 +623,8 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let masters = master_ids(&p, font)?;
     // The group of each glyph, looked up once for every master.
-    let glyphs: Vec<(&Glyph, bool)> = names.iter().filter_map(|n| font.glyph(n)).map(|g| (g.as_ref(), is_capital(g, &data))).collect();
-    let mut plans = Vec::new();
+    let glyphs: Vec<(String, bool)> =
+        bases_first(font, names).into_iter().filter_map(|n| font.glyph(&n).map(|g| is_capital(g, &data)).map(|capital| (n, capital))).collect();
     let mut skipped = Vec::new();
     let mut models = Map::new();
     let mut areas = Map::new();
@@ -588,72 +636,77 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
             list.push(name.clone());
         }
     }
-    for id in &masters {
-        let m = font.master(id)?;
-        if let Some(source) = spacing::metrics_source(font, id)
-            && source.id != *id
-        {
-            skip(&mut skipped, None, Some(id), format!("master `{}` takes its widths from master `{}`", m.name, source.name));
-            continue;
-        }
-        let ms = MasterSpacing::new(font, m, &opts, &references, &mut skipped).map_err(|e| p.bad(e))?;
-        if let (Some(model), Some([lower, upper])) = (ms.model(), &ms.models) {
-            models.insert(id.clone(), json!(model.name()));
-            areas.insert(id.clone(), json!({"lowercase": lower.area(), "capitals": upper.area()}));
-            if let (Some(l), Some(u)) = (lower.weight(), upper.weight()) {
-                weights.insert(id.clone(), json!({"lowercase": l, "capitals": u}));
-            }
-        }
-        for (g, capital) in &glyphs {
-            crate::work::check()?;
-            if g.info.locked {
-                skip(&mut skipped, Some(&g.name), Some(id), "the glyph is locked");
-                continue;
-            }
-            let Some(l) = g.layers.iter().find(|l| l.id == *id) else {
-                skip(&mut skipped, Some(&g.name), Some(id), "the glyph has no layer for this master");
-                continue;
-            };
-            match plan_layer(font, g, l, *capital, &ms, &opts) {
-                Ok(plan) => plans.push(plan),
-                Err(reason) => skip(&mut skipped, Some(&g.name), Some(id), reason),
-            }
-        }
-    }
     let mut values: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut classes: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut changed = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     s.edit("Auto Space", |font| {
         let both = BothGuides::of(font);
-        for plan in &plans {
-            values.entry(plan.glyph.clone()).or_default().insert(plan.layer.clone(), json!({"left": plan.left, "right": plan.right}));
-            let [left, right] = &plan.classes;
-            if left.is_some() || right.is_some() {
-                let mut taken = Map::new();
-                for (side, class) in [("left", left), ("right", right)] {
-                    if let Some(class) = class {
-                        taken.insert(side.into(), json!(class));
-                    }
-                }
-                classes.entry(plan.glyph.clone()).or_default().insert(plan.layer.clone(), Value::Object(taken));
-            }
-            let mut gm = font.glyph_mut(&plan.glyph)?;
-            let Some(l) = gm.layers.iter_mut().find(|l| l.id == plan.layer) else { continue };
-            if plan.shift == 0.0 && plan.width == l.width {
+        for id in &masters {
+            let m = font.master(id)?;
+            if let Some(source) = spacing::metrics_source(font, id)
+                && source.id != *id
+            {
+                skip(&mut skipped, None, Some(id), format!("master `{}` takes its widths from master `{}`", m.name, source.name));
                 continue;
             }
-            let before = l.width + plan.shift;
-            shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{}`: {e}", plan.glyph)))?;
-            l.width = plan.width;
-            follow_width(l, before, both);
-            if seen.insert(plan.glyph.as_str()) {
-                changed.push(plan.glyph.clone());
+            // The controls are measured before any layer of this master moves.
+            let ms = MasterSpacing::new(font, m, &opts, &references, &mut skipped).map_err(|e| p.bad(e))?;
+            if let (Some(model), Some([lower, upper])) = (ms.model(), &ms.models) {
+                models.insert(id.clone(), json!(model.name()));
+                areas.insert(id.clone(), json!({"lowercase": lower.area(), "capitals": upper.area()}));
+                if let (Some(l), Some(u)) = (lower.weight(), upper.weight()) {
+                    weights.insert(id.clone(), json!({"lowercase": l, "capitals": u}));
+                }
+            }
+            for (name, capital) in &glyphs {
+                crate::work::check()?;
+                let Some(g) = font.glyph(name) else { continue };
+                if g.info.locked {
+                    skip(&mut skipped, Some(name), Some(id), "the glyph is locked");
+                    continue;
+                }
+                let Some(l) = g.layers.iter().find(|l| l.id == *id) else {
+                    skip(&mut skipped, Some(name), Some(id), "the glyph has no layer for this master");
+                    continue;
+                };
+                let plan = match plan_layer(font, g, l, *capital, &ms, &opts) {
+                    Ok(plan) => plan,
+                    Err(reason) => {
+                        skip(&mut skipped, Some(name), Some(id), reason);
+                        continue;
+                    }
+                };
+                values.entry(name.clone()).or_default().insert(id.clone(), json!({"left": plan.left, "right": plan.right}));
+                let [left, right] = &plan.classes;
+                if left.is_some() || right.is_some() {
+                    let mut taken = Map::new();
+                    for (side, class) in [("left", left), ("right", right)] {
+                        if let Some(class) = class {
+                            taken.insert(side.into(), json!(class));
+                        }
+                    }
+                    classes.entry(name.clone()).or_default().insert(id.clone(), Value::Object(taken));
+                }
+                if plan.shift == 0.0 && plan.width == l.width {
+                    continue;
+                }
+                let mut gm = font.glyph_mut(name)?;
+                let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
+                let before = l.width + plan.shift;
+                shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                l.width = plan.width;
+                follow_width(l, before, both);
+                if seen.insert(name.as_str()) {
+                    changed.push(name.clone());
+                }
             }
         }
         Ok(())
     })?;
-    Ok(json!({"glyphs": changed, "values": values, "models": models, "areas": areas, "weights": weights, "classes": classes, "skipped": skipped}))
+    Ok(
+        json!({"method": opts.method.name(), "glyphs": changed, "values": values, "models": models, "areas": areas, "weights": weights, "classes": classes, "skipped": skipped}),
+    )
 }
 
 // ── Center in Width ────────────────────────────────────────────────────────────────────────────
@@ -680,52 +733,52 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let scope = common::scope(&p, font)?;
     let share = left_share(&p)?;
-    let mut plans: Vec<(String, String, f64, f64, f64)> = Vec::new();
+    let names = bases_first(font, scope.glyphs);
     let mut skipped = Vec::new();
-    for name in &scope.glyphs {
-        let Some(g) = font.glyph(name) else { continue };
-        if g.info.locked {
-            if scope.single {
-                return Err(EngineError::Locked(name.clone()));
-            }
-            skip(&mut skipped, Some(name), None, "the glyph is locked");
-            continue;
-        }
-        for id in &scope.layers {
-            let Some(l) = g.layers.iter().find(|l| l.id == *id) else {
-                if scope.single {
-                    return Err(p.bad(format!("glyph `{name}` has no layer `{id}`")));
-                }
-                skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
-                continue;
-            };
-            if spacing::derives_metrics(font, l) {
-                skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
-                continue;
-            }
-            let lsb = spacing::metric(font, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-            let rsb = spacing::metric(font, l, Field::Right).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-            let (Some(lsb), Some(rsb)) = (lsb, rsb) else {
-                skip(&mut skipped, Some(name), Some(id), "the layer is empty");
-                continue;
-            };
-            let left = to_grid(font, (lsb + rsb) * share);
-            plans.push((name.clone(), id.clone(), left - lsb, left, lsb + rsb - left));
-        }
-    }
     let mut values: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut changed: Vec<String> = Vec::new();
     s.edit("Center in Width", |font| {
         let both = BothGuides::of(font);
-        for (name, id, shift, left, right) in &plans {
-            values.entry(name.clone()).or_default().insert(id.clone(), json!({"left": left, "right": right}));
-            if *shift == 0.0 {
+        for name in &names {
+            crate::work::check()?;
+            let Some(g) = font.glyph(name) else { continue };
+            if g.info.locked {
+                if scope.single {
+                    return Err(EngineError::Locked(name.clone()));
+                }
+                skip(&mut skipped, Some(name), None, "the glyph is locked");
                 continue;
             }
-            let mut gm = font.glyph_mut(name)?;
-            let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
-            shift_layer(l, *shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-            if !changed.contains(name) {
+            let mut moved = false;
+            for id in &scope.layers {
+                let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else {
+                    if scope.single {
+                        return Err(p.bad(format!("glyph `{name}` has no layer `{id}`")));
+                    }
+                    skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
+                    continue;
+                };
+                if spacing::derives_metrics(font, l) {
+                    skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
+                    continue;
+                }
+                let lsb = spacing::metric(font, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let rsb = spacing::metric(font, l, Field::Right).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let (Some(lsb), Some(rsb)) = (lsb, rsb) else {
+                    skip(&mut skipped, Some(name), Some(id), "the layer is empty");
+                    continue;
+                };
+                let left = to_grid(font, (lsb + rsb) * share);
+                values.entry(name.clone()).or_default().insert(id.clone(), json!({"left": left, "right": lsb + rsb - left}));
+                if left == lsb {
+                    continue;
+                }
+                let mut gm = font.glyph_mut(name)?;
+                let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
+                shift_layer(l, left - lsb, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                moved = true;
+            }
+            if moved {
                 changed.push(name.clone());
             }
         }
@@ -761,6 +814,11 @@ impl What {
             What::Rsb => Some(Field::Right),
             What::VerticalAdvance => None,
         }
+    }
+
+    /// The field whose metrics key a copied value replaces.
+    fn key_field(self) -> Field {
+        self.field().unwrap_or(Field::VertWidth)
     }
 }
 
@@ -860,6 +918,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     if to.is_empty() {
         return Err(p.bad("`to` is empty"));
     }
+    let to = bases_first(font, to);
     let horizontal = what.iter().any(|w| *w != What::VerticalAdvance);
     let sides = what.iter().any(|w| matches!(w, What::Lsb | What::Rsb));
     let mut skipped = Vec::new();
@@ -898,9 +957,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                     };
                     let mut gm = font.glyph_mut(name)?;
                     let g: &mut Glyph = &mut gm;
-                    if let Some(field) = w.field() {
-                        clear_key(g, id, field);
-                    }
+                    clear_key(g, id, w.key_field());
                     let Some(l) = g.layers.iter_mut().find(|l| l.id == *id) else { continue };
                     let moved = match w {
                         What::Width => check_width(*value).map(|()| {

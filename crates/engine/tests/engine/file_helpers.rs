@@ -188,3 +188,52 @@ fn compare_layers_with_tolerance() {
     assert!(s.execute("font.compareLayers", &json!({"layerA": "m01", "layerB": "nope"})).is_err(), "no glyph has both layers");
     assert!(s.execute("font.compareLayers", &json!({"layerA": "m01", "layerB": "bk", "tolerance": -1})).is_err());
 }
+
+/// A master added since the save keeps its layers: the saved glyph has none for it.
+#[test]
+fn revert_glyph_keeps_the_layers_of_a_master_added_since_the_save() {
+    let mut s = Session::with_document();
+    let saved = layer(&s, "A", "m01");
+    let id = run(&mut s, "font.master.add", json!({}))["master"]["id"].as_str().unwrap().to_string();
+    s.edit("change", |font| {
+        for l in &mut font.glyph_mut("A")?.layers {
+            l.width = 321.0;
+        }
+        font.glyphs.retain(|g| g.name != "B");
+        Ok(())
+    })
+    .unwrap();
+
+    let r = run(&mut s, "file.revertGlyph", json!({}));
+    assert_eq!(r["reverted"], json!(["A"]), "{r}");
+    assert_eq!(layer(&s, "A", "m01"), saved);
+    assert_eq!(layer(&s, "A", &id).width, 321.0, "the new master's layer stays");
+    run(&mut s, "file.revertGlyph", json!({"glyphs": ["B"]}));
+    assert!(layer(&s, "B", &id).shapes.is_empty(), "a glyph put back has a layer for the new master");
+    assert!(s.execute("file.revertGlyph", &json!({"glyphs": ["A"], "layers": [id]})).is_err(), "a master's layer is not removed");
+}
+
+/// The saved glyph's layers of a master deleted since have no place in the font.
+#[test]
+fn revert_glyph_leaves_out_the_layers_of_a_master_deleted_since_the_save() {
+    let mut s = Session::with_document();
+    let id = run(&mut s, "font.master.add", json!({}))["master"]["id"].as_str().unwrap().to_string();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-revert-master-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Two.glyphcraft")}));
+    s.edit("change", |font| {
+        std::sync::Arc::make_mut(&mut font.masters).retain(|m| m.id != id);
+        for i in 0..font.glyphs.len() {
+            if let Some(mut g) = font.glyphs.get_mut_at(i) {
+                g.layers.retain(|l| l.master != id);
+            }
+        }
+        font.glyph_mut("A")?.layer_mut("m01").unwrap().width = 321.0;
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "file.revertGlyph", json!({"glyphs": ["A", "B"]}));
+    assert_eq!((&r["reverted"], &r["unchanged"]), (&json!(["A"]), &json!(["B"])), "{r}");
+    assert_ne!(layer(&s, "A", "m01").width, 321.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

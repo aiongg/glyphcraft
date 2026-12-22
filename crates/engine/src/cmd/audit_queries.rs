@@ -5,10 +5,9 @@
 //! This module is a child of [`super`] (the audit module) because the first command runs the
 //! audit's own examination.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use glyphcraft_model::metric;
-use glyphcraft_model::{Layer, Node, NodeKind, Shape};
+use glyphcraft_model::{Layer, Node, NodeKind, Shape, shown_metrics};
 
 use super::*;
 
@@ -57,11 +56,10 @@ fn glyphs_with_issue(s: &mut Session, v: &Value) -> Result<Value> {
     run.checks = vec![spec];
     run.modules = Default::default();
     run.include_ignored = false;
-    let ex = examine(&doc.font, &run, false);
+    let ex = examine_target(&mut document_target_of(doc), &run, false);
     work::check()?;
-    let glyphs = doc.font.glyphs.as_arcs();
-    let found: BTreeSet<usize> = ex.hits.iter().filter(|h| !h.ignored && !h.finding.location.glyph.is_empty()).map(|h| h.glyph).collect();
-    let names: Vec<&str> = found.into_iter().filter_map(|i| glyphs.get(i)).map(|g| g.name.as_str()).collect();
+    let found: HashSet<&str> = ex.hits.iter().filter(|h| !h.ignored).map(|h| h.finding.location.glyph.as_str()).collect();
+    let names: Vec<&str> = doc.font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).filter(|n| found.contains(n)).collect();
     Ok(json!({"check": id, "glyphs": names, "count": names.len()}))
 }
 
@@ -86,8 +84,12 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
         None => font.default_master()?.id.clone(),
     };
     let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
-    let italic =
-        font.master(&layer.master).ok().and_then(|m| font.metric(m, metric::ITALIC_ANGLE)).map(|m| m.pos).filter(|a| a.is_finite()).unwrap_or(0.0);
+    let italic = font
+        .master(&layer.master)
+        .ok()
+        .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), None))
+        .filter(|a| a.is_finite())
+        .unwrap_or(0.0);
     let (overlaps, segments, truncated) = scan(layer, max, italic);
     let count = overlaps.len() + segments.len();
     let mut out = json!({

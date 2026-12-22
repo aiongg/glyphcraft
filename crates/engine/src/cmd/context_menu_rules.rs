@@ -2,7 +2,7 @@
 //!
 //! | Rule | Items |
 //! |---|---|
-//! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Open Corner for a selected corner node that is not an open end; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
+//! | [`visible`] | Lock Path or Unlock Path, never both; a guide's Lock or Unlock, Make Global or Make Local; Guide Properties… for one editable guide; Open Corner for a corner node that is not an open end, selected itself or as an end of a segment with a selected handle; Make Node First for nodes of closed paths; Decompose Corner on a node that holds a corner component; Add Cap Component for the two nodes of one straight segment; Add Segment Component for selected segments; Add Brush for selected segments or nodes that end one; Decompose Cap, Segment Component or Brush for one selected or on a selected node |
 //! | [`component_targets`] | the component section: Enable Automatic Alignment, Disable Automatic Alignment, Lock Component and Unlock Component act on the selected components whose state they change and hide when there are none |
 //! | [`label`] | Reverse Selected Contours while a path is selected, Reverse All Contours otherwise |
 //! | [`ready`] | Connect Nodes needs two open ends; Close Open Paths needs an open path |
@@ -80,6 +80,22 @@ fn open_end(path: &Path, node: usize) -> bool {
     !path.closed && path.nodes.len() > 1 && (node == 0 || node + 1 == path.nodes.len())
 }
 
+/// The nodes Open Corner looks at: the selected on-curve nodes, and both ends of each segment with a selected handle
+/// (`selection.segmentCountsAsSelected`).
+fn corner_candidates(scene: &Scene, selection: &Selection) -> Vec<(usize, usize)> {
+    let mut out = selection.on_curve_points(scene);
+    let shapes: BTreeSet<usize> = selection.points.iter().map(|&(s, _)| s).collect();
+    for shape in shapes {
+        let Some(path) = scene.path(shape) else { continue };
+        for seg in path.segments() {
+            if seg.handles.iter().any(|&h| selection.points.contains(&(shape, h))) {
+                out.extend([(shape, seg.start), (shape, seg.end)]);
+            }
+        }
+    }
+    out
+}
+
 /// The one-layer command of a command "in All Masters"; any other command itself.
 pub fn one_layer(id: &str) -> &str {
     id.strip_suffix("InAllMasters").unwrap_or(id)
@@ -100,8 +116,7 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
         "guide.makeGlobal" => guides.is_empty() || guides.iter().any(|(r, _)| r.scope == GuideScope::Local),
         "guide.makeLocal" => guides.iter().any(|(r, _)| r.scope == GuideScope::Global),
         GUIDE_PROPERTIES => matches!(guides.as_slice(), [(r, g)] if guide_drag::editable(scene, *r, g)),
-        "path.openCorner" => selection
-            .on_curve_points(scene)
+        "path.openCorner" => corner_candidates(scene, selection)
             .iter()
             .any(|&(s, n)| scene.path(s).is_some_and(|p| p.nodes.get(n).is_some_and(|node| node.on_curve() && !node.smooth) && !open_end(p, n))),
         "path.makeNodeFirst" => {
@@ -123,8 +138,9 @@ pub fn visible(scene: &Scene, selection: &Selection, id: &str) -> bool {
 }
 
 /// The selected components the component section's item `id` acts on, by shape index: for the alignment and lock items
-/// those whose state it changes, so that an item without any hides. `None` for an item of another section. Component
-/// commands act on the foreground, so there are none while the background is edited.
+/// those whose state it changes, so that an item without any hides (Enable Automatic Alignment refuses a locked component,
+/// and every one in a font that turns alignment off). `None` for an item of another section. Component commands act on
+/// the foreground, so there are none while the background is edited.
 pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selection, id: &str) -> Option<Vec<usize>> {
     let state = id.strip_prefix("component.")?;
     if !matches!(state, "setBaseGlyph" | "enableAutomaticAlignment" | "disableAutomaticAlignment" | "lock" | "unlock") {
@@ -135,8 +151,9 @@ pub fn component_targets(font: Option<&Font>, scene: &Scene, selection: &Selecti
     }
     let aligned: BTreeSet<usize> = font.map(|f| aligned_components(f, &scene.layer).into_iter().map(|(i, _)| i).collect()).unwrap_or_default();
     let locked = |i: usize| matches!(scene.layer.shapes.get(i), Some(Shape::Component(c)) if c.info.locked);
+    let alignment_off = font.is_some_and(|f| f.info.settings.disables_automatic_alignment == Some(true));
     let wanted = |i: &usize| match state {
-        "enableAutomaticAlignment" => !aligned.contains(i),
+        "enableAutomaticAlignment" => !alignment_off && !locked(*i) && !aligned.contains(i),
         "disableAutomaticAlignment" => aligned.contains(i),
         "lock" => !locked(*i) && !aligned.contains(i),
         "unlock" => locked(*i),

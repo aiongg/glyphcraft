@@ -2,7 +2,8 @@
 //! that reads each table element and then recalculates what fontTools' compiler recalculates.
 //!
 //! The text is untrusted. [`parse`] works without recursion and stops past
-//! [`MAX_TTX_BYTES`], [`MAX_TTX_DEPTH`] levels and [`MAX_TTX_ELEMENTS`] elements. It reads what
+//! [`MAX_TTX_BYTES`], [`MAX_TTX_DEPTH`] levels, [`MAX_TTX_ELEMENTS`] elements and
+//! [`MAX_TTX_ATTRIBUTES`] attributes of one element. It reads what
 //! expat reads for the documents `ttx` writes: the XML declaration, comments, processing
 //! instructions, CDATA sections, the five named entities and character references. Line ends
 //! become `\n`; literal tabs and line ends inside attribute values become spaces, as XML
@@ -24,7 +25,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-use crate::limits::{MAX_TTX_BYTES, MAX_TTX_DEPTH, MAX_TTX_ELEMENTS, MAX_TTX_TREE_BYTES};
+use crate::limits::{MAX_TTX_ATTRIBUTES, MAX_TTX_BYTES, MAX_TTX_DEPTH, MAX_TTX_ELEMENTS, MAX_TTX_TREE_BYTES};
 use crate::sfnt::{Flavour, SfntFont, Tag};
 use crate::{Result, TablesError};
 
@@ -524,6 +525,10 @@ fn start_tag(text: &str, pos: usize) -> Result<(Element, bool, usize)> {
         if element.attributes.iter().any(|(n, _)| *n == attr_name) {
             return Err(xml_error(&format!("the attribute '{attr_name}' is given twice"), attr_start));
         }
+        // Each attribute is compared with the ones before it.
+        if element.attributes.len() >= MAX_TTX_ATTRIBUTES {
+            return Err(TablesError::TooLarge { what: "the attributes of a TTX element", limit: MAX_TTX_ATTRIBUTES });
+        }
         element.attributes.push((attr_name, decode_text(raw, true, value_start)?));
         i = value_end.saturating_add(1);
     }
@@ -668,6 +673,12 @@ pub(crate) fn import_tree(mut font: SfntFont, root: &Element, options: &ImportOp
         Some(names) => Ok(names),
         None => glyph_order(&font),
     };
+    // A table given twice is the last element of its tag, as in fontTools, where each replaces the one before. Only
+    // that one is compiled: a small `gvar` element walks the whole `glyf` table, once per element.
+    let mut seen: BTreeSet<Tag> = BTreeSet::new();
+    elements.reverse();
+    elements.retain(|(tag, _)| seen.insert(*tag));
+    elements.reverse();
     // fontTools compiles a table's dependencies first: `fvar` before the tables that take their
     // axes from it, `glyf` and `cvt ` before the variations of their points and values.
     elements.sort_by_key(|(tag, _)| match tag {

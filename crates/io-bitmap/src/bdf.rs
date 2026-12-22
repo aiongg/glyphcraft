@@ -6,12 +6,15 @@ use std::fmt::Write as _;
 
 use crate::{
     Bitmap, BitmapError, BitmapFont, BitmapGlyph, Import, MAX_BITMAP_SIDE, MAX_CODE, MAX_COORDINATE, MAX_GLYPHS, MAX_PROPERTIES, MAX_STRING_BYTES,
-    PixelBudget, Property, PropertyValue, Result, Warnings, valid_depth,
+    PixelBudget, Property, PropertyValue, Result, ScalableWidths, Warnings, valid_depth,
 };
 
-/// Longest line the reader accepts, in bytes. A row of the widest grey bitmap takes 2,048 hex
-/// digits; property strings may be longer.
-pub const MAX_LINE_BYTES: usize = MAX_STRING_BYTES + 1_024;
+/// Longest line the reader accepts, in bytes: a property's name and its text, every quote of
+/// which is doubled. A row of the widest grey bitmap takes 2,048 hex digits.
+pub const MAX_LINE_BYTES: usize = 3 * MAX_STRING_BYTES + 1_024;
+/// Largest side of the font's bounding box. It surrounds every glyph's bitmap where the glyph
+/// puts it, so it may be larger than any one of them.
+const MAX_FONT_BOX_SIDE: u16 = 2 * MAX_COORDINATE as u16;
 
 /// Reads a BDF file.
 pub fn read_bdf(bytes: &[u8]) -> Result<Import> {
@@ -83,6 +86,7 @@ struct Reader {
     declared_glyphs: Option<usize>,
     glyphs: Vec<BitmapGlyph>,
     ended: bool,
+    widths: ScalableWidths,
     warnings: Warnings,
     budget: PixelBudget,
 }
@@ -117,8 +121,8 @@ impl Reader {
                         self.depth = depth;
                     }
                 }
-                "FONTBOUNDINGBOX" => self.bounds = Some(bbx(line, rest)?),
-                "SWIDTH" => self.scalable_width = Some(first_integer(line, rest)?),
+                "FONTBOUNDINGBOX" => self.bounds = Some(bbx(line, rest, MAX_FONT_BOX_SIDE)?),
+                "SWIDTH" => self.scalable_width = self.widths.take(first_number(line, rest)? as i64),
                 "DWIDTH" => self.advance = Some(first_integer(line, rest)?),
                 "STARTPROPERTIES" => self.properties(lines, line, rest)?,
                 "CHARS" => {
@@ -209,9 +213,9 @@ impl Reader {
                     let code = code.ok_or_else(|| error(line, format!("ENCODING needs a number, not {rest:?}")))?;
                     encoding = u32::try_from(code).ok().filter(|c| *c <= MAX_CODE);
                 }
-                "SWIDTH" => scalable_width = Some(first_integer(line, rest)?),
+                "SWIDTH" => scalable_width = self.widths.take(first_number(line, rest)? as i64),
                 "DWIDTH" => advance = Some(first_integer(line, rest)?),
-                "BBX" => bounds = Some(bbx(line, rest)?),
+                "BBX" => bounds = Some(bbx(line, rest, MAX_BITMAP_SIDE)?),
                 "BITMAP" => {
                     let Some((width, height, left, bottom)) = bounds.or(self.bounds) else {
                         return Err(error(line, format!("glyph {name} has no BBX")));
@@ -257,6 +261,7 @@ impl Reader {
         {
             warnings.push(format!("CHARS states {declared} glyphs; the file holds {}", self.glyphs.len()));
         }
+        self.widths.warn(&mut warnings);
         let integer = |name: &str| {
             self.properties.iter().find(|p| p.name == name).and_then(|p| match p.value {
                 PropertyValue::Integer(v) => i32::try_from(v).ok().map(|v| v.clamp(-MAX_COORDINATE, MAX_COORDINATE)),
@@ -264,7 +269,7 @@ impl Reader {
             })
         };
         let (bounds_ascent, bounds_descent) = match self.bounds {
-            Some((_, height, _, bottom)) => (i32::from(height) + bottom, -bottom),
+            Some((_, height, _, bottom)) => ((i32::from(height) + bottom).min(MAX_COORDINATE), -bottom),
             None => glyph_extent(&self.glyphs),
         };
         let ascent = integer("FONT_ASCENT").unwrap_or(bounds_ascent);
@@ -286,15 +291,21 @@ impl Reader {
     }
 }
 
-/// The highest top and lowest bottom of the glyphs' bitmaps, as ascent and descent.
+/// The highest top and lowest bottom of the glyphs' bitmaps, as ascent and descent, the ascent at
+/// most [`MAX_COORDINATE`].
 pub(crate) fn glyph_extent(glyphs: &[BitmapGlyph]) -> (i32, i32) {
-    let ascent = glyphs.iter().map(|g| g.bitmap.bottom + i32::from(g.bitmap.height)).max().unwrap_or(0);
+    let ascent = glyphs.iter().map(|g| g.bitmap.bottom + i32::from(g.bitmap.height)).max().unwrap_or(0).min(MAX_COORDINATE);
     let descent = glyphs.iter().map(|g| -g.bitmap.bottom).max().unwrap_or(0);
     (ascent, descent)
 }
 
 fn read_rows(lines: &mut Lines<'_>, bitmap: &mut Bitmap, name: &str, start: usize) -> Result<()> {
     let stride = bitmap.stride();
+    // The rows of a bitmap 0 pixels wide hold no digits: some writers give each a blank line or
+    // `00`, others none. The caller skips to ENDCHAR.
+    if stride == 0 {
+        return Ok(());
+    }
     for row in 0..usize::from(bitmap.height) {
         let Some((line, key, rest)) = lines.next()? else {
             return Err(error(start, format!("glyph {name}: the file ends inside BITMAP")));
@@ -372,10 +383,14 @@ fn resolution(line: usize, value: f64) -> Result<u32> {
     Ok(value.round() as u32)
 }
 
+/// The first number of `rest`, rounded.
+fn first_number(line: usize, rest: &str) -> Result<f64> {
+    Ok(numbers(line, rest, 1)?.first().copied().unwrap_or(0.0).round())
+}
+
 /// The first number of `rest`, rounded, within [`MAX_COORDINATE`].
 fn first_integer(line: usize, rest: &str) -> Result<i32> {
-    let value = numbers(line, rest, 1)?.first().copied().unwrap_or(0.0).round();
-    coordinate(line, value)
+    coordinate(line, first_number(line, rest)?)
 }
 
 fn coordinate(line: usize, value: f64) -> Result<i32> {
@@ -385,15 +400,15 @@ fn coordinate(line: usize, value: f64) -> Result<i32> {
     Ok(value as i32)
 }
 
-/// `BBX` or `FONTBOUNDINGBOX`: width, height, left, bottom.
-fn bbx(line: usize, rest: &str) -> Result<(u16, u16, i32, i32)> {
+/// `BBX` or `FONTBOUNDINGBOX`: width, height, left, bottom, the sides at most `limit`.
+fn bbx(line: usize, rest: &str, limit: u16) -> Result<(u16, u16, i32, i32)> {
     let values = numbers(line, rest, 4)?;
     let get = |i: usize| values.get(i).copied().unwrap_or(0.0).round();
     let side = |v: f64| {
-        if (0.0..=f64::from(MAX_BITMAP_SIDE)).contains(&v) {
+        if (0.0..=f64::from(limit)).contains(&v) {
             Ok(v as u16)
         } else {
-            Err(BitmapError::Limit { what: "bitmap width or height in pixels", limit: usize::from(MAX_BITMAP_SIDE) })
+            Err(BitmapError::Limit { what: "bitmap width or height in pixels", limit: usize::from(limit) })
         }
     };
     Ok((side(get(0))?, side(get(1))?, coordinate(line, get(2))?, coordinate(line, get(3))?))
@@ -429,6 +444,9 @@ pub fn write_bdf(font: &BitmapFont) -> Result<String> {
     if !font.point_size.is_finite() || font.point_size <= 0.0 {
         return Err(BitmapError::Write(format!("the point size {} is not a positive number", font.point_size)));
     }
+    if font.properties.iter().any(|p| p.name == "ENDPROPERTIES") {
+        return Err(BitmapError::Write("BDF ends its property list with the word ENDPROPERTIES, so no property can have that name".into()));
+    }
     let mut out = String::new();
     let version = if font.depth == 1 { "2.1" } else { "2.3" };
     let name = if font.name.is_empty() { "unnamed" } else { font.name.as_str() };
@@ -443,9 +461,16 @@ pub fn write_bdf(font: &BitmapFont) -> Result<String> {
     let (width, height, left, bottom) = union_bounds(&font.glyphs);
     let _ = writeln!(out, "FONTBOUNDINGBOX {width} {height} {left} {bottom}");
     let has = |name: &str| font.properties.iter().any(|p| p.name == name);
-    let extra = [("FONT_ASCENT", font.ascent), ("FONT_DESCENT", font.descent)];
-    let extra: Vec<_> = extra.iter().filter(|(name, _)| !has(name)).collect();
-    let _ = writeln!(out, "STARTPROPERTIES {}", font.properties.len() + extra.len());
+    let mut extra = vec![("FONT_ASCENT", font.ascent), ("FONT_DESCENT", font.descent)];
+    // The point size and resolution of SIZE may give another pixel size: a TeX font's do, at
+    // 72.27 points per inch.
+    if crate::pixel_size(&font.properties, font.point_size, y_res, font.ascent, font.descent) != font.pixel_size {
+        extra.push(("PIXEL_SIZE", i32::from(font.pixel_size)));
+    }
+    extra.retain(|(name, _)| !has(name));
+    // A line that starts with COMMENT is a comment to a BDF reader, not a property.
+    let listed = font.properties.iter().filter(|p| p.name != "COMMENT").count();
+    let _ = writeln!(out, "STARTPROPERTIES {}", listed + extra.len());
     for property in &font.properties {
         match &property.value {
             PropertyValue::Integer(v) => {

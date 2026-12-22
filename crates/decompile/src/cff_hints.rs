@@ -23,9 +23,11 @@
 //! A variable `CFF2` font ([`Cff2Hints`]) gets the same at each master: the Private DICT's
 //! numbers with every `blend` evaluated at the master's location give that master's zones,
 //! stems and blue parameters, and each glyph's charstring evaluated there gives that master
-//! layer's stems. The Private DICT read is the first font DICT's. A glyph's `vsindex` and its
+//! layer's stems, all in whole units as the outlines are. A stem repeats only when it repeats at
+//! every master, so the masters keep the same stems. The Private DICT read is the first font DICT's. A glyph's `vsindex` and its
 //! blends are followed by the charstring reader of read-fonts, which also bounds their size.
 
+use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -42,7 +44,7 @@ use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
 use crate::DecompileError;
-use crate::type1::{PrivateDict, PsGlyph, PsOp, StemKind, layer_hints};
+use crate::type1::{PrivateDict, PsKind, PsOp, StemKind, layer_hints, stem_hints};
 
 /// Most stem hints read from one charstring (the Type 2 limit).
 pub const MAX_IMPORTED_STEMS: usize = 96;
@@ -63,6 +65,11 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
         }
     };
 
+    if ps.kind == PsKind::CffCid {
+        warnings.push(
+            "the font is CID-keyed: it opens keyed by glyph name, without its character collection, and with the zones and stems of its first font dict only".into(),
+        );
+    }
     if ps.glyphs.len() == font.glyphs.as_arcs().len() {
         let mut cut = 0usize;
         for (gid, g) in ps.glyphs.iter().enumerate() {
@@ -193,6 +200,11 @@ pub struct Cff2Hints<'a> {
     private: Option<Range<usize>>,
 }
 
+/// A blended value in whole units, rounded half up as OpenType rounds.
+fn whole(v: Fixed) -> f64 {
+    (v.to_f64() + 0.5).floor()
+}
+
 /// Collects the stems a charstring declares.
 #[derive(Default)]
 struct StemSink {
@@ -206,11 +218,11 @@ impl CommandSink for StemSink {
     fn close(&mut self) {}
     // The evaluator hands over the two edges of a stem, not its width.
     fn hstem(&mut self, y: Fixed, dy: Fixed) {
-        let (a, b) = (y.to_f64(), dy.to_f64());
+        let (a, b) = (whole(y), whole(dy));
         self.stems.push(PsOp::HStem { y: a, dy: b - a, kind: StemKind::Stem });
     }
     fn vstem(&mut self, x: Fixed, dx: Fixed) {
-        let (a, b) = (x.to_f64(), dx.to_f64());
+        let (a, b) = (whole(x), whole(dx));
         self.stems.push(PsOp::VStem { x: a, dx: b - a, kind: StemKind::Stem });
     }
 }
@@ -243,7 +255,7 @@ impl<'a> Cff2Hints<'a> {
             Some(store) => Some(BlendState::new(store.clone(), coords, 0).ok()?),
             None => None,
         };
-        let pairs = |b: &Blues| -> Vec<f64> { b.values().iter().flat_map(|(lo, hi)| [lo.to_f64(), hi.to_f64()]).collect() };
+        let pairs = |b: &Blues| -> Vec<f64> { b.values().iter().flat_map(|(lo, hi)| [whole(*lo), whole(*hi)]).collect() };
         let mut p = PrivateDict::default();
         for entry in dict::entries(bytes, blend).filter_map(Result::ok) {
             match entry {
@@ -265,9 +277,32 @@ impl<'a> Cff2Hints<'a> {
         Some(p)
     }
 
-    /// The distinct stems glyph `gid`'s charstring declares at `coords`, as numeric layer hints
-    /// (at most [`MAX_IMPORTED_STEMS`]). A charstring that cannot be evaluated gives none.
-    pub fn glyph_hints(&self, gid: u32, coords: &[F2Dot14]) -> Vec<Hint> {
+    /// The stems glyph `gid`'s charstring declares at each of `locations`, as numeric layer hints
+    /// (at most [`MAX_IMPORTED_STEMS`] each). A stem the charstring declares again is left out when
+    /// it is the same at every location. A charstring that cannot be evaluated gives none.
+    pub fn glyph_hints(&self, gid: u32, locations: &[&[F2Dot14]]) -> Vec<Vec<Hint>> {
+        let at: Vec<Vec<PsOp>> = locations.iter().map(|coords| self.stems(gid, coords)).collect();
+        let count = at.first().map_or(0, Vec::len);
+        if at.iter().any(|stems| stems.len() != count) {
+            return vec![Vec::new(); locations.len()];
+        }
+        let mut seen: HashSet<Vec<(bool, u64, u64)>> = HashSet::new();
+        let mut keep: Vec<bool> = (0..count).map(|i| seen.insert(at.iter().filter_map(|stems| stems.get(i).and_then(stem_key)).collect())).collect();
+        let mut kept = 0usize;
+        for k in &mut keep {
+            kept += usize::from(*k);
+            *k &= kept <= MAX_IMPORTED_STEMS;
+        }
+        at.into_iter()
+            .map(|stems| {
+                let distinct: Vec<PsOp> = stems.into_iter().zip(&keep).filter(|(_, k)| **k).map(|(s, _)| s).collect();
+                stem_hints(&distinct)
+            })
+            .collect()
+    }
+
+    /// The stems of glyph `gid` at `coords`, in declaration order.
+    fn stems(&self, gid: u32, coords: &[F2Dot14]) -> Vec<PsOp> {
         let id = GlyphId::new(gid);
         let Some(index) = self.cff.subfont_index(id) else { return Vec::new() };
         let Ok(subfont) = self.cff.subfont(index, coords) else { return Vec::new() };
@@ -275,9 +310,16 @@ impl<'a> Cff2Hints<'a> {
         if self.cff.evaluate_charstring(&subfont, id, coords, &mut sink).is_err() {
             return Vec::new();
         }
-        let mut hints = layer_hints(&PsGlyph { stems: sink.stems, ..Default::default() });
-        hints.truncate(MAX_IMPORTED_STEMS);
-        hints
+        sink.stems
+    }
+}
+
+/// What tells two stems apart: direction, position and width.
+fn stem_key(op: &PsOp) -> Option<(bool, u64, u64)> {
+    match op {
+        PsOp::HStem { y, dy, .. } => Some((true, y.to_bits(), dy.to_bits())),
+        PsOp::VStem { x, dx, .. } => Some((false, x.to_bits(), dx.to_bits())),
+        _ => None,
     }
 }
 

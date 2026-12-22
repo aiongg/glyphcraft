@@ -246,8 +246,8 @@ fn kerning(master: &str, r: &mut dyn Reader) -> Result<Value, String> {
     let field = |m: &Value, key: &str| m.get(key).and_then(Value::as_str) == Some(master);
     let id = list
         .iter()
-        .find(|m| field(*m, "id"))
-        .or_else(|| list.iter().find(|m| field(*m, "name")))
+        .find(|m| field(m, "id"))
+        .or_else(|| list.iter().find(|m| field(m, "name")))
         .and_then(|m| m.get("id").and_then(Value::as_str))
         .ok_or_else(|| format!("the active font has no master named `{master}`"))?
         .to_string();

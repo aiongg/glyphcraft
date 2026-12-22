@@ -50,11 +50,11 @@ kind = "engine"
 params = "{}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Read-only query describing every preference for a settings screen: its id, section, kind (bool, choice, number, text, colour), choices or range, default, current value and whether it is set, and which commands write each id that settings.set refuses."
+summary = "Read-only query describing every preference for a settings screen: its sections, and for each preference its id, label, help line, section, group, order, whether a change needs a restart or has no effect, kind (bool, choice, number, text, colour), choices or range, default, current value and whether it is set, and which commands write each id that settings.set refuses."
 ref = "GlyphCraft design (headless access)"
 status = "inferred"
 own = true
-notes = "GlyphCraft (H9.api.3): built from the table of live settings (crates/engine-core/src/settings.rs, SETTINGS) and the reserved ids. A preference whose default is the value of another (the guide opacity of one item type) names it in defaultFrom."
+notes = "GlyphCraft (H9.api.3): built from the table of live settings (crates/engine-core/src/settings.rs, SETTINGS) and the reserved ids. A preference whose default is the value of another (the guide opacity of one item type) names it in defaultFrom. Labels, help, groups, order and sections come from the screen table beside it (SCREEN, SECTIONS). The sections are the reference's seven in the handbook's order, then Other. inert marks Disable Localization and the three crash-report preferences."
 guesses = [
   "The section of a preference is the first part of its id (appearance, addons, editing…); the reference's Settings window groups them in its own tabs, which the section names do not claim to match.",
 ]
@@ -124,7 +124,7 @@ milestone = "M14"
 summary = "Application-wide preferences window with seven sections, shown in the order listed."
 ref = "Settings (chapter introduction)"
 status = "handbook"
-notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed."
+notes = "GlyphCraft (M14.1): a section switcher on the left in the handbook's order and the chosen section's body on the right. Sections that are not built yet (Updates, Appearance, Sample Strings, Sharing, Shortcuts) are greyed, with the reason as hover text. Each section is a Section entry whose body other packages fill; a body reads settings and changes them only through settings.set or its own commands. GlyphCraft labels the Addons section Extensions (see settings.addons). The order is documented but not yet observed. settings.schema lists the sections and what each holds."
 guesses = [
   "Sections that are not built yet stay in the switcher, greyed with the reason, so the order matches the reference; the reference has no such state.",
 ]
@@ -696,6 +696,36 @@ guesses = [
 ]
 
 [[command]]
+id = "appearance.resolve"
+label = "Resolve Appearance"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{view: \"fontView\"|\"editView\", dark?: bool, master?: ref}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "Read-only query giving what a view is drawn with: light or dark after Always use Light Mode, that colour set, the canvas colour with the master's background, the handle size and the guide opacities."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+notes = "GlyphCraft (crates/engine/src/cmd/appearance.rs). dark says the system is in dark mode. Edit View's canvas takes Master Background Color, or its Dark form when drawn dark, painted over the canvas colour; a value that is no colour is ignored. Font View takes no master background. Without master, the first master."
+
+[[command]]
+id = "app.licences"
+label = "Get Licences"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "Read-only query giving the paragraphs of NOTICE and, for each asset GlyphCraft ships, its path, author and licence."
+ref = "GlyphCraft design (headless access)"
+status = "inferred"
+own = true
+notes = "GlyphCraft (crates/engine/src/cmd/licences.rs): NOTICE and the table of ASSETS.md, read in at compile time."
+
+[[command]]
 id = "settings.resetColors"
 label = "Standard"
 menu = []
@@ -716,7 +746,7 @@ milestone = "M14"
 summary = "Each customisable colour is stored twice, once for the light and once for the dark appearance; the set in use follows the appearance the view is actually drawn in (including the Always use Light Mode overrides)."
 ref = "Settings › Appearance"
 status = "handbook"
-notes = "GlyphCraft (M14.2, app/appearance.rs): the window follows the system's light or dark mode through the theme; the canvas takes the dark set while it is drawn dark and the light set otherwise, Always use Light Mode for Edit View included. The dark defaults of the canvas (#1e1e1e) and the foreground stroke (#e6e6e6) differ from the light ones; the other items share one default."
+notes = "GlyphCraft (M14.2, app/appearance.rs): the window follows the system's light or dark mode through the theme; the canvas takes the dark set while it is drawn dark and the light set otherwise, Always use Light Mode for Edit View included. The dark defaults of the canvas (#1e1e1e) and the foreground stroke (#e6e6e6) differ from the light ones; the other items share one default. Headless, appearance.resolve gives the set in use."
 
 [[behavior]]
 id = "appearance.markCloudOnAnchorSelection"
@@ -755,7 +785,7 @@ milestone = "M14"
 summary = "Section with import behaviour, interface language, file-saving and crash-report preferences."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default."
+notes = "GlyphCraft (M14.1, settings_window/user.rs): the five checkboxes and the Name and Email fields in this order, each writing its user.* setting with settings.set. A field writes its text when it loses focus (Return, a click elsewhere) or the window closes; a refused value leaves the setting as it was. A dim line under each control says what it does in GlyphCraft. Every checkbox is off by default. settings.schema marks the preferences stored without effect."
 guesses = [
   "Every checkbox is off by default; the handbook gives no defaults.",
 ]
@@ -871,7 +901,7 @@ milestone = "M14"
 summary = "Changing Disable Localization shows no effect until the next launch; the UI should say so next to the option."
 ref = "Settings › User Settings"
 status = "handbook"
-notes = "GlyphCraft (M14.1): the line under the checkbox says the change takes effect after GlyphCraft restarts."
+notes = "GlyphCraft (M14.1): the line under the checkbox says the change takes effect after GlyphCraft restarts. settings.schema marks the preference with restart."
 
 [[behavior]]
 id = "user.versionsAutosaveOnClose"
@@ -1045,6 +1075,7 @@ milestone = "M5"
 summary = "The two characters backslash and n inside a sample string stand for a line break in the inserted text."
 ref = "Settings › Sample Strings"
 status = "handbook"
+notes = "Read so by the window's Select Sample Text and by `editView.setSampleText` and `editView.stepSampleText`; `editView.setText` and typed text keep the two characters."
 
 [[behavior]]
 id = "sampleStrings.glyphNameEscape"
@@ -1102,7 +1133,7 @@ milestone = "M13"
 summary = "Lets a companion viewer app on a device in the same local network connect and mirror the active Edit View. Default not stated."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "GlyphCraft: while on, the desktop app serves External Preview on a free port of every IPv4 interface, under a random path (apps/glyphcraft/src/external_preview.rs); turning it off closes the port and forgets the address, the waiting and the refused devices. Turning it on is refused while automation roots are in force. Headless nothing is served."
+notes = "GlyphCraft: while on, a host serves External Preview on a free port of every IPv4 interface, under a random path (crates/host/src/external_preview.rs); turning it off closes the port and forgets the address, the waiting and the refused devices. Turning it on is refused while automation roots are in force. The desktop app and glyphcraft-cli control are such hosts; control serves nothing when it was started with an automation root, and run and mcp never do."
 guesses = [
   "Off by default; the handbook does not say.",
   "The port and the random path are new each time the preview is turned on.",
@@ -1183,7 +1214,7 @@ milestone = "M13"
 summary = "The viewer shows the Edit View that is currently active, and every edit appears there immediately."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. Documented, not yet observed."
+notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. A host without a window shows the engine's text session `1` in the first master, with the features the session is shaped with (preview.editViewLine). Documented, not yet observed."
 guesses = [
   "The page reloads every second.",
   "The tab is drawn filled on one line, as the preview line draws it, not with nodes, metrics or line breaks.",
@@ -1217,7 +1248,7 @@ milestone = "M13"
 summary = "GlyphCraft has no companion app; any browser on the network opens a read-only page of the active Edit View after the device is confirmed on the computer."
 ref = "Settings › Sharing"
 status = "inferred"
-notes = "apps/glyphcraft/src/external_preview.rs, on the HTTP server of apps/glyphcraft/src/preview_server.rs (one request per connection, capped headers, connections and request rate)."
+notes = "crates/host/src/external_preview.rs, on the HTTP server of crates/host/src/server.rs (one request per connection, capped headers, connections and request rate)."
 
 # --- Addons ---
 
@@ -1254,7 +1285,7 @@ milestone = "M13"
 summary = "Sends log output of scripts and plug-ins to the operating system's console instead of the Macro Panel console; meant for debugging when the Macro Panel cannot be reached."
 ref = "Settings › Addons › Console Output"
 status = "handbook"
-notes = "GlyphCraft (M13.9): Also Write Extension Log to Standard Error. Module log lines and macro step results always go to the Command Console; with this on they are also written to standard error, for debugging when the window cannot be reached. The desktop app writes each log entry once, as one line starting `glyphcraft: `, while the setting is on; entries logged while it is off are not written later."
+notes = "GlyphCraft (M13.9): Also Write Extension Log to Standard Error. Module log lines and macro step results always go to the Command Console; with this on they are also written to standard error, for debugging when the window cannot be reached. While the setting is on the engine writes each module line, and each step a macro runs with its result, to standard error as one line starting `glyphcraft: `, control characters as spaces; standard output is never used. A host may give the session its own writer. Lines logged while it is off are not written later."
 guesses = [
   "With the setting on, the log still shows in the Command Console as well as on standard error, where the handbook says the reference sends it to the system console instead; keeping both loses nothing and the switch stays off by default.",
 ]
@@ -1273,6 +1304,23 @@ status = "handbook"
 notes = "GlyphCraft (M13.10): the list of extension indexes, one full local path or HTTPS URL per line, read in order, edited in the Extension Manager's Indexes tab until the Settings window exists (M14). A line starting with `manual ` turns automatic updates off for that index. At most 64 indexes and 4,096 bytes of text. HTTPS URLs are fetched by the desktop app (docs/plans/M13.md § 7 question 5)."
 guesses = [
   "The per-index automatic-updates switch is kept in the same text as a `manual ` prefix, so the list stays one setting; the reference has no such switch.",
+]
+
+[[setting]]
+id = "files.compressNativeAbove"
+label = "Compress native files above"
+kind = "number"
+section = "Saving"
+values = "0 to 536870912 bytes; 0 is off"
+area = "import-export"
+milestone = "M1"
+summary = "GlyphCraft: a new .glyphcraft file larger than this many bytes uncompressed is written gzip-compressed. A document that already has a .glyphcraft file keeps that file's state, and the compress parameter of Save As decides over the setting."
+ref = "docs/spec/30-source-formats.md › Recommended model"
+status = "inferred"
+notes = "GlyphCraft's own setting; the reference app has none. Set with settings.set."
+guesses = [
+  "The size counts bytes of the uncompressed file and the default is off; no source states either, and off keeps files diffable.",
+  "Only Save and Save As apply the threshold; commands that write font files of their own (subsetting, transforms) do not.",
 ]
 
 [[setting]]
@@ -1307,7 +1355,7 @@ milestone = "M13"
 summary = "An alternate repository URL may require a user name and password, sent with HTTP Basic authentication over HTTPS."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "GlyphCraft (M13.10): an HTTPS index URL may carry a user name and password in its user-information part (`https://user:password@host/index.json`); they are sent as HTTP Basic credentials, also for entry files and screenshots beside the index, and never written to the log or to command results, which show the URL without them. The desktop app hands them to the downloader on its standard input, not on its command line."
+notes = "GlyphCraft (M13.10): an HTTPS index URL may carry a user name and password in its user-information part (`https://user:password@host/index.json`); they are sent as HTTP Basic credentials, also for entry files and screenshots beside the index, and never written to the command log or to the results of the Extension Manager commands, which show the URL without them (`settings.get` returns the setting as it is). The desktop app hands them to the downloader on its standard input, not on its command line."
 guesses = [
   "Credentials are taken from the URL itself and stored with the setting, not in the operating system's keychain; the reference's storage is not described.",
 ]
@@ -1337,7 +1385,7 @@ milestone = "M13"
 summary = "Entry fields: titles and descriptions are dictionaries keyed by language code (en, …); url points at the extension's repository and path names the item inside it, e.g. a bundle (both read off the example, not explained); screenshot is an image URL."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
+notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. `pluginManager.list` returns them all, with titles and descriptions in the language asked for. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
 
 [[behavior]]
 id = "addons.repo.optionalLists"
@@ -1355,7 +1403,7 @@ milestone = "M13"
 summary = "The screenshot is fetched with an Accept-Language header, so a server can answer with a localised image."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "GlyphCraft (M13.10): screenshots are fetched with an Accept-Language header naming the interface language (English until the interface is translated), as the reference does."
+notes = "GlyphCraft (M13.10): `pluginManager.list {language}` gives the title and description in that language (its base language, then English, when missing); screenshots are fetched with an Accept-Language header naming the interface language (English until the interface is translated), as the reference does."
 
 # --- Shortcuts ---
 
@@ -1545,10 +1593,10 @@ label = "Resolve Shortcut"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{key: string, cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\"|\"editView\"|\"textMode\", tool?: string} → {command, label, shortcut, source: \"custom\"|\"builtin\", system?: {reason, blocked}} | {command: null, system?}"
+params = "{key: string, cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\"|\"editView\"|\"textMode\", tool?: string, platform?: \"mac\"|\"windows\"|\"linux\"} → {command, label, shortcut, display, source: \"custom\"|\"builtin\", system?: {reason, blocked}} | {command: null, system?}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Read-only query naming the engine command a key combination runs in a place of the app: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the current tool (the window's own rule, crates/engine/src/shortcuts.rs works_in). What the operating system does with the combination comes with it. Proposed for hosts without the window's keymap; headless edit.key takes menuShortcuts to run the command it names on the edit selection."
+summary = "Read-only query naming the engine command a key combination runs in a place of the app: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the current tool (crates/engine/src/shortcuts.rs works_in: a text-mode command only in textMode, a panel's or dialog's command in none of the three places). What the operating system does with the combination comes with it. Proposed for hosts without the window's keymap; headless edit.key takes menuShortcuts to run the command it names on the edit selection."
 guesses = [
   "Without place the press lands in the edit view, and without tool the Select tool is current; a host that sends neither is most likely driving the glyph editor.",
   "When several commands have the combination there, a shortcut of the user's own comes first, then the command whose when names the place most narrowly (a tool, text mode, a view, nowhere), then the first in the registry; the reference app lets only one command have a combination, so this decides only stored conflicts.",
@@ -1561,10 +1609,10 @@ label = "List Shortcuts"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{scope?: \"all\"|\"customized\"|\"menu\"|\"commands\", search?: string} → {shortcuts: [{command, label, section, default, shortcut, customized, fixed?, when?, system?}], problems: [string]}"
+params = "{scope?: \"all\"|\"customized\"|\"menu\"|\"commands\", search?: string, platform?: \"mac\"|\"windows\"|\"linux\"} → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Read-only query returning each action with its section, default shortcut and current shortcut. Proposed for agents; equals the content of the list. The window's commands are listed with the engine's while it runs; the tools' letters, the keys one area takes and the numbered keys are listed as fixed. system says what the operating system does with a combination (macOS's Mission Control keys, for one)."
+summary = "Read-only query returning each action with its section, default shortcut and current shortcut. Proposed for agents; equals the content of the list. The window's commands are listed with the engine's: those the running window handed over, else the table in crates/engine/src/window_commands.rs, so a combination a window command has is a conflict without a window too. A numbered key (Cmd+1 for the first master) has the `params` it runs its command with. display is the shortcut in the symbols of `platform`; the tools' letters, the keys one area takes and the numbered keys are listed as fixed. system says what the operating system does with a combination (macOS's Mission Control keys, for one)."
 guesses = [
   "commands lists what the open document allows now; the source says only that it shows actions within the current selection.",
 ]
@@ -1590,6 +1638,10 @@ milestone = "M14"
 summary = "Shortcuts are displayed with the platform's key symbols rather than spelled-out key names."
 ref = "Settings › Shortcuts"
 status = "handbook"
+notes = "`display` in the replies of `menus.bar`, `settings.listShortcuts` and `shortcuts.resolve` (`Chord::display`, crates/engine/src/shortcuts.rs): ⌃⌥⇧⌘ in that order and symbols for the arrows, Return, Escape, Tab and the two delete keys on macOS (⌥⌘K); names joined with plus signs on Windows and Linux, with Cmd as Ctrl (Ctrl+Alt+K). `platform` picks one; the default is the platform of the build."
+guesses = [
+  "Return is shown as ↩, as macOS menus draw it; Home, End, Page Up and Page Down keep their names, which macOS menus draw as arrows.",
+]
 
 [[behavior]]
 id = "shortcuts.scopeFilters"
@@ -1625,7 +1677,7 @@ milestone = "M13"
 summary = "Installed scripts appear as actions, so a script can be given a shortcut here."
 ref = "Extensions › Scripts › Run Scripts"
 status = "handbook"
-notes = "GlyphCraft: a macro is run by script.run with its name, and the shortcut editor (M14) lists each macro as such an entry; it needs shortcut entries that carry parameters, which the M14 plan has to provide."
+notes = "GlyphCraft: a shortcut entry carries `params`; `settings.listShortcuts` lists each macro under Script and each filter module under Filter, and `shortcuts.resolve` answers with the command and its `params`."
 
 [[behavior]]
 id = "shortcuts.oneRegistry"
@@ -1634,3 +1686,4 @@ milestone = "M14"
 summary = "GlyphCraft derives the action list from the command registry: every command with a label is listed under its menu or noun prefix, and the stored override map is keyed by command id. The engine and the window read the overrides in one place, so keys, menus, tooltips, the command palette and the control channel agree."
 ref = "Settings › Shortcuts"
 status = "inferred"
+notes = "The commands that only a window can run are rows of crates/engine/src/window_commands.rs, which a UI reads through `commands.list {host: true}` and `menus.bar {window: true}`. No id is there and in the engine's registry, and `cargo xtask parity` compares the table with the tables of crates/ui."

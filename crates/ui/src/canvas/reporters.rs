@@ -323,7 +323,6 @@ mod tests {
     use std::sync::Arc;
 
     use craft::host::Host;
-    use craft::ui::runtime::commands::CommandRef;
     use glyphcraft_engine::Session;
     use glyphcraft_engine::plugins::fixtures;
     use glyphcraft_engine::settings::{Reserved, UserSettings};
@@ -348,7 +347,7 @@ mod tests {
     }
 
     fn show(app: &mut GlyphCraftApp, on: bool) {
-        app.run_now(Msg::Shell(CommandRef::with_params("view.showReporter", json!({"id": BOX, "on": on}))), false).unwrap();
+        app.run_now(Msg::run("view.showReporter", json!({"id": BOX, "on": on})), false).unwrap();
         app.project();
     }
 

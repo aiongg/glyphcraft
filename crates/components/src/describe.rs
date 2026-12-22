@@ -21,7 +21,7 @@ use glyphcraft_model::smart::{component_anchors, pole_layers};
 use glyphcraft_model::{Component, Font, Glyph, Hint, Layer, LayerSide, MAX_PART_PROPERTIES, PartProperty, Path, Shape, SmartValue, Transform};
 use serde::Serialize;
 
-use crate::align::{AlignMode, aligned_components};
+use crate::align::{AlignMode, aligned_components, placed_anchor_name};
 use crate::propagate::{base_layer, effective_anchors_with};
 
 /// Most components before the described one whose anchors the anchor menu reads.
@@ -268,14 +268,22 @@ pub fn values(t: &Transform) -> Option<ComponentValues> {
     }
 }
 
+/// The names of the anchors the component `c` of `layer` has, its own and propagated ones, as its flips name them;
+/// none when they cannot be read.
+fn placed_names(font: &Font, data: Option<&GlyphData>, layer: &Layer, c: &Component) -> Vec<String> {
+    let from = font.glyph(&c.glyph).and_then(|g| base_layer(font, g, layer, c));
+    let anchors = from.and_then(|l| effective_anchors_with(font, data, &c.glyph, &l.id).ok()).unwrap_or_default();
+    anchors.iter().map(|a| placed_anchor_name(c, &a.name)).collect()
+}
+
 /// The anchors the component at `index` of `layer` can attach to: the anchors of the components before it named `X`
-/// or `X_suffix`, where `_X` is one of its own attaching anchors, in the order the components offer them.
+/// or `X_suffix`, where `_X` is one of its own attaching anchors, in the order the components offer them. Names are
+/// read with each component's flips applied, as alignment reads them: a mark with `_bottom` flipped vertically
+/// attaches to `top`.
 pub fn anchor_choices(font: &Font, data: Option<&GlyphData>, layer: &Layer, index: usize) -> Vec<String> {
     let Some(Shape::Component(c)) = layer.shapes.get(index) else { return Vec::new() };
-    let Some(base) = font.glyph(&c.glyph) else { return Vec::new() };
-    let Some(from) = base_layer(font, base, layer, c) else { return Vec::new() };
-    let Ok(own) = effective_anchors_with(font, data, &c.glyph, &from.id) else { return Vec::new() };
-    let plain: Vec<&str> = own.iter().filter_map(|a| a.name.strip_prefix('_')).filter(|n| !n.is_empty()).collect();
+    let own = placed_names(font, data, layer, c);
+    let plain: Vec<&str> = own.iter().filter_map(|n| n.strip_prefix('_')).filter(|n| !n.is_empty()).collect();
     if plain.is_empty() {
         return Vec::new();
     }
@@ -283,12 +291,9 @@ pub fn anchor_choices(font: &Font, data: Option<&GlyphData>, layer: &Layer, inde
     let mut offered: Vec<String> = Vec::new();
     let before = layer.shapes.iter().take(index).filter_map(|s| if let Shape::Component(p) = s { Some(p) } else { None });
     for prev in before.take(MAX_ANCHOR_SOURCES) {
-        let Some(g) = font.glyph(&prev.glyph) else { continue };
-        let Some(l) = base_layer(font, g, layer, prev) else { continue };
-        let Ok(anchors) = effective_anchors_with(font, data, &prev.glyph, &l.id) else { continue };
-        for a in anchors {
-            if !a.name.starts_with('_') && fits(&a.name) && !offered.contains(&a.name) {
-                offered.push(a.name);
+        for name in placed_names(font, data, layer, prev) {
+            if !name.starts_with('_') && fits(&name) && !offered.contains(&name) {
+                offered.push(name);
             }
         }
     }
@@ -316,12 +321,8 @@ fn shared_anchors(font: &Font, data: Option<&GlyphData>, layer: &Layer, picked: 
     for &(i, c) in picked {
         let offered = anchor_choices(font, data, layer, i);
         chosen.push(c.info.anchor.clone().or_else(|| {
-            let plain: Vec<String> = font
-                .glyph(&c.glyph)
-                .and_then(|g| base_layer(font, g, layer, c))
-                .map(|l| l.anchors.iter().filter_map(|a| a.name.strip_prefix('_').map(str::to_string)).collect())
-                .unwrap_or_default();
-            offered.iter().find(|a| plain.contains(a)).cloned()
+            let own = placed_names(font, data, layer, c);
+            offered.iter().find(|a| own.iter().any(|n| n.strip_prefix('_') == Some(a.as_str()))).cloned()
         }));
         common = Some(match common {
             None => offered,
@@ -544,7 +545,8 @@ pub fn any_smart(font: &Font, shapes: &[Shape], selected: &BTreeSet<usize>) -> b
 }
 
 /// The value of `part` that component `c` of the smart glyph `base` draws in `master`: its stored value, else the end
-/// of the range its glyph's default pole layer (the master layer when it is a pole layer, else the first) draws.
+/// of the range its glyph's default pole layer (the master layer when the master has pole layers, else the first)
+/// draws, the top when that layer does not name one.
 pub fn current_value(base: &Glyph, c: &Component, master: &str, part: &PartProperty) -> f64 {
     if let Some(v) = c.info.smart_values.iter().find(|v| v.property == part.name) {
         return v.value;
@@ -553,8 +555,8 @@ pub fn current_value(base: &Glyph, c: &Component, master: &str, part: &PartPrope
     let first = poles.next();
     let default = if first.is_some_and(|l| l.is_master_layer()) { first } else { poles.find(|l| l.is_master_layer()).or(first) };
     match default.and_then(|l| l.info.attrs.smart_poles.iter().find(|p| p.property == part.name)) {
-        Some(p) if p.top => part.top_value,
-        _ => part.bottom_value,
+        Some(p) if !p.top => part.bottom_value,
+        _ => part.top_value,
     }
 }
 

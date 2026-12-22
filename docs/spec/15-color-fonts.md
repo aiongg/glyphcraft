@@ -56,9 +56,15 @@ names its source master) to follow some other master. Rows: `color.metrics.linkW
   its colour layers is selected (`color.preview.previewArea`).
 - Text Preview shows the system text engine's rendering, i.e. the compiled result
   (`color.preview.textPreview`). GlyphCraft has to compile the instance and render that; the editor's
-  own layer compositing must not be reused there, or table bugs stay invisible.
+  own layer compositing must not be reused there, or table bugs stay invisible. Without a window,
+  `textPreview.render` draws from that font: the engine compiles the master, or any static instance
+  as itself, with its colour tables and export switches (`crates/engine/src/preview_font.rs`), or
+  reads the font file given.
 - Font View cells show palette colours once `Color Palettes` exists (appendix;
   `color.preview.paletteDrivesFontView`).
+- Without a window, `font.glyphArtwork` gives these drawings as SVG in font units, for a master or
+  location, or for the tab of a shown layer; `preview.line` with `color` names each glyph's drawing by
+  its key; `file.exportWindowContents` with `color` draws them into SVG and PDF.
 
 **Export flavours.** Colour tables are independent of outline flavour and container: CFF `.otf`,
 TrueType `.ttf`, WOFF and WOFF2 all accept them (`color.export.anyFlavour`).
@@ -152,8 +158,11 @@ Attributes:
 |---|---|---|---|
 | Stroke | width field, alignment centre / left / right, swatch, minus | `attributes.setStrokeWidth`, `attributes.setStrokeAlignment`, `attributes.setStrokeColor`, `attributes.removeStroke` | Width in font units; empty = 0; centred by default; left/right move the stroke to one side of the path; minus sets width 0 and a transparent colour |
 | Fill | swatch, minus | `attributes.setFillColor`, `attributes.removeFill` | Minus makes the fill transparent; the row is hidden while a gradient exists |
-| Gradient | linear / radial icons, gradient bar | `attributes.addGradient`, `attributes.setGradientType`, `attributes.addGradientStop`, `attributes.removeGradientStop`, `attributes.setGradientStopColor`, `attributes.setGradientPosition` | Added with the plus button; replaces Fill; at least two stops |
-| Shadow, Inner Shadow, Pattern Image | (not described) | `attributes.addAttribute` | Only used by Filter › Glyph as Image (PNG/PDF in the reference; `filter.glyphAsImage`, the same command as `glyph.exportArtwork`, which also draws them in SVG pictures as filters and patterns); never exported to a font. How they are drawn: guesses on `color.fullColor.imageOnlyEffects` |
+| Gradient | linear / radial icons, gradient bar | `attributes.addGradient`, `attributes.setGradientType`, `attributes.addGradientStop`, `attributes.removeGradientStop`, `attributes.setGradientStopColor`, `attributes.setGradientPosition`, `attributes.setGradientGeometry` (radii and angles) | Added with the plus button; replaces Fill; at least two stops |
+| Shadow, Inner Shadow, Pattern Image | (not described) | `attributes.addAttribute`, `attributes.removeAttribute` | Only used by Filter › Glyph as Image (PNG/PDF in the reference; `filter.glyphAsImage`, the same command as `glyph.exportArtwork`, which also draws them in SVG pictures as filters and patterns); never exported to a font. How they are drawn: guesses on `color.fullColor.imageOnlyEffects` |
+
+Every attribute colour is `#RRGGBB`, `#RRGGBBAA` or a palette entry `{palette, alpha?}`, whose row the
+palettes of the layer's master must have (65535 is the text colour).
 
 Gradient editing: knobs under the bar are the stops (click to recolour, click the bar to add, drag a
 knob away to delete; panel `inspector.attributes.gradientBar`). In Edit View the geometry has its

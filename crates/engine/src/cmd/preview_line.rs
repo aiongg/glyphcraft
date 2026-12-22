@@ -58,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Preview Line",
             [],
             None,
-            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (one of the two is required; at most 1000 glyphs together; \"all\" shows the first), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), size?: pixels (8 to 2048: the strip height, for `scale`)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for; \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\"}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
+            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (one of the two is required; at most 1000 glyphs together; \"all\" shows the first), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text colour)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for; \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
             has_doc,
             line_query
         ),
@@ -195,6 +195,8 @@ pub(super) struct Line {
     /// The glyphs drawn in the text colour.
     pub ink: BezPath,
     pub colors: Vec<PlacedColor>,
+    /// Each glyph of `glyphs`: its colour drawing, when it has one.
+    pub arts: Vec<Option<Arc<ColorArt>>>,
     pub length: f64,
     pub nodes: Nodes,
     /// The strip's lower and upper edge.
@@ -209,7 +211,7 @@ pub(super) struct Line {
     /// The font the glyphs are drawn from: the document's, or the instance's view.
     pub view: Arc<Font>,
     /// Each glyph drawn with the layer it was drawn from, where it stands, and the layer's identity for reporter
-    /// drawings; filled only when `reporters` is given.
+    /// drawings; filled only when the render draws reporters.
     pub placed: Vec<Placed>,
 }
 
@@ -223,9 +225,9 @@ pub(super) struct Placed {
 }
 
 /// How the line is shaped.
-struct Features {
-    active: Vec<Tag>,
-    localized: Option<(Tag, Tag)>,
+pub(super) struct Features {
+    pub(super) active: Vec<Tag>,
+    pub(super) localized: Option<(Tag, Tag)>,
 }
 
 fn tag_of(p: &Params, key: &str, text: &str) -> Result<Tag> {
@@ -234,8 +236,30 @@ fn tag_of(p: &Params, key: &str, text: &str) -> Result<Tag> {
     })
 }
 
+/// The preview shaper at `place` for `asked`, with a warning for each feature the font lacks; `None`, with a warning,
+/// when the preview font cannot be built.
+pub(super) fn shaper_for(s: &mut Session, place: &PreviewPlace, asked: &Features, warnings: &mut Vec<String>) -> Result<Option<Arc<PreviewShaper>>> {
+    Ok(match shaper(s, place)? {
+        Ok(made) => {
+            let missing: Vec<String> =
+                asked.active.iter().filter(|t| !made.features().contains(t)).map(|t| t.to_string().trim_end().to_string()).collect();
+            if !missing.is_empty() {
+                warnings.push(format!(
+                    "the font has no substitution feature {}",
+                    missing.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            Some(made)
+        }
+        Err(why) => {
+            warnings.push(format!("the features are not applied: {why}"));
+            None
+        }
+    })
+}
+
 /// `features`, `script` and `language`; `None` without any: the line is not shaped.
-fn features(p: &Params) -> Result<Option<Features>> {
+pub(super) fn features(p: &Params) -> Result<Option<Features>> {
     let asked = p.opt_strings("features")?.unwrap_or_default();
     if asked.len() > MAX_FEATURES {
         return Err(p.bad(format!("`features` holds at most {MAX_FEATURES} tags")));
@@ -283,7 +307,7 @@ fn items(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<Item
 }
 
 /// `direction`, else the direction of the first letter of the line.
-fn direction(p: &Params, font: &Font, items: &[Item]) -> Result<Direction> {
+pub(super) fn direction(p: &Params, font: &Font, items: &[Item]) -> Result<Direction> {
     match p.opt_str("direction")? {
         Some("ltr") => return Ok(Direction::Ltr),
         Some("rtl") => return Ok(Direction::Rtl),
@@ -389,7 +413,7 @@ pub(super) fn view_at(s: &mut Session, p: &Params, place: &Place, names: &[Strin
 }
 
 /// `palette`, which the font must have when colour is drawn.
-fn palette(p: &Params, font: &Font, master: &str, color: bool) -> Result<usize> {
+pub(super) fn palette(p: &Params, font: &Font, master: &str, color: bool) -> Result<usize> {
     let Some(v) = p.get("palette") else { return Ok(0) };
     let index = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`palette` must be a palette index from 0"))?;
     if !color {
@@ -400,7 +424,7 @@ fn palette(p: &Params, font: &Font, master: &str, color: bool) -> Result<usize> 
 }
 
 /// Text holding `items`.
-fn text_of(p: &Params, items: Vec<Item>) -> Result<Text> {
+pub(super) fn text_of(p: &Params, items: Vec<Item>) -> Result<Text> {
     let mut text = Text::new();
     text.replace(0..0, items).map_err(|e| p.bad(e.to_string()))?;
     Ok(text)
@@ -428,7 +452,7 @@ pub(super) fn filled(font: &Font, corners: &OpenCorners, master: &str, name: &st
 }
 
 /// The line the parameters ask for. `invert` draws Master Colors for a dark ground.
-pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec<String>) -> Result<Line> {
+pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool, warnings: &mut Vec<String>) -> Result<Line> {
     let font = Arc::clone(&s.doc()?.font);
     let mut items = items(p, &font, warnings)?;
     let mut place = place(p, &font)?;
@@ -460,23 +484,10 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
         Place::Instance(_) | Place::Location(_) => first.clone(),
     };
     let palette = palette(p, &font, &home, color)?;
-    let mut shaper_of: Option<Arc<PreviewShaper>> = None;
-    if let Some(f) = &asked {
-        match shaper(s, &shaped_at)? {
-            Ok(made) => {
-                let missing: Vec<String> =
-                    f.active.iter().filter(|t| !made.features().contains(t)).map(|t| t.to_string().trim_end().to_string()).collect();
-                if !missing.is_empty() {
-                    warnings.push(format!(
-                        "the font has no substitution feature {}",
-                        missing.iter().map(|t| format!("`{t}`")).collect::<Vec<_>>().join(", ")
-                    ));
-                }
-                shaper_of = Some(made);
-            }
-            Err(why) => warnings.push(format!("the features are not applied: {why}")),
-        }
-    }
+    let shaper_of = match &asked {
+        Some(f) => shaper_for(s, &shaped_at, f, warnings)?,
+        None => None,
+    };
     let shaping = match (&shaper_of, &asked) {
         (Some(shaper), Some(f)) => Some(Shaping { shaper, active: &f.active, localized: f.localized }),
         _ => None,
@@ -541,6 +552,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
         advances: Vec::new(),
         ink: BezPath::new(),
         colors: Vec::new(),
+        arts: Vec::new(),
         nodes: Nodes::default(),
         length,
         span: span(&view, view.master(&master).map_err(|e| p.bad(e.to_string()))?),
@@ -552,7 +564,6 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
         view: Arc::clone(&view),
         placed: Vec::new(),
     };
-    let want_placed = p.opt_strings("reporters")?.is_some_and(|r| !r.is_empty());
     let place_key = format!("{place:?}");
     let mut left_out = false;
     let mut last_item = None;
@@ -595,6 +606,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, warnings: &mut Vec
         if shown_nodes && !left_out {
             left_out = !out.nodes.add(layer, (x + shift, y));
         }
+        out.arts.push(art.clone());
         match art {
             Some(art) => out.colors.push(PlacedColor { at: [x + shift, y], art: Arc::clone(art) }),
             None => {
@@ -841,7 +853,7 @@ fn master_of<'f>(p: &Params, font: &'f Font) -> Result<&'f Master> {
 }
 
 /// `values` (internal coordinates, one per font axis) by axis tag.
-fn location_object(font: &Font, values: &[f64]) -> Value {
+pub(super) fn location_object(font: &Font, values: &[f64]) -> Value {
     let map: Map<String, Value> =
         font.axes.iter().enumerate().map(|(i, axis)| (axis.tag.clone(), json!(glyphcraft_model::axes::design_value(values, i)))).collect();
     Value::Object(map)
@@ -872,6 +884,29 @@ fn scale_of(p: &Params, range: (f64, f64)) -> Result<Option<f64>> {
     Ok((height.is_finite() && height > 0.0).then_some(size / height))
 }
 
+/// `color` and `dark` of `preview.line`.
+fn color_of(p: &Params) -> Result<(bool, bool)> {
+    let color = p.bool_or("color", false)?;
+    let dark = p.bool_or("dark", false)?;
+    if dark && !color {
+        return Err(p.bad("`dark` needs `color`"));
+    }
+    Ok((color, dark))
+}
+
+/// The keys `font.glyphArtwork` gives the drawings of a line's glyphs, each worked out once.
+#[derive(Default)]
+struct Keys(HashMap<String, String>);
+
+impl Keys {
+    fn add(&mut self, item: &mut Value, glyph: &str, art: Option<&ColorArt>) {
+        let key = art.map(|a| self.0.entry(glyph.to_string()).or_insert_with(|| crate::color_drawing::data_key(&a.content)).clone());
+        if let Value::Object(map) = item {
+            map.insert("key".into(), json!(key));
+        }
+    }
+}
+
 /// `preview.line`.
 fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("preview.line", v)?;
@@ -898,7 +933,7 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
 
     // The arguments of the line `preview.render` draws.
     let mut forwarded = Map::new();
-    for key in ["text", "glyphs", "features", "script", "language", "direction"] {
+    for key in ["text", "glyphs", "features", "script", "language", "direction", "color", "palette"] {
         if let Some(value) = p.get(key) {
             forwarded.insert(key.to_string(), value.clone());
         }
@@ -923,17 +958,26 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
     };
 
     let mut warnings = Vec::new();
-    let drawn_line = line(s, &fp, false, &mut warnings)?;
+    let (color, dark) = color_of(&p)?;
+    let drawn_line = line(s, &fp, dark, false, &mut warnings)?;
     let source = match (shows, instance) {
         (Shows::Instance, Some(i)) => instance_key(&font, i),
         (Shows::Location, _) => "location".to_string(),
         _ => drawn_line.master.clone(),
     };
+    let mut keys = Keys::default();
     let items: Vec<Value> = drawn_line
         .glyphs
         .iter()
         .zip(&drawn_line.advances)
-        .map(|(glyph, (x, advance))| json!({"glyph": glyph, "x": x, "advance": advance, "source": source}))
+        .zip(&drawn_line.arts)
+        .map(|((glyph, (x, advance)), art)| {
+            let mut item = json!({"glyph": glyph, "x": x, "advance": advance, "source": source});
+            if color {
+                keys.add(&mut item, glyph, art.as_deref());
+            }
+            item
+        })
         .collect();
     let scale = scale_of(&p, drawn_line.range)?;
     Ok(json!({
@@ -964,6 +1008,10 @@ fn all_line(s: &mut Session, p: &Params, font: &Arc<Font>) -> Result<Value> {
     let range = preview_range(font, master_of(p, font)?);
     let scale = scale_of(p, range)?;
     let asked = [glyph.clone()];
+    let (color, dark) = color_of(p)?;
+    if !color && p.get("palette").is_some() {
+        return Err(p.bad("`palette` needs `color`"));
+    }
     let shown: Vec<usize> = (0..font.instances.len()).filter(|i| is_static(font, *i) && font.instances.get(*i).is_some_and(|x| x.visible)).collect();
     let mut x = 0.0;
     let mut items = Vec::new();
@@ -975,7 +1023,20 @@ fn all_line(s: &mut Session, p: &Params, font: &Arc<Font>) -> Result<Value> {
             continue;
         };
         let advance = if width.is_finite() { width.max(0.0) } else { 0.0 };
-        items.push(json!({"glyph": glyph, "x": x, "advance": advance, "source": key}));
+        let mut item = json!({"glyph": glyph, "x": x, "advance": advance, "source": key});
+        if color {
+            let mut one = Map::new();
+            one.insert("glyphs".into(), json!(asked));
+            one.insert("instance".into(), json!(i));
+            one.insert("color".into(), json!(true));
+            if let Some(palette) = p.get("palette") {
+                one.insert("palette".into(), palette.clone());
+            }
+            let one = Value::Object(one);
+            let drawn_one = line(s, &Params::new("preview.line", &one)?, dark, &mut warnings)?;
+            Keys::default().add(&mut item, &glyph, drawn_one.arts.first().and_then(|a| a.as_deref()));
+        }
+        items.push(item);
         x += advance;
     }
     Ok(json!({

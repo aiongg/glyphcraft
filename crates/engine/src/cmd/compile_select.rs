@@ -8,13 +8,16 @@
 //! `_search_instances`, `build_variable_fonts`) and glyphsLib's `filter_instances_by_family`
 //! (both Apache-2.0, see `NOTICE`).
 
+use glyphcraft_compile::cid::CidOptions;
 use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
-use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_compile::{CffOptions, Flavour, Options};
 use glyphcraft_glyphquery::Pattern;
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
 
-use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name};
+use super::compile::{
+    ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder, web_extras,
+};
 use crate::params::Params;
 use crate::{EngineError, Result};
 
@@ -330,10 +333,15 @@ pub(super) struct VariablePick {
     pub stem: String,
 }
 
+// A pick's `setting` indexes the font with its sub-space settings
+// (`var::with_subspace_settings`), which every function here that takes picks adds the same way.
+
 /// The variable fonts `variableFonts` picks: every one (the default), the settings a list
 /// names, or those whose setting name or file name a regular expression matches in full. A
 /// pattern that matches none is a warning, as in fontmake.
 pub(super) fn variable_picks(p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Vec<VariablePick>> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let targets = var::variable_targets(font);
     if targets.len() > MAX_VARIABLE_FONTS {
         return Err(EngineError::Unsupported(format!("a font with more than {MAX_VARIABLE_FONTS} variable font settings")));
@@ -405,28 +413,45 @@ fn variable_options(req: &Request) -> Options {
         stub_dsig: o.stub_dsig,
         pass_through_tables: o.pass_through_tables,
         debug_lookups: o.debug_lookups,
+        hinting: o.hinting.clone(),
+        // The other options of the two groups shape a static `CFF ` table.
+        cff: CffOptions { warn_unhinted: o.cff.warn_unhinted, ..CffOptions::default() },
+        cid: CidOptions { uvs: o.cid.uvs.clone(), ..CidOptions::default() },
         ..Options::default()
     }
 }
 
 /// The plan's description of the variable fonts a request builds, with the files they would be
-/// written to.
+/// written to. A font whose Export Folder cannot be used goes to `skipped`.
 pub(super) fn plan_variable(
     font: &Font,
     picks: &[VariablePick],
     flavours: &[VarFlavour],
     req: &Request,
     warnings: &mut Vec<String>,
+    skipped: &mut Vec<Value>,
 ) -> Result<Vec<Value>> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let mut out = Vec::new();
     for pick in picks {
         let names = var::names::variable_names(font, pick.setting)?;
+        let folder = match &req.dest {
+            Dest::File(_) => None,
+            _ => match crate::export_steps::setting_folder(font, pick.setting) {
+                Ok(folder) => folder,
+                Err(e) => {
+                    skipped.push(skip_variable(&pick.label, &e.to_string()));
+                    continue;
+                }
+            },
+        };
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, warnings);
         for &flavour in flavours {
             let files: Vec<Value> = containers
                 .iter()
                 .map(|&c| {
-                    let name = variable_file_name(req, &pick.stem, flavour, c);
+                    let name = req.placed(folder.as_deref(), variable_file_name(req, &pick.stem, flavour, c));
                     match plan_path(&req.dest, &name) {
                         Some(path) => json!({ "name": name, "container": c.name(), "path": path.to_string_lossy() }),
                         None => json!({ "name": name, "container": c.name() }),
@@ -461,7 +486,7 @@ pub(super) struct VariableBuild<'a> {
 
 /// Builds the variable fonts `picks` of `font` (its linked sources already read) in each of
 /// `flavours` into `sink`, adding their results to `fonts`, the raw tables asked for to `tables`
-/// and the sink's warnings to `report`.
+/// and the sink's warnings to `report`, with the fonts skipped for their Export Folder.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_variable(
     font: &Font,
@@ -474,14 +499,30 @@ pub(super) fn build_variable(
     fonts: &mut Vec<Value>,
     tables: &mut Vec<Value>,
 ) -> Result<()> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let options = variable_options(req);
     let optimize_deltas = build.optimize_deltas;
     crate::work::plan(picks.len().saturating_mul(flavours.len()));
     for pick in picks {
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, &mut report.warnings);
+        let names = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| variable_file_name(req, &pick.stem, f, c)));
+        let folder = match variable_folder(font, pick.setting, &req.dest, sink, names) {
+            Ok(folder) => folder,
+            Err(reason) => {
+                report.skipped.push(skip_variable(&pick.label, &reason));
+                continue;
+            }
+        };
+        if matches!(req.dest, Dest::File(_)) && containers != req.containers {
+            let reason = "its Webfont Formats parameter asks for other files than the one to write: give a folder as the destination";
+            report.skipped.push(json!({ "instance": pick.label, "source": "variable", "reason": reason }));
+            continue;
+        }
         let ctx = crate::export_steps::StepContext { data: build.data };
         let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
         let font: &Font = &filtered;
+        let extras = web_extras(font, &glyphcraft_compile::woff_metadata::variable_params(font, pick.setting), &containers, &mut report.warnings);
         for &flavour in flavours {
             crate::work::check()?;
             let mut stem = String::new();
@@ -506,9 +547,9 @@ pub(super) fn build_variable(
                     }
                     Ok(v.compiled)
                 })?;
-                let data = container.wrap(&compiled.bytes)?;
-                let name = variable_file_name(req, &stem, flavour, container);
-                let file = sink.put(name, container, data, &mut report.warnings)?;
+                let data = container.wrap(&compiled.bytes, &extras)?;
+                let name = req.placed(folder.as_deref(), variable_file_name(req, &stem, flavour, container));
+                let file = sink.put_placed(name, container, data, &mut report.warnings)?;
                 let mut v = json!({ "name": file.name, "container": container.name(), "bytes": file.bytes });
                 if let (Some(path), Value::Object(m)) = (&file.path, &mut v) {
                     m.insert("path".into(), json!(path.to_string_lossy()));
@@ -517,6 +558,7 @@ pub(super) fn build_variable(
             }
             let Some((compiled, warnings)) = built.finish() else { continue };
             let first = variable_file_name(req, &stem, flavour, containers.first().copied().unwrap_or(Container::Plain));
+            let first = req.placed(folder.as_deref(), first);
             for (tag, bytes) in raw {
                 let file = sink.put(super::compile_outlines::raw_name(&first, &tag), Container::Plain, bytes, &mut report.warnings)?;
                 let mut v = json!({ "font": first, "table": super::compile_outlines::tag_text(&tag), "name": file.name, "bytes": file.bytes });
@@ -550,6 +592,8 @@ pub(super) fn pack_variable(
     report: &mut Report,
     fonts: &mut Vec<Value>,
 ) -> Result<Vec<(VarFlavour, Vec<u8>, usize)>> {
+    let own = var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let options = variable_options(req);
     let mut out = Vec::with_capacity(flavours.len());
     for &flavour in flavours {

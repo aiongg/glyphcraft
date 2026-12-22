@@ -348,3 +348,95 @@ fn power_nudge_and_servants_follow_a_move() {
     let one = Selection::from_items([Item::Point(0, 6)]);
     assert!(Followers::new(&scene, &one, true).is_empty());
 }
+
+/// Shape 0, the arch of an n as an open path: a corner foot, a smooth node on the way up (3), the
+/// top of the shoulder (6, an extreme), a smooth node on the way down (9) and the other foot (12).
+fn arch_layer() -> Layer {
+    let mut layer = Layer::new("m01", 600.0);
+    let nodes = vec![
+        on(0.0, 0.0),
+        off(10.0, 40.0),
+        off(40.0, 90.0),
+        smooth(curve(80.0, 140.0)),
+        off(120.0, 190.0),
+        off(160.0, 200.0),
+        smooth(curve(200.0, 200.0)),
+        off(240.0, 200.0),
+        off(280.0, 180.0),
+        smooth(curve(310.0, 140.0)),
+        off(340.0, 100.0),
+        off(350.0, 50.0),
+        curve(360.0, 0.0),
+    ];
+    layer.shapes.push(Shape::Path(Path::new(false, nodes)));
+    layer
+}
+
+fn servant(layer: &mut Layer, node: usize, axis: &str) {
+    let Some(Shape::Path(p)) = layer.shapes.first_mut() else { panic!("no path") };
+    let mut link = Dict::default();
+    link.insert("axis", PValue::String(Str::from(axis)));
+    p.nodes[node].info.user_data.0.insert(fc_keys::SERVANT, PValue::Dict(link));
+}
+
+/// The role of each on-curve node of the arch is what a drag of the shoulder does to it.
+#[test]
+fn node_roles_say_what_the_drag_of_a_shoulder_moves() {
+    for (power, declared) in [(true, None), (false, Some("x")), (true, Some("y")), (false, None)] {
+        let mut layer = arch_layer();
+        if let Some(axis) = declared {
+            servant(&mut layer, 3, axis);
+        }
+        let one = Selection::from_items([Item::Point(0, 6)]);
+        let roles = node_roles(&Scene::new("n", "m01", &layer), &one, power, 100);
+        assert_eq!(roles.iter().map(|r| r.node).collect::<Vec<_>>(), [0, 3, 6, 9, 12]);
+        assert_eq!(roles[1].declared, declared.and_then(Axis::parse));
+
+        let mut h = Harness::new(layer);
+        h.settings.power_nudge = power;
+        h.selection = one;
+        h.drag((200.0, 200.0), (224.0, 212.0), CTRL);
+        let moved = h.moved();
+        for r in roles {
+            let (dx, dy) = moved.get(&(0, r.node)).copied().unwrap_or((0.0, 0.0));
+            let on = (dx.abs() > 1e-6, dy.abs() > 1e-6);
+            let expected = match r.role {
+                NudgeRole::Moved | NudgeRole::Servant(Axis::Both) => (true, true),
+                NudgeRole::Servant(Axis::X) => (true, false),
+                NudgeRole::Servant(Axis::Y) => (false, true),
+                NudgeRole::Static => (false, false),
+            };
+            assert_eq!(on, expected, "power {power}, declared {declared:?}, node {}: {:?}", r.node, r.role);
+        }
+    }
+}
+
+#[test]
+fn a_locked_glyph_has_no_moving_nodes_and_roles_stop_at_the_limit() {
+    let layer = arch_layer();
+    let one = Selection::from_items([Item::Point(0, 6)]);
+    let mut scene = Scene::new("n", "m01", &layer);
+    assert_eq!(node_roles(&scene, &one, true, 2).len(), 2);
+    scene.locked = true;
+    assert!(node_roles(&scene, &one, true, 100).iter().all(|r| r.role == NudgeRole::Static));
+}
+
+#[test]
+fn an_arrow_slides_only_one_unlocked_on_curve_node() {
+    let mut layer = arch_layer();
+    let one = |n| Selection::from_items([Item::Point(0, n)]);
+    let scene = Scene::new("n", "m01", &layer);
+    let inv = slide_key(&scene, &one(6), -10.0).expect("a slide");
+    assert_eq!(inv.id, "path.slideNode");
+    assert_eq!(inv.params["node"], serde_json::json!([0, 6]));
+    assert_eq!(inv.params["distance"], serde_json::json!(-10.0));
+    assert_eq!(inv.params["glyph"], serde_json::json!("n"));
+    assert!(slide_key(&scene, &one(5), 1.0).is_none(), "a handle");
+    assert!(slide_key(&scene, &one(99), 1.0).is_none(), "no such node");
+    assert!(slide_key(&scene, &Selection::new(), 1.0).is_none());
+    assert!(slide_key(&scene, &Selection::from_items([Item::Point(0, 3), Item::Point(0, 6)]), 1.0).is_none(), "two nodes");
+    drop(scene);
+    let Some(Shape::Path(p)) = layer.shapes.first_mut() else { panic!("no path") };
+    p.nodes[6].locked = true;
+    assert!(slide_key(&Scene::new("n", "m01", &layer), &one(6), 1.0).is_none(), "a locked node");
+}

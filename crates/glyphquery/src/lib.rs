@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 mod classes;
+mod filter_file;
 mod filters;
 mod hints;
 pub mod predicate;
@@ -28,10 +29,11 @@ use std::sync::{Arc, OnceLock};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates};
 
-pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
+pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_BYTES, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
+pub use filter_file::{FileFilter, FileRule, FilterFile, MAX_FILTER_FILE_BYTES, parse_filter_file};
 pub use filters::{
-    Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, remove_filter,
-    rename_filter, replace_filter, validate_filters,
+    Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, name_list_characters,
+    remove_filter, rename_filter, replace_filter, validate_filters,
 };
 pub use predicate::{Attr, Expr, LayerAttr, Literal, Op, Pattern, Test, parse_predicate};
 pub use replace::Replacement;
@@ -129,7 +131,11 @@ pub struct Env<'a> {
     out_of_sync: Option<&'a HashSet<String>>,
     invalid_keys: Option<&'a HashSet<String>>,
     incompatible: Option<&'a HashSet<String>>,
+    anchors: Option<&'a ShownAnchors>,
 }
+
+/// The anchors of the shown master's glyphs, by glyph name: `(name, x, y)`.
+pub type ShownAnchors = std::collections::HashMap<String, Vec<(String, f64, f64)>>;
 
 impl<'a> Env<'a> {
     /// `master` is the shown master's id; `None` means the first master.
@@ -154,6 +160,7 @@ impl<'a> Env<'a> {
             out_of_sync: None,
             invalid_keys: None,
             incompatible: None,
+            anchors: None,
         })
     }
 
@@ -205,6 +212,17 @@ impl<'a> Env<'a> {
         self
     }
 
+    /// Gives the anchor rules these anchors (those passed on from components) for the glyphs the
+    /// map holds, instead of the stored anchors of the shown layer.
+    pub fn with_anchors(mut self, anchors: &'a ShownAnchors) -> Self {
+        self.anchors = Some(anchors);
+        self
+    }
+
+    pub(crate) fn anchors_of(&self, glyph: &str) -> Option<&'a [(String, f64, f64)]> {
+        self.anchors.and_then(|map| map.get(glyph)).map(Vec::as_slice)
+    }
+
     pub(crate) fn is_incompatible(&self, glyph: &str) -> bool {
         self.incompatible.is_some_and(|set| set.contains(glyph))
     }
@@ -223,12 +241,12 @@ impl<'a> Env<'a> {
     }
 
     /// Whether `name` is a member of `class`. Without classes from the caller, the font's
-    /// enabled feature classes are read once; when they cannot be read (a reference cycle, a cap
-    /// reached), no glyph is in any class.
+    /// enabled feature classes are read once; a class that cannot be read (a reference to a
+    /// missing class or to itself, a cap reached) has no members.
     pub(crate) fn in_class(&self, class: &str, name: &str) -> bool {
         let classes = match &self.classes {
             Some(classes) => classes,
-            None => self.font_classes.get_or_init(|| feature_classes(self.font, self.data, self.master, None).unwrap_or_default()),
+            None => self.font_classes.get_or_init(|| ClassResolver::new(self.font, self.data, self.master).readable()),
         };
         classes.get(class).is_some_and(|members| members.contains(name))
     }
