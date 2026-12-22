@@ -6,9 +6,10 @@
 //! fonts back and compares them normalised ([`compare`]). Each table comes out identical,
 //! equivalent (it differs only where normalisation allows), coverage-equal (outline tables only:
 //! some glyphs differ in their points but cover the same pixels), allowed (every difference is on
-//! the allow-list, [`allow`]), different, or skipped (outside the comparison: the layout tables
-//! other than `GSUB`, `GPOS` and `GDEF`, and the variation tables, which [`variable`] compares
-//! at locations). `GSUB`, `GPOS` and `GDEF` are compared lookup by lookup (`layout`). Variable
+//! the allow-list, [`allow`]), different, or skipped (outside the comparison: signatures, and the
+//! variation tables against a variable reference, which [`variable`] compares at locations). A
+//! table only one font has, or that cannot be read, is different. `GSUB`, `GPOS`, `GDEF` and
+//! `BASE` are compared lookup by lookup (`layout`). Variable
 //! fonts and static instances have runs of their own ([`variable::check_variable`],
 //! [`variable::check_instances`]). Differences in how the two programs read the source, such
 //! as a different glyph set or order, are reported apart as source-reading findings.
@@ -27,6 +28,7 @@ pub mod gftools;
 mod layout;
 pub mod outline;
 pub mod report;
+mod rule_order;
 pub mod tools;
 pub mod variable;
 
@@ -162,8 +164,10 @@ pub struct Finding {
 #[serde(rename_all = "camelCase")]
 pub enum Outcome {
     Compared,
-    /// The reference compiler failed; GlyphCraft's build is not compared.
+    /// The reference compiler failed, or its font cannot be read; GlyphCraft's build is not
+    /// compared.
     ReferenceFailed,
+    /// GlyphCraft's build failed, or its font cannot be read.
     GlyphcraftFailed,
     BothFailed,
     /// GlyphCraft cannot build this kind of font yet; the reference build was still tried.
@@ -481,7 +485,7 @@ pub fn check(source: &Path, label: &str, settings: &Settings, ours: impl FnOnce(
                 }
             }
             Err(e) => {
-                report.outcome = Outcome::BothFailed;
+                report.outcome = unread(&o.bytes, theirs);
                 report.messages.push(e);
             }
         }
@@ -490,6 +494,16 @@ pub fn check(source: &Path, label: &str, settings: &Settings, ours: impl FnOnce(
         report.messages.push("the reference font cannot be read back".into());
     }
     report
+}
+
+/// The outcome of a comparison that failed: the side whose font cannot be read.
+pub(crate) fn unread(ours: &[u8], theirs: &[u8]) -> Outcome {
+    let reads = |bytes: &[u8]| skrifa::FontRef::new(bytes).is_ok();
+    match (reads(ours), reads(theirs)) {
+        (false, true) => Outcome::GlyphcraftFailed,
+        (true, false) => Outcome::ReferenceFailed,
+        _ => Outcome::BothFailed,
+    }
 }
 
 /// Of masters that share a name, the file whose font differs least from ours (fewest differing

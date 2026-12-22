@@ -1039,3 +1039,126 @@ fn report_of(label: &str) -> SourceReport {
         glyphcraft_sha256: None,
     }
 }
+
+/// `bytes` with its tables changed by `edit`.
+fn with_tables(bytes: &[u8], edit: impl FnOnce(&mut glyphcraft_tables::sfnt::SfntFont)) -> Vec<u8> {
+    use glyphcraft_tables::sfnt;
+    let mut font = sfnt::read(bytes, 0).unwrap();
+    edit(&mut font);
+    sfnt::write(&font, &sfnt::WriteOptions::default()).unwrap()
+}
+
+fn with_features(features: &[(&str, &str)]) -> Vec<u8> {
+    use glyphcraft_model::{Features, Snippet};
+    let mut f = sample();
+    f.features = std::sync::Arc::new(Features {
+        features: features.iter().map(|(name, code)| Snippet { name: (*name).into(), code: (*code).into(), ..Default::default() }).collect(),
+        ..Features::default()
+    });
+    build(&f, 0)
+}
+
+#[test]
+fn a_table_only_one_font_has_is_a_difference() {
+    let plain = build(&sample(), 0);
+    for tag in [*b"COLR", *b"kern", *b"MATH", *b"BASE", *b"STAT"] {
+        let more = with_tables(&plain, |f| f.insert(tag, vec![0, 0, 0, 0]));
+        let name = std::str::from_utf8(&tag).unwrap();
+        for (ours, theirs, state) in [(&plain, &more, "absent"), (&more, &plain, "present")] {
+            let c = compare::compare(ours, theirs).unwrap();
+            let t = table(&c, name);
+            assert_eq!((t.status, t.differences[0].ours.as_str()), (Status::Different, state), "{t:?}");
+        }
+    }
+}
+
+#[test]
+fn a_layout_table_that_cannot_be_read_is_a_difference() {
+    let good = with_features(&[("ss01", "sub A by B;")]);
+    let broken = with_tables(&good, |f| {
+        let gsub = f.get(*b"GSUB").unwrap().to_vec();
+        f.insert(*b"GSUB", gsub[..12].to_vec());
+    });
+    for (ours, theirs) in [(&good, &broken), (&broken, &good)] {
+        let c = compare::compare(ours, theirs).unwrap();
+        assert_eq!(table(&c, "GSUB").status, Status::Different, "{:?}", table(&c, "GSUB"));
+    }
+    assert_eq!(table(&compare::compare(&good, &good).unwrap(), "GSUB").status, Status::Identical);
+}
+
+#[test]
+fn a_code_point_one_subtable_lacks_is_a_difference() {
+    // Two format 6 subtables, for platforms 0/3 and 3/1, each mapping `counts` codes from A on.
+    let cmap = |counts: [u16; 2]| {
+        let mut out: Vec<u8> = Vec::new();
+        let subtable = |n: u16| {
+            let mut t: Vec<u16> = vec![6, 10 + 2 * n, 0, 0x41, n];
+            t.extend((0..n).map(|k| k + 2));
+            t
+        };
+        let first = subtable(counts[0]);
+        for v in [0u16, 2, 0, 3, 0, 20, 3, 1, 0, 20 + 2 * first.len() as u16] {
+            out.extend(v.to_be_bytes());
+        }
+        for v in first.into_iter().chain(subtable(counts[1])) {
+            out.extend(v.to_be_bytes());
+        }
+        out
+    };
+    let plain = build(&sample(), 0);
+    let font = |counts| with_tables(&plain, |f| f.insert(*b"cmap", cmap(counts)));
+    let c = compare::compare(&font([2, 1]), &font([2, 2])).unwrap();
+    let keys: Vec<&str> = table(&c, "cmap").differences.iter().map(|d| d.key.as_str()).collect();
+    assert_eq!(keys, vec!["cmap 3/1 0x0042"]);
+    assert_eq!(table(&compare::compare(&font([2, 2]), &font([2, 2])).unwrap(), "cmap").status, Status::Identical);
+}
+
+#[test]
+fn contours_that_run_the_other_way_are_not_coverage_equal() {
+    let mut reversed = sample();
+    let mut r = Contour::rect(60.0, 0.0, 560.0, 700.0);
+    r.nodes.reverse();
+    reversed.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(r)];
+    let c = compare::compare_with(&build(&reversed, 0), &build(&sample(), 0), compare::Outlines::Coverage).unwrap();
+    let glyf = table(&c, "glyf");
+    assert_eq!(glyf.status, Status::Different);
+    assert!(glyf.differences[0].ours.contains("the other way"), "{glyf:?}");
+}
+
+#[test]
+fn the_last_lookup_that_attaches_a_mark_decides_its_place() {
+    use glyphcraft_model::{Features, Snippet};
+    let snippet = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Default::default() };
+    let mut f = sample();
+    f.features = std::sync::Arc::new(Features {
+        prefixes: vec![snippet("Marks", "markClass B <anchor 0 0> @TOP;")],
+        features: vec![snippet(
+            "mark",
+            "lookup one { pos base A <anchor 100 0> mark @TOP; } one;\nlookup two { pos base A <anchor 200 0> mark @TOP; } two;",
+        )],
+        ..Features::default()
+    });
+    let bytes = build(&f, 0);
+    let font = skrifa::FontRef::new(&bytes).unwrap();
+    let names: evaluate::Names = skrifa::GlyphNames::new(&font).iter().map(|(g, n)| (g.to_u32(), n.to_string())).collect();
+    let (marks, cut) = evaluate::attachments(&font, &[], &names);
+    assert_eq!((marks.get("base A B"), cut), (Some(&[200.0, 0.0]), false));
+}
+
+#[test]
+fn a_variable_comparison_says_which_glyphs_it_left_out() {
+    let whole = build(&sample(), 0);
+    let mut fewer = sample();
+    fewer.remove_glyph("z").unwrap();
+    let c = variable::compare_variable(&build(&fewer, 0), &whole, None).unwrap();
+    assert_eq!(c.source_reading.iter().map(|f| f.kind).collect::<Vec<_>>(), vec![FindingKind::GlyphSet]);
+    assert!(c.source_reading[0].message.contains("1 only in the reference's (z)"), "{:?}", c.source_reading);
+}
+
+#[test]
+fn a_font_that_cannot_be_read_is_its_own_sides_failure() {
+    let good = build(&sample(), 0);
+    assert_eq!(unread(b"not a font", &good), Outcome::GlyphcraftFailed);
+    assert_eq!(unread(&good, b"not a font"), Outcome::ReferenceFailed);
+    assert_eq!(unread(b"", b""), Outcome::BothFailed);
+}
