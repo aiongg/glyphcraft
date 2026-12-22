@@ -211,6 +211,24 @@ guesses = [
 ]
 
 [[command]]
+id = "font.info.editRow"
+label = "Edit Font Info Row"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', targets?: [id|name|index], row: {kind: 'field'|'param', key, occurrence?}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool}"
+area = "font-info"
+milestone = "M7"
+summary = "Makes one edit of a row of the Font, Masters or Exports tab as the row's controls make it, in one undo step: a new value (added to the selected targets that lack the row), the parameter's check box, the minus button, and adding, removing or renaming one language of a localizable field. Typed text for a number becomes a number, a menu choice that reads as a whole number stays one, and one entry of a dictionary or one language of a localized parameter rebuilds the whole stored value."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the window's row edits (H11.info.1; `panels/font_info/rows.rs::commands` and `param_value.rs`): it picks font.info.set, font.info.removeField, font.info.setLocalizedValue, font.info.removeLocalizedValue, font.customParameters.set or font.customParameters.remove and runs them as one step; dryRun lists them. Which targets hold the row is read from the font, not from the caller."
+guesses = [
+  "A value goes to every selected target and adds the row where one lacks it, while the check box, the minus button and removing or renaming a language act only on the targets that hold the row, as the window's row does; the reference app with three masters of which one lacks a parameter settles it.",
+  "Setting one language of a localized parameter that lacks it appends that language to the list.",
+]
+
+[[command]]
 id = "font.info.listFields"
 label = "List Available Fields"
 menu = []

@@ -1456,6 +1456,20 @@ guesses = [
 ]
 
 [[command]]
+id = "project.editRow"
+label = "Edit Project Row"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key, occurrence?}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool}"
+area = "font-info"
+milestone = "M7"
+summary = "Makes one edit of a General field or custom parameter row of the selected project instances, with the same edit kinds and value rules as font.info.editRow on a font's exports."
+ref = "Import & Export › Projects › Setting up a Project"
+status = "inferred"
+notes = "Headless form of the project window's row edits (H11.info.1; `panels/project.rs::field_edits` and `parameter_edit`). The steps run on the project's instances as project.editInstance runs its edits."
+
+[[command]]
 id = "project.setExportDestination"
 label = "Export Destination"
 menu = []
