@@ -477,7 +477,14 @@ fn paint_of(paint: &usvg::Paint, opacity: f64, place: Affine) -> Option<Paint> {
             let scale = t.determinant().abs().sqrt();
             let c0 = t * Point::new(f64::from(g.fx()), f64::from(g.fy()));
             let c1 = t * Point::new(f64::from(g.cx()), f64::from(g.cy()));
-            Some(Paint::Radial { c0, r0: f64::from(g.fr().get()) * scale, c1, r1: f64::from(g.r().get()) * scale, line: line(g, opacity)? })
+            Some(Paint::Radial {
+                c0,
+                r0: f64::from(g.fr().get()) * scale,
+                c1,
+                r1: f64::from(g.r().get()) * scale,
+                transform: None,
+                line: line(g, opacity)?,
+            })
         }
         usvg::Paint::Pattern(_) => None,
     }
