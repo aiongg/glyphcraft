@@ -75,6 +75,7 @@ mod ufo_flags;
 pub mod var;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -450,10 +451,12 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
 /// both reference compilers apply them when they load a source. Corners go first because a
 /// smart glyph's pole layers can hold corners. Last, components pinned to another master or layer
 /// become the paths they draw ([`glyphcraft_model::pinned::draw_pinned_components`]). A layer whose corners cannot be fitted, and a
-/// smart component that cannot be drawn, stay as they are, with a warning. A font with none
+/// smart component that cannot be drawn, stay as they are, with a warning. A corner, cap, segment or
+/// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
 /// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
 /// pass the source as it is stored.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
+    missing_attachment_glyphs(font, warnings);
     let mut out = Cow::Borrowed(font);
     let has_attachments = font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(glyphcraft_model::attach::is_attachment)));
     if has_attachments {
@@ -486,6 +489,33 @@ pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a,
         out = Cow::Owned(drawn);
     }
     out
+}
+
+/// Warns once for each corner, cap, segment or brush glyph that hints name and `font` lacks, with the
+/// number of glyphs that use it. A glyph `warnings` already names is left out: one export prepares
+/// a source several times. Layers that do not export (backups) and backgrounds are not read.
+fn missing_attachment_glyphs(font: &Font, warnings: &mut Vec<String>) {
+    // (kind, missing glyph) → the glyphs that use it, and the last one counted.
+    let mut missing: BTreeMap<(&str, &str), (usize, usize)> = BTreeMap::new();
+    for (i, g) in font.glyphs.iter().enumerate() {
+        let layers = g.layers.iter().filter(|l| l.is_master_layer() || !l.info.attrs.is_empty());
+        for (kind, name) in layers.flat_map(|l| &l.info.hints).filter_map(glyphcraft_model::attach::used_glyph) {
+            if font.glyph(name).is_some() {
+                continue;
+            }
+            let (count, last) = missing.entry((kind, name)).or_insert((0, usize::MAX));
+            if *last != i {
+                (*count, *last) = (count.saturating_add(1), i);
+            }
+        }
+    }
+    for ((kind, name), (count, _)) in missing {
+        let head = format!("there is no {kind} glyph `{name}`:");
+        if !warnings.iter().any(|w| w.starts_with(&head)) {
+            let users = if count == 1 { "1 glyph that uses it was".to_string() } else { format!("{count} glyphs that use it were") };
+            warnings.push(format!("{head} {users} written without it"));
+        }
+    }
 }
 
 /// `font` as stored and as prepared ([`prepare_source`]) for a compile at `target`: for a static

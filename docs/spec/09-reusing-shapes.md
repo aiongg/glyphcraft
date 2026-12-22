@@ -144,7 +144,9 @@ Click the glyph name in the component Info box and choose another glyph
   next to the composite in the tab text and activate it (`component.editBaseGlyph`, 03b;
   `components.doubleClickOpensBase`).
 - Context menu "Show all glyphs that use this glyph as a component"
-  (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`.
+  (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
+  `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
+  brush.
 
 ### 3.5 Locking (`component.lock`, `component.unlock`)
 
@@ -365,6 +367,10 @@ neither cannot be resized by its bounding box.
   (`corner.highlightAndSelection`).
 - Copy a selected corner and paste it onto other selected nodes (`corner.copyPasteOntoNodes`).
 - `cornerComponent.decompose` (context menu Decompose Corner) bakes it into the path.
+- The corner glyph is a reference: renaming it (`glyph.rename`) renames it in every layer and
+  background that uses it, and removing it (`glyph.removeGlyph`) asks whether its corners go or are
+  fitted first. An export with a corner whose glyph is missing leaves it out and warns once per
+  missing glyph. Caps, segment components and brushes work the same way.
 
 ### 7.3 Info box (`infoBox.cornerComponent`)
 

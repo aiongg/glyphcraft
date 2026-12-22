@@ -2020,6 +2020,38 @@ fn cap_components_are_fitted_into_both_outline_flavours() {
     }
 }
 
+/// A corner or cap whose glyph is gone exports without it and says so, once per missing glyph,
+/// counting the glyphs whose exported layers use it.
+#[test]
+fn a_missing_corner_or_cap_glyph_is_warned_about_once() {
+    use glyphcraft_model::attach::CapHint;
+    use glyphcraft_model::corner::CornerHint;
+    let mut f = Font::new("Gone Sans");
+    for name in ["I", "H"] {
+        let mut g = f.glyph_mut(name).unwrap();
+        g.layers[0].shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0))];
+        g.layers[0].info.hints = vec![CornerHint::new("_corner.gone", 0, 3).to_hint(), CornerHint::new("_corner.gone", 0, 2).to_hint()];
+    }
+    f.glyph_mut("I").unwrap().layers[0].info.hints.push(CapHint::new("_cap.gone", 0, 1).to_hint());
+    let mut backup = Layer::new("m01", 600.0);
+    backup.id = "backup".into();
+    backup.info.hints = vec![CornerHint::new("_corner.gone", 0, 0).to_hint(), CornerHint::new("_corner.old", 0, 0).to_hint()];
+    f.glyph_mut("E").unwrap().layers.push(backup);
+
+    let expected = [
+        "there is no cap glyph `_cap.gone`: 1 glyph that uses it was written without it",
+        "there is no corner glyph `_corner.gone`: 2 glyphs that use it were written without it",
+    ];
+    let missing = |w: &[String]| w.iter().filter(|w| w.starts_with("there is no")).cloned().collect::<Vec<_>>();
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!(missing(&out.warnings), expected);
+    // An export prepares the source again for each instance it changes.
+    let mut warnings = Vec::new();
+    prepare_source(&f, &mut warnings);
+    prepare_source(&f, &mut warnings);
+    assert_eq!(missing(&warnings), expected);
+}
+
 // --- PostScript hints at export -------------------------------------------------------------
 
 mod ps_hints_export {

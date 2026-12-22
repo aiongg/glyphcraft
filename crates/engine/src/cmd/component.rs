@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_components::compose;
 use glyphcraft_components::propagate::{base_layer, effective_anchors_with};
-use glyphcraft_components::{ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
+use glyphcraft_components::{AttachmentIndex, ComponentIndex, MAX_ANCHOR_NAME_LEN, MAX_LAYER_COMPONENTS};
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -177,7 +177,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Glyphs Using Glyph as Component",
             [],
             None,
-            "{glyph: name, recursive?: bool = false} the glyphs with a component of the glyph, in font order; recursive adds the glyphs that use those, in dependency order → {glyph, composites: [names]}",
+            "{glyph: name, recursive?: bool = false, attachments?: bool = false} the glyphs with a component of the glyph, in font order; attachments: true adds the glyphs that use it as a corner, cap, segment component or brush; recursive adds the glyphs that use those (with attachments, in either way), in dependency order → {glyph, composites: [names]}",
             has_doc,
             list_composites
         ),
@@ -955,7 +955,14 @@ fn list_composites(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let recursive = p.bool_or("recursive", false)?;
     let index = ComponentIndex::new(font);
-    let composites: Vec<String> = if recursive { index.users(glyph) } else { index.direct_users(glyph).to_vec() };
+    let composites: Vec<String> = if p.bool_or("attachments", false)? {
+        let attachments = AttachmentIndex::new(font);
+        if recursive { index.users_with(&attachments, glyph) } else { index.direct_users_with(&attachments, glyph) }
+    } else if recursive {
+        index.users(glyph)
+    } else {
+        index.direct_users(glyph).to_vec()
+    };
     Ok(json!({ "glyph": glyph, "composites": composites }))
 }
 
