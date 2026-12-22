@@ -347,7 +347,7 @@ fn search_range(n: usize, item_size: usize) -> [usize; 3] {
 /// `AATLookup.write` of 16-bit values: `entries` are (glyph id, the value as fontTools compares
 /// it, the value's bytes), sorted here; formats 0, 2, 6 and 8 are sized and the smallest is
 /// written (the lowest format on a tie).
-fn lookup_bytes<K: Ord>(mut entries: Vec<(u32, K, u16)>, glyphs: usize) -> Result<Vec<u8>> {
+pub(crate) fn lookup_bytes<K: Ord>(mut entries: Vec<(u32, K, u16)>, glyphs: usize) -> Result<Vec<u8>> {
     entries.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
         return Err(bad("an AAT lookup with no entry"));

@@ -72,7 +72,11 @@ const OPTIONS: &[OptSpec] = &[
         DEFAULT_NO_SUBSET_TABLES,
         "tables copied without subsetting; an unknown table listed is kept, a default one left out is dropped",
     ),
-    OptSpec::switch("passthrough-tables", false, "keep tables the subsetter does not know"),
+    OptSpec::switch(
+        "passthrough-tables",
+        false,
+        "keep tables the subsetter does not know; one that names glyphs (morx, Silf) only when every glyph stays",
+    ),
     OptSpec::switch("legacy-kern", false, "keep the kern table when GPOS exists"),
     OptSpec::list("name-ids", "LIST", "0,1,2,3,4,5,6", "name IDs to keep; '*' keeps all (also spelled --name-IDs)"),
     OptSpec::list("name-languages", "LIST", "0x409", "name language IDs to keep; '*' keeps all"),
