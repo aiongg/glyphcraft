@@ -198,6 +198,10 @@ fn hit(scene: &Scene, view: &View, pos: Point, tolerance: f64, selecting: bool) 
         }
     }
 
+    // Guides that are not drawn are not hit.
+    if !scene.guides_shown {
+        return None;
+    }
     let local = scene.local_guides().iter().enumerate().map(|(i, g)| (GuideScope::Local, i, g));
     let global = scene.shown_global_guides().map(|(i, g)| (GuideScope::Global, i, g));
     let mut guide: Option<(f64, HitResult)> = None;

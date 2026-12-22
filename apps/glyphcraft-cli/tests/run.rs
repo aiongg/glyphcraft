@@ -84,6 +84,25 @@ fn a_session_runs_on_the_documents_the_run_opened_and_saves_them_at_the_end() {
 }
 
 #[test]
+fn a_session_previews_live_and_saves_no_preview_left_open() {
+    let dir = scratch("session-preview");
+    let file = source(&dir, "A.glyphcraft", &[]);
+    let preview = |name: &str| json!({"id": 2, "method": "interaction.preview", "params": {"command": "glyph.newGlyph", "params": {"name": name}}});
+    let begin = json!({"id": 1, "method": "interaction.begin", "params": {"label": "Add"}});
+    let requests = [begin.clone(), preview("Kept"), json!({"id": 3, "method": "interaction.commit"}), begin, preview("Dropped")];
+    let input: String = requests.iter().map(|r| format!("{r}\n")).collect();
+    let (code, stdout, stderr) = cli_with(&["run", "--settings-dir", "", "--in", &file, "--session", "--save"], &input);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(lines(&stdout).iter().take(5).all(|r| r["ok"] == json!(true)), "{stdout}");
+    for (name, exit) in [("Kept", 4), ("Dropped", 0)] {
+        let params = json!({"name": name}).to_string();
+        let (code, _, stderr) = cli(&["run", "--settings-dir", "", "--in", &file, "--cmd", "glyph.newGlyph", "--params", &params]);
+        assert_eq!(code, exit, "{name}: {stderr}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_failing_step_in_an_undo_group_keeps_nothing() {
     let dir = scratch("undo-fail");
     let kept = dir.join("kept.glyphcraft");

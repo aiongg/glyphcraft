@@ -86,3 +86,15 @@ fn a_locked_component_offers_no_handle() {
     drag_from(&mut tools, &mut s, at, 200.0);
     assert_eq!(width_value(&mut s), before);
 }
+
+#[test]
+fn a_click_near_a_smart_handle_changes_nothing() {
+    let (mut s, mut tools) = session();
+    let before = width_value(&mut s);
+    let (x, y) = handle_at(&mut s);
+    let events: Vec<Value> =
+        [("down", x + 4.0), ("drag", x + 5.0), ("up", x + 5.0)].iter().map(|(k, x)| json!({"kind": k, "x": x, "y": y})).collect();
+    let reply = call(&mut tools, &mut s, "edit.pointer", json!({"events": events}));
+    assert_eq!(reply["interaction"], Value::Null);
+    assert_eq!(width_value(&mut s), before, "the pointer did not move past the drag threshold");
+}

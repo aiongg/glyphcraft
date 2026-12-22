@@ -14,8 +14,8 @@
 //! | Delete or Backspace | `hoi.removeCurve` on the picked curves |
 //! | Escape | drops the picks |
 //!
-//! Picks on both sides of the layer take one command each, since a command names one span. The
-//! tool takes Return and Delete whatever is picked, so neither acts on the outline while it is
+//! Picks on both sides of the layer take one command each, since a command names one span; a key runs the two as one
+//! `command.batch`, one undo step. The tool takes Return and Delete whatever is picked, so neither acts on the outline while it is
 //! the tool.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -273,6 +273,9 @@ impl HoiTool {
                 let Some(slot) = positions.get_mut(d.knob.index) else { return Output::handled() };
                 let to = *slot + delta;
                 *slot = Point::new(to.x.round(), to.y.round());
+                if d.began && d.at == *slot {
+                    return Output::handled();
+                }
                 d.at = *slot;
                 if !positions.iter().all(|p| usable(*p)) {
                     return Output::handled();
@@ -291,12 +294,28 @@ impl HoiTool {
         }
     }
 
-    fn release(&mut self, marks: &HoiMarks) -> Output {
+    /// Ends the drag in progress; its picks stay.
+    fn end_gesture(&mut self) -> Output {
+        match std::mem::take(&mut self.state) {
+            State::Dragging(d) if d.began => Output::with(Action::Cancel),
+            _ => Output::handled(),
+        }
+    }
+
+    fn release(&mut self, cx: &Context<'_>, marks: &HoiMarks, ev: &PointerEvent) -> Output {
+        let moving = match &self.state {
+            State::Dragging(d) => d.began,
+            State::Marquee(_) => true,
+            State::Idle => false,
+        };
+        // The release may lie beyond the last drag event.
+        let mut out = if moving { self.drag(cx, marks, ev) } else { Output::handled() };
         match std::mem::take(&mut self.state) {
             State::Idle => Output::default(),
             State::Dragging(d) => {
                 if d.began {
-                    return Output::with(Action::Commit);
+                    out.push(Action::Commit);
+                    return out;
                 }
                 // A click on one of several picks leaves that one.
                 self.picked = vec![d.knob];
@@ -341,11 +360,13 @@ impl Tool for HoiTool {
                 Output::default()
             }
             PointerKind::Down => {
+                // A drag whose release was lost ends first.
+                let out = self.end_gesture();
                 self.press(cx, marks, ev);
-                Output::handled()
+                out
             }
             PointerKind::Drag => self.drag(cx, marks, ev),
-            PointerKind::Up => self.release(marks),
+            PointerKind::Up => self.release(cx, marks, ev),
             PointerKind::DoubleClick => Output::default(),
         };
         self.refresh(marks);
@@ -359,27 +380,28 @@ impl Tool for HoiTool {
         if let Some(marks) = &cx.scene.hoi {
             self.refresh(marks);
         }
-        let commands = match ev.key {
-            Key::Escape if self.busy() => {
-                let state = std::mem::take(&mut self.state);
-                let mut out = Output::handled();
-                if let State::Dragging(d) = state
-                    && d.began
-                {
-                    out.push(Action::Cancel);
-                }
-                return out;
-            }
+        let (label, mut commands) = match ev.key {
+            Key::Escape if self.busy() => return self.end_gesture(),
             Key::Escape if !self.picked.is_empty() => {
                 self.picked.clear();
                 self.rings.clear();
                 return Output::handled();
             }
             Key::Return | Key::Delete | Key::Backspace if self.busy() || cx.scene.locked => return Output::handled(),
-            Key::Return => invocations(cx.scene, &self.picked, "hoi.convertToHandles", &[], |k| k == Kind::IntermediatePoint),
-            Key::Delete | Key::Backspace => invocations(cx.scene, &self.picked, "hoi.removeCurve", &[], |k| k != Kind::Linear),
+            Key::Return => (
+                "Convert Intermediate Points to Handles",
+                invocations(cx.scene, &self.picked, "hoi.convertToHandles", &[], |k| k == Kind::IntermediatePoint),
+            ),
+            Key::Delete | Key::Backspace => {
+                ("Remove Interpolation Curves", invocations(cx.scene, &self.picked, "hoi.removeCurve", &[], |k| k != Kind::Linear))
+            }
             _ => return Output::default(),
         };
+        // One key press is one undo step, also when both sides of the layer take a command.
+        if commands.len() > 1 {
+            let steps: Vec<Value> = commands.iter().map(|i| json!({"command": i.id, "params": i.params})).collect();
+            commands = vec![Invocation::new("command.batch", json!({"label": label, "steps": steps}))];
+        }
         let mut out = Output::handled();
         for invocation in commands {
             out.push(Action::Run { invocation });
@@ -499,6 +521,17 @@ mod tests {
         assert_eq!(out.actions, [Action::Begin { label: "Move Interpolation Knob".into() }, Action::Preview { invocation: set }]);
         assert_eq!(h.pointer(PointerKind::Up, 61.2, 140.0, Modifiers::NONE).actions, [Action::Commit]);
 
+        // The release may lie past the last drag event; a press after a lost release cancels the drag before it.
+        h.pointer(PointerKind::Down, 50.0, 100.0, Modifiers::NONE);
+        h.pointer(PointerKind::Drag, 60.0, 140.0, Modifiers::NONE);
+        let out = h.pointer(PointerKind::Up, 70.0, 150.0, Modifiers::NONE);
+        let set = Invocation::new("hoi.setControlPoints", command("up", 0, json!({"positions": [[70.0, 150.0]]})));
+        assert_eq!(out.actions, [Action::Preview { invocation: set }, Action::Commit]);
+        h.pointer(PointerKind::Down, 50.0, 100.0, Modifiers::NONE);
+        h.pointer(PointerKind::Drag, 60.0, 140.0, Modifiers::NONE);
+        assert_eq!(h.pointer(PointerKind::Down, 400.0, 400.0, Modifiers::NONE).actions, [Action::Cancel]);
+        h.pointer(PointerKind::Up, 400.0, 400.0, Modifiers::NONE);
+
         // A handle goes with its other handle; Escape puts the curve back.
         h.pointer(PointerKind::Down, 240.0, -100.0, Modifiers::NONE);
         let out = h.pointer(PointerKind::Drag, 240.0, -60.0, Modifiers::NONE);
@@ -521,8 +554,9 @@ mod tests {
         h.pointer(PointerKind::Drag, 400.0, 300.0, Modifiers::NONE);
         h.pointer(PointerKind::Up, 400.0, 300.0, Modifiers::NONE);
         assert_eq!(h.tool.hoi_picks().len(), 4);
-        let remove = |toward: &str| Action::Run { invocation: Invocation::new("hoi.removeCurve", command(toward, 1, json!({}))) };
-        assert_eq!(h.key(Key::Backspace).actions, [remove("up"), remove("down")]);
+        let remove = |toward: &str| json!({"command": "hoi.removeCurve", "params": command(toward, 1, json!({}))});
+        let batch = json!({"label": "Remove Interpolation Curves", "steps": [remove("up"), remove("down")]});
+        assert_eq!(h.key(Key::Backspace).actions, [Action::Run { invocation: Invocation::new("command.batch", batch) }], "one undo step");
 
         h.click(50.0, 100.0, Modifiers::SHIFT);
         assert_eq!(h.tool.hoi_picks().len(), 3, "Shift+click takes a pick away");

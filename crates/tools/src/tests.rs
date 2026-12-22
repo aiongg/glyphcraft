@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::event::PointerKind::{DoubleClick, Down, Drag, Move, Up};
 use crate::hand::HandTool;
 use crate::lasso::LassoTool;
+use crate::primitives::PrimitiveTool;
 use crate::select::SelectTool;
 use crate::selection::{in_region, select_all, step, tab_order};
 use crate::zoom::{ZOOM_STEP, ZoomTool};
@@ -639,6 +640,11 @@ fn a_drag_in_progress_is_cancelled_by_a_tool_switch() {
     let mut tools = Toolbox::new();
     h.run(|cx| tools.pointer(cx, &ev(Down, 100.0, 0.0, NONE)));
     h.run(|cx| tools.pointer(cx, &ev(Drag, 140.0, 30.0, NONE)));
+    let switch = tools.select("select").unwrap();
+    assert!(matches!(switch.output.actions.as_slice(), [Action::Cancel]), "choosing the same tool again cancels it too");
+    assert!(!tools.busy());
+    h.run(|cx| tools.pointer(cx, &ev(Down, 100.0, 0.0, NONE)));
+    h.run(|cx| tools.pointer(cx, &ev(Drag, 140.0, 30.0, NONE)));
     let switch = tools.select("hand").unwrap();
     assert!(matches!(switch.output.actions.as_slice(), [Action::Cancel]));
 }
@@ -1164,4 +1170,69 @@ fn two_thousand_dragged_nodes_find_the_one_match_among_ten_thousand() {
     magnetic.apply(&mut s, Point::ZERO, None, 4.0);
     assert_eq!(s.point, Point::new(0.0, 3.0));
     assert!(s.lines.len() <= crate::magnetic::MAX_MAGNETIC_LINES);
+}
+
+#[test]
+fn a_press_after_a_lost_release_cancels_the_drag_before_it() {
+    let mut h = Harness::new(test_layer());
+    h.settings.bounding_box = true;
+    h.selection = points(&[(0, 0), (0, 1), (0, 2), (0, 3)]);
+    let mut t = SelectTool::default();
+    h.pointer(&mut t, Down, 0.0, 0.0, NONE);
+    h.pointer(&mut t, Drag, 40.0, 30.0, NONE);
+    // The next press lands on the box's top right knob, which another part of the tool takes.
+    let out = h.pointer(&mut t, Down, 106.0, 106.0, NONE);
+    assert_eq!(out.actions.first(), Some(&Action::Cancel));
+    let out = h.pointer(&mut t, Drag, 146.0, 146.0, NONE);
+    assert!(
+        matches!(out.actions.as_slice(), [Action::Begin { .. }, Action::Preview { invocation }] if invocation.id == "transform.scale"),
+        "{out:?}"
+    );
+    assert_eq!(h.pointer(&mut t, Up, 146.0, 146.0, NONE).actions, [Action::Commit]);
+    assert!(!t.busy());
+}
+
+#[test]
+fn joining_an_open_end_keeps_what_followed_the_drag() {
+    let mut layer = Layer::new("m01", 600.0);
+    let mut middle = on(50.0, 50.0);
+    middle.smooth = true;
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(0.0, 0.0), middle, on(100.0, 100.0)])));
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(200.0, 20.0), on(300.0, 20.0)])));
+    let mut h = Harness::new(layer);
+    h.settings.power_nudge = true;
+    let mut t = SelectTool::default();
+    h.pointer(&mut t, Down, 100.0, 100.0, NONE);
+    h.pointer(&mut t, Drag, 201.0, 21.0, NONE);
+    h.pointer(&mut t, Up, 201.0, 21.0, NONE);
+    let last = h.previews().last().cloned().cloned().unwrap();
+    let steps = last.params["steps"].as_array().unwrap();
+    let ids: Vec<&str> = steps.iter().map(|s| s["command"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["selection.move", "selection.move", "path.connectNodes"]);
+    let follower = &steps[0]["params"];
+    assert_eq!((&follower["points"], follower["dx"].as_f64(), follower["dy"].as_f64()), (&json!([[0, 1]]), Some(50.0), Some(-40.0)));
+    assert_eq!((steps[1]["params"]["dx"].as_f64(), steps[1]["params"]["dy"].as_f64()), (Some(100.0), Some(-80.0)));
+}
+
+#[test]
+fn hidden_guides_are_neither_hit_nor_stepped_through() {
+    let layer = test_layer();
+    let mut scene = Scene::new("A", "m01", &layer);
+    let at = |scene: &Scene| hit_test(scene, &View::default(), Point::new(10.0, 300.0), 6.0).map(|h| h.hit);
+    assert!(matches!(at(&scene), Some(Hit::Guide { .. })));
+    assert!(tab_order(&scene).iter().any(|i| matches!(i, Item::Guide(_))));
+    scene.guides_shown = false;
+    assert_eq!(at(&scene), None);
+    assert!(!tab_order(&scene).iter().any(|i| matches!(i, Item::Guide(_))));
+}
+
+#[test]
+fn a_box_dragged_back_to_nothing_adds_no_shape() {
+    let mut h = Harness::new(test_layer());
+    let mut t = PrimitiveTool::rectangle();
+    h.pointer(&mut t, Down, 320.0, 420.0, NONE);
+    h.pointer(&mut t, Drag, 380.0, 480.0, NONE);
+    let out = h.pointer(&mut t, Up, 320.0, 480.0, NONE);
+    assert_eq!(out.actions, [Action::Cancel], "no width, no rectangle");
+    assert!(!t.busy());
 }
