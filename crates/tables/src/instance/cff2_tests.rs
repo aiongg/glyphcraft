@@ -1,5 +1,5 @@
 //! CFF2 instances of a small variable font built in code. The expected values come from fontTools
-//! 4.66.1 `varLib.instancer.instantiateVariableFont` run on the same `CFF2` and `HVAR` bytes in a
+//! 4.69.1 `varLib.instancer.instantiateVariableFont` run on the same `CFF2` and `HVAR` bytes in a
 //! font made by `fontBuilder` (same metrics, axis, avar map, STAT and names).
 
 use write_fonts::tables::avar::{Avar, AxisValueMap, SegmentMaps};
@@ -223,18 +223,17 @@ fn cff2_full_instance_between_masters_matches_the_instancer() {
     }
     let t = Table::read(out.get(*b"CFF2").unwrap(), 0).unwrap();
     assert!(t.datas.is_empty() && t.regions.is_empty(), "the variation store goes");
-    // 650 normalises to 0.5, which avar maps to 0.25: a quarter of the +1 deltas, rounded half
-    // to even as Python's round does (12.5 gives 12).
+    // 650 normalises to 0.5, which avar maps to 0.25: a quarter of the +1 deltas; 712.5 rounds up.
     assert_eq!(
         program(&t, 1),
-        vec![(1, vec![0.0, 712.0]), (3, vec![95.0, 410.0]), (19, vec![]), (21, vec![95.0, 0.0]), (5, vec![0.0, 712.0, 410.0, 0.0, 0.0, -712.0])],
+        vec![(1, vec![0.0, 713.0]), (3, vec![95.0, 410.0]), (19, vec![]), (21, vec![95.0, 0.0]), (5, vec![0.0, 713.0, 410.0, 0.0, 0.0, -713.0])],
         "hints kept, the subroutine inlined"
     );
     assert_eq!(t.glyphs[1].cmds().nth(2).unwrap().mask, [0xC0]);
     assert_eq!(program(&t, 2), vec![(21, vec![50.0, 0.0]), (8, vec![0.0, 100.0, 100.0, 100.0, 100.0, -95.0])]);
-    assert_eq!(blue_values(&t), vec![-10.0, 20.0, 692.0, 8.0], "−10 10 702 710: the delta goes to the absolute value");
-    assert_eq!(advances(&out), vec![500, 610, 512], "HVAR moves the advances; 12.5 rounds to 12");
-    assert_eq!(i16s(&out, b"head", &[36, 38, 40, 42]), vec![50, 0, 505, 712]);
+    assert_eq!(blue_values(&t), vec![-10.0, 20.0, 693.0, 20.0], "−10 10 703 723: the values after the varied one move with it");
+    assert_eq!(advances(&out), vec![500, 610, 513], "HVAR moves the advances; 12.5 rounds to 13");
+    assert_eq!(i16s(&out, b"head", &[36, 38, 40, 42]), vec![50, 0, 505, 713]);
     assert_eq!(i16s(&out, b"hhea", &[10, 12, 14, 16]), vec![610, 50, 100, 510], "from the bounds and the side bearings as stored");
     assert_eq!(i16s(&out, b"OS/2", &[2, 4]), vec![541, 650]);
     let bounds = glyph_bounds(out.get(*b"CFF2").unwrap()).unwrap();
@@ -249,7 +248,7 @@ fn cff2_downgrade_writes_a_cid_keyed_cff_table() {
     let data = out.get(*b"CFF ").unwrap();
     let cff = read_fonts::ps::cff::CffFontRef::new(data, 0, None).unwrap();
     assert!(cff.is_cid());
-    // fontTools: defaultWidthX 610, nominalWidthX 500, so A stores no width and B stores 12.
+    // fontTools: defaultWidthX 610, nominalWidthX 500, so A stores no width and B stores 13.
     let mut widths = Vec::new();
     for gid in 0..3u32 {
         let id = read_fonts::types::GlyphId::new(gid);
@@ -258,10 +257,10 @@ fn cff2_downgrade_writes_a_cid_keyed_cff_table() {
         let w = cff.evaluate_charstring(&sub, id, &[], &mut sink).unwrap();
         widths.push(w.map(|w| w.to_f64()));
     }
-    assert_eq!(widths, vec![Some(500.0), Some(610.0), Some(512.0)]);
+    assert_eq!(widths, vec![Some(500.0), Some(610.0), Some(513.0)]);
     let bounds = glyph_bounds(data).unwrap();
-    assert_eq!(bounds[1], Some([95.0, 0.0, 505.0, 712.0]));
-    assert_eq!(advances(&out), vec![500, 610, 512]);
+    assert_eq!(bounds[1], Some([95.0, 0.0, 505.0, 713.0]));
+    assert_eq!(advances(&out), vec![500, 610, 513]);
 }
 
 #[test]
@@ -485,4 +484,139 @@ fn a_dotsection_is_left_out_of_the_instance() {
     let partial = instantiate(&font, &range(100.0, 650.0)).unwrap();
     let t = Table::read(partial.get(*b"CFF2").unwrap(), 1).unwrap();
     assert_eq!(program(&t, 1).iter().map(|c| c.0).collect::<Vec<_>>(), vec![21, 5]);
+}
+
+/// A store with one subtable on the +1 region alone.
+fn up_store() -> Vec<u8> {
+    ivs(&REGIONS, &[(vec![1], vec![])])
+}
+
+/// `value` with a +1 delta of `delta`, as a charstring operand.
+fn blended(value: i32, delta: i32) -> Vec<u8> {
+    [ns(&[value, delta, 1]), vec![16]].concat()
+}
+
+/// A charstring that starts at 0,0 and runs `ops`: each operator with its blended operands.
+fn drawn(ops: &[(&[(i32, i32)], &[u8])]) -> Vec<u8> {
+    let mut out = [ns(&[0, 0]), vec![21]].concat();
+    for (args, op) in ops {
+        out.extend(args.iter().flat_map(|(v, d)| blended(*v, *d)));
+        out.extend_from_slice(op);
+    }
+    out
+}
+
+#[test]
+fn rounding_does_not_open_contours_or_add_up() {
+    // Every step moves half a unit at 650. Rounded one by one the steps of the closed polygon
+    // would leave it open; fontTools 4.69.1 gives the steps below for both glyphs.
+    let closed = drawn(&[(&[(100, 2), (100, 2), (100, 2)], &[6]), (&[(-200, -4), (-100, -2)], &[5])]);
+    let store = up_store();
+    let out = instantiate(&font_with(&store, &[], closed, &[], &std_hw()), &pin(650.0)).unwrap();
+    let t = Table::read(out.get(*b"CFF2").unwrap(), 0).unwrap();
+    assert_eq!(program(&t, 1)[1..], [(6, vec![101.0, 101.0, 100.0]), (5, vec![-201.0, -101.0])]);
+    let step = (10, 2);
+    let curves = drawn(&[(&[step; 5], &[31]), (&[step; 4], &[30]), (&[step; 7], &[12, 34]), (&[step], &[7])]);
+    let font = font_with(&store, &[], curves, &[], &std_hw());
+    let want = [
+        (31, vec![11.0, 10.0, 11.0, 10.0, 11.0]),
+        (30, vec![11.0, 10.0, 10.0, 11.0]),
+        (1234, vec![10.0, 11.0, 11.0, 10.0, 11.0, 10.0, 11.0]),
+        (7, vec![11.0]),
+    ];
+    let out = instantiate(&font, &pin(650.0)).unwrap();
+    let t = Table::read(out.get(*b"CFF2").unwrap(), 0).unwrap();
+    assert_eq!(program(&t, 1)[1..], want);
+    // Limited to 100–650, the region left holds the same steps as deltas.
+    let out = instantiate(&font, &range(100.0, 650.0)).unwrap();
+    let t = Table::read(out.get(*b"CFF2").unwrap(), 1).unwrap();
+    for (k, (_, values)) in want.iter().enumerate() {
+        let got: Vec<f64> = deltas(&t, 1, k + 1).iter().map(|d| d[0] + 10.0).collect();
+        assert_eq!(&got, values, "command {k}");
+    }
+}
+
+#[test]
+fn every_path_operand_moves_the_axis_it_is_drawn_on() {
+    for op in [5u16, 6, 7, 8, 24, 25, 26, 27, 30, 31] {
+        for n in (1..=30usize).filter(|n| operands_fit(op, *n)) {
+            for i in 0..n {
+                let mut args = vec![0.0; n];
+                args[i] = 1.0;
+                let coords: Vec<f64> = raw::generalize(op, &args)
+                    .unwrap()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|s| match s {
+                        RelSeg::Line(x, y) => vec![*x, *y],
+                        RelSeg::Curve(c) => c.to_vec(),
+                    })
+                    .collect();
+                let at = coords.iter().position(|v| *v == 1.0).unwrap();
+                let want = if at % 2 == 0 { Moves::X } else { Moves::Y };
+                assert_eq!(moves(op, n, i), want, "operand {i} of {n} of operator {op}");
+            }
+        }
+    }
+}
+
+#[test]
+fn flex1_ends_on_the_axis_it_moves_along() {
+    // dx1 dy1 … dx5 dy5 d6, every one half a unit more at 650. The first flex is wider than tall:
+    // d6 is an x step and y returns to the start, which the line after it shows by rounding its
+    // own half unit up. The second is the first with x and y exchanged.
+    let wide = [10, 0, 10, 5, 10, 0, 10, 0, 10, -5, 10].map(|v| (v, 2));
+    let tall = [0, 10, 5, 10, 0, 10, 0, 10, -5, 10, 10].map(|v| (v, 2));
+    let cases = [
+        (wide, [(100, 0), (100, 2)], vec![11.0, 1.0, 10.0, 5.0, 11.0, 1.0, 10.0, 0.0, 11.0, -4.0, 10.0], vec![100.0, 101.0]),
+        (tall, [(100, 2), (100, 0)], vec![1.0, 11.0, 5.0, 10.0, 1.0, 11.0, 0.0, 10.0, -4.0, 11.0, 10.0], vec![101.0, 100.0]),
+    ];
+    for (flex, line, want_flex, want_line) in cases {
+        let glyph = drawn(&[(&flex, &[12, 37]), (&line, &[5])]);
+        let out = instantiate(&font_with(&up_store(), &[], glyph, &[], &std_hw()), &pin(650.0)).unwrap();
+        let t = Table::read(out.get(*b"CFF2").unwrap(), 0).unwrap();
+        assert_eq!(program(&t, 1)[1..], [(1237, want_flex), (5, want_line)]);
+    }
+}
+
+#[test]
+fn private_dict_lists_vary_by_their_differences_and_fractions_are_kept() {
+    // BlueValues −10 10 690 710, the difference to the second +40 at +1 and no blend after it;
+    // BlueScale 0.04, +0.02 at +1; StdHW 50, +10 at +1.
+    let mut private = [ns(&[-10, 20, 40, 1]), vec![23], ns(&[680, 20]), vec![6]].concat();
+    private.extend([dict_number(0.04).unwrap(), dict_number(0.02).unwrap(), ns(&[1]), vec![23, 12, 9]].concat());
+    private.extend([ns(&[50, 10, 1]), vec![23, 10]].concat());
+    let font = font_with(&up_store(), &[], drawn(&[]), &[], &private);
+    let value = |t: &Table, op: u16| t.privates[0].entries.iter().find(|e| e.op == op).unwrap().vals[0].v;
+    // The original at 650, and the same through a partial instance that keeps the +1 region.
+    let partial = instantiate(&font, &range(400.0, 900.0)).unwrap();
+    for source in [&font, &partial] {
+        let out = instantiate(source, &pin(650.0)).unwrap();
+        let t = Table::read(out.get(*b"CFF2").unwrap(), 0).unwrap();
+        assert_eq!(blue_values(&t), vec![-10.0, 30.0, 680.0, 20.0], "−10 20 700 720");
+        assert!((value(&t, 1209) - 0.045).abs() < 1e-7);
+        assert!((value(&t, 10) - 52.5).abs() < 1e-7);
+    }
+}
+
+#[test]
+fn vertical_origins_take_their_vvar_deltas() {
+    let mut font = cff2_font();
+    let store = ivs(&REGIONS, &[(vec![1], vec![vec![40], vec![40], vec![0]])]);
+    let mut vvar = vec![0, 1, 0, 0];
+    for v in [24u32, 0, 0, 0, 24 + store.len() as u32] {
+        vvar.extend(v.to_be_bytes());
+    }
+    vvar.extend(store);
+    // A delta-set index map of one-byte entries, four bits of them the inner index.
+    vvar.extend([0, 3, 0, 3, 0, 1, 2]);
+    font.insert(*b"VVAR", vvar);
+    let mut vorg = Vec::new();
+    for v in [1u16, 0, 880, 1, 2, 900] {
+        be16(&mut vorg, v);
+    }
+    font.insert(*b"VORG", vorg);
+    let out = instantiate(&font, &pin(650.0)).unwrap();
+    // 890 twice and 900: the default follows the most common origin.
+    assert_eq!(i16s(&out, b"VORG", &[4, 6, 8, 10]), vec![890, 1, 2, 900]);
 }

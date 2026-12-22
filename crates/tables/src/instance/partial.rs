@@ -422,7 +422,7 @@ struct TupleVar {
 }
 
 /// The tuple variations once rebased: the deltas folded into the default (`None` when nothing
-/// was), and the rest, merged by region and rounded.
+/// was), and the rest, merged by region.
 #[derive(Debug, Default)]
 struct Rebased {
     default: Option<Vec<f64>>,
@@ -483,7 +483,16 @@ fn change_axis(mut var: TupleVar, axis: usize, range: AxisRange, out: &mut Vec<T
 }
 
 /// fontTools' `instantiateTupleVariationStore`, with inferred deltas already filled in.
-fn rebase_vars(mut vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> Result<Rebased> {
+fn rebase_vars(vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> Result<Rebased> {
+    let mut rebased = rebase_vars_exact(vars, limits, budget)?;
+    for d in rebased.kept.iter_mut().flat_map(|v| &mut v.deltas) {
+        *d = ot_round(*d);
+    }
+    Ok(rebased)
+}
+
+/// [`rebase_vars`] without rounding the deltas that are kept.
+fn rebase_vars_exact(mut vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> Result<Rebased> {
     for &axis in &limits.order {
         let Some(range) = limits.norm.get(axis).copied().flatten() else { continue };
         let mut next: Vec<TupleVar> = Vec::with_capacity(vars.len());
@@ -522,11 +531,6 @@ fn rebase_vars(mut vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> 
         }
     }
     let default = merged.iter().position(|v| v.axes.is_empty()).map(|k| merged.remove(k).deltas);
-    for v in &mut merged {
-        for d in &mut v.deltas {
-            *d = ot_round(*d);
-        }
-    }
     Ok(Rebased { default, kept: merged })
 }
 
@@ -1119,7 +1123,8 @@ fn partial_cff2(out: &mut SfntFont, limits: &Limits, options: &InstanceOptions, 
             let deltas: Vec<f64> = members.iter().map(|i| table.items.get(*i).and_then(|it| it.deltas.get(j)).copied().unwrap_or(0.0)).collect();
             vars.push(TupleVar { axes, deltas });
         }
-        let rebased = rebase_vars(vars, limits, budget)?;
+        // `Table::resolve` rounds the coordinates the deltas lead to, not each delta.
+        let rebased = rebase_vars_exact(vars, limits, budget)?;
         if let Some(d) = &rebased.default {
             for (pos, i) in members.iter().enumerate() {
                 if let Some(slot) = add.get_mut(*i) {
