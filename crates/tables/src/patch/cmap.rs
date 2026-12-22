@@ -5,7 +5,8 @@
 //! The new table has format 4 subtables for (0, 3) and (3, 1), format 12 subtables for (0, 4)
 //! and (3, 10) when a code point lies beyond the Basic Multilingual Plane, and the format 14
 //! variation sequences (0, 5) copied byte for byte. Other subtables (Macintosh, symbol) are
-//! left out.
+//! left out. A font without a Unicode subtable (a symbol or Macintosh-only font) is refused: the
+//! rebuilt table would map nothing.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -54,6 +55,7 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
     let mut slot: HashMap<u32, usize> = HashMap::new();
     let mut variations: Option<Vec<u8>> = None;
     let mut read = 0usize;
+    let mut any_unicode = false;
     for (platform, encoding, offset) in records {
         let unicode = platform == 0 || (platform == 3 && matches!(encoding, 1 | 10));
         if !unicode {
@@ -67,6 +69,7 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
             variations.get_or_insert_with(|| bytes.to_vec());
             continue;
         }
+        any_unicode = true;
         let sub = read_fonts::tables::cmap::CmapSubtable::read(FontData::new(data.get(at..).ok_or_else(|| invalid("an offset is past the end"))?))
             .map_err(invalid)?;
         for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
@@ -87,6 +90,11 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
                 conflicts.push(Some(CmapConflict { codepoint: cp, kept: gid, dropped: old }));
             }
         }
+    }
+    if !any_unicode {
+        return Err(TablesError::Unsupported(
+            "rebuilding the cmap of a font without a Unicode subtable: there is no mapping to rebuild it from".into(),
+        ));
     }
     let format4 = format_4(&map)?;
     let beyond = map.keys().any(|cp| *cp > 0xFFFF);
@@ -135,8 +143,38 @@ fn assemble(subtables: &[(u16, u16, &[u8])]) -> Result<Vec<u8>> {
     Ok(header)
 }
 
-/// A format 4 subtable of the Basic Multilingual Plane part of `map`: one segment per run of
-/// consecutive code points, with a glyph array when the run's glyphs are not consecutive.
+/// Fewest consecutive glyphs that get a segment of their own inside a run whose other glyphs
+/// are not consecutive: a segment takes 8 bytes and cutting the run in two another 8, a glyph
+/// array entry 2. At either end of the run nothing more is cut, so half as many do.
+const OWN_SEGMENT: usize = 8;
+
+/// A run of consecutive code points as segments (start and end index): the longer stretches of
+/// consecutive glyphs apart from the rest, which share a glyph array.
+fn split_run(glyphs: &[u16]) -> Vec<(usize, usize)> {
+    let mut stretches: Vec<(usize, usize)> = Vec::new();
+    for (i, g) in glyphs.iter().enumerate() {
+        let follows = i.checked_sub(1).and_then(|p| glyphs.get(p)).is_some_and(|p| p.checked_add(1) == Some(*g));
+        match stretches.last_mut() {
+            Some((_, end)) if follows => *end = i,
+            _ => stretches.push((i, i)),
+        }
+    }
+    let count = stretches.len();
+    let mut out: Vec<(usize, usize, bool)> = Vec::new();
+    for (k, (start, end)) in stretches.into_iter().enumerate() {
+        let least = if k == 0 || k + 1 == count { OWN_SEGMENT / 2 } else { OWN_SEGMENT };
+        let own = end - start >= least;
+        match out.last_mut() {
+            Some((_, last, false)) if !own => *last = end,
+            _ => out.push((start, end, own)),
+        }
+    }
+    out.into_iter().map(|(start, end, _)| (start, end)).collect()
+}
+
+/// A format 4 subtable of the Basic Multilingual Plane part of `map`: each run of consecutive
+/// code points as the segments [`split_run`] gives, with a glyph array where the glyphs are not
+/// consecutive.
 fn format_4(map: &BTreeMap<u32, u16>) -> Result<Vec<u8>> {
     // (start, end, glyphs)
     let mut runs: Vec<(u16, u16, Vec<u16>)> = Vec::new();
@@ -150,6 +188,15 @@ fn format_4(map: &BTreeMap<u32, u16>) -> Result<Vec<u8>> {
             _ => runs.push((cp, cp, vec![gid])),
         }
     }
+    let runs: Vec<(u16, u16, &[u16])> = runs
+        .iter()
+        .flat_map(|(first, _, glyphs)| {
+            split_run(glyphs).into_iter().filter_map(move |(from, to)| {
+                let at = |i: usize| u16::try_from(i).ok().and_then(|i| first.checked_add(i));
+                Some((at(from)?, at(to)?, glyphs.get(from..=to)?))
+            })
+        })
+        .collect();
     let seg_count = runs.len().saturating_add(1);
     let too_big = || TablesError::Unsupported("the Basic Multilingual Plane mapping does not fit a format 4 cmap subtable".into());
     let seg_u16 = u16::try_from(seg_count).ok().filter(|n| *n <= 0x7FFF).ok_or_else(too_big)?;

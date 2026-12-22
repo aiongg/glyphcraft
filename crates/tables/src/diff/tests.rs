@@ -233,6 +233,22 @@ fn compiler_normalisation_compares_kerning_through_the_normaliser() {
 }
 
 #[test]
+fn a_table_the_normaliser_cannot_read_on_either_side_still_differs() {
+    let kern = |x: i16| {
+        let record = PairValueRecord::new(g(2), ValueRecord::new().with_x_advance(x), ValueRecord::new());
+        let mut font = kern_font(PairPos::format_1(CoverageTable::format_1(vec![g(1)]), vec![PairSet::new(vec![record])]));
+        // Without a glyph count the normaliser stops, with the same message for both.
+        font.remove(*b"maxp");
+        font
+    };
+    let (a, b) = (kern(-80), kern(-90));
+    let options = DiffOptions { tables: vec![*b"GPOS"], ..with(DiffMode::NormalizeCompiler) };
+    let diffs = diff(&a, &b, &options).unwrap();
+    assert_eq!(entry(&diffs, "GPOS=normalized").status, DiffStatus::Different);
+    assert_eq!(entry(&diff(&a, &a, &options).unwrap(), "GPOS=normalized").status, DiffStatus::Same);
+}
+
+#[test]
 fn dump_normalisation_hides_checksums() {
     let a = font(vec![(b"head", head(1))]);
     let b = font(vec![(b"head", head(2))]);
