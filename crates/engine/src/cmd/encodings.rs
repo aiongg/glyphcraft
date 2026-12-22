@@ -642,7 +642,7 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     if pairs.is_empty() && missing.is_empty() {
         return Ok(json!({"renamed": [], "created": [], "updated": [], "stillUsed": []}));
     }
-    let report = s.edit("Rename Glyphs by Name List", |font| {
+    let report = s.edit_renaming("Rename Glyphs by Name List", |font, renames| {
         let report = if pairs.is_empty() {
             RenameReport::default()
         } else if update {
@@ -650,6 +650,7 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
         } else {
             rename_names_only(font, &pairs)?
         };
+        renames.extend_from_slice(&report.renamed);
         let fresh = missing.iter().map(|name| super::glyph_set::fresh_glyph(font, &data, name, &[])).collect();
         insert_by_sort_key(font, &data, fresh)?;
         Ok(report)

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::glyph_renames::{self, GlyphRenames};
 use crate::params::Params;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -95,12 +96,29 @@ fn revert_to(_: &mut Session, _: &Value) -> Result<Value> {
     Err(crate::EngineError::Unsupported("versions of a file on disk in the browser".into()))
 }
 
+/// The glyph renames between the document's font and its saved one, while the undo or redo list still holds that.
+fn renames_to_saved(doc: &crate::DocState) -> Vec<glyphcraft_model::Renamed> {
+    let is_saved = |e: &crate::HistoryEntry| Arc::ptr_eq(&e.font, &doc.saved);
+    let (undo, redo) = (&doc.history.undo, &doc.history.redo);
+    let mut all = GlyphRenames::default();
+    if let Some(at) = undo.iter().rposition(is_saved) {
+        undo.iter().skip(at).for_each(|e| all.add(&e.renames));
+        return glyph_renames::reversed(&all.pairs());
+    }
+    if let Some(at) = redo.iter().rposition(is_saved) {
+        redo.iter().skip(at).rev().for_each(|e| all.add(&e.renames));
+    }
+    all.pairs().to_vec()
+}
+
 fn revert_to_saved(s: &mut Session, v: &Value) -> Result<Value> {
     let _ = Params::new("file.revertToSaved", v)?;
     let saved = Arc::clone(&s.doc()?.saved);
     let glyphs = saved.glyphs.len();
-    s.edit("Revert to Saved", |f| {
+    let renamed = renames_to_saved(s.doc()?);
+    s.edit_renaming("Revert to Saved", |f, renames| {
         *f = glyphcraft_model::Font::clone(&saved);
+        *renames = renamed;
         Ok(())
     })?;
     // The same font as the saved one, so the document counts as unchanged.

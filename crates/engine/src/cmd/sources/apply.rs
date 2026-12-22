@@ -9,7 +9,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, KernTable, MasterKerning, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, KernTable, MasterKerning, Renamed, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -207,6 +207,18 @@ fn recombine(template: &[Shape], paths: Vec<Shape>, components: Vec<Shape>) -> V
     out.extend(p);
     out.extend(c);
     out
+}
+
+/// The glyphs of `a` that the `chosen` changes give the name of their counterpart in `b`.
+pub(super) fn renamed(a: &Font, b: &Font, chosen: &[&Change]) -> Vec<Renamed> {
+    let name = |font: &Font, i: usize| font.glyphs.as_arcs().get(i).map(|g| g.name.clone());
+    chosen
+        .iter()
+        .filter_map(|c| match &c.place {
+            Place::GlyphField { a: i, b: j, field } if *field == "name" => Some(Renamed { from: name(a, *i)?, to: name(b, *j)? }),
+            _ => None,
+        })
+        .collect()
 }
 
 fn split(shapes: &[Shape]) -> (Vec<Shape>, Vec<Shape>) {

@@ -1045,6 +1045,7 @@ milestone = "M5"
 summary = "The two characters backslash and n inside a sample string stand for a line break in the inserted text."
 ref = "Settings › Sample Strings"
 status = "handbook"
+notes = "Read so by the window's Select Sample Text and by `editView.setSampleText` and `editView.stepSampleText`; `editView.setText` and typed text keep the two characters."
 
 [[behavior]]
 id = "sampleStrings.glyphNameEscape"

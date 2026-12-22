@@ -38,6 +38,7 @@ pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
 pub mod glyph_data;
+pub(crate) mod glyph_renames;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;
@@ -64,6 +65,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cmd::{CommandInfo, CommandSpec, command_specs, find_command};
+use glyph_renames::GlyphRenames;
 pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
@@ -80,7 +82,7 @@ pub use glyphcraft_imagery as imagery;
 pub use glyphcraft_interp as interp;
 pub use glyphcraft_model as model;
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, PropsCache};
+use glyphcraft_model::{Font, PropsCache, Renamed};
 pub use glyphcraft_pathops as pathops;
 pub use glyphcraft_plugins as plugins;
 use serde_json::{Value, json};
@@ -193,10 +195,17 @@ fn with_hint_upkeep(v: Value, upkeep: glyphcraft_hinting::RemapReport) -> Value 
 
 /// Records `before`, the document at `revision`, as the step that undoes its last change, and drops the redo steps.
 /// Then drops the oldest steps while the history holds more than `budget` bytes ([`History::trim_to`]) and returns
-/// the message for the event log when it dropped any.
-pub(crate) fn push_undo(doc: &mut DocState, label: Arc<str>, before: Arc<Font>, revision: u64, budget: usize) -> Option<String> {
-    let approx_bytes = unshared_bytes(&before, &doc.font);
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, approx_bytes });
+/// the message for the event log when it dropped any. `renames` are the glyphs the change renamed.
+pub(crate) fn push_undo(
+    doc: &mut DocState,
+    label: Arc<str>,
+    before: Arc<Font>,
+    revision: u64,
+    renames: Arc<[Renamed]>,
+    budget: usize,
+) -> Option<String> {
+    let approx_bytes = unshared_bytes(&before, &doc.font).saturating_add(glyph_renames::approx_bytes(&renames));
+    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, renames, approx_bytes });
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
@@ -302,7 +311,9 @@ pub struct HistoryEntry {
     pub path: Option<PathBuf>,
     /// The document's revision while `font` was current.
     pub revision: u64,
-    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]).
+    /// The glyphs the step renamed, the name before the change first, in the undo and in the redo list alike.
+    pub renames: Arc<[Renamed]>,
+    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]), and its renames'.
     pub approx_bytes: usize,
 }
 
@@ -525,13 +536,35 @@ struct Interaction {
     revision: u64,
     /// The last preview that succeeded: what the commit journals.
     last: Option<(String, Value)>,
+    /// The glyphs that preview renamed.
+    renames: Arc<[Renamed]>,
 }
 
 /// The state of a running `command.batch` (see [`Session::edit`]).
 pub(crate) struct Batch {
     pub(crate) label: Arc<str>,
-    /// The documents changed so far: each one's id, its font before the batch and that font's revision.
-    pub(crate) before: Vec<(u64, Arc<Font>, u64)>,
+    /// The documents changed so far.
+    pub(crate) before: Vec<BatchDoc>,
+}
+
+/// A document a running batch changed.
+pub(crate) struct BatchDoc {
+    pub(crate) doc: u64,
+    /// Its font before the batch, and that font's revision.
+    pub(crate) font: Arc<Font>,
+    pub(crate) revision: u64,
+    /// The glyphs the batch renamed in it so far.
+    pub(crate) renames: GlyphRenames,
+}
+
+impl Batch {
+    /// Records a change of document `doc`, whose font was `font` at `revision`, that renamed `renames`.
+    fn changed(&mut self, doc: u64, font: Arc<Font>, revision: u64, renames: &[Renamed]) {
+        match self.before.iter_mut().find(|b| b.doc == doc) {
+            Some(b) => b.renames.add(renames),
+            None => self.before.push(BatchDoc { doc, font, revision, renames: GlyphRenames::of(renames) }),
+        }
+    }
 }
 
 impl Session {
@@ -672,12 +705,22 @@ impl Session {
     /// leaves the font as it was makes no undo step and does not count as a change. Inside
     /// `command.batch` the step is not pushed: the batch makes one step of all its edits.
     pub fn edit<T>(&mut self, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
+        self.edit_renaming(label, |font, _| f(font))
+    }
+
+    /// [`Session::edit`] for an edit that renames glyphs: `f` adds every rename it makes to the list. The document's
+    /// text sessions show renamed glyphs under their new names and lose removed ones, and undo goes by the list too;
+    /// a rename missing from it counts as a glyph removed and another added.
+    pub(crate) fn edit_renaming<T>(&mut self, label: &str, f: impl FnOnce(&mut Font, &mut Vec<Renamed>) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
         let budget = self.undo_budget();
+        // Every preview starts from the font before the interaction, so the texts follow only its commit.
+        let previewing = self.interaction.is_some();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let mut next = Font::clone(&doc.font);
-        let out = f(&mut next)?;
+        let mut renames = Vec::new();
+        let out = f(&mut next, &mut renames)?;
         cmd::color_layers_follow_master(&mut next, &doc.font);
         if next.same_as(&doc.font) {
             return Ok(out);
@@ -693,14 +736,13 @@ impl Session {
         next.check_changed(&doc.font)?;
         let (before, revision) = (std::mem::replace(&mut doc.font, Arc::new(next)), doc.revision);
         doc.bump_revision();
+        if !previewing {
+            text_session::follow_glyphs(doc, &before, &renames);
+        }
         match &mut self.batch {
-            Some(batch) => {
-                if !batch.before.iter().any(|(id, ..)| *id == doc.id) {
-                    batch.before.push((doc.id, before, revision));
-                }
-            }
+            Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
-                if let Some(dropped) = push_undo(doc, label.into(), before, revision, budget) {
+                if let Some(dropped) = push_undo(doc, label.into(), before, revision, GlyphRenames::of(&renames).pairs(), budget) {
                     self.events.error(&dropped);
                 }
             }
@@ -728,7 +770,14 @@ impl Session {
     pub(crate) fn fold_newest_undo_steps(&mut self, n: usize) -> Result<()> {
         let doc = self.doc_mut()?;
         let keep = doc.history.undo.len().saturating_sub(n);
+        let mut renames = GlyphRenames::default();
+        for step in doc.history.undo.iter().skip(keep.saturating_sub(1)) {
+            renames.add(&step.renames);
+        }
         doc.history.undo.truncate(keep);
+        if let Some(step) = doc.history.undo.last_mut() {
+            step.renames = renames.pairs();
+        }
         Ok(())
     }
 
@@ -752,11 +801,11 @@ impl Session {
             if out.is_ok()
                 && let Some(batch) = finished
             {
-                for (id, before, revision) in batch.before {
-                    let Some(i) = self.position_of(id) else { continue };
+                for b in batch.before {
+                    let Some(i) = self.position_of(b.doc) else { continue };
                     if let Some(doc) = self.docs.get_mut(i)
-                        && !doc.font.same_as(&before)
-                        && let Some(dropped) = push_undo(doc, batch.label.clone(), before, revision, budget)
+                        && !doc.font.same_as(&b.font)
+                        && let Some(dropped) = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget)
                     {
                         self.events.error(&dropped);
                     }
@@ -1180,7 +1229,8 @@ impl Session {
         }
         let doc = self.doc()?;
         let id = doc.id;
-        self.interaction = Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None });
+        self.interaction =
+            Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None, renames: Arc::default() });
         self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
@@ -1220,7 +1270,7 @@ impl Session {
                 Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it opens, closes or switches documents")))
             }
         });
-        self.batch = None;
+        let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         match result {
             Ok(value) => {
@@ -1228,6 +1278,7 @@ impl Session {
                 let changed = changes::between(&before, &doc.font);
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
+                    it.renames = renames.unwrap_or_default();
                 }
                 let mut fields = serde_json::Map::new();
                 fields.insert("command".into(), json!(id));
@@ -1298,7 +1349,8 @@ impl Session {
                 return Err(e);
             }
         }
-        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, budget) {
+        text_session::follow_glyphs(doc, &it.before, &it.renames);
+        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
             self.events.error(&dropped);
         }
         if let Some(entry) = it.last {
