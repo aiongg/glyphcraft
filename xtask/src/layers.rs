@@ -83,7 +83,7 @@ pub const TABLE: &[(&str, Class)] = &[
 /// regions through `interp`; `compile` reads an instance's `public.fontInfo` through `io-ufo`; `hinting` reads TT zone
 /// and stem filters through `glyphquery`. `tables` uses the glyph encoders of `compile` and the
 /// decoders of `decompile`; `proof` draws through `render` and reads `tables`; `oracle` compares
-/// layout tables through the decompiler of `tables`. `engine` builds on the session-free parts in
+/// layout tables through the decompiler of `tables` and runs charstrings through the reader of `decompile`. `engine` builds on the session-free parts in
 /// `engine-core`, and `editing` on `engine`. `ui` builds on the framework pieces staged in `craft-ext` (decision 0009) and
 /// takes the preview types and pages from `host`.
 pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
@@ -99,6 +99,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["compile", "tables", "proof"],
     &["decompile", "tables", "proof"],
     &["tables", "oracle"],
+    &["decompile", "oracle"],
     &["render", "proof"],
     &["engine-core", "engine", "editing"],
     &["craft-ext", "ui"],

@@ -126,6 +126,9 @@ What normalisation removes or canonicalises:
 | cmap | code point → glyph name over all Unicode subtables together, then each subtable both fonts have, the list of subtables, the variation sequences |
 | glyf, CFF | outlines drawn by skrifa without hinting, components resolved, compared within half a unit with any start point; reversed contours are named as such. For `glyf` also each glyph's kind (empty, simple, composite with its components and flags), bounds and instructions, and between static fonts the overlap flag; against a variable reference the `USE_MY_METRICS` flag is left out (fontc never sets it in a variable font, and GlyphCraft's static build does) |
 | loca | offsets: compared through `glyf` |
+| CFF, CFF2 | beside the outlines: every Top, Font and Private DICT value by name (the format's default where an entry is left out; not offsets, sizes, `vsindex`, `defaultWidthX` and `nominalWidthX`), the font name, the encoding, each glyph's Font DICT, CID and width, its stems as edges, and its hint and counter masks as the stems they select |
+| COLR | the paint graph of each colour glyph, from its root: numbers with their deltas by region, palette indices, modes, glyphs by name, then the clip box. Offsets, shared paints and shared layers do not matter; a version 0 layer reads as a glyph with an opaque solid fill, and the version is its own difference (`COLR A form`) |
+| CPAL | the colour of every palette entry, the types and labels |
 | maxp, OS/2 | field by field |
 | GSUB, GPOS, GDEF, BASE | decompiled to feature code and compared lookup by lookup; the same rules may be split into other subtables, and stand in another order where no two that can match the same glyphs change places. Each feature's lookups are compared per script and language, and the names of stylistic sets and character variants with their text. Kerning pairs in other subtables are compared by what each pair gets |
 | kern, JSTF, MATH | the lines of their XML dumps |
@@ -190,7 +193,10 @@ name or axis value, names resolved), then `outlines` (drawn by skrifa at the loc
 `glyf`), `advances` (`HVAR`, or the phantom points without it), `phantom` (the scaler's advance
 from the phantom points), `vertical advances` (`vmtx` with `VVAR`), `MVAR` (each tag's delta), `GSUB variations` (the single substitutions
 the matching feature variation record puts in place), `GPOS kerning` (pair values with device
-deltas, keyed by glyph pair) and `GPOS marks` (anchor offsets per base and mark). Difference keys
+deltas, keyed by glyph pair), `GPOS marks` (anchor offsets per base and mark) and `hints` (the
+stems and masks of `CFF2` charstrings). `COLR`, `CPAL` and the DICTs of `CFF2` have a row each,
+compared by value with the deltas of every variation region (`BlueScale`: `0.037 (wght 0..1..1:
++0.002)`). Difference keys
 end in `at <location>`, such as `A outline at midpoint (wght=550)`; an allow-list entry names
 the check as its table.
 
