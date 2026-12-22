@@ -94,7 +94,7 @@ fn scaled_width(font: &Font, glyph: &str, scale: f64) -> i32 {
 }
 
 /// The bitmap's rows, top row first, in the form `bitmap.setPixels` takes.
-fn rows(b: &StrikeGlyph, depth: u8) -> Vec<String> {
+pub(super) fn rows(b: &StrikeGlyph, depth: u8) -> Vec<String> {
     (0..b.height)
         .map(|y| {
             let mut row = String::new();

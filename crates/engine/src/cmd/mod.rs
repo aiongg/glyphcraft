@@ -27,6 +27,7 @@ mod axes;
 mod axis_refs;
 pub mod background;
 pub mod bitmap_edit;
+mod bitmap_region;
 mod bitmap_strikes;
 mod bitmap_view;
 mod cell_marks;
@@ -638,6 +639,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_order_file::specs,
     bitmap_strikes::specs,
     bitmap_edit::specs,
+    bitmap_region::specs,
     metrics_report::specs,
     convert_file::specs,
     subset::specs,

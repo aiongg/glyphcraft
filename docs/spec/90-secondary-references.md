@@ -235,7 +235,7 @@ GPL. Only the user documentation was read.
 | Feature | Our id | Why it matters |
 |---|---|---|
 | Bitmap strikes | `bitmap.setStrikes`, `bitmap.regenerateGlyphs`, `bitmap.removeGlyphs`, `bitmap.setPixels` *(inferred)*, `bitmap.transform`, `view.setFontViewStrike` | Embedded bitmaps for small sizes and bitmap-only fonts; absent from the primary |
-| Bitmap glyph editor | panel `window.bitmapEditor`, tools `bitmapPencil`, `bitmapLine`, `bitmapShift`, panel `palette.shades`, panel `dialog.strikeProperties`, `bitmap.widthOnlyInBitmapFonts`, `bitmap.references` | Pixel editing over the scaled outline, black-and-white and grey |
+| Bitmap glyph editor | panel `window.bitmapEditor`, tools `bitmapSelect`, `bitmapPencil`, `bitmapLine`, `bitmapShift`, panel `palette.shades`, panel `dialog.strikeProperties`, `bitmap.widthOnlyInBitmapFonts`, `bitmap.references` | Pixel editing over the scaled outline, black-and-white and grey |
 | Strike import and export | `bitmap.importStrikes`, `bitmap.exportStrikes` | BDF, PCF, PK/GF and embedded strikes in; BDF, embedded and bitmap-only sfnt out |
 | Bitmap checks | `check.bitmaps.missingGlyph`, `check.bitmaps.advanceMismatch` | Strike completeness |
 | Find and replace outlines | panel `dialog.findOutline`, `path.findOutlinePattern`, `path.replaceOutlinePattern` | Swap a serif or terminal design across a font |
@@ -405,7 +405,10 @@ to a paid licence and EULA, not read) are recalled or deduced.
    **M13.63 (ours):** strike glyphs are edited by command (`bitmap.setPixels`, `bitmap.transform`,
    `bitmap.regenerateGlyphs`, `bitmap.removeGlyphs`, `bitmap.setStrikeProperties`). A strike glyph
    may hold references to other bitmaps of its strike; they are stored as references and drawn into
-   the pixels on export.
+   the pixels on export. A composite built by Create Composite or Add Glyphs gets such references.
+   Rectangles of a glyph's own pixels are edited with `bitmap.editRegion` and carried as rows with
+   `bitmap.copyRegion` and `bitmap.pasteRegion`; the editor's gestures and keys run without a window
+   in `glyphcraft_tools::bitmap_driver`.
 6. **Action sets and command stability.** A saved action set is a list of command ids with parameters,
    so command ids and parameter names become a file format. Needs a versioning rule.
    **M13 pass (D8):** action sets are macros: JSON `.fcmacro` files with a format version; command ids and parameter names follow decision 0004 item 8 (aliases for renames); a run checks every step before running any.
