@@ -3,7 +3,10 @@
 //!
 //! - Each strike becomes the iColor layers of its size (`crate::bitmap`). The strike's `ppi` is
 //!   not kept: the export writes 72.
-//! - `png `, `jpg ` and `tiff` images are kept as read. A `dupe` record takes the image of the
+//! - `png `, `jpg ` and `tiff` images are kept as read, but a JPEG or TIFF image that states an
+//!   orientation becomes a PNG of its stored pixels: renderers draw those, and a layer's image is
+//!   turned as its orientation says. At most [`MAX_PIXELS`] pixels of a strike are read so.
+//!   A `dupe` record takes the image of the
 //!   glyph it names, with its own origin offsets. Any other graphic type (`pdf `, `mask`, an
 //!   unknown one) is left out, and the warning names it, as the export takes only the first
 //!   three.
@@ -14,6 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
+use glyphcraft_imagery::{MAX_PIXELS, decode_rgba_as_stored, is_turned, sniff, to_png};
 use skrifa::raw::tables::sbix::{Sbix, Strike};
 use skrifa::raw::types::{GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
@@ -115,11 +119,26 @@ impl Problems {
     }
 }
 
+/// The image `data` of a record, which a renderer draws as its pixels are stored: one that states
+/// an orientation becomes a PNG of those pixels, taken from the `left` pixels.
+fn as_drawn(data: &[u8], left: &mut u64) -> Result<Arc<[u8]>, String> {
+    if !is_turned(data) {
+        return Ok(Arc::from(data));
+    }
+    let unread = |e| format!("its image cannot be read: {e}");
+    let info = sniff(data).map_err(unread)?;
+    let pixels = u64::from(info.width) * u64::from(info.height);
+    *left = left.checked_sub(pixels).ok_or("its turned image is past the pixel limit of the strike")?;
+    let png = decode_rgba_as_stored(data, pixels).and_then(|image| to_png(&image)).map_err(unread)?;
+    Ok(png.into())
+}
+
 fn read_strike(strike: &Strike<'_>, glyphs: usize, budget: &mut usize) -> (Vec<Bitmap>, Problems) {
     let mut problems = Problems::default();
     let mut bitmaps: Vec<Bitmap> = Vec::new();
     // `dupe` records: glyph, the glyph whose image it shares, origin offsets.
     let mut dupes: Vec<(u16, u16, i32, i32)> = Vec::new();
+    let mut turned_pixels = MAX_PIXELS;
     for gid in 0..glyphs {
         let Ok(id) = u16::try_from(gid) else { break };
         let record = match strike.glyph_data(GlyphId::new(u32::from(id))) {
@@ -148,7 +167,7 @@ fn read_strike(strike: &Strike<'_>, glyphs: usize, budget: &mut usize) -> (Vec<B
             problems.over_budget = true;
             break;
         }
-        match Bitmap::new(id, x, y, Arc::from(data)) {
+        match as_drawn(data, &mut turned_pixels).and_then(|image| Bitmap::new(id, x, y, image)) {
             Ok(b) => {
                 *budget -= data.len();
                 bitmaps.push(b);
@@ -174,3 +193,38 @@ fn read_strike(strike: &Strike<'_>, glyphs: usize, budget: &mut usize) -> (Vec<B
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod orientation_tests {
+    use super::*;
+
+    /// A grey baseline JPEG stored as 16 × 8 pixels whose Exif data states `orientation`.
+    fn photo(orientation: u8) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+        b.extend(b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
+        b.extend([0, orientation, 0, 0, 0, 0, 0, 0]);
+        b.extend([0xFF, 0xDB, 0, 0x43, 0]);
+        b.extend([1; 64]);
+        b.extend([0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 16, 1, 1, 0x11, 0]);
+        b.extend([0xFF, 0xC4, 0, 21, 0x00, 1, 1]);
+        b.extend([0; 14]);
+        b.extend([0, 10]);
+        b.extend([0xFF, 0xC4, 0, 20, 0x10, 1]);
+        b.extend([0; 15]);
+        b.push(0);
+        b.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]);
+        b.extend([0x2C, 0x81, 0xFF, 0xD9]);
+        b
+    }
+
+    #[test]
+    fn a_turned_jpeg_opens_as_the_pixels_a_renderer_draws() {
+        let mut left = 16 * 8;
+        assert_eq!(*as_drawn(&photo(1), &mut left).unwrap(), *photo(1));
+        assert_eq!(left, 16 * 8);
+        let png = as_drawn(&photo(6), &mut left).unwrap();
+        let info = sniff(&png).unwrap();
+        assert_eq!((info.width, info.height, is_turned(&png), left), (16, 8, false, 0));
+        assert!(as_drawn(&photo(6), &mut left).is_err(), "past the pixel limit");
+    }
+}
