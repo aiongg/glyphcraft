@@ -71,6 +71,7 @@ pub mod preview;
 pub use glyphcraft_model::ranges;
 pub mod thickness;
 pub mod tt_hints;
+mod ufo_flags;
 pub mod var;
 
 use std::borrow::Cow;
