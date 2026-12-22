@@ -5069,7 +5069,7 @@ notes = "The data source of the Space Center window, which reads the text throug
 guesses = [
   "Tracking adds the same number of units after every glyph of a line but the last, and the beam measures each glyph's sidebearings at one height of the drawn layer, as the window shows them; nothing in the reference's documentation describes either beyond the option names.",
   "Without `width` the query lays the text out on lines without wrapping (only `\\n` and line breaks end a line), because wrapping depends on the window's width; `kern` is the kerning the layout applies between a glyph and the one before it.",
-  "`width` wraps with the text layout's line breaking (after the last space that fits, else before the glyph that overflows), which is what the window's wrapping of left-to-right lines does; the window cuts right-to-left lines from their right end, so a right-to-left line can wrap differently.",
+  "`width` cuts rows as the window does: after the last glyph `space` that fits, which may hang past the width, else before the glyph that overflows; right-to-left rows are cut from the right end, where the text starts. How the secondary reference wraps is not documented.",
 ]
 
 [[command]]
