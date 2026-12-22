@@ -23,7 +23,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use glyphcraft_color::export::{ColorGlyph, ColrPlan, ColrVersion};
-use glyphcraft_color::paint::{ColorLine, ColorRef, Paint, PaintVariation, colr_glyph_refs, is_solid_stack, numbered_shape_refs};
+use glyphcraft_color::paint::{ColorLine, ColorRef, ColorStop, Paint, PaintVariation, colr_glyph_refs, is_solid_stack, numbered_shape_refs};
 use glyphcraft_color::palette::FOREGROUND_INDEX;
 use glyphcraft_color::{MAX_PAINT_DEPTH, MAX_PALETTE_ROWS, Rgba};
 use glyphcraft_geom::variation::VariationModel;
@@ -384,6 +384,9 @@ impl PaintWriter<'_, '_> {
     /// sources, and whether one of them varies. Offsets are clamped to 0..1 as [`Self::line`]
     /// writes them.
     fn var_stops(&mut self, line: &ColorLine, others: &[&ColorLine]) -> Result<(Vec<VarColorStop>, bool), CompileError> {
+        let ends = range_ends(std::iter::once(line).chain(others.iter().copied()));
+        let line = &with_ends(line, ends);
+        let others: Vec<ColorLine> = others.iter().map(|o| with_ends(o, ends)).collect();
         if line.stops.len() > usize::from(u16::MAX) {
             return Err(table_error(format!("a gradient of glyph `{}` has too many stops", self.glyph)));
         }
@@ -394,7 +397,7 @@ impl PaintWriter<'_, '_> {
             let (index, alpha) = self.colors.paint_color(s.color)?;
             let mut offsets = vec![i32::from(offset(s.offset).to_bits())];
             let mut alphas = vec![i32::from(alpha.to_bits())];
-            for o in others {
+            for o in &others {
                 if let Some(t) = o.stops.get(k) {
                     offsets.push(i32::from(offset(t.offset).to_bits()));
                     alphas.push(i32::from(self.colors.paint_color(t.color)?.1.to_bits()));
@@ -464,6 +467,7 @@ impl PaintWriter<'_, '_> {
     }
 
     fn line(&mut self, line: &ColorLine) -> Result<WColorLine, CompileError> {
+        let line = &with_ends(line, range_ends(std::iter::once(line)));
         let count = u16::try_from(line.stops.len()).map_err(|_| table_error(format!("a gradient of glyph `{}` has too many stops", self.glyph)))?;
         let stops = line
             .stops
@@ -685,8 +689,25 @@ fn fields<const N: usize>(own: impl Fn(&Paint) -> Option<[i32; N]>, paint: &Pain
     (0..N).map(|k| rows.iter().filter_map(|r| r.get(k).copied()).collect()).collect()
 }
 
-fn stop_count(line: &ColorLine) -> Result<u16, CompileError> {
-    u16::try_from(line.stops.len()).map_err(|_| table_error("a gradient has too many stops".to_string()))
+/// Whether a stop at 0 and one at 1 have to be added to `lines`, one gradient at each source. COLR
+/// repeats a colour line from its first stop to its last, a gradient repeats over 0 to 1. Every
+/// source gets a stop that one of them needs, so that they keep one number of stops.
+fn range_ends<'l>(lines: impl Iterator<Item = &'l ColorLine>) -> (bool, bool) {
+    lines.filter(|l| l.extend != Extend::Pad).fold((false, false), |(start, end), l| {
+        (start || l.stops.first().is_some_and(|s| s.offset > 0.0), end || l.stops.last().is_some_and(|s| s.offset < 1.0))
+    })
+}
+
+/// `line` with its first colour at 0 and its last at 1 where `ends` says so.
+fn with_ends(line: &ColorLine, (start, end): (bool, bool)) -> ColorLine {
+    let at = |s: &ColorStop, offset: f64| ColorStop { offset, color: s.color };
+    let first = line.stops.first().filter(|_| start).map(|s| at(s, 0.0));
+    let last = line.stops.last().filter(|_| end).map(|s| at(s, 1.0));
+    ColorLine { stops: first.into_iter().chain(line.stops.iter().copied()).chain(last).collect(), extend: line.extend }
+}
+
+fn stop_count(stops: &[VarColorStop]) -> Result<u16, CompileError> {
+    u16::try_from(stops.len()).map_err(|_| table_error("a gradient has too many stops".to_string()))
 }
 
 fn extend(line: &ColorLine) -> WExtend {
@@ -699,12 +720,13 @@ fn extend(line: &ColorLine) -> WExtend {
 
 /// The static colour line of `stops` (their bases unused).
 fn static_line(line: &ColorLine, stops: &[VarColorStop]) -> Result<WColorLine, CompileError> {
+    let count = stop_count(stops)?;
     let stops = stops.iter().map(|s| WColorStop::new(s.stop_offset, s.palette_index, s.alpha)).collect();
-    Ok(WColorLine::new(extend(line), stop_count(line)?, stops))
+    Ok(WColorLine::new(extend(line), count, stops))
 }
 
 fn var_line(line: &ColorLine, stops: Vec<VarColorStop>) -> Result<VarColorLine, CompileError> {
-    Ok(VarColorLine::new(extend(line), stop_count(line)?, stops))
+    Ok(VarColorLine::new(extend(line), stop_count(&stops)?, stops))
 }
 
 /// The paints of `glyph` at the sources of `variation` that vary it, each source at a location

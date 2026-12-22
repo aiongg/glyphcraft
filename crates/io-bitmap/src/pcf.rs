@@ -527,8 +527,9 @@ impl Out {
 
 /// Writes `font` as a PCF file. Only black-and-white fonts can be written. The `FONT`,
 /// `PIXEL_SIZE`, `POINT_SIZE`, `RESOLUTION_X` and `RESOLUTION_Y` properties are added when the
-/// font lacks them, since PCF keeps the name, sizes and resolution nowhere else. Codes above
-/// 65,535 cannot be encoded; those glyphs are written without a code.
+/// font lacks them, since PCF keeps the name, sizes and resolution nowhere else; those it has are
+/// written as they are. Codes above 65,535 cannot be encoded; those glyphs are written without a
+/// code.
 pub fn write_pcf(font: &BitmapFont, layout: PcfLayout) -> Result<Vec<u8>> {
     check_for_writing(font)?;
     let fail = |message: &str| Err(BitmapError::Write(message.into()));

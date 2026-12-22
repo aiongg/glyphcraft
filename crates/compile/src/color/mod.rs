@@ -1185,6 +1185,56 @@ mod tests {
     }
 
     #[test]
+    fn a_repeating_gradient_repeats_over_0_to_1_wherever_its_stops_are() {
+        // The stops of A's gradient at 0.25 and 0.75, as the reader of the table gives them: it
+        // moves a line that starts or ends elsewhere to 0 and 1.
+        let stops = |extend: Extend| {
+            let mut f = full_colour_font();
+            let mut a = f.glyph_mut("A").unwrap();
+            let Some(Shape::Path(p)) = a.layers.last_mut().unwrap().shapes.first_mut() else { panic!("a path") };
+            let g = p.info.attrs.gradient.as_mut().unwrap();
+            g.extend = extend;
+            g.stops[0].offset = 0.25;
+            g.stops[1].offset = 0.75;
+            drop(a);
+            let out = compile(&f, &f.default_target().unwrap(), Flavour::TrueType, &Options::default()).unwrap();
+            let font = FontRef::new(&out.bytes).unwrap();
+            let a = GlyphId::new(u32::from(gid(&out, "A")));
+            let glyph = font.color_glyphs().get_with_format(a, ColorGlyphFormat::ColrV1).unwrap();
+            let mut log = PaintLog { names: &out.glyph_order, events: Vec::new() };
+            glyph.paint(LocationRef::default(), &mut log).unwrap();
+            let linear = log.events.iter().find(|e| e.starts_with("linear")).unwrap();
+            linear[linear.find('[').unwrap()..].to_string()
+        };
+        assert_eq!(stops(Extend::Pad), "[0 0 1, 1 1 0.5]");
+        for extend in [Extend::Repeat, Extend::Reflect] {
+            assert_eq!(stops(extend), "[0 0 1, 0.25 0 1, 0.75 1 0.5, 1 1 0.5]", "{extend:?}");
+        }
+
+        // A variable font whose stops reach 0 and 1 at one master only: both get the added stops.
+        let mut f = variable_colour_font();
+        let mut a = f.glyph_mut("A").unwrap();
+        for (k, from, to) in [(0, 0.0, 1.0), (1, 0.25, 0.75)] {
+            let Shape::Path(p) = &mut a.layers[k].shapes[0] else { panic!("a path") };
+            let g = p.info.attrs.gradient.as_mut().unwrap();
+            g.extend = Extend::Repeat;
+            g.stops[0].offset = from;
+            g.stops[1].offset = to;
+        }
+        drop(a);
+        let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        let out = &var.compiled;
+        let font = FontRef::new(&out.bytes).unwrap();
+        for (at, want) in [(0.0, "[0 2 1, 0 2 1, 1 3 1, 1 3 1]"), (1.0, "[0 2 1, 0.25 2 1, 0.75 3 1, 1 3 1]")] {
+            let coords = [skrifa::instance::NormalizedCoord::from_f32(at)];
+            let glyph = font.color_glyphs().get_with_format(GlyphId::new(u32::from(gid(out, "A"))), ColorGlyphFormat::ColrV1).unwrap();
+            let mut log = PaintLog { names: &out.glyph_order, events: Vec::new() };
+            glyph.paint(LocationRef::new(&coords), &mut log).unwrap();
+            assert!(log.events.iter().any(|e| e.starts_with("linear") && e.ends_with(want)), "{:?} {:?}", log.events, out.warnings);
+        }
+    }
+
+    #[test]
     fn an_instance_between_masters_exports_its_interpolated_colour_layers() {
         let mut f = variable_colour_font();
         Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![550.0], ..Default::default() });

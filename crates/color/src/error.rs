@@ -22,9 +22,8 @@ pub const MAX_PAINT_DEPTH: usize = 64;
 pub const MAX_LAYER_GLYPHS: usize = 65_535;
 /// Most bitmap strikes in one `sbix` or `CBLC` table.
 pub const MAX_STRIKES: usize = 64;
-/// Largest image file read for display or export (the same value as
-/// `glyphcraft_imagery::MAX_FILE_BYTES`, which this crate does not depend on).
-pub const MAX_ASSET_BYTES: usize = 64 << 20;
+/// Largest image file read for display or export.
+pub const MAX_ASSET_BYTES: usize = glyphcraft_imagery::MAX_FILE_BYTES;
 /// Largest SVG file read for an svg layer.
 pub const MAX_SVG_FILE_BYTES: usize = 16 << 20;
 /// Deepest element nesting accepted in an SVG file.

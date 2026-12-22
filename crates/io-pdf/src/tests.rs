@@ -553,6 +553,39 @@ fn pdf_image_xobjects_are_drawn_where_they_are_placed() {
     assert_eq!(pixel(&out, 140, 140), [0, 0, 255, 255]);
 }
 
+/// A grey baseline JPEG stored as 16 × 8 pixels, its left half 128 and its right half 228,
+/// whose Exif data states `orientation`.
+fn photo(orientation: u8) -> Vec<u8> {
+    let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+    b.extend(b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
+    b.extend([0, orientation, 0, 0, 0, 0, 0, 0]);
+    b.extend([0xFF, 0xDB, 0, 0x43, 0]);
+    b.extend([1; 64]);
+    b.extend([0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 16, 1, 1, 0x11, 0]);
+    // DC differences of 0 and 10 bits, and end of block as the one AC code.
+    b.extend([0xFF, 0xC4, 0, 21, 0x00, 1, 1]);
+    b.extend([0; 14]);
+    b.extend([0, 10]);
+    b.extend([0xFF, 0xC4, 0, 20, 0x10, 1]);
+    b.extend([0; 15]);
+    b.push(0);
+    b.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]);
+    // The first block's difference is 0, the second's 800: 100 above the first.
+    b.extend([0x2C, 0x81, 0xFF, 0xD9]);
+    b
+}
+
+/// A page places the pixels as they are stored: PDF gives an Exif orientation no meaning.
+#[test]
+fn a_jpeg_in_a_pdf_is_drawn_as_it_is_stored() {
+    let mut dict = image_dict(16, 8, "DeviceGray", 8);
+    dict.set("Filter", name("DCTDecode"));
+    let bytes = page_with_images(b"q 100 0 0 100 50 50 cm /Im1 Do Q", vec![("Im1", stream(dict, &photo(6), false))]);
+    let out = render_pdf(&bytes, 1.0, 1 << 20).unwrap();
+    let (left, right) = (pixel(&out, 60, 60)[0], pixel(&out, 140, 60)[0]);
+    assert!(left < 150 && right > 200, "{left} {right}");
+}
+
 #[test]
 fn pdf_inline_images_masks_and_soft_masks_are_drawn() {
     // Inline: a 2 × 1 gray image, black then white, its data holding bytes that look like markers.
