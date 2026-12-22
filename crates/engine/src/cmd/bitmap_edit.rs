@@ -88,18 +88,18 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Shared ────────────────────────────────────────────────────────────────────────────────────
 
 /// At most [`QUOTED`] characters of a name from the parameters, for a message.
-fn quote(name: &str) -> String {
+pub(super) fn quote(name: &str) -> String {
     name.chars().take(QUOTED).collect()
 }
 
 /// A whole number between `min` and `max`.
-fn whole(v: &Value, min: i64, max: i64) -> Option<i64> {
+pub(super) fn whole(v: &Value, min: i64, max: i64) -> Option<i64> {
     let n = v.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0)?;
     (n >= min as f64 && n <= max as f64).then_some(n as i64)
 }
 
 /// A pair `[a, b]` of whole numbers between `min` and `max`.
-fn pair(p: &Params<'_>, key: &str, min: i64, max: i64) -> Result<Option<(i64, i64)>> {
+pub(super) fn pair(p: &Params<'_>, key: &str, min: i64, max: i64) -> Result<Option<(i64, i64)>> {
     let Some(v) = p.get(key) else { return Ok(None) };
     let bad = || p.bad(format!("`{key}` must be two whole numbers from {min} to {max}"));
     match v.as_array().map(Vec::as_slice) {
@@ -109,7 +109,7 @@ fn pair(p: &Params<'_>, key: &str, min: i64, max: i64) -> Result<Option<(i64, i6
 }
 
 /// The `{ppem, depth?}` object under `key`, which is required.
-fn strike_param(p: &Params<'_>, key: &str) -> Result<StrikeSpec> {
+pub(super) fn strike_param(p: &Params<'_>, key: &str) -> Result<StrikeSpec> {
     match p.get(key) {
         Some(item) if item.is_object() => strike_spec(p, key, item),
         _ => Err(p.bad(format!("`{key}` is required: an object {{ppem, depth?}}"))),
@@ -118,7 +118,7 @@ fn strike_param(p: &Params<'_>, key: &str) -> Result<StrikeSpec> {
 
 /// The one strike `spec` names: refused when the font lacks it, or has the size at several depths
 /// and `spec` gives none.
-fn one_strike(p: &Params<'_>, font: &Font, spec: StrikeSpec) -> Result<usize> {
+pub(super) fn one_strike(p: &Params<'_>, font: &Font, spec: StrikeSpec) -> Result<usize> {
     let mut found = font.bitmap_strikes.iter().enumerate().filter(|(_, s)| spec.matches(s)).map(|(i, _)| i);
     let Some(first) = found.next() else { return Err(p.bad(format!("the font has no strike {}", spec.label()))) };
     if found.next().is_some() {
@@ -151,7 +151,7 @@ pub fn has_outlines(font: &Font) -> bool {
 }
 
 /// `glyph`'s width on the first master, scaled to `ppem` pixels per em and rounded.
-fn scaled_advance(font: &Font, glyph: &str, ppem: u16) -> Result<i32> {
+pub(super) fn scaled_advance(font: &Font, glyph: &str, ppem: u16) -> Result<i32> {
     let master = font.default_master()?;
     let width = font.glyph(glyph).and_then(|g| g.layer(&master.id)).map_or(0.0, |l| l.width);
     let v = (width * f64::from(ppem) / f64::from(font.units_per_em.max(1))).round();
@@ -159,7 +159,7 @@ fn scaled_advance(font: &Font, glyph: &str, ppem: u16) -> Result<i32> {
     Ok(if v.is_finite() { v.clamp(-limit, limit) as i32 } else { 0 })
 }
 
-fn union(a: Option<PixelBox>, (l, b, r, t): PixelBox) -> PixelBox {
+pub(super) fn union(a: Option<PixelBox>, (l, b, r, t): PixelBox) -> PixelBox {
     match a {
         Some((al, ab, ar, at)) => (al.min(l), ab.min(b), ar.max(r), at.max(t)),
         None => (l, b, r, t),
@@ -167,7 +167,7 @@ fn union(a: Option<PixelBox>, (l, b, r, t): PixelBox) -> PixelBox {
 }
 
 /// Refuses a box wider or taller than a bitmap can be.
-fn fits(p: &Params<'_>, what: &str, (l, b, r, t): PixelBox) -> Result<()> {
+pub(super) fn fits(p: &Params<'_>, what: &str, (l, b, r, t): PixelBox) -> Result<()> {
     let side = i64::from(strike::MAX_STRIKE_BITMAP_SIDE);
     if r - l > side || t - b > side {
         return Err(p.bad(format!("{what} would be {} × {} pixels; a bitmap is at most {side} on a side", r - l, t - b)));
@@ -176,7 +176,7 @@ fn fits(p: &Params<'_>, what: &str, (l, b, r, t): PixelBox) -> Result<()> {
 }
 
 /// `g` with its box moved to `to`, which must fit a bitmap; pixels outside `to` are lost.
-fn rebox(g: &StrikeGlyph, depth: u8, (left, bottom, right, top): PixelBox) -> StrikeGlyph {
+pub(super) fn rebox(g: &StrikeGlyph, depth: u8, (left, bottom, right, top): PixelBox) -> StrikeGlyph {
     let mut out = StrikeGlyph {
         width: u16::try_from(right - left).unwrap_or(0),
         height: u16::try_from(top - bottom).unwrap_or(0),
@@ -205,7 +205,7 @@ fn rebox(g: &StrikeGlyph, depth: u8, (left, bottom, right, top): PixelBox) -> St
 
 /// Puts each strike's new bitmaps in place of the glyphs' old ones; a glyph the strike has no
 /// bitmap for gets it at the end, in the order given.
-fn put_bitmaps(font: &mut Font, changes: Vec<(usize, Vec<StrikeGlyph>)>) {
+pub(super) fn put_bitmaps(font: &mut Font, changes: Vec<(usize, Vec<StrikeGlyph>)>) {
     let strikes = Arc::make_mut(&mut font.bitmap_strikes);
     for (i, list) in changes {
         let Some(strike) = strikes.get_mut(i) else { continue };
@@ -292,6 +292,27 @@ fn set_pixels(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// `rows` as a bitmap's width, height and packed pixels at `depth` bits.
 fn parse_rows(p: &Params<'_>, rows: &[Value], depth: u8) -> Result<(u16, u16, Vec<u8>)> {
+    let (width, height, levels) = parse_levels(p, rows, depth, strike::max_level(depth))?;
+    if width == 0 {
+        return Ok((0, 0, Vec::new()));
+    }
+    // Both within 1..=1024.
+    let mut g = StrikeGlyph::empty("", 0);
+    g.width = u16::try_from(width).unwrap_or(0);
+    g.height = u16::try_from(height).unwrap_or(0);
+    g.data = vec![0; g.stride(depth) * usize::from(g.height)];
+    for (i, &level) in levels.iter().enumerate() {
+        let (Some(y), Some(x)) = (i.checked_div(width), i.checked_rem(width)) else { break };
+        if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
+            g.set_pixel(depth, x, y, level);
+        }
+    }
+    Ok((g.width, g.height, g.data))
+}
+
+/// The width, height and levels, row by row from the top, of `rows` written at `depth` bits
+/// (which sets the characters a pixel takes and what `#` means), refusing a level above `limit`.
+pub(super) fn parse_levels(p: &Params<'_>, rows: &[Value], depth: u8, limit: u8) -> Result<(usize, usize, Vec<u8>)> {
     let side = usize::from(strike::MAX_STRIKE_BITMAP_SIDE);
     if rows.len() > side {
         return Err(p.bad(format!("`rows` holds more than {side} rows")));
@@ -315,14 +336,7 @@ fn parse_rows(p: &Params<'_>, rows: &[Value], depth: u8) -> Result<(u16, u16, Ve
         texts.push(text.as_bytes());
     }
     let width = width.unwrap_or(0);
-    if width == 0 {
-        return Ok((0, 0, Vec::new()));
-    }
-    // Both within 1..=1024 by the tests above.
-    let mut g = StrikeGlyph::empty("", 0);
-    g.width = u16::try_from(width).unwrap_or(0);
-    g.height = u16::try_from(texts.len()).unwrap_or(0);
-    g.data = vec![0; g.stride(depth) * usize::from(g.height)];
+    let mut levels = Vec::with_capacity(width * texts.len());
     for (y, text) in texts.iter().enumerate() {
         for x in 0..width {
             let token = text.get(x * per..x * per + per).unwrap_or(&[]);
@@ -333,15 +347,13 @@ fn parse_rows(p: &Params<'_>, rows: &[Value], depth: u8) -> Result<(u16, u16, Ve
                 [a, b] => hex(*a).zip(hex(*b)).map(|(h, l)| h * 16 + l),
                 _ => None,
             };
-            let Some(level) = level.filter(|l| *l <= top) else {
-                return Err(p.bad(format!("`rows`: row {y}, pixel {x} is not `.`, `#` or a level from 0 to {top}")));
+            let Some(level) = level.filter(|l| *l <= limit) else {
+                return Err(p.bad(format!("`rows`: row {y}, pixel {x} is not `.`, `#` or a level from 0 to {limit}")));
             };
-            if let (Ok(x), Ok(y)) = (u16::try_from(x), u16::try_from(y)) {
-                g.set_pixel(depth, x, y, level);
-            }
+            levels.push(level);
         }
     }
-    Ok((g.width, g.height, g.data))
+    Ok((width, texts.len(), levels))
 }
 
 fn hex(c: u8) -> Option<u8> {
