@@ -68,10 +68,12 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// The active document's text session `tab` (`None`: the default tab), with the features it is shaped with, in
-    /// `master` (`None`: the first). `None` when no document is open or the tab or master cannot be read.
+    /// The active document's text session `tab` (`None`: the showing Edit View tab's, else the default tab), with the
+    /// features it is shaped with, in `master` (`None`: the one the tab draws in, else the first). `None` when no
+    /// document is open or the tab or master cannot be read.
     pub fn read(session: &mut Session, tab: Option<&str>, master: Option<&str>) -> Option<Tab> {
-        let tab = tab.unwrap_or(DEFAULT_TAB);
+        let showing = session.showing_tab().map(|id| id.to_string());
+        let tab = tab.or(showing.as_deref()).unwrap_or(DEFAULT_TAB);
         let (document, title) = session.active().map(|d| (d.id, d.title.clone()))?;
         let mut params = Map::new();
         params.insert("tab".into(), json!(tab));
@@ -308,11 +310,18 @@ fn draw(session: &mut Session, tab: Option<&Tab>) -> View {
     if tab.line.is_empty() {
         return say(&tab.title, "The Edit View shows no glyphs.");
     }
+    let mut shown = tab.line.clone();
+    // The page shows the line as Edit View does, whatever the tab's Preview Area is set to.
+    for (key, plain) in [("invert", json!(false)), ("flip", json!(false)), ("blur", json!(0))] {
+        shown.0.entry(key).or_insert(plain);
+    }
     // A master the font no longer has is drawn in the first master, as the tab draws it.
-    let mut lines = vec![tab.line.clone()];
-    let mut first_master = tab.line.clone();
-    if first_master.0.remove("master").is_some() {
-        lines.push(first_master);
+    let first = session.font().ok().and_then(|font| font.masters.first()).map(|m| m.id.clone());
+    let mut lines = vec![shown.clone()];
+    if let Some(first) = first
+        && shown.0.insert("master".into(), json!(first)).is_some()
+    {
+        lines.push(shown);
     }
     let mut problem = String::new();
     for line in &lines {
@@ -441,5 +450,16 @@ mod tests {
         let line = Tab::read(&mut session, Some("two"), None).unwrap().line.0;
         assert_eq!((&line["glyphs"], &line["features"]), (&json!(["B", "A"]), &json!(["liga"])));
         assert_eq!((&line["script"], &line["language"]), (&json!("latn"), &json!("dflt")));
+
+        // The showing tab is the one a host without tabs of its own shows, as Edit View draws it.
+        session.execute("path.addRectangle", &json!({"glyph": "A", "x": 0, "y": 0, "width": 400, "height": 600})).unwrap();
+        session.execute("view.newTab", &json!({"glyphs": ["A"]})).unwrap();
+        let showing = Tab::read(&mut session, None, None).unwrap();
+        assert_eq!(showing.line.0["glyphs"], json!(["A"]));
+        let plain = draw(&mut session, Some(&showing));
+        assert!(plain.svg.is_some(), "{plain:?}");
+        session.execute("preview.invert", &json!({"on": true})).unwrap();
+        session.execute("preview.flip", &json!({"on": true})).unwrap();
+        assert_eq!(draw(&mut session, Some(&showing)), plain, "the Preview Area's settings are its own");
     }
 }
