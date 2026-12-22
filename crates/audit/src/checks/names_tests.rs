@@ -361,6 +361,30 @@ fn variable_font_names_are_measured_per_instance_and_stat_combination() {
 }
 
 #[test]
+fn instances_are_named_through_stat() {
+    // The instance's own subfamily name (ID 256) is short; STAT names the `wght` 600 it sits at.
+    let recs = records(
+        vec![
+            win(1, "Example Sans"),
+            win(4, "Example Sans Regular"),
+            win(256, "Demi"),
+            win(257, "Weight"),
+            win(258, "Extraordinarily Semibold"),
+            win(259, "Regular"),
+        ],
+        &[],
+    );
+    let mut wght = stat();
+    // The design axis record's tag, so the values name the fvar axis, and value ID 258 at 600.
+    wght.splice(20..24, *b"wght");
+    let value = wght.len() - 24 + 8;
+    wght.splice(value..value + 4, fixed(600).to_be_bytes());
+    let tables = vec![(b"name", name_table(&recs)), (b"head", head(1.001, 0)), (b"OS/2", os2(0x40)), (b"fvar", fvar()), (b"STAT", wght)];
+    let found = codes("check.names.familyAndStyleLength", &sfnt(tables));
+    assert!(found.contains(&"fvar-instance-too-long"), "{found:?}");
+}
+
+#[test]
 fn hostile_name_tables_are_bounded() {
     let services = NoServices;
     let names: Vec<_> = select(None, &["check.names.*"], &[]).into_iter().filter(|s| s.scope == CheckScope::Binary).collect();

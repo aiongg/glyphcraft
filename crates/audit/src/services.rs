@@ -122,6 +122,15 @@ pub struct ShapingTestFile {
     pub text: Result<String, String>,
 }
 
+/// What a project's glyph set file asks a font to have.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GlyphSetFile {
+    /// Characters the font must map.
+    pub code_points: Vec<u32>,
+    /// Glyphs with no character of their own, which the font must have by name.
+    pub names: Vec<String>,
+}
+
 /// What to rasterise.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RasterRequest {
@@ -314,6 +323,12 @@ pub trait AuditServices {
     fn shaping_tests(&self, path: &str) -> Result<Vec<ShapingTestFile>, Unavailable> {
         let _ = path;
         Err(Unavailable::new("shaping test files cannot be read here"))
+    }
+
+    /// The glyph set file at `path`: glyph names, `U+XXXX` lines or a name list.
+    fn glyph_set_file(&self, path: &str) -> Result<GlyphSetFile, Unavailable> {
+        let _ = path;
+        Err(Unavailable::new("glyph set files cannot be read here"))
     }
 
     /// The master-compatibility report of `font`.

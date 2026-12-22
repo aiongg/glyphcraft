@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{BezPath, Shape};
 use glyphcraft_model::glyphdata::GeneralCategory;
-use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
-use read_fonts::tables::layout::CoverageTable;
+use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionLookupList, SubstitutionSubtables};
+use read_fonts::tables::layout::{ChainedSequenceContext, CoverageTable, SequenceContext, SequenceLookupRecord};
 use read_fonts::types::{GlyphId, Tag};
 use read_fonts::{FontRef, TableProvider};
 use skrifa::MetadataProvider;
@@ -716,18 +716,113 @@ fn h_metrics(adv: &[u16], outlines: &OutlineGlyphCollection<'_>, gid: GlyphId, b
     Some(HMetrics { width, left: r.x0.round(), right: r.x1.round() })
 }
 
+/// Adds the lookups `records` call to `out`, as far as `left` lasts.
+fn record_targets(records: &[SequenceLookupRecord], left: &mut usize, out: &mut Vec<u16>) {
+    if spend(left, records.len().saturating_add(1)) {
+        out.extend(records.iter().map(|r| r.lookup_list_index()));
+    }
+}
+
+/// The lookups a contextual subtable calls.
+fn sequence_targets(subtable: &SequenceContext<'_>, left: &mut usize, out: &mut Vec<u16>) {
+    match subtable {
+        SequenceContext::Format1(t) => {
+            for set in t.seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        SequenceContext::Format2(t) => {
+            for set in t.class_seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.class_seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        SequenceContext::Format3(t) => record_targets(t.seq_lookup_records(), left, out),
+    }
+}
+
+/// The lookups a chaining contextual subtable calls.
+fn chain_targets(subtable: &ChainedSequenceContext<'_>, left: &mut usize, out: &mut Vec<u16>) {
+    match subtable {
+        ChainedSequenceContext::Format1(t) => {
+            for set in t.chained_seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.chained_seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        ChainedSequenceContext::Format2(t) => {
+            for set in t.chained_class_seq_rule_sets().iter().flatten().flatten() {
+                if !spend(left, 1) {
+                    return;
+                }
+                for rule in set.chained_class_seq_rules().iter().flatten() {
+                    record_targets(rule.seq_lookup_records(), left, out);
+                }
+            }
+        }
+        ChainedSequenceContext::Format3(t) => record_targets(t.seq_lookup_records(), left, out),
+    }
+}
+
+/// Queues each lookup of `targets` once.
+fn follow<'a>(list: Option<&SubstitutionLookupList<'a>>, targets: Vec<u16>, called: &mut HashSet<u16>, queue: &mut Vec<SubstitutionLookup<'a>>) {
+    let Some(list) = list else { return };
+    for i in targets {
+        if called.insert(i)
+            && let Ok(lookup) = list.lookups().get(usize::from(i))
+        {
+            queue.push(lookup);
+        }
+    }
+}
+
 /// The ligature substitutions of the GSUB `liga`, `clig`, `dlig`, `hlig` and `rlig` features with
-/// two or more components: (ligature, first component, last component), each triple once. Reading
-/// is charged to `left`.
+/// two or more components, also those of lookups their contextual rules call: (ligature, first
+/// component, last component), each triple once. Reading is charged to `left`.
 fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<(GlyphId, GlyphId, GlyphId)> {
     let tags = [Tag::new(b"clig"), Tag::new(b"dlig"), Tag::new(b"hlig"), Tag::new(b"rlig"), Tag::new(b"liga")];
     let mut out = BTreeSet::new();
-    let Some(lookups) = feature_lookups(font, &tags, left) else { return out };
-    for lookup in &lookups {
+    let Some(mut lookups) = feature_lookups(font, &tags, left) else { return out };
+    let list = font.gsub().ok().and_then(|g| g.lookup_list().ok());
+    let mut called: HashSet<u16> = HashSet::new();
+    let mut next = 0;
+    while let Some(read) = lookups.get(next).map(SubstitutionLookup::subtables) {
+        next += 1;
         if !spend(left, 1) {
             return out;
         }
-        let Ok(SubstitutionSubtables::Ligature(subtables)) = lookup.subtables() else { continue };
+        let mut nested = Vec::new();
+        let subtables = match read {
+            Ok(SubstitutionSubtables::Ligature(subtables)) => subtables,
+            Ok(SubstitutionSubtables::Contextual(subtables)) => {
+                for subtable in subtables.iter().filter_map(Result::ok) {
+                    sequence_targets(&subtable, left, &mut nested);
+                }
+                follow(list.as_ref(), nested, &mut called, &mut lookups);
+                continue;
+            }
+            Ok(SubstitutionSubtables::ChainContextual(subtables)) => {
+                for subtable in subtables.iter().filter_map(Result::ok) {
+                    chain_targets(&subtable, left, &mut nested);
+                }
+                follow(list.as_ref(), nested, &mut called, &mut lookups);
+                continue;
+            }
+            _ => continue,
+        };
         for subtable in subtables.iter() {
             if !spend(left, 1) {
                 return out;

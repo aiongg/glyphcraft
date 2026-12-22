@@ -255,7 +255,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         label: "Minimum coverage",
         description: "The font does not map every character of the project's reference glyph set.",
         profile: Strict,
-        codes: &["missing-codepoints"],
+        codes: &["missing-codepoints", "missing-glyphs"],
         preconditions: &[ProjectValue("glyphSet")],
         run: Runner::Binary(g::minimum_coverage),
         ..GLYPHSET
