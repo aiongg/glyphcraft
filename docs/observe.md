@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1842 rows to check: 3638 guesses and 1248 observe steps.**
+**1842 rows to check: 3640 guesses and 1248 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -6196,7 +6196,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Edits are checked as Font Info › Exports checks an export of the linked font (its axes and masters), or of a new empty font while no font is linked.
   - Guess: `instances` (instead of `instance`) applies the same changes to each named instance, as editing a multi-selection in the Exports tab does; the reference app's multi-selection edit settles whether every field can be edited that way.
 - [ ] `project.editRow` (M7, inferred, live): Edit Project Row
-  - Open (our design, not confirmed): Makes one edit of a General field or custom parameter row of the selected project instances, with the same edit kinds and value rules as font.info.editRow on a font's exports.
+  - Guess: Every step runs on the project's instances or none does, and the project keeps its saved state until project.save; the reference app documents the rows of the project window, not how an edit of several instances fails.
 - [ ] `project.setExportDestination` (M7, handbook, live): Export Destination
   - Guess: The destination is stored relative to the project file like the font link, need not exist, and is created by export; saving a project in the reference app settles the stored form.
 - [ ] `project.export` (M7, handbook, live): Export
@@ -6759,7 +6759,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `extensions.authoringDocs` (behavior, M13, inferred): Authors are pointed to API references, a scripting tutorial series, a plug-in…
   - Open (our design, not confirmed): Authors are pointed to API references, a scripting tutorial series, a plug-in writing tutorial, existing scripts as examples and the vendor's forum. GlyphCraft: generated command reference, module SDK guide with worked examples, and a porting table from common reference-API tasks to commands.
 - [ ] `extensions.sandboxCapabilities` (behavior, M13, inferred): The chapter mentions no permission model for extensions beyond the operating system's…
-  - Open (our design, not confirmed): The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. No ABI version grants capabilities; the manifest's `capabilities` list must be empty. A script module (ABI version 2) also sees the font summary and changes the document only through command steps: its manifest lists the commands, the user allows them once per module with `script.allowCommands`, and a command that touches files, settings, extensions or other documents, or runs other commands, can never be allowed.
+  - Open (our design, not confirmed): The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. No ABI version grants capabilities; the manifest's `capabilities` list must be empty. A script module (ABI version 2) also sees the font summary and changes the document only through command steps: its manifest lists the commands, the user allows them once per module file with `script.allowCommands`, and a command that touches files, settings, extensions or other documents, or runs other commands, can never be allowed.
 - [ ] `window.pluginManager` (M13, inferred, live): Extension Manager
   - Guess: The window and its menu item are called Extension Manager, since it lists modules and macros rather than plug-ins; the reference calls it Plugin Manager.
   - Observe: Open Window › Plugin Manager in the trial: note the window's default size, whether it is a separate window or a sheet, which filter buttons are selected at first, and whether the Window menu item has a shortcut.
@@ -6796,7 +6796,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: It is always shown in the Script menu and returns the new list, since the folder is also watched; files that cannot be read stay listed with their error. Holding Option over the reference app's Script menu settles only where the item shows.
   - Observe: Open the Script menu without and then with Option held: note whether Reload Scripts replaces Open Scripts Folder or is added below it, and where it sits in the menu.
 - [ ] `file.exportWithModule` (M13, inferred, live): (format module name)
-  - Open (our design, not confirmed): Writes the font through an installed format module to a path with one of the module's extensions; the document keeps its own file, and a module that fails writes nothing.
+  - Guess: The document keeps its own file and stays modified after such an export, as after a font export; the reference app's file format plug-ins export through its Export dialog, and its handbook does not say what the document keeps.
 - [ ] `plugin.installFromFile` (M13, inferred, live): Install Plug-in from File
   - Guess: A module keeps the file name it had (or `<id>.wasm`); installing the same module again only turns it on, and a different module with an installed id needs `replace`; the reference's handling of a second copy is not documented.
   - Guess: File › Open… of a module or macro installs it, since the reference installs from a drop and GlyphCraft treats Open as the keyboard path to the same action; the reference's Open dialog does not list plug-ins.
