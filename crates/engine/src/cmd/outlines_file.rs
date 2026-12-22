@@ -84,7 +84,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Convert Curve Type",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (the masters convert together: a source's masters always do, and several `inputs` are then single-master sources taken as the masters of one design and each written on its own), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph fails the call unless ignoreErrors, which lists it in `failed`. Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units}]}",
+            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (several `inputs` are single-master sources taken as the masters of one design, converted together and each written on its own; a glyph whose masters do not have the same contours and nodes fails the call. The masters of one source convert together without it too, and there such a glyph is converted master by master), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph fails the call. With ignoreErrors glyphs that cannot be done stay as they are, in `failed`. A UFO converted whole says so in its lib, as cu2qu writes it, and is only copied the next time (`alreadyConverted`). Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units, alreadyConverted?: true}]}",
             always,
             convert_curves
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -606,6 +606,11 @@ const DEFAULT_MAX_ERROR_EM: f64 = 0.001;
 /// Folders above a reference source searched for a GOADB (ttfcomponentizer's three).
 #[cfg(not(target_arch = "wasm32"))]
 const GOADB_LEVELS_UP: usize = 3;
+/// The UFO `lib` key where cu2qu keeps the curves it left, `quadratic` or `mixed`. cu2qu and the
+/// compilers that call it do not convert such a UFO again, nor reverse its contours a second time.
+const CURVE_TYPE_KEY: &str = "com.github.googlei18n.cu2qu.curve_type";
+/// Most glyph names an error lists.
+const MAX_LISTED: usize = 20;
 
 /// What `outlines.convertCurves` asks for, read once for every input.
 struct CurveRequest {
@@ -614,6 +619,8 @@ struct CurveRequest {
     mixed: bool,
     all_cubic: bool,
     keep_direction: bool,
+    /// The masters must match: a glyph whose masters have different contours is an error.
+    interpolatable: bool,
     glyphs: Vec<String>,
     exclude_glyphs: Vec<String>,
     ignore_errors: bool,
@@ -636,6 +643,7 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
         mixed: p.bool_or("mixed", false)?,
         all_cubic: p.bool_or("allCubic", false)?,
         keep_direction: p.bool_or("keepDirection", false)?,
+        interpolatable: p.bool_or("interpolatable", false)?,
         glyphs: names(&p, "glyphs")?,
         exclude_glyphs: names(&p, "excludeGlyphs")?,
         ignore_errors: p.bool_or("ignoreErrors", false)?,
@@ -646,7 +654,6 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
     if r.all_cubic && !to_cubic {
         return Err(p.bad("`allCubic` belongs to the conversion to cubic curves"));
     }
-    let interpolatable = p.bool_or("interpolatable", false)?;
     let inputs: Vec<&str> = match (p.opt_strings("inputs")?, p.opt_str("input")?) {
         (Some(_), Some(_)) => return Err(p.bad("give `inputs` or `input`, not both")),
         (Some(list), None) => list,
@@ -659,7 +666,7 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
     if inputs.len() > 1 && p.get("output").is_some() {
         return Err(p.bad("`output` names one file: give `outputDir` or `inPlace` for several inputs"));
     }
-    let done = if interpolatable && inputs.len() > 1 {
+    let done = if r.interpolatable && inputs.len() > 1 {
         prepare_curves_masters(&p, &inputs, &r)?
     } else {
         inputs.iter().map(|input| prepare_curves(&p, Path::new(input), &r)).collect::<Result<Vec<_>>>()?
@@ -749,7 +756,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 /// converted together, new points not rounded.
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
-    let (font, _) = crate::io::open(input, face)?;
+    let (mut font, _) = crate::io::open(input, face)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
@@ -768,13 +775,79 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     }
     glyphs.retain(|g| !r.exclude_glyphs.contains(g));
     let max_error = r.max_error_em * f64::from(font.units_per_em);
+    if !r.to_cubic && converted_before(font.masters.iter()) {
+        let output_source = Some((font, format.name()));
+        return Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source, summary: unchanged(max_error) });
+    }
+    let unmatched = if r.interpolatable { leave_unmatched(p, &font, &mut glyphs, r)? } else { Vec::new() };
     let before = font.clone();
-    let (after, segments, failed) = convert_font(font, &glyphs, r)?;
+    let (mut after, segments, mut failed) = convert_font(font, &glyphs, r)?;
     refuse_failed(p, &failed, r.ignore_errors)?;
+    failed.extend(unmatched);
+    mark_curves(&mut after, format, r, &failed);
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
     let summary = json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
+}
+
+/// Do the UFOs these masters come from all say that their curves are quadratic already, or all that
+/// they are mixed? cu2qu copies such sources as they are.
+fn converted_before<'a>(masters: impl Iterator<Item = &'a glyphcraft_model::Master>) -> bool {
+    let mut kinds = masters.map(|m| m.user_data.get(CURVE_TYPE_KEY).and_then(|v| v.as_str()));
+    let first = kinds.next().flatten();
+    matches!(first, Some("quadratic" | "mixed")) && kinds.all(|kind| kind == first)
+}
+
+/// The result for a source that was converted before.
+fn unchanged(max_error: f64) -> Value {
+    json!({"kind": "source", "changed": [], "failed": [], "segments": 0, "maxError": max_error, "alreadyConverted": true})
+}
+
+/// Takes the glyphs whose masters cannot be converted together out of `glyphs` and returns them
+/// with the reason; an error that names them unless the call ignores errors.
+fn leave_unmatched(p: &Params, font: &glyphcraft_model::Font, glyphs: &mut Vec<String>, r: &CurveRequest) -> Result<Vec<Value>> {
+    if r.to_cubic {
+        // An exact conversion, which needs no other master.
+        return Ok(Vec::new());
+    }
+    let matches = |name: &String| {
+        font.glyph(name).is_none_or(|g| super::pathops::convert_together(&g.layers.iter().filter(|l| l.is_master_layer()).collect::<Vec<_>>()))
+    };
+    let (kept, unmatched): (Vec<String>, Vec<String>) = std::mem::take(glyphs).into_iter().partition(matches);
+    *glyphs = kept;
+    if !unmatched.is_empty() && !r.ignore_errors {
+        let listed: Vec<&str> = unmatched.iter().take(MAX_LISTED).map(String::as_str).collect();
+        let more = if unmatched.len() > MAX_LISTED { format!(" and {} more", unmatched.len() - MAX_LISTED) } else { String::new() };
+        return Err(p.bad(format!(
+            "the masters of {}{more} do not have the same contours and nodes, so their curves cannot be converted together; pass ignoreErrors to leave these glyphs as they are",
+            listed.join(", ")
+        )));
+    }
+    Ok(unmatched.iter().map(|name| json!({"glyph": name, "reason": "its masters do not have the same contours and nodes"})).collect())
+}
+
+/// Records in the masters of a converted font saved as UFO which curves it has now
+/// ([`CURVE_TYPE_KEY`]), when every glyph was converted. A conversion to cubic takes the record
+/// away in any format.
+fn mark_curves(font: &mut glyphcraft_model::Font, format: crate::io::SaveFormat, r: &CurveRequest, failed: &[Value]) {
+    let whole = r.glyphs.is_empty() && r.exclude_glyphs.is_empty() && failed.is_empty();
+    if r.to_cubic {
+        if font.masters.iter().all(|m| m.user_data.get(CURVE_TYPE_KEY).is_none()) {
+            return;
+        }
+        for master in std::sync::Arc::make_mut(&mut font.masters) {
+            let lib = &mut master.user_data.0;
+            if let Some(at) = lib.entries.iter().position(|(k, _)| k.as_str() == CURVE_TYPE_KEY) {
+                lib.remove_at(at);
+            }
+        }
+    } else if whole && format.is_ufo() {
+        let kind = if r.mixed { "mixed" } else { "quadratic" };
+        for master in std::sync::Arc::make_mut(&mut font.masters) {
+            master.user_data.0.insert(CURVE_TYPE_KEY, glyphcraft_model::plist::Value::String(kind.into()));
+        }
+    }
 }
 
 /// The document conversion on `glyphs` of every master of `font`: the converted font, the
@@ -814,9 +887,6 @@ fn convert_font(mut font: glyphcraft_model::Font, glyphs: &[String], r: &CurveRe
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Result<Vec<Done>> {
     use crate::io::SaveFormat;
-    if r.mixed {
-        return Err(EngineError::Unsupported("`mixed` on a source: the editor's conversion makes every curve quadratic".into()));
-    }
     super::master_set::check_count(p, inputs.len())?;
     let mut fonts = Vec::with_capacity(inputs.len());
     for input in inputs {
@@ -835,8 +905,11 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     }
     glyphs.retain(|g| !r.exclude_glyphs.contains(g));
     let max_error = r.max_error_em * f64::from(set.font.units_per_em);
-    let (converted, segments, failed) = convert_font(set.font, &glyphs, r)?;
+    let skip = !r.to_cubic && converted_before(set.font.masters.iter());
+    let unmatched = if skip { Vec::new() } else { leave_unmatched(p, &set.font, &mut glyphs, r)? };
+    let (converted, segments, mut failed) = if skip { (set.font, 0, Vec::new()) } else { convert_font(set.font, &glyphs, r)? };
     refuse_failed(p, &failed, r.ignore_errors)?;
+    failed.extend(unmatched);
     let suffix = if r.to_cubic { ".cubic" } else { ".quadratic" };
     let mut done = Vec::with_capacity(fonts.len());
     for ((input, font), master) in fonts.iter().zip(&set.names) {
@@ -864,7 +937,12 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
             }
             changed.push(name.clone());
         }
-        let summary = json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error});
+        let summary = if skip {
+            unchanged(max_error)
+        } else {
+            mark_curves(&mut out, format, r, &failed);
+            json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error})
+        };
         done.push(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((out, format.name())), summary });
     }
     Ok(done)
