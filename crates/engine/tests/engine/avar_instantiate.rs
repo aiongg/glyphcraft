@@ -105,7 +105,16 @@ fn tables(path: &FsPath) -> SfntFont {
 #[test]
 fn instantiate_at_a_location_matches_the_interpolation_of_the_masters() {
     let dir = Dir::new("instantiate");
-    let font = weight_font();
+    let mut font = weight_font();
+    // Six bars that move as a whole: listing one point of each takes less room than every delta. For
+    // the four points of `I` it does not, so its deltas are all written either way.
+    let mut bars = Glyph::new("bars");
+    for (master, left, width) in [("m01", 100.0, 300.0), ("m02", 200.0, 400.0)] {
+        let mut l = Layer::new(master, width);
+        l.shapes.extend((0..6).map(|i| f64::from(i) * 100.0).map(|y| Shape::Path(Path::rect(left, y, left + 100.0, y + 50.0))));
+        bars.layers.push(l);
+    }
+    font.glyphs = GlyphTable::from_glyphs(font.glyphs.iter().cloned().chain([Arc::new(bars)]).collect());
     let input = dir.join("Vary.ttf");
     std::fs::write(&input, build_variable(&font)).unwrap();
     let before = std::fs::read(&input).unwrap();
