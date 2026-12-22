@@ -254,6 +254,10 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
   normalized through the designspace, clamped to the axis ranges, and become an item variation
   store of `output − input` deltas at each input location, as fontTools' `varLib._add_avar`
   builds it. Mappings the store cannot hold leave version 1 and a warning.
+- The sources between the masters: each location of an intermediate layer (up to 1,024) draws the
+  glyphs with a layer there, the composites that take them in and the glyphs those are built from
+  (`intermediateLayer.sparseInExport`). A designspace's own rules swap no glyphs there; the font's
+  feature variations do.
 - gvar: per-glyph deltas with phantom points, IUP at 0.5 units, shared tuples
   (`compile.gvarEveryGlyph`, `compile.gvarPhantomPoints`, `compile.gvarIupOptimisation`,
   `compile.gvarSharedTuples`).

@@ -371,6 +371,12 @@ fn parsed<T, E: std::fmt::Display>(params: &Params, name: &str, parse: impl Fn(&
     }
 }
 
+/// The pairs of names `params`' Rename Glyphs swaps; none when it cannot be read, which
+/// [`apply`] reports.
+pub(crate) fn rename_pairs(params: &Params) -> Vec<(String, String)> {
+    parsed(params, RENAME_GLYPHS, RenameList::parse, &mut Vec::new()).map(|list| list.pairs).unwrap_or_default()
+}
+
 /// Swaps names pair by pair; later pairs see the names earlier pairs gave.
 fn rename(glyphs: &mut [ResolvedGlyph], list: &RenameList, warnings: &mut Vec<String>) {
     let mut index: HashMap<String, usize> = HashMap::with_capacity(glyphs.len());
