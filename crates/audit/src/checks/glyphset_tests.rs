@@ -52,6 +52,8 @@ struct Spec {
     marks: Vec<u16>,
     /// (input, output) pairs of one single substitution lookup.
     substitutions: Vec<(u16, u16)>,
+    /// Tables added as they are.
+    extra: Vec<(&'static [u8; 4], Vec<u8>)>,
 }
 
 impl Spec {
@@ -94,6 +96,7 @@ impl Spec {
         if !self.substitutions.is_empty() {
             tables.push((b"GSUB", gsub_single(&self.substitutions)));
         }
+        tables.extend(self.extra.iter().map(|(tag, data)| (*tag, data.clone())));
         sfnt(tables)
     }
 }
@@ -121,6 +124,7 @@ fn clean() -> Spec {
         default_char: 0,
         marks: Vec::new(),
         substitutions: Vec::new(),
+        extra: Vec::new(),
     }
 }
 
@@ -489,6 +493,48 @@ fn unreachable_glyphs_and_what_reaches_them() {
     // A.base is reached only as the component of B.
     let orphan = with(|s| s.glyph("B").draw = Draw::Boxes(2));
     assert_eq!(codes("check.glyphset.unreachableGlyphs", &orphan), vec!["unreachable-glyphs"]);
+}
+
+/// COLR version 1 with one base glyph whose paint is a translation of a glyph paint of `layer`.
+fn colr_translated(base: u16, layer: u16) -> Vec<u8> {
+    let mut w = W::default();
+    w.u16(1).u16(0).u32(0).u32(0).u16(0).u32(34).u32(0).u32(0).u32(0).u32(0);
+    w.u32(1).u16(base).u32(10);
+    w.bytes(&[14, 0, 0, 8]).i16(20).i16(0);
+    w.bytes(&[10, 0, 0, 6]).u16(layer);
+    w.bytes(&[2]).u16(0).u16(0x4000);
+    w.0
+}
+
+#[test]
+fn a_colour_layer_under_a_transform_is_reachable() {
+    let bytes = with(|s| {
+        s.glyphs.push(g("a.layer", &[], Draw::Boxes(1)));
+        s.extra.push((b"COLR", colr_translated(s.gid("a"), s.gid("a.layer"))));
+    });
+    assert!(codes("check.glyphset.unreachableGlyphs", &bytes).is_empty());
+}
+
+#[test]
+fn substitutions_that_share_empty_subtables_are_read_within_a_budget() {
+    // 140 lookups that are one lookup of 30,000 subtables that are one empty subtable.
+    let (lookups, subtables) = (140u16, 30_000u16);
+    let mut w = W::default();
+    w.u16(1).u16(0).u16(10).u16(12).u16(14);
+    w.u16(0).u16(0);
+    w.u16(lookups);
+    for _ in 0..lookups {
+        w.u16(2 + 2 * lookups);
+    }
+    w.u16(1).u16(0).u16(subtables);
+    for _ in 0..subtables {
+        w.u16(6 + 2 * subtables);
+    }
+    // Single substitution format 2 of no glyphs, with an empty coverage table.
+    w.u16(2).u16(6).u16(0);
+    w.u16(1).u16(0);
+    let r = report("check.glyphset.unreachableGlyphs", &with(|s| s.extra.push((b"GSUB", w.0))));
+    assert_eq!((r.findings.len(), r.skipped.len()), (0, 1));
 }
 
 #[test]

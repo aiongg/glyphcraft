@@ -16,6 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::components::Names;
+use super::layout::{Budget, feature_lookups};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Family, Font, Glyph, KernGroups, KernTable, Master, side_group};
 use read_fonts::tables::cmap::{CmapIterLimits, CmapSubtable};
@@ -35,6 +36,8 @@ const KERN2: &str = "public.kern2.";
 
 /// Most (code point, glyph) mappings read from all `cmap` subtables together.
 pub(crate) const MAX_CMAP_MAPPINGS: usize = 2 * 1_114_112;
+/// Most distinct `cmap` subtables read.
+const MAX_CMAP_SUBTABLES: usize = 64;
 /// Most `kern` subtables read.
 const MAX_KERN_SUBTABLES: usize = 1_024;
 /// Most pair subtables of the `kern` feature read.
@@ -492,14 +495,21 @@ fn name_list(names: &[String]) -> String {
 }
 
 /// (code point, glyph id) mappings of the font's `cmap`: of every subtable, or of the one a
-/// shaper uses. At most [`MAX_CMAP_MAPPINGS`]; unmapped entries (glyph 0) are left out.
+/// shaper uses. A subtable several encoding records share is read once. At most
+/// [`MAX_CMAP_MAPPINGS`]; unmapped entries (glyph 0) are left out.
 pub(crate) fn cmap_mappings(font: &FontRef<'_>, best_only: bool) -> Vec<(u32, u32)> {
     let Ok(cmap) = font.cmap() else { return Vec::new() };
     let limits = CmapIterLimits::default_for_font(font);
     let subtables: Vec<CmapSubtable<'_>> = if best_only {
         cmap.best_subtable().map(|(_, _, s)| s).into_iter().collect()
     } else {
-        cmap.encoding_records().iter().filter_map(|r| r.subtable(cmap.offset_data()).ok()).collect()
+        let mut seen: HashSet<u32> = HashSet::new();
+        cmap.encoding_records()
+            .iter()
+            .filter(|r| seen.insert(r.subtable_offset().to_u32()))
+            .take(MAX_CMAP_SUBTABLES)
+            .filter_map(|r| r.subtable(cmap.offset_data()).ok())
+            .collect()
     };
     let mut out = Vec::new();
     for subtable in subtables {
@@ -587,9 +597,18 @@ pub(crate) fn gpos_kerning_missing(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
     if font.post().is_ok_and(|p| p.is_fixed_pitch() != 0) {
         return;
     }
+    let mut budget = Budget::new();
     let has_pairs = font.gpos().ok().and_then(|g| g.lookup_list().ok()).is_some_and(|list| {
-        list.lookups().iter().take(usize::from(u16::MAX)).any(|l| matches!(l.and_then(|l| l.subtables()), Ok(PositionSubtables::Pair(_))))
+        list.lookups()
+            .iter()
+            .filter_map(Result::ok)
+            .take_while(|l| budget.take_gpos_lookup(l))
+            .any(|l| matches!(l.subtables(), Ok(PositionSubtables::Pair(_))))
     });
+    if budget.spent {
+        sink.skip(Budget::reason());
+        return;
+    }
     if !has_pairs {
         sink.push(Hit::new("lacks-kern-info", "GPOS has no pair kerning.").place(table_place("GPOS")));
     }
@@ -599,27 +618,27 @@ pub(crate) fn gpos_kerning_missing(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
 /// slash and the division slash.
 const TABULAR_EXCLUDE: [u32; 12] = [0x0600, 0x0601, 0x0602, 0x0603, 0x0604, 0x06DD, 0x0890, 0x0891, 0x0605, 0x08E2, 0x2044, 0x2215];
 
-/// The pair subtables of the GPOS `kern` feature, per lookup in lookup-list order.
-fn kern_pair_lookups<'a>(font: &FontRef<'a>) -> Vec<Vec<PairPos<'a>>> {
+/// The pair subtables of the GPOS `kern` feature, per lookup in lookup-list order; lookups
+/// without any are left out. Reads as far as `budget` lasts.
+fn kern_pair_lookups<'a>(font: &FontRef<'a>, budget: &mut Budget) -> Vec<Vec<PairPos<'a>>> {
     let Ok(gpos) = font.gpos() else { return Vec::new() };
     let (Ok(features), Ok(list)) = (gpos.feature_list(), gpos.lookup_list()) else { return Vec::new() };
-    let mut indices: BTreeSet<u16> = BTreeSet::new();
-    for rec in features.feature_records() {
-        if rec.feature_tag() != Tag::new(b"kern") {
-            continue;
-        }
-        if let Ok(feature) = rec.feature(features.offset_data()) {
-            indices.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
-        }
-    }
     let mut out = Vec::new();
     let mut total = 0usize;
-    for i in indices {
+    for i in feature_lookups(&features, b"kern", budget) {
         let Ok(lookup) = list.lookups().get(usize::from(i)) else { continue };
+        if !budget.take_gpos_lookup(&lookup) {
+            return out;
+        }
         let Ok(PositionSubtables::Pair(subtables)) = lookup.subtables() else { continue };
+        if !budget.take(subtables.len()) {
+            return out;
+        }
         let subs: Vec<PairPos<'a>> = subtables.iter().filter_map(Result::ok).take(MAX_PAIR_SUBTABLES.saturating_sub(total)).collect();
         total += subs.len();
-        out.push(subs);
+        if !subs.is_empty() {
+            out.push(subs);
+        }
     }
     out
 }
@@ -674,33 +693,36 @@ fn kern_value(lookups: &[Vec<PairPos<'_>>], a: u32, b: u32, probes: &mut usize) 
     Some(total)
 }
 
-/// Single substitutions of the GSUB `tnum` feature, or `None` when the font has no such feature.
-fn tnum_substitutions(font: &FontRef<'_>) -> Option<BTreeMap<u32, u32>> {
+/// Single substitutions of the GSUB `tnum` feature, as far as `budget` lasts, or `None` when the
+/// font has no such feature.
+fn tnum_substitutions(font: &FontRef<'_>, budget: &mut Budget) -> Option<BTreeMap<u32, u32>> {
     let gsub = font.gsub().ok()?;
     let features = gsub.feature_list().ok()?;
-    let mut indices: BTreeSet<u16> = BTreeSet::new();
-    let mut found = false;
-    for rec in features.feature_records() {
-        if rec.feature_tag() != Tag::new(b"tnum") {
-            continue;
-        }
-        found = true;
-        if let Ok(feature) = rec.feature(features.offset_data()) {
-            indices.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
-        }
-    }
-    if !found {
+    if !features.feature_records().iter().any(|r| r.feature_tag() == Tag::new(b"tnum")) {
         return None;
     }
     let mut map = BTreeMap::new();
     let Ok(list) = gsub.lookup_list() else { return Some(map) };
-    for i in indices {
+    for i in feature_lookups(&features, b"tnum", budget) {
         let Ok(lookup) = list.lookups().get(usize::from(i)) else { continue };
+        if !budget.take_gsub_lookup(&lookup) {
+            return Some(map);
+        }
         let Ok(SubstitutionSubtables::Single(subtables)) = lookup.subtables() else { continue };
-        for sub in subtables.iter().filter_map(Result::ok).take(MAX_PAIR_SUBTABLES) {
-            match sub {
+        if !budget.take(subtables.len()) {
+            return Some(map);
+        }
+        for sub in subtables.iter().filter_map(Result::ok) {
+            let coverage = match &sub {
+                SingleSubst::Format1(t) => t.coverage(),
+                SingleSubst::Format2(t) => t.coverage(),
+            };
+            let Ok(coverage) = coverage else { continue };
+            if !budget.take_coverage(&coverage) {
+                return Some(map);
+            }
+            match &sub {
                 SingleSubst::Format1(t) => {
-                    let Ok(coverage) = t.coverage() else { continue };
                     let delta = i32::from(t.delta_glyph_id());
                     for g in coverage.iter() {
                         let out = (i32::from(g.to_u16()) + delta).rem_euclid(65_536);
@@ -708,7 +730,6 @@ fn tnum_substitutions(font: &FontRef<'_>) -> Option<BTreeMap<u32, u32>> {
                     }
                 }
                 SingleSubst::Format2(t) => {
-                    let Ok(coverage) = t.coverage() else { continue };
                     for (g, s) in coverage.iter().zip(t.substitute_glyph_ids()) {
                         map.entry(g.to_u32()).or_insert(s.get().to_u32());
                     }
@@ -736,8 +757,13 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         };
         figures.push(*g);
     }
-    let lookups = kern_pair_lookups(font);
-    if lookups.iter().all(Vec::is_empty) {
+    let mut budget = Budget::new();
+    let lookups = kern_pair_lookups(font, &mut budget);
+    if budget.spent {
+        sink.skip(Budget::reason());
+        return;
+    }
+    if lookups.is_empty() {
         return;
     }
     let glyph_count = font.maxp().map_or(0, |m| u32::from(m.num_glyphs()));
@@ -747,9 +773,14 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         .ok()
         .and_then(|g| g.glyph_class_def())
         .and_then(Result::ok)
-        .map(|cd| cd.iter().filter(|(_, class)| *class == 3).map(|(g, _)| g.to_u32()).collect())
+        .map(|cd| (0..glyph_count).filter(|g| cd.get(GlyphId::new(*g)) == 3).collect())
         .unwrap_or_default();
-    let (numerals, tabular_glyphs): (Vec<u32>, HashSet<u32>) = match tnum_substitutions(font) {
+    let substitutions = tnum_substitutions(font, &mut budget);
+    if budget.spent {
+        sink.skip(Budget::reason());
+        return;
+    }
+    let (numerals, tabular_glyphs): (Vec<u32>, HashSet<u32>) = match substitutions {
         Some(map) => (figures.iter().map(|g| map.get(g).copied().unwrap_or(*g)).collect(), map.values().copied().collect()),
         None => {
             let Ok(hmtx) = font.hmtx() else {
@@ -1222,6 +1253,18 @@ mod tests {
         assert_eq!(ids(Profile::Strict, "check.kerning.*").len(), 8);
         assert_eq!(ids(Profile::Universal, "check.color.*").len(), 2);
         assert_eq!(ids(Profile::Strict, "check.color.*").len(), 3);
+    }
+
+    #[test]
+    fn a_shared_cmap_subtable_is_read_once() {
+        let mut shared = W::default();
+        shared.u16(0).u16(2);
+        shared.u16(0).u16(4).u32(20).u16(3).u16(10).u32(20);
+        // The one subtable of a plain cmap, after its header and encoding record.
+        shared.bytes(&cmap(&[(0x41, 1), (0x42, 2)])[12..]);
+        let bytes = sfnt(vec![(b"cmap", shared.0), (b"maxp", maxp(3))]);
+        let font = read_fonts::FontRef::new(&bytes).unwrap();
+        assert_eq!(super::cmap_mappings(&font, false), [(0x41, 1), (0x42, 2)]);
     }
 
     #[test]

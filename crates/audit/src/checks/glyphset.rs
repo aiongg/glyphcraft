@@ -12,7 +12,7 @@
 //! single-face tests 19 and 26 in AFDKO 5.0.1 (Apache License 2.0, Copyright 2015 Adobe). The two
 //! source checks are our own conventions. Deviations are noted at each runner.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::glyphdata::{self, GlyphData, Via, parse_code_point_name};
 use read_fonts::ps::cff::dict::{Entry, entries};
@@ -649,10 +649,10 @@ fn is_uni_name(name: &str) -> bool {
 
 /// What comparefamily says about one part of a glyph name: `Some((code, final name))` when it
 /// is a working name, `Some(("unmappable-name", ""))` when nothing maps it to Unicode.
-fn name_part_problem(data: &GlyphData, part: &str, ligature: bool, all: &[(u32, String)]) -> Option<(&'static str, String)> {
+fn name_part_problem(data: &GlyphData, part: &str, ligature: bool, all: &HashSet<&str>) -> Option<(&'static str, String)> {
     if let Some(record) = data.record(part) {
         let fin = record.production?;
-        if fin == part || (!ligature && all.iter().any(|(_, n)| *n == fin)) {
+        if fin == part || (!ligature && all.contains(fin.as_str())) {
             return None;
         }
         return Some(("working-name", fin));
@@ -681,6 +681,7 @@ pub(crate) fn production_names(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         sink.skip(NO_NAMES);
         return;
     };
+    let all: HashSet<&str> = stored.iter().map(|(_, n)| n.as_str()).collect();
     for (_, name) in &stored {
         if name.starts_with('.') {
             continue;
@@ -689,7 +690,7 @@ pub(crate) fn production_names(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         let parts: Vec<&str> = base.split('_').collect();
         let ligature = parts.len() > 1;
         for part in parts.into_iter().filter(|p| !p.is_empty()) {
-            let Some((code, fin)) = name_part_problem(data, part, ligature, &stored) else { continue };
+            let Some((code, fin)) = name_part_problem(data, part, ligature, &all) else { continue };
             let message = match (code, ligature) {
                 ("working-name", true) => format!("The ligature `{name}` uses the working name `{part}` where the final name is `{fin}`."),
                 ("working-name", false) => format!("`{name}` is a working name; the final name is `{fin}`."),
@@ -740,7 +741,8 @@ fn mark_coverage(coverage: Result<CoverageTable<'_>, ReadError>, reached: &mut R
 }
 
 /// Marks the glyphs any GSUB lookup can output, whatever its input; false when the budget ran
-/// out. Contextual lookups output nothing themselves.
+/// out. Subtables and sets cost a unit too, as many offsets can point at an empty one. Contextual
+/// lookups output nothing themselves.
 fn mark_gsub_outputs(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Budget) -> bool {
     let Ok(list) = font.gsub().and_then(|g| g.lookup_list()) else { return true };
     let mut out = |g: u32, budget: &mut Budget| {
@@ -751,7 +753,11 @@ fn mark_gsub_outputs(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Bud
         let Ok(subtables) = lookup.subtables() else { continue };
         match subtables {
             SubstitutionSubtables::Single(s) => {
-                for sub in s.iter().flatten() {
+                for sub in s.iter() {
+                    if !budget.take() {
+                        return false;
+                    }
+                    let Ok(sub) = sub else { continue };
                     match sub {
                         SingleSubst::Format1(f) => {
                             let delta = i32::from(f.delta_glyph_id());
@@ -774,8 +780,16 @@ fn mark_gsub_outputs(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Bud
                 }
             }
             SubstitutionSubtables::Multiple(s) => {
-                for sub in s.iter().flatten() {
-                    for seq in sub.sequences().iter().flatten() {
+                for sub in s.iter() {
+                    if !budget.take() {
+                        return false;
+                    }
+                    let Ok(sub) = sub else { continue };
+                    for seq in sub.sequences().iter() {
+                        if !budget.take() {
+                            return false;
+                        }
+                        let Ok(seq) = seq else { continue };
                         for g in seq.substitute_glyph_ids() {
                             if !out(u32::from(g.get().to_u16()), budget) {
                                 return false;
@@ -785,8 +799,16 @@ fn mark_gsub_outputs(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Bud
                 }
             }
             SubstitutionSubtables::Alternate(s) => {
-                for sub in s.iter().flatten() {
-                    for set in sub.alternate_sets().iter().flatten() {
+                for sub in s.iter() {
+                    if !budget.take() {
+                        return false;
+                    }
+                    let Ok(sub) = sub else { continue };
+                    for set in sub.alternate_sets().iter() {
+                        if !budget.take() {
+                            return false;
+                        }
+                        let Ok(set) = set else { continue };
                         for g in set.alternate_glyph_ids() {
                             if !out(u32::from(g.get().to_u16()), budget) {
                                 return false;
@@ -796,8 +818,16 @@ fn mark_gsub_outputs(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Bud
                 }
             }
             SubstitutionSubtables::Ligature(s) => {
-                for sub in s.iter().flatten() {
-                    for set in sub.ligature_sets().iter().flatten() {
+                for sub in s.iter() {
+                    if !budget.take() {
+                        return false;
+                    }
+                    let Ok(sub) = sub else { continue };
+                    for set in sub.ligature_sets().iter() {
+                        if !budget.take() {
+                            return false;
+                        }
+                        let Ok(set) = set else { continue };
                         for lig in set.ligatures().iter().flatten() {
                             if !out(u32::from(lig.ligature_glyph().to_u16()), budget) {
                                 return false;
@@ -807,7 +837,11 @@ fn mark_gsub_outputs(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Bud
                 }
             }
             SubstitutionSubtables::Reverse(s) => {
-                for sub in s.iter().flatten() {
+                for sub in s.iter() {
+                    if !budget.take() {
+                        return false;
+                    }
+                    let Ok(sub) = sub else { continue };
                     for g in sub.substitute_glyph_ids() {
                         if !out(u32::from(g.get().to_u16()), budget) {
                             return false;
@@ -827,6 +861,9 @@ fn mark_variation_sequences(font: &FontRef<'_>, reached: &mut Reached, budget: &
     for record in cmap.encoding_records() {
         let Ok(CmapSubtable::Format14(t)) = record.subtable(cmap.offset_data()) else { continue };
         for selector in t.var_selector() {
+            if !budget.take() {
+                return false;
+            }
             let Some(Ok(uvs)) = selector.non_default_uvs(t.offset_data()) else { continue };
             for m in uvs.uvs_mapping() {
                 if !budget.take() {
@@ -907,8 +944,65 @@ fn mark_math(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Budget) -> 
     true
 }
 
-/// Marks the glyphs `COLR` refers to as the reference reads it: version 0 layers; in version 1
-/// also the base glyphs of the version 0 records and the glyphs of top-level glyph paints.
+/// The paint a transform, translation, scale, rotation, skew or glyph paint applies to.
+fn child_paint<'a>(paint: &Paint<'a>) -> Option<Paint<'a>> {
+    match paint {
+        Paint::Glyph(p) => p.paint(),
+        Paint::Transform(p) => p.paint(),
+        Paint::VarTransform(p) => p.paint(),
+        Paint::Translate(p) => p.paint(),
+        Paint::VarTranslate(p) => p.paint(),
+        Paint::Scale(p) => p.paint(),
+        Paint::VarScale(p) => p.paint(),
+        Paint::ScaleAroundCenter(p) => p.paint(),
+        Paint::VarScaleAroundCenter(p) => p.paint(),
+        Paint::ScaleUniform(p) => p.paint(),
+        Paint::VarScaleUniform(p) => p.paint(),
+        Paint::ScaleUniformAroundCenter(p) => p.paint(),
+        Paint::VarScaleUniformAroundCenter(p) => p.paint(),
+        Paint::Rotate(p) => p.paint(),
+        Paint::VarRotate(p) => p.paint(),
+        Paint::RotateAroundCenter(p) => p.paint(),
+        Paint::VarRotateAroundCenter(p) => p.paint(),
+        Paint::Skew(p) => p.paint(),
+        Paint::VarSkew(p) => p.paint(),
+        Paint::SkewAroundCenter(p) => p.paint(),
+        Paint::VarSkewAroundCenter(p) => p.paint(),
+        _ => return None,
+    }
+    .ok()
+}
+
+/// Marks the glyphs of every glyph paint under `root`, and the base glyphs it draws; false when the
+/// budget ran out. The layers and base glyphs a paint names are roots of their own
+/// ([`mark_colr`]). `seen` holds the addresses of the paints read, as many offsets can point at one.
+fn mark_paint(root: Paint<'_>, seen: &mut HashSet<usize>, reached: &mut Reached, budget: &mut Budget) -> bool {
+    let mut stack = vec![root];
+    while let Some(paint) = stack.pop() {
+        if !budget.take() {
+            return false;
+        }
+        if !seen.insert(paint.offset_data().as_bytes().as_ptr() as usize) {
+            continue;
+        }
+        match &paint {
+            Paint::Glyph(p) => {
+                reached.mark(u32::from(p.glyph_id().to_u16()));
+            }
+            Paint::ColrGlyph(p) => {
+                reached.mark(u32::from(p.glyph_id().to_u16()));
+            }
+            Paint::Composite(p) => stack.extend([p.source_paint(), p.backdrop_paint()].into_iter().flatten()),
+            _ => {}
+        }
+        stack.extend(child_paint(&paint));
+    }
+    true
+}
+
+/// Marks the glyphs `COLR` refers to: version 0 layers; in version 1 also the base glyphs of the
+/// version 0 records and the glyphs of every paint of the base glyphs and layers. The reference
+/// reads only paints that are glyph paints themselves, so it misses a glyph under a transform.
 fn mark_colr(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Budget) -> bool {
     let Ok(colr) = font.colr() else { return true };
     let mut glyphs: Vec<u32> = Vec::new();
@@ -919,18 +1013,19 @@ fn mark_colr(font: &FontRef<'_>, reached: &mut Reached, budget: &mut Budget) -> 
         if let Some(Ok(bases)) = colr.base_glyph_records() {
             glyphs.extend(bases.iter().map(|b| u32::from(b.glyph_id().to_u16())));
         }
+        let mut seen: HashSet<usize> = HashSet::new();
         if let Some(Ok(list)) = colr.base_glyph_list() {
             let data = list.offset_data();
-            for record in list.base_glyph_paint_records() {
-                if let Ok(Paint::Glyph(p)) = record.paint(data) {
-                    glyphs.push(u32::from(p.glyph_id().to_u16()));
+            for paint in list.base_glyph_paint_records().iter().filter_map(|r| r.paint(data).ok()) {
+                if !mark_paint(paint, &mut seen, reached, budget) {
+                    return false;
                 }
             }
         }
         if let Some(Ok(list)) = colr.layer_list() {
-            for paint in list.paints().iter() {
-                if let Ok(Paint::Glyph(p)) = paint {
-                    glyphs.push(u32::from(p.glyph_id().to_u16()));
+            for paint in list.paints().iter().flatten() {
+                if !mark_paint(paint, &mut seen, reached, budget) {
+                    return false;
                 }
             }
         }
@@ -1338,6 +1433,10 @@ pub(crate) fn contour_count(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink
     for (code, gid) in best_cmap(font) {
         let Some(expected) = contours::expected_contours(code) else { continue };
         let count = glyf_contours(&glyf, &loca, &names, gid, 0, &mut budget);
+        if budget.0 == 0 {
+            sink.skip("the font's composites refer to more glyphs than the check reads");
+            return;
+        }
         if u8::try_from(count).is_ok_and(|c| expected.contains(&c)) {
             continue;
         }
@@ -1367,7 +1466,8 @@ pub(crate) fn duplicate_codepoint(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mu
     for g in ctx.audit.font.glyphs.as_arcs().iter().filter(|g| g.export) {
         for u in &g.unicodes {
             let names = owners.entry(*u).or_default();
-            if !names.contains(&g.name.as_str()) {
+            // A glyph that lists the code point twice comes twice in a row.
+            if names.last() != Some(&g.name.as_str()) {
                 names.push(&g.name);
             }
         }

@@ -32,7 +32,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "After components are decomposed, the glyph's contours cross each other or themselves, or a contour lies inside another contour that runs the same way. Curves are flattened into 24 line pieces each and only proper crossings count; the contours of one component are not compared with each other. A decoded variable TrueType font is skipped, since it keeps its overlaps. Message codes: `crossing` and `nested-same-direction`. The fix replaces the paths involved with their union (Remove Overlap); open paths and components stay."
+summary = "After components are decomposed, the glyph's contours cross each other or themselves, or a contour lies inside another contour that runs the same way. Curves are flattened into 24 line pieces each. Contours of two shapes also overlap when an edge of each lies on one line and both run the same way, as two bars of one height do; contours that only touch do not. The contours of one component are not compared with each other. A decoded variable TrueType font is skipped, since it keeps its overlaps. Message codes: `crossing` and `nested-same-direction`. The fix replaces the paths involved with their union (Remove Overlap); open paths and components stay."
 ref = "checkoutlinesufo overlap removal (do_overlap_removal); fontTools ttLib.removeOverlaps"
 status = "docs"
 notes = "After the union, audit.checkOutlines with `fix` puts the contours back in their earlier order with their earlier start points (audit.outlineFixKeepsContourOrder)."
@@ -80,7 +80,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "A contour with four or fewer on-curve points whose bounding box area is below `minArea` (default 25 square units), typically a sliver left by overlap removal. The fix deletes the contour."
+summary = "A closed contour with four or fewer on-curve points whose bounding box area is below `minArea` (default 25 square units), typically a sliver left by overlap removal. The fix deletes the contour."
 ref = "checkoutlinesufo tiny sub-paths (remove_tiny_sub_paths, --min-area)"
 status = "docs"
 notes = "audit.fix deletes the reported paths with edit.delete, right after overlap removal (docs/spec/21-qa.md § 5 › Fix calls)."
@@ -92,7 +92,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M3"
-summary = "A glyph layer has neither paths nor components, and the glyph is not a space. A glyph is a space when it is mapped to U+0020, U+00A0, U+1680, U+180E, U+2000-200B, U+202F, U+205F, U+3000 or U+FEFF, or when its name up to the first period is `space`, `nbspace` or `uniXXXX` for one of those code points."
+summary = "A glyph layer has neither paths nor components, and the glyph is not meant to be empty. A glyph is meant to be empty when it is mapped to a white-space character, a Hangul filler, U+0000, U+2800 or a default-ignorable character such as the joiners and variation selectors (the soft hyphen excepted), when its name up to the first period is `space`, `nbspace` or `uniXXXX` for one of those code points, or when it is named `.null`, `NULL`, `CR` or `nonmarkingreturn`."
 ref = "checkoutlinesufo 'has no contours' report"
 status = "docs"
 
@@ -301,7 +301,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "Two contours of one glyph have the same points (same or opposite direction), as happens after pasting twice. The fix deletes the extra copies."
+summary = "Two contours of one glyph have the same points joined in the same order (same or opposite direction, any start point), as happens after pasting twice. The fix deletes the extra copies."
 ref = "Editor audit convention (duplicate paths)"
 status = "inferred"
 notes = "audit.fix deletes every copy after the first with edit.delete."
@@ -339,7 +339,7 @@ scope = "source"
 fixable = true
 area = "qa"
 milestone = "M3"
-summary = "A closed contour encloses no area, for example two points joined by lines or a path folded back onto itself. The fix deletes it."
+summary = "A closed contour encloses no area, for example two points joined by lines or a path folded back onto itself. A contour whose lobes wind opposite ways, such as a bow tie, encloses area although the signed sum is zero. The fix deletes it."
 ref = "Editor audit convention (degenerate paths)"
 status = "inferred"
 notes = "audit.fix deletes the reported paths with edit.delete, right after overlap removal."
@@ -580,7 +580,7 @@ scope = "source"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A component points at a glyph with no outline in the same master, so it contributes nothing."
+summary = "A component points at a glyph with no outline in the same master, so it contributes nothing. A glyph that is meant to be empty, such as a no-break space made of the space, is not reported."
 ref = "Editor audit convention (empty base glyphs)"
 status = "inferred"
 
@@ -823,7 +823,7 @@ milestone = "M12"
 summary = "A glyph cannot be reached: it has no codepoint, no substitution produces it, and no composite, COLR, MATH or variation-selector entry refers to it. The fix removes such glyphs from the export."
 ref = "fontbakery unreachable_glyphs"
 status = "docs"
-notes = "Components of reachable composites are followed to any depth; the reference looks one level down in glyph order, so a component of a component listed before its user is unreachable there. That difference is deliberate. JSTF extender glyphs are exempt, as in the reference."
+notes = "Components of reachable composites are followed to any depth; the reference looks one level down in glyph order, so a component of a component listed before its user is unreachable there. In COLR version 1 the glyphs of every paint are followed; the reference reads only paints that are glyph paints themselves, so it reports a glyph under a transform. Both differences are deliberate. JSTF extender glyphs are exempt, as in the reference."
 
 [[check]]
 id = "check.glyphset.caseMapping"
@@ -1076,7 +1076,7 @@ milestone = "M12"
 summary = "The monospace markers disagree with the advances. A font is taken as monospaced when at least 80% of its ASCII glyphs share one width; then post.isFixedPitch must be non-zero and PANOSE must say monospaced, with numberOfHMetrics 3 recommended and odd-width glyphs listed. Otherwise the markers must be clear. Also covers CFF isFixedPitch against post."
 ref = "fontbakery opentype/monospace; comparefamily single-face test 13; comparefamily family test 10"
 status = "docs"
-notes = "The hhea.advanceWidthMax test of the upstream monospace check is left to check.metrics.maxAdvanceWidth. Outliers are counted against the most common non-zero advance (upstream: the most common advance and side-bearing pair). When fewer than 80% of ASCII is covered, printable characters are approximated by leaving out control, separator, format and private-use code points and GDEF marks."
+notes = "The hhea.advanceWidthMax test of the upstream monospace check is left to check.metrics.maxAdvanceWidth. Outliers are counted against the most common non-zero advance (upstream: the most common advance and side-bearing pair). When fewer than 80% of ASCII is covered, printable characters are approximated by leaving out control, separator, format and private-use code points and GDEF marks; a font that maps none of them, such as an icon font, is judged by all its glyphs (FontBakery calls it monospaced)."
 guesses = ["One rule decides monospacing: at least 80% of the ASCII glyphs share one width, as the conformance checker of the opentype profile does; comparefamily's all-glyph hint is not reported separately (21-qa.md question 8)."]
 
 [[check]]
@@ -1193,7 +1193,7 @@ milestone = "M12"
 summary = "An encoded glyph that is not a mark and not an invisible space has an advance width of zero."
 ref = "fontbakery base_has_width"
 status = "docs"
-notes = "Characters that may draw nothing are FontBakery's: separators (Zs, Zl, Zp), format and control characters, non-spacing marks (Mn) and the private-use planes. A glyph mapped from several code points is judged by the highest, as FontBakery's reversed cmap does."
+notes = "Characters that may draw nothing are FontBakery's: separators (Zs, Zl, Zp), format and control characters, non-spacing marks (Mn) and the private-use planes. A glyph mapped from several code points is judged by the highest, as FontBakery's reversed cmap does. Conjoining Hangul vowels and final consonants (U+1160-11FF and U+D7B0-D7FF) may have no advance, which FontBakery reports: fonts draw them over the leading consonant."
 guesses = ["Glyphs that GDEF classes as marks are left out by glyph id; FontBakery compares glyph ids with mark glyph names, so its own mark exclusion never applies. A font with a zero-width enclosing mark (Me) not in GDEF would settle whether the reference warns."]
 
 [[check]]
@@ -1710,7 +1710,7 @@ milestone = "M12"
 summary = "OS/2.fsSelection bits 0 (italic), 5 (bold) and 6 (regular) do not match the style, or disagree with the bold and italic bits of head.macStyle. The fix sets all of them from the style-linking settings."
 ref = "fontbakery opentype/fsselection; fontbakery opentype/mac_style; comparefamily single-face test 14"
 status = "docs"
-notes = "The style comes from the names, never the file name: italic when name ID 2 or 17 contains Italic, bold when name ID 2 begins with Bold or a variable font's default weight is 700 (FontBakery reads the file name). The fix syncStyleLinking runs font.instance.syncStyleLinking (docs/spec/21-qa.md § 5); it stays report-only until audit.fix dispatches source fixes to their commands."
+notes = "The style comes from the names, never the file name: italic when name ID 2 or 17 contains Italic or Oblique (the format has one bit for both), bold when name ID 2 begins with Bold or a variable font's default weight is 700 (FontBakery reads the file name). The fix syncStyleLinking runs font.instance.syncStyleLinking (docs/spec/21-qa.md § 5); it stays report-only until audit.fix dispatches source fixes to their commands."
 
 [[check]]
 id = "check.tables.vendorId"
@@ -1853,7 +1853,7 @@ milestone = "M12"
 summary = "The BASE table is missing, structurally inconsistent (counts that do not match their lists), uses baseline or script tags that are not registered, has a non-zero offset for the default baseline, or (warning) has an ideographic baseline that does not centre the cap height in the em box."
 ref = "comparefamily single-face test 11 (-tolerance)"
 status = "docs"
-notes = "The tolerance is the threshold `tolerance` (0 by default, as comparefamily's). The ideographic baseline is compared only when it is not the default baseline, as in comparefamily."
+notes = "The tolerance is the threshold `tolerance` (0 by default, as comparefamily's). The ideographic baseline is compared only when it is not the default baseline, as in comparefamily, and only when sCapHeight is above 0. A coordinate within half a unit of the centre always passes, since the centre of an odd difference is not a whole unit."
 
 [[check]]
 id = "check.tables.metaScriptLangTags"
@@ -2037,7 +2037,7 @@ milestone = "M12"
 summary = "The font has non-spacing marks but no U+25CC DOTTED CIRCLE (a warning; a failure for scripts that use a complex shaper), or the dotted circle lacks attachment anchors for marks that attach to other bases."
 ref = "fontbakery dotted_circle"
 status = "docs"
-notes = "Runs on CFF fonts too; the reference checker runs it on TrueType fonts only. The scripts that need a complex shaper are the Indic and USE scripts of ufo2ft with Khmer and Myanmar."
+notes = "Runs on CFF fonts too; the reference checker runs it on TrueType fonts only. A mark attaches to the dotted circle when a mark-to-base subtable gives the circle an anchor for the mark's class; the reference checker takes every mark of a subtable that covers the circle as attached. The scripts that need a complex shaper are the Indic and USE scripts of ufo2ft with Khmer and Myanmar."
 
 [[check]]
 id = "check.layout.softDotted"
@@ -2049,7 +2049,7 @@ milestone = "M12"
 summary = "Shaping a soft-dotted letter (i, j and similar) followed by a mark above leaves the dot in place. The result separates the sequences a known orthography needs from the rest."
 ref = "fontbakery soft_dotted"
 status = "docs"
-notes = "Shapes through the audit's shaping service and skips while no shaper is available."
+notes = "Shapes through the audit's shaping service and skips while no shaper is available. The sequences known orthographies need are shaped first; after 10,000 sequences the check keeps its results and is skipped with a reason."
 
 [[check]]
 id = "check.layout.sizeFeature"
@@ -2302,7 +2302,7 @@ milestone = "M12"
 summary = "A named instance or axis breaks the registered-axis rules: wght outside 1-1000, wdth below 1 (above 1000 warns), an ital axis whose range is not 0-1, or (warning) a slnt axis whose range does not run from a negative value up to at least 0."
 ref = "fontbakery opentype/fvar/axis_ranges_correct"
 status = "docs"
-notes = "Every instance outside the weight or width range is reported; FontBakery stops at the first."
+notes = "Every instance outside the weight or width range is reported, and so is a wght or wdth axis that runs outside it; FontBakery reads the instances only and stops at the first."
 
 [[check]]
 id = "check.variations.regularInstanceCoordinates"
@@ -2495,7 +2495,7 @@ milestone = "M12"
 summary = "The STAT table is missing or cannot describe every named instance: an instance uses an axis value that no STAT axis value covers or (warning) that more than one format 1 or 3 value names, or its name record is missing."
 ref = "fontbakery inconsistencies_between_fvar_STAT; fontbakery microsoft/fvar_STAT_axis_ranges"
 status = "docs"
-notes = "A format 4 axis value whose coordinates equal an instance's covers that whole instance; FontBakery's check ignores format 4 values."
+notes = "A format 4 axis value whose coordinates equal an instance's covers that whole instance, and a format 2 value covers every value of its range; FontBakery's check ignores format 4 values and reads only the nominal value of format 2."
 guesses = [
   "Two format 1 or 3 values for one instance value are a warning, since applications take one of them; FontBakery fails them. A system that shows a wrong style name because of it would settle the severity.",
 ]
@@ -2747,7 +2747,7 @@ milestone = "M12"
 summary = "In a master's metrics two alignment zones overlap or touch, or a zone has no metric line inside it."
 ref = "Editor audit convention (alignment zones); mirrors comparefamily single-face test 33"
 status = "inferred"
-notes = "The handbook says zones must not overlap and must be at least one unit apart; documented, not yet observed in the reference app. The zones are the metrics' overshoots and the master's other zones. Threshold `minGap` (default 1): zones closer than this are reported as `zones-overlap`. A zone with no metric position of the master (or the baseline) inside it or on its edge is reported as `zone-without-metric`."
+notes = "The handbook says zones must not overlap and must be at least one unit apart; documented, not yet observed in the reference app. The zones are the metrics' overshoots and the master's other zones; zones with the same edges count as one, as when two metrics share a height and an overshoot. Threshold `minGap` (default 1): zones closer than this are reported as `zones-overlap`. A zone with no metric position of the master (or the baseline) inside it or on its edge is reported as `zone-without-metric`."
 guesses = ["A zone counts as holding a metric line when the master's position of any metric except the italic angle, or 0, lies inside it or on its edge; how the reference app judges zones that serve no metric would settle it."]
 
 [[check]]
@@ -3040,7 +3040,7 @@ scope = "family"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "Style linking will produce synthetic bolding: the regular face's usWeightClass is outside 250-550, the bold face's weight is outside the range allowed for that regular weight, the bold face is not heavier than the regular one, or the group uses more than two weight classes. A bold weight that is not a multiple of 50 warns."
+summary = "Style linking will produce synthetic bolding: the regular face's usWeightClass is outside 250-599, the bold face's weight is outside the range allowed for that regular weight, the bold face is not heavier than the regular one, or the group uses more than two weight classes. A bold weight that is not a multiple of 50 warns."
 ref = "comparefamily family test 6 (weight ranges); comparefamily family test 8; fontbakery fontwerk/style_linking"
 status = "docs"
 notes = "The per-font style-linking test of the fontwerk profile (fsSelection, macStyle and name ID 2 against the style) is check.names.subfamilyMatchesStyleBits's; this check keeps comparefamily family tests 6 and 8."

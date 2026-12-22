@@ -6,7 +6,11 @@ use std::collections::{BTreeMap, HashMap};
 use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
 use glyphcraft_model::{NodeKind, Shape};
 
-use crate::contour::{Bez, MAX_NESTING_CONTOURS, ZERO_AREA_TOLERANCE, cross, nesting, overlaps, polylines_cross, proper_cross, regions};
+use crate::contour::{
+    Bez, MAX_NESTING_CONTOURS, MAX_NESTING_WORK, ZERO_AREA_TOLERANCE, cross, encloses_points, nesting, overlaps, polylines_cross, proper_cross,
+    regions,
+};
+use crate::data::chars;
 use crate::{CurveType, Hit, LayerInput, MAX_LAYER_NODES, Nth, Params, Severity, Sink, Threshold, num};
 
 /// Most pairs of line pieces the overlap test compares on one layer.
@@ -30,6 +34,9 @@ pub(crate) const OPEN_CORNER_MAX_LENGTH: Threshold = Threshold {
     doc: "Longest segment, in units, between the two crossing segments of an open corner.",
 };
 
+/// The skip reason when [`MAX_NESTING_WORK`] runs out.
+const TOO_MUCH_NESTING: &str = "too many of the layer's paths lie inside one another to test them all";
+
 /// One straight piece of an outline, for the overlap test.
 struct Edge {
     shape: usize,
@@ -45,7 +52,20 @@ fn edge(shape: usize, contour: usize, component: bool, a: Point, b: Point) -> Ed
     Edge { shape, contour, component, a, b, bbox: Rect::from_points(a, b) }
 }
 
-/// Contours that cross each other or themselves, and contours inside another one that runs the
+/// The middle of the stretch where the pieces `a`–`b` and `c`–`d` lie on one line and run the same
+/// way.
+fn shared_run(a: Point, b: Point, c: Point, d: Point) -> Option<Point> {
+    let along = b - a;
+    if along.cross(c - a) != 0.0 || along.cross(d - a) != 0.0 || along.dot(d - c) <= 0.0 {
+        return None;
+    }
+    let whole = along.hypot2();
+    let (from, to) = ((c - a).dot(along).max(0.0), (d - a).dot(along).min(whole));
+    (to > from).then(|| a.lerp(b, (from + to) / (2.0 * whole)))
+}
+
+/// Contours that cross each other or themselves, contours of two shapes that overlap with an edge
+/// of each on one line (two bars of one height), and contours inside another one that runs the
 /// same way. Components take part as their outlines; their own contours are not compared with
 /// each other. A decoded variable TrueType font is skipped: it keeps its overlaps on purpose, as
 /// merged contours would not interpolate.
@@ -80,8 +100,22 @@ pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
         budget -= count;
         push_outline(&outline, i, &mut contour_id, &mut edges);
     }
+    // Per contour: twice its signed area, and its box.
+    let mut outlines: HashMap<usize, (f64, Rect)> = HashMap::new();
+    for e in &edges {
+        let (area, bbox) = outlines.entry(e.contour).or_insert((0.0, e.bbox));
+        *area += e.a.to_vec2().cross(e.b.to_vec2());
+        *bbox = bbox.union(e.bbox);
+    }
+    // Contours that wind the same way have their insides on the same side of edges that run the
+    // same way; contours that only touch run past each other in opposite directions. Two contours
+    // with one box are left to the check for repeated contours.
+    let same_side = |a: usize, b: usize| match (outlines.get(&a), outlines.get(&b)) {
+        (Some((area_a, box_a)), Some((area_b, box_b))) => area_a * area_b > 0.0 && box_a != box_b,
+        _ => false,
+    };
     edges.sort_by(|a, b| a.bbox.x0.total_cmp(&b.bbox.x0));
-    let mut crossings: BTreeMap<(usize, usize), Point> = BTreeMap::new();
+    let mut crossings: BTreeMap<(usize, usize), (Point, bool)> = BTreeMap::new();
     let mut tests = 0usize;
     'outer: for (i, e) in edges.iter().enumerate() {
         for f in edges.iter().skip(i + 1) {
@@ -99,24 +133,38 @@ pub(crate) fn overlap(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
             if e.shape == f.shape && (e.component || e.contour != f.contour) {
                 continue;
             }
-            if let Some(x) = proper_cross(e.a, e.b, f.a, f.b) {
-                crossings.entry((e.shape.min(f.shape), e.shape.max(f.shape))).or_insert(x);
+            let found = match proper_cross(e.a, e.b, f.a, f.b) {
+                Some(x) => Some((x, true)),
+                None if e.shape != f.shape => shared_run(e.a, e.b, f.a, f.b).filter(|_| same_side(e.contour, f.contour)).map(|x| (x, false)),
+                None => None,
+            };
+            if let Some(found) = found {
+                crossings.entry((e.shape.min(f.shape), e.shape.max(f.shape))).or_insert(found);
             }
         }
     }
-    for ((a, b), x) in crossings {
+    for ((a, b), (x, crosses)) in crossings {
         let (message, shapes) = if a == b {
             (format!("Path {a} crosses itself.", a = Nth(a)), vec![a])
-        } else {
+        } else if crosses {
             (format!("Shapes {a} and {b} cross.", a = Nth(a), b = Nth(b)), vec![a, b])
+        } else {
+            (format!("Shapes {a} and {b} overlap along an edge they share.", a = Nth(a), b = Nth(b)), vec![a, b])
         };
         sink.push(Hit::new("crossing", message).shapes(shapes).at(x));
     }
     let regions = regions(&input.contours);
     if regions.len() > MAX_NESTING_CONTOURS {
+        sink.skip(format!("the layer has more than {MAX_NESTING_CONTOURS} closed paths, so none was tested for lying inside another"));
         return;
     }
-    for (inner, (_, parent)) in regions.iter().zip(nesting(&regions)) {
+    let mut work = MAX_NESTING_WORK;
+    let nested = nesting(&regions, &mut work);
+    if work == 0 {
+        sink.skip(TOO_MUCH_NESTING);
+        return;
+    }
+    for (inner, (_, parent)) in regions.iter().zip(nested) {
         let Some(outer) = parent.and_then(|j| regions.get(j)) else { continue };
         if (outer.area > 0.0) == (inner.area > 0.0) {
             sink.push(
@@ -182,10 +230,11 @@ fn push_outline(outline: &BezPath, shape: usize, contour_id: &mut usize, edges: 
     }
 }
 
-/// A contour of at most four on-curve points with a bounding box smaller than `minArea`.
+/// A closed contour of at most four on-curve points with a bounding box smaller than `minArea`.
+/// The box of an open path says nothing about its size: a long straight stroke has none.
 pub(crate) fn tiny_contour(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Sink) {
     let min = p.get(&TINY_MIN_AREA);
-    for c in input.finite() {
+    for c in input.finite().filter(|c| c.closed()) {
         let on = c.on_curve_count();
         if !(2..=TINY_MAX_ON_CURVE).contains(&on) {
             continue;
@@ -204,18 +253,18 @@ pub(crate) fn tiny_contour(input: &LayerInput<'_>, p: &Params<'_>, sink: &mut Si
     }
 }
 
-/// Code points of the glyphs that are meant to be empty.
-const SPACE_CODEPOINTS: &[u32] = &[0x20, 0xA0, 0x1680, 0x180E, 0x202F, 0x205F, 0x3000, 0xFEFF];
-const SPACE_RANGE: std::ops::RangeInclusive<u32> = 0x2000..=0x200B;
-
 fn is_space_codepoint(u: u32) -> bool {
-    SPACE_CODEPOINTS.contains(&u) || SPACE_RANGE.contains(&u)
+    u == chars::OGHAM_SPACE_MARK || chars::draws_nothing(u)
 }
 
-/// Is the glyph a space: mapped from a space code point, or named like one (`space`,
-/// `nbspace`, `uni00A0`, with any suffix)?
-fn is_space(glyph: &glyphcraft_model::Glyph) -> bool {
+/// Is the glyph meant to be empty: mapped from a space or another character that draws nothing,
+/// or named like one (`space`, `nbspace`, `uni00A0`, with any suffix; `.null`, `NULL`, `CR`,
+/// `nonmarkingreturn`)?
+pub(crate) fn is_space(glyph: &glyphcraft_model::Glyph) -> bool {
     if glyph.unicodes.iter().any(|u| is_space_codepoint(*u)) {
+        return true;
+    }
+    if matches!(glyph.name.as_str(), ".null" | "NULL" | "CR" | "nonmarkingreturn") {
         return true;
     }
     let base = glyph.name.split('.').next().unwrap_or("");
@@ -242,11 +291,18 @@ pub(crate) fn path_direction(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut 
         sink.skip(format!("the layer has more than {MAX_NESTING_CONTOURS} closed paths"));
         return;
     }
-    for (r, (depth, _)) in regions.iter().zip(nesting(&regions)) {
+    let mut work = MAX_NESTING_WORK;
+    let nested = nesting(&regions, &mut work);
+    for (r, (depth, _)) in regions.iter().zip(nested) {
         let counter_clockwise = r.area > 0.0;
         // Sources wind outer contours counter-clockwise; a compiled glyf table winds them clockwise.
         let expected = (depth % 2 == 0) != input.ctx.glyf_outlines;
-        if counter_clockwise == expected || (depth > 0 && regions.iter().any(|other| cross(r, other))) {
+        let skipped = counter_clockwise == expected || (depth > 0 && regions.iter().any(|other| cross(r, other, &mut work)));
+        if work == 0 {
+            sink.skip(TOO_MUCH_NESTING);
+            return;
+        }
+        if skipped {
             continue;
         }
         // The codes name the source convention; on glyf outlines both directions are reversed.
@@ -312,7 +368,7 @@ pub(crate) fn zero_area_contour(input: &LayerInput<'_>, _: &Params<'_>, sink: &m
             continue;
         }
         let area = bez.area();
-        if area.is_finite() && area.abs() < ZERO_AREA_TOLERANCE {
+        if area.is_finite() && area.abs() < ZERO_AREA_TOLERANCE && !encloses_points(&bez) {
             let mut hit = Hit::new("zero-area", format!("Path {} encloses no area.", Nth(c.shape))).shapes(vec![c.shape]);
             if let Some(b) = c.bbox() {
                 hit = hit.bounds(b).at(b.center());
@@ -322,9 +378,12 @@ pub(crate) fn zero_area_contour(input: &LayerInput<'_>, _: &Params<'_>, sink: &m
     }
 }
 
-/// The points of a path as exact bit patterns (with -0 read as 0) and whether each is off-curve,
-/// sorted, so that the same points in another order or direction give the same key.
-type ContourKey = (bool, Vec<(u64, u64, bool)>);
+/// A node as an exact bit pattern (with -0 read as 0) and whether it is off-curve.
+type NodeKey = (u64, u64, bool);
+/// Whether a path is closed, its nodes, and the steps from each node to the next with their ends
+/// in order; both lists sorted. The start point and the direction make no difference, the order the
+/// nodes are joined in does.
+type ContourKey = (bool, Vec<NodeKey>, Vec<(NodeKey, NodeKey)>);
 
 /// Two paths with the same points, in the same or the opposite direction.
 pub(crate) fn duplicate_contour(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
@@ -333,9 +392,13 @@ pub(crate) fn duplicate_contour(input: &LayerInput<'_>, _: &Params<'_>, sink: &m
         if c.path.nodes.is_empty() {
             continue;
         }
-        let mut pts: Vec<(u64, u64, bool)> = c.path.nodes.iter().map(|n| ((n.x + 0.0).to_bits(), (n.y + 0.0).to_bits(), !n.on_curve())).collect();
+        let mut pts: Vec<NodeKey> = c.path.nodes.iter().map(|n| ((n.x + 0.0).to_bits(), (n.y + 0.0).to_bits(), !n.on_curve())).collect();
+        let count = if c.closed() { pts.len() } else { pts.len().saturating_sub(1) };
+        let mut steps: Vec<(NodeKey, NodeKey)> =
+            pts.iter().zip(pts.iter().cycle().skip(1)).take(count).map(|(a, b)| if a <= b { (*a, *b) } else { (*b, *a) }).collect();
+        steps.sort_unstable();
         pts.sort_unstable();
-        let key = (c.closed(), pts);
+        let key = (c.closed(), pts, steps);
         match seen.get(&key) {
             Some(&first) => {
                 let mut hit =

@@ -511,6 +511,28 @@ fn source_zones_and_stems_are_checked_per_master() {
 }
 
 #[test]
+fn two_metrics_with_one_zone_do_not_overlap() {
+    let mut font = Font::new("Test");
+    // The x-height's zone again, as a second metric at the same height would give it.
+    Arc::make_mut(&mut font.masters).get_mut(0).unwrap().zones.push(AlignmentZone { pos: 500.0, size: 16.0 });
+    let r = run_source(&font);
+    assert!(codes(&r, "check.hinting.zonesOverlapInSource").is_empty(), "{:#?}", r.findings);
+}
+
+#[test]
+fn tables_that_overlap_a_great_deal_are_not_read_without_end() {
+    let long = otf((0, 700), &[charstring(&[(&[], 14)])], vec![139; 70_000]);
+    let r = run(&long, "check.hinting.blueValuesCount");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("Private DICT is longer")), "{r:?}");
+
+    // Every other glyph is the whole 40,000 byte glyf table.
+    let loca: Vec<u8> = (0..=u16::MAX).flat_map(|i| (if i % 2 == 0 { 0u16 } else { 20_000 }).to_be_bytes()).collect();
+    let font = sfnt(false, vec![(b"head", head(8, 0, 100)), (b"maxp", maxp(u16::MAX)), (b"glyf", vec![0; 40_000]), (b"loca", loca)]);
+    let r = run(&font, "check.hinting.sizeImpact");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("overlap")), "{r:?}");
+}
+
+#[test]
 fn hinting_registry_matches_the_specification() {
     let all: Vec<&CheckSpec> = select(None, &["check.hinting.*"], &[]);
     assert_eq!(all.len(), 15);
