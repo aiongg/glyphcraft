@@ -31,21 +31,19 @@ use crate::{MAX_SIDE, RenderError, closed_contours};
 /// Most bytes of PNG images embedded in one picture.
 pub const MAX_EMBEDDED_BYTES: usize = 256 << 20;
 
+/// `items` as elements to place inside another SVG picture: font units with y up, in one group that declares the
+/// `xlink` namespace, with their definitions. Every id starts with `ids`, so fragments with different prefixes share a
+/// document. Gradients SVG cannot hold are images at `scale` pixels per unit over their part of `frame`.
+pub fn fragment(items: &[Item], frame: Rect, scale: f64, ids: &str) -> Result<String, RenderError> {
+    let w = written(items, frame, scale, ids)?;
+    let defs = if w.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", w.defs) };
+    Ok(format!(r#"<g xmlns:xlink="http://www.w3.org/1999/xlink">{defs}{}</g>"#, w.body))
+}
+
 /// The SVG document of `items` (font units, bottom first) over `frame`, one user unit per font
 /// unit. Gradients SVG cannot hold are drawn as images at `scale` pixels per unit.
 pub fn svg(items: &[Item], frame: Rect, scale: f64) -> Result<String, RenderError> {
-    if !(scale.is_finite() && scale > 0.0) {
-        return Err(RenderError::BadNumber("the pixels per unit"));
-    }
-    let mut w = Writer { frame, scale, ..Writer::default() };
-    for item in items {
-        match item {
-            Item::Fill(d) => w.fill(d)?,
-            Item::Shadow { outlines, effect } => w.shadow(item, outlines, effect),
-            Item::InnerShadow { outline, effect } => w.inner_shadow(outline, effect),
-            Item::Pattern { outline, pattern } => w.pattern(outline, pattern)?,
-        }
-    }
+    let w = written(items, frame, scale, "")?;
     let (x0, y0, x1, y1) = (frame.x0, frame.y0, frame.x1, frame.y1);
     let width = if (x1 - x0).is_finite() && x1 - x0 >= 0.001 { x1 - x0 } else { 1.0 };
     let height = if (y1 - y0).is_finite() && y1 - y0 >= 0.001 { y1 - y0 } else { 1.0 };
@@ -67,8 +65,27 @@ pub fn svg(items: &[Item], frame: Rect, scale: f64) -> Result<String, RenderErro
     Ok(out)
 }
 
+/// The definitions and elements of `items`.
+fn written(items: &[Item], frame: Rect, scale: f64, ids: &str) -> Result<Writer, RenderError> {
+    if !(scale.is_finite() && scale > 0.0) {
+        return Err(RenderError::BadNumber("the pixels per unit"));
+    }
+    let mut w = Writer { frame, scale, ids: ids.to_string(), ..Writer::default() };
+    for item in items {
+        match item {
+            Item::Fill(d) => w.fill(d)?,
+            Item::Shadow { outlines, effect } => w.shadow(item, outlines, effect),
+            Item::InnerShadow { outline, effect } => w.inner_shadow(outline, effect),
+            Item::Pattern { outline, pattern } => w.pattern(outline, pattern)?,
+        }
+    }
+    Ok(w)
+}
+
 #[derive(Default)]
 struct Writer {
+    /// What every id starts with.
+    ids: String,
     frame: Rect,
     scale: f64,
     defs: String,
@@ -91,7 +108,7 @@ enum Fill {
 impl Writer {
     fn id(&mut self, prefix: char) -> String {
         self.next_id += 1;
-        format!("{prefix}{}", self.next_id)
+        format!("{}{prefix}{}", self.ids, self.next_id)
     }
 
     fn data_uri(&mut self, png: &[u8]) -> Result<String, RenderError> {

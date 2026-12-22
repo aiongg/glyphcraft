@@ -72,7 +72,7 @@ fn summary(doc: &Document, page: usize) -> String {
     let mut n = [0usize; 7];
     for it in &doc.pages[page].items {
         let k = match it {
-            Item::Glyph { .. } => 0,
+            Item::Glyph { .. } | Item::Art { .. } => 0,
             Item::Line { .. } => 1,
             Item::Rect { .. } => 2,
             Item::Point { .. } => 3,
