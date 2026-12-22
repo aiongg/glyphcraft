@@ -3774,6 +3774,7 @@ notes = "Documented in the secondary reference's manual, not yet observed. Glyph
 guesses = [
   "Without glyphs, every glyph that differs from the saved file is reverted; glyphs added since the save are left alone and naming one is refused. Reverting a glyph added since the save in the secondary reference would settle it.",
   "With layers, a layer added since the save is removed and a deleted one is put back. The secondary reference reverts whole glyphs only, so nothing there settles it.",
+  "A reverted glyph keeps its layers of masters added since the save and leaves out the saved ones of masters deleted since; the secondary reference has no masters, so nothing there settles it.",
 ]
 
 [[command]]

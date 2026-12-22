@@ -542,7 +542,7 @@ ref = "Filters › Built-in Filters › Round Corners"
 status = "handbook"
 notes = "Documented, not yet observed. Outward-pointing means the outline turns toward the filled side, read from nesting as Correct Path Direction does, so a glyph drawn in the wrong direction gets the same corners."
 guesses = [
-  "Selected corners are selected on-curve nodes and both end nodes of selected segments (11-filters open questions).",
+  "Selected corners are selected on-curve nodes and both end nodes of selected segments (11-filters open questions); a selection that holds none of an unlocked path (a handle alone) rounds nothing.",
   "An open path has no filled side, so with no selection all its corners are rounded.",
 ]
 

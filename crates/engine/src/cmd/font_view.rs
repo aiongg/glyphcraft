@@ -883,10 +883,14 @@ fn set_cell(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({"column": column.id(), "command": null, "changed": false, "result": null}));
     };
     let before = s.doc()?.font.clone();
-    let mut results: Vec<Value> = Vec::with_capacity(calls.len());
-    for (id, params) in &calls {
-        results.push(s.execute(id, params)?);
-    }
+    let run = |s: &mut Session| calls.iter().map(|(id, params)| s.execute(id, params)).collect::<Result<Vec<Value>>>();
+    // Components takes one command per glyph: together they are one undo step.
+    let mut results = if calls.len() > 1 {
+        let label = registry::find(command).map_or("Set List View Cell", |c| c.label);
+        s.one_step(label, run)?
+    } else {
+        run(s)?
+    };
     let changed = !Arc::ptr_eq(&before, &s.doc()?.font);
     let result = match results.len() {
         1 => results.pop().unwrap_or(Value::Null),

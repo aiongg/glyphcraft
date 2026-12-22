@@ -150,6 +150,12 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
     });
     let first_input = item_path(&p, items.first().unwrap_or(&Value::Null))?;
     let path = file_io::output_path(&first_input, &request, ".merged", extension)?;
+    let target = file_io::resolved(&path);
+    for item in items.iter().skip(1) {
+        if file_io::resolved(&item_path(&p, item)?) == target {
+            return Err(EngineError::Io(format!("the output {} would replace one of the merged fonts: give another output", path.display())));
+        }
+    }
     file_io::write_output(&path, &bytes, &request)?;
     let mut warnings = notes;
     warnings.extend(result.warnings);
@@ -378,6 +384,10 @@ mod tests {
         let merged = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert_eq!(glyph_names(&merged).unwrap().len(), names.len());
         assert_eq!(std::fs::read(&a).unwrap(), bytes_a, "the inputs are never changed");
+        // Any of the merged fonts is an input, not only the first.
+        let over = json!({"fonts": [a.display().to_string(), b.display().to_string()], "output": b.display().to_string()});
+        assert!(session.execute("font.merge", &over).is_err());
+        assert_eq!(std::fs::read(&b).unwrap(), bytes_b);
 
         // A map file selects and renames; .notdef comes from the first font, which has no map.
         let map = dir.join("b.map");

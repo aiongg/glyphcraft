@@ -492,7 +492,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         if req.no_clobber && glyphcraft_format::output::exists(fea) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", fea.display())));
         }
-        if *fea == out {
+        if file_io::resolved(fea) == file_io::resolved(&out) {
             return Err(p.bad("`emitFea` is the output file: give another path"));
         }
     }

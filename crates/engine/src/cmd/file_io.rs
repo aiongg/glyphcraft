@@ -175,6 +175,16 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
     Ok(path)
 }
 
+/// Refuses `inPlace` on a collection of several fonts, for the commands that read one of them and
+/// write a single font: the file would lose its other fonts.
+pub fn check_in_place(input: &Input, req: &OutputRequest) -> Result<()> {
+    if req.in_place && glyphcraft_tables::sfnt::face_count(&input.bytes)? > 1 {
+        let shown = input.path.display();
+        return Err(EngineError::Io(format!("{shown} is a collection: inPlace would replace all its fonts with one; give output or outputDir")));
+    }
+    Ok(())
+}
+
 /// Writes `bytes` to `path` atomically, creating `outputDir` when it is missing. With
 /// `noClobber`, an existing file is refused and left alone. When the write fails, the folders
 /// this call created are removed again. Under automation roots `path` must lie in the write

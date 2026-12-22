@@ -474,6 +474,9 @@ fn make_parallel(s: &mut Session, v: &Value) -> Result<Value> {
                     return Err(p.bad("the moved node must end one of the two straight segments, and the other segment must not touch it"));
                 };
                 let fixed = if (sh, a) == moved { (sh, b) } else { (sh, a) };
+                if fixed == (osh, oa) || fixed == (osh, ob) {
+                    return Err(p.bad("the two straight segments share a node: give two separate ones"));
+                }
                 let reference = pos((osh, ob))? - pos((osh, oa))?;
                 gh::parallel_end(pos(fixed)?, pos(moved)?, reference).ok_or_else(|| p.bad("a segment has no length"))?
             }
@@ -498,6 +501,9 @@ fn make_parallel(s: &mut Session, v: &Value) -> Result<Value> {
                 let (Some(&a), Some(&c)) = (adjacent.first(), adjacent.get(1)) else {
                     return Err(p.bad("the moved node must be a corner of the quadrilateral"));
                 };
+                if a == c {
+                    return Err(p.bad("the four straight segments do not form a quadrilateral"));
+                }
                 let opposite = points
                     .iter()
                     .copied()
@@ -600,15 +606,18 @@ fn space_points(s: &mut Session, v: &Value) -> Result<Value> {
     if moves.iter().any(|(_, q)| !(in_range(q.x) && in_range(q.y))) {
         return Err(p.bad(format!("a point would move beyond ±{MAX_COORDINATE}")));
     }
-    let listed = group_by_shape(&t.points);
+    let mut listed: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
+    for &(sh, n) in &t.points {
+        listed.entry(sh).or_default().insert(n);
+    }
+    let none = BTreeSet::new();
     s.edit("Space Points", |font| {
         t.edit_layer(font, |l| {
             let mut parts = l.parts_mut(t.side);
             for ((sh, n), to) in &moves {
                 let path = parts.path_mut(*sh).ok_or_else(|| p.bad("a point's path does not resolve"))?;
                 let from = path.nodes.get(*n).map(Node::point).ok_or_else(|| p.bad("a point does not resolve"))?;
-                let mine: BTreeSet<usize> = listed.get(sh).map(|v| v.iter().copied().collect()).unwrap_or_default();
-                move_node(path, *n, *to - from, &mine);
+                move_node(path, *n, *to - from, listed.get(sh).unwrap_or(&none));
             }
             Ok(())
         })

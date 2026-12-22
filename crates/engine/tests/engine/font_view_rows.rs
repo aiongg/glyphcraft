@@ -375,3 +375,33 @@ fn vertical_columns_edit_three_glyphs_take_keys_and_refuse_a_bad_value() {
     let r = s.execute("fontView.listRows", &json!({"glyphs": ["n"]})).unwrap();
     assert!(!r["columns"].as_array().unwrap().iter().any(|c| c["id"] == "tsb"), "vertical columns only when asked");
 }
+
+#[test]
+fn components_typed_into_two_rows_are_one_undo_step() {
+    let mut s = session(font(vec![
+        glyph("A", Some(600.0), Some(0x41)),
+        glyph("acutecomb", Some(0.0), None),
+        glyph("one", Some(600.0), None),
+        glyph("two", Some(600.0), None),
+    ]));
+    let cells = |s: &mut Session| {
+        let r = s.execute("fontView.listRows", &json!({"glyphs": ["one", "two"], "columns": ["components"]})).unwrap();
+        [r["rows"][0]["cells"][0].clone(), r["rows"][1]["cells"][0].clone()]
+    };
+    let steps = s.doc().unwrap().history.undo.len();
+    let r = s.execute("fontView.setCell", &json!({"glyphs": ["one", "two"], "column": "components", "text": "A, acutecomb"})).unwrap();
+    assert_eq!(r["changed"], true);
+    assert_eq!(cells(&mut s), [json!("A, acutecomb"), json!("A, acutecomb")]);
+    assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1);
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(cells(&mut s), [json!(""), json!("")], "one undo takes both back");
+}
+
+#[test]
+fn a_side_bearing_just_below_zero_shows_as_zero() {
+    let mut a = glyph("a", Some(300.0), None);
+    a.layers[0].shapes = vec![Shape::Path(Path::rect(-0.4, 0.0, 300.4, 700.0))];
+    let mut s = session(font(vec![a]));
+    let r = s.execute("fontView.listRows", &json!({"columns": ["lsb", "rsb"]})).unwrap();
+    assert_eq!(r["rows"][0]["cells"], json!(["0", "0"]));
+}

@@ -44,6 +44,8 @@ fn list_glyphs_reads_cids_font_dicts_and_name_patterns() {
     }
     let one = run(&mut s, "font.listGlyphs", json!({ "columns": ["name"], "glyphs": "cid2", "excludeGlyphs": "re:.*" }));
     assert!(listed(&one, "name").is_empty(), "every glyph but .notdef is excluded, and .notdef was not chosen");
+    let overlapping = run(&mut s, "font.listGlyphs", json!({ "columns": ["name"], "glyphs": "/3-4,/2-5,cid3,/2-3,B" }));
+    assert_eq!(listed(&overlapping, "name"), [json!("A"), json!("B"), json!("C"), json!("D")], "each glyph once: {overlapping}");
     for bad in ["/x", "/9999", "re:(", "/5-2"] {
         assert!(s.execute("font.listGlyphs", &json!({ "glyphs": bad })).is_err(), "{bad}");
     }
@@ -68,4 +70,20 @@ fn report_metrics_compiles_a_source_in_memory() {
     assert_eq!(r["glyphs"][0]["advance"], json!(600.0));
     assert!(s.execute("font.reportMetrics", &json!({ "font": path, "face": 1 })).is_err(), "a source has no faces");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Only .notdef cannot be excluded: the first glyph of a font without one can.
+#[test]
+fn the_first_glyph_of_a_font_without_notdef_can_be_excluded() {
+    let mut s = Session::with_document();
+    let kept = run(&mut s, "font.listGlyphs", json!({ "columns": ["name"], "excludeGlyphs": "*" }));
+    assert_eq!(listed(&kept, "name"), [json!(".notdef")]);
+    s.edit("fixture", |f| {
+        f.glyphs.retain(|g| g.name != ".notdef");
+        Ok(())
+    })
+    .unwrap();
+    let all = listed(&run(&mut s, "font.listGlyphs", json!({ "columns": ["name"] })), "name");
+    let rest = listed(&run(&mut s, "font.listGlyphs", json!({ "columns": ["name"], "excludeGlyphs": [all[0]] })), "name");
+    assert_eq!(rest, all[1..]);
 }

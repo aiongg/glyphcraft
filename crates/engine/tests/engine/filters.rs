@@ -236,3 +236,32 @@ fn repeat_last_filter_takes_the_current_node_selection() {
     assert!(b.contains(&(100.0, 0.0)) && b.contains(&(0.0, 100.0)), "{b:?}");
     assert!(!b.contains(&(0.0, 0.0)) && !b.contains(&(100.0, 100.0)), "{b:?}");
 }
+
+/// A selection that holds a handle only has no corner: nothing is rounded, not every corner.
+#[test]
+fn round_corners_leaves_a_layer_whose_selection_has_no_corner() {
+    let mut s = fixture();
+    let nodes = json!([
+        {"x": 0, "y": 0}, {"x": 200, "y": 0}, {"x": 200, "y": 100, "type": "offcurve"}, {"x": 100, "y": 200, "type": "offcurve"},
+        {"x": 0, "y": 200, "type": "curve"},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": nodes}));
+    let nodes = shapes(&mut s, "C")[0]["nodes"].clone();
+    let handle = nodes.as_array().unwrap().iter().position(|n| n["type"] == "offcurve").unwrap();
+    let before = font(&s);
+    let v = run(&mut s, "filter.roundCorners", json!({"glyph": "C", "radius": 10, "points": [[0, handle]]}));
+    assert_eq!(font(&s), before, "{v}");
+    assert_eq!(v["glyphs"], json!([]));
+    assert_eq!(v["skipped"][0]["glyph"], "C", "{v}");
+}
+
+/// Repeating a filter.apply of a filter that changes whole layers drops the node selection, as repeating its command does.
+#[test]
+fn repeat_drops_the_selection_for_an_applied_filter_that_takes_none() {
+    let mut s = fixture();
+    let args = json!({"horizontal": 10, "vertical": 10});
+    run(&mut s, "filter.apply", json!({"glyph": "A", "filter": "OffsetCurve", "args": args}));
+    let v = run(&mut s, "filter.repeatLastFilter", json!({"glyph": "B", "points": [[0, 0]]}));
+    assert_eq!(v["glyphs"], json!(["B"]), "{v}");
+    assert!(v["repeated"]["params"].get("points").is_none(), "{v}");
+}

@@ -412,8 +412,8 @@ fn with_written_layer(p: &Params, doc: &crate::DocState, name: &str, format: cra
                 }
                 None => target.layers.push(layer),
             }
-            written += 1;
         }
+        written += 1;
     }
     Ok((font, json!({"name": wanted, "glyphs": written, "skipped": skipped})))
 }
@@ -639,6 +639,15 @@ fn without_stray_handles(font: &Font) -> Result<(Option<Font>, Option<Value>)> {
     Ok((Some(out), Some(loss)))
 }
 
+/// `path`, spelled as the document spells its own file when it names that file another way (`sub/../Font.glyphs`, a link),
+/// so that a save there is checked and kept as a save of the document's own file.
+fn own_spelling(s: &Session, path: std::path::PathBuf) -> std::path::PathBuf {
+    match s.active().and_then(|d| d.path.as_ref()) {
+        Some(own) if super::file_io::resolved(own) == super::file_io::resolved(&path) => own.clone(),
+        _ => path,
+    }
+}
+
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::io::SaveFormat;
     let p = Params::new("file.save", p)?;
@@ -652,7 +661,7 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
         Some(path) => {
             let path = std::path::PathBuf::from(path);
             let format = SaveFormat::of_path(&path).unwrap_or(SaveFormat::Native);
-            (path, format)
+            (own_spelling(s, path), format)
         }
         None => {
             let doc = s.doc()?;
@@ -693,6 +702,7 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
             doc.saved = font;
         }
     }
+    let path = own_spelling(s, path);
     write_document(s, &p, path, format, version)
 }
 
@@ -706,11 +716,13 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let masters: Vec<String> = match p.get("masters") {
         None => font.masters.iter().map(|m| m.id.clone()).collect(),
         Some(Value::Array(ids)) => {
-            let mut out = Vec::new();
+            let mut out: Vec<String> = Vec::new();
             for id in ids {
                 let id = id.as_str().ok_or_else(|| p.bad("`masters` must be a list of master ids"))?;
                 font.master(id)?;
-                out.push(id.to_string());
+                if !out.iter().any(|o| o == id) {
+                    out.push(id.to_string());
+                }
             }
             out
         }

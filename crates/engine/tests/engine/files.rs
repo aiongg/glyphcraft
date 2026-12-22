@@ -104,6 +104,28 @@ fn a_file_changed_on_disk_is_not_overwritten_without_force() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The document's own file under another spelling is still its own file.
+#[test]
+fn a_save_under_another_spelling_of_the_file_sees_that_it_changed_on_disk() {
+    let dir = temp("stamp-spelling");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let path = dir.join("Test.glyphs");
+    std::fs::write(&path, V3).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let theirs = format!("{V3}\n");
+    std::fs::write(&path, &theirs).unwrap();
+    let spelled = dir.join("sub").join("..").join("Test.glyphs");
+    for id in ["file.save", "file.saveAs"] {
+        let err = s.execute(id, &json!({ "path": spelled })).unwrap_err().to_string();
+        assert!(err.contains("changed on disk"), "{id}: {err}");
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs, "the other program's version is untouched");
+    run(&mut s, "file.save", json!({ "path": spelled, "force": true }));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), V3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_package_rewrites_only_what_changed() {
     let dir = temp("package");
@@ -506,6 +528,24 @@ fn a_designspace_saves_its_ufos_and_comes_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
+#[test]
+fn a_save_into_another_layer_counts_glyphs() {
+    let dir = temp("layer-count");
+    let single = dir.join("Duo.glyphs");
+    std::fs::write(&single, two_masters()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    let ds = dir.join("Duo.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    let glyphs = s.font().unwrap().glyphs.len();
+    let saved = run(&mut s, "file.save", json!({ "layer": "drafts" }));
+    assert_eq!(saved["layer"], json!({ "name": "drafts", "glyphs": glyphs, "skipped": 0 }), "{saved}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn masters_export_as_ufos() {
     let dir = temp("export-ufo");
@@ -519,6 +559,8 @@ fn masters_export_as_ufos() {
     assert!(std::fs::read_to_string(dir.join("ufo/TestSans-Bold.ufo/glyphs/A_.glif")).unwrap().contains("width=\"700\""));
     let one = run(&mut s, "file.exportUfo", json!({ "destination": dir.join("one"), "masters": ["m01"] }));
     assert_eq!(one["files"].as_array().unwrap().len(), 1);
+    let twice = run(&mut s, "file.exportUfo", json!({ "destination": dir.join("twice"), "masters": ["m01", "m01"] }));
+    assert_eq!(twice["files"].as_array().unwrap().len(), 1, "a master named twice is written once: {twice}");
     assert!(s.execute("file.exportUfo", &json!({ "destination": dir.join("x"), "masters": ["nope"] })).is_err());
     // The document keeps its own file and format.
     assert_eq!(s.doc().unwrap().path.as_deref(), Some(single.as_path()));

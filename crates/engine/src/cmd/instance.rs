@@ -100,6 +100,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         (Some("ufo"), _) => return Err(p.bad("`to: \"ufo\"` applies to sources only")),
         (Some(other), _) => return Err(p.bad(format!("`to` must be \"same\", \"ttf\" or \"otf\", got \"{other}\""))),
     };
+    file_io::check_in_place(&input, &req)?;
     let font = glyphcraft_tables::read(&input.bytes, face)?;
     let remove_overlaps = p.bool_or("removeOverlaps", false)?;
     let ignore_overlap_errors = p.bool_or("ignoreOverlapErrors", false)?;
@@ -318,7 +319,7 @@ fn named_path(input: &Path, req: &OutputRequest, named: &NamedInstance, extensio
     let ext = extension.map(str::to_string).or_else(|| input.extension().map(|e| e.to_string_lossy().into_owned())).unwrap_or_else(|| "ttf".into());
     let dir = req.output_dir.clone().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = dir.join(format!("{base}.{ext}"));
-    if path == input {
+    if file_io::resolved(&path) == file_io::resolved(input) {
         return Err(EngineError::Io(format!("the output {} would replace the input: give outputDir", path.display())));
     }
     Ok(path)

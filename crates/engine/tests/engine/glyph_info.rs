@@ -124,6 +124,7 @@ fn rename_refuses_when_a_locked_glyph_uses_the_glyph() {
     let mut s = built("part");
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
     assert!(refused(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece"})).contains("locked"));
+    assert!(refused(&mut s, "glyph.rename", json!({"glyph": "part", "newName": "piece", "dryRun": true})).contains("locked"));
     // A locked glyph itself may be renamed.
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["C"], "locked": true}));
     run(&mut s, "glyph.rename", json!({"glyph": "C", "newName": "C.alt"}));
