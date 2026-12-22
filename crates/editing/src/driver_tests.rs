@@ -590,6 +590,12 @@ fn the_select_tool_drags_nudges_and_deletes_a_placed_image() {
     assert_eq!(image(&mut s)["x"], 0.0, "the drag is one undo step");
     run(&mut s, "edit.redo", json!({}));
 
+    // Between the press and the release the gesture is unfinished.
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 170.0, 50.0)]));
+    assert_eq!(reply["busy"], true, "{reply}");
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("up", 170.0, 50.0)]));
+    assert_eq!(reply["busy"], false, "{reply}");
+
     let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowUp"}));
     assert_eq!(reply["errors"], json!([]), "{reply}");
     assert_eq!(image(&mut s)["y"], 1.0);
