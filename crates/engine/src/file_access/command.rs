@@ -29,6 +29,16 @@ pub const INDIRECT_COMMANDS: &[&str] = &[
     "url.show",
 ];
 
+/// The command that lists and opens the copies of unsaved work an earlier run left. The copies lie
+/// in the app's own folder and carry the paths of the files they came from.
+const RECOVER_COMMAND: &str = "app.recoverDocuments";
+
+/// Whether roots refuse command `id` whatever its parameters, so a list of the commands an agent
+/// can run leaves it out.
+pub fn always_refused(id: &str) -> bool {
+    id == RECOVER_COMMAND || INDIRECT_COMMANDS.contains(&id)
+}
+
 /// Where a command writes, or what it reads, without a parameter naming the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Implicit {
@@ -54,6 +64,9 @@ fn implicit_place(id: &str, params: &Value) -> Option<Implicit> {
         "project.export" => Some(Implicit::ProjectExports),
         "font.features.listSnippets" | "font.features.insertSnippet" if !given("folder") => Some(Implicit::SnippetFolder(Access::Read)),
         "font.features.showSnippetFolder" if !given("folder") => Some(Implicit::SnippetFolder(Access::Write)),
+        RECOVER_COMMAND => Some(Implicit::Hidden(
+            "lists and opens copies of unsaved work that lie outside the automation roots; the person at the computer answers for them",
+        )),
         "script.saveActionSet" if !given("path") => Some(Implicit::Hidden("writes into the Macros folder without `path`; give `path`")),
         "script.recordMacro" if given("name") => Some(Implicit::Hidden(
             "writes the recording into the Macros folder when `name` is given; stop without `name` and save the steps with script.saveActionSet and `path`",
@@ -371,6 +384,15 @@ mod tests {
     }
 
     #[test]
+    fn commands_refused_whatever_their_parameters() {
+        for id in INDIRECT_COMMANDS.iter().copied().chain([RECOVER_COMMAND]) {
+            assert!(always_refused(id) && crate::cmd::registry::find(id).is_some(), "{id}");
+        }
+        // Refused only without `path`.
+        assert!(!always_refused("script.saveActionSet"));
+    }
+
+    #[test]
     fn hidden_places_are_named() {
         assert_eq!(implicit_place("file.save", &json!({})), Some(Implicit::Documents));
         assert_eq!(implicit_place("file.save", &json!({"path": "x"})), None);
@@ -381,6 +403,7 @@ mod tests {
         assert!(matches!(implicit_place("script.saveActionSet", &json!({"name": "m"})), Some(Implicit::Hidden(_))));
         assert!(matches!(implicit_place("script.recordMacro", &json!({"action": "stop", "name": "m"})), Some(Implicit::Hidden(_))));
         assert_eq!(implicit_place("script.recordMacro", &json!({"action": "stop"})), None);
+        assert!(matches!(implicit_place("app.recoverDocuments", &json!({})), Some(Implicit::Hidden(_))));
         assert_eq!(implicit_place("font.features.listSnippets", &json!({})), Some(Implicit::SnippetFolder(Access::Read)));
         assert_eq!(implicit_place("font.features.showSnippetFolder", &json!({})), Some(Implicit::SnippetFolder(Access::Write)));
         assert_eq!(implicit_place("font.features.insertSnippet", &json!({"folder": "/x"})), None);

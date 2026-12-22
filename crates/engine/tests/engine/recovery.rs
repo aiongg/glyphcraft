@@ -280,6 +280,46 @@ fn a_recovered_document_adopts_its_copy_and_keeps_its_file_safe() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// While automation roots are in force the copies are neither listed nor answered for, alone or in a batch, and the
+/// refusal names no path. The copies stay, and without roots they are offered as before.
+#[test]
+fn copies_are_refused_to_a_confined_agent() {
+    use glyphcraft_engine::file_access::{AutomationRoots, confine};
+
+    let dir = folder("confined");
+    let inside = std::env::temp_dir().join(format!("glyphcraft-engine-recovery-roots-{}", std::process::id()));
+    std::fs::create_dir_all(&inside).unwrap();
+    std::fs::create_dir_all(&dir).unwrap();
+    let copy = dir.join("doc-x-1.glyphcraft");
+    std::fs::write(&copy, recovery::encode(&edited("recoveredGlyph").active().unwrap().font).unwrap()).unwrap();
+    let original = dir.join("Secret.glyphcraft");
+    std::fs::write(
+        dir.join("doc-x-1.json"),
+        serde_json::to_vec(&json!({"name": "Work", "original": original, "extension": "glyphcraft", "revision": 1})).unwrap(),
+    )
+    .unwrap();
+    let mut s = Session::new();
+    s.recovery_start(Some(Box::new(Copies::at(&dir).unwrap())));
+    let roots = AutomationRoots::new(Some(&inside), Some(&inside)).unwrap().unwrap();
+    let documents = s.documents().len();
+    confine(Some(&roots), || {
+        for params in [json!({}), json!({"answer": "recover"}), json!({"key": "doc-x-1", "answer": "discard"}), json!({"answer": "later"})] {
+            let batch = json!({"steps": [{"command": "app.recoverDocuments", "params": params}]});
+            for refused in [s.execute("app.recoverDocuments", &params), s.execute("command.batch", &batch)] {
+                let e = refused.unwrap_err().to_string();
+                assert!(e.contains("confined"), "{e}");
+                assert!(!e.contains("Secret") && !e.contains("Work") && !e.contains(&*dir.to_string_lossy()), "{e}");
+            }
+        }
+    });
+    assert_eq!(s.documents().len(), documents, "nothing opened");
+    assert!(copy.exists(), "nothing was removed");
+    assert_eq!(pending(&mut s)[0]["original"].as_str(), original.to_str());
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&inside);
+}
+
 /// A project with unsaved changes is copied like a font; the next run is offered it and opens it equal, carrying the
 /// file it came from, and saving or closing takes the copy away.
 #[test]
