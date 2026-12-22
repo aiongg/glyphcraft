@@ -171,6 +171,23 @@ impl Graph {
         Some((q - from).normalize())
     }
 
+    /// How far the segment that ends at `id` reaches from it: the largest distance of its start and
+    /// off-curve nodes.
+    pub fn room_in(&self, id: usize) -> Option<f64> {
+        let g = self.nodes.get(id)?;
+        let from = self.nodes.get(g.pred?)?.r.node.point;
+        let to = g.r.node.point;
+        Some(g.r.ctrl.iter().map(|c| c.point).chain(std::iter::once(from)).map(|q| q.distance(to)).fold(0.0, f64::max))
+    }
+
+    /// How far the segment that starts at `id` reaches from it.
+    pub fn room_out(&self, id: usize) -> Option<f64> {
+        let g = self.nodes.get(id)?;
+        let next = self.nodes.get(g.succ?)?;
+        let from = g.r.node.point;
+        Some(next.r.ctrl.iter().map(|c| c.point).chain(std::iter::once(next.r.node.point)).map(|q| q.distance(from)).fold(0.0, f64::max))
+    }
+
     /// The paths through the live nodes, each with the smallest key among its nodes. Open paths
     /// start at a node nothing leads to; closed ones start at their node with the smallest key.
     /// Segments of zero length are merged away, except curves between two input nodes, and slivers of no area and open paths of
