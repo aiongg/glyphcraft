@@ -2142,6 +2142,9 @@ Engine command: `outlines.roundCoordinates`.
 
 Converts cubic curves to quadratic splines within an error bound, in sources (UFO in place or to a new UFO) or in a font. With --interpolatable several masters are converted together so that every master gets the same number of points per segment.
 
+- With `--interpolatable` a glyph whose masters have different contours or nodes fails the run, which names every such glyph; `--ignore-errors` leaves those glyphs as they are. Masters in which the glyph has no contours do not count.
+- A UFO of which every glyph was converted says so in its `lib`, under the key cu2qu uses (`com.github.googlei18n.cu2qu.curve_type`). When all inputs say so they are copied: their curves are not converted and their contours not reversed a second time. `outlines to-cubic` removes the key.
+
 ```
 glyphcraft-cli outlines to-quadratic INPUT... [--max-error EM] [--mixed] [--interpolatable] [--keep-direction] [-o OUT | --output-dir DIR]
 ```

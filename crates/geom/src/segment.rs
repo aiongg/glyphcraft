@@ -103,14 +103,11 @@ impl Piece {
         found.0.is_finite().then_some(found)
     }
 
-    /// The piece cut at `t` (clamped to 0..1) into the part before and the part after.
+    /// The piece cut at `t` (clamped to 0..1) into the part before and the part after. The parts
+    /// start and end exactly where the piece does.
     pub fn split(&self, t: f64) -> (Piece, Piece) {
         let t = if t.is_finite() { t.clamp(0.0, 1.0) } else { 0.5 };
-        match self {
-            Piece::Line(l) => (Piece::Line(l.subsegment(0.0..t)), Piece::Line(l.subsegment(t..1.0))),
-            Piece::Quad(q) => (Piece::Quad(q.subsegment(0.0..t)), Piece::Quad(q.subsegment(t..1.0))),
-            Piece::Cubic(c) => (Piece::Cubic(c.subsegment(0.0..t)), Piece::Cubic(c.subsegment(t..1.0))),
-        }
+        (crate::crossings::subpiece(self, 0.0, t), crate::crossings::subpiece(self, t, 1.0))
     }
 
     /// The parameters strictly inside the piece where its tangent is horizontal or vertical,
