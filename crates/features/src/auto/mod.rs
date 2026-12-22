@@ -352,7 +352,7 @@ const FEATURE_ORDER: &[&str] = &[
     "aalt", "ccmp", "locl", "nukt", "akhn", "rphf", "rkrf", "pref", "blwf", "half", "vatu", "cjct", "pres", "abvs", "blws", "psts", "subs", "sinf",
     "sups", "numr", "dnom", "frac", "afrc", "ordn", "lnum", "pnum", "tnum", "onum", "case", "init", "medi", "med2", "fina", "fin2", "fin3", "dlig",
     "liga", "hlig", "rlig", "c2sc", "smcp", "c2pc", "pcap", "hist", "titl", "swsh", "ornm", "salt", "ssXX", "cvXX", "ital", "fwid", "hwid", "pwid",
-    "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vrt2", "cpsp",
+    "qwid", "twid", "hkna", "vkna", "pkna", "hojo", "ruby", "vert", "vrt2", "cpsp",
 ];
 
 /// Where `name` sorts among the entries Update adds; names outside the order sort last, in the

@@ -365,6 +365,7 @@ against the reference's output.
 | `ruby` | Ruby Notation Forms | Glyphs ending in `.ruby`. | Single substitutions from the base glyph to the `.ruby` form †. | yes |
 | `twid` | Third Widths | Glyphs ending in `.thirdwidth`. | Single substitutions from the base glyph to the third-width form †. | yes |
 | `vkna` | Vertical Kana Alternates | Katakana or Hiragana glyphs ending in `.vert`. | Single substitutions from the kana to the `.vert` form †. | yes |
+| `vert` | Vertical Alternates | Glyphs ending in `.vert`. | The rules of `vrt2`. The handbook lists `vrt2` only; HarfBuzz and the shapers ported from it turn on `vert` for vertical text and never `vrt2`, so without this feature they keep the horizontal forms. | yes |
 | `vrt2` | Vertical Alternates and Rotation | Glyphs ending in `.vert`. | Single substitutions from the base glyph to the `.vert` form †. | yes |
 | `abvs` | Above-base Substitutions | Certain pairings of a base with a mark, in the scripts of South Asia. | Ligature rules `sub X M by L;` for each unencoded glyph whose production name (`uni0C950CBF`) spells a letter and a sign with a `_top` anchor; the halant and nukta are left to their own features. The pairing rule is ours. | yes |
 | `akhn` | Akhands | South Asian scripts only: a particular group of letters and ligatures (the classic akhand conjuncts). | Ligature rules of consonant, halant, consonant onto the akhand glyph †. | yes |
