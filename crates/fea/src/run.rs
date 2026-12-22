@@ -599,10 +599,14 @@ fn summarize(out: &mut Vec<FeatureSummary>, table: LayoutTable, scripts: &Script
     }
 }
 
+/// fea-rs's warning of a FontRevision without three decimals; [`crate::advice`] gives it with the value.
+const REVISION_DECIMALS: &str = "version number should have exactly three decimal places";
+
 /// fea-rs's messages with the path of the file each is in.
 fn convert(tree: &ParseTree, set: &DiagnosticSet, max: usize) -> Vec<Diagnostic> {
     set.diagnostics()
         .iter()
+        .filter(|d| d.text() != REVISION_DECIMALS)
         .take(max)
         .map(|d| {
             let file = tree.get_source(d.message.file).map(|s| s.path().to_string_lossy().into_owned()).unwrap_or_default();
