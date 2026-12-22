@@ -324,9 +324,13 @@ impl OutputRequest {
             }
         }
         if let Some(bump) = self.bump {
-            let (major, minor) = bumped(font.version_major, font.version_minor, bump);
-            out.version_major = major;
-            out.version_minor = minor;
+            // A project compile takes its version from the feature code's FontRevision.
+            let in_code = super::compile_project::requested(p) && bump_font_revision(&mut out, bump, warnings);
+            if !in_code {
+                let (major, minor) = bumped(font.version_major, font.version_minor, bump);
+                out.version_major = major;
+                out.version_minor = minor;
+            }
         }
         Ok(Some(out))
     }
@@ -536,6 +540,58 @@ fn bumped(major: u16, minor: u16, bump: Bump) -> (u16, u16) {
     }
 }
 
+/// Largest major version a `head` table's FontRevision holds.
+const MAX_REVISION: u16 = 32_767;
+
+/// Changes each `FontRevision` statement of the feature code by `bump`, as the reference's `-rev`
+/// option does; `false` when the code has none. A version past [`MAX_REVISION`] is not written,
+/// with a warning.
+fn bump_font_revision(font: &mut Font, bump: Bump, warnings: &mut Vec<String>) -> bool {
+    let stated = |s: &glyphcraft_model::Snippet| !s.disabled && font_revision(&s.code, 0).is_some();
+    if !font.features.prefixes.iter().chain(&font.features.features).any(stated) {
+        return false;
+    }
+    let features = Arc::make_mut(&mut font.features);
+    for snippet in features.prefixes.iter_mut().chain(&mut features.features).filter(|s| !s.disabled) {
+        let mut from = 0;
+        while let Some((range, major, minor)) = font_revision(&snippet.code, from) {
+            let (major, minor) = bumped(major, minor, bump);
+            if major > MAX_REVISION || (major == MAX_REVISION && minor > 0) {
+                warnings.push(format!("the version {major}.{minor:03} is above {MAX_REVISION}.000, the highest a font holds: it was left as it is"));
+                return true;
+            }
+            let text = format!("{major}.{minor:03}");
+            from = range.start + text.len();
+            snippet.code.replace_range(range, &text);
+        }
+    }
+    true
+}
+
+/// The first `FontRevision` number of `code` at or after byte `from` that is not in a comment:
+/// where it stands, its major part and its decimals in thousandths.
+fn font_revision(code: &str, from: usize) -> Option<(std::ops::Range<usize>, u16, u16)> {
+    const KEYWORD: &str = "FontRevision";
+    let mut at = from;
+    loop {
+        let found = at + code.get(at..)?.find(KEYWORD)?;
+        at = found + KEYWORD.len();
+        let line = code.get(..found)?.rsplit(['\n', '\r']).next().unwrap_or_default();
+        let rest = code.get(at..)?;
+        let number = rest.trim_start();
+        if line.contains('#') || number.len() == rest.len() {
+            continue;
+        }
+        let start = at + (rest.len() - number.len());
+        let length = number.bytes().take_while(|b| b.is_ascii_digit() || *b == b'.').count();
+        let Some((major, minor)) = number.get(..length)?.split_once('.') else { continue };
+        let thousandths = minor.get(..3).map_or_else(|| format!("{minor:0<3}"), str::to_string);
+        if let (Ok(major), Ok(minor)) = (major.parse(), thousandths.parse()) {
+            return Some((start..start + length, major, minor));
+        }
+    }
+}
+
 /// The tags at `key`, each once.
 fn tags(p: &Params, key: &str) -> Result<Vec<Tag>> {
     let Some(list) = p.opt_strings(key)? else { return Ok(Vec::new()) };
@@ -637,6 +693,17 @@ fn glyph_data(p: &Params, s: &Session, paths: &[&str], notes: &mut Vec<String>) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_font_revision_is_found_outside_comments() {
+        let code = "# FontRevision 9.000;\ntable head {\n\tFontRevision  1.02;\n} head;";
+        let (range, major, minor) = font_revision(code, 0).unwrap();
+        assert_eq!((code.get(range.clone()), major, minor), (Some("1.02"), 1, 20));
+        assert_eq!(font_revision(code, range.end), None);
+        for none in ["", "FontRevision", "FontRevision ;", "FontRevision 1;", "FontRevision1.0;", "FontRevision 1.2.3;", "FontRevision é"] {
+            assert_eq!(font_revision(none, 0), None, "{none}");
+        }
+    }
 
     #[test]
     fn a_bumped_version_carries_into_the_major_part() {

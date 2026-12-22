@@ -24,7 +24,8 @@
 //! CID n, with one sub-font named after the font that holds the font's hinting values, and
 //! the CFF build is the one above. makeotf converts the finished font with its `tx` and
 //! `mergefonts` tools (`python/afdko/convertfonttocid.py`); building the table CID-keyed gives
-//! the same glyph order and sub-font.
+//! the same glyph order. The `FDDict` and `GlyphSet` blocks of a project compile's `fontinfo` file
+//! give a converted font one sub-font per set ([`fddict`]).
 //!
 //! The CMap options and the script heuristic follow AFDKO's `python/afdko/makeotf.py` 5.0.1
 //! (Apache-2.0, see `NOTICE`).
@@ -35,6 +36,7 @@
 //! instead.
 
 pub mod cmap;
+mod fddict;
 pub mod uvs;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -81,11 +83,14 @@ pub struct CidOptions {
     /// Adobe-Identity-0): CID n for glyph n and one sub-font with the font's hinting values. A
     /// font with its own collection keeps it.
     pub convert: Option<Ros>,
+    /// A `fontinfo` file whose `FDDict` and `GlyphSet` blocks give the sub-fonts of a font made
+    /// CID-keyed by [`CidOptions::convert`] ([`fddict`]); read by a project compile.
+    pub fontinfo: Option<String>,
 }
 
 impl CidOptions {
     fn is_empty(&self) -> bool {
-        *self == CidOptions { uvs: self.uvs.clone(), ..CidOptions::default() }
+        *self == CidOptions { uvs: self.uvs.clone(), fontinfo: self.fontinfo.clone(), ..CidOptions::default() }
     }
 }
 
@@ -101,9 +106,23 @@ pub(crate) struct CidPlan {
     /// Name and stored `PrivateDict` of each sub-font; empty: one sub-font named after the font.
     subfonts: Vec<(String, Option<Dict>)>,
     mac: Option<MacPlan>,
+    /// The font has no collection of its own: [`CidOptions::convert`] made it CID-keyed.
+    converted: bool,
+    /// [`CidOptions::fontinfo`] of a converted font.
+    fontinfo: Option<String>,
 }
 
 impl CidPlan {
+    /// Whether the source is name-keyed and only the table is written CID-keyed.
+    pub(crate) fn converted(&self) -> bool {
+        self.converted
+    }
+
+    /// Leaves out the Macintosh subtable of the plan, for a build that writes another one.
+    pub(crate) fn without_mac(&mut self) {
+        self.mac = None;
+    }
+
     /// The script id of the Macintosh subtable; `None` when the font gets none.
     pub(crate) fn mac_script(&self) -> Option<u16> {
         self.mac.as_ref().map(|m| m.script)
@@ -281,6 +300,7 @@ pub(crate) fn plan(
         warnings.push(format!("the font is CID-keyed as {} already, so it is not made CID-keyed as {}", own.text(), asked.text()));
     }
     let mut from_param = false;
+    let converted = stored.is_none() && param.is_none();
     let mut state = match (stored, param) {
         (Some(mut state), Some(ros)) => {
             if state.ros != ros {
@@ -433,7 +453,16 @@ pub(crate) fn plan(
             Some(MacPlan { script, language: options.mac_language.unwrap_or(0), codes: BTreeMap::new(), lead_bytes: BTreeSet::new() })
         }
     };
-    let plan = CidPlan { ros: state.ros.clone(), font_name: state.font_name.clone(), cids, fds, subfonts, mac };
+    let plan = CidPlan {
+        ros: state.ros.clone(),
+        font_name: state.font_name.clone(),
+        cids,
+        fds,
+        subfonts,
+        mac,
+        converted,
+        fontinfo: options.fontinfo.clone().filter(|_| converted),
+    };
     Ok((glyphs, Some(plan)))
 }
 
@@ -511,6 +540,7 @@ pub(crate) fn build(
     info: &Info,
     order: &[ResolvedGlyph],
     outlines: &[Prepared],
+    names: &[String],
     synthesised_notdef: bool,
     hinting: &HintingOptions,
     two_decimals: bool,
@@ -527,7 +557,13 @@ pub(crate) fn build(
     let ps_name = crate::cff::font_name(info, warnings);
     let name = plan.font_name.clone().unwrap_or_else(|| ps_name.clone());
     let mut font_dicts = Vec::with_capacity(plan.subfonts.len().max(1));
-    if plan.subfonts.is_empty() {
+    let split = match &plan.fontinfo {
+        Some(text) => fddict::split(text, &name, &font_private, outlines, names)?,
+        None => None,
+    };
+    if let Some(split) = &split {
+        font_dicts.extend(split.dicts.iter().cloned());
+    } else if plan.subfonts.is_empty() {
         font_dicts.push(cff::cid::FontDict { name: name.clone(), private: font_private.clone(), widths: Widths::Optimise });
     }
     for (sub, dict) in &plan.subfonts {
@@ -569,6 +605,7 @@ pub(crate) fn build(
         };
         // A colour layer's glyph is made after the CID stage: it goes with its source glyph.
         let planned = plan.fds.get(&g.name).or_else(|| made_from(&g.name).and_then(|parent| plan.fds.get(parent)));
+        let planned = split.as_ref().and_then(|s| s.fds.get(gid)).or(planned);
         let fd = planned.copied().filter(|fd| *fd < font_dicts.len()).unwrap_or(0);
         let hints = match (source, &settings) {
             (Some(source), Some(settings)) if !hinting.strip => {
@@ -588,11 +625,26 @@ pub(crate) fn build(
         warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.glyph.name.as_str(), cff_hints::is_unhinted(&g.glyph)))));
     }
     let supplement = i64::from(plan.ros.supplement);
+    let mut top = crate::cff::top_dict(font, info, project, warnings);
+    if project.is_some() && plan.converted {
+        // As convertfonttocid.py copies the strings: one notice, a weight, no version.
+        top.version = None;
+        top.notice = top.copyright.take().or(top.notice.take());
+        top.weight.get_or_insert_with(|| "Regular".into());
+    }
+    let version = project.and_then(|p| {
+        if plan.converted {
+            p.version.as_deref()?.parse::<f64>().ok()
+        } else {
+            p.cid_version.map(|(major, minor)| f64::from(major) + f64::from(minor) / 1000.0)
+        }
+    });
     let cid_font = cff::cid::CidFont {
         name,
-        top: crate::cff::top_dict(font, info, project, warnings),
+        top,
         ros: cff::cid::Ros { registry: plan.ros.registry.clone(), ordering: plan.ros.ordering.clone(), supplement },
         cid_count: None,
+        version: version.map(|v: f64| if v.fract() == 0.0 { Number::Int(v as i64) } else { Number::Real(v) }),
         font_dicts,
         glyphs,
         round_tolerance: if two_decimals { 0.0 } else { rounding.tolerance() },

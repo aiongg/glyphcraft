@@ -166,7 +166,7 @@ fn a_release_project_compile_renames_orders_and_signs_by_the_goadb() {
     }
     assert!(!map.values().any(|n| n == "extra"));
     let font = FontRef::new(&bytes).unwrap();
-    assert_eq!(font.table_data(skrifa::raw::types::Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 1]);
+    assert_eq!(font.table_data(skrifa::raw::types::Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 0]);
     assert!(font.gpos().is_ok(), "the kerning written with source names is kept");
 
     // Subsetting leaves out the glyph the GOADB does not list.

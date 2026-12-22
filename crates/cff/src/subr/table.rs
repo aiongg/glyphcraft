@@ -469,6 +469,7 @@ mod tests {
             top: crate::TopDict::default(),
             ros: Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 },
             cid_count: None,
+            version: None,
             font_dicts: (0..fds).map(dict).collect(),
             glyphs: vec![CidGlyph { cid: 0, fd: 0, glyph: crate::Glyph { name: ".notdef".into(), ..crate::Glyph::default() } }],
             round_tolerance: 0.5,
