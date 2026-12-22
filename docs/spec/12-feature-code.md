@@ -174,7 +174,7 @@ The reference accepts these additions to the AFDKO language. "Lowering" is what 
 |---|---|---|---|---|
 | `delete g;` / `del g;` | Remove every `g` | `sub g by NULL;` | no | `featureCode.delete`, `.deleteLowering` |
 | `delete g' ctx;` | Remove `g` in context | `sub g' ctx by NULL;` | no | `featureCode.deleteContextual` |
-| `standalone lookup n { } n;` inside a feature | Define a lookup at this position in lookup order without registering it in the feature | close the feature block, define the lookup at top level, reopen the feature with its script, language and lookupflag statements repeated | no | `featureCode.standaloneLookup`, `.standaloneRedundant`, `.standaloneLowering` |
+| `standalone lookup n { } n;` inside a feature | Define a lookup at this position in lookup order without registering it in the feature | close the feature block, define the lookup at top level, reopen the feature with its script, language and lookupflag statements repeated; with a `condition` in the feature, or a later `language` that inherits earlier rules, move the lookup before the feature block | no | `featureCode.standaloneLookup`, `.standaloneRedundant`, `.standaloneLowering` |
 | `lookup n { ... };` | Closing name omitted | add the name | no | `featureCode.optionalLookupEndName` |
 | `language A B C;` | Rules that follow apply to each language | repeat statement and rules per language, or pass through | yes | `featureCode.multipleLanguages`, `.multipleLanguagesCompiler` |
 | `sub @A by @B @C;` (also contextual) | One-to-many with classes paired by position; equal sizes, singletons repeat | expand to one rule per member, or pass through | yes (classes on both sides) | `featureCode.multipleSubstitutionClasses`, `.multipleSubstitutionSingletons` |
@@ -219,7 +219,7 @@ sub yen by yen.heavynarrow;
   (`featureCode.conditionScope`): a condition covers the rules after it up to the next
   `condition`, a bare `condition;` or the end of the feature block; it must stand in a feature
   block, outside any lookup block; its limits are internal coordinates, mapped to external ones,
-  and a missing limit is the axis's end. A static target keeps the rules of a condition that
+  and a missing limit, or one past the axis's end, is the axis's end. A static target keeps the rules of a condition that
   holds at its location and drops the others.
 
 ### Variable GPOS
@@ -509,7 +509,7 @@ specification v1.27.
 
 ### Compliance checklist
 
-177 constructs. fea-rs status from its sources and tests: 155 yes, 6 partial, 5 no,
+177 constructs. fea-rs status from its sources and tests: 153 yes, 8 partial, 5 no,
 11 unknown. Tick a box when GlyphCraft has a passing test for the construct.
 
 **Lexical structure**
@@ -536,7 +536,7 @@ specification v1.27.
 
 - [ ] `fea.glyphClass` — Bracketed glyph class · fea-rs: yes
 - [ ] `fea.glyphRange.letter` — Letter ranges · fea-rs: yes
-- [ ] `fea.glyphRange.numeric` — Numeric ranges · fea-rs: yes
+- [ ] `fea.glyphRange.numeric` — Numeric ranges · fea-rs: partial
 - [ ] `fea.glyphRange.cid` — CID ranges · fea-rs: yes
 - [ ] `fea.glyphRange.missingMembers` — Ranges skip missing glyphs · fea-rs: unknown
 - [ ] `fea.namedGlyphClass` — Named glyph class definition · fea-rs: yes
@@ -716,7 +716,7 @@ specification v1.27.
 - [ ] `fea.var.valueRecordDef` — Variable named value records · fea-rs: yes
 - [ ] `fea.var.anchorPerMetric` — Anchor with variable coordinates · fea-rs: yes
 - [ ] `fea.var.anchorPerLocation` — Anchor pairs per location · fea-rs: unknown
-- [ ] `fea.var.anchorDef` — Variable named anchors · fea-rs: yes
+- [ ] `fea.var.anchorDef` — Variable named anchors · fea-rs: partial
 - [ ] `fea.var.tableValues` — Variable table fields · fea-rs: partial
 - [ ] `fea.var.conditionset` — conditionset block · fea-rs: yes
 - [ ] `fea.var.variation` — variation block · fea-rs: yes
@@ -738,6 +738,8 @@ specification v1.27.
 | `fea.gpos8.inlineMark` | no | a parse error; feaLib refuses it too |
 | `fea.var.locationUnits` | partial | the unit suffix is optional and described as experimental; how a value without unit is read is for the caller's variation info to decide |
 | `fea.var.locationDef` | no | keyword not present |
+| `fea.glyphRange.numeric` | partial | the last member of the range is left out; GlyphCraft writes the members out |
+| `fea.var.anchorDef` | partial | parsed; a variable coordinate panics where the anchor is used; GlyphCraft writes the anchor out there |
 | `fea.var.tableValues` | partial | parsed; the validator rejects variable metrics in several table blocks as not yet supported |
 
 GlyphCraft compiles what the table lists from `fea.table.*` down to `fea.legacy.except`:

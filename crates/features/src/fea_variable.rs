@@ -25,8 +25,8 @@
 //!   `condition` statements becomes the block with its unconditional rules, then a
 //!   `conditionset` and `variation` blocks per region, overlapping regions split into
 //!   non-overlapping ones, most specific first. Condition limits are internal coordinates
-//!   mapped to external ones; a missing limit is the axis's end; an inverted range is dropped
-//!   with a warning. Condition sets are numbered across every call on one [`VariableSyntax`].
+//!   mapped to external ones; a missing limit, or one past the axis's end, is the axis's end; an
+//!   inverted range is dropped with a warning. Condition sets are numbered across every call on one [`VariableSyntax`].
 //! - [`LowerTarget::Static`]: each value is the variable scalar evaluated at the location;
 //!   each condition keeps or drops its rules by whether the location satisfies it (lower limit
 //!   inclusive, upper limit strict, as the handbook describes).
@@ -662,7 +662,7 @@ impl VariableSyntax {
                 out.write(&format!("feature {tag}{ext} {{\n"), head.clone());
                 out.copy_stripped(code, &base);
                 out.write(&format!("\n}} {tag};\n"), tail.clone());
-                self.variations(code, tag, &conditional, &whole, out)?;
+                self.variations(code, masked, tag, &conditional, &whole, out)?;
             }
         }
         Ok(())
@@ -672,6 +672,7 @@ impl VariableSyntax {
     fn variations(
         &mut self,
         code: &str,
+        masked: &str,
         tag: &str,
         conditional: &[(Vec<Limit>, Range<usize>, Range<usize>)],
         whole: &Range<usize>,
@@ -722,6 +723,9 @@ impl VariableSyntax {
             let at = ordered.iter().position(|(other, _)| box_within(&region, other)).unwrap_or(ordered.len());
             ordered.insert(at, (region, indices));
         }
+        // Rules may go into several blocks; a lookup they define is defined in the first only.
+        let lookups: Vec<Vec<LookupBlock>> = conditional.iter().map(|(_, _, range)| lookup_blocks(masked.as_bytes(), range.clone())).collect();
+        let mut written: BTreeSet<usize> = BTreeSet::new();
         for (i, (region, _)) in ordered.iter().enumerate() {
             let mut conditions: Vec<(String, f64, f64)> =
                 region.0.iter().filter_map(|s| self.axes.axes.get(s.axis).map(|a| (a.tag.clone(), s.min, s.max))).collect();
@@ -752,7 +756,10 @@ impl VariableSyntax {
             for index in merged {
                 let Some((_, statement, range)) = conditional.get(index) else { continue };
                 out.write(&format!("\nvariation {tag} {name} {{\n"), statement.clone());
-                out.copy_stripped(code, std::slice::from_ref(range));
+                match lookups.get(index).filter(|blocks| !blocks.is_empty()) {
+                    Some(blocks) if !written.insert(index) => out.copy_referring(code, range.clone(), blocks),
+                    _ => out.copy_stripped(code, std::slice::from_ref(range)),
+                }
                 out.write(&format!("\n}} {tag};\n"), statement.clone());
                 if out.text.len() > MAX_CODE_BYTES {
                     return Err(too_long());
@@ -796,8 +803,11 @@ impl VariableSyntax {
             limits.push(Limit {
                 axis,
                 tag: found.tag.clone(),
-                user_min: int_min.map_or(found.external.minimum, |v| user_coordinate(found, v)),
-                user_max: int_max.map_or(found.external.maximum, |v| user_coordinate(found, v)),
+                // The compiler refuses a bound past the axis's end, where nothing more is limited.
+                // A lower limit past the maximum (or an upper one below the minimum) stays, for the
+                // range to come out inverted.
+                user_min: int_min.map_or(found.external.minimum, |v| user_coordinate(found, v).max(found.external.minimum)),
+                user_max: int_max.map_or(found.external.maximum, |v| user_coordinate(found, v).min(found.external.maximum)),
                 int_min,
                 int_max,
             });
@@ -877,6 +887,17 @@ impl Out {
         self.map.push(start..self.text.len(), origin);
     }
 
+    /// `range` with each of the named lookup `blocks` in it written as a reference to the lookup.
+    fn copy_referring(&mut self, code: &str, range: Range<usize>, blocks: &[LookupBlock]) {
+        let mut at = range.start;
+        for block in blocks {
+            self.copy(code, at..block.whole.start);
+            self.write(&format!("lookup {};", code.get(block.name.clone()).unwrap_or("")), block.whole.clone());
+            at = block.whole.end;
+        }
+        self.copy(code, at..range.end);
+    }
+
     /// The ranges joined, white space trimmed from both ends of the whole.
     fn copy_stripped(&mut self, code: &str, ranges: &[Range<usize>]) {
         let text = |r: &Range<usize>| code.get(r.clone()).unwrap_or("");
@@ -931,8 +952,9 @@ fn mask(code: &str) -> String {
     out
 }
 
+/// The end of the line, or of the comment, at `from`: a line feed or a carriage return ends it.
 fn line_end(b: &[u8], from: usize) -> usize {
-    b.get(from..).and_then(|rest| rest.iter().position(|c| *c == b'\n')).map_or(b.len(), |n| from.saturating_add(n))
+    b.get(from..).and_then(|rest| rest.iter().position(|c| matches!(c, b'\n' | b'\r'))).map_or(b.len(), |n| from.saturating_add(n))
 }
 
 /// The end (after the closing quote) of a string starting at `from`, closed on the same line.
@@ -1182,6 +1204,60 @@ fn feature_start(m: &[u8], from: usize) -> Option<FeatureStart> {
         }
     }
     None
+}
+
+/// A `lookup name { … } name;` block: all of it, and its name.
+struct LookupBlock {
+    whole: Range<usize>,
+    name: Range<usize>,
+}
+
+/// The named lookup blocks in `range` of the masked text, in order.
+fn lookup_blocks(m: &[u8], range: Range<usize>) -> Vec<LookupBlock> {
+    const WORD: &[u8] = b"lookup";
+    let name_end = |mut i: usize| {
+        while m.get(i).is_some_and(|c| !c.is_ascii_whitespace() && !matches!(c, b'{' | b'}' | b';')) {
+            i = i.saturating_add(1);
+        }
+        i
+    };
+    let mut out = Vec::new();
+    let mut starts = true;
+    let mut i = range.start;
+    while i < range.end {
+        let Some(&c) = m.get(i) else { break };
+        if c.is_ascii_whitespace() || matches!(c, b';' | b'{' | b'}') {
+            starts |= !c.is_ascii_whitespace();
+            i = i.saturating_add(1);
+            continue;
+        }
+        let word = i..name_end(i);
+        i = word.end;
+        if !std::mem::replace(&mut starts, false) || m.get(word.clone()) != Some(WORD) {
+            continue;
+        }
+        let name_start = skip_ws(m, word.end);
+        let name = name_start..name_end(name_start);
+        let mut brace = skip_ws(m, name.end);
+        if m.get(brace..brace.saturating_add(12)) == Some(b"useExtension".as_slice()) {
+            brace = skip_ws(m, brace.saturating_add(12));
+        }
+        if m.get(brace) != Some(&b'{') {
+            continue;
+        }
+        let Ok(Some(close)) = block_end(m, brace.saturating_add(1)) else { break };
+        let mut end = skip_ws(m, name_end(skip_ws(m, close.saturating_add(1))));
+        if m.get(end) == Some(&b';') {
+            end = end.saturating_add(1);
+        }
+        if end > range.end {
+            break;
+        }
+        out.push(LookupBlock { whole: word.start..end, name });
+        i = end;
+        starts = true;
+    }
+    out
 }
 
 /// The index of the `}` closing the block whose body starts at `from`; `Err` past
