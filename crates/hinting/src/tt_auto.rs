@@ -13,7 +13,10 @@
 //!    zone, or a bottom extreme inside a bottom zone (the zone widened by TTFBlueFuzz). Every
 //!    node is snapped, not one per height: IUP gives an untouched point the move of a touched
 //!    neighbour only when it lies at the end of the range its two touched neighbours span, and a
-//!    node next to a slanted line moves along that line.
+//!    node next to a slanted line moves along that line. Where a run is two or more off-curve
+//!    nodes of a quadratic segment with no on-curve node among them, the curve touches that height
+//!    at the point implied between them, and the off-curve nodes stand for it here and in 2, when
+//!    the point map gives them points ([`AutoGlyph::points`]).
 //! 2. Vertical Stem for every horizontal stem the PostScript autohinter finds (its `hstem`
 //!    list, ghosts left out, hint substitution off so no two stems overlap): between the
 //!    on-curve nodes on its two edges that lie closest together across, from the edge already
@@ -45,7 +48,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glyphcraft_autohint::{FdDict, HintInput, Options as PsOptions, StemSet, Zone, ZoneSet, hint_glyph};
 use glyphcraft_geom::{BezPath, PathEl};
-use glyphcraft_model::{Font, Layer, Shape};
+use glyphcraft_model::{Font, Layer, Node, NodeKind, Shape};
 
 use crate::control::{ControlInstructions, ControlKind};
 use crate::tt::delta_column_key;
@@ -1130,7 +1133,7 @@ pub struct AutoGlyph<'a> {
     pub options: &'a TtAutohintOptions,
     pub control: &'a ControlInstructions,
     /// The exported point numbers, which control instructions address; `None`: points count
-    /// the layer's nodes, paths in order.
+    /// the layer's nodes, paths in order, and no off-curve node is hinted.
     pub points: Option<&'a dyn PointMap>,
     /// The Delta column the `touch` and `point` corrections are written for; `None`: none.
     pub delta_column: Option<&'a str>,
@@ -1200,6 +1203,9 @@ struct Pt {
     x: f64,
     y: f64,
     on: bool,
+    /// An off-curve node beside another at its height in a quadratic segment, so the curve passes
+    /// through that height at the point implied between them.
+    implied: bool,
 }
 
 /// TrueType instructions for one glyph layer (the module doc lists what it writes).
@@ -1208,7 +1214,7 @@ pub fn autohint_glyph(input: &AutoGlyph) -> Result<AutoHints, HintingError> {
     if input.options.dehint {
         return Ok(out);
     }
-    let paths = layer_paths(input.layer, input.glyph)?;
+    let paths = layer_paths(input.layer, input.glyph, input.points)?;
     let all: Vec<Pt> = paths.iter().flatten().copied().collect();
     let control = GlyphControl::new(input, &paths, &mut out.warnings);
 
@@ -1244,7 +1250,7 @@ pub fn autohint_glyph(input: &AutoGlyph) -> Result<AutoHints, HintingError> {
 
     // 2. Stems from the PostScript analysis.
     let stems = ps_stems(input, &zones, &mut out.warnings);
-    let usable = |p: &Pt| p.on && !control.nodir.contains(&p.r);
+    let usable = |p: &Pt| (p.on || p.implied) && !control.nodir.contains(&p.r);
     // Heights only, as the reference's autohinter does: a rasterizer in ClearType modes ignores
     // most horizontal moves, and leaving them out keeps the programs small.
     {
@@ -1318,8 +1324,8 @@ pub fn autohint_glyph(input: &AutoGlyph) -> Result<AutoHints, HintingError> {
 }
 
 /// The layer's closed paths as nodes, model order; open paths are left out. Every coordinate
-/// is checked finite.
-fn layer_paths(layer: &Layer, glyph: &str) -> Result<Vec<Vec<Pt>>, HintingError> {
+/// is checked finite. Without `points` no off-curve node is marked as beside an implied point.
+fn layer_paths(layer: &Layer, glyph: &str, points: Option<&dyn PointMap>) -> Result<Vec<Vec<Pt>>, HintingError> {
     let mut out = Vec::new();
     let mut count = 0usize;
     for (pi, path) in layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).enumerate() {
@@ -1334,14 +1340,42 @@ fn layer_paths(layer: &Layer, glyph: &str) -> Result<Vec<Vec<Pt>>, HintingError>
             out.push(Vec::new());
             continue;
         }
-        out.push(path.nodes.iter().enumerate().map(|(ni, n)| Pt { r: NodeRef::new(pi, ni), x: n.x, y: n.y, on: n.on_curve() }).collect());
+        let implied = beside_implied(&path.nodes);
+        let pt = |(ni, (n, implied)): (usize, (&Node, bool))| {
+            let r = NodeRef::new(pi, ni);
+            Pt { r, x: n.x, y: n.y, on: n.on_curve(), implied: implied && points.is_some_and(|m| m.point(r).is_some()) }
+        };
+        out.push(path.nodes.iter().zip(implied).enumerate().map(pt).collect());
     }
     Ok(out)
 }
 
+/// Which nodes of a closed path are off-curve nodes of a quadratic segment beside another
+/// off-curve node at the same height.
+fn beside_implied(nodes: &[Node]) -> Vec<bool> {
+    let n = nodes.len();
+    let mut out = vec![false; n];
+    // The kind of a segment is that of the on-curve node it ends on; the nodes after the last one
+    // belong to the segment that ends on the first. A path without on-curve nodes is quadratic.
+    let ends_quadratic = |n: &Node| n.kind != NodeKind::Curve;
+    let mut quadratic = nodes.iter().find(|n| n.on_curve()).is_none_or(ends_quadratic);
+    for (i, node) in nodes.iter().enumerate().rev() {
+        if node.on_curve() {
+            quadratic = ends_quadratic(node);
+            continue;
+        }
+        let beside = |k: usize| k != i && nodes.get(k).is_some_and(|q| !q.on_curve() && (q.y - node.y).abs() <= EDGE_TOLERANCE);
+        if let Some(slot) = out.get_mut(i) {
+            *slot = quadratic && (beside((i + 1) % n) || beside((i + n - 1) % n));
+        }
+    }
+    out
+}
+
 /// The y extremes of one closed path: the on-curve nodes of each flat run whose neighbours on
-/// both sides lie below it (`true`, a top) or above it (`false`). A run made of off-curve nodes
-/// only gives none.
+/// both sides lie below it (`true`, a top) or above it (`false`). A run without on-curve nodes
+/// gives its nodes beside an implied point; a single off-curve node, which the curve does not
+/// reach, gives none.
 fn extremes(path: &[Pt]) -> Vec<(bool, Pt)> {
     let n = path.len();
     let same = |a: &Pt, b: &Pt| (a.y - b.y).abs() <= EDGE_TOLERANCE;
@@ -1365,7 +1399,8 @@ fn extremes(path: &[Pt]) -> Vec<(bool, Pt)> {
             let top = b.y < first.y && a.y < first.y;
             let bottom = b.y > first.y && a.y > first.y;
             if top || bottom {
-                out.extend((k..=end).filter_map(at).filter(|p| p.on).map(|p| (top, *p)));
+                let drawn = (k..=end).filter_map(at).any(|p| p.on);
+                out.extend((k..=end).filter_map(at).filter(|p| if drawn { p.on } else { p.implied }).map(|p| (top, *p)));
             }
         }
         k = end + 1;
@@ -1999,6 +2034,36 @@ mod tests {
             assert_eq!(ends(&round, ppem), (bottom, top), "o at {ppem} PPM");
             assert_eq!(ends(&flat, ppem), (0.0, x), "x at {ppem} PPM");
         }
+    }
+
+    /// Most compiled fonts leave out the on-curve point halfway between two off-curve points, so
+    /// the top of a round letter is a pair of off-curve points at one height.
+    #[test]
+    fn a_round_extreme_at_an_implied_point_is_hinted_as_a_drawn_one() {
+        let mut font = one_letter("x", 500.0);
+        let whole = ring(50.0, -16.0, 550.0, 516.0);
+        // The same curve without its on-curve nodes at the top and the bottom, and with none at all.
+        let without = |keep: &dyn Fn(&Node) -> bool| glyphcraft_model::Path::new(true, whole.nodes.iter().filter(|n| keep(n)).cloned().collect());
+        let sides = without(&|n| !n.on_curve() || (n.y - 250.0).abs() < 1.0);
+        let corners = without(&|n| !n.on_curve());
+        assert_eq!((sides.nodes.len(), corners.nodes.len()), (6, 4));
+        let options = TtAutohintOptions::default();
+        let ends = |path: &glyphcraft_model::Path, font: &mut Font, ppem| {
+            font.glyph_mut("o").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(path.clone())];
+            let y = tt::hinted_y(&tt::autohinted(font, "o", &options), ppem, tt::grayscale());
+            (y.iter().copied().fold(f32::MAX, f32::min), y.iter().copied().fold(f32::MIN, f32::max))
+        };
+        for ppem in [12, 28, 40, 60, 100] {
+            let drawn = ends(&whole, &mut font, ppem);
+            assert_eq!(ends(&sides, &mut font, ppem), drawn, "{ppem} PPM");
+            assert_eq!(ends(&corners, &mut font, ppem), drawn, "{ppem} PPM, no on-curve point");
+        }
+        // The handles of a cubic segment at one height lie above its curve.
+        let cubic =
+            [(0.0, 0.0, NodeKind::Curve), (0.0, 500.0, NodeKind::OffCurve), (400.0, 500.0, NodeKind::OffCurve), (400.0, 0.0, NodeKind::Curve)];
+        assert_eq!(beside_implied(&cubic.map(|(x, y, kind)| Node::new(x, y, kind))), [false; 4]);
+        let quadratic = cubic.map(|(x, y, kind)| Node::new(x, y, if kind == NodeKind::Curve { NodeKind::QCurve } else { kind }));
+        assert_eq!(beside_implied(&quadratic), [false, true, true, false]);
     }
 
     /// The height in pixels of an E's bar on the baseline, `width` units thick, with a standard

@@ -43,7 +43,8 @@ use glyphcraft_hinting::{
 };
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{Font, Layer, Param, Resolved, ResolvedGlyph};
-use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse, uses_font_programs};
+pub use glyphcraft_ttasm::uses_font_programs;
+use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse};
 use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
@@ -135,9 +136,21 @@ pub(crate) fn autohinted(settings: &HintSettings, options: &Options) -> bool {
     settings.autohint.unwrap_or(options.hinting.autohint)
 }
 
+/// How the note the autohinter's Detailed info adds to the version string starts; the options
+/// follow, then a closing parenthesis.
+const VERSION_NOTE: &str = "; GlyphCraft TrueType autohinter (";
+
 /// What the autohinter's Detailed info appends to the version string (name ID 5).
 fn suffix_of(options: &TtAutohintOptions) -> Option<String> {
-    options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", options.to_text()))
+    options.detailed_info.then(|| format!("{VERSION_NOTE}{})", options.to_text()))
+}
+
+/// The version string `text` without the note an earlier run of the autohinter left at its end.
+pub fn without_version_note(text: &str) -> &str {
+    match text.rfind(VERSION_NOTE) {
+        Some(at) if text.ends_with(')') => text.get(..at).unwrap_or(text),
+        _ => text,
+    }
 }
 
 /// The text a TrueType build of `resolved` appends to the version string, as [`tt_hinting`]
@@ -247,7 +260,7 @@ pub(crate) fn imported(settings: &HintSettings) -> bool {
 
 /// Is autohinting a font whose `OS/2` `fsType` is `fs_type` refused? Bit 1 set is refused unless
 /// the Ignore Restrictions option is on.
-fn restricted(fs_type: u16, options: &TtAutohintOptions) -> bool {
+pub fn restricted(fs_type: u16, options: &TtAutohintOptions) -> bool {
     fs_type & (1 << 1) != 0 && !options.ignore_restrictions
 }
 
@@ -297,11 +310,49 @@ pub fn tt_hinting(
     if options.hinting.strip {
         return Ok(None);
     }
-    let Some(mut settings) = settings_for(source, resolved, warnings) else { return Ok(None) };
+    let Some(settings) = settings_for(source, resolved, warnings) else { return Ok(None) };
     if !settings.export_tt_hints {
         return Ok(None);
     }
+    hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)
+}
 
+/// The autohinter's TrueType hinting of a compiled font's own outlines (row
+/// `autohint.tt.runFont`), as an autohinted export hints a source; `None`, with the reason in
+/// `warnings`, when none can be made. `font` is the compiled font read as a source of one master,
+/// its glyphs in glyph-id order and the nodes of their paths the points of the font.
+/// `outlines` holds each glyph's `glyf` points ([`Prepared::Points`]), and [`Prepared::Empty`] for a glyph
+/// that gets no program: a composite, or one not to be hinted. `settings` are the master's, with
+/// the TT zones and stems, options and control instructions of the run; `win_metrics` are the
+/// Windows ascent and descent, not finite when the font has none.
+pub fn autohint_outlines(
+    font: &Font,
+    settings: HintSettings,
+    outlines: &[Prepared],
+    win_metrics: (f64, f64),
+    fs_type: u16,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TtHinting>, CompileError> {
+    let settings = HintSettings { autohint: Some(true), ..settings };
+    let width = |g: &glyphcraft_model::Glyph| g.layer(&settings.master).map_or(0.0, |l| l.width);
+    let order: Vec<ResolvedGlyph> = font.glyphs.iter().map(|g| ResolvedGlyph::new(g.name.as_str(), width(g))).collect();
+    let options = Options { remove_overlap: false, ..Options::default() };
+    hinting_with(font, settings, &order, outlines, &options, win_metrics, fs_type, false, warnings)
+}
+
+/// [`tt_hinting`] with the hint settings of the build given.
+#[allow(clippy::too_many_arguments)]
+fn hinting_with(
+    source: &Font,
+    mut settings: HintSettings,
+    order: &[ResolvedGlyph],
+    outlines: &[Prepared],
+    options: &Options,
+    win_metrics: (f64, f64),
+    fs_type: u16,
+    variable: bool,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TtHinting>, CompileError> {
     // The glyphs whose main-master layer has instructions, with them.
     let mut instructed: Vec<(usize, Vec<glyphcraft_hinting::TtInstruction>)> = Vec::new();
     let mut unreadable = Vec::new();
@@ -352,7 +403,7 @@ pub fn tt_hinting(
         if imported(&settings) {
             let mut tables = imported_tables(source, &settings, &instructed, order, outlines, variable, warnings);
             if let Some(t) = tables.as_mut() {
-                stated_maxp(source, &resolved.master, &mut t.limits);
+                stated_maxp(source, &settings.master, &mut t.limits);
             }
             return Ok(tables);
         }
@@ -719,7 +770,7 @@ fn imported_tables(
 /// and language, else the ID 16 text. A full name that does not start with it gets the suffix at
 /// its end; a PostScript name, before its first hyphen, else at its end. A name that would grow
 /// past [`crate::info::MAX_NAME_CHARS`] stays as it is.
-pub(crate) fn add_family_suffix(names: &mut [crate::info::NameRecord], suffix: &str) {
+pub fn add_family_suffix(names: &mut [crate::info::NameRecord], suffix: &str) {
     if suffix.is_empty() {
         return;
     }

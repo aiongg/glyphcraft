@@ -125,6 +125,26 @@ guesses = ["Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps fla
 notes = "Facts from the ttfautohint manual and black-box runs (M10 planning pass): it accepts TrueType outlines only; it replaces cvt, fpgm and prep, always writes gasp with one record (65535: all four bits), removes hdmx, LTSH and VDMX and puts a dummy DSIG; on Oswald Italic it instructed 339 of 555 glyphs and none of the composites; on a static Inter (2,937 glyphs) it takes 0.09 s; rehinting a dehinted font with a later 1.8.4 build gave identical bytecode sizes, so it can serve as a byte-level oracle. fontmake runs it only for TrueType output, with -a or when an instance carries TTFAutohint options. M10.52b: overshoots show from half a pixel in an autohinted build unless TTFOvershootSuppressionBelowPPM is set. The rule is fitted to ttfautohint 1.8.4.16's rows on synthetic fonts (overshoots of 10 to 60 units at 2,000 per em, 8 to 200 PPM): the zone's overshoot at the size, scaled by the x-height factor, shows as nothing under 1/2 pixel, as 1/2 pixel from 1/2 and as 1 pixel from 3/4; above that ttfautohint switches the zone off and rounds the edges one by one, which puts the round extreme a whole number of pixels past the row. A round extreme past half of the zone's size takes the overshoot, all of them alike; nearer ones, and flat extremes, stay on the row."
 observe = ["T3: export a TTF with Autohint on from a font whose glyphs carry TrueType instructions; render a hinted glyph at 12 PPM and note whether the manual instructions or the autohinter's result shows."]
 
+[[command]]
+id = "autohint.tt.runFont"
+label = "Autohint TrueType Font File"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, face?: number|name, glyphs?: [names], excludeGlyphs?: [names], options?: string, controlInstructions?: string, zones?: [{name?, position, size}], stems?: [{name?, width}], dryRun?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+area = "hinting-tt"
+milestone = "M10"
+summary = "Runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font, ttfautohint's main use: each simple glyph is hinted on its own points, which keep their places and numbers, and the font is written again with new glyph programs, cvt, fpgm, prep, gasp and maxp limits, without hdmx, LTSH and VDMX, and with every other table unchanged. The TTFAutohint options and control instructions apply as in an autohinted export."
+ref = "ttfautohint manual; TrueType Hinting › Autohinting; fontmake -a (ttfautohint on the built font)"
+status = "inferred"
+guesses = [
+  "The zones come from the font's Latin letters: the baseline, x-height, cap height, ascender and descender, each from the median flat edge to the median round edge of the largest cluster of its letters. The letters of the x-height and the cap height are those the ttfautohint manual lists; those of the other three zones are our choice.",
+  "A glyph that is not selected keeps its program when the font programs stay the same or the program does not use them; else the program is removed with a warning, since it would call functions of an fpgm that is gone. ttfautohint has no glyph selection.",
+  "A run without Detailed Info removes the version note an earlier run left, and the family suffix is not added to a family name that already ends with it, so hinting a file twice gives the same file.",
+  "A DSIG table keeps its bytes, as every other table does, although its signature no longer matches the file; ttfautohint writes an empty one.",
+]
+notes = "P12.layout.4, crates/engine/src/cmd/autohint_tt_font.rs, crates/tables/src/patch/autohint_tt.rs and autohint_outlines in crates/compile/src/tt_hints.rs, which the export shares. The standard stem width is measured on o as in an export; zones and stems replace the measured values, and a zone named xHeight scales the others. Composites keep their components; with Hint Composites the selected ones become contours first. Dehint removes the programs and the hinting tables and keeps gasp. head flags bits 2 and 3 are set. A variable font is refused, and so is a font with fsType bit 1 unless Ignore Restrictions is on. An extreme at an implied on-curve point is hinted through the two off-curve points beside it, here and in an export."
+
 [[behavior]]
 id = "autohint.tt.option.hintingRange"
 area = "hinting-tt"
@@ -210,7 +230,7 @@ milestone = "M10"
 summary = "Symbol font (ttfautohint symbol) makes the autohinter accept a font in which it finds no standard character for any script, using default stem values. Ignore restrictions (ignore-restrictions) lets it process a font whose OS/2 fsType has bit 1 set."
 ref = "Appendix › Custom Parameters › TTFAutohint options; ttfautohint 1.8 --help"
 status = "handbook"
-notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). The built-in autohinter never refuses a font for lacking standard characters; Symbol font makes it take the fallback stem width, not the letter o's, as the standard width of a master without horizontal TT stems. An autohinted TrueType export of a font with fsType bit 1 gets no TrueType hinting and a warning, unless Ignore Restrictions is on (M10.38)."
+notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). The built-in autohinter never refuses a font for lacking standard characters; Symbol font makes it take the fallback stem width, not the letter o's, as the standard width of a master without horizontal TT stems. An autohinted TrueType export of a font with fsType bit 1 gets no TrueType hinting and a warning, unless Ignore Restrictions is on (M10.38); autohint.tt.runFont refuses such a font."
 guesses = ["A font the autohinter refuses for its fsType is exported unhinted with a warning; whether the reference app stops the export is not documented. autohint.tt.run and hint.tt.autohintGlyph, which work on the source, are not refused."]
 observe = ["T3: set fsType to Restricted License (bit 1) in a font, export a TTF with Autohint on, and note whether the export stops, warns or writes a font, and whether the font has glyph programs."]
 
@@ -221,7 +241,7 @@ milestone = "M10"
 summary = "Dehint (ttfautohint dehint) removes all hinting and overrides every other option; meant for testing."
 ref = "Appendix › Custom Parameters › TTFAutohint options; ttfautohint 1.8 --help"
 status = "handbook"
-notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). Applied (M10.21): the export writes no TrueType hinting, and autohint.tt.run stores no instruction."
+notes = "Verified by the M10 planning pass against the handbook's description of the TTFAutohint options parameter and the help text of the ttfautohint 1.8 program (run as a black box; its source was not read). Applied (M10.21): the export writes no TrueType hinting, and autohint.tt.run stores no instruction. autohint.tt.runFont removes the hinting of the font."
 
 [[behavior]]
 id = "autohint.tt.option.info"
