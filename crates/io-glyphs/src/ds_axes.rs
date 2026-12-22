@@ -7,7 +7,7 @@
 //! its tag:
 //!
 //! ```text
-//! "org.glyphcraft.designspace" = {
+//! org.glyphcraft.designspace = {
 //! axes = (
 //! {
 //! labelNames = { de = Breite; };

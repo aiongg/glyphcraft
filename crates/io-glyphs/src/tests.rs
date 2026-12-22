@@ -838,7 +838,7 @@ fn designspace_axis_data_travels_in_the_font_user_data() {
     });
     assert!(crate::info_losses(&font).is_empty(), "{:?}", crate::info_losses(&font));
     let out = write(&font).unwrap();
-    assert!(out.contains("\"org.glyphcraft.designspace\" = {"), "{out}");
+    assert!(out.contains("\norg.glyphcraft.designspace = {\n"), "{out}");
     let back = read(&out).unwrap();
     assert_eq!(back.axes[0], font.axes[0]);
     assert!(back.info.user_data.get(crate::ds_axes::KEY).is_none(), "taken out of the user data");
