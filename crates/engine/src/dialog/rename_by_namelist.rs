@@ -16,7 +16,7 @@
 //! renames every glyph of the font (never only the glyph the edit view shows).
 
 use crate::Session;
-use crate::cmd::encodings::{NameSource, PlannedRename, preview_renames};
+use crate::cmd::encodings::{BUILTIN_NAMELISTS, NameSource, PlannedRename, preview_renames};
 use serde_json::{Map, Value, json};
 
 use super::fields::{Custom, Field};
@@ -147,7 +147,13 @@ fn planned(session: &Session, params: &Value) -> Result<Vec<PlannedRename>, Stri
     let source = match (params.get("namelist").and_then(Value::as_str), params.get(TEXT).and_then(Value::as_str)) {
         (_, Some(text)) if text.trim().is_empty() => return Err("Paste the lines of a name list.".into()),
         (_, Some(text)) => NameSource::Text(text),
-        (Some(list), None) => NameSource::List(list),
+        (Some(list), None) => {
+            // The dialog queries declare no file parameters, so the automation roots are checked here.
+            if !BUILTIN_NAMELISTS.contains(&list) {
+                crate::file_access::check_read(std::path::Path::new(list))?;
+            }
+            NameSource::List(list)
+        }
         (None, None) => return Err("Choose a name-list file.".into()),
     };
     let targets: Option<Vec<String>> =
