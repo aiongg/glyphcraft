@@ -16,7 +16,8 @@
 //! ([`custom_params`]). Between masters, the PostScript weight name follows the interpolated
 //! weight class and PANOSE keeps only the digits every source shares ([`shared_panose`]); every
 //! instance takes glyphsLib's embedding type and underline where no source states them
-//! ([`glyphs_defaults`]). A designspace without axes whose sources or instances state a location,
+//! ([`glyphs_defaults`]). `public.fontInfo` of the designspace and of the instance is laid over
+//! the result ([`glyphcraft_io_ufo::public_info`]). A designspace without axes whose sources or instances state a location,
 //! or that has two or more sources, is refused, as fontTools refuses it ([`without_axes`]).
 //! Of two instances with one output file, the later is kept, as fontmake writes each in turn.
 //!
@@ -473,7 +474,10 @@ fn build_ufos(
             other => other,
         })?;
         warnings.extend(notes.into_iter().map(|n| format!("instance `{label}`: {n}")));
-        let made = finish(p, font, made, inst, names, steps, skipped, &label, warnings)?;
+        let mut made = finish(p, font, made, inst, names, steps, skipped, &label, warnings)?;
+        // `public.fontInfo` wins over the names and classes `finish` sets. Its notes came with
+        // the instance's.
+        glyphcraft_io_ufo::public_info::apply(font, job.index, &mut made, None, &mut Vec::new());
         if req.no_clobber && out.exists() {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }

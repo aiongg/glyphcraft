@@ -224,3 +224,106 @@ fn designspace_rules_swap_glyphs_in_static_instances_and_vary_the_variable_font(
         .collect();
     assert_eq!(ranges, [(0, 0.75, 1.0)]);
 }
+
+/// `DOC` with `lib` on the instance at `at` (the text of its location's value) and `root` as the
+/// designspace's own `public.fontInfo`.
+fn with_public_info(at: &str, lib: &str, root: &str) -> String {
+    let location = format!("<location><dimension name=\"Weight\" xvalue=\"{at}\"/></location>\n    </instance>");
+    let own = format!(
+        "<location><dimension name=\"Weight\" xvalue=\"{at}\"/></location>\n      <lib><dict><key>public.fontInfo</key><dict>{lib}</dict></dict></lib>\n    </instance>"
+    );
+    assert!(DOC.contains(&location));
+    DOC.replace(&location, &own)
+        .replace("  </instances>\n", &format!("  </instances>\n  <lib><dict><key>public.fontInfo</key><dict>{root}</dict></dict></lib>\n"))
+}
+
+const ROOT_INFO: &str = "<key>openTypeOS2VendorID</key><string>ROOT</string><key>openTypeHheaAscender</key><integer>880</integer>";
+
+#[test]
+fn public_font_info_goes_over_the_interpolated_values_and_the_location_classes() {
+    let own = "<key>openTypeOS2WeightClass</key><integer>650</integer><key>openTypeOS2VendorID</key><string>INST</string>\
+<key>openTypeNameDesigner</key><string>Bo Example</string><key>noSuchKey</key><integer>1</integer>\
+<key>openTypeHheaLineGap</key><string>wide</string>";
+    // Medium lies between the masters; the Italic instance takes the designspace's values only.
+    let font = designspace::read(&with_public_info("500", own, ROOT_INFO), &sources()).unwrap();
+    let options = Options { skip_features: true, remove_overlap: false, ..Options::default() };
+    let medium = compile(&font, &Target::Instance(0), Flavour::TrueType, &options).unwrap();
+    let built = FontRef::new(&medium.bytes).unwrap();
+    assert_eq!(built.os2().unwrap().us_weight_class(), 650, "the instance's class wins over the location's");
+    assert_eq!(built.os2().unwrap().ach_vend_id().to_string(), "INST", "over the designspace's");
+    assert_eq!(built.hhea().unwrap().ascender().to_i16(), 880, "the designspace's value stays where the instance states none");
+    let table = built.name().unwrap();
+    let designer: Vec<String> = table
+        .name_record()
+        .iter()
+        .filter(|r| r.platform_id() == 3 && r.name_id().to_u16() == 9)
+        .map(|r| r.string(table.string_data()).unwrap().chars().collect())
+        .collect();
+    assert_eq!(designer, ["Bo Example"]);
+    for key in ["noSuchKey", "openTypeHheaLineGap"] {
+        assert!(medium.warnings.iter().any(|w| w.contains(key)), "{key}: {:?}", medium.warnings);
+    }
+
+    let italic = compile(&font, &Target::Instance(2), Flavour::TrueType, &options).unwrap();
+    let built = FontRef::new(&italic.bytes).unwrap();
+    assert_eq!(built.os2().unwrap().us_weight_class(), 366);
+    assert_eq!(built.os2().unwrap().ach_vend_id().to_string(), "ROOT");
+}
+
+/// Writes `files` under `dir`.
+fn put(dir: &std::path::Path, files: &Files) {
+    for (name, bytes) in files {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+}
+
+#[test]
+fn ufo_instances_rename_kerning_under_rules_and_take_their_source_s_classes() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-designspace-instances-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut all = sources();
+    for (name, pair, alternate, class) in [("Slice-Light.ufo", -10, -20, "base"), ("Slice-Bold.ufo", -30, -40, "ligature")] {
+        let ufo = all.get_mut(name).unwrap();
+        ufo.insert(
+            "kerning.plist".into(),
+            plist(&format!(
+                "<dict><key>A</key><dict><key>A</key><integer>{pair}</integer></dict><key>A.alt</key><dict><key>A.alt</key><integer>{alternate}</integer></dict></dict>"
+            )),
+        );
+        ufo.insert("groups.plist".into(), plist("<dict><key>seen</key><array><string>A</string></array></dict>"));
+        ufo.insert(
+            "lib.plist".into(),
+            plist(&format!("<dict><key>public.openTypeCategories</key><dict><key>A</key><string>{class}</string></dict></dict>")),
+        );
+    }
+    for (name, files) in &all {
+        put(&dir.join(name), files);
+    }
+    let own = "<key>openTypeOS2WeightClass</key><integer>650</integer>";
+    let input = dir.join("Slice.designspace");
+    std::fs::write(&input, with_public_info("700", own, ROOT_INFO)).unwrap();
+    let params = serde_json::json!({"input": input, "all": true, "outputDir": dir.join("out"), "autohint": false});
+    glyphcraft_engine::Session::new().execute("font.instantiate", &params).unwrap();
+
+    let read = |ufo: &str, file: &str| -> String {
+        let text = std::fs::read_to_string(dir.join("out").join(ufo).join(file)).unwrap();
+        text.split_whitespace().collect()
+    };
+    // Bold holds the rule: `A` and `A.alt` trade their pairs and their places in groups.
+    let kerning = read("SliceDisplay-Bold.ufo", "kerning.plist");
+    assert!(kerning.contains("<key>A</key><dict><key>A</key><integer>-40</integer></dict>"), "{kerning}");
+    assert!(kerning.contains("<key>A.alt</key><dict><key>A.alt</key><integer>-30</integer></dict>"), "{kerning}");
+    let groups = read("SliceDisplay-Bold.ufo", "groups.plist");
+    assert!(groups.contains("<key>seen</key><array><string>A.alt</string></array>"), "{groups}");
+    // It sits on the Bold source, whose classes it takes; Medium keeps the default source's.
+    let lib = read("SliceDisplay-Bold.ufo", "lib.plist");
+    assert!(lib.contains("<key>public.openTypeCategories</key><dict><key>A</key><string>ligature</string></dict>"), "{lib}");
+    let lib = read("Slice-Medium.ufo", "lib.plist");
+    assert!(lib.contains("<key>public.openTypeCategories</key><dict><key>A</key><string>base</string></dict>"), "{lib}");
+    let info = read("SliceDisplay-Bold.ufo", "fontinfo.plist");
+    assert!(info.contains("<key>openTypeOS2WeightClass</key><integer>650</integer>"), "{info}");
+    assert!(info.contains("<key>openTypeOS2VendorID</key><string>ROOT</string>"), "{info}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
