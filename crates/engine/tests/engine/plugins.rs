@@ -228,7 +228,8 @@ fn plugin_manager_install_checks_the_index_entry_before_writing() {
         screenshot: None,
     };
     let source = shelf.join("index.json").display().to_string();
-    s.extensions_mut().indexes = vec![LoadedIndex { source: source.clone(), index: Index { entries: vec![entry("0".repeat(64))] } }];
+    s.extensions_mut().indexes =
+        vec![LoadedIndex { source: source.clone(), index: Index { entries: vec![entry("0".repeat(64))] }, manual_updates: false }];
     let listed = run(&mut s, "pluginManager.list", json!({"state": "notInstalled"}));
     assert_eq!(listed["entries"][0]["source"], "index");
     let e = err(&mut s, "pluginManager.install", json!({"id": ID}));
@@ -236,7 +237,7 @@ fn plugin_manager_install_checks_the_index_entry_before_writing() {
     assert!(!modules(&data).join("square-3.wasm").exists(), "a mismatch writes nothing");
     assert!(s.extensions().registry.is_empty());
 
-    s.extensions_mut().indexes = vec![LoadedIndex { source, index: Index { entries: vec![entry(sha256::hex(&bytes))] } }];
+    s.extensions_mut().indexes = vec![LoadedIndex { source, index: Index { entries: vec![entry(sha256::hex(&bytes))] }, manual_updates: false }];
     let out = run(&mut s, "pluginManager.install", json!({"id": ID, "version": "3"}));
     assert_eq!((out["file"].as_str(), out["enabled"].as_bool()), (Some("square-3.wasm"), Some(true)));
     let listed = run(&mut s, "pluginManager.list", json!({"state": "installed"}));
