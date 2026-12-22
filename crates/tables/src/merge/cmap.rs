@@ -101,6 +101,9 @@ pub(super) fn unite(fonts: &[SfntFont], plan: &Plan, which: &[usize], warnings: 
                             MapVariant::Variant(g) => (cp, selector, Some(g.to_u32())),
                         })
                         .collect();
+                    // One list a font, the last, as fontTools reads them: many records may
+                    // share one large subtable.
+                    uvs_lists.retain(|(f, _)| *f != font_index);
                     uvs_lists.push((font_index, list));
                 }
             } else {
@@ -159,7 +162,9 @@ pub(super) fn unite(fonts: &[SfntFont], plan: &Plan, which: &[usize], warnings: 
 }
 
 /// The `cmap` table: format 14 (0, 5) for variation sequences, format 4 (3, 1) for the Basic
-/// Multilingual Plane, and format 12 (3, 10) when a code point lies beyond it.
+/// Multilingual Plane, and format 12 (3, 10) when a code point lies beyond it. When the 16-bit
+/// lengths of format 4 cannot hold the mapping, format 12 takes its place (fontTools'
+/// `cmapPostMerge`).
 pub(super) fn write(united: &United) -> Result<Vec<u8>> {
     let all: Vec<(u32, u16)> = united.map.iter().map(|(c, g)| (*c, *g)).collect();
     let bmp: Vec<(u32, u16)> = all.iter().copied().filter(|(c, _)| *c <= 0xFFFF).collect();
@@ -167,8 +172,15 @@ pub(super) fn write(united: &United) -> Result<Vec<u8>> {
     if !united.uvs.is_empty() {
         subtables.push((0, 5, write_format14(&united.uvs)?));
     }
-    subtables.push((3, 1, write_format4(0, &bmp)?));
-    if bmp.len() != all.len() {
+    let fits = match write_format4(0, &bmp) {
+        Ok(table) => {
+            subtables.push((3, 1, table));
+            true
+        }
+        Err(TablesError::TooLarge { .. }) => false,
+        Err(e) => return Err(e),
+    };
+    if bmp.len() != all.len() || !fits {
         subtables.push((3, 10, write_format12(0, &all)?));
     }
     let mut out = Vec::new();
@@ -245,4 +257,28 @@ fn write_format14(uvs: &BTreeMap<u32, BTreeMap<u32, Option<u16>>>) -> Result<Vec
     out.extend_from_slice(&table);
     out.extend_from_slice(&body);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+    use super::*;
+
+    /// Neighbouring code points with scattered glyph ids take two bytes each in format 4: 40,000
+    /// of them do not fit its 16-bit length.
+    #[test]
+    fn a_mapping_format_4_cannot_hold_is_written_in_format_12() {
+        let map: BTreeMap<u32, u16> = (0..40_000u32).map(|i| (0x3400 + i, (i * 7 % 40_009) as u16 + 1)).collect();
+        let bytes = write(&United { map: map.clone(), ..United::default() }).unwrap();
+        let cmap = Cmap::read(FontData::new(&bytes)).unwrap();
+        let [record] = cmap.encoding_records() else { panic!("one subtable") };
+        assert_eq!((record.platform_id() as u16, record.encoding_id()), (3, 10));
+        let back: BTreeMap<u32, u16> = record.subtable(cmap.offset_data()).unwrap().iter().map(|(c, g)| (c, g.to_u32() as u16)).collect();
+        assert_eq!(back, map);
+
+        let small: BTreeMap<u32, u16> = [(0x41, 5), (0x42, 3)].into();
+        let bytes = write(&United { map: small, ..United::default() }).unwrap();
+        let cmap = Cmap::read(FontData::new(&bytes)).unwrap();
+        assert_eq!(cmap.encoding_records().iter().map(|r| (r.platform_id() as u16, r.encoding_id())).collect::<Vec<_>>(), [(3, 1)]);
+    }
 }
