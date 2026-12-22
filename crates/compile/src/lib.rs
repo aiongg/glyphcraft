@@ -465,6 +465,9 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
 fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
     font.check()?;
     color::check_instance(font, target)?;
+    // A `[]` layer takes the place of its master layer, for the anchors as for the drawing.
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let font = plain.as_ref().unwrap_or(font);
     let mut notes = Vec::new();
     let filtered = source_filters::apply(font, &mut notes)?;
     let font: &Font = &filtered;

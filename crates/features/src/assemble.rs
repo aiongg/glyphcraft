@@ -216,7 +216,8 @@ fn wrap(kind: EntryKind, entry: &Snippet, code: &str, map: &OffsetMap) -> (Strin
         EntryKind::Feature => {
             let tag = &entry.name;
             let mut head = format!("feature {tag} {{\n");
-            let names = if entry.labels.is_empty() { noted_names(&entry.notes) } else { feature_names(&entry.labels) };
+            let names =
+                if entry.labels.is_empty() { glyphcraft_model::feature_text::noted_names(&entry.notes).0 } else { feature_names(&entry.labels) };
             for line in names {
                 head.push_str(&line);
                 head.push('\n');
@@ -253,21 +254,6 @@ fn feature_names(labels: &[Localized]) -> Vec<String> {
         lines.push("};".to_string());
     }
     lines
-}
-
-/// The `featureNames` block a feature without labels has in its notes, where files of format
-/// version 2 keep a stylistic set's name: a whole `featureNames { … };` block, else a first line
-/// `Name: …` (glyphsLib's `builder/features.py`; fontc reads the second form).
-fn noted_names(notes: &str) -> Vec<String> {
-    let block = notes.find("featureNames {").and_then(|start| notes.get(start..)?.rfind("};").and_then(|len| notes.get(start..start + len + 2)));
-    if let Some(block) = block {
-        return block.lines().map(str::to_string).collect();
-    }
-    let name = notes.lines().next().and_then(|line| line.strip_prefix("Name:")).map_or("", str::trim);
-    if name.is_empty() {
-        return Vec::new();
-    }
-    feature_names(&[Localized { language: DEFAULT_LANGUAGE.into(), value: name.into(), extra: Default::default() }])
 }
 
 /// Definitions of the `@MMK_L_`/`@MMK_R_` classes the prepared code refers to and no class entry

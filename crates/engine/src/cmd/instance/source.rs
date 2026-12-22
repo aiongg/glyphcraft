@@ -761,6 +761,7 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
             }
         }
     }
+    let mut renames = Renames::default();
     for p in params.iter().filter(|p| p.name == "Rename Glyphs") {
         for entry in entries(&p.value) {
             let Some((old, new)) = entry.split_once('=').filter(|(_, new)| !new.contains('=')) else {
@@ -779,8 +780,10 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
             if let Some(mut g) = made.glyphs.get_mut(new) {
                 g.layers = a;
             }
+            renames.swap(old, new);
         }
     }
+    renames.follow(made);
     for p in params.iter().filter(|p| p.name == "Reencode Glyphs") {
         reencode(made, &entries(&p.value), label, warnings);
     }
@@ -791,6 +794,42 @@ fn custom_params(made: &mut Font, inst: &Instance, label: &str, warnings: &mut V
         match glyphcraft_features::params::apply_instance_params(&made.features, &feature_params) {
             Ok(features) => made.features = std::sync::Arc::new(features),
             Err(e) => warnings.push(format!("instance `{label}`: the feature parameters were not applied: {e}")),
+        }
+    }
+}
+
+/// The swaps of Rename Glyphs as one renaming of what components name: the drawing a component
+/// of a renamed glyph named is under its new name afterwards. Components of other glyphs keep
+/// the name, and so show the drawing that has it now (glyphsLib's
+/// `test_rename_glyphs_components`, `tests/builder/instances_test.py` at a8ceb23, Apache-2.0).
+#[derive(Default)]
+struct Renames {
+    /// Name before the swaps → name after them.
+    to: std::collections::HashMap<String, String>,
+    /// The reverse.
+    from: std::collections::HashMap<String, String>,
+}
+
+impl Renames {
+    fn swap(&mut self, a: &str, b: &str) {
+        let before = |name: &str| self.from.get(name).cloned().unwrap_or_else(|| name.to_string());
+        let (from_a, from_b) = (before(a), before(b));
+        self.to.insert(from_a.clone(), b.to_string());
+        self.to.insert(from_b.clone(), a.to_string());
+        self.from.insert(b.to_string(), from_a);
+        self.from.insert(a.to_string(), from_b);
+    }
+
+    fn follow(&self, made: &mut Font) {
+        for name in self.to.keys() {
+            let Some(mut g) = made.glyphs.get_mut(name) else { continue };
+            for shape in g.layers.iter_mut().flat_map(|l| l.shapes.iter_mut()) {
+                if let glyphcraft_model::Shape::Component(c) = shape
+                    && let Some(new) = self.to.get(&c.glyph)
+                {
+                    c.glyph.clone_from(new);
+                }
+            }
         }
     }
 }
@@ -1165,6 +1204,65 @@ impl Drop for Scratch {
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
+
+    /// glyphsLib's `test_rename_glyphs_components` and `test_rename_glyphs_missing_glyph_warns_and_skips`.
+    #[test]
+    fn rename_glyphs_takes_the_components_of_the_renamed_glyphs_along() {
+        use glyphcraft_model::{Component, Glyph, Layer, Param, Path as Outline, Shape};
+        let made = |glyphs: &[(&str, f64, Option<&str>)]| {
+            let mut f = Font::new("Renames");
+            let mut table = glyphcraft_model::GlyphTable::default();
+            for (name, width, component) in glyphs {
+                let mut g = Glyph::new(*name);
+                let mut l = Layer::new("m01", *width);
+                l.shapes.push(match component {
+                    Some(base) => Shape::Component(Component::new(*base, 0.0, 0.0)),
+                    None => Shape::Path(Outline::rect(0.0, 0.0, 100.0, 100.0)),
+                });
+                g.layers.push(l);
+                table.push(g);
+            }
+            f.glyphs = table;
+            f
+        };
+        let apply = |f: &mut Font, list: &[&str]| {
+            let items = list.iter().map(|s| PValue::String((*s).into())).collect();
+            let value = PValue::Array(glyphcraft_model::plist::Array { items, ..Default::default() });
+            let mut inst = Instance { name: "Swapped".into(), ..Default::default() };
+            inst.params.0.push(Param::new("Rename Glyphs", value));
+            let mut warnings = Vec::new();
+            custom_params(f, &inst, "Swapped", &mut warnings);
+            warnings
+        };
+        let base = |f: &Font, name: &str| {
+            f.glyph(name).unwrap().layers[0].shapes.iter().find_map(|s| if let Shape::Component(c) = s { Some(c.glyph.clone()) } else { None })
+        };
+
+        let mut f = made(&[
+            ("a", 1.0, None),
+            ("a.sc", 2.0, Some("a")),
+            ("x", 3.0, Some("a")),
+            ("b", 4.0, None),
+            ("b.ss01", 5.0, None),
+            ("bb", 6.0, Some("b")),
+            ("c", 7.0, None),
+        ]);
+        assert!(apply(&mut f, &["a.sc=a", "bb=c", "b=b.ss01"]).is_empty());
+        let mut wrong = Vec::new();
+        for (name, want) in [("a", Some("a.sc")), ("a.sc", None), ("x", Some("a")), ("c", Some("b.ss01")), ("bb", None)] {
+            if base(&f, name).as_deref() != want {
+                wrong.push(format!("{name}: {:?}, expected {want:?}", base(&f, name)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+        // One swap after the other; one that names no glyph is skipped with a warning.
+        let mut f = made(&[("a", 100.0, None), ("b", 200.0, None), ("c", 300.0, None)]);
+        let warnings = apply(&mut f, &["a=b", "c=a", "b=zzz"]);
+        let widths: Vec<f64> = ["a", "b", "c"].iter().map(|n| f.glyph(n).unwrap().layers[0].width).collect();
+        assert_eq!(widths, [300.0, 100.0, 200.0]);
+        assert!(warnings.len() == 1 && warnings[0].contains("`zzz`") && warnings[0].contains("`Swapped`"), "{warnings:?}");
+    }
 
     #[test]
     fn a_recorded_name_with_a_root_or_drive_is_not_relative() {

@@ -1385,12 +1385,17 @@ const MAX_FAMILY_ZONES: usize = 64;
 
 /// A zone of a zone list: its position and size.
 fn zone_numbers(v: &Value) -> Option<(f64, f64)> {
+    // The reference's format writes a number below zero as text inside a parameter.
+    let number = |v: &Value| match v {
+        Value::String(s) => s.as_str().trim().parse::<f64>().ok(),
+        v => v.as_num().map(|n| n.as_f64()),
+    };
     let (p, s) = match v {
         Value::Array(a) => match a.items.as_slice() {
-            [p, s] => (p.as_num()?.as_f64(), s.as_num()?.as_f64()),
+            [p, s] => (number(p)?, number(s)?),
             _ => return None,
         },
-        Value::Dict(d) => (d.get("pos").or_else(|| d.get("position"))?.as_num()?.as_f64(), d.get("size")?.as_num()?.as_f64()),
+        Value::Dict(d) => (number(d.get("pos").or_else(|| d.get("position"))?)?, number(d.get("size")?)?),
         Value::String(t) => {
             let inner = t.as_str().trim().strip_prefix('{')?.strip_suffix('}')?;
             let (p, s) = inner.split_once(',')?;
@@ -2423,6 +2428,30 @@ mod tests {
             Value::Dict(d)
         };
         Value::Array(Array { items: zones.iter().map(dict).collect(), ..Default::default() })
+    }
+
+    /// The forms glyphsLib's `test_family_alignment_zones` and `_from_file` read
+    /// (tests/builder/custom_params_test.py at a8ceb23, Apache-2.0).
+    #[test]
+    fn a_zone_is_read_in_every_form_a_file_writes_it() {
+        let cases = [
+            ("a text pair", "(\"{709, 15}\")", Some((709.0, 15.0))),
+            ("a dictionary", "({pos = 709; size = 15;})", Some((709.0, 15.0))),
+            ("numbers below zero as text", "({pos = \"-216\"; size = \"-14\";})", Some((-216.0, -14.0))),
+            ("a named zone", "({name = \"Marks bottom\"; position = 893; size = \"-10\";})", Some((893.0, -10.0))),
+            ("a list", "((709, \"-15\"))", Some((709.0, -15.0))),
+            ("no size", "({pos = 709;})", None),
+            ("no number", "({pos = top; size = 15;})", None),
+        ];
+        let mut wrong = Vec::new();
+        for (case, text, want) in cases {
+            let value = glyphcraft_model::plist::openstep::parse(text).unwrap().root;
+            let got = zone_numbers(&value.as_array().unwrap().items[0]);
+            if got != want {
+                wrong.push(format!("{case}: {got:?}, expected {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]

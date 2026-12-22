@@ -78,4 +78,6 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 #[cfg(test)]
+mod reader_cases_tests;
+#[cfg(test)]
 mod tests;

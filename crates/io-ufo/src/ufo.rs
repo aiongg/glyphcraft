@@ -3116,6 +3116,8 @@ pub(crate) fn read_from_ufo(master: &Master) -> bool {
 
 /// Writes one master of a document as a UFO of its own, with the document's font-wide values.
 pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let font = plain.as_ref().unwrap_or(font);
     let master = font.master(master_id)?;
     let prefix = designspace_file(font, master).map(|f| format!("{f}/")).unwrap_or_default();
     write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix, designspace: false })
@@ -3123,6 +3125,8 @@ pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
 
 /// Writes a document as a single UFO; it must have exactly one master.
 pub fn write(font: &Font) -> Result<Files> {
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let font = plain.as_ref().unwrap_or(font);
     let [master] = font.masters.as_slice() else {
         return Err(UfoError::Unsupported(format!("a document with {} masters as a single UFO: save it as a designspace", font.masters.len())));
     };
