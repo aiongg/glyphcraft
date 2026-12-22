@@ -14,7 +14,7 @@ use glyphcraft_model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Path, Shape, metric};
 use serde_json::{Value, json};
 
-use super::stroke::{OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
+use super::stroke::{CornerCache, OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
 use super::*;
 use crate::components::align::{AlignMode, component_alignment};
 use crate::interp_cache::SessionInterpExt as _;
@@ -118,7 +118,11 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
             Err(_) => (plain, None),
         }
     };
-    let fill = OpenCorners::of(font).filled(&layer.master, &glyph.name, &outline);
+    let corners = OpenCorners::of(font);
+    let fill = match corners.fill(font, &glyph.name, &layer, &CornerCache::default()) {
+        Ok(fill) => (fill != outline).then_some(fill),
+        Err(_) => corners.filled(&layer.master, &glyph.name, &outline),
+    };
     let components = layer
         .shapes
         .iter()

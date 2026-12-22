@@ -115,8 +115,21 @@ pub fn layer_outline(font: &Font, layer: &Layer) -> Result<Vec<BezPath>, String>
 
 /// [`layer_outline`] for a list of shapes on `master` (a layer's background, for one).
 pub fn shapes_outline(font: &Font, shapes: &[Shape], master: &str) -> Result<Vec<BezPath>, String> {
-    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS };
-    composer.shapes(shapes, 0)
+    let mut composer = Composer { font, master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: None };
+    composer.shapes(shapes, 0, None)
+}
+
+/// What [`trimmed_outline`] does to drawn paths: `(glyph, layer, shape, paths)` gives the paths to
+/// use. `shape` is the index of the path in the layer that `paths` draws; `None` when `paths` is the
+/// whole drawing of the layer, components included.
+pub type Trim<'a> = dyn FnMut(&str, &Layer, Option<usize>, Vec<BezPath>) -> Vec<BezPath> + 'a;
+
+/// [`layer_outline`] of `layer` of `glyph`, with `trim` applied where a build trims contours: to
+/// each path of a glyph compiled as paths and components, before a component places it, and to the
+/// whole drawing of a glyph compiled as one composite (one with strokes, masks or reversed paths).
+pub fn trimmed_outline(font: &Font, glyph: &str, layer: &Layer, trim: &mut Trim<'_>) -> Result<Vec<BezPath>, String> {
+    let mut composer = Composer { font, master: &layer.master, memo: HashMap::new(), budget: MAX_OUTLINE_ELEMENTS, trim: Some(trim) };
+    composer.layer(glyph, layer, layer.parts(LayerSide::Foreground).shapes, 0)
 }
 
 /// [`Font::resolve`] with each layer that has a stroke or a mask drawn as [`layer_outline`]: such
@@ -243,23 +256,43 @@ fn link_metrics(font: &Font, resolved: &mut Resolved) {
 
 /// Resolves components once per base glyph and charges every outline it hands out against a
 /// budget, so nested components cannot multiply the work.
-struct Composer<'f> {
+struct Composer<'f, 't, 'd> {
     font: &'f Font,
     master: &'f str,
     memo: HashMap<String, Vec<BezPath>>,
     budget: usize,
+    trim: Option<&'t mut Trim<'d>>,
 }
 
-impl Composer<'_> {
-    fn shapes(&mut self, shapes: &[Shape], depth: usize) -> Result<Vec<BezPath>, String> {
+impl Composer<'_, '_, '_> {
+    /// The drawing of `shapes`, those of `layer` of `glyph`, trimmed when there is a [`Trim`].
+    fn layer(&mut self, glyph: &str, layer: &Layer, shapes: &[Shape], depth: usize) -> Result<Vec<BezPath>, String> {
+        if self.trim.is_none() || !has_strokes_or_masks(shapes, format_version(self.font)) {
+            return self.shapes(shapes, depth, Some((glyph, layer)));
+        }
+        // A composite takes its components as they are drawn and is trimmed as a whole.
+        let mut whole = Composer { font: self.font, master: self.master, memo: HashMap::new(), budget: self.budget, trim: None };
+        let drawn = whole.shapes(shapes, depth, None)?;
+        self.budget = whole.budget;
+        Ok(match self.trim.as_mut() {
+            Some(trim) => trim(glyph, layer, None, drawn),
+            None => drawn,
+        })
+    }
+
+    /// The drawing of `shapes`; `own` names the glyph and layer whose paths are trimmed one by one.
+    fn shapes(&mut self, shapes: &[Shape], depth: usize, own: Option<(&str, &Layer)>) -> Result<Vec<BezPath>, String> {
         let version = format_version(self.font);
         let mut list = Vec::with_capacity(shapes.len());
-        for shape in shapes {
+        for (index, shape) in shapes.iter().enumerate() {
             let (outline, attrs, stroke) = match shape {
                 Shape::Path(p) => {
                     let (mut outline, stroke) = crate::thickness::path_shape(p, stroke_style(&p.info.attrs)?)?;
                     if p.info.attrs.reverse_paths {
                         outline = outline.iter().map(BezPath::reverse_subpaths).collect();
+                    }
+                    if let (Some(trim), Some((glyph, layer))) = (self.trim.as_mut(), own) {
+                        outline = trim(glyph, layer, Some(index), outline);
                     }
                     (outline, &p.info.attrs, stroke)
                 }
@@ -286,8 +319,10 @@ impl Composer<'_> {
             None => {
                 let font = self.font;
                 let glyph = font.glyph(&c.glyph).ok_or_else(|| format!("a component refers to `{}`, which is not in the font", c.glyph))?;
-                let shapes = glyph.layer(self.master).map_or(&[][..], |l| l.shapes.as_slice());
-                let outline = self.shapes(shapes, depth + 1)?;
+                let outline = match glyph.layer(self.master) {
+                    Some(layer) => self.layer(&c.glyph, layer, &layer.shapes, depth + 1)?,
+                    None => Vec::new(),
+                };
                 self.memo.insert(c.glyph.clone(), outline.clone());
                 outline
             }
