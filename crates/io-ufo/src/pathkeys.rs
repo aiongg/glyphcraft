@@ -14,13 +14,14 @@
 //! means, so the mode is written out; reading it gives the path the native `maskMode` entry), `fill`, `reversePaths`, `hidden` and
 //! `locked` (written when true), `fillColor` and `strokeColor` (red, green, blue and alpha from 0
 //! to 1, or `{palette, alpha}`), `color` (a label number, or red, green, blue and alpha), and
-//! `opacity`. Gradients, shadows, other stored attributes and numbers that are not finite have no
-//! entry; [`lost`] says which paths have them, for the shape loss report.
+//! `opacity`. Gradients, shadows and other stored attributes are in the path's object lib
+//! ([`crate::shapedata`]); [`lost`] says which paths have attributes this key has no form for,
+//! for the shape loss report.
 //!
 //! The key is written only when a path has something to keep, and read only when it has one
 //! dictionary per contour, each with known keys of the right type; otherwise it stays user data.
 
-use glyphcraft_model::{Color, ColorLabel, Dimension, Family, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Color, ColorLabel, Dimension, ExtraEntry, Family, Path, Shape, ShapeAttrs};
 use glyphcraft_plist::{Dict, Num, Str, Value};
 
 use crate::glyphkeys::{array, dict, int, number, string};
@@ -35,7 +36,7 @@ const MASK_MODE: &str = "maskMode";
 /// The dictionary of the contour `s` writes, if it writes one.
 fn contour_entry(s: &Shape, glyphs_version: u32) -> Option<Value> {
     match s {
-        Shape::Path(p) => Some(path_dict(p, glyphs_version)),
+        Shape::Path(p) => Some(attrs_dict(&p.info.attrs, p.info.locked, glyphs_version)),
         _ => is_contour(s).then(|| Value::Dict(Dict::new())),
     }
 }
@@ -77,9 +78,9 @@ fn intersects(a: &ShapeAttrs, glyphs_version: u32) -> bool {
     }
 }
 
-/// The dictionary of one path; empty when it has nothing to keep.
-fn path_dict(p: &Path, glyphs_version: u32) -> Value {
-    let a = &p.info.attrs;
+/// The dictionary of one path's (or, for [`crate::shapedata`], one component's) lock and
+/// attributes; empty when there is nothing to keep.
+pub(crate) fn attrs_dict(a: &ShapeAttrs, locked: bool, glyphs_version: u32) -> Value {
     let mut e: Vec<(&str, Value)> = Vec::new();
     for (k, d) in [("strokeWidth", &a.stroke_width), ("strokeHeight", &a.stroke_height), ("strokePos", &a.stroke_pos)] {
         if let Some(v) = d.as_ref().and_then(write_dimension) {
@@ -97,7 +98,7 @@ fn path_dict(p: &Path, glyphs_version: u32) -> Value {
     if intersects(a, glyphs_version) {
         e.push((MASK_MODE, string("intersect")));
     }
-    for (k, on) in [("fill", a.fill), ("reversePaths", a.reverse_paths), ("hidden", a.hidden), ("locked", p.info.locked)] {
+    for (k, on) in [("fill", a.fill), ("reversePaths", a.reverse_paths), ("hidden", a.hidden), ("locked", locked)] {
         if on {
             e.push((k, Value::Bool(true)));
         }
@@ -116,6 +117,31 @@ fn path_dict(p: &Path, glyphs_version: u32) -> Value {
     dict(e)
 }
 
+/// Whether the key keeps this entry of a shape's extra.
+fn held(x: &ExtraEntry) -> bool {
+    x.family == Family::Native && [CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some()
+}
+
+/// The attributes the key has no form for, alone: the gradient, the shadows and the other stored
+/// entries.
+pub(crate) fn rest(a: &ShapeAttrs) -> ShapeAttrs {
+    let mut out = ShapeAttrs { gradient: a.gradient.clone(), shadow: a.shadow.clone(), shadow_in: a.shadow_in.clone(), ..Default::default() };
+    for x in a.extra.iter().filter(|x| !held(x)) {
+        out.extra.push(x.family, x.key.clone(), x.value.clone());
+    }
+    out
+}
+
+/// Adds the attributes of a [`rest`] to `a`.
+pub(crate) fn merge_rest(a: &mut ShapeAttrs, rest: &ShapeAttrs) {
+    a.gradient = rest.gradient.clone();
+    a.shadow = rest.shadow.clone();
+    a.shadow_in = rest.shadow_in.clone();
+    for x in rest.extra.iter() {
+        a.extra.push(x.family, x.key.clone(), x.value.clone());
+    }
+}
+
 /// Whether a path has attributes the key cannot keep.
 pub(crate) fn lost(p: &Path) -> bool {
     let a = &p.info.attrs;
@@ -131,7 +157,7 @@ pub(crate) fn lost(p: &Path) -> bool {
         || color(&a.stroke_color)
         || a.color.as_ref().is_some_and(|c| write_label(c).is_none())
         || a.opacity.is_some_and(|o| !o.is_finite())
-        || a.extra.iter().any(|x| !(x.family == Family::Native && [CAP_AXIS, MASK_MODE].contains(&x.key.as_str()) && x.value.as_str().is_some()))
+        || a.extra.iter().any(|x| !held(x))
 }
 
 /// The key's value for `shapes` of a document of `.glyphs` version `glyphs_version` (3 when it
@@ -196,7 +222,7 @@ fn read_label(v: &Value) -> Option<ColorLabel> {
 
 /// One contour's dictionary: the path's lock and attributes. `None` when a key is unknown or
 /// has a value of the wrong type.
-fn read_dict(d: &Dict) -> Option<(bool, ShapeAttrs)> {
+pub(crate) fn read_dict(d: &Dict) -> Option<(bool, ShapeAttrs)> {
     let mut a = ShapeAttrs::default();
     let mut locked = false;
     for (k, v) in &d.entries {
@@ -228,7 +254,8 @@ fn read_dict(d: &Dict) -> Option<(bool, ShapeAttrs)> {
 }
 
 /// Gives the paths of `shapes` their lock and attributes from the key's value `v`, all or none;
-/// `false` when the value does not fit the shapes (see the module doc) or a path has some already.
+/// `false` when the value does not fit the shapes (see the module doc) or a path has some of the
+/// key's already (those of [`rest`] stay).
 pub(crate) fn apply(shapes: &mut [Shape], v: &Value) -> bool {
     let Some(items) = v.as_array() else { return false };
     if items.items.len() != shapes.iter().filter(|s| is_contour(s)).count() {
@@ -239,7 +266,7 @@ pub(crate) fn apply(shapes: &mut [Shape], v: &Value) -> bool {
         let Some(d) = e.as_dict() else { return false };
         match s {
             Shape::Path(p) => {
-                if p.info.locked || !p.info.attrs.is_empty() {
+                if p.info.locked || rest(&p.info.attrs) != p.info.attrs {
                     return false;
                 }
                 let Some(x) = read_dict(d) else { return false };
@@ -250,7 +277,8 @@ pub(crate) fn apply(shapes: &mut [Shape], v: &Value) -> bool {
         }
     }
     for (s, r) in shapes.iter_mut().filter(|s| is_contour(s)).zip(read) {
-        if let (Shape::Path(p), Some((locked, attrs))) = (s, r) {
+        if let (Shape::Path(p), Some((locked, mut attrs))) = (s, r) {
+            merge_rest(&mut attrs, &p.info.attrs);
             p.info.locked = locked;
             p.info.attrs = attrs;
             p.info.tidy();
@@ -354,8 +382,10 @@ mod tests {
     }
 
     #[test]
-    fn contour_names_are_reported_lost() {
+    fn contour_names_are_reported_lost_in_a_ufo_2() {
         let mut font = stroked_font();
+        // UFO 2 has no identifiers to keep them under.
+        font.source.ufo_version = Some(2);
         assert!(!ufo::shape_losses(&font, false).iter().any(|x| x.contains("contour names")));
         {
             let mut a = font.glyph_mut("A").unwrap();

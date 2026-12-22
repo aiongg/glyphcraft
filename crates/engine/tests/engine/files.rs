@@ -954,9 +954,9 @@ fn save_as_writes_a_ufo_3_as_a_ufo_2() {
 }
 
 /// H6.fmt.1: an image among the shapes (version 4) is saved as the layer image where the format
-/// has no image shapes, and the loss report says so.
+/// has no image shapes, and the loss report says so. A UFO keeps the shapes and their places.
 #[test]
-fn image_shapes_are_saved_as_the_layer_image_in_version_3_and_ufo() {
+fn image_shapes_are_the_layer_image_in_version_3_and_stay_shapes_in_a_ufo() {
     use glyphcraft_engine::model::{Image, Shape};
     let dir = temp("image-shapes");
     for (path, version) in [(dir.join("Img.glyphs"), 3), (dir.join("Img.ufo"), 3)] {
@@ -973,13 +973,19 @@ fn image_shapes_are_saved_as_the_layer_image_in_version_3_and_ufo() {
         .unwrap();
         let saved = run(&mut s, "file.saveAs", json!({"path": path, "version": version}));
         let text = saved.to_string();
-        assert!(text.contains("images among the shapes, written as the layer image"), "{path:?}: {text}");
+        let ufo = path.extension().is_some_and(|e| e == "ufo");
+        assert_eq!(text.contains("images among the shapes"), !ufo, "{path:?}: {text}");
         let mut back = Session::new();
         run(&mut back, "file.open", json!({"path": path}));
         let font = back.font().unwrap();
         let layer = font.glyph("A").unwrap().layers.first().unwrap();
-        assert_eq!(layer.info.image.as_ref().and_then(|i| i.path.as_deref()), Some("a.png"), "{path:?}");
-        assert!(layer.shapes.iter().all(|s| !matches!(s, Shape::Image(_))), "{path:?}");
+        let among: Vec<&str> = layer.shapes.iter().filter_map(|s| if let Shape::Image(i) = s { i.path.as_deref() } else { None }).collect();
+        let shown = layer.info.image.as_ref().and_then(|i| i.path.as_deref());
+        if ufo {
+            assert_eq!((among, shown), (vec!["a.png", "b.png"], None), "{path:?}");
+        } else {
+            assert_eq!((among, shown), (Vec::new(), Some("a.png")), "{path:?}");
+        }
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
