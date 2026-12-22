@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use crate::font::El;
 use crate::page::{Anchor, Document, GlyphStyle, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page};
-use crate::text::{base64, escape, num, push};
+use crate::text::{base64, escape, factor, num, push};
 
 /// The font family name the embedded font gets inside the page.
 const FACE_NAME: &str = "Proof Face";
@@ -106,8 +106,8 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
             };
             let use_el = format!(
                 "<use xlink:href=\"#g{glyph}\" href=\"#g{glyph}\" transform=\"matrix({s} 0 0 {ns} {x} {y})\" {paint}/>",
-                s = num(*scale),
-                ns = num(-scale),
+                s = factor(*scale),
+                ns = factor(-scale),
                 x = num(*x),
                 y = num(*y),
             );

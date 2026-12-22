@@ -219,6 +219,12 @@ fn rect(doc: &Document, obj: &Object) -> Option<[f64; 4]> {
     (r[2] > r[0] && r[3] > r[1]).then_some(r)
 }
 
+/// The part two boxes share: a crop box that reaches past the media box ends there.
+fn common(a: [f64; 4], b: [f64; 4]) -> Option<[f64; 4]> {
+    let r = [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
+    (r[2] > r[0] && r[3] > r[1]).then_some(r)
+}
+
 /// What a page takes from its ancestors in the page tree when it does not set it itself.
 #[derive(Clone, Default)]
 struct Inherited<'a> {
@@ -324,7 +330,10 @@ fn page_drawing_with(data: &[u8], index: usize, pictures: bool) -> Result<PageDr
     let root = catalog.get(b"Pages").ok().and_then(|p| dict(&doc, p)).ok_or(PdfError::NoPage)?;
     let mut search = PageSearch { visited: 0, skip: index };
     let (page, inherited) = search.page(&doc, root, Inherited::default(), 0)?.ok_or(PdfError::NoPage)?;
-    let page_box = inherited.crop_box.or(inherited.media_box);
+    let page_box = match (inherited.crop_box, inherited.media_box) {
+        (Some(crop), Some(media)) => Some(common(crop, media).unwrap_or(media)),
+        (crop, media) => crop.or(media),
+    };
     let (ctm, frame) = match page_box {
         Some(b) => {
             let (m, f) = rotation(b, inherited.rotate);

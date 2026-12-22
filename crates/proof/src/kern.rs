@@ -40,13 +40,14 @@ enum Source<'a> {
     Kern(Vec<SubtableKind<'a>>),
 }
 
-/// The pair kerning of one font, in font units.
+/// The pair kerning of one font, in font units times the scale set by [`Kerning::scaled`].
 pub(crate) struct Kerning<'a> {
     source: Source<'a>,
     /// The single-adjustment subtables of the `palt` feature, per lookup, when the pair value
     /// takes the left glyph's proportional advance change as well.
     palt: Vec<Vec<SinglePos<'a>>>,
     cache: HashMap<(u32, u32), f64>,
+    scale: f64,
 }
 
 impl<'a> Kerning<'a> {
@@ -58,7 +59,7 @@ impl<'a> Kerning<'a> {
             .map(Source::Gpos)
             .or_else(|| kern_subtables(font).map(Source::Kern))
             .unwrap_or(Source::None);
-        Kerning { source, palt: Vec::new(), cache: HashMap::new() }
+        Kerning { source, palt: Vec::new(), cache: HashMap::new(), scale: 1.0 }
     }
 
     /// As [`Kerning::new`], and each pair also gets the x advance change the `palt` feature gives
@@ -67,6 +68,13 @@ impl<'a> Kerning<'a> {
         let mut k = Kerning::new(font);
         k.palt = font.gpos().ok().map(|gpos| single_lookups(&gpos, Tag::new(b"palt"))).unwrap_or_default();
         k
+    }
+
+    /// The same kerning multiplied by `scale`, the horizontal stretch of the glyphs it is set with.
+    pub(crate) fn scaled(mut self, scale: f64) -> Self {
+        self.scale = scale;
+        self.cache.clear();
+        self
     }
 
     /// The kerning between glyph `left` and glyph `right` that follows it.
@@ -82,7 +90,7 @@ impl<'a> Kerning<'a> {
             Source::Gpos(lookups) => gpos_pair(lookups, left, right),
             Source::Kern(subtables) => kern_pair(subtables, left, right),
         };
-        let value = value + single_advance(&self.palt, left);
+        let value = (value + single_advance(&self.palt, left)) * self.scale;
         let value = if value.is_finite() { value } else { 0.0 };
         if self.cache.len() < MAX_CACHED_PAIRS {
             self.cache.insert((left, right), value);

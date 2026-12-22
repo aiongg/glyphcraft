@@ -16,8 +16,8 @@
 //! bound a shading: the last clipping path set limits it, and paths and images are not clipped.
 //! The page's `/Rotate` turns the page as a viewer shows it.
 //!
-//! Placement: a PDF's y axis points up, like a glyph's. The frame is the page's crop box, else its
-//! media box, else the bounds of the drawing. [`Placement::Unscaled`] keeps one point per font
+//! Placement: a PDF's y axis points up, like a glyph's. The frame is the page's crop box (the part
+//! of it inside the media box), else its media box, else the bounds of the drawing. [`Placement::Unscaled`] keeps one point per font
 //! unit and moves the frame's top edge to `top`; [`Placement::FitEm`] scales the frame's height
 //! to the em, with its top edge at the ascender and its left edge at x = 0;
 //! [`Placement::Origin`] keeps one point per font unit with the frame's bottom-left corner at the
@@ -99,6 +99,8 @@ pub const MAX_PDF_IMAGE_PIXELS: usize = 1 << 24;
 pub const MAX_PDF_IMAGE_TOTAL_PIXELS: usize = 1 << 25;
 /// Most images and shadings one page may place; later ones are left undrawn.
 pub const MAX_PDF_PICTURES: usize = 10_000;
+/// Most edges the outline of one stroked path may have when it is drawn.
+pub const MAX_PDF_STROKE_EDGES: usize = 8_000_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PdfError {
@@ -140,7 +142,7 @@ impl fmt::Display for PdfError {
             }
             PdfError::TooMuchWork => write!(
                 f,
-                "the page runs more than {MAX_PDF_OPERATORS} operators, reads more than {MAX_PDF_SCANNED_BYTES} bytes of content, or takes more than {MAX_PDF_RENDER_WORK} pixel steps to draw"
+                "the page runs more than {MAX_PDF_OPERATORS} operators, reads more than {MAX_PDF_SCANNED_BYTES} bytes of content, takes more than {MAX_PDF_RENDER_WORK} pixel steps to draw, or strokes a path of more than {MAX_PDF_STROKE_EDGES} edges"
             ),
             PdfError::TooMuchData => {
                 write!(f, "the page has more than {MAX_PDF_SEGMENTS} path segments or {MAX_PDF_OPERANDS} operands in a row")

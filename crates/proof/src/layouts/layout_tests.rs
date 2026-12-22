@@ -337,6 +337,27 @@ fn scale_stretches_the_glyphs_and_their_advances() {
 }
 
 #[test]
+fn a_stretched_text_keeps_its_kerning_in_proportion() {
+    let mut f = model("Kern", ABC);
+    Arc::make_mut(&mut f.features).features.push(Snippet { name: "kern".into(), code: "pos A B -100;".into(), ..Default::default() });
+    let font = vec![compile_ttf(&f, &Options::default()).unwrap().bytes];
+    let step = |scale: Option<[f64; 2]>| {
+        let options = ProofOptions { scale, glyphs: vec!["A".into(), "B".into()], ..sheet(Sheet::Text { text: String::new() }) };
+        let at = origins(&layout(&font, &options), 0);
+        at[1][0] - at[0][0]
+    };
+    assert!((step(Some([2.0, 1.0])) - 2.0 * step(None)).abs() < 1e-6, "{} and {}", step(Some([2.0, 1.0])), step(None));
+}
+
+#[test]
+fn page_groups_share_the_proofs_page_limit() {
+    let font = vec![ttf("Groups", ABC)];
+    let group: Vec<String> = ["A", "B", "I"].iter().map(|s| s.to_string()).collect();
+    let options = ProofOptions { page_groups: vec![group; crate::MAX_PAGES / 3 + 1], ..sheet(Sheet::GlyphPerPage) };
+    assert!(proof(&font[0], 0, &options).unwrap_err().to_string().contains("pages"));
+}
+
+#[test]
 fn units_rescale_the_printed_numbers_only() {
     let font = vec![ttf("Units", ABC)];
     let text = |units: Option<f64>| labels(&layout(&font, &ProofOptions { units, glyphs: vec!["A".into()], ..sheet(Sheet::Boxes) }), 0).join("|");
