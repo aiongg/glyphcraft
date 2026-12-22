@@ -275,10 +275,10 @@ table, because Type 1 is read and not written. `-c` changes the outlines of a `C
   values are ignored and unmatched glyphs get a set with zones outside the font bounding box.
   Minimum content of a set: baseline pair, one top-zone pair, DominantH, DominantV.
 - **Segment limit** (`autohint.ps.maxSegments`): otfautohint compacts a direction's segments and
-  then skips the direction when more than the limit remain; for explicitly named glyphs it has no
-  limit. GlyphCraft keeps the limit of 100 for named glyphs, and skips a direction without
-  compacting when it has more than 8,192 raw segments (a glyph drawn as a grid of 53 by 53
-  squares), which otfautohint may still hint.
+  then skips the direction when more than the limit remain, which leaves the glyph's bounding box as
+  its stem there; for explicitly named glyphs it has no limit. GlyphCraft keeps the limit of 100 for
+  named glyphs, and skips a direction without compacting when it has more than 8,192 raw segments
+  (a glyph drawn as a grid of 53 by 53 squares), which otfautohint may still hint.
 
 GlyphCraft should hold overrides as structured data in the source (named hint sets with glyph
 filters) and may import/export the `fontinfo` text syntax; a CID-keyed or multi-FDDict export maps
