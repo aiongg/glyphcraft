@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_tables::instance::{self, AxisLimit, InstanceOptions, NamedInstance};
+use glyphcraft_tables::optimize::{DeltaMode, OptimizeOptions, optimize};
 use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
 use glyphcraft_tables::{TableOrder, WriteOptions};
@@ -90,8 +91,10 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
     if !p.bool_or("round", true)? {
         return Err(p.bad("the instance of a compiled font always has rounded coordinates"));
     }
+    file_io::check_in_place(&input, &req)?;
+    let font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
     let extension = match (p.opt_str("to")?, input.kind) {
-        (None | Some("same"), _) => None,
+        (None | Some("same"), _) => file_io::plain_extension(input.kind, font.is_cff()),
         (Some("ttf"), InputKind::TrueType) | (Some("otf"), InputKind::Cff) => None,
         (Some(other @ ("ttf" | "otf")), _) => {
             return Err(p.bad(format!("an instance keeps the outline format of its input: convert it to {other} afterwards")));
@@ -99,8 +102,6 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         (Some("ufo"), _) => return Err(p.bad("`to: \"ufo\"` applies to sources only")),
         (Some(other), _) => return Err(p.bad(format!("`to` must be \"same\", \"ttf\" or \"otf\", got \"{other}\""))),
     };
-    file_io::check_in_place(&input, &req)?;
-    let font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
     let remove_overlaps = p.bool_or("removeOverlaps", false)?;
     let ignore_overlap_errors = p.bool_or("ignoreOverlapErrors", false)?;
     let options = InstanceOptions {
@@ -110,7 +111,6 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         downgrade_cff2: p.bool_or("downgradeCff2", false)?,
         recalc_bounds: p.bool_or("recalcBounds", true)?,
     };
-    let _ = p.bool_or("optimizeGvar", true)?;
     let stamp = timestamp(&p)?;
     let jobs = jobs(&p, &font)?;
     if jobs.len() > 1 && req.output.is_some() {
@@ -122,8 +122,9 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
 
     let created = file_io::create_output_dir(&req)?;
     let mut staged: Vec<Staged> = Vec::with_capacity(jobs.len());
-    let finish = Finish { remove_overlaps, ignore_overlap_errors, stamp, extension };
-    let results = build_all(&p, &font, &input.path, &req, &options, &finish, jobs, &mut staged).and_then(|results| commit(&staged).map(|()| results));
+    let every_delta = !p.bool_or("optimizeGvar", true)?;
+    let finish = Finish { remove_overlaps, ignore_overlap_errors, every_delta, stamp, extension };
+    let results = build_all(&p, &font, &input, &req, &options, &finish, jobs, &mut staged).and_then(|results| commit(&staged).map(|()| results));
     match results {
         Ok(results) => Ok(json!({ "results": results })),
         Err(e) => {
@@ -148,6 +149,8 @@ fn face(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
 struct Finish<'a> {
     remove_overlaps: bool,
     ignore_overlap_errors: bool,
+    /// `optimizeGvar: false`: the `gvar` of a partial instance lists every point's delta.
+    every_delta: bool,
     /// `head.modified`, in Unix seconds; `None` keeps it.
     stamp: Option<i64>,
     extension: Option<&'a str>,
@@ -158,7 +161,7 @@ struct Finish<'a> {
 fn build_all(
     p: &Params<'_>,
     font: &SfntFont,
-    input: &Path,
+    input: &file_io::Input,
     req: &OutputRequest,
     options: &InstanceOptions,
     finish: &Finish<'_>,
@@ -178,13 +181,25 @@ fn build_all(
             };
             result = glyphcraft_tables::outlines::repair(&result, &outline)?.font;
         }
+        if finish.every_delta && result.get(*b"gvar").is_some() {
+            let options = OptimizeOptions {
+                cff_widths: false,
+                subroutines: false,
+                variation_store: false,
+                gvar: Some(DeltaMode::All),
+                colr_layer_reuse: false,
+                ..OptimizeOptions::default()
+            };
+            result = optimize(&result, &options)?.font;
+        }
         if let Some(t) = finish.stamp {
             set_modified(&mut result, t);
         }
-        let bytes = glyphcraft_tables::write(&result, &WriteOptions { order: TableOrder::Recommended })?;
+        let sfnt = glyphcraft_tables::write(&result, &WriteOptions { order: TableOrder::Recommended })?;
+        let bytes = file_io::in_container(input, req, sfnt)?;
         let out = match &job.named {
-            Some(named) if req.output.is_none() && !req.in_place => named_path(input, req, named, finish.extension)?,
-            _ => file_io::output_path(input, req, ".instance", finish.extension)?,
+            Some(named) if req.output.is_none() && !req.in_place => named_path(&input.path, req, named, finish.extension)?,
+            _ => file_io::output_path(&input.path, req, ".instance", finish.extension)?,
         };
         if outs.contains(&out) {
             return Err(p.bad(format!("two instances would both be written to {}", out.display())));

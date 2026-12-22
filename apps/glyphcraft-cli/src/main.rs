@@ -18,7 +18,8 @@
 //! messages on stderr. Exit status, shared by every subcommand (`cli.global.exitCodes`): 0 success,
 //! 2 usage error, 3 an input could not be read, 4 the operation failed, 5 some inputs of a batch
 //! failed. (1 is reserved for "it ran and found something": differences, failed checks.) Every
-//! subcommand takes the common options of [`args::GLOBAL`], before or after its name. A
+//! subcommand takes the common options of [`args::GLOBAL`] it can give what they ask for
+//! ([`behaviours`]), before or after its name. A
 //! subcommand name, like a long option, may be shortened to a prefix that names one only.
 #![forbid(unsafe_code)]
 
@@ -44,6 +45,7 @@ USAGE:
 
   glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
                     [--script FILE [--keep-going]] [--undo-group LABEL] [--session]
+                    [--automation-read-root DIR] [--automation-write-root DIR]
                     [--save [FILE]] [--export FILE]... [--settings-dir DIR]
       Headless batch: open FILE (a source; repeatable, the steps run on the last) or start a new
       font, run the commands in order and print one JSON result per line. Stops at the first
@@ -60,22 +62,18 @@ USAGE:
       designspace keeps smart components as components with their values (default) or holds them
       drawn as outlines.
 
-  glyphcraft-cli compile SOURCE... [--format ttf|otf]... [--container plain|woff|woff2]...
-                        [-o FILE | --output-dir DIR] [--instances[=NAME,...]] [--masters-as-instances]
-                        [--keep-overlaps] [--keep-direction] [--conversion-error EM] [--no-subroutinize]
-                        [--timestamp SECS|now] [--ttfautohint PATH] [--cbdt] [--plan] [--json]
-      Compile each SOURCE to static fonts: every exportable instance (or the named ones; a font
-      without instances builds its first master), plus each master with --masters-as-instances,
-      once per format (default ttf) and container (default plain). Files are named by PostScript
-      name in DIR (default: the current folder); with both formats each goes into a ttf or otf
-      subfolder. -o names the one file a single SOURCE builds. Instances between masters are
-      skipped until interpolation exists. Overlapping contours are merged unless --keep-overlaps is
-      given. CFF charstrings are subroutinised unless --no-subroutinize is given or the source
-      sets Disable Subroutines. --ttfautohint PATH names the trusted ttfautohint program: a source
-      whose TTFAutohint binary path parameter names that same file is autohinted by it (default:
-      none runs). --cbdt also writes CBDT and CBLC bitmap tables from the iColor layers.
-      --plan prints what would be built, without building.
-      One line per file written; with --json, and for --plan, one JSON line per SOURCE.
+  glyphcraft-cli compile SOURCE... [--format ttf|otf|variable|variable-cff2]... [--variable]
+                        [--container plain|woff|woff2]... [-o FILE | --output-dir DIR]
+                        [--instances[=NAME,...]] [--masters-as-instances] [--keep-overlaps]
+                        [--timestamp SECS|now] [--plan] [--json] [options]
+      Compile each SOURCE to fonts, once per format and container (default plain). Without
+      --format a SOURCE with several masters and an axis builds a variable TTF, any other static
+      TTFs: every exportable instance (or the named ones; a font without instances builds its
+      first master), plus each master with --masters-as-instances. Files are named by PostScript
+      name in DIR (default: the current folder); -o names the one file a single SOURCE builds.
+      Overlapping contours of static fonts are merged unless --keep-overlaps is given. --plan
+      prints what would be built, without building. One line per file written; with --json, and
+      for --plan, one JSON line per SOURCE. `glyphcraft-cli compile --help` describes every option.
 
   glyphcraft-cli info INPUT... [--section NAME,...] [--all-names] [--face N] [--json]
       Describe each INPUT (a compiled font or a source) without opening it: format, names,
@@ -87,20 +85,22 @@ USAGE:
 
   glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
                     [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
-                    [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR]
+                    [--allow PATTERN]... [--deny PATTERN]... [--settings-dir DIR] [--recovery]
       Run the MCP server on stdio. Default: attach to a running app at 127.0.0.1:7985
       (glyphcraft --control 7985), falling back to a headless session with a new font.
       --transport http --listen ADDR serves HTTP instead (default 127.0.0.1:7986).
       --automation-read-root and --automation-write-root confine the files commands read and
       write (headless only); --read-only, --allow and --deny restrict the commands an agent may run.
+      --recovery keeps copies of the unsaved documents of a headless session.
 
-  run and a headless mcp read the settings, glyph data (Info/GlyphData*.xml) and groups
+  run, control and a headless mcp read the settings, glyph data (Info/GlyphData*.xml) and groups
   (Info/Groups*.plist) of the app's settings folder and write changed settings back, as the app
   does. --settings-dir DIR or GLYPHCRAFT_SETTINGS_DIR names another folder; an empty DIR keeps the
-  settings in memory. --dry-run writes no settings.
+  settings in memory. A dry run writes no settings.
 
   glyphcraft-cli control [--listen PORT|ADDR] [--headless] [--automation-read-root DIR]
                         [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
+                        [--settings-dir DIR] [--recovery]
       Serve the control channel (docs/control-protocol.md) over an engine session in this process,
       without a window: JSON lines on 127.0.0.1:PORT (default 7985). The ui.* methods need the app.
 
@@ -122,17 +122,17 @@ fn main() -> ExitCode {
     io::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = dispatch(&args).and_then(|()| io::flush_stdout());
-    io::report_dry_run();
     let result = match (io::write_trace(), result) {
         (Err(e), Ok(())) => Err(e),
         (_, result) => result,
     };
+    io::report_dry_run();
     let code = match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             // An empty message: the subcommand has already said everything (`check --quiet`).
             io::report_failure(None, &failure);
-            if !failure.message().is_empty() {
+            if !failure.message().is_empty() && !io::said(failure.message()) {
                 io::error(failure.message());
             }
             ExitCode::from(failure.exit_code())
@@ -143,11 +143,13 @@ fn main() -> ExitCode {
 }
 
 /// Runs a command line: the common options before the subcommand's name, then the subcommand.
+/// An `--options FILE` before the name is read by the subcommand, whose options it holds.
 fn dispatch(args: &[String]) -> io::Outcome {
     let leading = args::leading_globals(args);
     let (globals, rest) = args.split_at(leading);
+    let (globals, options_files) = args::split_options_files(globals);
     if !globals.is_empty() {
-        args::parse(&[], globals)?;
+        args::parse(&[], &globals)?;
     }
     let tail = rest.get(1..).unwrap_or_default();
     match rest.first().map(String::as_str) {
@@ -158,7 +160,12 @@ fn dispatch(args: &[String]) -> io::Outcome {
             let full = sub::full_name(name, &["help"])?;
             match full.map(|f| (f, sub::find(f))) {
                 Some(("help", _)) => help(tail),
-                Some((_, Some(sub))) => sub::run(sub, tail),
+                Some((_, Some(sub))) => {
+                    // The action of a multi-action subcommand stays first.
+                    let action = usize::from(tail.first().is_some_and(|a| sub.actions.contains(&a.as_str())));
+                    let (action, rest) = tail.split_at(action);
+                    sub::run(sub, &[action, options_files.as_slice(), rest].concat())
+                }
                 _ => Err(usage(format!("unknown subcommand `{name}`\n\n{USAGE}"))),
             }
         }
@@ -182,6 +189,10 @@ fn help(args: &[String]) -> io::Outcome {
         [] => print_usage(),
         [name, action @ ..] if action.len() <= 1 => {
             let sub = sub::lookup(name)?.ok_or_else(|| usage(format!("unknown subcommand `{name}`")))?;
+            if let Some(action) = action.first().filter(|a| !sub.actions.contains(&a.as_str())) {
+                let known = if sub.actions.is_empty() { "it has none".to_string() } else { format!("actions: {}", sub.actions.join(", ")) };
+                return Err(usage(format!("`{}` has no action `{action}` ({known})", sub.name)));
+            }
             let mut rest: Vec<String> = action.to_vec();
             rest.push("--help".to_string());
             // An action that reads its own arguments may not know --help: the general text then.
@@ -209,6 +220,6 @@ fn print_usage() -> io::Outcome {
             out(&format!("  {:<12} {}", sub.name, sub.summary))?;
         }
     }
-    out("\nCOMMON OPTIONS (every subcommand; one of its own with the same name takes precedence):")?;
+    out("\nCOMMON OPTIONS (a subcommand's --help lists those it takes; one of its own with the same name takes precedence):")?;
     out(args::option_lines(args::GLOBAL).trim_end())
 }

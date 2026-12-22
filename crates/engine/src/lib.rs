@@ -981,18 +981,35 @@ impl Session {
 
     /// Sets the active document's display strings (the texts of its Edit View tabs). This is
     /// view state, not an edit: it adds no undo step, and an unmodified document stays
-    /// unmodified (`text.displayStrings`).
+    /// unmodified (`text.displayStrings`). Undo and redo keep them: a step that holds the strings
+    /// replaced here takes the new ones.
     pub fn set_display_strings(&mut self, strings: Vec<String>) -> Result<()> {
         let doc = self.doc_mut()?;
         if *doc.font.display_strings == strings {
             return Ok(());
         }
         let unchanged = !doc.modified();
-        let mut font = Font::clone(&doc.font);
-        font.display_strings = Arc::new(strings);
-        let font = Arc::new(font);
-        doc.font = font.clone();
+        let (old, new) = (doc.font.display_strings.clone(), Arc::new(strings));
+        let with = |font: &Font| {
+            let mut font = Font::clone(font);
+            font.display_strings = new.clone();
+            Arc::new(font)
+        };
+        let saved = doc.saved.clone();
+        doc.font = with(&doc.font);
         if unchanged {
+            doc.saved = doc.font.clone();
+        }
+        // The saved font may be one of the steps: it stays the same one in both places.
+        let mut saved_step = None;
+        for entry in doc.history.undo.iter_mut().chain(&mut doc.history.redo).filter(|e| e.font.display_strings == old) {
+            let is_saved = Arc::ptr_eq(&entry.font, &saved);
+            entry.font = with(&entry.font);
+            if is_saved {
+                saved_step = Some(entry.font.clone());
+            }
+        }
+        if let Some(font) = saved_step.filter(|_| !unchanged) {
             doc.saved = font;
         }
         Ok(())
@@ -1165,7 +1182,7 @@ impl Session {
     /// succeeds. `accept` judges the outcome before it is kept; its error rolls the command back.
     fn run_command(&mut self, id: &str, params: &Value, record: bool, accept: impl Fn(&Session) -> Result<()>) -> Result<Value> {
         let spec = cmd::registry::lookup(id)?;
-        if let Err(why) = (spec.enabled)(self) {
+        if let Some(why) = cmd::cannot_run(spec, self, params) {
             return Err(EngineError::Disabled(id.to_string(), why));
         }
         if self.depth >= MAX_DEPTH {

@@ -1,16 +1,18 @@
 //! Reading of files that break the format's rules in ways real files do (M1.10). What is read in
-//! a plainer form is reported, and nothing is lost on saving:
+//! a plainer form is reported, and only what the last two rows name is lost on saving:
 //!
 //! | File | Reads as | Saves as |
 //! |---|---|---|
 //! | a metric of 9223372036854775808, the number the reference app stores for "no value" | a metric the master does not state (0 where other masters state it) | the same number, while the master's value is 0 |
 //! | no masters | one master, with the id the glyphs' layers use | that master |
 //! | layers of one glyph with the same id | all but the first get an id of their own, and stay layers of their master | with their new ids |
+//! | a control character in a glyph name | the name without it, with a counter (`A.001`) where another glyph has that name; what refers to the glyph follows | the new name |
+//! | a code point beyond Unicode, or more than 1,024 on one glyph | the glyph without them | without them |
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Family, Font, Master, MetricDef, MetricValue};
+use glyphcraft_model::{Family, Font, MAX_UNICODES, Master, MetricDef, MetricValue};
 use glyphcraft_plist::{Array, Num, Value};
 
 /// 2^63: the largest 64-bit integer plus one, as the format writes a metric without a value.
@@ -78,7 +80,62 @@ pub(crate) fn repair(font: &mut Font) -> Vec<String> {
     add_master(font, &mut warnings);
     report_unset(font, &mut warnings);
     renumber_layers(font, &mut warnings);
+    plain_names(font, &mut warnings);
+    usable_code_points(font, &mut warnings);
     warnings
+}
+
+/// Gives a glyph whose name holds control characters its name without them.
+fn plain_names(font: &mut Font, warnings: &mut Vec<String>) {
+    let odd: Vec<String> = font.glyphs.iter().filter(|g| g.name.chars().any(char::is_control)).map(|g| g.name.clone()).collect();
+    if odd.is_empty() {
+        return;
+    }
+    let mut taken: HashSet<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut counters: HashMap<String, usize> = HashMap::new();
+    let mut pairs = Vec::with_capacity(odd.len());
+    for old in odd {
+        let kept: String = old.chars().filter(|c| !c.is_control()).collect();
+        let base = if kept.trim().is_empty() { "glyph".to_string() } else { kept };
+        let mut new = base.clone();
+        // A counter per base name: names are only added, so none is tried twice.
+        let n = counters.entry(base.clone()).or_default();
+        while !taken.insert(new.clone()) {
+            *n += 1;
+            new = format!("{base}.{n:03}");
+        }
+        pairs.push((old, new));
+    }
+    // A name this cannot mend (one too long) stays, and the check after this names it.
+    if glyphcraft_model::rename_glyphs(font, &pairs).is_err() {
+        return;
+    }
+    for (old, new) in pairs {
+        if warnings.len() < MAX_WARNINGS {
+            warnings.push(format!("the glyph name `{}` holds a control character: the glyph is now `{new}`", old.escape_debug()));
+        }
+    }
+}
+
+/// Takes the code points no character has, and those past the most a glyph may have, off the glyphs.
+fn usable_code_points(font: &mut Font, warnings: &mut Vec<String>) {
+    for i in 0..font.glyphs.len() {
+        let Some(g) = font.glyphs.as_arcs().get(i) else { continue };
+        if g.unicodes.len() <= MAX_UNICODES && g.unicodes.iter().all(|u| char::from_u32(*u).is_some()) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        let before = g.unicodes.len();
+        g.unicodes.retain(|u| char::from_u32(*u).is_some());
+        g.unicodes.truncate(MAX_UNICODES);
+        if warnings.len() < MAX_WARNINGS {
+            let left_out = before - g.unicodes.len();
+            warnings.push(format!(
+                "{left_out} code points of the glyph `{}` were left out: they are beyond Unicode, or past the {MAX_UNICODES} a glyph can have",
+                g.name
+            ));
+        }
+    }
 }
 
 fn add_master(font: &mut Font, warnings: &mut Vec<String>) {
@@ -225,6 +282,22 @@ mod tests {
         assert_eq!(again.glyph("a").unwrap().layer("m7").unwrap().width, 611.0);
         // No layers to take an id from.
         assert_eq!(read(&v2("", "")).0.masters[0].id, MASTER_ID);
+    }
+
+    #[test]
+    fn a_name_with_a_control_character_and_code_points_beyond_unicode_are_mended() {
+        let layer = "layers = (\n{\nlayerId = m01;\nwidth = 500;\n}\n);";
+        let user = "layers = (\n{\ncomponents = (\n{\nname = \"a\\001\";\n}\n);\nlayerId = m01;\nwidth = 500;\n}\n);";
+        let glyphs = format!(
+            "\n{{\nglyphname = a;\n{layer}\nunicode = 0061;\n}},\n{{\nglyphname = \"a\\001\";\n{layer}\nunicode = \"0062,110000\";\n}},\n{{\nglyphname = c;\n{user}\n}}\n"
+        );
+        let (font, warnings) = read(&v2("{\nascender = 800;\ndescender = -200;\nid = m01;\n}", &glyphs));
+        let names: Vec<&str> = font.glyphs.iter().map(|g| g.name.as_str()).collect();
+        assert_eq!(names, ["a", "a.001", "c"], "{warnings:?}");
+        assert_eq!(font.glyph("a.001").unwrap().unicodes, [0x62]);
+        let glyphcraft_model::Shape::Component(c) = &font.glyph("c").unwrap().layers[0].shapes[0] else { panic!("no component") };
+        assert_eq!(c.glyph, "a.001", "what refers to the glyph follows");
+        assert!(warnings.len() == 2 && warnings[0].contains("control character") && warnings[1].contains("beyond Unicode"), "{warnings:?}");
     }
 
     #[test]

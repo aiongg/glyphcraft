@@ -9,6 +9,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage, warn};
 
 use super::Subcommand;
+use super::collection::{check_stdin, distinct_outputs, io_failure, is_given, keep_inputs, report_errors};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "tables",
@@ -103,7 +104,7 @@ const REORDER: &[OptSpec] = &[ORDER, OUTPUT, OUTPUT_DIR, IN_PLACE, NO_CLOBBER, F
 const SHOW: &[OptSpec] = &[PATH, DEPTH, FORMAT, OFFSETS, FACE, JSON];
 
 fn tables(args: &[String]) -> Outcome {
-    let Some((verb, rest)) = args.split_first() else { return Err(usage("tables needs a subcommand: list")) };
+    let Some((verb, rest)) = args.split_first() else { return Err(usage(format!("tables needs an action: {}", SUBCOMMAND.actions.join(", ")))) };
     if verb == "-h" || verb == "--help" {
         return out(&super::help(&SUBCOMMAND));
     }
@@ -137,22 +138,33 @@ fn tables(args: &[String]) -> Outcome {
     }
 }
 
-/// Runs an engine command; an unreadable input is exit status 3, any other failure 4.
+/// Runs an engine command; an input that cannot be read is exit status 3, any other failure 4.
 fn run(id: &str, params: Map<String, Value>) -> Result<Value, Failure> {
     let mut session = Session::new();
     session.execute(id, &Value::Object(params)).map_err(|e| match e {
-        glyphcraft_engine::EngineError::Io(m) => Failure::Input(m),
+        glyphcraft_engine::EngineError::Io(m) => io_failure(m),
         other => Failure::Failed(other.to_string()),
     })
 }
 
-fn print(result: &Value) -> Outcome {
-    if let Some(warnings) = result.get("warnings").and_then(Value::as_array) {
-        for w in warnings.iter().filter_map(Value::as_str) {
+/// Prints the result of an action on `font`, its warnings on stderr.
+fn print(font: &str, result: &Value) -> Outcome {
+    io::with_input(font, || {
+        for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             warn(w);
         }
-    }
-    out(&serde_json::to_string_pretty(result).map_err(|e| Failure::Failed(e.to_string()))?)
+        io::out_json(result)
+    })
+}
+
+/// The files the items `TAG=FILE` name.
+fn files_of(items: &[String]) -> impl Iterator<Item = &str> {
+    items.iter().filter_map(|i| i.split_once('=')).map(|(_, file)| file)
+}
+
+/// Whether the line names the output a font is written to.
+fn has_output(parsed: &Parsed) -> bool {
+    parsed.value("output").is_some()
 }
 
 /// The parameters every writing action shares: the output options and `--face`.
@@ -198,7 +210,7 @@ fn list(parsed: &Parsed) -> Outcome {
     let mut first = true;
     for (font, result) in fonts.iter().zip(&results) {
         match result {
-            Ok(r) if json_out && fonts.len() == 1 => print(r)?,
+            Ok(r) if json_out && fonts.len() == 1 => print(font, r)?,
             Ok(r) if json_out => io::out_json_line(&json!({ "font": font, "result": r }))?,
             Ok(r) => {
                 if !first {
@@ -207,9 +219,10 @@ fn list(parsed: &Parsed) -> Outcome {
                 first = false;
                 out(directory(font, r).trim_end())?;
             }
-            Err(e) => io::error(&format!("{font}: {}", e.message())),
+            Err(_) => {}
         }
     }
+    report_errors(fonts, &results);
     io::batch_outcome(&results)
 }
 
@@ -293,7 +306,9 @@ fn extract(parsed: &Parsed) -> Outcome {
     let mut params = write_params(parsed);
     params.insert("font".into(), json!(font));
     params.insert("tables".into(), if all { json!("all") } else { json!(tags) });
-    print(&run("tables.extract", params)?)
+    check_stdin(parsed, &parsed.positional, !all && files_of(tags).count() == tags.len())?;
+    let _inputs = keep_inputs(parsed, [font]);
+    print(font, &run("tables.extract", params)?)
 }
 
 fn add(parsed: &Parsed) -> Outcome {
@@ -302,8 +317,10 @@ fn add(parsed: &Parsed) -> Outcome {
     };
     let mut params = write_params(parsed);
     params.insert("font".into(), json!(font));
+    check_stdin(parsed, &parsed.positional, has_output(parsed))?;
     params.insert("tables".into(), json!(tables));
-    print(&run("tables.add", params)?)
+    let _inputs = keep_inputs(parsed, std::iter::once(font.as_str()).chain(files_of(tables)));
+    print(font, &run("tables.add", params)?)
 }
 
 fn import(parsed: &Parsed) -> Outcome {
@@ -316,7 +333,9 @@ fn import(parsed: &Parsed) -> Outcome {
     }
     params.insert("font".into(), json!(font));
     params.insert("dumps".into(), json!(dumps));
-    print(&run("tables.importTtx", params)?)
+    check_stdin(parsed, &parsed.positional, has_output(parsed))?;
+    let _inputs = keep_inputs(parsed, &parsed.positional);
+    print(font, &run("tables.importTtx", params)?)
 }
 
 fn delete(parsed: &Parsed) -> Outcome {
@@ -326,7 +345,8 @@ fn delete(parsed: &Parsed) -> Outcome {
     let mut params = write_params(parsed);
     params.insert("font".into(), json!(font));
     params.insert("tables".into(), json!(tables));
-    print(&run("tables.delete", params)?)
+    check_stdin(parsed, &parsed.positional, has_output(parsed))?;
+    print(font, &run("tables.delete", params)?)
 }
 
 fn edit(parsed: &Parsed) -> Outcome {
@@ -338,7 +358,11 @@ fn edit(parsed: &Parsed) -> Outcome {
         }
     }
     params.insert("font".into(), json!(font));
-    print(&run("tables.edit", params)?)
+    let extracts = parsed.list("extract");
+    let changes = !parsed.list("delete").is_empty() || !parsed.list("add").is_empty();
+    check_stdin(parsed, &parsed.positional, if changes { has_output(parsed) } else { files_of(extracts).count() == extracts.len() })?;
+    let _inputs = keep_inputs(parsed, std::iter::once(font.as_str()).chain(files_of(parsed.list("add"))));
+    print(font, &run("tables.edit", params)?)
 }
 
 fn copy(parsed: &Parsed) -> Outcome {
@@ -354,8 +378,10 @@ fn copy(parsed: &Parsed) -> Outcome {
     let tables: Vec<Value> =
         tags.iter().flat_map(|t| t.split(',')).filter(|t| !t.is_empty()).map(|t| json!({ "tag": t, "from": source.clone() })).collect();
     params.insert("font".into(), json!(to));
+    check_stdin(parsed, &parsed.positional, has_output(parsed))?;
     params.insert("tables".into(), json!(tables));
-    print(&run("tables.add", params)?)
+    let _inputs = keep_inputs(parsed, [from, to]);
+    print(to, &run("tables.add", params)?)
 }
 
 fn checksum(parsed: &Parsed) -> Outcome {
@@ -367,20 +393,33 @@ fn checksum(parsed: &Parsed) -> Outcome {
     if files.len() > 1 && parsed.value("output").is_some() {
         return Err(usage("tables checksum with several fonts writes each beside its input: give --output-dir or --in-place, not -o"));
     }
+    if !fix && let Some(o) = [OUTPUT, OUTPUT_DIR, IN_PLACE, NO_CLOBBER].iter().find(|o| is_given(parsed, o)) {
+        return Err(usage(format!("--{} needs --fix: without it nothing is written", o.name)));
+    }
     let mut params = write_params(parsed);
     if fix {
         params.insert("fix".into(), json!(true));
+        check_stdin(parsed, files, has_output(parsed))?;
+        distinct_outputs(parsed, files, |f| std::path::Path::new(f).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())?;
     }
-    let mut wrong = Vec::new();
-    for font in files {
+    let _inputs = keep_inputs(parsed, files);
+    let results = io::batch(files, parsed.jobs()?, |font| {
         let mut p = params.clone();
         p.insert("font".into(), json!(font));
-        let result = run("tables.checksum", p)?;
+        run("tables.checksum", p)
+    })?;
+    let mut wrong = Vec::new();
+    for (font, result) in files.iter().zip(&results) {
+        let Ok(result) = result else { continue };
         if result.get("ok") == Some(&Value::Bool(false)) {
             wrong.push(font.clone());
         }
-        print(&json!({ "font": font, "result": result }))?;
+        let outputs: Vec<&Value> = result.get("output").into_iter().collect();
+        let line = json!({ "font": font, "outputs": outputs, "result": result });
+        if files.len() > 1 { io::out_json_line(&line)? } else { io::out_json(&line)? }
     }
+    report_errors(files, &results);
+    io::batch_outcome(&results)?;
     if !wrong.is_empty() && !fix {
         return Err(Failure::Found(format!("wrong checksums in {}", wrong.join(", "))));
     }
@@ -400,7 +439,8 @@ fn reorder(parsed: &Parsed) -> Outcome {
         }
     }
     params.insert("font".into(), json!(font));
-    print(&run("tables.reorder", params)?)
+    check_stdin(parsed, &parsed.positional, has_output(parsed))?;
+    print(font, &run("tables.reorder", params)?)
 }
 
 fn show(parsed: &Parsed) -> Outcome {
@@ -434,7 +474,7 @@ fn show(parsed: &Parsed) -> Outcome {
     }
     let result = run("tables.show", params)?;
     if format == "json" {
-        return print(&result);
+        return print(font, &result);
     }
     let mut text = String::new();
     for table in result.get("tables").and_then(Value::as_array).into_iter().flatten() {

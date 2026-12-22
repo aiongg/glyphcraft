@@ -856,6 +856,24 @@ fn the_family_suffix_renames_an_autohinted_export() {
     assert_eq!(texts, ["Foo Light 1", "Foo Light 1 Italic", "Foo1-LightItalic", "Foo 1", "Foo 1", "Italic"]);
 }
 
+/// The contours of a split mixed glyph follow the control instructions written for the glyph.
+#[test]
+fn control_instructions_reach_the_contours_of_a_split_glyph() {
+    let build = |control: &str| {
+        let mut f = x_and_h("", control);
+        f.glyph_mut("H").unwrap().layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("x", 700.0, 0.0)));
+        let split = Options { components: crate::components_opt::ComponentOptions { split_mixed: true, ..Default::default() }, ..autohinted() };
+        let out = crate::compile_ttf(&f, &split).unwrap();
+        assert!(!out.warnings.iter().any(|w| w.contains("control")), "{:?}", out.warnings);
+        out
+    };
+    let (plain, shifted) = (build(""), build("H point 0-3 yshift 1 @ 12"));
+    let extents = |out: &Compiled, ppem| hinted_extents(out, &["H.0"], ppem, Intent::Mono)[0];
+    let (a, b) = (extents(&shifted, 12), extents(&plain, 12));
+    assert_eq!(a, (b.0 + 1.0, b.1 + 1.0));
+    assert_eq!(extents(&shifted, 13), extents(&plain, 13));
+}
+
 /// The program of a split mixed glyph is its contours' new glyph's; a glyph with cubic curves has
 /// none, and says so.
 #[test]

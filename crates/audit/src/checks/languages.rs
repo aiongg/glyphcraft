@@ -116,13 +116,15 @@ fn attachments<'a>(ctx: &BinaryCtx<'a>) -> Result<Option<Vec<Attachment<'a>>>, S
     Ok(Some(out))
 }
 
+/// A letter, the request that shapes it alone, and those that shape it in each context.
+type LetterRequests = (char, usize, Vec<(&'static str, usize)>);
+
 /// What the requests of one language test.
 struct Tests<'s> {
     language: &'s Language,
     /// A sequence, its non-spacing mark glyphs, and its request.
     sequences: Vec<(&'s str, Vec<u32>, usize)>,
-    /// A letter, the request that shapes it alone, and those that shape it in each context.
-    letters: Vec<(char, usize, Vec<(&'static str, usize)>)>,
+    letters: Vec<LetterRequests>,
     /// The requests shaping a small-cap i in this language and in English.
     small_i: Option<(usize, usize)>,
 }

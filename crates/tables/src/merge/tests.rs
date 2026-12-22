@@ -176,6 +176,77 @@ fn merging_scripts_several_fonts_share_builds_new_features_and_drops_unused_ones
     assert!(used.iter().all(|u| *u), "unused features are dropped");
 }
 
+/// `font` with `names` added to its `name` table, as Windows English records.
+fn with_names(mut font: SfntFont, names: &[(u16, &str)]) -> SfntFont {
+    use write_fonts::from_obj::ToOwnedTable;
+    use write_fonts::tables::name::{Name, NameRecord};
+    use write_fonts::types::NameId;
+    let bytes = font.get(*b"name").unwrap();
+    let mut table: Name = read_fonts::tables::name::Name::read(read_fonts::FontData::new(bytes)).unwrap().to_owned_table();
+    for (id, text) in names {
+        table.name_record.push(NameRecord::new(3, 1, 0x409, NameId::new(*id), text.to_string().into()));
+    }
+    table.name_record.sort();
+    let bytes = write_fonts::dump_table(&table).unwrap();
+    font.insert(*b"name", bytes);
+    font
+}
+
+#[test]
+fn labels_of_a_later_fonts_features_come_along() {
+    use read_fonts::tables::layout::FeatureParams as Read;
+    use write_fonts::tables::layout::{CharacterVariantParams, FeatureParams, StylisticSetParams};
+    use write_fonts::types::NameId;
+    let one = with_names(first(), &[(300, "Round dots"), (301, "Shared label")]);
+    let mut two = with_names(second(), &[(300, "Long tails"), (301, "Shared label"), (302, "First"), (303, "Second")]);
+    let id = NameId::new;
+    let scripts = ScriptList::new(vec![ScriptRecord::new(OtTag::new(b"latn"), Script::new(Some(LangSys::new(vec![0, 1, 2, 3])), vec![]))]);
+    let set = |name: u16| Some(FeatureParams::StylisticSet(StylisticSetParams::new(id(name))));
+    let variant = CharacterVariantParams::new(id(300), id(0), id(999), 2, id(302), vec![]);
+    let features = FeatureList::new(vec![
+        FeatureRecord::new(OtTag::new(b"cv01"), Feature::new(Some(FeatureParams::CharacterVariant(variant)), vec![0])),
+        FeatureRecord::new(OtTag::new(b"ss01"), Feature::new(set(300), vec![0])),
+        FeatureRecord::new(OtTag::new(b"ss02"), Feature::new(set(301), vec![0])),
+        FeatureRecord::new(OtTag::new(b"ss03"), Feature::new(set(999), vec![0])),
+    ]);
+    let subst = SingleSubst::Format2(SingleSubstFormat2::new(
+        CoverageTable::Format1(CoverageFormat1::new(vec![GlyphId16::new(gid(&two, "B"))])),
+        vec![GlyphId16::new(gid(&two, "A"))],
+    ));
+    let lookups = SubstitutionLookupList::new(vec![SubstitutionLookup::Single(Lookup::new(LookupFlag::empty(), vec![subst]))]);
+    two.insert(*b"GSUB", write_fonts::dump_table(&Gsub::new(scripts, features, lookups)).unwrap());
+
+    let merged = merge(&[one, two], &MergeOptions::default()).unwrap();
+    let bytes = write(&merged, &WriteOptions::default()).unwrap();
+    let f = FontRef::new(&bytes).unwrap();
+    let name = f.name().unwrap();
+    let text = |id: NameId| -> Vec<String> {
+        name.name_record().iter().filter(|r| r.name_id() == id).map(|r| r.string(name.string_data()).unwrap().to_string()).collect()
+    };
+    let gsub = f.gsub().unwrap();
+    let list = gsub.feature_list().unwrap();
+    let mut seen = Vec::new();
+    for record in list.feature_records() {
+        let tag = record.feature_tag().to_string();
+        match record.feature(list.offset_data()).unwrap().feature_params().map(|p| p.unwrap()) {
+            Some(Read::StylisticSet(p)) => {
+                assert_eq!(text(p.ui_name_id()), [if tag == "ss01" { "Long tails" } else { "Shared label" }], "{tag}");
+                assert_eq!(p.ui_name_id() == id(301), tag == "ss02", "a name the first font has too is not repeated");
+            }
+            Some(Read::CharacterVariant(p)) => {
+                assert_eq!(text(p.feat_ui_label_name_id()), ["Long tails"]);
+                assert_eq!((p.feat_ui_tooltip_text_name_id(), p.sample_text_name_id()), (id(0), id(0)), "none, and one the font lacks");
+                let start = p.first_param_ui_label_name_id().to_u16();
+                assert_eq!((text(id(start)), text(id(start + 1))), (vec!["First".to_string()], vec!["Second".to_string()]));
+            }
+            _ => assert!(!["cv01", "ss01", "ss02"].contains(&tag.as_str()), "{tag} lost its label"),
+        }
+        seen.push(tag);
+    }
+    assert!(["cv01", "ss01", "ss02", "ss03"].iter().all(|t| seen.iter().any(|s| s == t)), "{seen:?}");
+    assert_eq!(text(id(300)), ["Round dots"], "the first font's names stay");
+}
+
 #[test]
 fn glyph_merge_takes_only_mapped_glyphs_under_their_new_names() {
     let (one, two) = (first(), second());

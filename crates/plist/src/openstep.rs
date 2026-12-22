@@ -753,7 +753,7 @@ mod tests {
         let doc = parse(text).unwrap();
         assert!(!doc.crlf);
         assert_eq!(doc.root.as_dict().and_then(|d| d.get("code")).and_then(Value::as_str), Some("a\r\nb"));
-        assert_eq!(write(&doc), text);
+        assert_eq!(write(&doc, Dialect::Glyphs3), text);
     }
 
     #[test]

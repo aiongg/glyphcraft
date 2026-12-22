@@ -454,6 +454,16 @@ pub fn always(_: &Session) -> std::result::Result<(), String> {
 pub fn has_doc(s: &Session) -> std::result::Result<(), String> {
     s.active().map(|_| ()).ok_or_else(|| "no document open".into())
 }
+/// Why `spec` cannot run with `params` now. Undo and redo of a document named in `document` look at
+/// that document themselves; `enabled` knows only the active one.
+pub(crate) fn cannot_run(spec: &CommandSpec, s: &Session, params: &Value) -> Option<String> {
+    let names_document = params.get("document").is_some_and(|d| !d.is_null());
+    if names_document && matches!(spec.id, "edit.undo" | "edit.redo") {
+        return None;
+    }
+    (spec.enabled)(s).err()
+}
+
 pub fn can_undo(s: &Session) -> std::result::Result<(), String> {
     s.active().filter(|d| !d.history.undo.is_empty()).map(|_| ()).ok_or_else(|| "nothing to undo".into())
 }

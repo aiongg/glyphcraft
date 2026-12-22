@@ -668,3 +668,22 @@ fn fit_curve_sets_handle_percentages() {
     assert!(s.execute("fitCurve.applyStep", &json!({"glyph": "A", "points": [[0, 1]], "step": 9})).is_err());
     assert!(s.execute("fitCurve.getHandleLength", &json!({"glyph": "A", "points": [[0, 0]]})).is_err(), "one end node names no segment");
 }
+
+/// `points` name the paths they are on: only those are turned round.
+#[test]
+fn reverse_contours_takes_the_paths_of_the_points() {
+    let mut s = Session::with_document();
+    for x in [0, 200] {
+        let nodes = json!([{"x": x, "y": 0}, {"x": x + 100, "y": 0}, {"x": x + 100, "y": 100}]);
+        s.execute("path.addPath", &json!({"glyph": "A", "nodes": nodes})).unwrap();
+    }
+    let paths = |s: &Session| s.font().unwrap().glyph("A").unwrap().layers[0].shapes.clone();
+    let before = paths(&s);
+    let r = s.execute("path.reverseContours", &json!({"glyph": "A", "points": [[1, 0], [1, 2]]})).unwrap();
+    assert_eq!(r["reversed"], 1, "{r}");
+    let after = paths(&s);
+    assert_eq!(after[0], before[0]);
+    assert_ne!(after[1], before[1]);
+    let e = s.execute("path.reverseContours", &json!({"glyphs": ["A", "B"], "points": [[1, 0]]})).unwrap_err().to_string();
+    assert!(e.contains("points"), "{e}");
+}

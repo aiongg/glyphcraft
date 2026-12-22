@@ -372,9 +372,11 @@ fn prepare(source: &StrokeSource<'_>, raw: &[(PathSeg, usize, usize)], kept: &[u
     for &i in kept {
         let Some(&(seg, a, b)) = raw.get(i) else { continue };
         let seg = into * seg;
-        let (c, line) = match straighten(seg, tolerance) {
-            Bez::Line(p, q) => (line_cubic(p, q), true),
-            Bez::Cubic(c) => (c, false),
+        // Every source draws a segment as one piece, so a straight curve that runs past its ends and
+        // back is the line between them here.
+        let (c, line) = match straighten(seg, tolerance).as_slice() {
+            [Bez::Cubic(c)] => (*c, false),
+            _ => (line_cubic(seg.start(), seg.end()), true),
         };
         curves.push((c, line, edges(a), edges(b)));
     }

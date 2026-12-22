@@ -5,12 +5,14 @@
 //! `variations.reachable`, `analyze` `variations.analyzeAvar` and `plot --avar`
 //! `variations.plotAvar`.
 
+use glyphcraft_engine::format::output;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::autohint::{judged, refuse_inputs_as_outputs, refuse_stdout, refuse_unnamed_output, refuse_unused};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "variations",
@@ -42,7 +44,7 @@ const OPTIONS: &[OptSpec] = &[
         "output",
         "FILE",
         "",
-        "the output file (default: FONT.avar.EXT for build-avar and plan-avar, FONT.hvar.EXT for build-hvar; plot prints the SVG)",
+        "build-avar, plan-avar, build-hvar, plot: the output file (default: FONT.avar.EXT or FONT.hvar.EXT; plot prints the SVG)",
     )
     .short('o'),
     OptSpec::value("output-dir", "DIR", "", "build-avar, plan-avar, build-hvar: the folder the output goes into"),
@@ -113,12 +115,53 @@ fn run(args: &[String]) -> Outcome {
 
 /// The arguments after the action word.
 fn parse(args: &[String]) -> Result<Parsed, Failure> {
-    args::parse(OPTIONS, args.get(1..).unwrap_or_default())
+    let parsed = args::parse(OPTIONS, args.get(1..).unwrap_or_default())?;
+    let action = args.first().map(String::as_str).unwrap_or_default();
+    if !parsed.help {
+        refuse_unused(&parsed, OPTIONS, &format!("variations {action}"), options_of(action))?;
+        if matches!(action, "build-avar" | "plan-avar" | "build-hvar") {
+            refuse_unnamed_output(&parsed)?;
+            refuse_stdout(parsed.value("output"))?;
+        }
+    }
+    Ok(parsed)
 }
 
-fn execute(id: &str, params: &Value) -> Result<Value, Failure> {
+/// The options `action` reads.
+fn options_of(action: &str) -> &'static [&'static str] {
+    match action {
+        "map" => &["from", "to", "all-axes", "face", "json", "reverse", "roundtrip", "pin", "vary", "show-error", "tolerance"],
+        "reachable" => &["from", "face", "tolerance", "json"],
+        "analyze" => &["face", "contour", "axes", "at", "samples", "json"],
+        "build-avar" => &["output", "output-dir", "in-place", "no-clobber", "json"],
+        "build-hvar" => &["output", "output-dir", "in-place", "no-clobber", "json", "vvar", "replace"],
+        "plan-avar" => &[
+            "output",
+            "output-dir",
+            "in-place",
+            "no-clobber",
+            "json",
+            "weights",
+            "widths",
+            "slants",
+            "sizes",
+            "samples",
+            "glyphs",
+            "pins",
+            "design-limits",
+            "sanitize",
+            "plot",
+        ],
+        "model" => &["locations", "json"],
+        "plot" => &["output", "no-clobber", "locations", "axes", "json", "avar", "out-axis", "at", "samples", "levels", "face"],
+        _ => &[],
+    }
+}
+
+/// Runs an engine command; exit status 3 when it failed and `font` cannot be read.
+fn execute(id: &str, params: &Value, font: Option<&str>) -> Result<Value, Failure> {
     let mut session = glyphcraft_engine::Session::new();
-    io::execute(&mut session, id, params)
+    io::execute(&mut session, id, params).map_err(|f| judged(font.as_slice(), f))
 }
 
 /// `AXIS=VALUE` arguments as an `{axis: value}` object.
@@ -199,7 +242,7 @@ fn map(parsed: &Parsed) -> Outcome {
         }
     }
     with_numbers(parsed, &mut params)?;
-    let result = execute("variations.mapCoordinates", &params)?;
+    let result = execute("variations.mapCoordinates", &params, Some(font))?;
     if result.get("complete") == Some(&json!(false)) {
         io::note("the search stopped at its work limit: these are the nearest inputs found");
     }
@@ -231,7 +274,7 @@ fn reachable(parsed: &Parsed) -> Outcome {
         obj.insert("from".into(), json!(v));
     }
     with_numbers(parsed, &mut params)?;
-    io::out_json(&execute("variations.reachable", &params)?)
+    io::out_json(&execute("variations.reachable", &params, Some(font))?)
 }
 
 /// The `--at` items as an `{axis: value}` object; `None` without any.
@@ -281,7 +324,7 @@ fn analyze(parsed: &Parsed) -> Outcome {
         return Err(usage("--axes, --at and --samples need --contour"));
     }
     with_numbers(parsed, &mut params)?;
-    io::out_json(&execute("variations.analyzeAvar", &params)?)
+    io::out_json(&execute("variations.analyzeAvar", &params, Some(font))?)
 }
 
 fn build_avar(parsed: &Parsed) -> Outcome {
@@ -308,7 +351,11 @@ fn build_avar(parsed: &Parsed) -> Outcome {
             }
         }
     }
-    let result = execute("variations.buildAvar", &params)?;
+    if let Some(ds) = designspace {
+        readable(ds)?;
+        refuse_inputs_as_outputs(&[ds], &[parsed.value("output")])?;
+    }
+    let result = execute("variations.buildAvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
@@ -320,6 +367,10 @@ fn build_avar(parsed: &Parsed) -> Outcome {
 
 /// Exit status 3 for an input that cannot be read, before the engine runs.
 fn readable(path: &str) -> Outcome {
+    // Standard input is held in memory under a name of its own.
+    if output::exists(std::path::Path::new(path)) {
+        return Ok(());
+    }
     std::fs::metadata(path).map(|_| ()).map_err(|e| Failure::Input(format!("cannot read {path}: {e}")))
 }
 
@@ -348,7 +399,7 @@ fn build_hvar(parsed: &Parsed) -> Outcome {
     };
     readable(font)?;
     let params = with_output(parsed, json!({ "font": font, "vvar": parsed.switch("vvar"), "replace": parsed.switch("replace") }));
-    let result = execute("variations.buildHvar", &params)?;
+    let result = execute("variations.buildHvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
@@ -418,7 +469,7 @@ fn model(parsed: &Parsed) -> Outcome {
         return out(&super::help(&SUBCOMMAND));
     }
     let params = Value::Object(model_source(parsed, "model", false)?);
-    let result = execute("variations.describeModel", &params)?;
+    let result = execute("variations.describeModel", &params, None)?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
@@ -461,11 +512,16 @@ fn plot(parsed: &Parsed) -> Outcome {
     if !parsed.list("axes").is_empty() {
         params.insert("axes".into(), json!(parsed.list("axes")));
     }
-    if let Some(o) = parsed.value("output") {
+    // The chart goes to standard output anyway.
+    if let Some(o) = parsed.value("output").filter(|o| *o != "-") {
+        if !parsed.switch("locations") {
+            refuse_inputs_as_outputs(&parsed.positional.iter().map(String::as_str).collect::<Vec<_>>(), &[Some(o)])?;
+        }
         params.insert("output".into(), json!(o));
         params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     }
-    let result = execute("variations.plot", &Value::Object(params))?;
+    let font = params.get("font").and_then(Value::as_str).map(str::to_string);
+    let result = execute("variations.plot", &Value::Object(params), font.as_deref())?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
@@ -507,11 +563,13 @@ fn plot_avar(parsed: &Parsed) -> Outcome {
             .collect::<Result<Vec<_>, _>>()?;
         obj.insert("levels".into(), json!(levels));
     }
-    if let Some(o) = parsed.value("output") {
+    // The chart goes to standard output anyway.
+    if let Some(o) = parsed.value("output").filter(|o| *o != "-") {
+        refuse_inputs_as_outputs(&[font], &[Some(o)])?;
         obj.insert("output".into(), json!(o));
         obj.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     }
-    let result = execute("variations.plotAvar", &params)?;
+    let result = execute("variations.plotAvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
@@ -607,13 +665,13 @@ fn plan_avar(parsed: &Parsed) -> Outcome {
     if let Some(plot) = parsed.value("plot") {
         obj.insert("plot".into(), json!(plot));
     }
-    let result = execute("variations.planAvar", &params)?;
+    let result = execute("variations.planAvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }
     for (axis, plan) in result.get("axes").and_then(Value::as_object).into_iter().flatten() {
         for w in plan.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            io::note(&format!("{axis}: {w}"));
+            io::warn(&format!("{axis}: {w}"));
         }
     }
     let snippet = result.get("designspace").and_then(Value::as_str).unwrap_or_default();

@@ -107,7 +107,7 @@ fn name(records: &[(u16, &str)]) -> Vec<u8> {
 
 /// A `name` table with these records: platform, encoding, language and name id, and the text.
 fn name_table(records: &[([u16; 4], Vec<u8>)]) -> Vec<u8> {
-    let mut strings = Vec::new();
+    let mut strings: Vec<u8> = Vec::new();
     let mut recs = Vec::new();
     for (key, bytes) in records {
         for v in key.iter().copied().chain([bytes.len() as u16, strings.len() as u16]) {

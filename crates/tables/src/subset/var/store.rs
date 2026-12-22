@@ -331,6 +331,35 @@ impl Subset {
         Ok((Subset { format: 1, axis_count: region_axes.unwrap_or(most_axes), regions, data }, bases))
     }
 
+    /// Adds the delta sets of `wanted` (variation indices of this store) a second time, their
+    /// deltas passed through `scale`, in subtables after the others. Answers the old → new map
+    /// of their indices; an index that names no delta set is left out of it.
+    pub fn add_scaled(&mut self, wanted: &BTreeSet<u32>, scale: &dyn Fn(i32) -> i32) -> Result<BTreeMap<u32, u32>> {
+        let mut by_major: BTreeMap<usize, Vec<u32>> = BTreeMap::new();
+        for v in wanted.iter().filter(|v| **v != NO_VARIATION) {
+            by_major.entry((v >> 16) as usize).or_default().push(*v);
+        }
+        let mut map = BTreeMap::new();
+        let mut budget = MAX_STORE_DELTAS;
+        for (major, indices) in by_major {
+            let Some(data) = self.data.get(major) else { continue };
+            let new_major = u32::from(to_u16(self.data.len(), "the item variation data count")?);
+            let mut items = Vec::new();
+            for v in indices {
+                let Some(row) = data.items.get((v & 0xFFFF) as usize) else { continue };
+                budget = budget.checked_sub(row.len()).ok_or(TablesError::TooLarge { what: "the scaled deltas", limit: MAX_STORE_DELTAS })?;
+                map.insert(v, new_major << 16 | to_u32(items.len(), "the delta set count")?);
+                items.push(row.iter().map(|d| scale(*d)).collect());
+            }
+            if !items.is_empty() {
+                let regions = data.regions.clone();
+                self.data.push(NewData { regions, items });
+            }
+        }
+        to_u16(self.data.len(), "the item variation data count")?;
+        Ok(map)
+    }
+
     /// The store in the binary format.
     pub fn write(&self) -> Result<Vec<u8>> {
         let mut regions = Vec::new();
@@ -416,8 +445,21 @@ pub(crate) fn read_index_map(d: Data<'_>, at: usize, limit: usize) -> Result<Vec
     Ok(out)
 }
 
-/// `mapping` as a delta-set index map in format 0, with its repeated tail trimmed, the entry
-/// size and inner bit count `DeltaSetIndexMap.getEntryFormat` picks.
+/// Every entry of the variation index map of a `COLR` table, at `at` in `d`.
+pub(crate) fn read_whole_index_map(d: Data<'_>, at: usize) -> Result<Vec<u32>> {
+    let count = match d.u8(at)? {
+        0 => usize::from(d.u16(at + 2)?),
+        _ => d.u32_usize(at + 2)?,
+    };
+    if count > MAX_STORE_DELTAS {
+        return Err(TablesError::TooLarge { what: "a COLR variation index map", limit: MAX_STORE_DELTAS });
+    }
+    read_index_map(d, at, count)
+}
+
+/// `mapping` as a delta-set index map with its repeated tail trimmed, the entry size and inner
+/// bit count `DeltaSetIndexMap.getEntryFormat` picks, in format 0, or in format 1 when it has
+/// more than 65,535 entries.
 pub(crate) fn write_glyph_map(mapping: &[u32]) -> Result<Vec<u8>> {
     let mut mapping = mapping.to_vec();
     while mapping.len() > 1 && mapping.get(mapping.len() - 2) == mapping.last() {
@@ -432,8 +474,19 @@ pub(crate) fn write_glyph_map(mapping: &[u32]) -> Result<Vec<u8>> {
         0x1_0000..=0xFF_FFFF => 3,
         _ => 4,
     };
-    let mut out = vec![0u8, (((size - 1) << 4) as u8) | (inner_bits - 1) as u8];
-    put_u16(&mut out, to_u16(mapping.len(), "the delta-set index map")?);
+    let entry_format = (((size - 1) << 4) as u8) | (inner_bits - 1) as u8;
+    let mut out = match u16::try_from(mapping.len()) {
+        Ok(count) => {
+            let mut out = vec![0u8, entry_format];
+            put_u16(&mut out, count);
+            out
+        }
+        Err(_) => {
+            let mut out = vec![1u8, entry_format];
+            put_u32(&mut out, to_u32(mapping.len(), "the delta-set index map")?);
+            out
+        }
+    };
     for v in &mapping {
         let entry = (v >> 16) << inner_bits | (v & 0xFFFF);
         out.extend_from_slice(entry.to_be_bytes().get(4 - size..).unwrap_or_default());

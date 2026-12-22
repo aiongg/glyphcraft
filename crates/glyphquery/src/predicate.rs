@@ -23,7 +23,6 @@ use std::borrow::Cow;
 use std::fmt;
 
 use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
-use std::borrow::Cow;
 
 use regex::{Regex, RegexBuilder};
 
@@ -1374,7 +1373,8 @@ fn tokenize(text: &str) -> Result<Vec<Tok>, QueryError> {
             c if c.is_alphanumeric() || c == '_' => {
                 let mut s = String::from(c);
                 while let Some(&(_, d)) = it.peek() {
-                    if d.is_alphanumeric() || d == '_' || d == '.' || d == '-' {
+                    // `layer.anchors.#exit.x`: the names of contextual and cursive anchors start so.
+                    if d.is_alphanumeric() || matches!(d, '_' | '.' | '-') || (matches!(d, '#' | '*') && s.ends_with('.')) {
                         s.push(d);
                         it.next();
                     } else {
