@@ -84,9 +84,10 @@ impl EventLog {
         self.ring.push_back(Event { seq: self.last, kind, data });
     }
 
-    /// A command ran: its id, whether it succeeded, the active document's revision after it, and its error.
-    pub(crate) fn command(&mut self, id: &str, result: std::result::Result<(), String>, revision: Option<u64>) {
-        let mut data = Map::new();
+    /// A command ran: its id, whether it succeeded, the active document's revision after it, its error, and
+    /// `fields` about what it changed ([`crate::changes::command_fields`]) and its label.
+    pub(crate) fn command(&mut self, id: &str, result: std::result::Result<(), String>, revision: Option<u64>, fields: Map<String, Value>) {
+        let mut data = fields;
         data.insert("command".into(), json!(clip(id)));
         data.insert("ok".into(), json!(result.is_ok()));
         data.insert("revision".into(), json!(revision));
