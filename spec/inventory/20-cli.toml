@@ -78,6 +78,15 @@ status = "docs"
 notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations and convert, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert and features; what the run would print goes to standard error then. `compile -` reads one source (a native file, a .glyphs file, a UFOZ, a font) from standard input; directory formats cannot be piped."
 
 [[behavior]]
+id = "cli.check.referenceIds"
+area = "cli-tools"
+milestone = "M12"
+summary = "check --check and --exclude (and audit.run's checks and exclude) also take FontBakery check ids, current or old, matched as a part of an id as FontBakery matches them; --config reads FontBakery's TOML or YAML configuration file: explicit and excluded checks, severity overrides, thresholds and the shaping test folder, with a warning for each key it does not know."
+ref = "fontbakery --checkid, --exclude-checkid, --configuration"
+status = "docs"
+guesses = ["A check that covers several reference checks is selected or excluded as a whole by any of their ids; only using both tools on one font would show which results people expect to lose.", "A relative shaping test folder in a configuration file starts at the file's folder, where the reference starts at the current folder."]
+
+[[behavior]]
 id = "cli.global.batch"
 area = "cli-tools"
 milestone = "M1"
@@ -1780,12 +1789,13 @@ guesses = [
 
 [[cli]]
 id = "check"
-usage = "glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]"
+usage = "glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--fix] [--report PATH] [options]"
 options = [
   "INPUT...: sources or fonts; several files or a directory are additionally treated as one family",
   "ACTION: outlines | family | interpolation select a classic audit (own rows); a file with one of these names must be written with a path prefix",
   "--profile ID: profile to run; default the source's own default profile, else universal (built in: outlines, opentype, universal, strict)",
-  "--check ID_OR_GLOB: run only matching checks; repeatable",
+  "--check ID_OR_GLOB: run only matching checks (also by a reference checker id, or a part of one); repeatable",
+  "--config FILE: a reference checker configuration file (TOML or YAML); --check and --exclude replace its lists",
   "--exclude ID_OR_GLOB: leave matching checks out; repeatable",
   "--group NAME: run only the checks of this group; repeatable",
   "--glyphs SELECTOR, --glyphs-file FILE: restrict glyph-level checks to these glyphs",

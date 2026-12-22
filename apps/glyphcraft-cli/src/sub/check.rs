@@ -27,7 +27,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
+  glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--fix] [--report PATH] [options]
   glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all] [-o OUT]
       [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]
   glyphcraft-cli check family DIR|FONT... [--tolerance N] [--menu-names] [--metrics] [--panose] [--layout] [--single LIST] [--family LIST] [--no-hints] [-l PATH]
@@ -55,8 +55,10 @@ const OPTIONS: &[OptSpec] = &{
     let c = common!();
     [
         OptSpec::value("profile", "ID", "", "profile to run; default the source's own default profile, else universal"),
-        OptSpec::list("check", "ID_OR_GLOB", "", "run only matching checks (an id, or a prefix ending in *); repeatable").repeat(),
+        OptSpec::list("check", "ID_OR_GLOB", "", "run only matching checks (an id, a prefix ending in *, or a reference checker id); repeatable")
+            .repeat(),
         OptSpec::list("exclude", "ID_OR_GLOB", "", "leave matching checks out; repeatable").repeat(),
+        OptSpec::value("config", "FILE", "", "read checks, severities and thresholds from a reference checker configuration file"),
         OptSpec::list("group", "NAME", "", "run only the checks of these groups; repeatable").repeat(),
         OptSpec::list("glyphs", "SELECTOR", "", "restrict glyph-level checks to these glyphs: names, indexes, first-last ranges, /CID"),
         OptSpec::value("glyphs-file", "FILE", "", "read the glyph selection from FILE"),
@@ -458,6 +460,9 @@ fn audit(argv: &[String]) -> Outcome {
     }
     if let Some(file) = p.value("glyphs-file").filter(|v| !v.is_empty()) {
         q.insert("glyphFile".into(), json!(file));
+    }
+    if let Some(file) = p.value("config").filter(|v| !v.is_empty()) {
+        q.insert("configFile".into(), json!(file));
     }
     let set = config(p.list("set"))?;
     if !set.is_empty() {
