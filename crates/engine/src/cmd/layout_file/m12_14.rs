@@ -329,6 +329,9 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let ship = p.bool_or("ship", false)?;
     let emit_fea = p.opt_str("emitFea")?.map(PathBuf::from);
     let req = OutputRequest::from_params(&p)?;
+    if to_ttx {
+        super::super::stamp::Stamp::refuse(&p, "TTX text")?;
+    }
     if req.in_place && to_ttx {
         return Err(p.bad("`inPlace` would replace the font with TTX text: give `output` or `outputDir`"));
     }

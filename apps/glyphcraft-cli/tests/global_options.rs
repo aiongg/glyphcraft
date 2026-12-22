@@ -421,10 +421,24 @@ fn standard_input_is_read_and_never_names_an_output() {
 }
 
 #[test]
+fn a_glyph_list_from_standard_input_reaches_the_overlap_removal() {
+    let dir = fixture("listpipe");
+    let ran = cli_with(&dir, &["outlines", "remove-overlaps", "Font.ttf", "--glyphs-file", "-", "-o", "Merged.ttf"], b"space\n");
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(dir.join("Merged.ttf").exists());
+}
+
+#[test]
 fn a_name_that_disagrees_with_the_content_is_warned_about() {
     let dir = fixture("mismatch");
     std::fs::copy(dir.join("Font.ttf"), dir.join("Font.woff")).unwrap();
-    for args in [&["info", "Font.woff"][..], &["glyphs", "list", "Font.woff"]] {
+    for args in [
+        &["info", "Font.woff"][..],
+        &["glyphs", "list", "Font.woff"],
+        &["tables", "list", "Font.woff"],
+        &["features", "list", "Font.woff"],
+        &["collection", "list", "Font.woff"],
+    ] {
         let ran = ok(&dir, args);
         assert!(ran.stderr.contains("the name ends in .woff"), "{args:?}: {}", ran.stderr);
     }
@@ -452,6 +466,12 @@ fn a_face_is_chosen_by_its_name() {
     assert_eq!(ran.code, 5, "{}", ran.stderr);
     assert!(ran.text().contains("=== Pair.ttc"), "{}", ran.text());
     assert_eq!(cli(&dir, &["dump", "missing.ttc", "--face", name.as_str()]).code, 3);
+    // Neither does a font without a face of that name.
+    for args in [&["dump", "Font.ttf", "Pair.ttc", "-t", "name"][..], &["info", "Font.ttf", "Pair.ttc"]] {
+        let ran = cli(&dir, &[args, &["--face", name.as_str()]].concat());
+        assert_eq!(ran.code, 5, "{args:?}: {}", ran.stderr);
+        assert!(!ran.text().is_empty(), "{args:?}");
+    }
 }
 
 #[test]

@@ -33,6 +33,15 @@ impl Stamp {
         }
     }
 
+    /// Refuses a time given for `what`, which holds no `head` table to put it in. "keep" is what
+    /// happens there anyway.
+    pub(super) fn refuse(p: &Params<'_>, what: &str) -> Result<()> {
+        match Self::from_params(p)? {
+            Self::At(_) => Err(p.bad(format!("`timestamp` sets the time in a compiled font, not in {what}"))),
+            Self::Keep | Self::IfChanged(_) => Ok(()),
+        }
+    }
+
     /// The time for a font that is new, not an edit of one input: `None` for "keep".
     pub(super) fn time(self) -> Option<i64> {
         match self {

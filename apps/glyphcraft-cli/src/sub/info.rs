@@ -65,7 +65,10 @@ fn info(raw: &[String]) -> Outcome {
             _ => io::engine_failure(&e),
         })
     })?;
-    if let Some(Err(e @ Failure::Usage(_))) = results.iter().find(|r| matches!(r, Err(Failure::Usage(_)))) {
+    // A mistake in the line fails for every input; a face only some of them have does not.
+    if results.iter().all(|r| matches!(r, Err(Failure::Usage(_))))
+        && let Some(Err(e)) = results.first()
+    {
         return Err(e.clone());
     }
     if parsed.switch("json") {

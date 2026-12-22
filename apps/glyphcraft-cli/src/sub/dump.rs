@@ -160,7 +160,15 @@ fn run(args: &[String]) -> Outcome {
     // One font at a time: a dump can be large, and each is printed as soon as it is made.
     let mut results: Vec<Outcome> = Vec::with_capacity(fonts.len());
     for font in fonts {
-        let result = io::with_input(font, || dump(&base, font, parsed.value("face").unwrap_or("0")));
+        // A name one font does not have says nothing about the others.
+        let face = match io::with_input(font, || io::face_number(font, parsed.value("face").unwrap_or("0"))) {
+            Ok(face) => face,
+            Err(e) => {
+                results.push(Err(e));
+                continue;
+            }
+        };
+        let result = io::with_input(font, || dump(&base, font, face));
         if let Err(Failure::Usage(_)) = &result {
             return result;
         }
@@ -171,9 +179,9 @@ fn run(args: &[String]) -> Outcome {
 }
 
 /// Dumps `font` with the parameters of the line.
-fn dump(base: &Map<String, Value>, font: &str, face: &str) -> Outcome {
+fn dump(base: &Map<String, Value>, font: &str, face: u32) -> Outcome {
     let mut params = base.clone();
-    params.insert("face".into(), json!(io::face_number(font, face)?));
+    params.insert("face".into(), json!(face));
     params.insert("font".into(), json!(font));
     let result = Session::new().execute("font.dumpTables", &Value::Object(params)).map_err(|e| match e {
         EngineError::BadParams { message, .. } => usage(message),

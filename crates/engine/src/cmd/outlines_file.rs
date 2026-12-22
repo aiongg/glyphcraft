@@ -510,6 +510,7 @@ fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
 /// result for writing.
 fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputRequest, face: Option<u32>) -> Result<Done> {
     use crate::io::SaveFormat;
+    Stamp::refuse(p, "a source")?;
     if p.get("minArea").is_some() {
         return Err(EngineError::Unsupported("`minArea` on a source".into()));
     }
@@ -773,6 +774,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 /// converted together, new points not rounded.
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
+    Stamp::refuse(p, "a source")?;
     let (mut font, _) = crate::io::open(input, face)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
