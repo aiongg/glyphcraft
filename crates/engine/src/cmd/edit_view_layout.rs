@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Layer, Master, metric};
+use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::kerning::{GroupSide, Position, facing, members};
 use glyphcraft_spacing::{Field, sidebearings_at_height};
 use glyphcraft_textlayout::edit_view::{self as geometry, Rect};
@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Text Layout",
             [],
             None,
-            "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: off; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default false)} \
+            "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: whether Show Measurement Line is on; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default: whether Show Group Members is on)} \
              the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
              kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes before an item, while the tab shows kerning), selection: [box] (the selected items' advance boxes), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
@@ -199,9 +199,10 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.layout", v)?;
     let tab = tab(&p)?;
     let metrics = p.bool_or("metrics", false)?;
-    let group_members = p.bool_or("groupMembers", false)?;
+    let group_members = p.bool_or("groupMembers", s.view_switches().group_members)?;
     let measurement = match p.get("measurement") {
-        None | Some(Value::Bool(false)) => None,
+        None => s.view_switches().measurement_line.then_some(None),
+        Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => Some(None),
         Some(Value::Object(o)) => match o.get("height") {
             None | Some(Value::Null) => Some(None),
@@ -373,11 +374,8 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
 /// `editView.pointer` sets it, else half the master's x-height) on every line, each glyph's sidebearings measured on it.
 fn measurement_line(laid: &TabLayout, height: Option<f64>) -> Value {
     let (font, layout, text) = (&*laid.font, &laid.layout, &laid.text);
-    let height = height.or(laid.session.measurement_height.filter(|h| h.is_finite())).unwrap_or_else(|| {
-        let upm = f64::from(font.units_per_em);
-        let x_height = font.masters.iter().find(|m| m.id == laid.master).map_or(upm * 0.5, |m| font.metric_pos(m, metric::X_HEIGHT, upm * 0.5));
-        if x_height.is_finite() { x_height / 2.0 } else { 0.0 }
-    });
+    let height =
+        height.or(laid.session.measurement_height.filter(|h| h.is_finite())).unwrap_or_else(|| crate::view_state::half_x_height(font, &laid.master));
     let rules: Vec<f64> = layout.lines.iter().map(|l| l.baseline + height - laid.shift.1).collect();
     let mut sides: HashMap<ItemKey<'_>, Option<(f64, f64)>> = HashMap::new();
     let mut glyphs = Vec::new();

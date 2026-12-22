@@ -65,6 +65,7 @@ pub mod spacing_state;
 pub mod text_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
+pub mod view_state;
 pub mod window_commands;
 
 use std::collections::HashMap;
@@ -529,6 +530,8 @@ pub struct Session {
     projects: project::Projects,
     /// External Preview while the app serves it (`cmd::sharing`).
     sharing: cmd::sharing::SharingState,
+    /// Edit View's on/off switches ([`view_state`]).
+    view_switches: view_state::ViewSwitches,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
@@ -1091,7 +1094,9 @@ impl Session {
         if logged {
             self.observe_events();
         }
-        let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
+        // A view switch changes no document, so it may be flipped during a drag.
+        let edits = spec.is_some_and(|c| c.journal) && view_state::switch_key(id).is_none();
+        let result = if self.depth == 0 && self.interaction.is_some() && edits {
             Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
         } else {
             self.run_command(id, params, true, |_| Ok(()))
@@ -1116,12 +1121,13 @@ impl Session {
     }
 
     /// Records in the event log what changed since it last looked: documents opened, saved and closed, the active
-    /// document, the settings, the extensions and the glyph data.
+    /// document, the settings, the extensions, the glyph data and the view switches.
     fn observe_events(&mut self) {
         let marks = events::SessionMarks {
             settings: self.settings.clone(),
             extensions: (self.extensions.revision(), self.extensions.safe_mode),
             glyph_data: self.glyph_data_revision,
+            view: self.view_switches,
         };
         self.events.observe(&self.docs, self.active);
         self.events.observe_session(marks);
@@ -1207,7 +1213,8 @@ impl Session {
         }
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
-        let snapshot = spec.journal.then(|| (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone()));
+        let snapshot =
+            spec.journal.then(|| (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), self.view_switches));
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
@@ -1257,8 +1264,9 @@ impl Session {
                 Ok(value)
             }
             Err(e) => {
-                if let Some((docs, active, untitled, settings, projects)) = snapshot {
+                if let Some((docs, active, untitled, settings, projects, view_switches)) = snapshot {
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
+                    self.view_switches = view_switches;
                 }
                 Err(e)
             }
@@ -1337,7 +1345,7 @@ impl Session {
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
-        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") {
+        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::switch_key(id).is_some() {
             return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: only editing commands can")));
         }
         let i = self.interaction_doc(doc_id)?;

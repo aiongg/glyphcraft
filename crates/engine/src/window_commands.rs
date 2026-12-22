@@ -1,5 +1,6 @@
-//! The commands every GlyphCraft window has and the engine cannot run: view and window state (zoom, tabs, the View
-//! menu's switches, the panels and dialogs that are windows of their own). A UI builds its menus, command search and
+//! The commands every GlyphCraft window has and the engine cannot run: view and window state (zoom, tabs, the
+//! panels and dialogs that are windows of their own). The View menu's switches are the engine's
+//! ([`crate::view_state`]). A UI builds its menus, command search and
 //! shortcut list from these rows and the engine's together, and runs a row of this table itself.
 //!
 //! Each row is what a [`crate::cmd::CommandSpec`] says for people, without `enabled` and `run`: label, menu path,
@@ -45,8 +46,7 @@ pub struct WindowSpec {
 /// An on/off switch of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Switch {
-    /// Its name in `menus.bar`'s `switches`, and in `view.getDisplayOptions` where that lists it. Two rows may flip one
-    /// switch (Show Nodes and In Foreground).
+    /// Its name in `menus.bar`'s `switches`.
     pub key: &'static str,
     /// Whether it is on in a new window.
     pub default: bool,
