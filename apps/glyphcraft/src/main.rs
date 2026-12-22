@@ -9,7 +9,7 @@
 //! `GLYPHCRAFT_AUTOMATION_READ_ROOT` / `_WRITE_ROOT`) confine the files control requests read and write.
 //!
 //! While `sharing.enableExternalPreview` is on, it serves External Preview to the local network
-//! ([`external_preview`], run each frame through the UI's frame hook). [`preview_server`] is the
+//! ([`external_preview`], run each frame through the UI's frame hook). `glyphcraft_host::server` is the
 //! web server behind it and behind the TrueType preview page. The user's settings, the window's layout and custom glyph
 //! data are read from the settings folder when the window opens, and the settings and the layout written back whenever
 //! they change ([`user_files`] over `glyphcraft_engine::settings_file`; `GLYPHCRAFT_SETTINGS_DIR` replaces the folder); the window's place, the snippets and the
@@ -28,9 +28,6 @@ mod external_preview;
 mod layout_file;
 #[cfg(not(target_arch = "wasm32"))]
 mod net;
-#[cfg(not(target_arch = "wasm32"))]
-mod preview_server;
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]
 mod spooler;
 #[cfg(not(target_arch = "wasm32"))]
@@ -187,11 +184,11 @@ fn desktop(options: glyphcraft_ui::Options) -> glyphcraft_ui::Options {
     let frame_hook: glyphcraft_ui::MakeFrameHook = Box::new(|ctx| {
         let ctx = ctx.clone();
         let wake = std::sync::Arc::new(move || ctx.request_repaint());
-        Box::new(external_preview::Hook(external_preview::ExternalPreview::new(glyphcraft_ui::app::preview_host::Scope::LocalNetwork, wake)))
+        Box::new(external_preview::Hook(glyphcraft_host::external_preview::ExternalPreview::new(glyphcraft_host::Scope::LocalNetwork, wake)))
     });
     glyphcraft_ui::Options {
         frame_hook: Some(frame_hook),
-        preview_host: Some(Box::new(preview_server::Host::default())),
+        preview_host: Some(Box::new(glyphcraft_host::server::PreviewServer::default())),
         print_host: Some(std::sync::Arc::new(spooler::Spooler)),
         recovery: glyphcraft_engine::recovery::Copies::open(
             user_files::settings_dir().as_deref(),

@@ -1,8 +1,8 @@
 //! External Preview, the engine half: the setting that turns it on, the trusted devices, and the
-//! devices waiting for an answer. The desktop app serves the page
-//! (`apps/glyphcraft/src/external_preview.rs`): each frame it writes the page's address into
-//! [`SharingState`], adds the devices that asked, and reads the answers back. Headless nothing is
-//! served, and these commands only change the lists.
+//! devices waiting for an answer. A host serves the page (`crates/host/src/external_preview.rs`: the
+//! desktop app and `glyphcraft-cli control`): each frame or wake-up it writes the page's address
+//! into [`SharingState`], adds the devices that asked, and reads the answers back. In a session
+//! without such a host nothing is served, and these commands only change the lists.
 //!
 //! Rows: `settings.sharing`, `sharing.*`, `settings.resetTrustedDevices`.
 //!
@@ -32,7 +32,7 @@ const MAX_DEVICE_BYTES: usize = 64;
 /// External Preview while the app runs it: what the server and the commands share.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SharingState {
-    /// The page's address while the app serves it.
+    /// The page's address while a host serves it.
     pub address: Option<String>,
     /// Why the server could not start, while it cannot.
     pub problem: Option<String>,
@@ -101,7 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "External Preview Status",
             [],
             None,
-            "{} External Preview's state: whether it is on, the page's address while the app serves it (null headless and while off), why it could not start, the devices waiting for an answer, the trusted devices and the devices refused while it runs. A device is an IP address → {enabled, address, problem, pending: [device], trusted: [device], refused: [device]}",
+            "{} External Preview's state: whether it is on, the page's address while it is served (null while off, and in a session whose host serves none, such as `run` and `mcp --headless`), why it could not start, the devices waiting for an answer, the trusted devices and the devices refused while it runs. A device is an IP address → {enabled, address, problem, pending: [device], trusted: [device], refused: [device]}",
             always,
             status
         ),

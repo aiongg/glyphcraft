@@ -71,6 +71,18 @@ pub struct DiskChange {
     stamp: Option<crate::io::Stamp>,
 }
 
+impl DiskChange {
+    /// Whether `other` is the same document with its files in the same state, whatever its position, title and unsaved
+    /// edits are by then.
+    pub fn same_state(&self, other: &DiskChange) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        let same = self.stamp == other.stamp;
+        #[cfg(target_arch = "wasm32")]
+        let same = true;
+        same && self.doc == other.doc
+    }
+}
+
 /// The open documents whose files changed on disk since they were last read or written here, by
 /// their stamps alone (no file is read). A document whose file is gone is not listed, nor is one whose file was never
 /// read or written here (recovered work whose file could not be read): there is nothing to compare with. The web app

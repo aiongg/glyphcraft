@@ -40,7 +40,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub use backend::{Backend, DEFAULT_ADDR, Headless, Remote};
+pub use backend::{Backend, DEFAULT_ADDR, Headless, Remote, Wake};
 use glyphcraft_engine::file_access::{self, AutomationRoots};
 use glyphcraft_engine::guard;
 use glyphcraft_engine::work::{self, Token};

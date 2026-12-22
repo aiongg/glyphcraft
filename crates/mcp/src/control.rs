@@ -22,7 +22,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -55,6 +55,8 @@ pub const MAX_PROGRESS: u32 = 1_000;
 pub const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Longest progress message, in characters.
 const MAX_PROGRESS_MESSAGE: usize = 200;
+/// The least time between two calls of [`crate::Backend::idle`] while no request comes.
+pub const MIN_IDLE: Duration = Duration::from_millis(20);
 /// Default port: the one the window app and `mcp --connect` use.
 pub const DEFAULT_PORT: u16 = 7985;
 
@@ -205,6 +207,14 @@ impl Control {
         }
     }
 
+    /// The backend's work beside the requests; how long until it has more. A bug is logged.
+    fn idle(&mut self) -> Option<Duration> {
+        guard::catch_panic(|| self.server.backend.idle()).unwrap_or_else(|panic| {
+            log::error!("control channel: work beside the requests failed unexpectedly: {panic}");
+            None
+        })
+    }
+
     /// The event log after `since`, as `events.list` answers it. A bug becomes an error.
     fn events_after(&mut self, since: u64) -> Result<Value, String> {
         guard::catch_panic(|| self.server.backend.events(&glyphcraft_engine::events::ListQuery::since(since)))
@@ -251,6 +261,8 @@ enum Inbound {
     Request(Job),
     /// The connection with this id has closed.
     Closed(u64),
+    /// The backend asks for its [`crate::Backend::idle`].
+    Wake,
 }
 
 /// A request on its way to the engine thread.
@@ -469,13 +481,17 @@ fn reporter(peer: Peer, id: Value) -> work::Report {
 }
 
 /// Serves `control` on `listener` until the process ends. The calling thread runs the requests (the engine session
-/// need not be `Send`); threads of its own accept and read the connections. Returns early only when the accepting
-/// thread cannot be started.
+/// need not be `Send`) and, between them, the backend's own work ([`crate::Backend::idle`]); threads of its own accept
+/// and read the connections. Returns early only when the accepting thread cannot be started.
 pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
     let (jobs, inbox): (Sender<Inbound>, Receiver<Inbound>) = channel();
     let running = Running::default();
     let open = Arc::new(AtomicUsize::new(0));
     let ids = AtomicU64::new(0);
+    let wake = jobs.clone();
+    control.server.backend.on_wake(Arc::new(move || {
+        let _ = wake.send(Inbound::Wake);
+    }));
     std::thread::Builder::new().name("control-accept".into()).spawn(move || {
         for stream in listener.incoming() {
             let stream = match stream {
@@ -508,9 +524,21 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
     let mut subscribers: Vec<Subscriber> = Vec::new();
     // The connection that began the running interaction, and its label: closing it cancels the interaction.
     let mut began: Option<(u64, String)> = None;
-    for inbound in inbox {
+    loop {
+        let inbound = match control.idle() {
+            Some(wait) => match inbox.recv_timeout(wait.max(MIN_IDLE)) {
+                Ok(inbound) => inbound,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            None => match inbox.recv() {
+                Ok(inbound) => inbound,
+                Err(_) => break,
+            },
+        };
         let job = match inbound {
             Inbound::Request(job) => job,
+            Inbound::Wake => continue,
             Inbound::Closed(conn) => {
                 subscribers.retain(|s| s.peer.conn != conn);
                 if let Some((owner, label)) = began.take() {
@@ -764,6 +792,61 @@ mod tests {
         assert_eq!(refused["ok"], false);
         assert!(refused["error"].as_str().unwrap().contains("mouse and keyboard"), "{refused}");
         assert_eq!(denied.call("edit.tool.list", json!({}))["ok"], true);
+    }
+
+    /// A session that counts its idle calls and wants one soon after the first; later ones only when woken.
+    struct Idles {
+        session: Headless,
+        calls: Arc<AtomicUsize>,
+        wake: Sender<crate::Wake>,
+    }
+
+    impl Backend for Idles {
+        fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+            self.session.execute(command, params)
+        }
+        fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
+            self.session.commands(pattern)
+        }
+        fn inspect(&mut self) -> Result<Value, String> {
+            self.session.inspect()
+        }
+        fn describe(&self) -> String {
+            self.session.describe()
+        }
+        fn idle(&mut self) -> Option<Duration> {
+            let before = self.calls.fetch_add(1, Ordering::SeqCst);
+            assert_ne!(before, 3, "the fourth call fails");
+            (before == 0).then_some(Duration::ZERO)
+        }
+        fn on_wake(&mut self, wake: crate::Wake) {
+            self.wake.send(wake).unwrap();
+        }
+    }
+
+    #[test]
+    fn the_backend_works_beside_the_requests_when_its_time_has_come_and_when_woken() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let (wake, woken) = channel();
+        let counted = Arc::clone(&calls);
+        let addr = start(move || Server::new(Box::new(Idles { session: Headless::with_document(), calls: counted, wake })));
+        let reached = |n: usize| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while calls.load(Ordering::SeqCst) < n && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            calls.load(Ordering::SeqCst)
+        };
+        assert_eq!(reached(2), 2, "once at the start and once when its time had passed");
+        let wake = woken.recv_timeout(Duration::from_secs(20)).unwrap();
+        wake();
+        assert_eq!(reached(3), 3);
+        wake();
+        assert_eq!(reached(4), 4);
+        // The fourth call panicked; the channel still answers.
+        let mut c = Client::connect(addr);
+        assert_eq!(c.call("document.inspect", json!({}))["ok"], true);
+        assert_eq!(reached(5), 5, "and works again after the request");
     }
 
     #[test]
@@ -1077,8 +1160,8 @@ mod tests {
 
     #[test]
     fn the_protocol_doc_names_every_method_and_no_other() {
-        // Engine commands the section mentions, which are not methods of this server.
-        const COMMANDS: &[&str] = &["file.open"];
+        // Engine commands and settings the section mentions, which are not methods of this server.
+        const COMMANDS: &[&str] = &["file.open", "app.recoverDocuments", "sharing.enableExternalPreview", "sharing.status", "sharing.answerDevice"];
         let names = names_in_doc();
         let families: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix('*')).collect();
         for d in METHOD_DOCS {
