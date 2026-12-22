@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use glyphcraft_components::align::{AlignMode, component_alignment};
 use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, QuadBez};
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
 use glyphcraft_model::{Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
@@ -155,8 +156,8 @@ impl<'a> Scene<'a> {
         if let Ok(master) = font.master(&layer.master) {
             scene.global_guides = &master.guides;
             // The lines the canvas draws for this glyph, per-script parameters applied.
-            let shown = glyphcraft_model::shown_metrics::shown_metrics(font, master, g, data);
-            let snapped = [metric::DESCENDER, metric::X_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];
+            let shown = shown_metrics(font, master, g, data);
+            let snapped = [metric::DESCENDER, metric::X_HEIGHT, SHOULDER_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];
             let mut lines = vec![0.0];
             lines.extend(shown.iter().filter(|m| m.is_plain() && snapped.contains(&m.kind.as_str()) && m.y.is_finite()).map(|m| m.y));
             scene.metric_lines = lines;

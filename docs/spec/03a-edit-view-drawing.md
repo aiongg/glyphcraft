@@ -846,6 +846,10 @@ How GlyphCraft draws guides and snaps to them (our decisions where the handbook 
   handbook does not explain. These three parameters without a script prefix are drawn only in
   glyphs of the han, hangul, kana or bopomofo script (as stored, else as the glyph data gives it);
   a prefixed one is drawn in glyphs of its script.
+- `shoulderHeight` takes the place of the x-height line, its zone and its snapping in glyphs of
+  Middle Eastern, South Asian and Southeast Asian scripts; an entry with a script prefix does so in
+  glyphs of that script. `smallCapHeight` does the same in small caps. Script and case are the
+  stored ones, else those the glyph data gives.
 
 How GlyphCraft edits guides on the canvas (Select tool; documented, not yet observed):
 

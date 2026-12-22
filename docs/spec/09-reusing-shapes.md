@@ -40,7 +40,9 @@ Glyph roles are decided by name prefix:
 | `_brush.` | brush glyph | no |
 | `pixel` (exact name) | pixel shape used by the Pixel tool | not stated |
 
-CJK radical glyphs and Korean base glyphs are also smart glyphs, whatever their names.
+CJK radical glyphs and Korean base glyphs are also smart glyphs, whatever their names. GlyphCraft
+reads these as the glyphs of U+2E80 to U+2FDF and the Hangul Jamo (U+1100 to U+11FF and the extended
+blocks A and B), with their suffixed variants.
 
 ## 2. Building composites
 

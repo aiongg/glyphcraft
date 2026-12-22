@@ -158,7 +158,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Info for Selection",
             [],
             None,
-            "{front?: \"fontView\" (default) | \"editView\" | \"text\", glyph?, layer?: id (default the first master's), side?: \"foreground\"|\"background\", guides?: [{scope: \"global\"|\"local\", index}], shapes?: [index], nodes?: n} what Edit › Info for Selection does for this selection: in Edit View's edit mode (`editView`, which needs `glyph`), one global guide selected alone opens its scope rules (`guideScope`: guide.setProperties with the guide's address and stored filter), a selected smart component opens smartComponent.showSettings, nothing selected in a smart glyph (one with properties, or named `_smart.` or `_part.`) opens smartGlyph.showSettings; otherwise the Selection Info panel shows. `nodes` counts the selected nodes, anchors and other items besides guides and shapes → {action: \"guideScope\"|\"command\"|\"panel\", command?: id, params?: {glyph, layer, side?, guide, filter}, panel?: \"selectionInfo\"}",
+            "{front?: \"fontView\" (default) | \"editView\" | \"text\", glyph?, layer?: id (default the first master's), side?: \"foreground\"|\"background\", guides?: [{scope: \"global\"|\"local\", index}], shapes?: [index], nodes?: n} what Edit › Info for Selection does for this selection: in Edit View's edit mode (`editView`, which needs `glyph`), one global guide selected alone opens its scope rules (`guideScope`: guide.setProperties with the guide's address and stored filter), a selected smart component opens smartComponent.showSettings, nothing selected in a smart glyph (one with properties, one named `_smart.` or `_part.`, a CJK radical or a Hangul Jamo) opens smartGlyph.showSettings; otherwise the Selection Info panel shows. `nodes` counts the selected nodes, anchors and other items besides guides and shapes → {action: \"guideScope\"|\"command\"|\"panel\", command?: id, params?: {glyph, layer, side?, guide, filter}, panel?: \"selectionInfo\"}",
             has_doc,
             info_command
         ),
@@ -1065,8 +1065,8 @@ fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     if guides.is_empty() && nodes == 0 && shapes.is_empty() {
-        let named = ["_smart.", "_part."].iter().any(|prefix| glyph.name.starts_with(prefix));
-        if named || !glyph.info.parts.is_empty() {
+        let data = s.glyph_data()?;
+        if glyphcraft_model::smart::is_smart_glyph(glyph, &data) {
             return Ok(json!({"action": "command", "command": "smartGlyph.showSettings"}));
         }
     } else if any_smart(&font, layer.parts(side).shapes, &shapes) {

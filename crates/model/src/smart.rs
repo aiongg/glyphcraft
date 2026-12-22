@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_geom::variation::{VariationModel, normalize_value};
+use glyphcraft_glyphdata::{GlyphData, SubCategory};
 
 use crate::{Anchor, Component, Font, Glyph, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Shape, Transform};
 
@@ -90,6 +91,31 @@ pub fn component_shapes(font: &Font, c: &Component, master: &str, draws_left: &m
     let result = ctx.instantiate(base, c, master);
     *draws_left = ctx.draws_left;
     result
+}
+
+/// The Unicode blocks whose glyphs are smart glyphs whatever their names: CJK Radicals Supplement
+/// and Kangxi Radicals, then Hangul Jamo with its extended blocks A and B.
+const SMART_BLOCKS: [(u32, u32); 4] = [(0x2E80, 0x2FDF), (0x1100, 0x11FF), (0xA960, 0xA97F), (0xD7B0, 0xD7FF)];
+
+/// Whether `glyph` is a smart glyph, with or without properties yet (`smart.glyphDetection`): it
+/// has properties, its name starts with `_smart.` or `_part.`, or it is a CJK radical or a Hangul
+/// Jamo by its code points or by what `data` says about its name (`uni2F00.alt` counts as its
+/// base glyph does). Only a glyph with properties is drawn by interpolation.
+pub fn is_smart_glyph(glyph: &Glyph, data: &GlyphData) -> bool {
+    let name = glyph.name.as_str();
+    if !glyph.info.parts.is_empty() || ["_smart.", "_part."].iter().any(|prefix| name.starts_with(prefix)) {
+        return true;
+    }
+    let in_block = |cp: u32| SMART_BLOCKS.iter().any(|&(first, last)| (first..=last).contains(&cp));
+    if glyph.unicodes.iter().any(|&cp| in_block(cp)) {
+        return true;
+    }
+    let info = data.lookup(name, &glyph.unicodes);
+    if info.sub_category.is_some_and(|s| matches!(s.value, SubCategory::Radical | SubCategory::Jamo)) {
+        return true;
+    }
+    let (base, _) = data.split_suffix(name);
+    data.lookup(base, &[]).unicode.is_some_and(|u| in_block(u.value))
 }
 
 fn layer_label(l: &Layer) -> &str {
