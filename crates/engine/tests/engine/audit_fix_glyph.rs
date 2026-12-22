@@ -636,3 +636,35 @@ fn audit_fix_by_id_limits_each_font_wide_step_to_its_own_results() {
     assert_eq!(font.glyph("A").unwrap().unicodes, vec![0x41]);
     assert_eq!(font.glyph("B").unwrap().unicodes, vec![0xE001], "no result of B was named");
 }
+
+/// Two copies of a square that overlap, as components: with `safeOnly: false` the composite is
+/// decomposed and united, and the base glyph stays as it was.
+#[test]
+fn an_overlapping_composite_is_decomposed_and_united() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "a", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    s.edit("components", |font| {
+        font.glyph_mut("b")?.layers[0].shapes =
+            vec![Shape::Component(Component::new("a", 0.0, 0.0)), Shape::Component(Component::new("a", 150.0, 150.0))];
+        Ok(())
+    })
+    .unwrap();
+    let base = coords(&s, "a");
+    let select = json!({"profile": "strict", "checks": ["check.outlines.overlap"], "glyphs": ["b"]});
+    run(&mut s, "audit.run", select.clone());
+    let kept = run(&mut s, "audit.fix", select.clone());
+    assert_eq!(kept["applied"], json!([]), "safeOnly leaves a composite alone: {kept}");
+    let mut p = select.clone();
+    p["safeOnly"] = json!(false);
+    let mut dry = p.clone();
+    dry["dryRun"] = json!(true);
+    let planned = run(&mut s, "audit.fix", dry);
+    assert_eq!(planned["planned"][0]["command"], json!("component.decompose"), "{planned}");
+    let fixed = run(&mut s, "audit.fix", p);
+    let commands: Vec<&str> = fixed["applied"].as_array().unwrap().iter().map(|a| a["command"].as_str().unwrap()).collect();
+    assert_eq!(commands, ["component.decompose", "path.removeOverlap"], "{fixed}");
+    assert_eq!(count(&fixed["remaining"], "check.outlines.overlap"), 0, "{fixed}");
+    let shapes = &s.font().unwrap().glyph("b").unwrap().layers[0].shapes;
+    assert!(matches!(shapes.as_slice(), [Shape::Path(_)]), "one united contour: {shapes:?}");
+    assert_eq!(coords(&s, "a"), base);
+}

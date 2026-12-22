@@ -11,7 +11,8 @@
 //! lookups: lookups apply in lookup-list order and their values add up; inside one lookup the
 //! first subtable that applies decides. A class subtable (format 2) applies to every pair whose
 //! first glyph it covers; a glyph-pair subtable (format 1) only to the pairs it lists. Device and
-//! variation deltas, contextual kerning and lookup flags are not read.
+//! variation deltas, contextual kerning and lookup flags are not read this way; the tabular
+//! check shapes the pairs that have characters, which applies all three.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -26,6 +27,7 @@ use read_fonts::tables::kern::SubtableKind;
 use read_fonts::types::{GlyphId, Tag};
 use read_fonts::{FontRef, TableProvider};
 
+use crate::services::{ShapeRequest, ShapedGlyph, Unavailable};
 use crate::{BinaryCtx, Hit, Location, Params, Sink, SourceCtx, num};
 
 /// The key a UFO source's groups file is kept under in a master's extra data.
@@ -44,6 +46,12 @@ const MAX_KERN_SUBTABLES: usize = 1_024;
 const MAX_PAIR_SUBTABLES: usize = 4_096;
 /// Most subtable probes the tabular check spends on one font.
 const MAX_KERN_PROBES: usize = 50_000_000;
+/// Most shaping requests the tabular check makes for one font.
+const MAX_TABULAR_REQUESTS: usize = 2_000_000;
+/// Shaping requests handed to the shaper together.
+const TABULAR_BATCH: usize = 20_000;
+/// Most locations (the default and named instances) the tabular check shapes.
+const MAX_TABULAR_LOCATIONS: usize = 64;
 /// Most glyph names one message lists.
 const MAX_NAMES_IN_MESSAGE: usize = 20;
 
@@ -740,8 +748,78 @@ fn tnum_substitutions(font: &FontRef<'_>, budget: &mut Budget) -> Option<BTreeMa
     Some(map)
 }
 
-/// `check.kerning.tabularKerning`: the `kern` feature kerns a tabular figure against another
-/// glyph. With a `tnum` feature the tabular figures are the default figures after its
+/// The default location and each named instance's, in user values, without repeats.
+fn instance_locations(font: &FontRef<'_>) -> Vec<Vec<(String, f64)>> {
+    let mut out: Vec<Vec<(String, f64)>> = vec![Vec::new()];
+    let Ok(fvar) = font.fvar() else { return out };
+    let (Ok(axes), Ok(instances)) = (fvar.axes(), fvar.instances()) else { return out };
+    let defaults: Vec<(String, f64)> = axes.iter().map(|a| (a.axis_tag().to_string(), a.default_value().to_f64())).collect();
+    let mut seen = vec![defaults.clone()];
+    for instance in instances.iter().filter_map(Result::ok) {
+        if out.len() >= MAX_TABULAR_LOCATIONS {
+            break;
+        }
+        let at: Vec<(String, f64)> = defaults.iter().zip(instance.coordinates).map(|((tag, _), c)| (tag.clone(), c.get().to_f64())).collect();
+        if !seen.contains(&at) {
+            seen.push(at.clone());
+            out.push(at);
+        }
+    }
+    out
+}
+
+/// What shaping found for one pair: the glyphs and what the `kern` feature changes.
+struct ShapedKern {
+    glyphs: (u32, u32),
+    value: i32,
+    location: usize,
+}
+
+/// Shapes every pair of characters with `tnum` on, with and without `kern`, at each location.
+/// `Err` when the shaper cannot read the font.
+fn shaped_kerning(ctx: &BinaryCtx<'_>, pairs: &[(char, char)], locations: &[Vec<(String, f64)>]) -> Result<Vec<ShapedKern>, Unavailable> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<(u32, u32)> = HashSet::new();
+    for (location, at) in locations.iter().enumerate() {
+        for chunk in pairs.chunks(TABULAR_BATCH / 2) {
+            let mut requests = Vec::with_capacity(chunk.len() * 2);
+            for &(a, b) in chunk {
+                for kern in [0, 1] {
+                    requests.push(ShapeRequest {
+                        text: [a, b].iter().collect(),
+                        features: vec![("tnum".to_string(), 1), ("kern".to_string(), kern)],
+                        location: at.clone(),
+                        ..ShapeRequest::default()
+                    });
+                }
+            }
+            let shaped = ctx.services.shape_all(ctx.bytes, &requests)?;
+            for both in shaped.chunks(2) {
+                let [off, on] = both else { continue };
+                // Two glyphs in, two out: a ligature of the two has no spacing between them.
+                let [first, second] = on.as_slice() else { continue };
+                if off.len() != on.len() {
+                    continue;
+                }
+                let total = |glyphs: &[ShapedGlyph]| glyphs.iter().fold(0i32, |sum, g| sum.saturating_add(g.x_advance));
+                let mut value = total(on).saturating_sub(total(off));
+                if value == 0 {
+                    value = on.iter().zip(off).map(|(on, off)| on.x_offset.saturating_sub(off.x_offset)).find(|v| *v != 0).unwrap_or(0);
+                }
+                let glyphs = if first.cluster <= second.cluster { (first.glyph_id, second.glyph_id) } else { (second.glyph_id, first.glyph_id) };
+                if value != 0 && seen.insert(glyphs) {
+                    out.push(ShapedKern { glyphs, value, location });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `check.kerning.tabularKerning`: kerning moves a tabular figure against another glyph. Pairs
+/// of characters are shaped with `tnum` on at the default location and each named instance;
+/// glyphs no character maps to are read from the `kern` feature's pair lookups. With a `tnum`
+/// feature the tabular figures are the default figures after its
 /// substitutions, and every glyph it produces is checked against them; without one, the default
 /// figures are tabular when they share one advance width, and every glyph except marks is checked
 /// against them.
@@ -763,7 +841,12 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         sink.skip(Budget::reason());
         return;
     }
-    if lookups.is_empty() {
+    let has_kern_feature = font
+        .gpos()
+        .ok()
+        .and_then(|g| g.feature_list().ok())
+        .is_some_and(|l| l.feature_records().iter().any(|r| r.feature_tag() == Tag::new(b"kern")));
+    if lookups.is_empty() && !has_kern_feature && font.kern().is_err() {
         return;
     }
     let glyph_count = font.maxp().map_or(0, |m| u32::from(m.num_glyphs()));
@@ -803,13 +886,73 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
             && (!marks.contains(&g) || tabular_glyphs.contains(&g) || numeral_set.contains(&g))
             && names.get(g).is_none_or(|n| n != "NULL")
     };
+    // One character per glyph: the first one the cmap gives it.
+    let mut characters: BTreeMap<u32, char> = BTreeMap::new();
+    for (code, g) in &mappings {
+        if let Some(c) = char::from_u32(*code) {
+            characters.entry(*g).or_insert(c);
+        }
+    }
+    let figure_chars: Vec<char> = ('0'..='9').collect();
+    let mut pairs = Vec::new();
+    let mut listed: HashSet<(char, char)> = HashSet::new();
+    for &figure in &figure_chars {
+        for (g, &c) in &characters {
+            if !partner(*g) {
+                continue;
+            }
+            for pair in [(figure, c), (c, figure)] {
+                if listed.insert(pair) {
+                    pairs.push(pair);
+                }
+            }
+        }
+    }
+    let locations = instance_locations(font);
+    // Two requests a pair and location. The default location always fits first.
+    let fitting = (MAX_TABULAR_REQUESTS / 2).checked_div(pairs.len()).unwrap_or(locations.len());
+    if fitting == 0 {
+        sink.skip("the font maps too many characters to shape every pair with a figure");
+        return;
+    }
+    let locations = locations.get(..fitting.min(locations.len())).unwrap_or(&locations);
+    // Without a shaper every pair is read from the lookups.
+    let shaped = shaped_kerning(ctx, &pairs, locations).ok();
+    let report = |sink: &mut Sink, (a, b): (u32, u32), value: i32, instance: Option<String>| {
+        let (la, lb) = (glyph_label(ctx, &names, a), glyph_label(ctx, &names, b));
+        let place =
+            Location { table: Some("GPOS".into()), feature: Some("kern".into()), pair: Some([la.clone(), lb.clone()]), ..Location::default() };
+        let at = instance.map(|i| format!(" at {i}")).unwrap_or_default();
+        sink.push(
+            Hit::new("has-tabular-kerning", format!("`{la}` `{lb}` is kerned by {value}{at}; tabular figures must not be kerned."))
+                .data("value", f64::from(value))
+                .place(place),
+        );
+    };
+    let mut reported: HashSet<(u32, u32)> = HashSet::new();
+    for kern in shaped.iter().flatten() {
+        let (a, b) = kern.glyphs;
+        // The shaper may have substituted either glyph: the figure must still be one of them.
+        if !(numeral_set.contains(&a) || numeral_set.contains(&b)) || !reported.insert(kern.glyphs) {
+            continue;
+        }
+        let instance = locations
+            .get(kern.location)
+            .filter(|at| !at.is_empty())
+            .map(|at| at.iter().map(|(tag, v)| format!("{}={v}", tag.trim_end())).collect::<Vec<_>>().join(", "));
+        report(sink, kern.glyphs, kern.value, instance);
+    }
+    // What the characters cannot reach: every pair without a shaper, else pairs with a glyph
+    // no character maps to.
+    let unreached = |g: u32| shaped.is_none() || !characters.contains_key(&g);
     let mut probes = MAX_KERN_PROBES;
     let mut done: HashSet<u32> = HashSet::new();
     for &n in &numerals {
         if !partner(n) || !done.insert(n) {
             continue;
         }
-        for other in (1..glyph_count).filter(|g| partner(*g)) {
+        // Figures are reached from their characters, so only the other glyph decides.
+        for other in (1..glyph_count).filter(|g| partner(*g) && (shaped.is_none() || (unreached(*g) && !numeral_set.contains(g)))) {
             // A pair of two figures is met from both sides: take it from its first figure's.
             let orders: &[(u32, u32)] = if numeral_set.contains(&other) { &[(n, other)] } else { &[(n, other), (other, n)] };
             for &(a, b) in orders {
@@ -817,21 +960,9 @@ pub(crate) fn tabular_kerning(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
                     sink.skip("the font's kerning is too large to check");
                     return;
                 };
-                if value == 0 {
-                    continue;
+                if value != 0 && reported.insert((a, b)) {
+                    report(sink, (a, b), value, None);
                 }
-                let (la, lb) = (glyph_label(ctx, &names, a), glyph_label(ctx, &names, b));
-                let place = Location {
-                    table: Some("GPOS".into()),
-                    feature: Some("kern".into()),
-                    pair: Some([la.clone(), lb.clone()]),
-                    ..Location::default()
-                };
-                sink.push(
-                    Hit::new("has-tabular-kerning", format!("`{la}` `{lb}` is kerned by {value}; tabular figures must not be kerned."))
-                        .data("value", f64::from(value))
-                        .place(place),
-                );
             }
         }
     }
