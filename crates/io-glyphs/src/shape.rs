@@ -18,8 +18,8 @@
 //! (red, green, blue, alpha), `color` (a label), `mask`, `reversePaths`, `hidden`, `opacity`.
 //! Gradients, shadows, compositing, shape-group membership and unknown keys stay as stored values.
 //!
-//! As elsewhere, a key becomes a field only when writing the field back gives the same text in the
-//! file's version; a key at its default (`alignment = 0`, `locked = 0`) stays in `Extra` and is
+//! As elsewhere, a key becomes a field only when writing the field back says the same
+//! ([`crate::same_value`]); a key at its default (`alignment = 0`, `locked = 0`) stays in `Extra` and is
 //! written from there. Shape groups (version 4) stay [`Shape::Raw`].
 //!
 //! Written from the GlyphsSDK format documents (Apache-2.0).
@@ -113,14 +113,14 @@ pub(crate) fn write_flags(out: &mut String, n: &Node, version: u32) {
 
 /// A node's attributes (the fourth item of a node, a version 2 node's dictionary): the name, the
 /// user data and (version 4) the higher-order interpolation data as fields; other keys stay under
-/// `attr`. A dictionary the writer would lay out otherwise (on one line) stays beside the fields
-/// for its layout ([`crate::LAYOUT_KEY`]). `None` when the dictionary is empty or would not be
-/// written back the same in any layout; the caller then keeps it whole.
+/// `attr`. A dictionary the writer would write as another text (on one line) stays beside the
+/// fields ([`crate::LAYOUT_KEY`]). `None` when the dictionary is empty or would not be written
+/// back as the same value; the caller then keeps it whole.
 pub(crate) fn read_node_attr(v: &Value, version: u32) -> Option<NodeInfo> {
     let mut info = node_attr_fields(v, version)?;
     let w = write_node_attr(&info, version)?;
     if !same_text(&w, v, version) {
-        if !same_text(&crate::relaid(&w, v), v, version) {
+        if !crate::same_value(&w, v) {
             return None;
         }
         info.extra.push(Family::Native, NODE_ATTR_LAYOUT, v.clone());
@@ -131,11 +131,11 @@ pub(crate) fn read_node_attr(v: &Value, version: u32) -> Option<NodeInfo> {
 /// The key under which a node keeps its attribute dictionary as read, for its layout.
 const NODE_ATTR_LAYOUT: &str = "com.glyphcraft.glyphsLayout.attr";
 
-/// `written`, a node's attribute dictionary, or the dictionary as read while it still gives the
-/// same text ([`crate::still_laid_out`]).
+/// `written`, a node's attribute dictionary, or the dictionary as read while it still says the
+/// same ([`crate::same_value`]).
 fn node_attr_as_read(written: Value, extra: &glyphcraft_model::Extra) -> Value {
     let Some(source) = extra.get(Family::Native, NODE_ATTR_LAYOUT) else { return written };
-    let same = crate::still_laid_out(&written, source);
+    let same = crate::same_value(&written, source);
     let kept = std::collections::HashMap::from([("attr", source)]);
     let used: &[&str] = if same { &["attr"] } else { &[] };
     crate::kept::record(&kept, used);
@@ -154,6 +154,8 @@ pub(crate) fn node_attr_fields(v: &Value, version: u32) -> Option<NodeInfo> {
     if version >= 4 {
         info.hoi = take_same(&mut d, "hoi", version, Hoi::from_value, Hoi::to_value).unwrap_or_default();
     }
+    // The dictionary (version 2: the node string) is kept as read as a whole.
+    d.entries.retain(|(k, _)| !k.as_str().starts_with(crate::LAYOUT_KEY));
     if !d.is_empty() {
         info.extra.push(Family::Glyphs, "attr", Value::Dict(d));
     }
@@ -291,7 +293,7 @@ fn read_attrs(v: &Value, version: u32, user_data: bool) -> Option<(ShapeAttrs, U
     if !gray.is_empty() {
         a.extra.push(Family::Native, paint::GRAY_KEY, paint::gray_value(&gray));
     }
-    write_attrs(&a, &user, version).filter(|w| same_text(w, v, version)).map(|_| (a, user))
+    write_attrs(&a, &user, version).filter(|w| crate::same_value(w, v)).map(|_| (a, user))
 }
 
 /// The `attr` dictionary, or `None` when there is nothing to write.
@@ -347,8 +349,19 @@ fn write_attrs(a: &ShapeAttrs, user: &UserData, version: u32) -> Option<Value> {
     Some(Value::Dict(finish(e, &a.extra)))
 }
 
-fn attrs_error(at: &str) -> GlyphsError {
-    bad(at, "a drawing attribute is not a finite number")
+/// The `attr` entry of a path or component: none when the version writes nothing of the attributes
+/// (a gradient version 3 lacks, which [`losses`] reports; what the reader noted of colours since
+/// removed).
+fn push_attrs(e: &mut Entries, a: &ShapeAttrs, user: &UserData, version: u32, at: &str) -> Result<()> {
+    if a.is_empty() && user.is_empty() {
+        return Ok(());
+    }
+    match write_attrs(a, user, version) {
+        Some(v) => e.push(("attr".into(), v)),
+        None if a.numbers().all(f64::is_finite) => {}
+        None => return Err(bad(at, "a drawing attribute is not a finite number")),
+    }
+    Ok(())
 }
 
 // ── paths ──────────────────────────────────────────────────────────────────────────────────────
@@ -381,15 +394,7 @@ fn push_path_info(e: &mut Entries, i: &PathInfo, version: u32, at: &str) -> Resu
     if i.locked {
         e.push(("locked".into(), int(1)));
     }
-    if !i.attrs.is_empty() {
-        match write_attrs(&i.attrs, &UserData::default(), version) {
-            Some(v) => e.push(("attr".into(), v)),
-            // Only a gradient that version 3 cannot write; `losses` reports it.
-            None if only_unwritable_gradient(&i.attrs, version) => {}
-            None => return Err(attrs_error(at)),
-        }
-    }
-    Ok(())
+    push_attrs(e, &i.attrs, &UserData::default(), version, at)
 }
 
 fn write_path(p: &Path, at: &str, version: u32) -> Result<Value> {
@@ -427,7 +432,9 @@ fn read_smart_values(v: &Value) -> Option<Vec<SmartValue>> {
     if d.is_empty() || d.len() > MAX_PART_PROPERTIES {
         return None;
     }
-    d.entries.iter().map(|(k, v)| Some(SmartValue { property: k.as_str().to_string(), value: number(v)? })).collect()
+    // Version 2 may write 1 and 0 as strings.
+    let value = |v: &Value| number(v).or_else(|| crate::is_one(v).then_some(1.0)).or_else(|| crate::is_zero(v).then_some(0.0));
+    d.entries.iter().map(|(k, v)| Some(SmartValue { property: k.as_str().to_string(), value: value(v)? })).collect()
 }
 
 fn write_smart_values(values: &[SmartValue]) -> Option<Value> {
@@ -498,12 +505,10 @@ pub(crate) fn push_component_info(e: &mut Entries, c: &ComponentInfo, version: u
         Orientation::Center => e.push(("orientation".into(), int(2))),
     }
     if version >= 4 {
-        if !c.attrs.is_empty() || !c.user_data.is_empty() {
-            e.push(("attr".into(), write_attrs(&c.attrs, &c.user_data, version).ok_or_else(|| attrs_error(at))?));
-        }
+        push_attrs(e, &c.attrs, &c.user_data, version, at)?;
     } else {
-        if !c.attrs.is_empty() {
-            e.push(("attr".into(), write_attrs(&c.attrs, &UserData::default(), version).ok_or_else(|| attrs_error(at))?));
+        if version == 3 {
+            push_attrs(e, &c.attrs, &UserData::default(), version, at)?;
         }
         crate::info::push_user_data(e, &c.user_data);
     }
@@ -663,14 +668,7 @@ pub(crate) fn write_shape(s: &Shape, at: &str, version: u32) -> Result<Value> {
     }
 }
 
-/// Whether the attributes hold nothing but a gradient the version cannot write.
-fn only_unwritable_gradient(a: &ShapeAttrs, version: u32) -> bool {
-    let rest = ShapeAttrs { gradient: None, extra: glyphcraft_model::Extra::new(), ..a.clone() };
-    let f = Form { version, gray: &[] };
-    rest.is_empty() && a.extra.of(Family::Glyphs).next().is_none() && a.gradient.as_ref().is_some_and(|g| paint::write_gradient(g, f).is_none())
-}
-
-/// Whether version 3 cannot hold all of a path's paint attributes.
+/// Whether version 3 cannot hold all of a path's or component's paint attributes.
 fn paint_needs_v4(a: &ShapeAttrs) -> bool {
     let colors = a.fill_color.iter().chain(&a.stroke_color).chain(a.shadow.iter().chain(&a.shadow_in).map(|s| &s.color));
     a.gradient.as_ref().is_some_and(paint::gradient_needs_v4) || colors.into_iter().any(paint::color_needs_v4)
@@ -678,11 +676,11 @@ fn paint_needs_v4(a: &ShapeAttrs) -> bool {
 
 /// What a format version cannot hold of the shapes' data, one line per kind with the number of
 /// objects that have it: the identifiers and anchor colours UFO sources give, tangent joins before
-/// version 4 (written as smooth), node locks and orientations and path drawing attributes in
+/// version 4 (written as smooth), node locks and orientations and drawing attributes in
 /// version 2, the version 4 paint attributes version 3 lacks, and the nodes' higher-order
 /// interpolation data before version 4.
 pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version: u32) -> Vec<String> {
-    let mut counts = [0usize; 9];
+    let mut counts = [0usize; 11];
     let shapes =
         glyphs.iter().flat_map(|g| g.layers.iter()).flat_map(|l| l.shapes.iter().chain(l.info.background.iter().flat_map(|b| b.shapes.iter())));
     for s in shapes {
@@ -696,7 +694,12 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
                 counts[7] += usize::from(p.info.attrs.stroke_pos.as_ref().is_some_and(paint::stroke_pos_unconvertible));
                 counts[8] += p.nodes.iter().filter(|n| !n.info.hoi.is_empty()).count();
             }
-            Shape::Component(c) => counts[1] += usize::from(c.info.identifier.is_some()),
+            Shape::Component(c) => {
+                counts[1] += usize::from(c.info.identifier.is_some());
+                counts[7] += usize::from(c.info.attrs.stroke_pos.as_ref().is_some_and(paint::stroke_pos_unconvertible));
+                counts[9] += usize::from(!c.info.attrs.is_empty());
+                counts[10] += usize::from(paint_needs_v4(&c.info.attrs));
+            }
             Shape::Image(_) | Shape::Raw(_) => {}
         }
     }
@@ -712,10 +715,12 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
     if version != 2 {
         counts[4] = 0;
         counts[5] = 0;
+        counts[9] = 0;
     }
     if version != 3 {
         counts[6] = 0;
         counts[7] = 0;
+        counts[10] = 0;
     }
     let what = [
         "the identifiers of paths and nodes",
@@ -727,6 +732,8 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         "the paths' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
         "stroke positions given as expressions, written without conversion to the version 3 convention",
         "the nodes' higher-order interpolation curves",
+        "the components' drawing attributes",
+        "the components' conic gradients, extend modes, gradient radii and colours finer than 8 bits",
     ];
     what.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(w, n)| format!("{w} ({n})")).collect()
 }

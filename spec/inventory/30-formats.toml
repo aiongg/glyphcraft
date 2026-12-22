@@ -1245,6 +1245,7 @@ milestone = "M1"
 summary = "A package keeps its split exactly: glyph files under `glyphs/` named by the same glyph-name-to-file-name rule the reference uses, order in `order.plist`, display strings in `UIState.plist`, and for version 4 the kerning, note and feature files in their own places. Display strings are UI state: changing them does not mark the document as edited for version control purposes and they are left out entirely when the `Write DisplayStrings` parameter is off."
 ref = "GlyphsSDK GlyphsFileFormatv4.md › Package; Import & Export › Glyphs File Package; Appendix › Custom Parameters (Write DisplayStrings)"
 status = "docs"
+guesses = ["A slash in a class, prefix or feature name becomes `_` in the name of its file."]
 
 [[behavior]]
 id = "roundtrip.glyphsLastChange"
