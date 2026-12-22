@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Dialog",
             [],
             None,
-            "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {}, glyphs?: [names], master?: id} what a dialog shows → {id, title, command, mode: \"preview\" | \"runOnOk\", buttons: {ok, cancel}, message?, third?: {id, caption, key, ok, value} (a third button that answers field `key`), actions: [{id, label, command}], tabs?: {active, list: [{id, label, dialog}]}, fields: [{key, label, kind: \"number\" | \"integer\" | \"bool\" | \"lock\" | \"text\" | \"choice\" | \"multi\" | \"folder\" | \"openFile\" | \"saveFile\" | \"order\" | \"list\" | \"custom\", min?, max?, step?, max? (text length), lines?, choices?: [{value, label}], extensions?, labels?, rows?, select?, custom?: id (a kind the UI draws itself: \"ruleTree\", \"predicate\"…), default, doc, group?, sameAs?, lockedWith?: key (the lock that ties this field to others), links?: [keys] (on a lock: the fields it ties), readOnly?}], values: {key: value} (what it opens with), targets: {…} (the given parameters that are no field's), needsDestination: [keys] (folder or save fields still empty), needsTargets: bool (a previewing dialog given nothing to act on)}; null when `after` names a result that asks nothing, or `command` runs without its dialog here (file.exportAll when every open document has its own export folder)",
+            "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {}, glyphs?: [names], master?: id} (a filter module's form is command plugin.runFilter with params {id}; a macro's arguments are command script.run with params {macro: a name in the Macros folder, or the macro itself}) what a dialog shows → {id, title, command, through?: id (the command dialog.params names instead of `command`: kerning.batchPlan, whose reply is the run), mode: \"preview\" | \"runOnOk\", buttons: {ok, cancel}, message?, third?: {id, caption, key, ok, value} (a third button that answers field `key`), actions: [{id, label, command}], tabs?: {active, list: [{id, label, dialog}]}, fields: [{key, label, kind: \"number\" | \"integer\" | \"bool\" | \"lock\" | \"text\" | \"choice\" | \"multi\" | \"folder\" | \"openFile\" | \"saveFile\" | \"order\" | \"list\" | \"custom\", min?, max?, step?, max? (text length), lines?, choices?: [{value, label}], extensions?, labels?, rows?, select?, custom?: id (a kind the UI draws itself: \"ruleTree\", \"predicate\"…), default, doc, group?, sameAs?, lockedWith?: key (the lock that ties this field to others), links?: [keys] (on a lock: the fields it ties), readOnly?, required? (OK is refused while the value is null)}], values: {key: value} (what it opens with), targets: {…} (the given parameters that are no field's), needsDestination: [keys] (folder or save fields still empty), needsTargets: bool (a previewing dialog given nothing to act on)}; null when `after` names a result that asks nothing, or `command` runs without its dialog here (file.exportAll when every open document has its own export folder)",
             always,
             describe
         ),
@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Dialog Command",
             [],
             None,
-            "{dialog? | command? | after?, tab?, params?, glyphs?, master?, values?, changed? (as dialog.check), button?: \"ok\" | the third button's id, also?: [{targets}] (more sets of targets: the command runs on each as one step)} the run OK makes → {command, params} (with `also`: command \"command.batch\", params {label, steps: [{command, params}]}); refused with the first error when a value does not fit",
+            "{dialog? | command? | after?, tab?, params?, glyphs?, master?, values?, changed? (as dialog.check), button?: \"ok\" | the third button's id, also?: [{targets}] (more sets of targets: the command runs on each as one step)} the run OK makes (for a dialog with `through`, a query to run first) → {command, params} (with `also`: command \"command.batch\", params {label, steps: [{command, params}]}); refused with the first error when a value does not fit",
             always,
             params
         ),
@@ -129,6 +129,9 @@ fn params(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None if button == "ok" => {}
         _ => return Err(p.bad(format!("`button` must be \"ok\"{}", third.map(|t| format!(" or \"{}\"", t.id)).unwrap_or_default()))),
+    }
+    if !d.spec.through.is_empty() && p.get("also").is_some() {
+        return Err(p.bad(format!("`also` does not apply: {} takes one set of targets", d.spec.through)));
     }
     let mut also = Vec::new();
     for set in p.opt_array("also")?.map(Vec::as_slice).unwrap_or_default() {
