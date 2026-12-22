@@ -1058,6 +1058,9 @@ What moves with the glyphs of a compiled font, beyond outlines, metrics, `cmap` 
   subtables in glyph order, split where they would overlap; composite bitmaps name their new components.
 - `MATH`, `BASE`, `JSTF`, `VARC`, and `kern`: the OpenType table (formats 0 and 2) and the Apple one (0 to 3).
 
+Every `cmap` format is rewritten, 8 and 10 included, where reorderGlyphs keeps the bytes of the formats
+it does not decode.
+
 A font with `morx`, `mort`, `kerx`, `just`, `Zapf`, `bloc`, `TSI0`, `TSI1` or another table known to index
 glyphs is refused, and nothing is written.
 
@@ -1342,7 +1345,7 @@ tables this way keeps the same glyphs as pyftsubset.
 - In an `SVG ` document, an element stays when a kept glyph names it in `stroke`, `mask`, `filter`, a
   marker property or a plain `href` too. pyftsubset follows `xlink:href`, `fill` and `clip-path`.
 
-A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
+A kept `cmap` subtable of format 2 keeps its format; one of format 8 or 10 is written as format 12.
 
 **Apple layout tables.** `ankr`, `lcar` and `opbd` keep the records of the kept glyphs, and go when none
 is left. `bsln` and `prop` take the value most kept glyphs have as their default and list the others; a

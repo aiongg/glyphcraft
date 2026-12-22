@@ -177,6 +177,25 @@ fn format0(length: usize, rest: &[u8]) -> Result<Vec<(u32, u32)>> {
     Ok(rest.iter().enumerate().map(|(c, g)| (c as u32, u32::from(*g))).collect())
 }
 
+/// The mappings of a format 2 or format 8 subtable, `sub` from its format field to its end,
+/// sorted by code, without those to glyph 0. `read_fonts` reads the mappings of neither.
+pub(crate) fn wide_mappings(sub: &[u8]) -> Result<Vec<(u32, u32)>> {
+    let mut h = Rd::new(sub);
+    match h.u16()? {
+        2 => {
+            let _ = (h.u16()?, h.u16()?);
+            Ok(finish(format2(h.rest())?))
+        }
+        8 => {
+            // Reserved, length, language and the `is32` bit set, then the groups.
+            let mut r = Rd::at(sub, 12 + 8192);
+            let groups = r.u32()? as usize;
+            Ok(finish(format12(r.rest(), groups, true)?))
+        }
+        f => Err(TablesError::Unsupported(format!("cmap format {f}"))),
+    }
+}
+
 fn format2(rest: &[u8]) -> Result<Vec<(u32, u32)>> {
     let keys = u16s(rest.get(..512).ok_or_else(|| TablesError::invalid("a format 2 'cmap' subtable is cut short"))?)?;
     let keys: Vec<usize> = keys.iter().map(|k| (*k / 8) as usize).collect();
@@ -184,6 +203,8 @@ fn format2(rest: &[u8]) -> Result<Vec<(u32, u32)>> {
     let max = keys.iter().copied().max().unwrap_or(0);
     let mut headers = Vec::with_capacity(max.saturating_add(1));
     let mut pos = 0usize;
+    // Sub-headers may share their glyph arrays, so a small subtable can hold very many entries.
+    let mut entries = 0usize;
     for _ in 0..=max {
         let mut r = Rd::at(data, pos);
         let first = r.u16()?;
@@ -194,6 +215,10 @@ fn format2(rest: &[u8]) -> Result<Vec<(u32, u32)>> {
         let at = pos.saturating_add(usize::from(range_offset)).saturating_sub(2);
         let end = at.saturating_add(usize::from(count).saturating_mul(2)).min(data.len());
         let gids = u16s(data.get(at.min(end)..end).unwrap_or_default())?;
+        entries = entries.saturating_add(gids.len());
+        if entries > MAX_ENTRIES {
+            return Err(too_many());
+        }
         headers.push((u32::from(first), u32::from(count), i64::from(delta), gids));
     }
     let mut map = Vec::new();
