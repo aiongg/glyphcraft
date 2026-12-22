@@ -79,6 +79,25 @@ fn tags_are_listed_up_to_512_and_a_larger_font_adds_more_tags() {
 }
 
 #[test]
+fn a_menu_for_many_glyphs_lists_fewer_tags_and_says_so() {
+    let mut s = session(300);
+    let names: Vec<String> = (0..4_096).map(|i| format!("many{i}")).collect();
+    let mut font = s.font().unwrap().clone();
+    font.glyphs = GlyphTable::from_glyphs(font.glyphs.iter().cloned().chain(names.iter().map(|n| Arc::new(Glyph::new(n.as_str())))).collect());
+    s.add_document(font, None).unwrap();
+
+    let out = s.query("fontView.glyphMenu", &json!({"glyphs": names})).unwrap();
+    let items = out["tags"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 256);
+    assert_eq!(out["tags"]["more"], true);
+    assert_eq!(items[255]["params"]["glyphs"].as_array().unwrap().len(), 4_096);
+    // Half as many glyphs leave room for every tag.
+    let out = s.query("fontView.glyphMenu", &json!({"glyphs": &names[..2_048]})).unwrap();
+    assert_eq!(out["tags"]["items"].as_array().unwrap().len(), 300);
+    assert_eq!(out["tags"]["more"], false);
+}
+
+#[test]
 fn status_items_appear_only_when_the_font_defines_statuses() {
     let mut s = session(0);
     assert!(menu(&mut s, &["Aa"]).get("status").is_none());
