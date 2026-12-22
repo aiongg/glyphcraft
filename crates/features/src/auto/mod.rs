@@ -25,6 +25,7 @@ mod figures;
 mod fractions;
 mod indic;
 mod indic_positional;
+mod joining;
 mod langsys;
 mod ligatures;
 mod locl;
@@ -382,7 +383,7 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
         }
         None => {}
     }
-    let code = langsys::code_for(&merged, cx.glyphs());
+    let code = langsys::code_for(&merged, cx);
     merge_one(&mut merged, AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false }, &mut report);
 
     report.features = merged;
