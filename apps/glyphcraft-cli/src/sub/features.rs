@@ -83,6 +83,10 @@ const CONVERT_OPTIONS: &[OptSpec] = &[
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output file"),
 ];
 
+/// The options of each action, for the listings of what the subcommand accepts.
+pub(super) const ACTION_OPTIONS: &[&[OptSpec]] =
+    &[LIST_OPTIONS, COMPILE_OPTIONS, DECOMPILE_OPTIONS, LINT_OPTIONS, CONVERT_OPTIONS, NORMALIZE_OPTIONS, FREEZE_OPTIONS];
+
 /// The options of `features freeze` (H10.cli.1); the short forms are the reference feature
 /// freezer's.
 const FREEZE_OPTIONS: &[OptSpec] = &[
@@ -152,7 +156,7 @@ fn freeze(args: &[String]) -> Outcome {
     super::timestamp(&parsed, &mut params)?;
     let result = execute("font.freezeFeatures", params)?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        return io::with_input(font, || io::out_json(&result));
     }
     for s in result.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
         io::warn(s);
@@ -252,7 +256,7 @@ fn list(args: &[String]) -> Outcome {
     face_value(&mut params, parsed.value("face"));
     let result = execute("layout.listFeatures", params)?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        return io::with_input(font, || io::out_json(&result));
     }
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let lookups = |v: &Value| -> String {
@@ -316,12 +320,7 @@ const LINT_OPTIONS: &[OptSpec] = &[
 /// `file:line:column: severity: message` for one diagnostic of a compile or lint result.
 fn diagnostic_line(d: &Value) -> String {
     let text = |key: &str| d.get(key).and_then(Value::as_str).unwrap_or_default();
-    let place = match (d.get("file").and_then(Value::as_str), d.get("line").and_then(Value::as_u64), d.get("column").and_then(Value::as_u64)) {
-        (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}: "),
-        (Some(file), _, _) => format!("{file}: "),
-        _ => String::new(),
-    };
-    format!("{place}{}: {}", text("severity"), text("message"))
+    format!("{}{}: {}", io::diagnostic_place(d), text("severity"), text("message"))
 }
 
 fn face_value(params: &mut serde_json::Map<String, Value>, face: Option<&str>) {
@@ -366,7 +365,7 @@ fn compile(args: &[String]) -> Outcome {
     super::timestamp(&parsed, &mut params)?;
     let result = execute("layout.compileFeatures", params)?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        return io::with_input(parsed.positional.first().map(String::as_str).unwrap_or_default(), || io::out_json(&result));
     }
     for d in result.get("diagnostics").and_then(Value::as_array).into_iter().flatten() {
         io::warn(&diagnostic_line(d));
@@ -398,7 +397,7 @@ fn lint(args: &[String]) -> Outcome {
     face_value(&mut params, parsed.value("face"));
     let result = execute("layout.lintFeatures", params)?;
     if parsed.switch("json") {
-        io::out_json(&result)?;
+        io::with_input(source, || io::out_json(&result))?;
     } else {
         for d in result.get("diagnostics").and_then(Value::as_array).into_iter().flatten() {
             out(&diagnostic_line(d))?;

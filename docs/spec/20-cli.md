@@ -155,7 +155,9 @@ exit status is then 5.
 
 `result` is the return value of the engine command and is documented with that command; the subcommands
 that print the command's own object print those keys beside `input`, `ok`, `outputs`, `warnings` and
-`errors`. An input that fails gives an object with `ok` false and the message in `errors`, after the
+`errors`. `warnings` and `errors` are lists of messages also where the command counts them (`features
+lint`). `ok` says that the input was worked through: findings of `check` and `features lint` leave it
+true and set the exit status. An input that fails gives an object with `ok` false and the message in `errors`, after the
 others'.
 Nothing else is written to standard output in this mode.
 
@@ -762,7 +764,7 @@ glyphcraft-cli info INPUT... [--section NAME,...] [--json]
 ```
 
 The output is text, one block per input: the path, then each section with its fields indented
-under it. `--json` prints the engine result, a list of them for several inputs.
+under it. `--json` prints one object per input, on a line each when there are several.
 
 `info` answers "what is this file" without the reader needing to know table names. It never fails on a
 font that merely has problems: unreadable tables are reported in place and the rest is still printed.

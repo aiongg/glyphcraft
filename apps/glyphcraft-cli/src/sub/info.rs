@@ -17,7 +17,7 @@ const USAGE: &str = "\
       Describe each INPUT (a compiled font, collection or source) without opening it: format,
       names, metrics, style, tables, cmap, layout, axes, instances, masters, color, hinting,
       faces. A part that cannot be read is reported in place. --json prints one JSON object
-      for one input and a list of them for several.
+      per input, on a line each when there are several.
 ";
 
 const OPTIONS: &[OptSpec] = &[
@@ -72,11 +72,10 @@ fn info(raw: &[String]) -> Outcome {
         return Err(e.clone());
     }
     if parsed.switch("json") {
-        let found: Vec<&Value> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
-        match found.as_slice() {
-            [] => {}
-            [one] if inputs.len() == 1 => io::out_json(one)?,
-            many => io::out_json(&json!(many))?,
+        for (input, result) in inputs.iter().zip(&results) {
+            if let Ok(found) = result {
+                io::with_input(input, || if inputs.len() > 1 { io::out_json_line(found) } else { io::out_json(found) })?;
+            }
         }
     } else {
         let mut first = true;

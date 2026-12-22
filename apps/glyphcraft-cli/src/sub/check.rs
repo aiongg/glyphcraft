@@ -193,6 +193,9 @@ const INTERPOLATION: &[OptSpec] = &{
     ]
 };
 
+/// The options of each action, for the listings of what the subcommand accepts.
+pub(super) const ACTION_OPTIONS: &[&[OptSpec]] = &[OUTLINES, FAMILY, INTERPOLATION];
+
 fn help_for(action: &str, specs: &[OptSpec]) -> String {
     let line = USAGE.lines().find(|l| l.contains(&format!("check {action} "))).unwrap_or(USAGE);
     format!("glyphcraft-cli check {action}: {}\n\nUSAGE:\n{}", SUBCOMMAND.summary, args::help(&format!("{line}\n"), specs))
@@ -346,7 +349,7 @@ fn emit_json(log: &mut Option<String>, value: &Value) -> Outcome {
     if log.is_none() {
         return io::out_json(value);
     }
-    emit(log, &serde_json::to_string_pretty(value).map_err(|e| Failure::Failed(e.to_string()))?)
+    emit(log, &serde_json::to_string_pretty(&io::with_result_keys(value)).map_err(|e| Failure::Failed(e.to_string()))?)
 }
 
 /// Prints a result document (or keeps it in `log`): JSON as is, text as one line per result and

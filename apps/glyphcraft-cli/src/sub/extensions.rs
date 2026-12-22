@@ -202,13 +202,13 @@ fn update(session: &mut Session, fetch: &Fetch, report: &Value, ids: &[String], 
 fn finish(names: &[String], results: &[Result<Value, Failure>], json: bool, verb: &str) -> Outcome {
     for (name, result) in names.iter().zip(results) {
         match result {
-            Ok(r) if json => io::out_json_line(r)?,
+            Ok(r) if json => io::with_input(name, || io::out_json_line(r))?,
             Ok(r) if field(r, "upToDate") == &json!(true) => out(&format!("{name}: up to date"))?,
             Ok(r) => out(&format!("{verb} {} {}", field(r, "id").as_str().unwrap_or(name), field(r, "version").as_str().unwrap_or_default()))?,
             Err(e) => io::error(&format!("{name}: {}", e.message())),
         }
     }
-    io::batch_outcome(results)
+    io::outcome_of(names, results)
 }
 
 /// Installs the entry `id` (in `version`, else the first listed), downloading its file when it is on the network. A
@@ -227,12 +227,12 @@ fn remove(session: &mut Session, ids: &[String], json: bool) -> Outcome {
     let results: Vec<Result<Value, Failure>> = ids.iter().map(|id| io::execute(session, "pluginManager.remove", &json!({"id": id}))).collect();
     for (id, result) in ids.iter().zip(&results) {
         match result {
-            Ok(r) if json => io::out_json_line(r)?,
+            Ok(r) if json => io::with_input(id, || io::out_json_line(r))?,
             Ok(r) => out(&format!("removed {id}{}", field(r, "movedTo").as_str().map(|p| format!(" (moved to {p})")).unwrap_or_default()))?,
             Err(e) => io::error(&format!("{id}: {}", e.message())),
         }
     }
-    io::batch_outcome(&results)
+    io::outcome_of(ids, &results)
 }
 
 #[cfg(test)]
