@@ -29,6 +29,9 @@ pub const MAX_CHOICE_BYTES: usize = 64;
 /// Largest magnitude of a whole-number parameter's range: whole numbers travel as JSON numbers,
 /// which are exact up to 2^53.
 pub const MAX_INT_PARAM: i64 = 1 << 53;
+/// Most checks a check module lists, and most tables it asks for.
+pub const MAX_MODULE_CHECKS: usize = 256;
+pub const MAX_MODULE_TABLES: usize = 64;
 
 /// What a module does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -40,8 +43,32 @@ pub enum Kind {
     /// One layer, the view scale and the active flag in, drawing primitives out (View menu,
     /// `view.showReporter`).
     Reporter,
-    /// One layer in, findings out (`audit.run`).
+    /// Findings out (`audit.run`); [`Scope`] says what goes in.
     Check,
+}
+
+/// What a check module reads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Scope {
+    /// One layer per call ([`crate::layer_json::LayerInput`]).
+    #[default]
+    Layer,
+    /// The source's font info, masters and glyph list, one call per source.
+    Source,
+    /// One compiled font per call: its table list, the tables asked for, names, OS/2 and cmap.
+    Binary,
+    /// Every compiled font of the run in one call; at least two.
+    Family,
+}
+
+/// One check a module reports: findings carry its name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModuleCheck {
+    /// `[A-Za-z0-9._-]`; the audit id is `check.plugin.<module>.<name>`.
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
 }
 
 impl Kind {
@@ -163,6 +190,16 @@ pub struct Manifest {
     /// Requested host capabilities. ABI v1 grants none, so a non-empty list is refused.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// What a check module reads; layer when omitted. Other kinds leave it out.
+    #[serde(default)]
+    pub scope: Scope,
+    /// The checks a check module reports. Empty (layer scope only): any finding name. Otherwise a
+    /// finding with another name fails the module.
+    #[serde(default)]
+    pub checks: Vec<ModuleCheck>,
+    /// Tags of the tables a binary or family module receives as bytes.
+    #[serde(default)]
+    pub tables: Vec<String>,
 }
 
 impl Manifest {
@@ -188,6 +225,9 @@ impl Manifest {
             description: String::new(),
             params: Vec::new(),
             capabilities: Vec::new(),
+            scope: Scope::Layer,
+            checks: Vec::new(),
+            tables: Vec::new(),
         }
     }
 
@@ -205,6 +245,7 @@ impl Manifest {
         if let Some(c) = self.capabilities.first() {
             return Err(Error::Manifest(format!("the module asks for the capability {c:?}, but ABI version 1 grants none")));
         }
+        self.validate_check_fields()?;
         for (k, spec) in &self.params {
             if !valid_key(k) {
                 return Err(Error::Manifest(format!("invalid parameter name {k:?}")));
@@ -212,6 +253,40 @@ impl Manifest {
             if let Some(problem) = spec.problem() {
                 return Err(Error::Manifest(format!("parameter `{k}`: {problem}")));
             }
+        }
+        Ok(())
+    }
+
+    /// The rules of `scope`, `checks` and `tables`.
+    fn validate_check_fields(&self) -> Result<()> {
+        let bad = |m: String| Err(Error::Manifest(m));
+        if self.kind != Kind::Check && (self.scope != Scope::Layer || !self.checks.is_empty() || !self.tables.is_empty()) {
+            return bad("`scope`, `checks` and `tables` belong to check modules".into());
+        }
+        if self.scope != Scope::Layer && self.checks.is_empty() {
+            return bad("a source, binary or family check module must list its `checks`".into());
+        }
+        if self.checks.len() > MAX_MODULE_CHECKS {
+            return bad(format!("too many checks (limit {MAX_MODULE_CHECKS})"));
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for c in &self.checks {
+            if !valid_id(&c.name) || !names.insert(c.name.as_str()) {
+                return bad(format!("check names are distinct, 1 to {MAX_ID_LEN} characters from A-Z a-z 0-9 . _ -"));
+            }
+            if c.description.len() > MAX_DESCRIPTION_BYTES {
+                return bad(format!("check `{}`: the description is too long", c.name));
+            }
+        }
+        if !self.tables.is_empty() && !matches!(self.scope, Scope::Binary | Scope::Family) {
+            return bad("only binary and family check modules receive `tables`".into());
+        }
+        if self.tables.len() > MAX_MODULE_TABLES {
+            return bad(format!("too many tables (limit {MAX_MODULE_TABLES})"));
+        }
+        if let Some(t) = self.tables.iter().find(|t| t.len() != 4 || !t.bytes().all(|b| (0x20..0x7f).contains(&b))) {
+            let t: String = t.chars().take(16).collect();
+            return bad(format!("{t:?} is not a table tag (four printable ASCII characters)"));
         }
         Ok(())
     }
@@ -357,6 +432,30 @@ mod tests {
         // The manifest round-trips through its JSON form with the order kept.
         let again = Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap();
         assert_eq!(again, m);
+    }
+
+    #[test]
+    fn check_modules_declare_scope_checks_and_tables() {
+        let ok = r#"{"id":"a","name":"x","kind":"check","scope":"binary","checks":[{"name":"one","description":"d"}],"tables":["name","OS/2"]}"#;
+        let m = Manifest::parse(ok.as_bytes()).unwrap();
+        assert_eq!((m.scope, m.checks.len(), m.tables.len()), (Scope::Binary, 1, 2));
+        assert_eq!(Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap(), m);
+        let plain = Manifest::parse(br#"{"id":"a","name":"x","kind":"check"}"#).unwrap();
+        assert_eq!(plain.scope, Scope::Layer);
+        for bad in [
+            r#""kind":"filter","scope":"binary","checks":[{"name":"a"}]"#,
+            r#""kind":"reporter","checks":[{"name":"a"}]"#,
+            r#""kind":"check","scope":"binary""#,
+            r#""kind":"check","scope":"glyph","checks":[{"name":"a"}]"#,
+            r#""kind":"check","scope":"family","checks":[{"name":"a"},{"name":"a"}]"#,
+            r#""kind":"check","scope":"binary","checks":[{"name":"a b"}]"#,
+            r#""kind":"check","tables":["name"]"#,
+            r#""kind":"check","scope":"source","checks":[{"name":"a"}],"tables":["name"]"#,
+            r#""kind":"check","scope":"binary","checks":[{"name":"a"}],"tables":["toolong"]"#,
+        ] {
+            let text = format!(r#"{{"id":"a","name":"x",{bad}}}"#);
+            assert!(matches!(Manifest::parse(text.as_bytes()), Err(Error::Manifest(_))), "{text}");
+        }
     }
 
     #[test]

@@ -15,7 +15,7 @@
 //! |---|---|---|---|
 //! | filter | one layer as [`layer_json::LayerInput`], parameters | [`layer_json::FilterOutput`]: the layer's new paths, components, anchors, log lines | `plugin.runFilter`, the `Filter` and `PreFilter` export parameters, Palette forms |
 //! | reporter | one layer, view scale, active flag | [`reporter::Drawing`]: background and foreground primitives | `view.showReporter`, the canvas |
-//! | check | one layer | [`check::Finding`]s | `audit.run` |
+//! | check | one layer, the source, a compiled font or a family ([`Scope`]) | [`check::Finding`]s | `audit.run` |
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|
@@ -49,7 +49,7 @@ pub mod sha256;
 pub mod wat;
 
 pub use error::{Error, LIMITS_TABLE, Result};
-pub use manifest::{Kind, Manifest, ParamSpec};
+pub use manifest::{Kind, Manifest, ModuleCheck, ParamSpec, Scope};
 pub use registry::{FolderReport, Installed, Registry};
 pub use runtime::{ABI_VERSION, Limits, Plugin};
 
