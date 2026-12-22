@@ -49,6 +49,7 @@ use crate::{Files, Result, UfoError, bad};
 
 mod axes;
 mod instances;
+mod location_labels;
 mod rules;
 mod sparse;
 
@@ -491,7 +492,14 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         masters: Arc::new(masters),
         instances: Arc::new(read_instances(root, &instances::Ctx { family: &family, axes: &axes, labels: &labels, unit: &indent_unit(root) })?),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
-        info: Arc::new(FontInfo { properties: font_info.properties, params, date: font_info.date, user_data, ..Default::default() }),
+        info: Arc::new(FontInfo {
+            properties: font_info.properties,
+            params,
+            date: font_info.date,
+            user_data,
+            location_labels: location_labels::read(root, &axes)?,
+            ..Default::default()
+        }),
         kerning: Arc::new(Kerning { ltr: KernTable::new(kerning), ..Default::default() }),
         features: Arc::new(features),
         groups: Arc::new(groups),
@@ -1314,6 +1322,7 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     if any_axes {
         drop_stale_dimensions(&mut doc.root, &names, &added, &unit);
     }
+    patch_location_labels(&mut doc.root, font, &axes, &labels, &unit)?;
     patch_cross_mappings(&mut doc.root, font, &unit)?;
     patch_root_lib(&mut doc.root, font, &unit)?;
     Ok(doc.write())
@@ -1801,6 +1810,33 @@ struct DocLayers<'a> {
     braces: &'a [sparse::Brace],
 }
 
+/// Rewrites `<labels>` where the font's location labels differ from what it says. A source or
+/// instance that named a label which moved or went (`before` has the labels it was read with)
+/// states its location itself.
+fn patch_location_labels(root: &mut Element, font: &Font, axes: &[AxisInfo], before: &HashMap<String, Vec<f64>>, unit: &str) -> Result<()> {
+    if location_labels::read(root, axes)? == font.info.location_labels {
+        return Ok(());
+    }
+    let new = location_labels::patched(root.child("labels"), &font.info.location_labels, axes, unit)?;
+    replace_children(root, "labels", new.into_iter().collect(), &["axes"], unit, 0);
+    let after = read_labels(root, axes)?;
+    for list in root.elements_mut().filter(|e| matches!(e.name(), "sources" | "instances")) {
+        for el in list.elements_mut() {
+            let Some(old) = el.attr("location").and_then(|n| before.get(n).filter(|old| after.get(n) != Some(*old))) else { continue };
+            el.remove_attr("location");
+            if let Some(at) = el.elements().position(|e| e.name() == "location") {
+                remove_child(el, at);
+            }
+            let mut location = Element::new("location");
+            for (axis, v) in axes.iter().zip(old) {
+                location = location.with_child(Element::new("dimension").with_attr("name", &axis.name).with_attr("xvalue", int_or_float(*v)));
+            }
+            append_child(el, location, unit, 2);
+        }
+    }
+    Ok(())
+}
+
 /// A new designspace in designspaceLib's layout.
 fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers<'_>) -> String {
     let names: Vec<String> = font.axes.iter().map(|a| a.name.clone()).collect();
@@ -1815,6 +1851,7 @@ fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers
         axes_el.children.extend(cross.map(XNode::Element));
         root.children.push(XNode::Element(axes_el));
     }
+    root.children.extend(location_labels::new_element(&font.info.location_labels, &infos).map(XNode::Element));
     if !layers.rules.rules.is_empty() {
         root.children.push(XNode::Element(rules::rules_element(layers.rules)));
     }
