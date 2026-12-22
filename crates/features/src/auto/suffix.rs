@@ -193,7 +193,9 @@ fn counterpart<'a>(cx: &'a AutoContext, by_code: &HashMap<u32, &'a AutoGlyph>, g
 
 /// Small or petite capitals: from lowercase letters (smcp, pcap) or from capitals (c2sc, c2pc).
 /// Suffixes of the feature's own set come first; a shared-set glyph on a base of the other case
-/// maps from that base's counterpart (`sub A by a.sc;` in c2sc).
+/// maps from that base's counterpart (`sub A by a.sc;` in c2sc). A base whose character has no
+/// case is its own counterpart, so `zero.sc` is in both features and figures follow in text set
+/// in small capitals throughout.
 struct Capitals {
     names: &'static [&'static str],
     /// Own suffixes, then the shared ones.
@@ -456,6 +458,25 @@ mod tests {
         ];
         glyphs.extend(["idotless.sc", "longs.sc", "i.sc", "s.sc"].iter().map(|n| glyph(n)));
         assert_eq!(code(&C2SC, &context(glyphs), "c2sc").unwrap(), "sub I by i.sc;\nsub S by s.sc;\n");
+    }
+
+    /// Text set in small capitals throughout may turn on either feature alone: figures and signs
+    /// follow in both. A suffix of one feature only stays out of the other.
+    #[test]
+    fn auto_feature_caseless_glyphs_are_in_both_capital_features() {
+        let mut glyphs = vec![
+            coded("A", 0x41, "Uppercase"),
+            coded("a", 0x61, "Lowercase"),
+            coded("zero", 0x30, "Decimal Digit"),
+            AutoGlyph { codepoints: vec![0x26], ..glyph("ampersand") },
+            coded("one", 0x31, "Decimal Digit"),
+        ];
+        glyphs.extend(["a.sc", "zero.sc", "ampersand.sc", "one.c2sc", "a.pc", "zero.pc", "one.c2pc"].iter().map(|n| glyph(n)));
+        let cx = context(glyphs);
+        assert_eq!(code(&SMCP, &cx, "smcp").unwrap(), "sub a by a.sc;\nsub zero by zero.sc;\nsub ampersand by ampersand.sc;\n");
+        assert_eq!(code(&C2SC, &cx, "c2sc").unwrap(), "sub A by a.sc;\nsub zero by zero.sc;\nsub ampersand by ampersand.sc;\nsub one by one.c2sc;\n");
+        assert_eq!(code(&PCAP, &cx, "pcap").unwrap(), "sub a by a.pc;\nsub zero by zero.pc;\n");
+        assert_eq!(code(&C2PC, &cx, "c2pc").unwrap(), "sub A by a.pc;\nsub zero by zero.pc;\nsub one by one.c2pc;\n");
     }
 
     #[test]
