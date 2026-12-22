@@ -1258,6 +1258,16 @@ glyph, it keeps that glyph without the glyphs its variable components name, and 
 table. GlyphCraft keeps those glyphs too, so the subset can be written. A subset that never mixes the two
 tables this way keeps the same glyphs as pyftsubset.
 
+**Two more differences from pyftsubset.** Both keep data that the output needs:
+
+- Features and language systems are merged only when the feature variations substitute the same
+  lookups for them. pyftsubset compares the default lookups alone, so a language can end up with the
+  substitutions of another.
+- In an `SVG ` document, an element stays when a kept glyph names it in `stroke`, `mask`, `filter`, a
+  marker property or a plain `href` too. pyftsubset follows `xlink:href`, `fill` and `clip-path`.
+
+A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
+
 **Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs

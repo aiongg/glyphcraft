@@ -131,6 +131,23 @@ fn cff_selection_and_kept_font_hints() {
 }
 
 #[test]
+fn a_division_is_written_as_its_quotient() {
+    // The stem of glyph 2 is `0 50`, its second edge computed.
+    let mut font = SfntFont::new(Flavour::Cff);
+    font.insert(*b"CFF ", cff_table_with_subr("0 -100 -2 div hstemhm return"));
+    let path = "0 0 rmoveto 10 0 10 10 10 0 10 0 10 -10 10 0 50 flex 0 100 rlineto endchar";
+    let other = DehintOptions { glyphs: Some(BTreeSet::from([1])), ..DehintOptions::default() };
+    let out = dehint(&font, &other).unwrap();
+    assert_eq!(programs(out.get(*b"CFF ").unwrap())[2], format!("0 50 hstemhm 30 40 hintmask <c0> {path}"));
+    let out = dehint(&font, &DehintOptions { keep_flex: true, ..DehintOptions::default() }).unwrap();
+    assert_eq!(programs(out.get(*b"CFF ").unwrap())[2], path);
+
+    font.insert(*b"CFF ", cff_table_with_subr("0 50 0 div hstemhm return"));
+    let e = dehint(&font, &DehintOptions::default()).unwrap_err();
+    assert!(e.to_string().contains("division by zero"), "{e}");
+}
+
+#[test]
 fn hostile_cff_is_refused() {
     let mut table = cff_table();
     // The CharStrings offset (first Top DICT operand) pointing past the end.
@@ -387,4 +404,13 @@ fn truncated_glyph_data_is_refused() {
     composite.truncate(composite.len() - 2);
     let font = tt_font_of([Vec::new(), simple_glyph(), composite]);
     assert!(dehint(&font, &DehintOptions::default()).is_err(), "program cut short");
+}
+
+#[test]
+fn a_glyph_that_ends_after_its_header_has_nothing_to_strip() {
+    // Glyph 0 has no contours and no instruction length.
+    let font = tt_font_of([vec![0; 10], simple_glyph(), composite_glyph()]);
+    let (out, report) = dehint_with_report(&font, &DehintOptions::default()).unwrap();
+    assert_eq!(glyph(&out, 0), [0; 10]);
+    assert_eq!(report.glyphs_changed, 2);
 }

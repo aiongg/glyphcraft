@@ -59,8 +59,12 @@ pub const DEFAULT_LAYOUT_FEATURES: [&str; 64] = [
     "tjmo", "valt", "vatu", "vchw", "vert", "vhal", "vjmo", "vkrn", "vpal", "vrt2",
 ];
 
-/// Most glyph tests the GSUB closure may make in one run, summed over every subtable visit.
+/// Most work the GSUB closure may do in one run, summed over every subtable visit: glyph tests,
+/// contextual rules read and lookup calls.
 pub const MAX_CLOSURE_WORK: usize = 1 << 28;
+
+/// The work of starting a lookup's record of visited glyphs again (a set of 65,536 bits).
+const RESET_WORK: usize = 256;
 
 type G = GlyphId16;
 
@@ -349,6 +353,33 @@ fn variations_subset_lookups(fv: &mut FeatureVariations, map: &BTreeMap<u16, u16
             }
         }
     }
+}
+
+/// A number for what the variation records substitute for each feature they name: two features
+/// with the same number get the same lookups at every location. A feature without a number is
+/// never substituted.
+fn substitution_ids(fv: Option<&FeatureVariations>) -> HashMap<u16, usize> {
+    let mut keys: BTreeMap<u16, Vec<u32>> = BTreeMap::new();
+    for (i, r) in fv.into_iter().flat_map(|fv| &fv.feature_variation_records).enumerate() {
+        let Some(subst) = r.feature_table_substitution.as_ref() else { continue };
+        for s in &subst.substitutions {
+            let lookups = &s.alternate_feature.lookup_list_indices;
+            let key = keys.entry(s.feature_index).or_default();
+            key.extend([i as u32, lookups.len() as u32]);
+            key.extend(lookups.iter().map(|l| u32::from(*l)));
+            // Parameters are not compared: a feature that gets some is like no other.
+            if s.alternate_feature.feature_params.as_ref().is_some() {
+                key.push(1 << 31 | u32::from(s.feature_index));
+            }
+        }
+    }
+    let mut ids: HashMap<Vec<u32>, usize> = HashMap::new();
+    keys.into_iter()
+        .map(|(feature, key)| {
+            let next = ids.len();
+            (feature, *ids.entry(key).or_insert(next))
+        })
+        .collect()
 }
 
 /// Keeps and renumbers the substituted features `map` lists; drops trailing records left
@@ -644,10 +675,14 @@ impl<L: LayoutLookup> Layout<L> {
     }
 
     /// Drops language systems whose features equal their script's default language system's.
+    /// Unlike fontTools, features count as equal only when the feature variations substitute
+    /// the same for both, so a language keeps its own substitutions; `prune_features` does the
+    /// same.
     fn remove_redundant_langsys(&mut self) {
         let features = &self.features.feature_records;
+        let substituted = substitution_ids(self.variations.as_ref());
         let same = |a: u16, b: u16| match (features.get(usize::from(a)), features.get(usize::from(b))) {
-            (Some(x), Some(y)) => x == y,
+            (Some(x), Some(y)) => x == y && substituted.get(&a) == substituted.get(&b),
             _ => false,
         };
         for r in &mut self.scripts.script_records {
@@ -664,17 +699,18 @@ impl<L: LayoutLookup> Layout<L> {
     }
 
     /// Drops features no language system uses and merges features equal to an earlier one with
-    /// the same tag.
+    /// the same tag, the substitutions of the feature variations included.
     fn prune_features(&mut self) {
         let count = self.features.feature_records.len();
         let used: Vec<u16> = scripts_collect(&self.scripts).into_iter().filter(|f| usize::from(*f) < count).collect();
         let records = &self.features.feature_records;
+        let substituted = substitution_ids(self.variations.as_ref());
         let mut unique: BTreeMap<OtTag, Vec<u16>> = BTreeMap::new();
         let mut duplicate_of: BTreeMap<u16, u16> = BTreeMap::new();
         for i in &used {
             let Some(f) = records.get(usize::from(*i)) else { continue };
             let same_tag = unique.entry(f.feature_tag).or_default();
-            match same_tag.iter().find(|o| records.get(usize::from(**o)) == Some(f)) {
+            match same_tag.iter().find(|o| records.get(usize::from(**o)) == Some(f) && substituted.get(*o) == substituted.get(i)) {
                 Some(o) => {
                     duplicate_of.insert(*i, *o);
                 }
@@ -1794,6 +1830,26 @@ enum Context<'a> {
     },
 }
 
+/// The rule sets and rules [`sequence_view`] reads.
+fn sequence_size(c: &SequenceContext) -> usize {
+    match c {
+        SequenceContext::Format1(f) => f.seq_rule_sets.iter().map(|s| 1 + s.as_ref().map_or(0, |s| s.seq_rules.len())).sum(),
+        SequenceContext::Format2(f) => f.class_seq_rule_sets.iter().map(|s| 1 + s.as_ref().map_or(0, |s| s.class_seq_rules.len())).sum(),
+        SequenceContext::Format3(_) => 1,
+    }
+}
+
+/// The rule sets and rules [`chain_view`] reads.
+fn chain_size(c: &ChainedSequenceContext) -> usize {
+    match c {
+        ChainedSequenceContext::Format1(f) => f.chained_seq_rule_sets.iter().map(|s| 1 + s.as_ref().map_or(0, |s| s.chained_seq_rules.len())).sum(),
+        ChainedSequenceContext::Format2(f) => {
+            f.chained_class_seq_rule_sets.iter().map(|s| 1 + s.as_ref().map_or(0, |s| s.chained_class_seq_rules.len())).sum()
+        }
+        ChainedSequenceContext::Format3(_) => 1,
+    }
+}
+
 fn sequence_view(c: &SequenceContext) -> Context<'_> {
     match c {
         SequenceContext::Format1(f) => Context::Glyphs {
@@ -1925,10 +1981,11 @@ impl<'a> Closure<'a> {
         let cur = cur.unwrap_or_else(|| self.glyphs.iter().collect());
         self.charge(cur.len())?;
         let count = self.glyphs.len;
-        let entry = self.done.entry(li).or_insert_with(|| (count, Bits::new()));
-        if entry.0 != count {
-            *entry = (count, Bits::new());
+        if self.done.get(&li).is_none_or(|(at, _)| *at != count) {
+            self.charge(RESET_WORK)?;
+            self.done.insert(li, (count, Bits::new()));
         }
+        let Some(entry) = self.done.get_mut(&li) else { return Ok(()) };
         if cur.iter().all(|g| entry.1.contains(*g)) {
             return Ok(());
         }
@@ -1947,19 +2004,29 @@ impl<'a> Closure<'a> {
             SubstitutionLookup::Multiple(l) => l.subtables.iter().try_for_each(|st| self.close_multiple(st, cur)),
             SubstitutionLookup::Alternate(l) => l.subtables.iter().try_for_each(|st| self.close_alternate(st, cur)),
             SubstitutionLookup::Ligature(l) => l.subtables.iter().try_for_each(|st| self.close_ligature(st, cur)),
-            SubstitutionLookup::Contextual(l) => l.subtables.iter().try_for_each(|st| self.close_context(&sequence_view(st), cur)),
-            SubstitutionLookup::ChainContextual(l) => l.subtables.iter().try_for_each(|st| self.close_context(&chain_view(st), cur)),
+            SubstitutionLookup::Contextual(l) => l.subtables.iter().try_for_each(|st| self.close_sequence(st, cur)),
+            SubstitutionLookup::ChainContextual(l) => l.subtables.iter().try_for_each(|st| self.close_chain(st, cur)),
             SubstitutionLookup::Reverse(l) => l.subtables.iter().try_for_each(|st| self.close_reverse(st, cur)),
             SubstitutionLookup::Extension(l) => l.subtables.iter().try_for_each(|st| match &**st {
                 SubstExtension::Single(e) => self.close_single(&e.extension, cur),
                 SubstExtension::Multiple(e) => self.close_multiple(&e.extension, cur),
                 SubstExtension::Alternate(e) => self.close_alternate(&e.extension, cur),
                 SubstExtension::Ligature(e) => self.close_ligature(&e.extension, cur),
-                SubstExtension::Contextual(e) => self.close_context(&sequence_view(&e.extension), cur),
-                SubstExtension::ChainContextual(e) => self.close_context(&chain_view(&e.extension), cur),
+                SubstExtension::Contextual(e) => self.close_sequence(&e.extension, cur),
+                SubstExtension::ChainContextual(e) => self.close_chain(&e.extension, cur),
                 SubstExtension::Reverse(e) => self.close_reverse(&e.extension, cur),
             }),
         }
+    }
+
+    fn close_sequence(&mut self, st: &'a SequenceContext, cur: &[u16]) -> Result<()> {
+        self.charge(sequence_size(st))?;
+        self.close_context(&sequence_view(st), cur)
+    }
+
+    fn close_chain(&mut self, st: &'a ChainedSequenceContext, cur: &[u16]) -> Result<()> {
+        self.charge(chain_size(st))?;
+        self.close_context(&chain_view(st), cur)
     }
 
     fn close_single(&mut self, st: &SingleSubst, cur: &[u16]) -> Result<()> {
@@ -2032,16 +2099,18 @@ impl<'a> Closure<'a> {
     }
 
     /// Runs the lookups one matched rule calls. `chaos_end` ends the positions a lookup that
-    /// may change the glyph count makes unknown; `pos` gives the glyphs at an input position.
+    /// may change the glyph count makes unknown; `pos` gives the glyphs at an input position and
+    /// charges what finding them takes.
     fn run_records(
         &mut self,
         records: &[SequenceLookupRecord],
         chaos_end: usize,
-        pos: impl Fn(&Closure<'a>, usize) -> Option<Vec<u16>>,
+        pos: impl Fn(&mut Closure<'a>, usize) -> Result<Option<Vec<u16>>>,
     ) -> Result<()> {
-        let mut seen: Vec<usize> = Vec::new();
+        let mut seen: BTreeSet<usize> = BTreeSet::new();
         let mut unknown_from: Option<usize> = None;
         for record in records {
+            self.charge(1)?;
             let seqi = usize::from(record.sequence_index);
             let li = usize::from(record.lookup_list_index);
             let lookups = self.lookups;
@@ -2050,12 +2119,12 @@ impl<'a> Closure<'a> {
             let cur = if unknown {
                 None
             } else {
-                let Some(glyphs) = pos(self, seqi) else { continue };
+                let Some(glyphs) = pos(self, seqi)? else { continue };
                 let glyphs = sorted(glyphs);
                 self.charge(glyphs.len())?;
                 Some(glyphs)
             };
-            seen.push(seqi);
+            seen.insert(seqi);
             if non_one_to_one(lookup) {
                 unknown_from = Some(unknown_from.map_or(seqi, |f| f.min(seqi)));
             }
@@ -2081,9 +2150,11 @@ impl<'a> Closure<'a> {
                         }
                         let first = *first;
                         let input = r.input;
-                        self.run_records(r.records, input.len() + 2, |_, seqi| match seqi {
-                            0 => Some(vec![first]),
-                            _ => input.get(seqi - 1).map(|g| vec![g.to_u16()]),
+                        self.run_records(r.records, input.len() + 2, |_, seqi| {
+                            Ok(match seqi {
+                                0 => Some(vec![first]),
+                                _ => input.get(seqi - 1).map(|g| vec![g.to_u16()]),
+                            })
                         })?;
                     }
                 }
@@ -2102,6 +2173,15 @@ impl<'a> Closure<'a> {
                 let input_hits = ClassHits::new(&input_map, &self.glyphs);
                 let back_hits = back_map.as_ref().map(|m| ClassHits::new(m, &self.glyphs));
                 let ahead_hits = ahead_map.as_ref().map(|m| ClassHits::new(m, &self.glyphs));
+                // The glyphs of each class: those the rules may start at, and all.
+                let mut starts: HashMap<u16, Vec<u16>> = HashMap::new();
+                for g in &cur_glyphs {
+                    starts.entry(input_map.get(g).copied().unwrap_or(0)).or_default().push(*g);
+                }
+                let mut members: HashMap<u16, Vec<u16>> = HashMap::new();
+                for (g, class) in &input_map {
+                    members.entry(*class).or_default().push(*g);
+                }
                 for k in intersect_classes(&input_map, &cur_glyphs) {
                     let Some(Some(rules)) = sets.get(usize::from(k)) else { continue };
                     for r in rules {
@@ -2113,17 +2193,19 @@ impl<'a> Closure<'a> {
                             continue;
                         }
                         let rule_input = r.input;
-                        let (map, firsts) = (&input_map, &cur_glyphs);
                         self.run_records(r.records, rule_input.len() + 2, |cx, seqi| {
                             if seqi == 0 {
-                                return Some(firsts.iter().copied().filter(|g| map.get(g).copied().unwrap_or(0) == k).collect());
+                                return Ok(starts.get(&k).cloned());
                             }
-                            let class = *rule_input.get(seqi - 1)?;
-                            Some(if class == 0 {
-                                cx.glyphs.iter().filter(|g| !map.contains_key(g)).collect()
+                            let Some(class) = rule_input.get(seqi - 1) else { return Ok(None) };
+                            Ok(Some(if *class == 0 {
+                                cx.charge(cx.glyphs.len)?;
+                                cx.glyphs.iter().filter(|g| !input_map.contains_key(g)).collect()
                             } else {
-                                map.iter().filter(|(g, c)| **c == class && cx.glyphs.contains(**g)).map(|(g, _)| *g).collect()
-                            })
+                                let all = members.get(class).map(Vec::as_slice).unwrap_or_default();
+                                cx.charge(all.len())?;
+                                all.iter().copied().filter(|g| cx.glyphs.contains(*g)).collect()
+                            }))
                         })?;
                     }
                 }
@@ -2145,9 +2227,11 @@ impl<'a> Closure<'a> {
                 let inputs = *input;
                 self.run_records(records, inputs.len() + 1, |cx, seqi| {
                     if seqi == 0 {
-                        return Some(cur_glyphs.clone());
+                        return Ok(Some(cur_glyphs.clone()));
                     }
-                    inputs.get(seqi).map(|c| c.iter().map(|g| g.to_u16()).filter(|g| cx.glyphs.contains(*g)).collect())
+                    let Some(c) = inputs.get(seqi) else { return Ok(None) };
+                    cx.charge(c.len())?;
+                    Ok(Some(c.iter().map(|g| g.to_u16()).filter(|g| cx.glyphs.contains(*g)).collect()))
                 })?;
             }
         }
