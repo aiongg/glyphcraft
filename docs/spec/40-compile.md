@@ -382,11 +382,13 @@ Output names and format lists: `compile.outputNaming`, `compile.outputFormats`.
   `compile.colrGradientGeometry`).
 - Hinting: instructions travel as bytes (`compile.instructionBytes`).
 - Variable fonts and interpolatable masters refuse incompatible glyphs among those the export
-  holds after Export, Keep and Remove Glyphs, read at the origin master
-  (`compatibility.exportBlocked`).
+  holds after Export, Keep and Remove Glyphs, read at the origin master, and among those they
+  draw as components at any depth, whose anchors may differ (`compatibility.exportBlocked`).
 - A static instance between the masters refuses an incompatible glyph when the export holds it
   after those lists, uses it as a component at any depth, or reads it with a token of feature
-  code or of a name. Any other glyph the lists leave out does not stop it.
+  code or of a name. The glyph's own export flag does not matter. Any other glyph that does not
+  export stops nothing. fontmake's instancer never fails on a glyph in `public.skipExportGlyphs`:
+  it draws the composite with one source's outline, which is wrong at the instance.
 
 ### 1.11 AFDKO-compatible mode
 
