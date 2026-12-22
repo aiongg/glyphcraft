@@ -155,7 +155,8 @@ fn full_colour_layers_of_paths_are_written_as_glyphslib_writes_them() {
         let mut b = font.glyph_mut("B").unwrap();
         let master = b.layer_mut(&m).unwrap();
         master.info.attrs.full_color = true;
-        let radial = GradientKind::Radial { start: (0.0, 0.5).into(), end: (1.0, 0.5).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0 };
+        let radial =
+            GradientKind::Radial { start: (0.0, 0.5).into(), end: (1.0, 0.5).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0, circle: false };
         master.shapes = vec![rect(100.0, 0.0, 500.0, 700.0, gradient(radial, green, red))];
     }
     let c = full_color(&m, "L2", vec![rect(0.0, 0.0, 200.0, 200.0, fill(red)), Shape::Component(Component::new("B", 300.0, 0.0))]);

@@ -71,7 +71,8 @@ pub struct ColorStop {
 }
 
 /// A gradient's geometry. Points are fractions of the shape's bounding box; radii are fractions
-/// of its width; angles are in degrees, counter-clockwise from the positive x axis.
+/// of its width; angles are in degrees, counter-clockwise from the positive x axis. A radial
+/// gradient's circles take the box's proportions unless it is marked `circle`.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum GradientKind {
@@ -88,6 +89,10 @@ pub enum GradientKind {
         end_radius: f64,
         /// The rotation of the ellipse the circles become in a box that is not square.
         angle: f64,
+        /// The circles stay circles in a box of any proportions, and `angle` has no effect.
+        /// Only GlyphCraft knows this; other apps draw the ellipses of the box.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        circle: bool,
     },
     Conic {
         center: Point,
@@ -116,7 +121,7 @@ impl Gradient {
     pub fn numbers(&self) -> impl Iterator<Item = f64> + '_ {
         let geometry: Vec<f64> = match self.kind {
             GradientKind::Linear { start, end } => vec![start.x, start.y, end.x, end.y],
-            GradientKind::Radial { start, end, start_radius, end_radius, angle } => {
+            GradientKind::Radial { start, end, start_radius, end_radius, angle, .. } => {
                 vec![start.x, start.y, end.x, end.y, start_radius, end_radius, angle]
             }
             GradientKind::Conic { center, start_angle, angle, control_radius } => vec![center.x, center.y, start_angle, angle, control_radius],
