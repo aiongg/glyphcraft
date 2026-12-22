@@ -350,3 +350,21 @@ fn an_axis_is_found_where_feature_code_names_axes() {
     assert!(!names_axis("pos a 5 (wght:400) 6;", ""));
     assert!(names_axis("pos a 5 (abc:400) 6;", "abc "), "a short tag is written without its padding");
 }
+
+#[test]
+fn a_static_value_on_an_axis_whose_internal_values_fall() {
+    // Axis Mappings 300 -> 100, 700 -> 50.
+    let axis = FeatureAxis {
+        tag: "wght".into(),
+        name: "Weight".into(),
+        internal: AxisRange { minimum: 100.0, default: 100.0, maximum: 50.0 },
+        external: AxisRange { minimum: 300.0, default: 300.0, maximum: 700.0 },
+        map: vec![(300.0, 100.0), (700.0, 50.0)],
+    };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let code = "feature kern { pos a b 10 (wght:50) 20; } kern;";
+    for (place, value) in [(100.0, "10"), (75.0, "15"), (50.0, "20"), (40.0, "20")] {
+        let text = at(code, &axes, &[place]);
+        assert!(text.contains(&format!("pos a b {value};")), "at {place}: {text}");
+    }
+}

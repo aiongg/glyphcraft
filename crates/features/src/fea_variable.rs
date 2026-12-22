@@ -82,6 +82,14 @@ pub struct FeatureAxis {
 }
 
 impl FeatureAxis {
+    /// Internal coordinate `v` normalized to −1…1, clamped to the range. On an axis whose internal
+    /// values fall as its external ones rise, the external minimum is still −1.
+    fn normalize(&self, v: f64) -> f64 {
+        let sign = if self.internal.minimum > self.internal.maximum { -1.0 } else { 1.0 };
+        let AxisRange { minimum, default, maximum } = self.internal;
+        normalize_value(sign * v, sign * minimum, sign * default, sign * maximum, false).unwrap_or(0.0)
+    }
+
     /// The external coordinate of internal coordinate `v`: the map read backwards, a later
     /// point winning where two share an internal value.
     fn to_external(&self, v: f64) -> f64 {
@@ -429,7 +437,7 @@ impl VariableSyntax {
                         .enumerate()
                         .map(|(i, a)| {
                             let v = location.iter().find(|(axis, _)| *axis == i).map_or(a.internal.default, |(_, v)| *v);
-                            normalize_value(v, a.internal.minimum, a.internal.default, a.internal.maximum, false).unwrap_or(0.0)
+                            a.normalize(v)
                         })
                         .collect()
                 };

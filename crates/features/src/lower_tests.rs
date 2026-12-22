@@ -148,6 +148,24 @@ fn a_script_statement_resets_the_flags_the_split_repeats() {
 }
 
 #[test]
+fn a_class_defined_under_several_languages_is_defined_once() {
+    let written = "feature locl { script latn; language DEU NLD; @x = [a b]; lookup n { @y = [c]; sub @y by d; } n; sub @x by c; } locl;";
+    let lowered = static_text(written);
+    assert_eq!((lowered.matches("@x = [a b];").count(), lowered.matches("@y = [c];").count()), (1, 1), "{lowered}");
+    assert_eq!(lowered.matches("sub @x by c;").count(), 2, "{lowered}");
+    assert_eq!(lowered.matches("lookup n;").count(), 1, "{lowered}");
+}
+
+#[test]
+fn the_top_level_of_a_prefix_is_read_without_comments_and_nested_statements() {
+    let code = "# feature dlig { } dlig;\nlanguagesystem DFLT dflt;\nfeature liga useExtension { sub a by b; } liga;\nfeature kern;\nlookup x { sub a by b; } x;\ntable name { nameid 1 \"feature smcp { }\"; } name;";
+    let found = top_level(code);
+    assert_eq!(found.features.iter().map(String::as_str).collect::<Vec<_>>(), ["liga"]);
+    assert!(found.languagesystem && !top_level("lookup x { sub languagesystem by b; } x;").languagesystem);
+    assert_eq!(top_level("feature"), TopLevel::default());
+}
+
+#[test]
 fn feature_code_standalone_redundant_outside_a_feature() {
     // featureCode.standaloneRedundant
     let written = "standalone lookup demo { sub a by b; } demo;\nfeature ccmp { sub c' lookup demo; } ccmp;";

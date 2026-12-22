@@ -20,7 +20,8 @@
 //!
 //! The writer writes a glyph's colour layers as pairs when all are palette layers, else as a
 //! `PaintColrLayers` (the form the file had: a list, or one paint alone, is kept). A palette layer
-//! among full-colour layers becomes a `PaintGlyph` of a `PaintSolid` with alpha 1. Gradient
+//! among full-colour layers becomes a `PaintGlyph` of a `PaintSolid` with alpha 1. Which of a
+//! glyph's colour layers go to the list is settled first ([`crate::colorsettle`]). Gradient
 //! geometry is written as the compiler paints it (`glyphcraft-color`'s `paint::glyph_paint`): a
 //! linear gradient's third point is the start-to-end vector turned −90° about the start, a radial
 //! gradient with both radii 0 runs from its start point to the box's farthest corner, stops are
@@ -75,7 +76,7 @@ const PAINT_VAR: &str = "paintVar";
 const MAX_PASSES: usize = 16;
 /// Deepest chain of `PaintColrGlyph` paints followed when reading, as the compiler caps a paint
 /// graph (`glyphcraft-color`'s `MAX_PAINT_DEPTH`).
-const MAX_COLR_DEPTH: usize = 64;
+pub(crate) const MAX_COLR_DEPTH: usize = 64;
 /// Most colour layers read for one base glyph.
 const MAX_LIST_LAYERS: usize = 1024;
 /// Most transform paints read around one glyph paint.
@@ -176,25 +177,46 @@ pub(crate) enum Item<'a> {
 }
 
 /// What the list holds of `l`: a full-colour layer that is one component of a glyph of the font
-/// and that the writer can write, or a palette layer read from the list that is still one unmoved
-/// component. Full-colour layers with other shapes are first made into such layers
-/// ([`crate::colorglyphs::expand`]).
+/// and that the writer can write, or a palette layer with the mark that is one unmoved component.
+/// In the font the writer writes, full-colour layers with other shapes are made into such layers
+/// and the palette layers of a glyph in one master are all marked or none
+/// ([`crate::colorglyphs::expand`], [`crate::colorsettle`]).
 pub(crate) fn listed<'a>(font: &Font, l: &'a Layer) -> Option<Item<'a>> {
-    if l.is_master_layer() || !l.info.attrs.coordinates.is_empty() || !l.anchors.is_empty() {
-        return None;
-    }
-    let [Shape::Component(c)] = l.shapes.as_slice() else { return None };
-    font.glyph(&c.glyph)?;
     if l.info.attrs.full_color {
         if l.info.attrs.color_palette.is_some() {
             return None;
         }
+        let c = lone_component(font, l)?;
         leaf(font, &l.master, c, 0, &mut Vec::new())?;
         return Some(Item::Paint(c));
     }
     l.extra.get(Family::Ufo, MARK)?;
-    let entry = l.info.attrs.color_palette?;
-    c.transform.is_identity().then_some(Item::Pair(c.glyph.as_str(), entry))
+    pair(font, l).map(|(name, entry)| Item::Pair(name, entry))
+}
+
+/// The one component of a glyph of the font that `l` consists of, when it is a layer the list can
+/// name: not a master or intermediate layer, and without anchors.
+fn lone_component<'a>(font: &Font, l: &'a Layer) -> Option<&'a Component> {
+    if l.is_master_layer() || !l.info.attrs.coordinates.is_empty() || !l.anchors.is_empty() {
+        return None;
+    }
+    let [Shape::Component(c)] = l.shapes.as_slice() else { return None };
+    font.glyph(&c.glyph).map(|_| c)
+}
+
+/// The layer glyph and palette entry of the pair the list has for the palette layer `l`; `None`
+/// when `l` is not one unmoved component.
+pub(crate) fn pair<'a>(font: &Font, l: &'a Layer) -> Option<(&'a str, PaletteEntry)> {
+    let entry = l.info.attrs.color_palette.filter(|_| !l.info.attrs.full_color)?;
+    let c = lone_component(font, l)?;
+    c.transform.is_identity().then_some((c.glyph.as_str(), entry))
+}
+
+/// Whether the list has a form for the fill and transform of the full-colour layer `l`, when it
+/// is one component; other shapes and a master layer's go to layer glyphs, which have one.
+pub(crate) fn paintable(font: &Font, l: &Layer) -> bool {
+    let [Shape::Component(c)] = l.shapes.as_slice() else { return true };
+    l.is_master_layer() || leaf(font, &l.master, c, 0, &mut Vec::new()).is_some()
 }
 
 /// Whether the writer writes master `master`'s list from its layers ([`value`]): some layer of it
@@ -545,7 +567,8 @@ fn leaf(font: &Font, master: &str, c: &Component, base: usize, added: &mut Vec<[
 
 /// Whether component `c` of a full-colour layer paints its glyph's own colour layers (a
 /// `PaintColrGlyph`): it has neither a fill colour nor a gradient, and its glyph has a full-colour
-/// layer in `master`, as glyphsLib writes a component of a colour glyph.
+/// layer in `master`, as glyphsLib writes a component of a colour glyph. In the font the writer
+/// writes, that glyph has an entry in the list, without a cycle ([`crate::colorsettle`]).
 fn colr_glyph(font: &Font, master: &str, c: &Component) -> bool {
     let a = &c.info.attrs;
     a.fill_color.is_none() && a.gradient.is_none() && font.glyph(&c.glyph).is_some_and(|g| has_full_color(g, master))

@@ -244,8 +244,8 @@ fn key(p: Point, grid: f64) -> (u64, u64) {
 struct InputNodes {
     on: HashMap<(u64, u64), Node>,
     off: HashMap<(u64, u64), Node>,
-    /// The start point of each input contour, in input order.
-    starts: Vec<(u64, u64)>,
+    /// The start point of each input contour, with the number of the first contour that starts there.
+    starts: HashMap<(u64, u64), usize>,
     /// Where an input contour has a node on a straight line, or at an end of a straight curve.
     flat: HashSet<(u64, u64)>,
     /// The straight curves of the input contours, by their ends: the engine gets them as lines.
@@ -258,13 +258,13 @@ impl InputNodes {
     fn new(inputs: &[&Ring], grid: f64) -> Self {
         let mut on = HashMap::new();
         let mut off = HashMap::new();
-        let mut starts = Vec::with_capacity(inputs.len());
+        let mut starts = HashMap::with_capacity(inputs.len());
         let mut flat = HashSet::new();
         let mut straight = HashMap::new();
         let mut turns = HashMap::new();
-        for ring in inputs {
+        for (number, ring) in inputs.iter().enumerate() {
             if let Some(first) = ring.nodes.first() {
-                starts.push(key(first.node.point, grid));
+                starts.entry(key(first.node.point, grid)).or_insert(number);
             }
             for (j, r) in ring.nodes.iter().enumerate() {
                 if is_flat(ring, j) {
@@ -375,7 +375,7 @@ fn rings_of(path: &BezPath) -> Vec<Ring> {
 fn settle(mut ring: Ring, known: &InputNodes, grid: f64) -> Option<(usize, Ring)> {
     let keys: Vec<(u64, u64)> = ring.nodes.iter().map(|r| key(r.node.point, grid)).collect();
     // Start where an input contour started, the earliest input first.
-    let found = known.starts.iter().enumerate().find_map(|(i, s)| keys.iter().position(|k| k == s).map(|at| (i, at)));
+    let found = keys.iter().enumerate().filter_map(|(at, k)| known.starts.get(k).map(|i| (*i, at))).min();
     let order = match found {
         Some((i, at)) => {
             ring.nodes.rotate_left(at);

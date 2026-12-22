@@ -46,8 +46,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricDef,
-    MetricValue, Param, Source, SourceFormat, StemDef, UserData, metric,
+    Anchor, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning,
+    MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric,
 };
 use glyphcraft_plist::xml::{self, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value, xmlplist};
@@ -140,6 +140,21 @@ impl Plists<'_> {
         Ok(Some(doc.root))
     }
 
+    /// The dictionary of `path` without the entries that hold a number that is not finite, which
+    /// a property list cannot be read with here but fontTools reads; `left_out` gets their keys.
+    fn finite_dict(&mut self, path: &str, left_out: &mut Vec<String>) -> Result<Option<Dict>> {
+        let finite = match text(self.files, path)? {
+            Some(t) if xmlplist::parse(t).is_err() => finite_plist(t, left_out),
+            _ => None,
+        };
+        let Some(finite) = finite else { return self.dict(path) };
+        let files = Files::from([(path.to_string(), finite.into_bytes())]);
+        let mut one = Plists { files: &files, style: self.style.clone(), styles: Dict::new() };
+        let d = one.dict(path)?;
+        self.styles.entries.append(&mut one.styles.entries);
+        Ok(d)
+    }
+
     fn dict(&mut self, path: &str) -> Result<Option<Dict>> {
         match self.value(path)? {
             None => Ok(None),
@@ -147,6 +162,46 @@ impl Plists<'_> {
             Some(_) => Err(bad(path, "the file does not hold a dictionary")),
         }
     }
+}
+
+/// The property list `text` without the entries of its dictionary that hold a `<real>` that is not
+/// a finite number, whose keys go to `left_out`. `None` when there is none, or the text is not a
+/// property list of a dictionary.
+fn finite_plist(text: &str, left_out: &mut Vec<String>) -> Option<String> {
+    let mut doc = xml::parse(text).ok()?;
+    let dict = doc.root.elements_mut().next().filter(|d| d.name() == "dict")?;
+    let mut children: Vec<XNode> = Vec::with_capacity(dict.children.len());
+    // Where the last key starts, the whitespace before it included.
+    let mut key: Option<(usize, String)> = None;
+    let mut found = false;
+    for node in std::mem::take(&mut dict.children) {
+        if let XNode::Element(e) = &node {
+            match key.take() {
+                None if e.name() == "key" => {
+                    let spaced = matches!(children.last(), Some(XNode::Text(t)) if t.is_whitespace());
+                    key = Some((children.len().saturating_sub(usize::from(spaced)), e.text()));
+                }
+                Some((start, name)) if has_infinite(e, 0) => {
+                    children.truncate(start);
+                    left_out.push(name);
+                    found = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        children.push(node);
+    }
+    dict.children = children;
+    found.then(|| doc.write())
+}
+
+/// Whether a property-list value holds a `<real>` that reads as a number that is not finite.
+fn has_infinite(el: &xml::Element, depth: usize) -> bool {
+    if el.name() == "real" {
+        return el.text().trim().parse::<f64>().is_ok_and(|f| !f.is_finite());
+    }
+    depth < glyphcraft_plist::MAX_DEPTH && el.elements().any(|e| has_infinite(e, depth.saturating_add(1)))
 }
 
 /// How a UFO's property lists are laid out, as written around the value.
@@ -324,8 +379,8 @@ const MAX_LISTED: usize = 10;
 const MAX_WARNINGS: usize = 100;
 
 /// `names` as a warning lists them.
-fn listed(names: &[String]) -> String {
-    let mut out = names.iter().take(MAX_LISTED).cloned().collect::<Vec<_>>().join(", ");
+pub(crate) fn listed<S: AsRef<str>>(names: &[S]) -> String {
+    let mut out = names.iter().take(MAX_LISTED).map(AsRef::as_ref).collect::<Vec<&str>>().join(", ");
     if names.len() > MAX_LISTED {
         out.push_str(&format!(" and {} more", names.len() - MAX_LISTED));
     }
@@ -410,14 +465,18 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     let mut warnings: Vec<String> = Vec::new();
 
     // fontinfo.plist; a UFO 1's lib holds some of its values.
-    let mut info = plists.dict(FONTINFO)?;
+    let mut infinite = Vec::new();
+    let mut info = plists.finite_dict(FONTINFO, &mut infinite)?;
+    if !infinite.is_empty() {
+        warnings.push(format!("{FONTINFO} has values that are not finite numbers, which were left out: {}", listed(&infinite)));
+    }
     let mut ufo1_lib = None;
     let mut ufo1_features = None;
     if upconvert {
-        let mut converted = ufo1::info(info.as_ref().unwrap_or(&Dict::new()));
+        let mut converted = ufo1::info(info.as_ref().unwrap_or(&Dict::new()), &mut warnings);
         let mut lib = plists.dict(LIB).ok().flatten();
         if let Some(lib) = &mut lib {
-            ufo1_features = ufo1::take_lib_data(lib, &mut converted);
+            ufo1_features = ufo1::take_lib_data(lib, &mut converted, &mut warnings);
         }
         info = (info.is_some() || !converted.is_empty()).then_some(converted);
         ufo1_lib = Some(lib);
@@ -1122,6 +1181,7 @@ pub fn read_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     let mut warnings = r.warnings;
     glyphkeys::read(&mut font, &master_id);
     libkeys::read(&mut font, false, &master_id);
+    warnings.extend(glyphkeys::read_warnings(&font));
     warnings.extend(crate::colorkeys::read(&mut font));
     warnings.extend(crate::ttkeys::read_warnings(&font));
     warnings.extend(crate::pskeys::read_warnings(&font));
@@ -1591,8 +1651,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         layers.retain(|(_, d)| d == DEFAULT_DIR);
     }
     // lib.plist: the master's user data, glyphsLib's keys for what `fontinfo.plist` cannot hold
-    // ([`crate::libkeys`]; a key the user data has is written as the user data says), and the
-    // typed keys below.
+    // ([`crate::libkeys`]; a key the user data has is written as the user data says, unless the
+    // model was edited since it was read), and the typed keys below.
     let (mut lib, _) = kept_dict(master, LIB);
     let (default_lib, _) = kept_dict(default, LIB);
     let glyphs_keys = libkeys::entries(&libkeys::Ctx {
@@ -1611,6 +1671,16 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let layer_names: Vec<String> = layers.iter().map(|(n, _)| n.clone()).collect();
     let read_lib = lib.clone();
     let in_layer = |k: &str| glyphkeys::in_layer_lib(k, &layer_names, &read_lib);
+    let record = ufo_get(&master.extra, glyphkeys::READ_AS).and_then(Value::as_dict);
+    let edited: HashSet<String> = master
+        .user_data
+        .0
+        .entries
+        .iter()
+        .map(|(k, u)| (k.as_str(), u))
+        .filter(|(k, u)| glyphs_keys.get(*k).is_some_and(|now| glyphkeys::edited(k, read_lib.get(k), u, record, now)))
+        .map(|(k, _)| k.to_string())
+        .collect();
     // The font-wide colour layer list, from the listed layers and the entries the user data keeps.
     let writes_list = crate::colorkeys::writes_list(font, master);
     let stale: Vec<String> = lib
@@ -1633,13 +1703,14 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         if !TYPED_LIB.contains(&k.as_str())
             && !in_layer(k.as_str())
             && !(k.as_str() == crate::colorkeys::COLOR_LAYERS && writes_list)
+            && !edited.contains(k.as_str())
             && !crate::ttkeys::folded_master_key(k.as_str(), &glyphs_keys)
         {
             patch(&mut lib, k.as_str(), Some(v.without_spellings()));
         }
     }
     for (k, v) in glyphs_keys {
-        if master.user_data.get(&k).is_none() && !lib.get(&k).is_some_and(|old| libkeys::writes_back(&k, &v, old)) {
+        if (master.user_data.get(&k).is_none() || edited.contains(&k)) && !lib.get(&k).is_some_and(|old| libkeys::writes_back(&k, &v, old)) {
             patch(&mut lib, &k, Some(v));
         }
     }
@@ -2111,6 +2182,174 @@ fn ufo2_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     out
 }
 
+/// Whether `t` has a character XML cannot hold.
+fn unwritable(t: &str) -> bool {
+    !t.chars().all(xml::is_xml_char)
+}
+
+/// Counts the texts with a character XML cannot hold.
+#[derive(Default)]
+struct Unwritable(usize);
+
+impl Unwritable {
+    fn text(&mut self, t: &str) {
+        self.0 = self.0.saturating_add(usize::from(unwritable(t)));
+    }
+
+    fn texts<'a>(&mut self, texts: impl IntoIterator<Item = &'a Option<String>>) {
+        for t in texts.into_iter().flatten() {
+            self.text(t);
+        }
+    }
+
+    fn value(&mut self, v: &Value) {
+        v.visit(&mut |v: &Value| match v {
+            Value::String(s) | Value::Date(s) => self.text(s.as_str()),
+            Value::Dict(d) => {
+                for (k, _) in &d.entries {
+                    self.text(k.as_str());
+                }
+            }
+            _ => {}
+        });
+    }
+
+    fn user_data(&mut self, d: &UserData) {
+        for (k, v) in &d.0.entries {
+            self.text(k.as_str());
+            self.value(v);
+        }
+    }
+
+    fn info(&mut self, properties: &glyphcraft_model::Properties, params: &glyphcraft_model::Params) {
+        for p in &properties.0 {
+            match &p.value {
+                PropertyValue::Single(t) => self.text(t),
+                PropertyValue::Localized(all) => {
+                    for l in all {
+                        self.text(&l.value);
+                    }
+                }
+            }
+        }
+        for p in params.0.iter().filter(|p| !p.disabled) {
+            self.text(&p.name);
+            self.value(&p.value);
+        }
+    }
+
+    fn guides(&mut self, guides: &[glyphcraft_model::Guide]) {
+        for g in guides {
+            self.texts([&g.name, &g.color, &g.identifier]);
+        }
+    }
+
+    fn shapes(&mut self, shapes: &[glyphcraft_model::Shape], anchors: &[Anchor]) {
+        for s in shapes {
+            match s {
+                glyphcraft_model::Shape::Path(p) => {
+                    self.texts([&p.info.identifier]);
+                    for n in &p.nodes {
+                        self.texts([&n.info.name, &n.info.identifier]);
+                        self.user_data(&n.info.user_data);
+                    }
+                }
+                glyphcraft_model::Shape::Component(c) => {
+                    self.text(&c.glyph);
+                    self.texts([&c.info.anchor, &c.info.identifier]);
+                    for v in &c.info.smart_values {
+                        self.text(&v.property);
+                    }
+                }
+                glyphcraft_model::Shape::Image(_) | glyphcraft_model::Shape::Raw(_) => {}
+            }
+        }
+        for a in anchors {
+            self.text(&a.name);
+            self.texts([&a.info.color, &a.info.identifier]);
+            self.user_data(&a.info.user_data);
+        }
+    }
+
+    fn glyph(&mut self, g: &Glyph) {
+        let i = &*g.info;
+        self.texts([&i.production, &i.category, &i.sub_category, &i.script, &i.opentype_category, &g.kern_groups.left, &g.kern_groups.right]);
+        self.texts([&i.metrics_keys.left, &i.metrics_keys.right, &i.metrics_keys.width]);
+        for p in &i.parts {
+            self.text(&p.name);
+            self.texts([&p.bottom_name, &p.top_name]);
+        }
+        self.user_data(&i.user_data);
+        for l in &g.layers {
+            let i = &*l.info;
+            self.texts([&i.name, &i.metrics_keys.left, &i.metrics_keys.right, &i.metrics_keys.width]);
+            self.guides(&i.guides);
+            for h in &i.hints {
+                self.value(&h.value);
+            }
+            for a in &i.annotations {
+                self.text(&a.kind);
+                self.texts([&a.text]);
+            }
+            self.texts(i.image.iter().map(|x| &x.path));
+            self.user_data(&i.user_data);
+            self.shapes(&l.shapes, &l.anchors);
+            if let Some(b) = &i.background {
+                self.shapes(&b.shapes, &b.anchors);
+                self.guides(&b.guides);
+                self.texts(b.image.iter().map(|x| &x.path));
+            }
+        }
+    }
+}
+
+/// How many texts other than notes that go to a UFO's XML files (and to the designspace document,
+/// with `designspace`) have a character XML cannot hold. Feature code is not XML, and the names of
+/// glyphs have none.
+fn unwritable_strings(font: &Font, designspace: bool) -> usize {
+    let mut n = Unwritable::default();
+    n.text(&font.family_name);
+    n.texts([&font.source.app_version]);
+    n.info(&font.info.properties, &font.info.params);
+    n.user_data(&font.info.user_data);
+    for t in font.display_strings.iter() {
+        n.text(t);
+    }
+    for g in font.groups.iter() {
+        n.text(&g.name);
+        for m in &g.members {
+            n.text(m);
+        }
+    }
+    for f in font.kerning.ltr.0.iter().flat_map(|m| m.firsts.iter()) {
+        n.text(&f.first);
+        for (second, _) in &f.seconds {
+            n.text(second);
+        }
+    }
+    for m in font.masters.iter() {
+        n.text(&m.name);
+        n.texts([&m.icon, &m.name_parts.weight, &m.name_parts.width, &m.name_parts.custom]);
+        n.info(&m.properties, &m.params);
+        n.user_data(&m.user_data);
+        n.guides(&m.guides);
+    }
+    for g in font.glyphs.iter() {
+        n.glyph(g);
+    }
+    if designspace {
+        for a in font.axes.iter() {
+            n.text(&a.name);
+        }
+        for i in font.instances.iter() {
+            n.text(&i.name);
+            n.info(&i.properties, &i.params);
+            n.user_data(&i.user_data);
+        }
+    }
+    n.0
+}
+
 /// What the UFOs of `font` (the sources of a designspace, or one UFO) leave out of the font's and
 /// the masters' information, one line each.
 pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
@@ -2135,10 +2374,15 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     if font.source.ufo_version == Some(2) {
         out.extend(ufo2_losses(font, files));
     }
-    let unwritable = |t: &str| !t.chars().all(xml::is_xml_char);
     let texts = std::iter::once(&font.note).chain(font.glyphs.iter().map(|g| &g.info.note)).filter(|t| unwritable(t)).count();
     if texts > 0 {
         out.push(format!("control characters in notes, which XML has no place for ({texts})"));
+    }
+    let others = unwritable_strings(font, designspace);
+    if others > 0 {
+        out.push(format!(
+            "control characters in names, user data and other texts than notes, which XML has no place for; U+FFFD stands for each ({others})"
+        ));
     }
     out.extend(glyph_losses(font));
     out.extend(layer_losses(font, files));
@@ -2148,6 +2392,7 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     out.extend(crate::features::losses(&font.features));
     out.extend(kerning::losses(font));
     out.extend(libkeys::losses(font, designspace));
+    out.extend(glyphkeys::conflict_losses(font, &libkeys::default_id(font)));
     // Stems travel as unnamed stem snaps, the horizontal ones first.
     let named = font.stems.iter().filter(|d| !d.name.is_empty() || d.filter.is_some() || !d.extra.is_empty()).count();
     if named > 0 {
@@ -2930,6 +3175,38 @@ mod tests {
         sketch.info.name = Some("sketch".into());
         font.glyph_mut("Alpha").unwrap().layers.push(sketch);
         write(&font).unwrap()
+    }
+
+    #[test]
+    fn a_font_info_value_that_is_not_finite_is_left_out() {
+        let mut files = write(&Font::new("Finite")).unwrap();
+        let info = "  <dict>\n    <key>familyName</key>\n    <string>Finite</string>\n    <key>postscriptBlueValues</key>\n    <array>\n      <real>nan</real>\n      <integer>0</integer>\n    </array>\n    <key>postscriptSlantAngle</key>\n    <real>-inf</real>\n    <key>unitsPerEm</key>\n    <integer>2000</integer>\n  </dict>\n";
+        files.insert(FONTINFO.into(), format!("{PLIST_HEAD}{info}</plist>\n").into_bytes());
+        let (font, warnings) = read_reporting(&files).unwrap();
+        assert_eq!((font.family_name.as_str(), font.units_per_em), ("Finite", 2000));
+        assert!(
+            warnings.iter().any(|w| w.starts_with(FONTINFO) && w.ends_with("postscriptBlueValues, postscriptSlantAngle")),
+            "the keys are named: {warnings:?}"
+        );
+        // Any other damage still refuses the file.
+        files.insert(FONTINFO.into(), format!("{PLIST_HEAD}{}</plist>\n", info.replace("<integer>2000", "<integer>two")).into_bytes());
+        assert!(read(&files).is_err());
+    }
+
+    #[test]
+    fn control_characters_outside_notes_are_reported() {
+        let count = |font: &Font| {
+            info_losses(font).iter().find(|l| l.starts_with("control characters in names")).and_then(|l| l.rsplit('(').next().map(str::to_string))
+        };
+        let mut font = Font::new("Controls");
+        assert_eq!(count(&font), None);
+        font.family_name = "Con\u{1}trols".into();
+        Arc::make_mut(&mut font.masters)[0]
+            .user_data
+            .0
+            .insert("org.example", Value::Array(Array { items: vec![str_value("a\u{b}b")], ..Default::default() }));
+        font.glyph_mut("A").unwrap().layers[0].info.user_data.0.insert("org.example\u{2}", str_value("tab\tand line\nbreak"));
+        assert_eq!(count(&font).as_deref(), Some("3)"));
     }
 
     /// The warnings of reading `files`, which must come back unchanged when written.

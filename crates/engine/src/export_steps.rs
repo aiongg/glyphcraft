@@ -275,7 +275,7 @@ pub(crate) fn prepare_variable<'f>(
         for (master, _) in &specials {
             crate::work::check()?;
             let placed = out.into_owned();
-                let decomposed = decompose_master(&placed, master, ctx.data, !disabled, &mut notes);
+            let decomposed = decompose_master(&placed, master, ctx.data, !disabled, &mut notes);
             out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
         }
         for (master, layers) in &specials {

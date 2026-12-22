@@ -112,7 +112,8 @@ pub fn read_fon(bytes: &[u8]) -> Result<Vec<Import>> {
         let mut warnings = Warnings::default();
         match fnt::parse(resource, &mut warnings, &mut budget) {
             Ok(font) => out.push(Import { font, warnings: warnings.finish() }),
-            Err(e @ (BitmapError::Limit { .. } | BitmapError::TooLarge(_))) => return Err(e),
+            // The pixels of the whole file are capped; any other limit is one font's own.
+            Err(e) if budget.0 > crate::MAX_TOTAL_BITMAP_BYTES => return Err(e),
             Err(e) => failures.push(format!("font {}: {e}", i + 1)),
         }
     }
