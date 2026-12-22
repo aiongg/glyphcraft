@@ -94,7 +94,11 @@ pub struct Report {
     /// The camera the tools measured with, and the canvas size in screen points when the caller gave one.
     pub view: View,
     pub size: Option<(f64, f64)>,
-    /// What the window would show in its status bar after the request (Lock Outline refusing an edit).
+    /// With the Select All Layers tool: the layers its edits reach and the ones left alone
+    /// ([`all_layers::reached`](crate::all_layers::reached)).
+    pub layers: Option<Value>,
+    /// What the window would show in its status bar after the request (Lock Outline refusing an edit, the layers the
+    /// Select All Layers tool left alone).
     pub status: Option<String>,
     /// A dialog a tool asked for: `{id, command, params, defaults}`; the caller asks for the values and runs `command`
     /// with `params` and them.
@@ -116,6 +120,7 @@ impl Report {
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
             "imageSelected": self.image_selected,
             "instructions": self.instructions,
+            "layers": self.layers,
             "view": {
                 "scale": self.view.scale(),
                 "origin": [self.view.origin.x, self.view.origin.y],
@@ -210,6 +215,20 @@ impl ToolSession {
         self.toolbox.active_id()
     }
 
+    /// The chosen tool is Select All Layers.
+    fn all_layers(&self) -> bool {
+        self.toolbox.base_id() == glyphcraft_tools::all_layers::ID
+    }
+
+    /// Puts the layers an edit of the Select All Layers tool left alone in the status message.
+    fn note_skipped(&mut self, reply: &Value) {
+        if self.all_layers()
+            && let Some(message) = crate::all_layers::skipped_message(reply)
+        {
+            self.status = Some(message);
+        }
+    }
+
     /// Brings the selection and the gesture in line with `session`: a gesture ends when the edit target changes or
     /// the interaction it began ended elsewhere (an undo), and addresses an edit removed leave the selection.
     pub fn sync(&mut self, session: &mut Session) {
@@ -248,6 +267,7 @@ impl ToolSession {
     /// cleared.
     pub fn report(&mut self, session: &mut Session, errors: Vec<String>) -> Report {
         self.sync(session);
+        let layers = if self.all_layers() { session.font().ok().and_then(|font| crate::all_layers::reached(font, &self.edit)) } else { None };
         Report {
             tool: self.toolbox.active_id(),
             busy: self.toolbox.busy() || self.handles.busy(),
@@ -260,6 +280,7 @@ impl ToolSession {
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
             image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
             instructions: self.handles.instructions().to_vec(),
+            layers,
             view: self.view,
             size: self.size,
             status: self.status.take(),
@@ -540,6 +561,7 @@ impl ToolSession {
     fn preview(&mut self, session: &mut Session, invocation: &Invocation) -> Result<(), String> {
         let params = if invocation.params.is_null() { json!({}) } else { invocation.params.clone() };
         let value = session.preview(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
+        self.note_skipped(&value);
         self.adopt(session, &value);
         Ok(())
     }
@@ -598,6 +620,7 @@ impl ToolSession {
         }
         let params = self.with_targets(session, &invocation.id, invocation.params);
         let reply = session.execute(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
+        self.note_skipped(&reply);
         self.adopt(session, &reply);
         Ok(())
     }

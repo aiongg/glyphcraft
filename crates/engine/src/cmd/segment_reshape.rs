@@ -20,12 +20,16 @@
 //! the handles between them move freely, all by the smallest change that puts the point on `to`
 //! (the same damping as above). The only handle of a segment moves freely, and the handles beyond
 //! its smooth ends follow as when it is dragged ([`super::node::move_handle`]).
+//!
+//! With `matchLayers`, each matching layer solves for its own segment: its point at `t` moves by the
+//! offset the edited layer's point was asked to move by.
 
 use glyphcraft_geom::{Point, Vec2, round_point};
 use glyphcraft_model::{MAX_COORDINATE, NodeKind, Path};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
 
@@ -52,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reshape Segment",
             [],
             None,
-            "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y]} changes the lengths of the first and last handle of the curve segment that ends at `node`, keeping both end nodes and the two directions, so that the segment's point at `t` (0.01 to 0.99, from the start node) lands on `to`, or as near as the directions allow. Each handle stays between 1 unit (or the grid step, if larger) and 10 times the larger of the end nodes' distance and the current handle lengths, and within the coordinate limit; a handle already shorter may stay so. With nearly parallel handles the point moves only as far as moderate length changes take it. The handles between them in a quadratic segment move by the smallest change that does it, and a quadratic segment's only handle moves freely, the handles beyond its smooth ends following. A straight segment is left as it is; `changed` is false for it, and when no handle moved. The selection afterwards is the segment's two end nodes → {changed, selection}",
+            "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y], matchLayers?: bool} changes the lengths of the first and last handle of the curve segment that ends at `node`, keeping both end nodes and the two directions, so that the segment's point at `t` (0.01 to 0.99, from the start node) lands on `to`, or as near as the directions allow. Each handle stays between 1 unit (or the grid step, if larger) and 10 times the larger of the end nodes' distance and the current handle lengths, and within the coordinate limit; a handle already shorter may stay so. With nearly parallel handles the point moves only as far as moderate length changes take it. The handles between them in a quadratic segment move by the smallest change that does it, and a quadratic segment's only handle moves freely, the handles beyond its smooth ends following. A straight segment is left as it is; `changed` is false for it, and when no handle moved. The selection afterwards is the segment's two end nodes. matchLayers: on every other master, intermediate and alternate layer with this layer's shapes and node types, the same segment's point at `t` moves by the same offset, in the same undo step; a layer whose handles cannot take it keeps its curve; the master and intermediate layers that differ are listed in `skipped` and left alone → {changed (on this layer), selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             reshape_segment
         )
@@ -74,56 +78,72 @@ fn reshape_segment(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`t` must be from {MIN_T} to {}, got {at}", 1.0 - MIN_T)));
     }
     let to = target_point(&p)?;
-    let (start, handles, step) = {
+    let plan = Plan::of(s.font()?, &p, &t)?;
+    let (start, handles, step, by) = {
         let font = s.font()?;
         let r = t.resolve(font)?;
         let path = r.parts.path(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
         let seg = path.segment_ending_at(end).ok_or_else(|| p.bad(format!("node {end} of path {shape} does not end a segment")))?;
-        (seg.start, curve(path, &seg.handles, end), grid(font))
+        (seg.start, curve(path, &seg.handles, end), grid(font), seg.eval(at).map(|from| to - from))
     };
     let mut selection = Targets::new("path.reshapeSegment", t.glyph.clone(), t.layer.clone());
     selection.side = t.side;
     selection.points = vec![(shape, start), (shape, end)];
-    let (h1, h2) = match handles.map_err(|m| p.bad(m))? {
-        Curve::Straight => return Ok(json!({"changed": false, "selection": selection.to_json()})),
-        Curve::Cubic(h1, h2) => (h1, h2),
-        Curve::Quadratic(handles) => {
-            let changed = s.edit("Reshape Segment", |font| {
-                t.edit_layer(font, |layer| {
-                    let mut parts = layer.parts_mut(t.side);
-                    let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
-                    let before = path.nodes.clone();
-                    reshape_quadratic(path, start, &handles, end, at, to, step).map_err(|m| p.bad(m))?;
-                    Ok(path.nodes != before)
-                })
-            })?;
-            return Ok(json!({"changed": changed, "selection": selection.to_json()}));
-        }
-    };
+    let handles = handles.map_err(|m| p.bad(m))?;
+    if matches!(handles, Curve::Straight) {
+        return Ok(with_matched(json!({"changed": false, "selection": selection.to_json()}), plan));
+    }
     let changed = s.edit("Reshape Segment", |font| {
-        t.edit_layer(font, |layer| {
+        let changed = t.edit_layer(font, |layer| {
             let mut parts = layer.parts_mut(t.side);
             let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path")))?;
-            let mut changed = false;
-            let point = |i: usize| path.nodes.get(i).map(|n| n.point());
-            let (Some(p0), Some(p1), Some(p2), Some(p3)) = (point(start), point(h1), point(h2), point(end)) else {
-                return Err(p.bad("the segment's points do not resolve"));
-            };
-            let (n1, n2) = solve([p0, p1, p2, p3], at, to, step).ok_or_else(|| p.bad("the segment has no handle directions to keep"))?;
-            let (n1, n2) = (round_point(n1, step), round_point(n2, step));
-            if ![n1.x, n1.y, n2.x, n2.y].into_iter().all(in_range) {
-                return Err(p.bad("the reshaped handles would lie beyond the coordinate limit"));
-            }
-            for (i, q) in [(h1, n1), (h2, n2)] {
-                if let Some(node) = path.nodes.get_mut(i) {
-                    changed |= node.point() != q;
-                    (node.x, node.y) = (q.x, q.y);
+            reshape(path, start, &handles, end, at, to, step).map_err(|m| p.bad(m))
+        })?;
+        if let (Some(plan), Some(by)) = (&plan, by) {
+            plan.apply(font, &p, |_, parts| {
+                let Some(path) = parts.path_mut(shape) else { return Ok(()) };
+                let Some(from) = path.segment_ending_at(end).and_then(|seg| seg.eval(at)) else { return Ok(()) };
+                let mut reshaped = path.clone();
+                if reshape(&mut reshaped, start, &handles, end, at, from + by, step).is_ok() {
+                    *path = reshaped;
                 }
-            }
-            Ok(changed)
-        })
+                Ok(())
+            })?;
+        }
+        Ok(changed)
     })?;
-    Ok(json!({"changed": changed, "selection": selection.to_json()}))
+    Ok(with_matched(json!({"changed": changed, "selection": selection.to_json()}), plan))
+}
+
+/// Reshapes the segment of `path` from `start` to `end` with `handles` so that its point at `t` lands on `to`. Returns
+/// whether a point moved; `path` may be half changed after an error.
+fn reshape(path: &mut Path, start: usize, handles: &Curve, end: usize, t: f64, to: Point, step: f64) -> std::result::Result<bool, String> {
+    let (h1, h2) = match handles {
+        Curve::Straight => return Ok(false),
+        Curve::Cubic(h1, h2) => (*h1, *h2),
+        Curve::Quadratic(handles) => {
+            let before = path.nodes.clone();
+            reshape_quadratic(path, start, handles, end, t, to, step)?;
+            return Ok(path.nodes != before);
+        }
+    };
+    let point = |i: usize| path.nodes.get(i).map(|n| n.point());
+    let (Some(p0), Some(p1), Some(p2), Some(p3)) = (point(start), point(h1), point(h2), point(end)) else {
+        return Err("the segment's points do not resolve".into());
+    };
+    let (n1, n2) = solve([p0, p1, p2, p3], t, to, step).ok_or("the segment has no handle directions to keep")?;
+    let (n1, n2) = (round_point(n1, step), round_point(n2, step));
+    if ![n1.x, n1.y, n2.x, n2.y].into_iter().all(in_range) {
+        return Err("the reshaped handles would lie beyond the coordinate limit".into());
+    }
+    let mut changed = false;
+    for (i, q) in [(h1, n1), (h2, n2)] {
+        if let Some(node) = path.nodes.get_mut(i) {
+            changed |= node.point() != q;
+            (node.x, node.y) = (q.x, q.y);
+        }
+    }
+    Ok(changed)
 }
 
 /// `to` as `[x, y]` within the coordinate limit.

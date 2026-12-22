@@ -187,16 +187,27 @@ fn summary_json(font: &Font, i: usize, m: &Master) -> Value {
     json!({"index": i, "id": m.id, "name": m.name, "icon": m.icon, "axes": axes_json(font, m)})
 }
 
+/// The colour parameter `name` of `m` gives, as `[r, g, b, a]`.
+fn display_color(m: &Master, name: &str) -> Option<[u8; 4]> {
+    m.params.get(name).and_then(export::master_color).map(|c| [c.r, c.g, c.b, c.a])
+}
+
+/// The colours the outlines of `m` are drawn in with the Select All Layers tool: light, dark.
+pub(super) fn stroke_colors(m: &Master) -> (Option<[u8; 4]>, Option<[u8; 4]>) {
+    (display_color(m, "Master Stroke Color"), display_color(m, "Master Stroke Color Dark"))
+}
+
 /// The colours `m` is displayed in, by the parameters that give them.
 fn display_colors(m: &Master) -> Value {
-    let color = |name: &str| m.params.get(name).and_then(export::master_color).map(|c| json!([c.r, c.g, c.b, c.a]));
+    let color = |name: &str| display_color(m, name);
+    let (stroke, stroke_dark) = stroke_colors(m);
     json!({
         "color": color("Master Color"),
         "colorDark": color("Master Color Dark"),
         "background": color("Master Background Color"),
         "backgroundDark": color("Master Background Color Dark"),
-        "stroke": color("Master Stroke Color"),
-        "strokeDark": color("Master Stroke Color Dark"),
+        "stroke": stroke,
+        "strokeDark": stroke_dark,
     })
 }
 

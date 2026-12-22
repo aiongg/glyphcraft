@@ -5,6 +5,7 @@
 //! - [`selection`]: the targets a command gets from a selection ([`selection_targets`]), and the upkeep that keeps a
 //!   selection valid after edits, undo and redo and empties it when the target changes ([`KeptSelection`]).
 //!
+//! - [`all_layers`]: the layers the Select All Layers tool edits, and the ones it leaves alone.
 //! - [`commands`]: the selection and path focus commands a session answers itself.
 //! - [`smart`]: the smart handles and sizes of the selected components.
 //! - [`options`] and [`lock`]: the view switches the tools read (Lock Outline, Tunni lines, bounding box, reference
@@ -15,6 +16,7 @@
 //!
 //! The engine never stores a selection (decision 0004): it lives beside the session, here or in a window.
 
+pub mod all_layers;
 pub mod commands;
 pub mod driver;
 pub mod lock;
