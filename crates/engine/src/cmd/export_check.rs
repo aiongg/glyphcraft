@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_compile::CompileError;
+use glyphcraft_compile::{CompileError, information};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::{EntryDiagnostic, EntryKind, MasterValues};
 use glyphcraft_interp::{InterpError, Mismatch};
@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text] (also each custom parameter that has no effect in this kind of export or is not supported), files: how many font files it would write (otf)}",
         has_doc,
         export_check
     )]
@@ -494,6 +494,15 @@ pub(super) fn nothing_built(skipped: &[Value]) -> EngineError {
 
 // ── file.exportCheck ────────────────────────────────────────────────────────────────────────────
 
+/// The warnings for custom parameters without effect in the first [`MAX_JOBS`] of `builds`
+/// (`font.customParameters.effective`).
+fn idle_parameters(doc: &crate::DocState, builds: impl Iterator<Item = information::Build>) -> Result<Vec<String>> {
+    let builds: Vec<information::Build> = builds.take(MAX_JOBS).collect();
+    // The check itself has reported what the linked files say.
+    let font = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut Vec::new())?;
+    super::custom_params_effective::warnings(&font, &builds)
+}
+
 fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
     let s: &Session = s;
     let p = Params::new("file.exportCheck", v)?;
@@ -516,13 +525,17 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
         "otf" => {
             let p = Params::new("file.exportStatic", &given)?;
             let plan = super::compile_export::static_plan(s, &p, &doc.font)?;
-            subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?
+            let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
+            checked.warnings.extend(idle_parameters(doc, plan.jobs.iter().map(|j| information::Build::Static(j.target.clone())))?);
+            checked
         }
         "variable" => {
             let p = Params::new("file.exportVariable", &given)?;
             let settings = compile::picked_settings(&p, &doc.font)?;
             let dest = Dest::read(&p)?;
-            subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?
+            let mut checked = subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?;
+            checked.warnings.extend(idle_parameters(doc, settings.iter().map(|i| information::Build::Variable(*i)))?);
+            checked
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),
     };

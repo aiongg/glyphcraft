@@ -37,11 +37,13 @@
 //! the reference's format. A UFO states its production names and categories in its own lib, so
 //! its glyphs get nothing from the database.
 
+use std::collections::HashSet;
+
 use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
-use crate::param_names::{canonical_params, replaces};
+use crate::param_names::{self, ParamKey, canonical_params};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
@@ -687,11 +689,11 @@ fn overlay(properties: &mut Properties, params: &mut Params, own_properties: &Pr
         }
     }
     let own_params = canonical_params(own_params);
-    let kept_on = |p: &crate::Param| {
-        SELECTION_PARAMS.contains(&p.name.as_str()) && !is_on(&p.value) && params.0.iter().any(|q| q.name == p.name && is_on(&q.value))
-    };
+    let on: Vec<&str> = SELECTION_PARAMS.into_iter().filter(|name| params.0.iter().any(|q| q.name == *name && is_on(&q.value))).collect();
+    let kept_on = |p: &crate::Param| on.contains(&p.name.as_str()) && !is_on(&p.value);
     let own: Vec<&crate::Param> = own_params.0.iter().filter(|p| !p.disabled && !kept_on(p)).collect();
-    params.0.retain(|p| ADDED_PARAMS.contains(&p.name.as_str()) || !own.iter().any(|o| replaces(o, p)));
+    let replaced: HashSet<ParamKey<'_>> = own.iter().copied().map(param_names::key).collect();
+    params.0.retain(|p| ADDED_PARAMS.contains(&p.name.as_str()) || !replaced.contains(&param_names::key(p)));
     params.0.extend(own.into_iter().cloned());
 }
 
