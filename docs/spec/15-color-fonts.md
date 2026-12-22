@@ -152,8 +152,11 @@ Attributes:
 |---|---|---|---|
 | Stroke | width field, alignment centre / left / right, swatch, minus | `attributes.setStrokeWidth`, `attributes.setStrokeAlignment`, `attributes.setStrokeColor`, `attributes.removeStroke` | Width in font units; empty = 0; centred by default; left/right move the stroke to one side of the path; minus sets width 0 and a transparent colour |
 | Fill | swatch, minus | `attributes.setFillColor`, `attributes.removeFill` | Minus makes the fill transparent; the row is hidden while a gradient exists |
-| Gradient | linear / radial icons, gradient bar | `attributes.addGradient`, `attributes.setGradientType`, `attributes.addGradientStop`, `attributes.removeGradientStop`, `attributes.setGradientStopColor`, `attributes.setGradientPosition` | Added with the plus button; replaces Fill; at least two stops |
-| Shadow, Inner Shadow, Pattern Image | (not described) | `attributes.addAttribute` | Only used by Filter › Glyph as Image (PNG/PDF in the reference; `filter.glyphAsImage`, the same command as `glyph.exportArtwork`, which also draws them in SVG pictures as filters and patterns); never exported to a font. How they are drawn: guesses on `color.fullColor.imageOnlyEffects` |
+| Gradient | linear / radial icons, gradient bar | `attributes.addGradient`, `attributes.setGradientType`, `attributes.addGradientStop`, `attributes.removeGradientStop`, `attributes.setGradientStopColor`, `attributes.setGradientPosition`, `attributes.setGradientGeometry` (radii and angles) | Added with the plus button; replaces Fill; at least two stops |
+| Shadow, Inner Shadow, Pattern Image | (not described) | `attributes.addAttribute`, `attributes.removeAttribute` | Only used by Filter › Glyph as Image (PNG/PDF in the reference; `filter.glyphAsImage`, the same command as `glyph.exportArtwork`, which also draws them in SVG pictures as filters and patterns); never exported to a font. How they are drawn: guesses on `color.fullColor.imageOnlyEffects` |
+
+Every attribute colour is `#RRGGBB`, `#RRGGBBAA` or a palette entry `{palette, alpha?}`, whose row the
+palettes of the layer's master must have (65535 is the text colour).
 
 Gradient editing: knobs under the bar are the stops (click to recolour, click the bar to add, drag a
 knob away to delete; panel `inspector.attributes.gradientBar`). In Edit View the geometry has its

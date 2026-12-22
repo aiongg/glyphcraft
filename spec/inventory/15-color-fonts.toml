@@ -316,9 +316,42 @@ milestone = "M11"
 summary = "Query behind the Attributes panel: what the selected paths of a full-colour layer share (fill, stroke width, alignment and colour, gradient with its type and stops, shadows), with {mixed: true} where they differ."
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
 status = "inferred"
-notes = "Without `shapes` it describes every path of the layer. `attributes` lists each path as the attribute commands report it. A field is compared as reported: two paths with the same fill but different gradients share the fill and have a mixed gradient. Colours are reported as stored (`#RRGGBBAA` or a palette entry), not resolved to the palette."
+notes = "Without `shapes` it describes every path of the layer. `attributes` lists each path as the attribute commands report it. A field is compared as reported: two paths with the same fill but different gradients share the fill and have a mixed gradient. Colours are reported as stored (`#RRGGBBAA`, or a palette entry `{palette, alpha}`); a palette entry also carries `resolved`, its hex in palette 0 of the layer's master. Every attribute command takes either form back."
 guesses = [
   "Gradient stops are compared as a whole list: paths whose stops differ in any entry are mixed.",
+]
+
+[[command]]
+id = "attributes.removeAttribute"
+label = "Remove Attribute"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index], attribute: \"gradient\" | \"shadow\" | \"innerShadow\" | \"patternImage\"}"
+area = "color"
+milestone = "M11"
+summary = "Takes one added style off the selected paths: the gradient, which shows the fill again, a shadow, an inner shadow or the pattern image. Refused when none of the paths has it."
+ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
+status = "inferred"
+guesses = [
+  "Each added style can be removed by itself, as stroke and fill have minus buttons. Settled by adding a shadow in the reference's inspector and looking for a way to remove it.",
+]
+
+[[command]]
+id = "attributes.setGradientGeometry"
+label = "Set Gradient Geometry"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index], startRadius?, endRadius?, angle?, startAngle?, sweep?}"
+area = "color"
+milestone = "M11"
+summary = "Sets the radii and ellipse angle of a radial gradient, or the start angle and sweep of a conic one, which the version 4 file format stores."
+ref = "GlyphsSDK GlyphsFileFormatv4.md › gradient"
+status = "inferred"
+own = true
+guesses = [
+  "Radii are accepted from 0 to 1000 times the path's width and angles within 360 degrees either way.",
 ]
 
 [[command]]
@@ -382,7 +415,7 @@ label = "Set Stroke Color"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\" | {palette, alpha?}, side?}"
 area = "color"
 milestone = "M11"
 summary = "Sets the stroke colour of the selected paths, from the swatch button in the Stroke row."
@@ -413,7 +446,7 @@ label = "Set Fill Color"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], color: \"#RRGGBBAA\" | {palette, alpha?}, side?}"
 area = "color"
 milestone = "M11"
 summary = "Sets the solid fill colour of the selected paths, from the swatch button in the Fill row. Not available while the paths carry a gradient."
@@ -496,7 +529,7 @@ label = "Add Gradient Stop"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], offset?: 0..1, color?: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], offset?: 0..1, color?: \"#RRGGBBAA\" | {palette, alpha?}, side?}"
 area = "color"
 milestone = "M11"
 summary = "Inserts a colour stop at a position along the gradient; in the UI, a click at any spot on the gradient bar does this. The colour a new stop starts with is not documented (interpolating the bar at that position is our default)."
@@ -514,7 +547,7 @@ label = "Set Gradient Stops"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, side?, shapes?: [index], stops: [{offset: 0..1, color: \"#RRGGBBAA\"}]} → {glyph, layer, shapes, attributes}"
+params = "{glyph: name, layer: id, side?, shapes?: [index], stops: [{offset: 0..1, color: \"#RRGGBBAA\" | {palette, alpha?}}]} → {glyph, layer, shapes, attributes}"
 area = "color"
 milestone = "M11"
 summary = "Replaces the colour stops of the gradient of each path with the given list, sorted by offset, as one undo step: one gradient bar edit that adds, removes, moves and recolours stops at once. Two to 256 stops; a path without a gradient refuses it."
@@ -545,7 +578,7 @@ label = "Set Gradient Stop Color"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], stop: int, color?: \"#RRGGBBAA\", offset?: 0..1, side?}"
+params = "{glyph: name, layer: id, shapes?: [index], stop: int, color?: \"#RRGGBBAA\" | {palette, alpha?}, offset?: 0..1, side?}"
 area = "color"
 milestone = "M11"
 summary = "Edits one colour stop: clicking its knob under the gradient bar opens the colour picker for that stop. Moving a stop along the bar is assumed (not stated in the chapter) and is covered by the optional offset."
@@ -673,7 +706,7 @@ summary = "Style inspector for the selected paths of a full-colour layer, shown 
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs"
 notes = "Built in M11.15. Shown while a path of a full-colour layer is selected; every control runs an attributes command on the selected paths, and a colour picked in a swatch runs once, when its picker closes. In the craft UI (`crates/ui`) the Attributes panel shows each colour as a swatch beside its `#RRGGBBAA` text field, which runs its command when it commits; it follows the layer the canvas edits. Documented, not yet observed."
 guesses = [
-  "The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset) because no command removes them yet. Settled by adding a shadow in the reference's inspector.",
+  "The stroke alignment buttons read Centre, Left and Right, and shadows show as read-only lines (blur and offset), without a minus button. Settled by adding a shadow in the reference's inspector.",
   "With several paths selected the bar shows the first path's gradient and the other controls show a value only when every path has it. Settled by selecting two paths with different gradients in the reference.",
 ]
 status = "handbook"
@@ -1182,7 +1215,7 @@ summary = "The chapter describes two gradient types, linear and radial, each wit
 ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs › Gradient; GlyphsSDK GlyphsFileFormatv4.md › gradient"
 status = "handbook"
 observe = ["Full-colour font: look in the Attributes inspector for conic gradients and for extend modes (pad, repeat, reflect); note whether any UI offers them."]
-notes = "A version 3 file stores radial gradients as `type = circle` without radii; they are read with both radii 0 and written back the same way."
+notes = "A version 3 file stores radial gradients as `type = circle` without radii; they are read with both radii 0 and written back the same way. `attributes.setGradientGeometry` sets the radii, the ellipse angle and a conic gradient's start angle and sweep."
 guesses = [
   "A radial gradient with an end radius of 0 reaches from its centre to the farthest corner of the shape's bounds, which is how both oracles draw a version 3 `circle` gradient; a version 4 file writes such a gradient without `endRadius`. Settled by saving a version 3 radial gradient from the reference app as version 4.",
 ]
