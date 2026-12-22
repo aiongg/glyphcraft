@@ -276,7 +276,7 @@ by commit in `xtask/corpus.toml` and fetched into the git-ignored `corpus/`:
 
 ```sh
 cargo xtask corpus            # what is pinned, what is present
-cargo xtask corpus --fetch    # download at the pinned commits (about 300 MB)
+cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 ```
 
 | Corpus | Use |
@@ -287,6 +287,18 @@ cargo xtask corpus --fetch    # download at the pinned commits (about 300 MB)
 | `inter` | a large real family in package form: performance budgets and round-trip stress |
 | `glyphssdk` | the format documents' own sample files for versions 2 and 3, single file and package |
 | `markow`, `glyphspack`, `glyphs-mcp`, `openplotfont` | the only version 4 files: one real family, one font as file and package, small documents and packages (16 files in all) |
+| `ufo2ft` (`tests/`) | ported tests of static instances, kerning, mark, cursive and `GDEF` writers, filters |
+| `glyphslib` (`tests/`) | ported tests of `.glyphs` reading, smart and corner components |
+| `fontmake` (`tests/`) | ported tests of designspace 5 builds |
+| `afdko` (`tests/`, the folders of the tools we have) | ported tests of feature files, `makeotf`, `tx`, and the outline, instance and font tools |
+| `skia-pathops`, `booleanoperations` (`tests/`) | ported tests of the boolean operations |
+
+The last five rows are other projects' test suites. Many of their files are damaged or edited by
+hand on purpose, so the tests of the gate that read every font or source under `corpus/` leave
+them out (`xtask/src/suites.rs` has the names; a new suite is added there too). A ported test names
+the files it reads. The ignored measures, `cargo xtask roundtrip` and the cross-check scripts take
+every folder, the suites included, unless the measure names its sources: expect new differences and refusals from the suites
+there, above all from `afdko`.
 
 A test that needs a corpus skips with a message when it is absent. To add a corpus, check its
 licence, add a pin with the licence and what it holds, and say here which tests use it.

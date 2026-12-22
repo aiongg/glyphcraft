@@ -97,4 +97,15 @@ mod tests {
         let pins = super::pins(&crate::root()).unwrap();
         assert!(pins.len() >= 3);
     }
+
+    include!("suites.rs");
+
+    #[test]
+    fn every_suite_the_corpus_walks_leave_out_is_a_pin() {
+        let pins = super::pins(&crate::root()).unwrap();
+        for suite in SUITES {
+            assert!(pins.iter().any(|p| p.name == suite), "{suite} is not a pin in xtask/corpus.toml");
+        }
+        assert!(is_suite("afdko") && !is_suite("fontc") && !is_suite("afdko2"));
+    }
 }
