@@ -502,7 +502,7 @@ kind = "engine"
 params = "{path: string, original?: string, title?: string} → {title, path, glyphs, document, warnings}"
 area = "import-export"
 milestone = "M14"
-summary = "Opens a copy of unsaved work as a document with unsaved changes. Save goes to the file the work came from, and is refused until it is forced, since that file may hold something else by now. The file as it is when the work is recovered is what later changes on disk are told from; one that cannot be read then is compared with nothing. Glyph data beside it is read, as when it is opened. When that file is open already, the copy opens without a file."
+summary = "Opens a copy of unsaved work as a document with unsaved changes. Save goes to the file the work came from, and is refused until it is forced, since that file may hold something else by now. The file as it is when the work is recovered is what later changes on disk are told from; one that cannot be read then is compared with nothing. Glyph data beside it is read, as when it is opened. When that file is open already, the copy opens without a file. A copy of work on a file of a newer format version, or left by a newer version of the app, is view-only until it is saved as another file."
 ref = "GlyphCraft design"
 status = "inferred"
 own = true
@@ -635,7 +635,10 @@ milestone = "M14"
 summary = "Shortcuts are stored in Mac notation. On Windows and Linux, Cmd maps to Ctrl and Alt stays Alt; a shortcut that already uses Ctrl together with Cmd gets a documented alternative, since the two would collide. The mapping table lives with the shortcut editor."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
-notes = "The mapping is `Chord::pressed_on` (crates/engine/src/shortcuts.rs): off macOS Cmd and Ctrl are one key, so Cmd+Ctrl+Alt+N is Ctrl+Alt+N. Not built: the documented alternatives. Three pairs of built-in shortcuts are one combination off macOS: Show Font View and Fit Curve step 1 (Ctrl+Alt+1), Invert Selection and Autohint (Ctrl+Alt+Shift+I), Macro Panel and Update Metrics for All Masters (Ctrl+Alt+M)."
+notes = "The mapping is `Chord::pressed_on` (crates/engine/src/shortcuts.rs): off macOS Cmd and Ctrl are one key, so Cmd+Ctrl+Alt+N is Ctrl+Alt+N. The alternatives are the table `OFF_MAC` in the same file, which settings.listShortcuts, menus.bar and commands.list follow; a test reads every built-in shortcut on each platform and fails when two commands that can get the same press share one. Not built: alternatives for text mode's spacing and kerning keys, where the left side's arrows with Ctrl and the right side's with Cmd are one press off macOS."
+guesses = [
+  "Off macOS Fit Curve step 1 is Ctrl+Alt+Shift+1, Create Composite Ctrl+Shift+K, Update Metrics for All Masters Ctrl+Alt+Shift+M, Autohint Ctrl+Alt+Shift+H, Reverse Contours Ctrl+Alt+Shift+V and Swap with Background Ctrl+Shift+J; the command each would otherwise share a key with keeps it.",
+]
 
 [[command]]
 id = "dialog.open"

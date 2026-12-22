@@ -16,7 +16,7 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, Scope};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
-use glyphcraft_engine::shortcuts::Custom;
+use glyphcraft_engine::shortcuts::{Custom, Platform, built_in};
 use serde_json::Value;
 
 use crate::shell::commands::{self as shell_commands, UiCommand};
@@ -331,7 +331,8 @@ fn engine_def(spec: &CommandSpec) -> CommandDef {
         def = def.with_path(spec.menu.iter().map(|s| s.to_string()).collect());
     }
     // A shortcut the keymap cannot read stays unbound; the command still runs from its menu row.
-    if let Some(binding) = spec.shortcut.and_then(|text| Binding::parse(text).ok()) {
+    let shortcut = spec.shortcut.map(|text| built_in(spec.id, text, Platform::here()));
+    if let Some(binding) = shortcut.and_then(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
     }
     def
