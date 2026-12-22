@@ -38,6 +38,7 @@ pub mod external_autohint;
 pub mod feature_state;
 pub mod file_access;
 pub mod glyph_data;
+pub mod help;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;

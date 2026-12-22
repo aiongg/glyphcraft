@@ -163,6 +163,15 @@ pub fn specs() -> Vec<CommandSpec> {
             info_command
         ),
         cmd!(
+            query "selection.morePanels",
+            "List More Info Panels",
+            [],
+            None,
+            "{front?: \"fontView\" (default) | \"editView\" | \"text\", selection?: {points?: [any], segments?: [any], shapes?: [any] (paths), components?: [any], anchors?: [any], guides?: [any]} (only whether each list is empty counts; read in `editView` alone), tool?: string (a tool id, such as select or trueTypeInstructor)} the panels Edit › More Info walks, the most relevant first: pressing it again shows the next. From Font View: the Font Info font tab, the inspector, Selection Info. In Edit View: the tool's own panel (TrueType hinting, Dimensions for measurement), then the panels of what is selected, nodes before guides before anchors before components, then the info box and Selection Info. In text mode: the info box and Selection Info. The ids are those of spec/panels.toml → {panels: [id]}",
+            has_doc,
+            more_panels
+        ),
+        cmd!(
             "fontView.generateMissingGlyphs",
             "Generate",
             [],
@@ -991,6 +1000,55 @@ fn select_entries(s: &mut Session, v: &Value) -> Result<Value> {
         result.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let glyphs: Vec<&str> = selected.into_iter().filter(|n| shown.contains(n)).collect();
     Ok(json!({ "entries": entries, "glyphs": glyphs, "count": shown.len() }))
+}
+
+/// The keys of `selection.morePanels`' `selection`, in the order their panels come, with those panels.
+const MORE_INFO: [(&[&str], &[&str]); 4] = [
+    (&["points", "segments", "shapes"], &["infoBox", "palette.fitCurve"]),
+    (&["guides"], &["infoBox"]),
+    (&["anchors"], &["palette.anchorContext", "infoBox"]),
+    (&["components"], &["infoBox", "palette.smartComponent"]),
+];
+
+fn more_panels(_: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("selection.morePanels", v)?;
+    let tool = p.opt_str("tool")?;
+    if let Some(id) = tool
+        && !glyphcraft_tools::TOOLS.iter().any(|t| t.id == id)
+    {
+        return Err(p.bad(format!("`tool`: there is no tool `{id}`")));
+    }
+    let selection = p.opt_object("selection")?;
+    for (key, list) in selection.into_iter().flatten() {
+        if !MORE_INFO.iter().any(|(keys, _)| keys.contains(&key.as_str())) {
+            return Err(p.bad(format!("`selection.{key}` is not a kind of selection")));
+        }
+        if !list.is_array() {
+            return Err(p.bad(format!("`selection.{key}` must be a list")));
+        }
+    }
+    let selected = |key: &&str| selection.and_then(|m| m.get(*key)).and_then(Value::as_array).is_some_and(|l| !l.is_empty());
+    let mut panels: Vec<&str> = Vec::new();
+    match p.opt_str("front")?.unwrap_or("fontView") {
+        "fontView" => panels.extend(["fontInfo.font", "fontView.inspector"]),
+        "text" => panels.push("infoBox"),
+        "editView" => {
+            match tool {
+                Some("trueTypeInstructor") => panels.push("hinting.tt"),
+                Some("measurement") => panels.push("palette.dimensions"),
+                _ => {}
+            }
+            for (_, related) in MORE_INFO.iter().filter(|(keys, _)| keys.iter().any(selected)) {
+                panels.extend_from_slice(related);
+            }
+            panels.push("infoBox");
+        }
+        other => return Err(p.bad(format!("`front` must be \"fontView\", \"editView\" or \"text\", got \"{other}\""))),
+    }
+    panels.push("selectionInfo");
+    let mut seen = HashSet::new();
+    panels.retain(|id| seen.insert(*id));
+    Ok(json!({ "panels": panels }))
 }
 
 fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
