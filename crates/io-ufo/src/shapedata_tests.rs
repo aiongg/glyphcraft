@@ -149,6 +149,68 @@ fn data_follows_its_node_and_goes_when_the_node_does() {
     assert!(l.info.user_data.is_empty(), "the orphaned entry is gone: {:?}", l.info.user_data);
 }
 
+/// Copied objects have the identifiers of the ones they were copied from, and a `.glyphs` file may
+/// hold any text as one: the file has neither, so the data is under another identifier.
+#[test]
+fn data_of_objects_whose_identifiers_the_file_cannot_have_stays_with_them() {
+    let mut font = Font::new("Copies");
+    let locked = |id: &str, node: usize, x: f64| {
+        let mut p = Path::rect(x, 0.0, x + 10.0, 10.0);
+        p.nodes[node].locked = true;
+        p.nodes[node].info.identifier = Some(id.into());
+        p.nodes[0].info.identifier = Some(id.into());
+        p
+    };
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let l = a.layers.get_mut(0).unwrap();
+        // The first node has the identifier without being locked; the copy has it on both nodes.
+        l.shapes = vec![Shape::Path(locked("same", 2, 0.0)), Shape::Path(locked("same", 1, 50.0)), Shape::Path(locked("caf\u{e9}", 3, 100.0))];
+        let anchor = |name: &str| {
+            let mut a = Anchor::new(name, 0.0, 0.0);
+            a.info.identifier = Some("same".into());
+            let mut data = Dict::new();
+            data.insert("of", string(name));
+            a.info.user_data = UserData(data);
+            a.info.locked = name == "top";
+            a
+        };
+        l.anchors = vec![anchor("top"), anchor("bottom")];
+    }
+    let files = ufo::write(&font).unwrap();
+    let (l, warnings) = shapes_back(&files);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let nodes: Vec<Vec<bool>> =
+        l.shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.iter().map(|n| n.locked).collect() } else { vec![] }).collect();
+    assert_eq!(nodes, [[false, false, true, false], [false, true, false, false], [false, false, false, true]]);
+    let anchors: Vec<_> = l.anchors.iter().map(|a| (a.info.locked, a.info.user_data.get("of").and_then(Value::as_str))).collect();
+    assert_eq!(anchors, [(true, Some("top")), (false, Some("bottom"))]);
+    let Shape::Path(first) = &l.shapes[0] else { panic!("{:?}", l.shapes) };
+    assert_eq!(first.nodes[0].info.identifier.as_deref(), Some("same"), "the first to have it keeps it");
+    assert!(first.nodes[2].info.identifier.is_none() && l.anchors.iter().all(|a| a.info.identifier.is_none()), "{:?}", l.anchors);
+}
+
+/// A derived identifier that another tool moved with its node is not given to the node now there.
+#[test]
+fn a_derived_identifier_that_moved_is_not_made_again() {
+    let mut font = Font::new("Moved");
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let mut p = Path::rect(0.0, 0.0, 10.0, 10.0);
+        p.nodes[1].locked = true;
+        p.nodes[2].locked = true;
+        p.nodes[2].orientation = Orientation::Right;
+        // Node 2 was node 1 when its identifier was made.
+        p.nodes[2].info.identifier = Some(node_id("A", 0, 1));
+        a.layers.get_mut(0).unwrap().shapes = vec![Shape::Path(p)];
+    }
+    let (l, warnings) = shapes_back(&ufo::write(&font).unwrap());
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let Shape::Path(p) = &l.shapes[0] else { panic!("{:?}", l.shapes) };
+    let data: Vec<_> = p.nodes.iter().map(|n| (n.locked, n.orientation)).collect();
+    assert_eq!(data[1..3], [(true, Orientation::Left), (true, Orientation::Right)]);
+}
+
 #[test]
 fn an_edit_of_another_tool_wins_over_the_images() {
     let files = ufo::write(&font()).unwrap();
