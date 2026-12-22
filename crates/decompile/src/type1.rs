@@ -2010,7 +2010,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         master.user_data.0.insert("public.openTypePostUnderlinePosition", number(line_top));
     }
     if top.is_fixed_pitch {
-        info.params.set("isFixedPitch", Value::Number(Number::int(1)));
+        info.params.set("postscriptIsFixedPitch", Value::Number(Number::int(1)));
     }
     if let Some(fs) = top.fs_type.filter(|fs| *fs != 1 << 3) {
         let bits = (0..16i64).filter(|b| fs & (1 << b) != 0).map(|b| Value::Number(Number::int(b))).collect();
@@ -2348,7 +2348,7 @@ mod tests {
         assert_eq!(font.family_name, "Text Bold", "the family name is blank");
         assert_eq!(font.masters[0].stem_values, [50.0, 40.0, 80.0]);
         let int = |v: i64| Value::Number(Number::int(v));
-        for (key, v) in [("isFixedPitch", 1), ("underlinePosition", -120), ("underlineThickness", 60), ("postscriptForceBold", 1)] {
+        for (key, v) in [("postscriptIsFixedPitch", 1), ("underlinePosition", -120), ("underlineThickness", 60), ("postscriptForceBold", 1)] {
             assert_eq!(params.get(key), Some(&int(v)), "{key}");
         }
         let items = |key: &str| params.get(key).and_then(Value::as_array).map(|a| a.items.clone()).unwrap_or_default();
