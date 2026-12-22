@@ -40,6 +40,7 @@ use super::{Outlines, Source, cff2, font_at, gvar};
 use crate::components_opt::SplitGlyphs;
 use crate::cubic::CubicGlyph;
 use crate::outline::{self, Prepared, Settings};
+use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Compiled, Flavour, Options, i16_of};
 
 /// The tables a sparse font keeps (ufo2ft's `SPARSE_TTF_MASTER_TABLES` and
@@ -131,9 +132,16 @@ fn masters(designspace: &Designspace) -> Vec<MasterSource> {
 /// do not apply.
 pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     font.check()?;
-    let mut out = Vec::new();
+    let mut notes = Vec::new();
+    let filtered = crate::source_filters::apply(font, &mut notes)?;
+    let font: &Font = &filtered;
+    let mut out: Vec<MasterFont> = Vec::new();
     for at in glyphcraft_interp::regions::sub_space_locations(font)? {
         out.extend(compile_masters_at(font, &at, flavour, options)?);
+    }
+    if let Some(first) = out.first_mut() {
+        notes.append(&mut first.compiled.warnings);
+        first.compiled.warnings = notes;
     }
     Ok(out)
 }
@@ -164,6 +172,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
         glyph_sources.insert(g.name.clone(), GlyphSources::of(prepared, &designspace, &g.name)?);
     }
     super::keep_uneven_corners(prepared, &origin.id, &glyph_sources, &mut options, &mut notes);
+    options.components.contour_orders = crate::source_filters::contour_orders(prepared, &origin.id)?;
     // Whether a mixed glyph can be split is known once every source is drawn.
     let split_mixed = std::mem::take(&mut options.components.split_mixed) && flavour == Flavour::TrueType;
 
@@ -294,6 +303,8 @@ struct Shared {
     /// Per glyph, which source each entry is: 0 the origin, k + 1 source k.
     slots: Vec<Vec<usize>>,
     models: gvar::Models,
+    /// The source's filters for final contours.
+    filters: OutlineFilters,
 }
 
 impl Shared {
@@ -317,6 +328,7 @@ impl Shared {
             cubic,
             slots,
             models: gvar::Models::default(),
+            filters: OutlineFilters::of(Some(ctx.prepared), ctx.origin, false),
         })
     }
 
@@ -330,7 +342,11 @@ impl Shared {
         warnings: &mut Vec<String>,
     ) -> Result<Vec<Prepared>, CompileError> {
         // A glyph the origin's order lacks has no other source to agree with.
-        let alone = if glyphs.iter().all(|g| self.index.contains_key(&g.name)) { Vec::new() } else { outline::prepare(glyphs, settings, warnings)? };
+        let alone = if glyphs.iter().all(|g| self.index.contains_key(&g.name)) {
+            Vec::new()
+        } else {
+            outline::prepare_filtered(glyphs, settings, &self.filters, warnings)?
+        };
         glyphs
             .iter()
             .enumerate()

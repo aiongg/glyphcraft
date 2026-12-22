@@ -11,15 +11,16 @@
 //! [`resolve`] is [`Font::resolve`] with that composite in place of the shapes of every layer
 //! that has a stroke or a mask; the compiler's later stages (decomposition, overlap removal) see
 //! only contours and components. It also gives the glyphs of a master with linked metrics the
-//! advances of the master it follows ([`metrics_layer`]).
+//! advances of the master it follows ([`metrics_layer`]), and the resolved parameters the underline
+//! position a UFO's lib states for `post` ([`POST_UNDERLINE_POSITION`]).
 
 use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_model::plist::Value as Plist;
+use glyphcraft_model::plist::{Number, Value as Plist};
 use glyphcraft_model::{
     Component, Dimension, Family, Font, Glyph, Layer, LayerSide, MAX_COMPONENT_DEPTH, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, ModelError, Resolved,
-    Shape, ShapeAttrs, Target,
+    Shape, ShapeAttrs, Target, ufo_instance,
 };
 use glyphcraft_pathops::{Cap, CapAxis, Join, LayerShape, MaskMode, StrokeStyle, composite};
 
@@ -141,7 +142,35 @@ pub fn resolve(font: &Font, target: &Target) -> Result<Resolved, ModelError> {
         public_instance_info(font, index, &mut resolved);
     }
     link_metrics(font, &mut resolved);
+    public_underline(font, &mut resolved);
     Ok(resolved)
+}
+
+/// The lib key of the underline position in `post`, the top of the line, where
+/// `postscriptUnderlinePosition`, its centre, is what `CFF ` holds. [`resolve`] passes it on as a
+/// parameter of this name.
+pub const POST_UNDERLINE_POSITION: &str = "public.openTypePostUnderlinePosition";
+/// The underline thickness of a font that states none.
+const UNDERLINE_THICKNESS: f64 = 50.0;
+/// The underline position ufo2ft gives a UFO that states none, as a share of the em; the UFO
+/// reader stores it.
+const UFO_UNDERLINE_POSITION: f64 = -0.075;
+
+/// Passes the drawn master's [`POST_UNDERLINE_POSITION`] on. A UFO that states no other position
+/// gets its `CFF ` position from it, half a line lower (ufo2ft's `setupTable_CFF`, MIT License).
+fn public_underline(font: &Font, resolved: &mut Resolved) {
+    let Ok(master) = font.master(&resolved.master) else { return };
+    let Some(top) = master.user_data.get(POST_UNDERLINE_POSITION).and_then(crate::info::float) else { return };
+    let Some(value) = Number::float(top) else { return };
+    let stated = resolved.params.get("underlinePosition").and_then(crate::info::float);
+    let filled_in = stated.is_none_or(|v| (v - f64::from(resolved.units_per_em) * UFO_UNDERLINE_POSITION).abs() < 1e-6);
+    if filled_in && ufo_instance::read_from_ufo(font, master) && !ufo_instance::file_has(master, "postscriptUnderlinePosition") {
+        let thickness = resolved.params.get("underlineThickness").and_then(crate::info::float).unwrap_or(UNDERLINE_THICKNESS);
+        if let Some(center) = Number::float(top - thickness / 2.0) {
+            resolved.params.set("underlinePosition", Plist::Number(center));
+        }
+    }
+    resolved.params.set(POST_UNDERLINE_POSITION, Plist::Number(value));
 }
 
 /// The `public.fontInfo` overrides of the static instance at `index` (ufo2ft's
