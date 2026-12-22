@@ -95,7 +95,12 @@ impl Models {
 /// The rounded deltas of `values` (one list per source, the caller's order) under `model`, each
 /// with its region, the default left out.
 pub fn region_deltas(model: &VariationModel, values: &[Vec<f64>]) -> Result<Vec<(Region, Vec<f64>)>, String> {
-    let deltas = model.deltas_with(values, ot_round).map_err(|e| e.to_string())?;
+    region_deltas_with(model, values, ot_round)
+}
+
+/// [`region_deltas`] with each delta rounded by `round`.
+pub fn region_deltas_with(model: &VariationModel, values: &[Vec<f64>], round: fn(f64) -> f64) -> Result<Vec<(Region, Vec<f64>)>, String> {
+    let deltas = model.deltas_with(values, round).map_err(|e| e.to_string())?;
     Ok(model.regions().into_iter().zip(deltas).skip(1).collect())
 }
 
@@ -232,7 +237,13 @@ fn check_tuple_size(glyph: &str, deltas: &[GlyphDelta]) -> Result<(), CompileErr
 }
 
 /// The tuple variations of one glyph.
-fn glyph_variations(glyph: &SourceOutlines, axis_count: u16, options: &GvarOptions, models: &mut Models) -> Result<Vec<GlyphDeltas>, CompileError> {
+fn glyph_variations(
+    glyph: &SourceOutlines,
+    axis_count: u16,
+    options: &GvarOptions,
+    round: fn(f64) -> f64,
+    models: &mut Models,
+) -> Result<Vec<GlyphDeltas>, CompileError> {
     let name = glyph.glyph.as_str();
     if glyph.locations.len() < 2 {
         return Ok(Vec::new());
@@ -246,7 +257,7 @@ fn glyph_variations(glyph: &SourceOutlines, axis_count: u16, options: &GvarOptio
     }
     let values: Vec<Vec<f64>> = glyph.points.iter().map(|ps| ps.iter().flat_map(|&(x, y)| [x, y]).collect()).collect();
     let model = models.get(&glyph.locations).map_err(|e| gvar_error(name, e))?;
-    let regions = region_deltas(model, &values).map_err(|e| gvar_error(name, e))?;
+    let regions = region_deltas_with(model, &values, round).map_err(|e| gvar_error(name, e))?;
     if regions.len() > MAX_GLYPH_TUPLES {
         return Err(gvar_error(name, format!("{} tuple variations; a glyph holds at most {MAX_GLYPH_TUPLES}", regions.len())));
     }
@@ -280,6 +291,11 @@ fn glyph_variations(glyph: &SourceOutlines, axis_count: u16, options: &GvarOptio
 
 /// The `gvar` table of `glyphs` (one per glyph, in glyph order).
 pub fn build_gvar(axis_count: u16, glyphs: &[SourceOutlines], options: &GvarOptions) -> Result<Gvar, CompileError> {
+    build_gvar_with(axis_count, glyphs, options, ot_round)
+}
+
+/// [`build_gvar`] with each delta rounded by `round`.
+pub fn build_gvar_with(axis_count: u16, glyphs: &[SourceOutlines], options: &GvarOptions, round: fn(f64) -> f64) -> Result<Gvar, CompileError> {
     if glyphs.len() > crate::MAX_FONT_GLYPHS {
         return Err(CompileError::TooManyGlyphs(glyphs.len()));
     }
@@ -292,7 +308,7 @@ pub fn build_gvar(axis_count: u16, glyphs: &[SourceOutlines], options: &GvarOpti
     for (gid, glyph) in glyphs.iter().enumerate() {
         crate::check_stop()?;
         let gid = u32::try_from(gid).map_err(|_| CompileError::TooManyGlyphs(glyphs.len()))?;
-        variations.push(GlyphVariations::new(GlyphId::new(gid), glyph_variations(glyph, axis_count, options, &mut models)?));
+        variations.push(GlyphVariations::new(GlyphId::new(gid), glyph_variations(glyph, axis_count, options, round, &mut models)?));
     }
     Gvar::new(variations, axis_count).map_err(|e| CompileError::Table { table: "gvar", message: format!("{e:?}") })
 }

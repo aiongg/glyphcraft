@@ -224,6 +224,7 @@ mod measure_line;
 mod measurements;
 mod menu_bar;
 mod menus;
+mod merge_masters;
 mod metric_defs;
 mod metrics_files;
 mod metrics_io;

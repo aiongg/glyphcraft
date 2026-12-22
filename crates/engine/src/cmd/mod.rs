@@ -206,6 +206,7 @@ mod glyph_order_file;
 mod instance;
 mod layout_file;
 mod merge_file;
+mod merge_masters;
 mod metrics_report;
 mod optimize;
 mod outlines_file;
@@ -636,6 +637,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     subset::specs,
     instance::specs,
     merge_file::specs,
+    merge_masters::specs,
     transform_file::specs,
     optimize::specs,
     dehint::specs,

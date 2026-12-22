@@ -228,6 +228,12 @@ pub fn read(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
     read_reporting(text, ufos).map(|(font, _)| font)
 }
 
+/// [`read`] without the intermediate and alternate layers: every source is a master, and the rules
+/// stay the document's.
+pub fn read_sources(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
+    read_as(text, ufos, false).map(|(font, _, _)| font)
+}
+
 /// [`read`], with warnings about what was read in a plainer form than the files allow.
 pub fn read_reporting(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Font, Vec<String>)> {
     let (font, _, warnings) = read_as(text, ufos, false)?;

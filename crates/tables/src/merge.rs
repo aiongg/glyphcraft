@@ -49,7 +49,7 @@ mod colr;
 mod featvar;
 mod fixed;
 mod glyphs;
-mod layout;
+pub(crate) mod layout;
 mod plan;
 mod var;
 mod varc;

@@ -291,6 +291,39 @@ pub fn merge_names(existing: Option<&[u8]>, added: &[u8]) -> Result<Vec<u8>> {
     write_name(&records, &tags)
 }
 
+/// The English Windows names of `font` (Unicode encodings), by name id.
+pub(crate) fn english_names(font: &SfntFont) -> Result<Vec<(u16, String)>> {
+    let Some(data) = font.get(NAME) else { return Ok(Vec::new()) };
+    let (records, _) = name_records(data, "name table")?;
+    Ok(records
+        .iter()
+        .filter(|r| r.platform == 3 && matches!(r.encoding, 1 | 10) && r.language == 0x409)
+        .map(|r| {
+            let units: Vec<u16> = r.bytes.as_chunks::<2>().0.iter().map(|b| u16::from_be_bytes(*b)).collect();
+            (r.name_id, String::from_utf16_lossy(&units))
+        })
+        .collect())
+}
+
+/// The font's `name` table (or none) with `names` added as English Windows records, and as
+/// Macintosh ones too when the table has names for that platform and the text is ASCII.
+pub(crate) fn add_english_names(existing: Option<&[u8]>, names: &[(u16, String)]) -> Result<Vec<u8>> {
+    let (mut records, tags) = match existing {
+        Some(data) => name_records(data, "font's name table")?,
+        None => (Vec::new(), Vec::new()),
+    };
+    let mac = records.iter().any(|r| r.platform == 1);
+    for (name_id, text) in names {
+        let bytes = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        records.push(NameRecord { platform: 3, encoding: 1, language: 0x409, name_id: *name_id, bytes });
+        if mac && text.is_ascii() {
+            records.push(NameRecord { platform: 1, encoding: 0, language: 0, name_id: *name_id, bytes: text.clone().into_bytes() });
+        }
+    }
+    records.sort();
+    write_name(&records, &tags)
+}
+
 /// A `name` table: version 0, or 1 when there are language tags.
 fn write_name(records: &[NameRecord], tags: &[Vec<u8>]) -> Result<Vec<u8>> {
     let too_large = || TablesError::TooLarge { what: "the name table", limit: usize::from(u16::MAX) };
