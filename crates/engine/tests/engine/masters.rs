@@ -122,6 +122,26 @@ fn set_writes_every_named_master_in_one_undo_step() {
     refused(&mut s, "font.master.set", json!({"masters": ["m02"]}), "at least one");
 }
 
+/// `font.master.set` takes the metric and stem values `font.master.setMetric` and `setStem` take, and no others.
+#[test]
+fn set_refuses_values_a_metric_or_stem_cannot_have() {
+    let mut s = two_masters();
+    run(&mut s, "font.metrics.add", json!({"category": "italic angle"}));
+    run(&mut s, "font.stems.add", json!({"name": "bar", "orientation": "horizontal"}));
+    let mut bad = |values: Value, needle: &str| {
+        let mut p = json!({"masters": ["m02"]});
+        p.as_object_mut().unwrap().extend(values.as_object().unwrap().clone());
+        refused(&mut s, "font.master.set", p, needle);
+    };
+    bad(json!({"metrics": {"baseline": {"position": 50}}}), "always at 0");
+    bad(json!({"metrics": {"italic angle": {"position": 90}}}), "-89 to 89");
+    bad(json!({"metrics": {"italic angle": {"zone": 10}}}), "no zone");
+    bad(json!({"stems": {"bar": -5}}), "0 to 16384");
+    // What font.master.get gives can be written back.
+    let got = run(&mut s, "font.master.get", json!({"master": "m02"}));
+    run(&mut s, "font.master.set", json!({"masters": ["m02"], "metrics": got["metrics"], "stems": got["stems"]}));
+}
+
 #[test]
 fn add_appends_an_empty_master_with_a_layer_in_every_glyph() {
     let mut s = two_masters();
