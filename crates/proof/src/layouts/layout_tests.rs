@@ -416,7 +416,7 @@ fn page_groups_start_each_group_on_a_page_and_keep_the_links_right() {
     let link = |p: usize| linked.pages[p].items.iter().find_map(|it| if let Item::Link { page, .. } = it { Some(*page) } else { None });
     assert_eq!((link(0), link(3)), (Some(1), Some(4)));
     let missing = ProofOptions { page_groups: vec![vec!["nope".into()]], ..sheet(Sheet::GlyphGrid) };
-    assert!(proof(&font, 0, &missing).is_err());
+    assert!(proof(&font[0], 0, &missing).is_err());
 }
 
 #[test]

@@ -98,7 +98,7 @@ enum Effect {
     SwitchedOff,
     Repeated,
     Unknown,
-    NoEffect,
+    Idle,
     Unsupported,
 }
 
@@ -109,7 +109,7 @@ impl Effect {
             Effect::SwitchedOff => "switchedOff",
             Effect::Repeated => "repeated",
             Effect::Unknown => "unknown",
-            Effect::NoEffect => "noEffect",
+            Effect::Idle => "noEffect",
             Effect::Unsupported => "unsupported",
         }
     }
@@ -165,7 +165,7 @@ enum Verdict<'i> {
 const ONLY_NUMBERS: &str = "an instance of this source takes numbers from its masters, and everything else from its default source";
 
 fn no_effect(reason: impl Into<Cow<'static, str>>, expected: bool) -> Verdict<'static> {
-    Verdict::Idle(Effect::NoEffect, Some(reason.into()), expected)
+    Verdict::Idle(Effect::Idle, Some(reason.into()), expected)
 }
 
 fn repeated() -> Verdict<'static> {
@@ -227,7 +227,7 @@ impl<'i> Reading<'i> {
         let level = place.0;
         match usage {
             Use::Elsewhere(why) => no_effect(why, true),
-            Use::NoEffect(why) => no_effect(why, self.for_other_kind(spec, level)),
+            Use::Idle(why) => no_effect(why, self.for_other_kind(spec, level)),
             Use::Unsupported(why) => Verdict::Idle(Effect::Unsupported, Some(why.into()), false),
             Use::First(levels) | Use::Every(levels) if !levels.allows(level) => {
                 let kind = if self.variable { "a variable font" } else { "a static font" };

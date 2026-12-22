@@ -136,7 +136,7 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
     }
     if format == "WOFF2" {
         let dir = glyphcraft_decompile::woff2_directory(&bytes)?;
-        let only = face.as_ref().map(&wanted_member).transpose()?;
+        let only = face.as_ref().map(wanted_member).transpose()?;
         // The flavour of each font and the tables it has, by place in the directory.
         let fonts: Vec<(u32, Vec<usize>)> = match &dir.collection {
             Some(c) => c.fonts.iter().map(|f| (f.flavor, f.tables.clone())).collect(),

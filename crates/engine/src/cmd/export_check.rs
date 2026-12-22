@@ -381,8 +381,8 @@ impl Subject<'_> {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
                     // Names that cannot be made are the compile's to report.
-                    let stem = glyphcraft_compile::var::names::variable_names(&font, setting).map(|n| n.file_stem).unwrap_or_default();
-                    if let Err(reason) = compile::variable_folder(&font, setting, dest, &sink, std::iter::once(format!("{stem}.ttf"))) {
+                    let stem = glyphcraft_compile::var::names::variable_names(font, setting).map(|n| n.file_stem).unwrap_or_default();
+                    if let Err(reason) = compile::variable_folder(font, setting, dest, &sink, std::iter::once(format!("{stem}.ttf"))) {
                         skipped.push(compile::skip_variable(label.unwrap_or("default"), &reason));
                         continue;
                     }

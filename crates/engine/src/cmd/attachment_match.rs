@@ -51,11 +51,14 @@ impl Attached {
 }
 
 /// Hint indices by kind.
-pub(super) type Lists = [(Attached, Vec<usize>)];
+pub(super) type Lists = [KindList];
+
+/// A kind of attachment and the hints of that kind, by index.
+type KindList = (Attached, Vec<usize>);
 
 /// The hints of `other` that correspond to the hints `lists` names in `source`; the first that has
 /// none is the error.
-fn counterparts(source: &[Hint], lists: &Lists, other: &[Hint]) -> std::result::Result<Vec<(Attached, Vec<usize>)>, (Attached, usize)> {
+fn counterparts(source: &[Hint], lists: &Lists, other: &[Hint]) -> std::result::Result<Vec<KindList>, (Attached, usize)> {
     let mut out = Vec::with_capacity(lists.len());
     for (kind, list) in lists {
         // Each hint is read once, however many are listed.
