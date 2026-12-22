@@ -44,8 +44,8 @@ impl DimHinter<'_> {
 
     /// The glyph is in this direction's counter-hinting list (`isCounterGlyph`).
     pub fn is_counter_glyph(&self) -> bool {
-        // otfautohint adds a fontinfo file's VCounterChars and HCounterChars to the option lists
-        // for every glyph; here they arrive in the dictionary, so the main one is asked too.
+        // A fontinfo text's lists count for every glyph and come with the options
+        // (`FontInfo::add_counter_glyphs`); a dictionary given on its own is asked too.
         let o = &self.st.options;
         let name = &self.st.name;
         let dict = self.st.fddict();
