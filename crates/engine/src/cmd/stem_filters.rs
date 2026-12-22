@@ -212,6 +212,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     let fallback = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
     let unicodes: HashMap<String, Option<u32>> =
         scope.glyphs.iter().map(|g| (g.clone(), font.glyph(g).and_then(|g| g.unicodes.first().copied()))).collect();
+    let angles = super::filter::glyph_angles(font, &scope);
     let step = grid(font);
     let both = BothGuides::of(font);
     // Components are measured and their alignment read as the font was before the run.
@@ -235,9 +236,13 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
             if contours.is_empty() && !composite {
                 return Ok(Some("the layer has no unlocked paths".into()));
             }
+            let mut layer_metrics = metrics.get(&layer.master).copied().unwrap_or(fallback);
+            if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
+                layer_metrics.italic_angle = *angle;
+            }
             let cx = Cx {
                 glyph: name,
-                metrics: metrics.get(&layer.master).copied().unwrap_or(fallback),
+                metrics: layer_metrics,
                 unicode: unicodes.get(name).copied().flatten(),
                 width: layer.width,
                 grid: step,

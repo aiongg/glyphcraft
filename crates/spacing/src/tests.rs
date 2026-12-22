@@ -743,3 +743,23 @@ fn update_batches_break_where_the_composites_are_aligned_again() {
     set_glyph_key(&mut f, "o", Field::Width, "=A");
     assert_eq!(names(&f), [["B", "A", "n", "o"]], "a cycle keeps the given order");
 }
+
+#[test]
+fn a_scripts_italic_angle_measures_its_glyphs_and_the_cache_notices_it() {
+    let mut f = font();
+    set_glyph_key(&mut f, "o", Field::Left, "=n");
+    f.glyph_mut("o").unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 430.0, 500.0))];
+    f.glyph_mut("n").unwrap().info.script = Some("cyrillic".into());
+    let mut font = Arc::new(f);
+    let mut cache = SyncCache::default();
+    same_as_scan(&mut cache, &font, "setup");
+    let left = |font: &Font, g: &str| metric(font, &font.glyph(g).unwrap().layers[0], Field::Left).unwrap().unwrap();
+    assert_eq!(cache.glyph("o").iter().filter(|f| f.layer == "m01").count(), 0);
+
+    Arc::make_mut(&mut Arc::make_mut(&mut font).info).params.set("italicAngle", Value::String(Str::new("cyrillic: 9")));
+    let slanted = 50.0 - 250.0 * 9f64.to_radians().tan();
+    assert!((left(&font, "n") - slanted).abs() < 1e-6, "{}", left(&font, "n"));
+    assert_eq!(left(&font, "o"), 50.0, "a Latin glyph keeps the master's upright measure");
+    same_as_scan(&mut cache, &font, "the parameter");
+    assert_eq!(cache.glyph("o").iter().filter(|f| f.layer == "m01").count(), 1, "o reads n, which measures differently now");
+}

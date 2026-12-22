@@ -8,7 +8,7 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_COMPONENT_DEPTH, Shape};
 
 use crate::aligned::{derived_field, derives_metrics, is_derived_field};
 use crate::keys::{Body, Key, KeyError, Op, Scope, parse_stored};
-use crate::measure::{at_height, bounds_with, master_slant, metric_from, outline};
+use crate::measure::{at_height, bounds_with, glyph_slant, metric_from, outline};
 use crate::{Field, LayerAt, MAX_CHAIN, Referenced, key_master, metrics_source, reference, round_half_up};
 
 /// The master parameter that widens the out-of-sync tolerance (units), for masters whose metrics
@@ -193,8 +193,6 @@ pub(crate) struct Ctx<'a> {
     keys: HashMap<KeyAt, Result<Arc<Key>, KeyError>>,
     /// Whether alignment derives a layer's metrics, by layer address.
     derived: HashMap<usize, bool>,
-    /// The slant of the masters met.
-    slants: Vec<(&'a str, Option<(f64, f64)>)>,
     /// The masters that show their own metrics.
     own_metrics: Option<Vec<&'a str>>,
     collect: Collect,
@@ -220,7 +218,6 @@ impl<'a> Ctx<'a> {
             bounds,
             keys: HashMap::new(),
             derived: HashMap::new(),
-            slants: Vec::new(),
             own_metrics: None,
             collect: Collect::Nothing,
             reads: Vec::new(),
@@ -291,7 +288,7 @@ impl<'a> Ctx<'a> {
         let font = self.font;
         if let Some(y) = at {
             let path = outline(font, &layer)?;
-            match (at_height(font, &layer, &path, y), field) {
+            match (at_height(&path, y, glyph_slant(font, glyph, &layer)), field) {
                 (Some((first, _)), Field::Left) => return Ok(Some(first)),
                 (Some((_, last)), Field::Right) => return Ok(Some(layer.width - last)),
                 _ => {}
@@ -301,7 +298,7 @@ impl<'a> Ctx<'a> {
             match known {
                 Some(known) => known?,
                 None => {
-                    let slant = self.slant(&layer);
+                    let slant = glyph_slant(font, glyph, &layer);
                     let measured = bounds_with(font, &layer, slant);
                     self.interpolated(glyph, master, location).bounds = Some(measured.clone());
                     measured?
@@ -364,18 +361,6 @@ impl<'a> Ctx<'a> {
             tol += e.min(MAX_EXTRA_SYNC_THRESHOLD);
         }
         tol
-    }
-
-    fn slant(&mut self, layer: &Layer) -> Option<(f64, f64)> {
-        if let Some((_, slant)) = self.slants.iter().find(|(id, _)| *id == layer.master) {
-            return *slant;
-        }
-        let slant = master_slant(self.font, &layer.master);
-        // A layer of a master the font lacks has no slant and nothing to keep it under.
-        if let Some(m) = self.font.masters.iter().find(|m| m.id == layer.master) {
-            self.slants.push((m.id.as_str(), slant));
-        }
-        slant
     }
 
     /// Whether the metric of `read` is another one now.
@@ -456,7 +441,7 @@ impl<'a> Ctx<'a> {
         if let Some(known) = self.bounds.by_layer.get(&at) {
             return known.clone();
         }
-        let slant = self.slant(layer);
+        let slant = glyph_slant(self.font, glyph, layer);
         let measured = bounds_with(self.font, layer, slant);
         if layer.shapes.iter().any(|s| matches!(s, Shape::Component(_))) {
             self.bounds.composites.push(at);
@@ -480,7 +465,7 @@ impl<'a> Ctx<'a> {
     fn metric_at(&mut self, glyph: &Glyph, layer: &Layer, field: Field, y: f64) -> Result<Option<f64>, EvalError> {
         self.read(glyph, layer);
         let path = outline(self.font, layer)?;
-        match (at_height(self.font, layer, &path, y), field) {
+        match (at_height(&path, y, glyph_slant(self.font, glyph, layer)), field) {
             (Some((first, _)), Field::Left) => Ok(Some(first)),
             (Some((_, last)), Field::Right) => Ok(Some(layer.width - last)),
             _ => self.metric(glyph, layer, field),
