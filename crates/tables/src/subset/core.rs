@@ -273,7 +273,8 @@ fn glyph_out(data: &[u8], plan: &Plan) -> Result<Vec<u8>> {
     let d = Data::new(*b"glyf", data);
     let contours = d.i16(0)?;
     if contours >= 0 {
-        if plan.options.hinting {
+        // A glyph without contours may end after its header, without an instruction length.
+        if plan.options.hinting || (contours == 0 && data.len() < 12) {
             return Ok(data.to_vec());
         }
         let ends = 10 + 2 * usize::try_from(contours).unwrap_or(0);
@@ -399,6 +400,13 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
         let mut out = SubCmap { platform: platform as u16, encoding, language, format, map: BTreeMap::new(), uvs: BTreeMap::new() };
         match &sub {
             CmapSubtable::Format0(_) => continue,
+            CmapSubtable::Format2(_) | CmapSubtable::Format8(_) => {
+                plan.warnings.borrow_mut().push(format!(
+                    "the 'cmap' subtable for platform {}, encoding {encoding} is dropped: format {format} is not read",
+                    platform as u16
+                ));
+                continue;
+            }
             CmapSubtable::Format14(t) => {
                 for selector in t.var_selector() {
                     let vs = selector.var_selector().to_u32();
