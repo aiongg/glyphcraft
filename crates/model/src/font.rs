@@ -905,8 +905,8 @@ impl Font {
     /// Cap components ([`crate::attach`]) and corner components ([`crate::corner`]) are fitted
     /// into the paths they sit on, caps first, and smart
     /// components are drawn interpolated ([`crate::smart`]), after the layer's other shapes, as
-    /// the reference compilers order them. A layer whose caps cannot be fitted is drawn with its
-    /// corners only, one whose corners cannot be fitted without them, and a smart component that
+    /// the reference compilers order them. A cap or corner that cannot be fitted is left out on its
+    /// own, a layer past a work or node limit is drawn with none, and a smart component that
     /// cannot be interpolated is drawn as a plain component. A component pinned to a master or
     /// layer of its base glyph ([`Component::pinned_layer`]) is drawn from there, and so is what
     /// its base glyph is made of; one with a location of its own ([`crate::pinned`]) is drawn
@@ -951,9 +951,8 @@ impl Font {
         budget.look(layer.shapes.len().saturating_add(1), glyph)?;
         let bad = |message: &str| ModelError::BadOutline { glyph: glyph.to_string(), message: message.to_string() };
         let mut out = BezPath::new();
-        // Caps and other attachments go in first, then corners. A layer whose attachments cannot
-        // be fitted is drawn with its corners only, and one whose corners cannot be fitted without
-        // them, as the compile leaves it.
+        // Caps and other attachments go in first, then corners. One that cannot be fitted is left
+        // out, as the compile leaves it.
         let cornered = crate::pinned::fitted(self, layer);
         let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
         // Smart components come after the layer's other shapes.

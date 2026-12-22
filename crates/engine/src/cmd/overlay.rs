@@ -216,10 +216,7 @@ fn placed(p: &Params, src: &Source, name: &str, budget: &mut usize) -> Result<Op
     let Some(glyph) = src.font.glyph(name) else { return Ok(None) };
     let Some(layer) = glyph.layer(&src.master) else { return Ok(None) };
     // Caps and corners are fitted as the outline draws them.
-    let cornered = glyphcraft_model::attach::insert_attachments(&src.font, layer)
-        .ok()
-        .flatten()
-        .or_else(|| glyphcraft_model::corner::insert_corners(&src.font, layer).ok().flatten());
+    let cornered = glyphcraft_model::attach::fit_layer(&src.font, layer).ok().flatten().map(|f| f.shapes);
     let shapes = cornered.as_deref().unwrap_or(&layer.shapes);
     let (flat, _) = super::decompose::decompose_where(&src.font, layer, shapes, |_: &str| true)
         .map_err(|e| p.bad(format!("glyph `{name}` of `{}`: {e}", src.title)))?;
