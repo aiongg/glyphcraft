@@ -169,7 +169,7 @@ pub(crate) fn value_text(family: Family, value: &Value) -> String {
 }
 
 pub(crate) fn parse_value_text(family: Family, text: &str) -> Result<Value, glyphcraft_plist::Error> {
-    if uses_xml(family) { xmlplist::parse_fragment(text) } else { openstep::parse_value(text) }
+    if uses_xml(family) { xmlplist::parse_fragment(text) } else { openstep::parse_fragment(text) }
 }
 
 #[cfg(test)]
@@ -220,6 +220,16 @@ mod tests {
         let got = back.get(Family::Ufo, "lib").unwrap();
         assert_eq!(got, &v);
         assert_eq!(xmlplist::write_fragment(got), xmlplist::write_fragment(&v), "spellings survive");
+    }
+
+    #[test]
+    fn line_breaks_in_a_value_survive_the_native_form() {
+        for family in [Family::Glyphs, Family::Ufo] {
+            let mut x = Extra::new();
+            x.push(family, "note", Value::String("one\r\ntwo\nthree\rfour".into()));
+            let back: Extra = serde_json::from_str(&serde_json::to_string(&x).unwrap()).unwrap();
+            assert_eq!(back.get(family, "note").and_then(Value::as_str), Some("one\r\ntwo\nthree\rfour"), "{family:?}");
+        }
     }
 
     #[test]
