@@ -297,3 +297,36 @@ fn masters_missing_number_values_read_zero() {
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);
     assert_eq!(axes.masters[1].numbers, vec![("gap".to_string(), 30.0), ("kern".to_string(), 4.0)]);
 }
+
+#[test]
+fn an_axis_is_found_where_feature_code_names_axes() {
+    for code in [
+        "condition 90 < wdth < 100;\nsub a by b;",
+        "sub b by a;\ncondition 600 < wght, wdth < 90;",
+        "pos a b 5 (wdth:75) 6;",
+        "pos a b (wdth=75:10 wdth=100:20);",
+        "pos a b (wght=400,wdth = 75:10 wght=400,wdth=100:20);",
+        "conditionset narrow {\n    wght 600 900;\n    wdth 75 90;\n} narrow;",
+        "table STAT {\n    DesignAxis wdth 0 { name \"Width\"; };\n} STAT;",
+        "table STAT {\n    AxisValue { location wdth 75; name \"Narrow\"; };\n} STAT;",
+    ] {
+        assert!(names_axis(code, "wdth"), "{code}");
+        assert!(!names_axis(code, "opsz"), "{code}");
+    }
+    for code in [
+        "# condition 90 < wdth;\nsub a by b;",
+        "sub wdth by a;",
+        "pos wdth 20;",
+        "pos wdth b -10;",
+        "@wdth = [a b];",
+        "sub wdth.alt by wdth;",
+        "feature wdth {\nsub a by b;\n} wdth;",
+        "name \"wdth=75\";",
+        "condition 90 < wdthx;",
+        "",
+    ] {
+        assert!(!names_axis(code, "wdth"), "{code}");
+    }
+    assert!(!names_axis("pos a 5 (wght:400) 6;", ""));
+    assert!(names_axis("pos a 5 (abc:400) 6;", "abc "), "a short tag is written without its padding");
+}
