@@ -10,12 +10,14 @@
 
 use std::collections::HashMap;
 
-use glyphcraft_geom::{BezPath, Point, Vec2, round_point};
+use glyphcraft_geom::cu2qu_multi::curves_to_quadratic;
+use glyphcraft_geom::{BezPath, CubicBez, PathEl, Point, Vec2, round_point};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Dimension, Family, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Dimension, Family, Font, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs, node_width};
 use glyphcraft_pathops::{
-    Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, contours_from_bez, make_quadratic,
+    Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, StrokeSource, contours_from_bez,
+    make_quadratic, stroke_outlines_compatible,
 };
 use serde_json::{Value, json};
 
@@ -50,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Expand Outline",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path)} or {glyphs: [names], layer?: id | layers?: [ids]} replace each stroked path by the closed outlines of its stroke, rounded to the grid; the new paths keep the path's other attributes (mask, colour label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false} or {glyphs: [names], layer?: id | layers?: [ids], keepCompatible?: bool = false} replace each stroked path by the closed outlines of its stroke, rounded to the grid; with `keepCompatible` the outlines have the same points as the other masters' would (their strokes are built with them: one contour for each segment, corner, cap and fill, overlapping and not united), and it is an error when the masters' stroked paths differ in place or structure or one is a mask. The new paths keep the path's other attributes (mask, colour label) and have no stroke. Hints and corner components on the other paths keep pointing at the same nodes; those on an expanded path are removed. With one glyph, a layer without a stroked path, a listed shape that is not a stroked path, or a locked glyph is an error; with `glyphs` such layers are skipped → {glyph, layer, paths: count, selection: {glyph, layer, shapes: [index]}} or {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             expand_outline
         )
@@ -61,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Expand Outline for All Masters",
             [],
             None,
-            "{glyph: name, shapes?: [index] (default: every stroked path)} or {glyphs: [names]} Expand Outline on the master layer of every master. A master layer without a stroked path at the given shapes is skipped and listed; with one glyph it is an error when no master layer changes → {glyphs: [names], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name, shapes?: [index] (default: every stroked path)} or {glyphs: [names]} Expand Outline on the master layer of every master. A master layer without a stroked path at the given shapes is skipped and listed; with one glyph it is an error when no master layer changes. When the united outlines of a glyph's masters would differ in points, the outlines are built as with `keepCompatible` where that is possible, and those layers are listed in `compatible` → {glyphs: [names], skipped: [{glyph, layer?, reason}], compatible: [{glyph, layer}]}",
             has_doc,
             expand_outline_all_masters
         )
@@ -416,11 +418,13 @@ struct Expansion {
     shapes: Vec<Option<usize>>,
 }
 
-/// Replaces the stroked paths of `shapes` (every one, or those at `only`) by the outlines of their
-/// strokes, rounded to `grid`. The outlines take the curve type of `shapes`, or with no curve
-/// among them quadratic when `font_quadratic`. Nothing changes when it fails; with `only`, an
-/// index that is not a stroked path fails.
-fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64, font_quadratic: bool) -> std::result::Result<Expansion, String> {
+/// The paths that replace each stroked path, by shape index.
+type Outlines = HashMap<usize, Vec<Path>>;
+
+/// The united stroke outlines of the stroked paths of `shapes` (every one, or those at `only`),
+/// rounded to `grid`. The outlines take the curve type of `shapes`, or with no curve among them
+/// quadratic when `font_quadratic`. With `only`, an index that is not a stroked path fails.
+fn united_outlines(shapes: &[Shape], only: Option<&[usize]>, grid: f64, font_quadratic: bool) -> std::result::Result<Outlines, String> {
     if let Some(only) = only {
         for &i in only {
             match shapes.get(i) {
@@ -431,7 +435,7 @@ fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64, fon
         }
     }
     let quadratic = glyphcraft_model::curve_type::quadratic_curves(shapes).unwrap_or(font_quadratic);
-    let mut expanded: HashMap<usize, Vec<Path>> = HashMap::new();
+    let mut expanded = Outlines::new();
     for (i, shape) in shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
         if only.is_some_and(|o| !o.contains(&i)) {
@@ -441,6 +445,23 @@ fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64, fon
         let outline = glyphcraft_compile::thickness::stroke_path(path, &style).map_err(|e| format!("shape {i}: {e}"))?;
         expanded.insert(i, to_paths(&outline, path, grid, quadratic).map_err(|e| format!("shape {i}: {e}"))?);
     }
+    Ok(expanded)
+}
+
+/// Replaces the stroked paths of `shapes` (every one, or those at `only`) by the outlines of their
+/// strokes: those in `ready`, else the united ones ([`united_outlines`]). Nothing changes when it
+/// fails.
+fn expand_shapes(
+    shapes: &mut Vec<Shape>,
+    only: Option<&[usize]>,
+    grid: f64,
+    font_quadratic: bool,
+    ready: Option<&Outlines>,
+) -> std::result::Result<Expansion, String> {
+    let mut expanded = match ready {
+        Some(ready) => ready.clone(),
+        None => united_outlines(shapes, only, grid, font_quadratic)?,
+    };
     if expanded.is_empty() {
         return Ok(Expansion::default());
     }
@@ -469,12 +490,14 @@ fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64, fon
 /// place, and a TrueType instruction or corner component is removed and reported in `done`. A side
 /// with hints that changed shapes is added to `done`, so the session's hint upkeep leaves it
 /// alone. Returns the indices of the new paths.
+#[allow(clippy::too_many_arguments)]
 fn expand_side(
     layer: &mut Layer,
     side: LayerSide,
     only: Option<&[usize]>,
     grid: f64,
     font_quadratic: bool,
+    ready: Option<&Outlines>,
     glyph: &str,
     done: &mut Renumbered,
 ) -> std::result::Result<Vec<usize>, String> {
@@ -484,7 +507,7 @@ fn expand_side(
     };
     let stroked = layer.parts(side).shapes.iter().any(|sh| matches!(sh, Shape::Path(p) if is_stroked(p)));
     let before = (has_hints && stroked).then(|| layer.clone());
-    let e = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic)?;
+    let e = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic, ready)?;
     if e.new.is_empty() {
         return Ok(e.new);
     }
@@ -571,6 +594,201 @@ fn mark_smooth(nodes: &mut [Node], closed: bool) {
     }
 }
 
+// ── Outlines with the same points in every master ───────────────────────────────────────────────
+
+/// The outlines of one glyph's layers, by layer id.
+type GlyphOutlines = HashMap<String, Outlines>;
+
+/// The stroked paths among `shapes` (every one, or those at `only`), by shape index.
+fn stroked<'a>(shapes: &'a [Shape], only: Option<&[usize]>) -> Vec<(usize, &'a Path)> {
+    shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, sh)| match sh {
+            Shape::Path(p) if is_stroked(p) && only.is_none_or(|o| o.contains(&i)) => Some((i, p)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The stroke outlines of `layers` (one glyph's, side `side`) built together, so that every
+/// layer gets the same paths with the same node types. The layers must have stroked paths at the
+/// same shape indices, none of them a mask. A layer without one (of those in `only`) is left out;
+/// `required` names the layers that must not be.
+fn compatible_outlines(
+    layers: &[&Layer],
+    required: &[String],
+    side: LayerSide,
+    only: Option<&[usize]>,
+    grid: f64,
+    font_quadratic: bool,
+) -> std::result::Result<GlyphOutlines, String> {
+    let shapes: Vec<(&Layer, Vec<(usize, &Path)>)> = layers.iter().map(|l| (*l, stroked(l.parts(side).shapes, only))).collect();
+    let indices = |list: &[(usize, &Path)]| list.iter().map(|(i, _)| *i).collect::<Vec<_>>();
+    let Some(want) = shapes.iter().map(|(_, list)| indices(list)).find(|v| !v.is_empty()) else { return Ok(GlyphOutlines::new()) };
+    for (layer, list) in &shapes {
+        let skipped = list.is_empty() && !required.contains(&layer.id);
+        if !skipped && indices(list) != want {
+            return Err(format!("layer `{}` does not have its stroked paths at the same shapes as the other masters", layer.id));
+        }
+    }
+    let shapes: Vec<_> = shapes.into_iter().filter(|(_, list)| !list.is_empty()).collect();
+    let quadratic = shapes.iter().any(|(l, _)| glyphcraft_model::curve_type::quadratic_curves(l.parts(side).shapes).unwrap_or(font_quadratic));
+    let mut out: GlyphOutlines = shapes.iter().map(|(l, _)| (l.id.clone(), Outlines::new())).collect();
+    for (slot, &i) in want.iter().enumerate() {
+        let paths: Vec<&Path> = shapes.iter().filter_map(|(_, list)| list.get(slot).map(|(_, p)| *p)).collect();
+        // Each piece of a mask would act on its own.
+        if paths.iter().any(|p| p.info.attrs.mask.is_some()) {
+            return Err(format!("shape {i} is a mask: its stroke cannot be expanded keeping the masters compatible"));
+        }
+        let mut beziers = Vec::with_capacity(paths.len());
+        let mut styles = Vec::with_capacity(paths.len());
+        let mut widths = Vec::with_capacity(paths.len());
+        for path in &paths {
+            beziers.push(path.to_bez()?);
+            styles.push(stroke_style(&path.info.attrs)?.ok_or_else(|| format!("shape {i} has no stroke"))?);
+            widths.push(if node_width::has_any(path) { glyphcraft_compile::thickness::knot_widths(path) } else { Vec::new() });
+        }
+        let sources: Vec<StrokeSource> =
+            beziers.iter().zip(&styles).zip(&widths).map(|((path, style), widths)| StrokeSource { path, style: *style, widths }).collect();
+        let built = stroke_outlines_compatible(&sources).map_err(|e| format!("shape {i}: {e}"))?;
+        let expanded = same_point_paths(&built, &paths, grid, quadratic);
+        for ((layer, _), paths) in shapes.iter().zip(expanded) {
+            if let Some(o) = out.get_mut(&layer.id) {
+                o.insert(i, paths);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The builder's contours as model paths, one list per source, with `templates`' attributes minus
+/// the stroke. No node is dropped, however close to its neighbours, so the sources keep the same
+/// ones; points are rounded to `grid`, and with `quadratic` each curve becomes the same number of
+/// quadratic ones in every source.
+fn same_point_paths(built: &[Vec<BezPath>], templates: &[&Path], grid: f64, quadratic: bool) -> Vec<Vec<Path>> {
+    let at = |p: Point| round_point(p, grid);
+    let mut out: Vec<Vec<Path>> = built.iter().map(|_| Vec::new()).collect();
+    let count = built.first().map_or(0, Vec::len);
+    for c in 0..count {
+        let contours: Vec<&[PathEl]> = built.iter().filter_map(|s| s.get(c).map(BezPath::elements)).collect();
+        let mut nodes: Vec<Vec<Node>> = contours.iter().map(|_| Vec::new()).collect();
+        let mut last: Vec<Point> = contours.iter().map(|_| Point::ZERO).collect();
+        let len = contours.first().map_or(0, |c| c.len());
+        for e in 0..len {
+            let cubics: Vec<CubicBez> = contours
+                .iter()
+                .zip(&last)
+                .filter_map(|(els, &p0)| match els.get(e) {
+                    Some(&PathEl::CurveTo(a, b, p)) => Some(CubicBez::new(p0, a, b, p)),
+                    _ => None,
+                })
+                .collect();
+            let splines = if quadratic && !cubics.is_empty() { curves_to_quadratic(&cubics, QUADRATIC_TOLERANCE) } else { None };
+            for (k, ((els, nodes), last)) in contours.iter().zip(nodes.iter_mut()).zip(last.iter_mut()).enumerate() {
+                match els.get(e) {
+                    Some(&PathEl::MoveTo(p)) => *last = p,
+                    Some(&PathEl::LineTo(p)) => {
+                        let q = at(p);
+                        nodes.push(Node::new(q.x, q.y, NodeKind::Line));
+                        *last = p;
+                    }
+                    Some(&PathEl::CurveTo(a, b, p)) => {
+                        let (off, kind) = match splines.as_ref().and_then(|s| s.get(k)) {
+                            Some(quads) => (quads.iter().map(|q| q.p1).collect::<Vec<_>>(), NodeKind::QCurve),
+                            None => (vec![a, b], NodeKind::Curve),
+                        };
+                        for q in off.into_iter().chain([p]).map(at) {
+                            nodes.push(Node::new(q.x, q.y, NodeKind::OffCurve));
+                        }
+                        if let Some(n) = nodes.last_mut() {
+                            n.kind = kind;
+                        }
+                        *last = p;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // A node is smooth only where it is in every source.
+        for n in &mut nodes {
+            mark_smooth(n, true);
+        }
+        let smooth: Vec<bool> = (0..nodes.first().map_or(0, Vec::len)).map(|i| nodes.iter().all(|n| n.get(i).is_some_and(|n| n.smooth))).collect();
+        for ((out, mut nodes), template) in out.iter_mut().zip(nodes).zip(templates) {
+            for (node, smooth) in nodes.iter_mut().zip(&smooth) {
+                node.smooth = *smooth;
+            }
+            let mut path = Path::new(true, nodes);
+            path.info = template.info.clone();
+            clear_stroke(&mut path.info.attrs);
+            path.info.tidy();
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// The outlines `keepCompatible` gives the layers `targets` of `glyph`: built together with the
+/// glyph's master layers.
+fn kept_compatible(
+    font: &Font,
+    glyph: &str,
+    targets: &[String],
+    side: LayerSide,
+    only: Option<&[usize]>,
+    grid: f64,
+    font_quadratic: bool,
+) -> std::result::Result<GlyphOutlines, String> {
+    let Some(g) = font.glyph(glyph) else { return Ok(GlyphOutlines::new()) };
+    let masters: Vec<String> = font.masters.iter().map(|m| m.id.clone()).collect();
+    let layers: Vec<&Layer> = g.layers.iter().filter(|l| targets.contains(&l.id) || masters.contains(&l.id)).collect();
+    // Without a stroke to expand there is nothing to plan; each layer says so itself.
+    if layers.iter().filter(|l| targets.contains(&l.id)).all(|l| stroked(l.parts(side).shapes, only).is_empty()) {
+        return Ok(GlyphOutlines::new());
+    }
+    compatible_outlines(&layers, &masters, side, only, grid, font_quadratic)
+}
+
+/// What Expand Outline for All Masters puts in each master layer of `glyph`: the united outlines,
+/// or, where those differ in points between the layers and the strokes can be built together,
+/// the compatible ones (then `true`).
+fn all_masters_outlines(
+    font: &Font,
+    glyph: &str,
+    masters: &[String],
+    only: Option<&[usize]>,
+    grid: f64,
+    font_quadratic: bool,
+) -> (GlyphOutlines, bool) {
+    let Some(g) = font.glyph(glyph) else { return (GlyphOutlines::new(), false) };
+    let layers: Vec<&Layer> = g.layers.iter().filter(|l| masters.contains(&l.id)).collect();
+    // A layer that fails is left to report its error when it is expanded.
+    let united: GlyphOutlines = layers
+        .iter()
+        .filter_map(|l| united_outlines(l.parts(LayerSide::Foreground).shapes, only, grid, font_quadratic).ok().map(|o| (l.id.clone(), o)))
+        .filter(|(_, o)| !o.is_empty())
+        .collect();
+    let points = |o: &Outlines| {
+        let mut list: Vec<_> = o
+            .iter()
+            .map(|(i, paths)| (*i, paths.iter().map(|p| (p.closed, p.nodes.iter().map(|n| n.kind).collect::<Vec<_>>())).collect::<Vec<_>>()))
+            .collect();
+        list.sort_by_key(|(i, _)| *i);
+        list
+    };
+    let mut all = united.values().map(points);
+    let first = all.next();
+    if all.all(|p| Some(p) == first) {
+        return (united, false);
+    }
+    let layers: Vec<&Layer> = layers.into_iter().filter(|l| united.contains_key(&l.id)).collect();
+    match compatible_outlines(&layers, &[], LayerSide::Foreground, only, grid, font_quadratic) {
+        Ok(built) => (built, true),
+        Err(_) => (united, false),
+    }
+}
+
 fn bad_for(command: &'static str) -> impl Fn(String) -> EngineError {
     move |message| EngineError::BadParams { command: command.into(), message }
 }
@@ -581,15 +799,28 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
     let font = s.font()?;
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
+    let keep = p.bool_or("keepCompatible", false)?;
     if p.get("glyphs").is_some() {
         if let Some(k) = ["shapes", "side"].iter().find(|k| p.get(k).is_some()) {
             return Err(p.bad(format!("`{k}` goes with one `glyph`; with `glyphs` every stroked path is expanded")));
         }
         let sc = scope(&p, font)?;
+        let mut plans: HashMap<String, std::result::Result<GlyphOutlines, String>> = HashMap::new();
+        if keep {
+            for name in &sc.glyphs {
+                crate::work::check()?;
+                plans.insert(name.clone(), kept_compatible(font, name, &sc.layers, LayerSide::Foreground, None, step, font_quadratic));
+            }
+        }
         let (out, done) = s.edit("Expand Outline", |font| {
             let mut done = Renumbered::default();
             let out = each_layer(font, &sc, ID, |name, layer| {
-                Ok(match expand_side(layer, LayerSide::Foreground, None, step, font_quadratic, name, &mut done) {
+                let ready = match plans.get(name) {
+                    Some(Err(e)) => return Ok(Some(e.clone())),
+                    Some(Ok(plan)) => plan.get(&layer.id),
+                    None => None,
+                };
+                Ok(match expand_side(layer, LayerSide::Foreground, None, step, font_quadratic, ready, name, &mut done) {
                     Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
                     Ok(_) => None,
                     Err(e) => Some(e),
@@ -606,10 +837,22 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
     }
     let only = (!t.shapes.is_empty()).then(|| t.shapes.clone());
     let bad = bad_for(ID);
+    let plan = if keep {
+        let font = s.font()?;
+        let id = t.layer_id(font)?;
+        // An index that is not a stroked path of the addressed layer is reported as such.
+        if let Some(layer) = font.glyph(&t.glyph).and_then(|g| g.layers.iter().find(|l| l.id == id)) {
+            united_outlines(layer.parts(t.side).shapes, only.as_deref(), step, font_quadratic).map_err(&bad)?;
+        }
+        Some(kept_compatible(font, &t.glyph, std::slice::from_ref(&id), t.side, only.as_deref(), step, font_quadratic).map_err(&bad)?)
+    } else {
+        None
+    };
     let (new, done) = s.edit("Expand Outline", |font| {
         let mut done = Renumbered::default();
         let new = t.edit_layer(font, |layer| {
-            let new = expand_side(layer, t.side, only.as_deref(), step, font_quadratic, &t.glyph, &mut done).map_err(&bad)?;
+            let ready = plan.as_ref().and_then(|p| p.get(&layer.id));
+            let new = expand_side(layer, t.side, only.as_deref(), step, font_quadratic, ready, &t.glyph, &mut done).map_err(&bad)?;
             if new.is_empty() {
                 return Err(bad("the layer has no stroked path".into()));
             }
@@ -640,21 +883,39 @@ fn expand_outline_all_masters(s: &mut Session, value: &Value) -> Result<Value> {
         Some(_) if !sc.single => return Err(p.bad("`shapes` goes with one `glyph`")),
         Some(_) => Some(Targets::parse(&p)?.shapes),
     };
-    let (out, done) = s.edit("Expand Outline for All Masters", |font| {
+    let mut plans: HashMap<String, (GlyphOutlines, bool)> = HashMap::new();
+    for name in &sc.glyphs {
+        crate::work::check()?;
+        plans.insert(name.clone(), all_masters_outlines(font, name, &sc.layers, only.as_deref(), step, font_quadratic));
+    }
+    let (out, compatible, done) = s.edit("Expand Outline for All Masters", |font| {
         let mut done = Renumbered::default();
+        let mut compatible = Vec::new();
         let out = each_layer(font, &sc, ID, |name, layer| {
-            Ok(match expand_side(layer, LayerSide::Foreground, only.as_deref(), step, font_quadratic, name, &mut done) {
+            let plan = plans.get(name);
+            let ready = plan.and_then(|(p, _)| p.get(&layer.id));
+            let expanded = expand_side(layer, LayerSide::Foreground, only.as_deref(), step, font_quadratic, ready, name, &mut done);
+            Ok(match expanded {
                 Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
-                Ok(_) => None,
+                Ok(_) => {
+                    if ready.is_some() && plan.is_some_and(|(_, c)| *c) {
+                        compatible.push(json!({"glyph": name, "layer": layer.id}));
+                    }
+                    None
+                }
                 Err(e) => Some(e),
             })
         })?;
-        Ok((out, done))
+        Ok((out, compatible, done))
     })?;
     s.hints_renumbered(done);
     if sc.single && out.glyphs.is_empty() {
         let reasons: Vec<String> = out.skipped.iter().filter_map(|v| v.get("reason").and_then(Value::as_str)).map(str::to_string).collect();
         return Err(p.bad(format!("no master layer has a stroked path to expand ({})", reasons.join("; "))));
     }
-    Ok(out.to_json())
+    let mut reply = out.to_json();
+    if let Some(o) = reply.as_object_mut() {
+        o.insert("compatible".into(), Value::Array(compatible));
+    }
+    Ok(reply)
 }

@@ -54,6 +54,7 @@ mod reference_tests;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
+mod stroke_compatible;
 mod stroker;
 pub mod tension;
 pub mod thickness;
@@ -88,6 +89,7 @@ pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,
 };
+pub use stroke_compatible::{MAX_SPLITS, MAX_STROKE_SOURCE_SEGMENTS, MAX_STROKE_SOURCES, StrokeSource, stroke_outlines_compatible};
 pub use tidy::{MAX_STRAIGHTEN, TIDY_TOLERANCE, tidy_up, tidy_up_straightening};
 
 /// Largest coordinate magnitude, in font units, an operation accepts. Equal to the model's limit.

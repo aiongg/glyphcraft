@@ -467,3 +467,102 @@ fn saving_names_the_path_data_a_format_drops() {
     assert!(ufo.contains("the paths' contour names (1)"), "{ufo}");
     assert!(!ufo.contains("axis-aligned") && !ufo.contains("intersecting") && !ufo.contains(unnamed), "{ufo}");
 }
+
+/// `A` with a stroked open path in two masters, with round joins: it bends in `m01` and runs
+/// straight in `m02`, so the united outline of one has an arc and that of the other has none.
+fn bending_masters() -> Session {
+    let mut s = two_masters();
+    s.edit("bend", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for (layer, rise) in g.layers.iter_mut().zip([80.0, 0.0]) {
+            let Some(Shape::Path(p)) = layer.shapes.first_mut() else { panic!("not a path") };
+            p.nodes.push(Node::new(200.0, rise, NodeKind::Line));
+            p.info.attrs.line_join = Some(1);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The closedness and node types of a layer's paths.
+fn points(l: &Layer) -> Vec<(bool, Vec<NodeKind>)> {
+    l.shapes.iter().filter_map(|sh| if let Shape::Path(p) = sh { Some((p.closed, p.nodes.iter().map(|n| n.kind).collect())) } else { None }).collect()
+}
+
+fn covered(l: &Layer) -> Vec<BezPath> {
+    let pieces: Vec<BezPath> = l
+        .shapes
+        .iter()
+        .filter_map(|sh| if let Shape::Path(p) = sh { Some(p.to_bez().unwrap()) } else { None })
+        .filter(|p| p.area().abs() > 1e-9)
+        .collect();
+    glyphcraft_pathops::union(&pieces).unwrap()
+}
+
+#[test]
+fn expand_outline_for_all_masters_keeps_differing_masters_compatible() {
+    let mut s = bending_masters();
+    let drawn: Vec<f64> = ["m01", "m02"].iter().map(|id| area(&layer_outline(s.font().unwrap(), &layer(&s, "A", id)).unwrap())).collect();
+    let r = run(&mut s, "path.expandOutlineForAllMasters", json!({"glyph": "A"}));
+    assert_eq!(r["compatible"], json!([{"glyph": "A", "layer": "m01"}, {"glyph": "A", "layer": "m02"}]));
+    let (a, b) = (layer(&s, "A", "m01"), layer(&s, "A", "m02"));
+    assert!(a.shapes.len() > 1, "one path for each segment and corner");
+    assert_eq!(points(&a), points(&b));
+    for (l, want) in [(&a, drawn[0]), (&b, drawn[1])] {
+        let got = area(&covered(l));
+        assert!((got - want).abs() <= 0.01 * want, "{got} against {want}");
+    }
+
+    // Masters whose united outlines already agree stay united.
+    let mut s = two_masters();
+    let r = run(&mut s, "path.expandOutlineForAllMasters", json!({"glyph": "A"}));
+    assert_eq!(r["compatible"], json!([]));
+    assert_eq!(layer(&s, "A", "m01").shapes.len(), 1);
+}
+
+#[test]
+fn expand_outline_keep_compatible_on_one_layer_matches_the_other_masters() {
+    let mut s = bending_masters();
+    run(&mut s, "path.expandOutline", json!({"glyph": "A", "keepCompatible": true}));
+    let a = layer(&s, "A", "m01");
+    // The first master has no stroke left to plan the second one with.
+    assert!(s.execute("path.expandOutline", &json!({"glyph": "A", "layer": "m02", "keepCompatible": true})).is_err());
+    run(&mut s, "edit.undo", json!({}));
+
+    run(&mut s, "path.expandOutline", json!({"glyphs": ["A"], "layers": ["m01", "m02"], "keepCompatible": true}));
+    assert_eq!(layer(&s, "A", "m01").shapes, a.shapes);
+    assert_eq!(points(&a), points(&layer(&s, "A", "m02")));
+}
+
+#[test]
+fn keep_compatible_refuses_masks_and_strokes_on_some_masters_only() {
+    let mut s = bending_masters();
+    s.edit("mask", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for layer in &mut g.layers {
+            let Some(Shape::Path(p)) = layer.shapes.first_mut() else { panic!("not a path") };
+            p.info.attrs.mask = Some(1);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let before = layer(&s, "A", "m01").shapes;
+    assert!(s.execute("path.expandOutline", &json!({"glyph": "A", "keepCompatible": true})).is_err());
+    assert_eq!(layer(&s, "A", "m01").shapes, before);
+    // Without it, and in the all-masters form, the united outlines are written as before.
+    let r = run(&mut s, "path.expandOutlineForAllMasters", json!({"glyph": "A"}));
+    assert_eq!(r["compatible"], json!([]));
+
+    let mut s = bending_masters();
+    s.edit("one master", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let Some(Shape::Path(p)) = g.layers.last_mut().unwrap().shapes.first_mut() else { panic!("not a path") };
+        p.info.attrs.stroke_width = None;
+        Ok(())
+    })
+    .unwrap();
+    assert!(s.execute("path.expandOutline", &json!({"glyph": "A", "keepCompatible": true})).is_err());
+    let r = run(&mut s, "path.expandOutline", json!({"glyphs": ["A"], "keepCompatible": true}));
+    assert_eq!((r["glyphs"].clone(), r["skipped"].as_array().unwrap().len()), (json!([]), 1));
+}
