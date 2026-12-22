@@ -38,6 +38,8 @@ Appears at launch when no document is open, and on demand from Window › Start 
 - File › New from Glyph Sets… opens the same chooser at any time and restores the previous
   selection of scripts and sets.
 - Headless: `file.newFromGlyphSets {scripts: [{script, glyphSets?}]}` skips the chooser.
+- A chooser starts from the `picks` of `glyphData.glyphSets`: the last picks, without scripts and
+  sets that no longer exist, else Latin with its default sets.
 
 ### New, Save, Save As
 
