@@ -6,7 +6,7 @@
 //! | Command | What it does |
 //! |---|---|
 //! | `autometer.measure` | the stems of a layer side (components included) with their widths and how they compare with the master's stem values, the counters between neighbouring stems, the angles at sharp nodes |
-//! | `autometer.quickMeasure` | the distance across the outline at a point: from the nearest segment through the point to the segment opposite, or along one axis |
+//! | `autometer.quickMeasure` | the distance across the outline at a point: from the nearest segment through the point to the segment opposite, or along one axis; from a guide or metric line at a point to the nearest segments on each side; from an anchor to the metric lines and sidebearings |
 //! | `autometer.setStemWidth` | moves the nodes of one measured stem so it gets a new width |
 //! | `font.recalculateMeasurements` | measures heights, overshoots and the first two stem values of each direction from the outlines of each master and writes them into the master |
 //!
@@ -17,14 +17,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveNearest, PathSeg, Point, Shape as _, Vec2};
-use glyphcraft_model::{Font, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric};
+use glyphcraft_model::{Font, LayerParts, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, MetricValue, Node, Shape, metric, shown_metrics};
 use glyphcraft_pathops::stem_filters::{MAX_FILTER_STEM, MIN_STEM_WIDTH};
 use glyphcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems};
 use serde_json::{Map, Value, json};
 
 use super::common::{grid, in_range};
 use super::*;
-use crate::params::{Params, TargetKind, Targets, kind};
+use crate::params::{GuideScope, Params, TargetKind, Targets, kind};
 
 /// Narrowest and widest stem the auto-meter labels by default, in font units.
 pub const DEFAULT_MIN_WIDTH: f64 = 20.0;
@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Quick Measurement",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", at: [x, y], axis?: \"horizontal\" | \"vertical\"} the distance across the layer side's outline (components included) at a point: without `axis`, from the nearest point of the outline through `at` to the next segment beyond; with `axis`, between the nearest crossings of the outline on both sides of `at` along that axis. Refused when nothing lies on the other side → {from: [x, y], to: [x, y], distance, dx, dy}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", at?: [x, y], axis?: \"horizontal\" | \"vertical\", guide?: {scope: \"local\" | \"global\", index}, metric?: kind | name, anchor?: name} the distance across the layer side's outline (components included) at a point `at`: without `axis`, from the nearest point of the outline through `at` to the next segment beyond; with `axis`, between the nearest crossings of the outline on both sides of `at` along that axis. Refused when nothing lies on the other side → {from: [x, y], to: [x, y], distance, dx, dy}. With `guide` or `metric` (a metric line of the master as Edit View shows it for the glyph, by kind such as \"x-height\" or by name), `at` is the pointer, taken to the nearest point of the line: the distances from there, square to the line, to the nearest segment on each side; `left` is on the left of the line's direction, so above a metric line. Refused when no segment lies on either side → {at: [x, y], left?: {to: [x, y], distance, dx, dy}, right?: {…}}. With `anchor` (no `at`): the anchor's distances to the sidebearings and to each metric line, positive when the anchor is above it → {anchor, at: [x, y], lsb, rsb, metrics: [{kind, name?, y, distance}]}",
             has_doc,
             quick_measure
         )
@@ -484,16 +484,18 @@ fn quick_measure(s: &mut Session, v: &Value) -> Result<Value> {
     if t.has_lists() {
         return Err(p.bad("takes no target lists: it measures the whole layer"));
     }
-    let at = {
-        let bad = |found: &Value| p.bad(format!("`at` must be [x, y] with finite numbers within ±{MAX_COORDINATE}, got {}", kind(found)));
-        let v = p.get("at").ok_or_else(|| p.bad("`at` is required"))?;
-        let coord = |c: &Value| c.as_f64().filter(|n| n.is_finite() && n.abs() <= MAX_COORDINATE);
-        match v.as_array().map(Vec::as_slice) {
-            Some([x, y]) => match (coord(x), coord(y)) {
-                (Some(x), Some(y)) => Point::new(x, y),
-                _ => return Err(bad(v)),
-            },
-            _ => return Err(bad(v)),
+    let at = match p.get("at") {
+        None => None,
+        Some(v) => {
+            let bad = || p.bad(format!("`at` must be [x, y] with finite numbers within ±{MAX_COORDINATE}, got {}", kind(v)));
+            let coord = |c: &Value| c.as_f64().filter(|n| n.is_finite() && n.abs() <= MAX_COORDINATE);
+            match v.as_array().map(Vec::as_slice) {
+                Some([x, y]) => match (coord(x), coord(y)) {
+                    (Some(x), Some(y)) => Some(Point::new(x, y)),
+                    _ => return Err(bad()),
+                },
+                _ => return Err(bad()),
+            }
         }
     };
     let axis = match p.opt_str("axis")? {
@@ -502,9 +504,111 @@ fn quick_measure(s: &mut Session, v: &Value) -> Result<Value> {
         Some("vertical") => Some(Vec2::new(0.0, 1.0)),
         Some(other) => return Err(p.bad(format!("`axis` must be \"horizontal\" or \"vertical\", got \"{other}\""))),
     };
+    let guide = if p.get("guide").is_some() { Some(super::guide::guide_ref(&p, "guide")?) } else { None };
+    let metric_line = p.opt_str("metric")?.map(str::to_string);
+    let anchor = p.opt_str("anchor")?.map(str::to_string);
+    let from_item = usize::from(guide.is_some()) + usize::from(metric_line.is_some()) + usize::from(anchor.is_some());
+    if from_item > 1 {
+        return Err(p.bad("give at most one of `guide`, `metric` and `anchor`"));
+    }
+    if from_item == 1 && axis.is_some() {
+        return Err(p.bad("`axis` applies only to a measurement across the outline, not with `guide`, `metric` or `anchor`"));
+    }
+    let data = if metric_line.is_some() || anchor.is_some() { Some(s.glyph_data()?) } else { None };
     let font = s.font()?;
     let r = t.resolve(font)?;
-    quick_measure_parts(font, &r.layer.master, &r.parts, at, axis).map_err(|e| p.bad(e))
+    let metrics = || {
+        shown_metrics::shown_metrics(font, r.master, r.glyph, data.as_deref())
+            .into_iter()
+            .filter(|m| m.filter.is_none() && m.y.is_finite())
+            .collect::<Vec<_>>()
+    };
+    if let Some(name) = anchor {
+        if at.is_some() {
+            return Err(p.bad("`at` is not used with `anchor`: the anchor is the point measured from"));
+        }
+        let a = r.parts.anchors.iter().find(|a| a.name == name).ok_or_else(|| p.bad(format!("the layer has no anchor `{name}`")))?;
+        return anchor_measure(a, r.parts.width, &metrics()).map_err(|e| p.bad(e));
+    }
+    let at = at.ok_or_else(|| p.bad("`at` is required"))?;
+    let line = if let Some(g) = guide {
+        let found = match g.scope {
+            GuideScope::Local => r.parts.guides.get(g.index),
+            GuideScope::Global => r.master.guides.get(g.index),
+        };
+        let found = found.ok_or_else(|| p.bad(format!("{} guide {} does not resolve", g.scope.as_str(), g.index)))?;
+        let knob = Point::new(glyphcraft_model::guide_follow::placed_x(found, r.parts.width), found.y);
+        let a = found.angle.to_radians();
+        Some((knob, Vec2::new(a.cos(), a.sin())))
+    } else if let Some(name) = metric_line {
+        let shown = metrics();
+        let m = shown
+            .iter()
+            .find(|m| m.name.as_deref() == Some(name.as_str()))
+            .or_else(|| shown.iter().find(|m| m.kind == name && m.name.is_none()))
+            .ok_or_else(|| p.bad(format!("the master shows no metric line `{name}` for this glyph")))?;
+        Some((Point::new(0.0, m.y), Vec2::new(1.0, 0.0)))
+    } else {
+        None
+    };
+    match line {
+        Some((origin, dir)) => line_measure(font, &r.layer.master, &r.parts, origin, dir, at).map_err(|e| p.bad(e)),
+        None => quick_measure_parts(font, &r.layer.master, &r.parts, at, axis).map_err(|e| p.bad(e)),
+    }
+}
+
+/// One measured span as `autometer.quickMeasure` reports it.
+fn span(from: Point, to: Point) -> Value {
+    let d = to - from;
+    json!({"to": pt(to), "distance": round2(d.hypot()), "dx": round2(d.x), "dy": round2(d.y)})
+}
+
+/// The distances from the line through `origin` along the unit vector `dir` (a guide or metric
+/// line), at the point of the line nearest to `at`, square to the line to the nearest segment of
+/// the layer side's outline on each side.
+fn line_measure(font: &Font, master: &str, parts: &LayerParts, origin: Point, dir: Vec2, at: Point) -> std::result::Result<Value, String> {
+    let len = dir.hypot();
+    if !(len.is_finite() && len > 0.0 && origin.x.is_finite() && origin.y.is_finite()) {
+        return Err("the line has no usable place or direction".into());
+    }
+    let dir = dir / len;
+    let on = origin + dir * (at - origin).dot(dir);
+    if !(on.x.is_finite() && on.y.is_finite()) {
+        return Err("`at` does not fall on the line".into());
+    }
+    let outline = side_outline(font, parts, master)?;
+    let left = Vec2::new(-dir.y, dir.x);
+    let mut out = Map::new();
+    out.insert("at".into(), pt(on));
+    for (key, n) in [("left", left), ("right", -left)] {
+        if let Some(d) = first_hit(&outline, on, n) {
+            out.insert(key.into(), span(on, on + n * d));
+        }
+    }
+    if out.len() == 1 {
+        return Err("no segment of the outline lies on either side of the line there".into());
+    }
+    Ok(Value::Object(out))
+}
+
+/// An anchor's distances to the sidebearings of a layer `width` wide and to the metric lines.
+fn anchor_measure(a: &glyphcraft_model::Anchor, width: f64, metrics: &[shown_metrics::ShownMetric]) -> std::result::Result<Value, String> {
+    if !(a.x.is_finite() && a.y.is_finite() && width.is_finite()) {
+        return Err(format!("the anchor `{}` has no usable position", a.name));
+    }
+    let mut lines: Vec<&shown_metrics::ShownMetric> = metrics.iter().collect();
+    lines.sort_by(|x, y| x.y.total_cmp(&y.y));
+    let list: Vec<Value> = lines
+        .iter()
+        .map(|m| {
+            let mut v = json!({"kind": m.kind, "y": round2(m.y), "distance": round2(a.y - m.y)});
+            if let (Some(name), Some(o)) = (&m.name, v.as_object_mut()) {
+                o.insert("name".into(), json!(name));
+            }
+            v
+        })
+        .collect();
+    Ok(json!({"anchor": a.name, "at": pt(Point::new(a.x, a.y)), "lsb": round2(a.x), "rsb": round2(width - a.x), "metrics": list}))
 }
 
 /// What `autometer.quickMeasure` returns for one layer side (`parts`) of a layer on the master

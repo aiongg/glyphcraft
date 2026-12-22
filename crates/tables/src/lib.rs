@@ -42,6 +42,7 @@
 //! | [`variations`], [`variations_model`] | variation utilities | M12.33, M12.34 |
 //! | [`patch`] | table patches for audit fixes | M12.61 |
 //! | [`embedded_bitmaps`] | `EBDT` and `EBLC` from the model's strikes, bitmap-only fonts | M13.55c |
+//! | [`freeze`] | feature freezing into `cmap` | H10.cli.1 |
 #![forbid(unsafe_code)]
 
 pub mod collection;
@@ -55,9 +56,11 @@ mod error;
 pub mod fea_write;
 pub mod features;
 pub mod fontdame;
+pub mod freeze;
 pub mod goadb;
 pub mod instance;
 pub mod interpolate_layout;
+mod keyed;
 mod layout_budget;
 pub mod layout_install;
 pub mod layout_rules;

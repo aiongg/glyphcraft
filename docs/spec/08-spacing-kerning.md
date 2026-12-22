@@ -321,6 +321,13 @@ Maintenance (actions menu, `kerningWindow.actionsMenu`):
     is the same;
   - may need several runs. Example: T–m with T in right group T and m in left group n becomes
     @T–m, then @T–@n; an existing T–ň with a different value stays as an exception.
+- Headless helpers for a window: a value typed for several rows goes to `kerning.setPairs` as
+  `text` (`5` and `=-10` set, `+10` and `-10` add, `*0.9` multiplies); `kerning.rowActions`
+  says which row-menu items apply; `kerning.batchPlan` turns a batch dialog's source and
+  settings into the command's parameters (at most 20,000 pairs, then `capped`), and
+  `kerning.verticalCounts` gives the pairs Vertical Kerning from Horizontal deletes. Previews
+  (`apply: false`) of Auto Kern, Kern to Distance and Remove Pairs list their changes as
+  `rows: [{left, right, master, gap, now, new, classValue}]`.
 
 ### 3.9 Kerning in feature code
 

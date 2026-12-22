@@ -84,6 +84,12 @@ pub struct Scene<'a> {
     pub suggest: crate::suggestions::Suggest,
     /// The interpolation paths the Higher-Order Interpolation tool edits, resolved by the caller while it is the tool.
     pub hoi: Option<crate::hoi::HoiMarks>,
+    /// The edited side's placed image, resolved by the caller ([`crate::handles`]).
+    pub image: Option<crate::handles::SceneImage>,
+    /// The draggable compatibility line ends while the Master Compatibility view shows, resolved by the caller.
+    pub compat_ends: Vec<crate::handles::CompatEnd>,
+    /// The TrueType instructions' badges while the Instructor is the tool, resolved by the caller.
+    pub tt_badges: Vec<crate::handles::TtBadge>,
     components: Vec<ComponentGeom>,
     component_points: usize,
     /// The document's font; `None` for a bare layer.
@@ -114,6 +120,9 @@ impl<'a> Scene<'a> {
             extra_nodes: Vec::new(),
             suggest: crate::suggestions::Suggest::default(),
             hoi: None,
+            image: None,
+            compat_ends: Vec::new(),
+            tt_badges: Vec::new(),
             component_points: 0,
             font: None,
         }

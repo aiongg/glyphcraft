@@ -65,8 +65,11 @@ tab text and start editing it). Offset edits do nothing while the component is a
   is selected; the glyph part is M5.
 - The reference point starts at bottom left. The lock between width and height
   (`infoBox.setSizeLock`) starts open.
-- Width and height edits run `transform.scale` about the reference point. A handle's dX, dY and
-  length place the handle relative to its node through `selection.setPosition`.
+- Width and height edits run `selection.setBoxSize`, which scales about the reference point with
+  `transform.scale`; with the lock closed the other side follows. A handle's dX, dY and length run
+  `selection.setHandleVector`, which places the handle relative to its node through
+  `selection.setPosition`; a length keeps the handle's direction. A side of size 0, or a length on
+  a handle that lies on its node, is refused.
 - Every number field of the Palette, the Info box and the bottom bar follows the rules above.
   Clicking a field selects its text. Up and Down commit at once. A field left with its text
   unchanged commits nothing, so tabbing through fields adds no undo step.
@@ -206,7 +209,19 @@ index. Commands: `editView.insertText`, `editView.setText`, `editView.getText`,
 `editView.setCursor`, `editView.moveCursor`, `editView.delete`. They are engine commands on a
 text session per tab (`crates/engine/src/text_session.rs`), keyed by a `tab` id the caller
 chooses, so CLI and MCP can type, move the cursor and read the laid-out line without a window;
-the window runs the same commands on its live tab's text. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
+the window runs the same commands on its live tab's text. `editView.layout` answers with what
+the window draws around the text (item places and layers, kerned gaps, selection boxes, cursor,
+metrics labels, measurement line, group members) and `editView.hit` with where a click lands
+(cursor index, item under the point); both lay out at `appearance.textViewWidth`.
+`editView.pointer` and `editView.key` run the Text tool itself on a tab: clicks, drags,
+Shift-clicks, double-clicks and the measurement-line drag, and typing, deleting, arrows by
+writing direction and the spacing and kerning shortcuts of text mode.
+`editView.copyText` and `editView.pasteText` move a tab's selection to and from clipboard text
+(`/name` for a glyph without a character); `editView.setFeature`, `editView.clearTabFeatures`,
+`editView.setTabLocalizedForms` and the query `editView.featureList` are the Features menu for a
+tab's text session, which editView.layout then shapes; `editView.showPairInTab` is Show Pair in
+Edit View on a tab. The window's own ids for these (`editView.toggleFeature`,
+`kerning.showPairInEditView`) act on its tabs until it is replaced. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
 and OS text services are platform features.
 
 **Find glyphs** (`edit.find`, Cmd+F; panel `editView.findGlyphs`; query `glyph.search`):
@@ -537,8 +552,9 @@ the active Edit View tab and is blank otherwise.
     **Answered for M11 (format, ours):** the crop is stored as origin and size, taken in image
     pixels from the bottom-left corner; layer bounds are 0 to the advance width by descender to
     ascender; a layer holds one image (Add Image replaces it), and the version 4 format's image
-    shapes are read, drawn and kept; PNG, JPEG and TIFF are decoded on every platform, PDF and
-    PSD kept as references (guesses on the image rows; M11 plan § 7, question 3).
+    shapes are read, drawn and kept; PNG, JPEG, TIFF and PSD (its merged image) are decoded on
+    every platform, PDF drawn through `glyphcraft-io-pdf`, SVG kept as a reference (guesses on the
+    image rows; M11 plan § 7, question 3; PSD added in H10.img.1).
 13. Preview blur range and unit; which custom parameters the instance preview honours.
     **Answered for M5 (our decision):** blur from 0 to 10 screen points of radius
     (`preview.setBlur`). Instance parameters wait for M9, when instances are interpolated.

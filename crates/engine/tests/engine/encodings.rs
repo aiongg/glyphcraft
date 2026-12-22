@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::cmd::encodings::{NameSource, PlannedRename, compare_documents, preview_renames, resolve_documents};
+use glyphcraft_engine::cmd::encodings::{
+    NameSource, PlannedRename, Slot, compare_documents, parse_encoding, parse_namelist, preview_renames, resolve_documents, slot_names,
+};
+use glyphcraft_engine::file_access::{AutomationRoots, confine};
 use glyphcraft_engine::model::{Alignment, Component, ComponentInfo, ComponentInfoBox, Font, Glyph, Layer, Shape};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
@@ -180,4 +183,161 @@ fn renaming_by_name_list_follows_the_first_code_point_only() {
     let r = run(&mut s, "font.renameGlyphsByNamelist", json!({"namelist": file, "glyphs": ["twin", "second"]}));
     assert_eq!(r["renamed"], json!([{"from": "second", "to": "Gamma"}]), "{r}");
     let _ = std::fs::remove_file(&file);
+}
+
+/// A path in the system's temporary folder, unique to the test; the file does not exist yet.
+fn temp_file(test: &str, ext: &str) -> PathBuf {
+    std::env::temp_dir().join(format!("glyphcraft-encodings-{}-{test}.{ext}", std::process::id()))
+}
+
+#[test]
+fn an_exported_encoding_file_reads_back_as_the_same_slots() {
+    let path = temp_file("enc-roundtrip", "enc");
+    let mut s = built();
+    let r = run(&mut s, "file.exportEncodingFile", json!({"path": path, "name": "My; Set"}));
+    let count = s.font().unwrap().glyphs.len();
+    assert_eq!(r["slots"], json!(count), "{r}");
+    assert_eq!(r["skippedCount"], json!(0), "{r}");
+    let enc = parse_encoding(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(enc.title.as_deref(), Some("My  Set"), "a `;` in the title is blanked");
+    let data = s.glyph_data().unwrap();
+    let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
+    let slots: Vec<String> = slot_names(s.font().unwrap(), &data, &enc).into_iter().map(Option::unwrap).collect();
+    assert_eq!(slots, names, "slots follow the font's glyph order");
+    assert!(enc.slots.iter().all(|slot| matches!(slot, Some(Slot::Name(_)))));
+
+    // A selection gives the slots in the order asked for.
+    run(&mut s, "file.exportEncodingFile", json!({"path": path, "glyphs": ["B", "A.sc", "A"]}));
+    let enc = parse_encoding(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(enc.title.as_deref(), Some("Untitled"), "the family name is the default title");
+    assert_eq!(enc.slots, vec![Some(Slot::Name("B".into())), Some(Slot::Name("A.sc".into())), Some(Slot::Name("A".into()))]);
+    assert!(s.execute("file.exportEncodingFile", &json!({"path": path, "glyphs": ["nothing"]})).is_err());
+    assert!(s.execute("file.exportEncodingFile", &json!({"path": path, "glyphs": []})).is_err(), "no slot to write");
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn an_encoding_file_leaves_out_names_its_reader_would_take_for_numbers() {
+    let path = temp_file("enc-skipped", "enc");
+    let mut s = Session::with_document();
+    s.edit("add", |f| {
+        for name in ["123", "0x41", "fine"] {
+            let mut g = Glyph::new(name);
+            g.layers.push(Layer::new("m01", 500.0));
+            f.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let total = s.font().unwrap().glyphs.len();
+    let r = run(&mut s, "file.exportEncodingFile", json!({"path": path}));
+    assert_eq!(r["skipped"], json!(["123", "0x41"]), "{r}");
+    assert_eq!(r["slots"], json!(total - 2), "{r}");
+    let enc = parse_encoding(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(enc.filled(), total - 2, "slots stay consecutive");
+    assert!(enc.slots.contains(&Some(Slot::Name("fine".into()))));
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn an_exported_name_list_reads_back_as_the_fonts_code_point_names() {
+    let path = temp_file("namelist-roundtrip", "nam");
+    let mut s = built();
+    s.edit("add", |f| {
+        // A later glyph with U+0041 as its second code point does not take the name; its other code points are named.
+        let mut dup = Glyph::new("A.alt");
+        dup.unicodes = vec![0xE100, 0x41, 0xE101];
+        dup.layers.push(Layer::new("m01", 500.0));
+        f.glyphs.push(dup);
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.exportNamelist", json!({"path": path}));
+    let list = parse_namelist(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(list.title.as_deref(), Some("Untitled"));
+    let mut expected = std::collections::BTreeMap::new();
+    for g in s.font().unwrap().glyphs.iter() {
+        for cp in &g.unicodes {
+            expected.entry(*cp).or_insert_with(|| g.name.clone());
+        }
+    }
+    assert!(expected.len() > 26, "the default font encodes its letters");
+    assert_eq!(list.names, expected);
+    assert_eq!(list.names.get(&0x41).map(String::as_str), Some("A"));
+    assert_eq!(list.names.get(&0xE100).map(String::as_str), Some("A.alt"));
+    assert_eq!(r["names"], json!(expected.len()), "{r}");
+    assert!(list.bare.is_empty(), "unencoded glyphs are written only on request");
+
+    run(&mut s, "font.exportNamelist", json!({"path": path, "unencoded": true}));
+    let list = parse_namelist(&std::fs::read(&path).unwrap()).unwrap();
+    assert!(list.bare.contains(&"A.sc".to_string()), "{:?}", list.bare);
+    assert_eq!(list.names, expected);
+
+    // The exported list renames nothing in the font it came from.
+    let before = s.font().unwrap().clone();
+    let r = run(&mut s, "font.renameGlyphsByNamelist", json!({"namelist": path}));
+    assert_eq!(r["renamed"], json!([]), "{r}");
+    assert_eq!(*s.font().unwrap(), before);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn exports_are_refused_outside_the_write_root() {
+    let base = temp_file("write-root", "d");
+    let inside = base.join("in");
+    std::fs::create_dir_all(&inside).unwrap();
+    let roots = AutomationRoots::new(Some(&inside), Some(&inside)).unwrap().unwrap();
+    let mut s = built();
+    for (command, name) in [("file.exportEncodingFile", "set.enc"), ("font.exportNamelist", "set.nam")] {
+        let outside = base.join(name);
+        let e = confine(Some(&roots), || s.execute(command, &json!({"path": outside}))).unwrap_err().to_string();
+        assert!(e.contains("outside the write root"), "{command}: {e}");
+        assert!(!outside.exists(), "{command} wrote outside the root");
+        let inner = inside.join(name);
+        confine(Some(&roots), || s.execute(command, &json!({"path": inner}))).unwrap();
+        assert!(inner.exists(), "{command} writes inside the root");
+    }
+    std::fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn bare_names_create_empty_unencoded_glyphs_in_one_undo_step() {
+    let mut s = built();
+    let before = s.font().unwrap().clone();
+    let masters = before.masters.len();
+
+    // Without createMissing a list of bare names is no name list.
+    let e = s.execute("font.renameGlyphsByNamelist", &json!({"text": "Zeta\n"})).unwrap_err().to_string();
+    assert!(e.contains("names no code points"), "{e}");
+
+    let r = run(&mut s, "font.renameGlyphsByNamelist", json!({"text": "Zeta\nA\n# a comment\nEta.alt\nZeta\n", "createMissing": true}));
+    assert_eq!(r["created"], json!(["Zeta", "Eta.alt"]), "an existing or repeated name is not created: {r}");
+    assert_eq!(r["renamed"], json!([]), "{r}");
+    let font = s.font().unwrap();
+    for name in ["Zeta", "Eta.alt"] {
+        let g = font.glyph(name).unwrap();
+        assert!(g.unicodes.is_empty(), "{name} has no code point");
+        assert_eq!(g.layers.len(), masters, "{name} has a layer for every master");
+        assert!(g.layers.iter().all(|l| l.shapes.is_empty()), "{name} is empty");
+    }
+    assert_eq!(font.glyphs.len(), before.glyphs.len() + 2);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(*s.font().unwrap(), before, "one undo removes both glyphs");
+
+    // Renames and new glyphs are one step; a bare name that a rename produces is not created twice.
+    let r = run(&mut s, "font.renameGlyphsByNamelist", json!({"text": "0x0041 Alpha\nAlpha\nOmega\n", "createMissing": true}));
+    assert_eq!(r["created"], json!(["Omega"]), "{r}");
+    assert_eq!(r["renamed"].as_array().unwrap().len(), 2, "A and A.sc: {r}");
+    assert!(s.font().unwrap().glyph("Omega").is_some() && s.font().unwrap().glyph("Alpha").is_some());
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(*s.font().unwrap(), before);
+}
+
+#[test]
+fn a_bare_name_that_cannot_name_a_glyph_refuses_the_whole_list() {
+    let mut s = built();
+    let before = s.font().unwrap().clone();
+    let e = s.execute("font.renameGlyphsByNamelist", &json!({"text": "0x0041 Alpha\n1digit\n", "createMissing": true})).unwrap_err().to_string();
+    assert!(e.contains("1digit") && e.contains("nothing was done"), "{e}");
+    assert_eq!(*s.font().unwrap(), before, "the rename did not happen either");
 }

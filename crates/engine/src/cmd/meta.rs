@@ -12,7 +12,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Commands",
             [],
             None,
-            "{pattern?: string} every command (or those whose id or label contains `pattern`, ignoring case) → {commands: [{id, label, menu, shortcut, params, query, targets?: [\"glyphs\"|\"layer\"|\"points\"|\"segments\"|\"shapes\"|\"anchors\"|\"guides\"|\"annotations\"], when?, context?: [menus], file_params?: [{name, access: \"read\"|\"write\", form: \"path\"|\"tables\"|\"document\", keywords?: [string]}] (the parameters that name files), writes_files?: true (writes to disk, even as a query), enabled, disabled_reason?}]}",
+            "{pattern?: string, detail?: bool (default false)} every command (or those whose id or label contains `pattern`, ignoring case). With detail, each entry also has the keys its params doc lists, the keys of its result and a JSON Schema for its parameters → {commands: [{id, label, menu, shortcut, params, query, targets?: [\"glyphs\"|\"layer\"|\"points\"|\"segments\"|\"shapes\"|\"anchors\"|\"guides\"|\"annotations\"], when?, context?: [menus], file_params?: [{name, access: \"read\"|\"write\", form: \"path\"|\"tables\"|\"document\", keywords?: [string]}] (the parameters that name files), writes_files?: true (writes to disk, even as a query), enabled, disabled_reason?, paramKeys?: [{name, optional, type, choices?: [string], default?: string}], resultKeys?: [{name, optional}], inputSchema?: object}]}",
             always,
             list
         ),
@@ -31,10 +31,11 @@ pub fn specs() -> Vec<CommandSpec> {
 fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("commands.list", p)?;
     let pattern = p.opt_str("pattern")?.map(str::to_lowercase);
+    let detail = p.bool_or("detail", false)?;
     let commands: Vec<CommandInfo> = super::registry::command_specs()
         .iter()
         .filter(|c| pattern.as_deref().is_none_or(|pat| c.id.to_lowercase().contains(pat) || c.label.to_lowercase().contains(pat)))
-        .map(|c| c.info(s))
+        .map(|c| if detail { c.info_detailed(s) } else { c.info(s) })
         .collect();
     Ok(json!({ "commands": commands }))
 }

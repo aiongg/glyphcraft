@@ -13,11 +13,11 @@ use glyphcraft_textlayout::linebreak::{self, Break};
 
 use super::Display;
 use super::spot::{Glyphs, MAX_TEXT_GLYPHS, draw_glyph};
-use crate::font::Face;
+use crate::font::{self, Face};
 use crate::kern::Kerning;
 use crate::page::{self, Document, Item};
 use crate::shape::Shaper;
-use crate::{MAX_RUNS, ProofError, ProofOptions, TextRun};
+use crate::{MAX_RUN_FONTS, MAX_RUNS, MAX_SET_FONTS, ProofError, ProofOptions, TextRun};
 
 /// Line height in ems of the line's tallest run's ascender-to-descender height.
 const LINE_SPACING: f64 = 1.15;
@@ -38,33 +38,59 @@ struct Word {
     full: f64,
 }
 
-struct Ctx<'a, 'f> {
+/// One font of the sheet with what sets text in it: the proof's font first, then each font of
+/// [`ProofOptions::run_fonts`].
+struct Set<'a, 'f> {
+    /// The number the font's glyphs carry in [`Document::glyphs`].
+    id: usize,
     face: &'a Face<'f>,
     shaper: Shaper,
     kerning: Kerning<'f>,
+}
+
+fn make_set<'a, 'f>(id: usize, face: &'a Face<'f>, shaper: Shaper, palt: bool) -> Set<'a, 'f> {
+    let kerning = if palt { Kerning::with_palt(&face.font) } else { Kerning::new(&face.font) };
+    Set { id, face, shaper, kerning }
+}
+
+struct Ctx<'a, 'f> {
+    sets: Vec<Set<'a, 'f>>,
     glyphs: Glyphs,
     runs: Vec<TextRun>,
     sizes: Vec<f64>,
 }
 
-impl Ctx<'_, '_> {
+impl<'a, 'f> Ctx<'a, 'f> {
+    /// The position in `sets` of the font of run `run`.
+    fn set_of(&self, run: usize) -> usize {
+        self.runs.get(run).and_then(|r| r.font).map_or(0, |n| n.saturating_add(1))
+    }
+
+    /// The face of the font of run `run`.
+    fn face(&self, run: usize) -> Option<&'a Face<'f>> {
+        self.sets.get(self.set_of(run)).map(|s| s.face)
+    }
+
     fn scale(&self, run: usize) -> f64 {
-        self.sizes.get(run).copied().unwrap_or(1.0) / self.face.upem
+        self.sizes.get(run).copied().unwrap_or(1.0) / self.face(run).map_or(1.0, |f| f.upem)
     }
 
     /// The glyphs of `text` of run `run`, shaped, or by `cmap` when the shaper refuses.
     fn shape(&mut self, doc: &mut Document, run: usize, text: &str) -> Result<Vec<Glyph>, ProofError> {
         let style = self.runs.get(run);
-        let shaped = self.shaper.line_with(text, style.map_or(&[], |r| r.features.as_slice()), style.and_then(|r| r.language.as_deref()));
+        let Some(set) = self.sets.get_mut(style.and_then(|r| r.font).map_or(0, |n| n.saturating_add(1))) else {
+            return Err(ProofError::BadOptions("a run names a font the proof does not have".into()));
+        };
+        let shaped = set.shaper.line_with(text, style.map_or(&[], |r| r.features.as_slice()), style.and_then(|r| r.language.as_deref()));
         if let Some(list) = shaped {
             return Ok(list.into_iter().map(|p| Glyph { gid: p.gid, advance: p.advance, dx: p.dx, dy: p.dy }).collect());
         }
         let mut out: Vec<Glyph> = Vec::new();
         for ch in text.chars() {
-            let gid = self.face.glyph_for(ch).unwrap_or(0);
-            let index = self.glyphs.get(self.face, doc, gid)?;
+            let gid = set.face.glyph_for(ch).unwrap_or(0);
+            let index = self.glyphs.get_in(set.id, set.face, doc, gid)?;
             if let Some(last) = out.last_mut() {
-                last.advance += self.kerning.pair(last.gid, gid);
+                last.advance += set.kerning.pair(last.gid, gid);
             }
             out.push(Glyph { gid, advance: doc.glyphs.get(index).map_or(0.0, |g| g.outline.advance), dx: 0.0, dy: 0.0 });
         }
@@ -117,20 +143,36 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
     if total > MAX_TEXT_GLYPHS {
         return Err(ProofError::BadOptions(format!("the text sets more than {MAX_TEXT_GLYPHS} glyphs")));
     }
+    if options.run_fonts.len() > MAX_RUN_FONTS {
+        return Err(ProofError::BadOptions(format!("the runs of a text sheet use at most {MAX_RUN_FONTS} fonts of their own")));
+    }
+    if let Some(n) = runs.iter().filter_map(|r| r.font).find(|n| *n >= options.run_fonts.len()) {
+        return Err(ProofError::BadOptions(format!("a run names font {n} but the proof has {} run fonts", options.run_fonts.len())));
+    }
     let sizes = runs.iter().map(|r| r.size.unwrap_or(size)).collect::<Vec<f64>>();
     let [x0, y0, w, h] = page::content(options.page_size);
     let largest = w.min(h);
     if let Some(bad) = sizes.iter().find(|s| !s.is_finite() || **s < page::MIN_SIZE || **s > largest) {
         return Err(ProofError::BadOptions(format!("size {bad} must be from {} to {largest} points on this page", page::MIN_SIZE)));
     }
-    let mut ctx = Ctx {
-        face,
-        shaper: Shaper::new(face, options, options.palt_in_kern),
-        kerning: if options.palt_in_kern { Kerning::with_palt(&face.font) } else { Kerning::new(&face.font) },
-        glyphs: Glyphs::new(doc),
-        runs,
-        sizes,
-    };
+    // The fonts of the runs, each at its default location, stretched as the proof's font is.
+    let loaded = options.run_fonts.iter().map(|bytes| font::load(bytes, 0)).collect::<Result<Vec<_>, _>>()?;
+    let fonts = loaded.iter().map(|l| font::font_ref(&l.sfnt)).collect::<Result<Vec<_>, _>>()?;
+    let locations = fonts.iter().map(|f| font::location(f, &[])).collect::<Result<Vec<_>, _>>()?;
+    let mut run_faces: Vec<Face<'_>> = Vec::with_capacity(fonts.len());
+    for (f, location) in fonts.into_iter().zip(&locations) {
+        let mut own = Face::new(f, location)?;
+        if let Some(scale) = options.scale {
+            own.scale = scale;
+        }
+        run_faces.push(own);
+    }
+    let mut sets = vec![make_set(0, face, Shaper::new(face, options, options.palt_in_kern), options.palt_in_kern)];
+    for (n, own) in run_faces.iter().enumerate() {
+        // Past the numbers a compare sheet gives the fonts of its set, so no glyph is taken for another.
+        sets.push(make_set(MAX_SET_FONTS.saturating_add(n), own, Shaper::at(own, &[], options, options.palt_in_kern), options.palt_in_kern));
+    }
+    let mut ctx = Ctx { sets, glyphs: Glyphs::new(doc), runs, sizes };
 
     // Paragraphs: the words of every run, cut at each line feed.
     let mut paragraphs: Vec<Vec<Word>> = vec![Vec::new()];
@@ -192,8 +234,8 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
             }
         }
         let used_runs: Vec<usize> = if pieces.is_empty() { vec![0] } else { pieces.iter().map(|p| p.0).collect() };
-        let ascent = used_runs.iter().map(|r| face.ascender * ctx.scale(*r)).fold(0.0, f64::max);
-        let descent = used_runs.iter().map(|r| -face.descender * ctx.scale(*r)).fold(0.0, f64::max);
+        let ascent = used_runs.iter().map(|r| ctx.face(*r).map_or(0.0, |f| f.ascender) * ctx.scale(*r)).fold(0.0, f64::max);
+        let descent = used_runs.iter().map(|r| -ctx.face(*r).map_or(0.0, |f| f.descender) * ctx.scale(*r)).fold(0.0, f64::max);
         let height = (ascent + descent) * LINE_SPACING;
         if top + height > bottom && top > y0 {
             page::new_page(doc, options.page_size)?.items = std::mem::take(&mut items);
@@ -203,9 +245,11 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
         let mut pen = x0;
         for (run, piece) in pieces {
             let scale = ctx.scale(run);
+            let Some(set) = ctx.sets.get(ctx.set_of(run)) else { continue };
+            let (id, own) = (set.id, set.face);
             for g in ctx.shape(doc, run, &piece)? {
-                let index = ctx.glyphs.get(face, doc, g.gid)?;
-                draw_glyph(face, doc, d, index, [pen + g.dx * scale, baseline - g.dy * scale], scale, &mut items);
+                let index = ctx.glyphs.get_in(id, own, doc, g.gid)?;
+                draw_glyph(own, doc, d, index, [pen + g.dx * scale, baseline - g.dy * scale], scale, &mut items);
                 pen += g.advance * scale;
             }
         }

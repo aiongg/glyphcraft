@@ -207,15 +207,16 @@ label = "Describe Selection"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, glyphs?: [names], points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index], referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight} → {glyph, layer, glyphBox, selection, stroke}"
+params = "{glyph: name, layer?: id, side?: foreground|background, glyphs?: [names], points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}], annotations?: [index], referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight, frame?: {tool?, boundingBox?, image?, point?: [x, y], reference?}} → {glyph, layer, glyphBox, selection, stroke, frame: {show, box, knobs, origin}}"
 area = "drawing"
 milestone = "M3"
-summary = "Query returning everything the Info box and the Stroke section show about one layer and a selection: the glyph box (width and sidebearings with their metrics keys and whether each key is in sync, kerning groups, colour labels, the values and offset keys of automatic alignment, and with several glyphs the shared values and the fields that differ), the selection box (a node's coordinates, a handle's offsets and length, the box's position and size at the reference point, the distance between two nodes) and the strokes of the selected paths (the values they share). Headless counterpart of reading the Info box; not a reference menu item."
+summary = "Query returning everything the Info box and the Stroke section show about one layer and a selection: the glyph box (width and sidebearings with their metrics keys and whether each key is in sync, kerning groups, colour labels, the values and offset keys of automatic alignment, and with several glyphs the shared values and the fields that differ), the selection box (a node's coordinates, a handle's offsets and length, the box's position and size at the reference point, the distance between two nodes) the strokes of the selected paths (the values they share), and the frame the canvas marks around the selection (when the bounding box with its knobs shows, and the point a Rotate, Scale or Transformations step is about). Headless counterpart of reading the Info box; not a reference menu item."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "inferred"
 own = true
 guesses = [
   "The strokes of several paths show a value only when every selected path has a stroke with that value; no source says what the reference shows for paths that differ.",
+  "The bounding box shows with the Select tool only when more than one item or a whole shape is selected, and the Rotate and Scale tools turn about the selection's centre until a point is placed; ported from the window (`crates/ui/src/canvas/bounding_box.rs`, H11.disp.1).",
 ]
 
 [[command]]
@@ -230,6 +231,38 @@ milestone = "M3"
 summary = "Moves the selection so that the chosen reference point of its bounding box lands on the given X and/or Y, which is what typing into the X or Y field of the Info box does. For a single node or handle it sets that point's coordinates."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
+
+[[command]]
+id = "selection.setHandleVector"
+label = "Set Handle Vector"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, handle: [shape, node], dx?: number, dy?: number, length?: number} → {glyph, layer, handle, node, x, y, dx, dy, length}"
+area = "drawing"
+milestone = "M3"
+summary = "Places one handle relative to its on-curve node, as typing into the Info box's delta X, delta Y or length field does: dX and dY set the offset from the node (one left out keeps its value), a length alone keeps the handle's direction. A length on a handle that lies on its node is refused."
+ref = "Edit View › Measuring › Measuring with the Info box"
+status = "inferred"
+guesses = [
+  "A length typed for a handle that lies on its node is refused, since it has no direction to keep.",
+]
+
+[[command]]
+id = "selection.setBoxSize"
+label = "Set Selection Size"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, width?: number, height?: number, lock?: bool, referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight} → {width, height, scale: {x, y}, referencePoint}"
+area = "drawing"
+milestone = "M3"
+summary = "Gives the selection's bounding box a width and/or height by scaling it about the reference point, as typing into the Info box's width or height field does; with the lock closed the other side scales by the same factor. Sizes must be more than 0, and a side of size 0 cannot be given a size."
+ref = "Edit View › Measuring › Measuring with the Info box"
+status = "inferred"
+guesses = [
+  "With the lock closed, giving both width and height is refused rather than one of them winning.",
+]
 
 [[command]]
 id = "component.setBaseGlyph"
@@ -848,17 +881,19 @@ label = "Get Canvas Context Menu"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, selection?: {points?, segments?, shapes?, components?, anchors?, guides?, annotations?, hints?, intersections?}, object?: {kind: node|handle|implied|segment|anchor|component|guide|extraNode|attachment|hint|image|instruction|knob, ...}, at?: [x, y], focus?: [shape], tool?: id, hintsShown?: bool, instructor?: {direction?, selected?, pixelPreview?, pointIndexes?, previewScale?}, hoi?: {axis, picks}, includeHidden?: bool} → {glyph, layer, side, at, selection, instructions?, sections: [{context, items: [{command, label, visible, enabled, reason?, checked?, alternate?, params, asks?}]}]}"
+params = "{glyph: name, layer?: id, side?, selection?: {points?, segments?, shapes?, components?, anchors?, guides?, annotations?, hints?, intersections?}, object?: {kind: node|handle|implied|segment|anchor|component|guide|extraNode|attachment|hint|image|instruction|knob, ...}, at?: [x, y], focus?: [shape], tool?: id, hintsShown?: bool, instructor?: {direction?, selected?, pixelPreview?, pointIndexes?, previewScale?}, hoi?: {axis, picks}, textGlyphs?: [name], includeHidden?: bool} → {glyph, layer, side, at, selection, instructions?, sections: [{context, colors?, items: [{command, label, visible, enabled, reason?, checked?, alternate?, destructive?, params, asks?, choices?, steps}]}]}"
 area = "ui-chrome"
 milestone = "M4"
 summary = "Query behind the canvas context menu: the sections a click on an object offers (the object's, then the path's when it is wholly selected, then the glyph's), the items in them in menu order, each greyed out with the refusal its command gives, checked or not, with the parameters it runs with."
 ref = "Edit View › Glyph Display › Glyph & Layer Colors"
 status = "inferred"
 own = true
-notes = "H4.q.1, crates/engine/src/cmd/context_menu.rs and context_menu_rules.rs: a port of the rules of crates/ui/src/app/context_menu (mod.rs, item_state.rs), which keeps its copy until the new UI replaces it. The hit test stays in crates/tools: the caller passes the object it found (`object`, the kinds of tools::Hit) and the selection as JSON addresses; an object that is not selected becomes the selection first, as a click makes it, and the reply gives the selection the items were judged on. Items come from each command's `context`, plus the object, glyph and shell items of the module. Items that do not apply to the selection (Unlock Path on an unlocked path, Open Corner on a smooth node) are left out unless `includeHidden`. The glyph section's colour swatches and Copy Glyph Names are fontView.glyphMenu's (H4.q.2); text mode is not covered. H4.q.1b adds the sections that depend on state a window keeps: `hintsShown` (Show Hints is on; the hint items join the node, path and glyph sections, and `object` of kind `hint` opens `canvas.hint`), `tool: trueTypeInstructor` with `instructor` (its direction, selected instructions, pixel preview, point indexes and preview scale: the instruction items on the selected points with the refusal their commands give, the instruction section on an `instruction` object with Set Stem Reference as a submenu of choices, the view items last), `hoi` with an `object` of kind `knob` (the Interpolation submenu, the type the picked knobs share checked) and `object` of kind `image` (Unlock Image on a locked image, the crop items on an unlocked one). A submenu item lists `choices` with the parameters each runs with. The stem choices come from glyphcraft_hinting::stem_choice, which the Info box query reuses."
+notes = "H4.q.1, crates/engine/src/cmd/context_menu.rs and context_menu_rules.rs: a port of the rules of crates/ui/src/app/context_menu (mod.rs, item_state.rs), which keeps its copy until the new UI replaces it. The hit test stays in crates/tools: the caller passes the object it found (`object`, the kinds of tools::Hit) and the selection as JSON addresses; an object that is not selected becomes the selection first, as a click makes it, and the reply gives the selection the items were judged on. Items come from each command's `context`, plus the object, glyph and shell items of the module. Items that do not apply to the selection (Unlock Path on an unlocked path, Open Corner on a smooth node) are left out unless `includeHidden`. H11.dup.1 adds what the window's menu does when an item is chosen: every item and submenu choice lists `steps` ({command, params, shell?}) in the order the window runs them (Guide Properties… and Component from Selection open `dialog.open`, the component items the glyph picker `editView.chooseGlyph` with its purpose, Show Glyph in Font View is fontView.setSelection then fontView.show, a new guide is followed by selection.set on it, Delete Instructions by hint.tt.selectInstructions with none, Show Smart Glyph Settings takes the clicked component's glyph; leading engine commands that are several, such as the Interpolation submenu's one run per side, are one command.batch); `destructive` on the items the window draws in the danger tone; the glyph section's `colors` (twelve swatches and No Color, with `layerSteps` for Alt) and its last item Copy Glyph Names with the formats as choices; and text mode (`textGlyphs`: only the glyph section, only the items that act on whole glyphs, on those glyphs). H4.q.1b adds the sections that depend on state a window keeps: `hintsShown` (Show Hints is on; the hint items join the node, path and glyph sections, and `object` of kind `hint` opens `canvas.hint`), `tool: trueTypeInstructor` with `instructor` (its direction, selected instructions, pixel preview, point indexes and preview scale: the instruction items on the selected points with the refusal their commands give, the instruction section on an `instruction` object with Set Stem Reference as a submenu of choices, the view items last), `hoi` with an `object` of kind `knob` (the Interpolation submenu, the type the picked knobs share checked) and `object` of kind `image` (Unlock Image on a locked image, the crop items on an unlocked one). A submenu item lists `choices` with the parameters each runs with. The stem choices come from glyphcraft_hinting::stem_choice, which the Info box query reuses."
 guesses = [
   "The reply lists only the items that show; `includeHidden` lists the others with `visible: false`. The brief for the query names `visible` per item, which the window computes before it draws.",
   "An `object` of kind `path` does not exist: the path section follows from a node, handle or segment hit whose path is wholly selected, as in the window.",
+  "In text mode the glyph items act on `textGlyphs` in the edited layer; the window runs them once per layer the text shows, which needs the text's layer groups (command target resolution).",
+  "The swatches' Alt steps colour the edited layer of each glyph; the window colours the layer each text glyph shows in text mode.",
 ]
 
 [[command]]
@@ -1159,7 +1194,7 @@ label = "Get Tab Text"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{tab?: id, layout?: bool, master?: id, bidi?: bool, shaped?: bool, features?: [tags], localized?: {script?: tag, language?: tag}}"
+params = "{tab?: id, layout?: bool, master?: id, width?: units, layers?: [{item, layer}], bidi?: bool, shaped?: bool, features?: [tags], localized?: {script?: tag, language?: tag}}"
 area = "edit-text"
 milestone = "M5"
 summary = "Query returning the tab's string as a glyph name list with placeholders and line breaks marked, the cursor index, the current glyph, the writing direction and the active master."
@@ -1297,14 +1332,14 @@ label = "Search Glyphs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query: string, mode?: 'name'|'unicode'|'all', limit?: number}"
+params = "{query: string, mode?: 'name'|'unicode'|'all', limit?: number, prefix?: string, startsFirst?: bool}"
 area = "edit-text"
 milestone = "M5"
 summary = "Query returning the glyph names the Find Glyphs pop-up would list for a search string, using the same matching rules. Lets agents use the search without the dialog."
 ref = "Edit View › Entering Text › Find Glyphs to Insert"
 status = "inferred"
 own = true
-notes = "Built in M5.13 (`cmd/glyph_search.rs`); returns `{results: [{name, unicodes}], count, total}`, at most 1,000 results. The handbook's examples (`ha cy`, `228E` in Unicode mode, a typed character) are its tests."
+notes = "`prefix` limits the search to glyphs whose name starts with it (`_corner.`, `_cap.`, `_segment.`, `_brush.`) and matches the terms against the name only; `startsFirst` lists, for a query of one term, names that start with it before the others. Built in M5.13 (`cmd/glyph_search.rs`); returns `{results: [{name, unicodes}], count, total}`, at most 1,000 results. The handbook's examples (`ha cy`, `228E` in Unicode mode, a typed character) are its tests."
 guesses = [
   "The default mode is Name; the handbook does not say which mode the pop-up starts in.",
   "For a query of one term, the glyph encoded with it or named exactly by it comes first, then names that differ only in case, then the rest in glyph order; the reference's order of results is not documented.",
@@ -1736,7 +1771,7 @@ milestone = "M5"
 summary = "The texts of the open Edit View tabs are stored in the document as its display strings, one string per tab, with a glyph that has no character written as `/name`. Opening a document opens its tabs again from them."
 ref = "GlyphsSDK file-format specification, versions 3 and 4 › DisplayStrings (UIState.plist in a package)"
 status = "docs"
-notes = "The owner's decision (docs/plans/M5.md § 7 question 4): opening a document opens one tab per stored string, and saving writes the open tabs in tab order. When the `Write DisplayStrings` custom parameter is false, saving writes none, as the reference does. The string format is built in M5.6 (`textlayout::parse`, `Text::to_display_string`): a space after `/name` ends the name and is dropped, as the handbook describes sample strings; the 45 display strings of the 21 corpus sources that have them read and write back unchanged. Built in M5.7a: File › Open opens the tabs, Save and Save As write the open tabs first, without an undo step and without marking the document modified. In `crates/ui` (`shell/tabs/upkeep.rs`) the same: File › Open and a URL that opens a file add one tab per string behind Font View, and Save and Save As write the open tabs of the active document first."
+notes = "The owner's decision (docs/plans/M5.md § 7 question 4): opening a document opens one tab per stored string, and saving writes the open tabs in tab order. When the `Write DisplayStrings` custom parameter is false, saving writes none, as the reference does. The string format is built in M5.6 (`textlayout::parse`, `Text::to_display_string`): a space after `/name` ends the name and is dropped, as the handbook describes sample strings; the 45 display strings of the 21 corpus sources that have them read and write back unchanged. Built in M5.7a: File › Open opens the tabs, Save and Save As write the open tabs first, without an undo step and without marking the document modified. In `crates/ui` (`shell/tabs/upkeep.rs`) the same: File › Open and a URL that opens a file add one tab per string behind Font View, and Save and Save As write the open tabs of the active document first. Headless, `document.setDisplayStrings` sets the strings and `document.displayStrings` reads them; the .glyphs and package writers leave them out when `Write DisplayStrings` is off."
 guesses = [
   "Changing a tab's text is not an undo step and does not mark the document modified; no source says, and the window's edited mark after typing in a tab of the reference app settles it.",
   "A `/` with an empty name is the slash character, and a glyph is written as the character it was typed as only while the font still maps that character to it; saving such a string in the reference app settles it.",
@@ -2197,12 +2232,16 @@ label = "Edit Annotation"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, annotation: index, position?: [x, y], text?: string, width?: number, angle?: degrees, diameter?: number} → {glyph, layer, annotation: index, selection: {glyph, layer, annotations: [index]}}"
+params = "{glyph: name, layer?: id, side?: foreground|background, annotation: index, position?: [x, y], text?: string, width?: number, angle?: degrees, diameter?: number, amend?: true | revision} → {glyph, layer, annotation: index | null, amended, deleted, selection: {glyph, layer, annotations: [index]}}"
 area = "drawing"
 milestone = "M3"
 summary = "Changes an existing annotation: its position, the text or box width of a note, the rotation of an arrow or the diameter of a circle. Covers what dragging the annotation handles and double-click text editing do."
 ref = "Edit View › Annotating"
 status = "handbook"
+notes = "H11.anchor.1: `amend` folds typing a new note's text into the Add Annotation step that made it (newest step, nothing undone after it, the revision unchanged when given); with an empty or blank text it deletes the note, and the add's step goes with it. Ported from `crates/ui/src/canvas/annotation_editor.rs` (`plan`)."
+guesses = [
+  "A new text note and the text typed into it are one undo step, and a new note left empty is removed without a step; no source says how the reference app records them.",
+]
 
 [[command]]
 id = "annotation.move"
@@ -2459,9 +2498,9 @@ milestone = "M11"
 summary = "The reference accepts every image type its operating system can decode and names JPEG, PNG, PDF, TIFF and PSD. GlyphCraft must decide which of these it decodes itself on every platform."
 ref = "Edit View › Images › Adding Images"
 status = "handbook"
-notes = "GlyphCraft decodes PNG, JPEG and TIFF itself on every platform, the web build included, and draws the first page of a PDF (`glyphcraft-io-pdf`, row `image-pdf`). PSD and SVG references are kept and drawn as an unsupported-image marker (M11 § 7, question 3). A PDF has no pixel size: its page size in points stands in for one, so it is placed at one point to one unit and its width, height and crop work as for other images."
+notes = "GlyphCraft decodes PNG, JPEG, TIFF and PSD itself on every platform, the web build included, and draws the first page of a PDF (`glyphcraft-io-pdf`, row `image-pdf`). A PSD is drawn from its merged (flattened) image: gray, RGB and CMYK at 8 or 16 bits, stored raw or with PackBits, the first extra channel as alpha (`crates/imagery/src/psd.rs`); other PSD kinds (indexed, Lab, bitmap, 32-bit, large documents, ZIP-compressed data) show the unsupported-image marker with the reason. SVG references are kept and drawn as an unsupported-image marker (M11 § 7, question 3). A PDF has no pixel size: its page size in points stands in for one, so it is placed at one point to one unit and its width, height and crop work as for other images."
 guesses = [
-  "PSD images are kept as references and drawn as an unsupported-image marker with a message, not decoded. Settled by the owner's answer to M11 § 7 question 3.",
+  "A PSD is drawn from its merged image, not its layers, and its first channel beyond the colour channels is taken as alpha even when Photoshop meant a spot or selection channel. 16-bit samples are cut to their high byte; CMYK converts by the plain formula, without a colour profile.",
 ]
 observe = ["Image font: add a PDF and a PSD image to a glyph; note how each is drawn."]
 
@@ -2536,7 +2575,7 @@ milestone = "M11"
 summary = "A selected image can be dragged to move it, resized with the bounding box or the Scale tool, rotated with the Rotate tool and transformed with the Transformations palette. Ctrl+Alt+dragging a handle crops instead of resizing."
 ref = "Edit View › Images › Manipulating Images"
 status = "handbook"
-notes = "Documented, not yet observed. A click on the image with the Select tool selects it alone, where no other object lies. Dragging it runs `image.setTransform` with `x` and `y`; its knobs (shown while Show Bounding Box is on, as for other selections) run it with `x`, `y`, `width` and `height` about the opposite knob (Shift: proportional; Alt: about the centre); Ctrl+Alt on a knob runs `image.setCrop`, in whole pixels within the image. With the image selected and nothing else, the Rotate tool turns it about the centre of its shown part (Shift: steps of 90°) and the Scale tool scales it about that centre (Shift: proportional). Each drag is one undo step. Scaling along the image's own axes keeps a rotated image rectangular. While the image is selected, the arrow keys run `selection.move` with `image: true` by the font's increments (plain, Shift, Cmd), Delete or Backspace runs `edit.delete` with `image: true`, and the Palette's mirror, scale, rotate and slant buttons run their commands with `image: true`, about the box of the image's shown part when the origin is a box point. Not yet: the Scale and Rotate tools' reference point."
+notes = "Documented, not yet observed. A click on the image with the Select tool selects it alone, where no other object lies. Dragging it runs `image.setTransform` with `x` and `y`; its knobs (shown while Show Bounding Box is on, as for other selections) run it with `x`, `y`, `width` and `height` about the opposite knob (Shift: proportional; Alt: about the centre); Ctrl+Alt on a knob runs `image.setCrop`, in whole pixels within the image. With the image selected and nothing else, the Rotate tool turns it about the centre of its shown part (Shift: steps of 90°) and the Scale tool scales it about that centre (Shift: proportional). Each drag is one undo step. Scaling along the image's own axes keeps a rotated image rectangular. While the image is selected, the arrow keys run `selection.move` with `image: true` by the font's increments (plain, Shift, Cmd), Delete or Backspace runs `edit.delete` with `image: true`, and the Palette's mirror, scale, rotate and slant buttons run their commands with `image: true`, about the box of the image's shown part when the origin is a box point. Not yet: the Scale and Rotate tools' reference point. H11.tool.2: the presses, drags and keys live in `glyphcraft_tools::handles` (the image's pixel size from its file header), which the headless tool driver consults before the toolbox, so the same gestures work over `edit.pointer` and `edit.key`; `edit.selection` options take `showImage` (on at the start)."
 guesses = [
   "The image's knobs are the bounding box's, so they show only while Show Bounding Box is on, and cropping needs them too. Settled by selecting an image in the reference with Show Bounding Box off and Ctrl+Alt-dragging its corner.",
   "Shift while moving the image keeps the larger of the horizontal and vertical moves. Settled by Shift-dragging an image in the reference.",
@@ -2814,6 +2853,72 @@ observe = [
 ]
 
 [[command]]
+id = "textPreview.findMatches"
+label = "Find Matches in Text Preview Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, query, ignoreCase?, matching?: contains|startsWith|fullWord} → {count, length, starts, truncated}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: where a Text Preview search matches in a text, with the pattern tokens for a space, digit, letter and line end, matching anywhere, at the start of a word or whole words."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); it changes nothing. The id `textPreview.find` stays the window's find bar command. Positions are character indexes. GlyphCraft: crates/textlayout/src/preview_find.rs, crates/engine/src/cmd/text_preview_find.rs."
+guesses = [
+  "Pattern tokens are \\s (space other than a line break), \\d, \\l and \\n; matches are leftmost and do not overlap; a word character is a letter, digit or `_`. The reference app's search syntax is unknown.",
+]
+
+[[command]]
+id = "textPreview.replaceAll"
+label = "Replace in Text Preview Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, query, replacement, ignoreCase?, matching?, index?, runs?} → {text, replaced, runs?}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: the preview text with every match of a search (or one chosen match) replaced, and the direction ranges moved through the edit."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); refused when the result would pass 1,000,000 characters, checked before it is built."
+
+[[command]]
+id = "textPreview.shiftRuns"
+label = "Move Text Preview Direction Ranges"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{old, new, runs} → {runs}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: where the ranges with their own writing direction lie after the text changed from one string to another."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); characters before the first difference and after the last keep their ranges."
+guesses = [
+  "A range reaching into the changed part ends or starts at its edge and one inside it is dropped; a range starting at an insertion point moves with the text after it.",
+]
+
+[[command]]
+id = "textPreview.setRun"
+label = "Set Text Preview Direction Range"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{runs, range: [start, end], direction: default|ltr|rtl} → {runs}"
+area = "proofing"
+milestone = "M8"
+summary = "Query for other front ends: the direction ranges after one range is set to a direction (default clears it): overlapping ranges are cut or split."
+ref = "Edit View › Entering Text › Text Preview"
+status = "inferred"
+own = true
+notes = "A query (H11.tp.1); at most 1,000 ranges."
+
+[[command]]
 id = "textPreview.layout"
 label = "Text Preview Layout"
 menu = []
@@ -3063,6 +3168,59 @@ guesses = [
   "`showNodes` marks the nodes of each drawn layer's own paths, not of its components.",
   "`reporters` draws each named reporter module's background behind the line and its foreground over it, for every glyph of the line at the picture's scale (stroke widths and text sizes stay in pixels); text is drawn from the font's own glyphs without kerning, and a character without a glyph is left out with a warning.",
   "`color` draws what a Font View cell draws: a layered font's masters in their Master Colors, else each glyph's colour layers in the master or at the instance, in palette 0; with `invert` the text colour is white and Master Color Dark stands in for Master Color.",
+]
+
+[[command]]
+id = "preview.line"
+label = "Preview Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{target?: 'master'|'instance'|'location'|'all', master?: id|name, instance?: id|name|index, location?: {tag: value}, text?: string, glyphs?: [names], features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', size?: number} → {target, extent, items: [{glyph, x, advance, source}], instances: [{index, name, visible, chosen}], location, range, direction, scale, warnings}"
+area = "automation"
+milestone = "M9"
+summary = "Query returning the preview line as data for a front end that draws it itself: each glyph's place and advance on the line at a master, a static instance or a location, or the one glyph once per visible static instance, with the instance pop-up's entries and the location the line stands at. Our own command."
+ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
+status = "inferred"
+own = true
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the line is the one `preview.render` draws (shaping, kerning of the master or instance, glyphs left out with a warning), its glyphs' x measured from the line's left end in either direction; outlines come from `font.glyphOutlines`. 'all' is the window's Show All Instances line: the first glyph asked for, once per static instance whose eye is on, in font order, side by side by its advance there. An instance's name in `items` and `instances` is its name, or `#index` when an earlier instance has the same name. A variable font setting is refused."
+guesses = [
+  "`size` adds `scale`, the pixels per font unit that fit the strip from Preview Descender to Preview Ascender into that height, as `preview.render` scales; the items stay in font units.",
+  "With target 'all' the strip's edges are those of the master `master` names, else the first master, as the window uses the current master's.",
+]
+
+[[command]]
+id = "preview.location"
+label = "Previewed Location"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{shows?: 'master'|'instance'|'location'|'all', master?: id|name, instance?: id|name|index, sliders?: {tag: value}, sweep?: {axis: tag, position: number}} → {location: {tag: value}, values: [number]}"
+area = "automation"
+milestone = "M9"
+summary = "Query returning the location a preview shows, which the Glyph Sources panel follows: the chosen instance's, the location the sliders set, else the current master's, with the axis Animate Axis sweeps where the sweep is. Our own command."
+ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
+status = "inferred"
+own = true
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the window's `location_of`. What the preview shows, the current master, the sliders' location and the sweep are window state, passed in. Internal coordinates; the sliders are read only for 'location', and an axis they do not name stands at its origin. A sweep position runs from 0 at the axis minimum to 1 at its maximum, so 0.5 is the midpoint between the outermost masters."
+
+[[command]]
+id = "preview.editViewLine"
+label = "Edit View Preview Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, master?: id|name, features?: [tags], localized?: bool, script?: tag, language?: tag} → {tab, shown, line: {glyphs, master, features, script?, language?, direction, color}}"
+area = "automation"
+milestone = "M9"
+summary = "Query returning the line the External Preview page draws for an Edit View tab, as the parameters of `preview.render`: the tab's glyphs, its master, its active features, the localized script and language, its direction and whether Edit View draws in colour. Our own command."
+ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
+status = "inferred"
+own = true
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the window's `shown_line`. The glyphs are the tab's engine text session (`editView.*`), a placeholder showing the current glyph, glyphs the font lacks dropped, at most 1000; right to left only when the tab writes right to left (top to bottom is left to right). Features that are not valid tags are dropped and at most 256 kept; script and language appear only while Localized Forms is on, an invalid tag reading DFLT or dflt."
+guesses = [
+  "The tab's master, active features and Localized Forms are window state with no engine copy, so the caller passes them; `localized` defaults to whether `script` or `language` is given.",
+  "`color` is whether Edit View draws the tab's current glyph in colour in the master's own layer, since the engine does not know which layer the window shows.",
 ]
 
 [[command]]

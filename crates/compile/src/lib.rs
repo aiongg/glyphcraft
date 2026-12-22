@@ -71,6 +71,7 @@ pub mod preview;
 pub use glyphcraft_model::ranges;
 pub mod thickness;
 pub mod tt_hints;
+mod ufo_flags;
 pub mod var;
 
 use std::borrow::Cow;
@@ -267,6 +268,10 @@ pub struct Options {
     /// The font goes into a web container (WOFF or WOFF2), which Remove post names for webfonts
     /// and Webfont Only read ([`export_params::differs_by_container`]).
     pub web_container: bool,
+    /// Add a `Debg` table that records, for each lookup of `GSUB` and `GPOS`, where its code is,
+    /// its name and a feature that uses it (`compile.debugLookups`), as fontc's
+    /// `--emit-lookup-debug-info` and feaLib's `-d` do. Not with the features skipped.
+    pub debug_lookups: bool,
 }
 
 impl Options {
@@ -300,11 +305,20 @@ pub struct CffOptions {
     /// Choose `defaultWidthX` and `nominalWidthX` so the widths take the fewest bytes, before the
     /// table is subroutinised.
     pub optimize_widths: bool,
+    /// Add one warning per font listing the glyphs that draw an outline but have no stem hints
+    /// ([`cff_hints::unhinted_warning`]); `CFF2` tables too.
+    pub warn_unhinted: bool,
 }
 
 impl Default for CffOptions {
     fn default() -> Self {
-        CffOptions { round_tolerance: None, specialise: true, max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS, optimize_widths: false }
+        CffOptions {
+            round_tolerance: None,
+            specialise: true,
+            max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS,
+            optimize_widths: false,
+            warn_unhinted: false,
+        }
     }
 }
 
@@ -396,6 +410,7 @@ impl Default for Options {
             use_my_metrics: true,
             post_format: None,
             web_container: false,
+            debug_lookups: false,
         }
     }
 }
@@ -550,10 +565,11 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
 pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
     let staged = tt_hints::with_tt_values(font);
+    warnings.extend(tt_hints::tt_count_note(font, index, &options));
     let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
-    tt_hints::finish_instance(font, index, &mut out);
+    tt_hints::finish_instance(font, index, &mut out, warnings);
     Ok(out)
 }
 
@@ -748,9 +764,10 @@ pub(crate) fn layout_tables(
     if options.skip_features {
         return Ok(layout::LayoutTables::default());
     }
-    // The code's own name IDs start above the source's (`compile.nameFeaOverrides`).
+    // The code's own name IDs start above the source's and a variable font's axis, instance and
+    // `STAT` names (`compile.nameFeaOverrides`).
     let first_name_id = match font {
-        Some(f) if !f.features.is_empty() => info::first_free_name_id(resolved, &options.style_name),
+        Some(f) if !f.features.is_empty() => info::first_free_name_id(resolved, &options.style_name).max(variable.map_or(256, |v| v.first_name_id)),
         _ => 256,
     };
     let input = layout::LayoutInput {
@@ -766,7 +783,8 @@ pub(crate) fn layout_tables(
         feature_axes: options.feature_axes.as_ref(),
     };
     // A project compile groups rules into lookups as the reference's feature compiler does.
-    let layout_options = layout::LayoutOptions { lookup_per_rule_type: options.project.is_some(), ..Default::default() };
+    let layout_options =
+        layout::LayoutOptions { lookup_per_rule_type: options.project.is_some(), debug_lookups: options.debug_lookups, ..Default::default() };
     let mut tables = layout::build(&input, &layout_options, warnings)?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());

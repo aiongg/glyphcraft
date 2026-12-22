@@ -41,6 +41,7 @@ use crate::cff;
 use crate::export_params::Web;
 use crate::info::{self, Info};
 use crate::outline::{Flavour, Prepared};
+use crate::ufo_flags;
 use crate::{CompileError, MAX_POST_NAMES, MAX_TT_POINTS, Options, i16_of, ot_round, ranges, u16_of};
 
 /// Seconds between 1904-01-01 (the `head` epoch) and 1970-01-01 (the Unix epoch).
@@ -66,7 +67,13 @@ fn written_affine(c: &Component) -> Affine {
 }
 
 /// `glyf` entries for every glyph of the order.
-fn build_glyphs(order: &[ResolvedGlyph], outlines: &[Prepared], use_my_metrics: bool) -> Result<Vec<Built>, CompileError> {
+fn build_glyphs(
+    order: &[ResolvedGlyph],
+    outlines: &[Prepared],
+    use_my_metrics: bool,
+    stated: &HashMap<String, ufo_flags::GlyphFlags>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Built>, CompileError> {
     let gids: HashMap<&str, u16> = order.iter().enumerate().filter_map(|(i, g)| Some((g.name.as_str(), u16::try_from(i).ok()?))).collect();
     let widths: HashMap<&str, f64> = order.iter().map(|g| (g.name.as_str(), g.width)).collect();
     let mut built = Vec::with_capacity(order.len());
@@ -89,22 +96,51 @@ fn build_glyphs(order: &[ResolvedGlyph], outlines: &[Prepared], use_my_metrics: 
             }
             Prepared::Composite(components) => {
                 let mut parts = Vec::with_capacity(components.len());
-                let mut metrics_from_component = false;
-                for c in components {
+                let glyph_flags = stated.get(&g.name);
+                let bases: Vec<&str> = components.iter().map(|c| c.base.as_str()).collect();
+                let flags = glyph_flags.and_then(|f| f.for_components(&bases)).unwrap_or_default();
+                // A component the source marks with `useMyMetrics` true takes the flag, and then
+                // none is chosen automatically (`compile.componentFlags`).
+                let mut metrics_from_component = flags.iter().any(|s| s.use_my_metrics == Some(true));
+                for (k, c) in components.iter().enumerate() {
                     let gid = gids.get(c.base.as_str()).ok_or_else(|| glyph_error(format!("the component `{}` is not in the font", c.base)))?;
                     let [a, b, cc, d, e, f] = c.transform.as_coeffs();
+                    let own = flags.get(k).copied().unwrap_or_default();
                     // `USE_MY_METRICS` on the first component that has the glyph's advance and is
-                    // not moved horizontally, scaled or turned (`compile.useMyMetrics`).
-                    let use_my_metrics = use_my_metrics
-                        && !metrics_from_component
-                        && widths.get(c.base.as_str()).is_some_and(|w| reuses_metrics(g.width, *w, &c.transform));
-                    metrics_from_component |= use_my_metrics;
+                    // not moved horizontally, scaled or turned (`compile.useMyMetrics`), unless the
+                    // source states the flag for the component.
+                    let use_my_metrics = match own.use_my_metrics {
+                        Some(true) => {
+                            if widths.get(c.base.as_str()).is_some_and(|w| u16_of(*w) != u16_of(g.width)) {
+                                warnings.push(format!(
+                                    "the glyph `{}`: its component `{}` is marked to give the glyph its metrics, but their advances differ; the flag is written as the source states it",
+                                    g.name, c.base
+                                ));
+                            }
+                            true
+                        }
+                        Some(false) => false,
+                        None => {
+                            let auto = use_my_metrics
+                                && !metrics_from_component
+                                && widths.get(c.base.as_str()).is_some_and(|w| reuses_metrics(g.width, *w, &c.transform));
+                            metrics_from_component |= auto;
+                            auto
+                        }
+                    };
                     let component = Component::new(
                         GlyphId16::new(*gid),
                         Anchor::Offset { x: i16_of(e), y: i16_of(f) },
                         Transform { xx: F2Dot14::from_f64(a), yx: F2Dot14::from_f64(b), xy: F2Dot14::from_f64(cc), yy: F2Dot14::from_f64(d) },
-                        // ROUND_XY_TO_GRID always, as fontc and ufo2ft write it (`compile.componentFlags`).
-                        ComponentFlags { round_xy_to_grid: true, use_my_metrics, ..Default::default() },
+                        // ROUND_XY_TO_GRID unless the source turns it off, as fontc and ufo2ft
+                        // write it; OVERLAP_COMPOUND on the first component of a glyph the source
+                        // marks as overlapping (`compile.componentFlags`).
+                        ComponentFlags {
+                            round_xy_to_grid: own.round_to_grid.unwrap_or(true),
+                            use_my_metrics,
+                            overlap_compound: k == 0 && glyph_flags.is_some_and(|f| f.overlap),
+                            ..Default::default()
+                        },
                     );
                     parts.push((component, Bbox::default()));
                 }
@@ -259,9 +295,11 @@ fn truetype(
     outlines: &[Prepared],
     composite_programs: &[(usize, Vec<u8>)],
     use_my_metrics: bool,
+    stated: &HashMap<String, ufo_flags::GlyphFlags>,
     builder: &mut FontBuilder,
+    warnings: &mut Vec<String>,
 ) -> Result<(Boxes, Maxp), CompileError> {
-    let mut built = build_glyphs(order, outlines, use_my_metrics)?;
+    let mut built = build_glyphs(order, outlines, use_my_metrics, stated, warnings)?;
     for (gid, program) in composite_programs {
         if let Some(Built { glyph: TtGlyph::Composite(c), .. }) = built.get_mut(*gid) {
             c.set_instructions(program);
@@ -331,6 +369,7 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.synthesised_notdef,
             input.hinting,
             input.rounding,
+            input.cff.warn_unhinted,
             warnings,
         )?,
         None => cff::build(
@@ -486,9 +525,8 @@ struct CffInput<'a> {
     cff: &'a crate::CffOptions,
 }
 
-/// Adds the names the feature code's `name` block writes. A variable font's names are allocated
-/// after the layout stage, so the code's IDs may meet them; `allocated` (the IDs and texts the
-/// variable compile added) keep their IDs.
+/// Adds the names the feature code's `name` block writes. `allocated` (the IDs and texts the
+/// variable compile added) keep their IDs should the code's meet them.
 pub(crate) fn merge_code_names(names: &mut Vec<info::NameRecord>, code: Option<&[u8]>, allocated: &[(u16, String)], warnings: &mut Vec<String>) {
     let Some(code) = code else { return };
     let protected: Vec<u16> = allocated.iter().map(|(id, _)| *id).filter(|id| *id >= crate::var::names::FIRST_FONT_NAME_ID).collect();
@@ -546,11 +584,27 @@ pub fn assemble(
         let text = crate::makeotf::metrics::version_string(revision);
         info.names.iter_mut().filter(|r| r.id == 5).for_each(|r| r.text.clone_from(&text));
     }
-    // A project compile's licence code ends a unique identifier the feature code does not set.
-    if let Some(code) = options.project.as_ref().and_then(|p| p.licence.as_deref())
+    // A project compile writes the reference's unique identifier, with the vendor id and the
+    // licence code, unless the feature code sets one.
+    if let Some(project) = options.project.as_ref()
         && info.name(3) == generated_unique
     {
-        info.names.iter_mut().filter(|r| r.id == 3).for_each(|r| r.text = format!("{};{code}", r.text));
+        let text = match project.metrics.as_ref() {
+            Some(source) => {
+                let vendor = blocks.os2.vendor_id.unwrap_or_else(|| crate::makeotf::metrics::vendor(source.trademark.as_deref()));
+                let postscript_name = info.name(6).unwrap_or_default();
+                Some(crate::makeotf::metrics::unique_id(
+                    blocks.head.font_revision.unwrap_or(1.0),
+                    vendor,
+                    &postscript_name,
+                    project.licence.as_deref(),
+                ))
+            }
+            None => project.licence.as_deref().and_then(|code| info.name(3).map(|id| format!("{id};{code}"))),
+        };
+        if let Some(text) = text {
+            info.names.iter_mut().filter(|r| r.id == 3).for_each(|r| r.text.clone_from(&text));
+        }
     }
     if options.version_stamp {
         info::stamp_version(&mut info, font);
@@ -572,10 +626,13 @@ pub fn assemble(
     };
     let cvar = match (&tt_hinting, source, &extra.cvar) {
         (Some(h), Some(source), Some(masters)) => {
-            crate::var::cvar::font_cvar(source, masters, &h.cvt, options, (m.win_ascent, m.win_descent), warnings)
+            crate::var::cvar::font_cvar(source, masters, order, &h.cvt, options, (m.win_ascent, m.win_descent), warnings)
         }
         _ => None,
     };
+    if let Some(suffix) = tt_hinting.as_ref().and_then(|h| h.family_suffix.as_deref()) {
+        crate::tt_hints::add_family_suffix(&mut info.names, suffix);
+    }
     if let Some(suffix) = tt_hinting.as_ref().and_then(|h| h.version_suffix.as_deref()) {
         for r in info.names.iter_mut().filter(|r| r.id == 5) {
             if r.text.chars().count() + suffix.chars().count() <= info::MAX_NAME_CHARS {
@@ -596,7 +653,9 @@ pub fn assemble(
     let outlines = instructed.as_deref().unwrap_or(outlines);
     let (boxes, mut maxp) = match flavour {
         Flavour::TrueType => {
-            truetype(order, outlines, tt_hinting.as_ref().map_or(&[][..], |h| h.composites.as_slice()), options.use_my_metrics, &mut builder)?
+            let stated = ufo_flags::collect(source, &font.master, order);
+            let programs = tt_hinting.as_ref().map_or(&[][..], |h| h.composites.as_slice());
+            truetype(order, outlines, programs, options.use_my_metrics, &stated, &mut builder, warnings)?
         }
         Flavour::Cff => match &extra.cff2 {
             Some(built) => {
@@ -690,6 +749,17 @@ pub fn assemble(
         ..Default::default()
     };
     crate::layout_tables::apply_head(&blocks.head, &mut head, warnings);
+    // The reference truncates the feature code's FontRevision to 16.16 bits; the ordinary
+    // compile rounds it. The feature compiler hands over the rounded value, so the decimal the
+    // code wrote is taken back from it to four places (a 16.16 step is 0.000015) first.
+    if let (true, Some(revision)) = (options.project.is_some(), blocks.head.font_revision)
+        && revision.is_finite()
+    {
+        let written = (revision * 10_000.0).round() / 10_000.0;
+        #[allow(clippy::cast_possible_truncation)]
+        let bits = (written * 65536.0).trunc().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+        head.font_revision = Fixed::from_bits(bits);
+    }
     let (h_metrics, h_side_bearings) = horizontal.split();
     let mut hhea = Hhea {
         ascender: FWord::new(i16_of(m.hhea_ascender)),
@@ -713,7 +783,11 @@ pub fn assemble(
         os2.fs_type = fs_type;
     }
     if let Some(source) = options.project.as_ref().and_then(|p| p.metrics.as_ref()) {
-        crate::makeotf::metrics::after_overrides(&mut os2, &mut hhea, source, &blocks.os2, &blocks.hhea);
+        crate::makeotf::metrics::after_overrides(&mut os2, &mut hhea, source, &blocks.os2, &blocks.hhea, font.units_per_em);
+        os2.x_avg_char_width = crate::makeotf::metrics::average_width(horizontal.metrics.iter().map(|l| l.advance));
+        if blocks.os2.panose.is_none() {
+            os2.panose_10 = crate::makeotf::metrics::panose(os2.us_weight_class, os2.us_width_class, info.fixed_pitch);
+        }
     }
 
     // Glyph names (`compile.postVersion`): in `post` 2.0 for TrueType when there are few enough;
@@ -769,8 +843,26 @@ pub fn assemble(
     builder.add_table(&cmap).map_err(table("cmap"))?;
     builder.add_table(&name).map_err(table("name"))?;
     builder.add_table(&post).map_err(table("post"))?;
+    // A project compile's glyph classes are the reference's, unless the code gives them.
+    let project_gdef = if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) && !blocks.gdef_from_code {
+        match crate::makeotf::gdef::replace(blocks.gdef.as_deref(), blocks.gsub.as_deref(), blocks.gpos.as_deref()) {
+            Ok(bytes) => bytes,
+            Err(message) => {
+                warnings.push(format!("the glyph classes of the project compile were not made: {message}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     for (tag, bytes) in layout.tables() {
+        if project_gdef.is_some() && tag.to_be_bytes() == *b"GDEF" {
+            continue;
+        }
         builder.add_raw(tag, bytes);
+    }
+    if let Some(bytes) = project_gdef {
+        builder.add_raw(Tag::new(b"GDEF"), bytes);
     }
     if let Some(kern) = kern {
         builder.add_raw(Tag::new(b"kern"), kern);
@@ -780,7 +872,8 @@ pub fn assemble(
         builder.add_table(&gasp).map_err(table("gasp"))?;
     }
     if info.vertical {
-        let (mut vhea, vmtx) = vertical(order, &boxes, &info, &blocks.vmtx);
+        let vrt2 = crate::layout_tables::vrt2_sources(blocks.gsub.as_deref());
+        let (mut vhea, vmtx) = vertical(order, &boxes, &info, &blocks.vmtx, &vrt2);
         crate::layout_tables::apply_vhea(&blocks.vhea, &mut vhea);
         builder.add_table(&vhea).map_err(table("vhea"))?;
         builder.add_table(&vmtx).map_err(table("vmtx"))?;
@@ -903,13 +996,19 @@ fn os2(info: &Info, metrics: &[LongMetric], code_points: &BTreeSet<u32>, max_con
 /// own or the typographic ascender. The model measures a vertical origin down from the
 /// typographic ascender, for every source format (glyphsLib's rule, which the UFO reader
 /// follows). The feature code's `table vmtx` block (`fea.table.vmtx`) overrides both, by glyph.
-fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcraft_fea::VmtxValues) -> (Vhea, Vmtx) {
+/// A glyph a `vrt2` substitution gives (`vrt2`: its target glyph and the glyph it replaces, by
+/// glyph id) with no vertical advance of its own and none in the block takes the horizontal
+/// advance of the glyph it replaces.
+fn vertical(order: &[ResolvedGlyph], boxes: &Boxes, info: &Info, code: &glyphcraft_fea::VmtxValues, vrt2: &BTreeMap<u16, u16>) -> (Vhea, Vmtx) {
     let m = &info.metrics;
     let mut v = MetricsBuilder::default();
     for (i, g) in order.iter().enumerate() {
-        let advance = match code_vmtx(&code.advances, i) {
-            Some(a) => u16::try_from(a).unwrap_or(0),
-            None => u16_of(g.vert_width.unwrap_or(m.typo_ascender - m.typo_descender)),
+        let upright = u16::try_from(i).ok().and_then(|id| vrt2.get(&id)).and_then(|source| order.get(usize::from(*source)));
+        let advance = match (code_vmtx(&code.advances, i), g.vert_width, upright) {
+            (Some(a), _, _) => u16::try_from(a).unwrap_or(0),
+            (None, Some(own), _) => u16_of(own),
+            (None, None, Some(upright)) => u16_of(upright.width),
+            (None, None, None) => u16_of(m.typo_ascender - m.typo_descender),
         };
         let origin = code_vmtx(&code.origins, i).unwrap_or_else(|| vertical_origin(g, info));
         let bbox = boxes.glyphs.get(i).copied().flatten();

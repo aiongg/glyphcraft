@@ -25,6 +25,7 @@ mod backend;
 pub mod control;
 mod edit_tools;
 pub mod http;
+mod interaction_tools;
 pub mod policy;
 mod prompts;
 mod resources;
@@ -134,13 +135,20 @@ pub struct Server {
     token: Option<Arc<Token>>,
 }
 
+/// The live-preview methods of a headless session (`docs/control-protocol.md`, Without a window).
+pub const INTERACTION_METHODS: &[&str] =
+    &["interaction.begin", "interaction.preview", "interaction.commit", "interaction.cancel", "interaction.state"];
+
+/// Most queries one `run_queries` call or `engine.queries` request runs.
+pub const MAX_QUERIES: usize = 64;
+
 /// The tools offered to agents. `run_command` reaches every command; the others save a round trip.
 fn tools() -> Value {
     json!([
         {
             "name": "list_commands",
-            "description": "List GlyphCraft commands: id, label, menu path, shortcut, a description of the parameters each takes and what it returns, and whether it is enabled now. Call this first to find the command for a task.",
-            "inputSchema": {"type": "object", "properties": {"pattern": {"type": "string", "description": "Only commands whose id or label contains this text (case-insensitive)."}}}
+            "description": "List GlyphCraft commands: id, label, menu path, shortcut, a description of the parameters each takes and what it returns, and whether it is enabled now. Call this first to find the command for a task. With detail, each entry also has paramKeys (name, optional, type, choices, default), resultKeys and inputSchema (a JSON Schema for the parameters).",
+            "inputSchema": {"type": "object", "properties": {"pattern": {"type": "string", "description": "Only commands whose id or label contains this text (case-insensitive)."}, "detail": {"type": "boolean", "description": "Add paramKeys, resultKeys and inputSchema to every entry (default false)."}}}
         },
         {
             "name": "run_command",
@@ -149,13 +157,23 @@ fn tools() -> Value {
         },
         {
             "name": "inspect_document",
-            "description": "Summarise the open fonts: title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, and the undo and redo steps.",
+            "description": "Summarise the open fonts: id (the `document` events carry), title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, the undo and redo steps, whether undo and redo are possible, whether the font is view-only, its file format and collection face; also the running interaction and the open projects.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
             "name": "list_events",
-            "description": "List what happened since a point: commands run (id, ok, the active document's revision after it, error), documents opened, saved and closed, and other failures, oldest first, from a ring of the last 1,000. Pass the reply's last as since next time; dropped: true says some events after since already left the ring.",
-            "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "minimum": 0, "description": "Only events with a larger sequence number (default 0: all the ring holds)."}}}
+            "description": "List what happened since a point: commands run (id, label, ok, the active document's revision after it, error, the document changed and what changed in it), documents opened, saved and closed, and other failures, oldest first, from a ring of the last 1,000, optionally only some kinds, one document's, or a limited page. Pass the reply's last as since next time; dropped: true says some events after since already left the ring; more: true says the limit cut the page.",
+            "inputSchema": {"type": "object", "properties": {
+                "since": {"type": "integer", "minimum": 0, "description": "Only events with a larger sequence number (default 0: all the ring holds)."},
+                "kinds": {"type": "array", "items": {"type": "string"}, "maxItems": 32, "description": "Only events of these kinds: command, document, interaction, error, dialog (default: every kind)."},
+                "document": {"type": "integer", "minimum": 0, "description": "Only events about the document with this id (default: every event)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "At most this many events; more: true says the page was cut, and last is then the last returned event's number."}
+            }}
+        },
+        {
+            "name": "run_queries",
+            "description": "Run up to 64 read-only queries (commands that change nothing, such as glyph.getInfo) in one call, all from the same state. Returns the active document's index and revision and one result per query, in order: {ok: true, result} or {ok: false, error}. A query that fails, or a command that is not a query, fails alone.",
+            "inputSchema": {"type": "object", "required": ["queries"], "properties": {"queries": {"type": "array", "maxItems": 64, "description": "The queries, in order.", "items": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string", "description": "A query's command id."}, "params": {"type": "object", "description": "Its parameters."}}}}}}
         }
     ])
 }
@@ -224,6 +242,9 @@ impl Server {
             }
             if self.backend.has_edit() {
                 all.extend(edit_tools::list(self.policy.is_restricted()));
+                if !self.policy.is_read_only() {
+                    all.extend(interaction_tools::list());
+                }
             }
             if self.backend.has_app() {
                 all.extend(ui_tools::list(self.policy.is_restricted()));
@@ -339,7 +360,7 @@ impl Server {
                 let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
                 let version = PROTOCOL_VERSIONS.iter().find(|v| **v == asked).or(PROTOCOL_VERSIONS.first()).copied().unwrap_or("2025-06-18");
                 let mut instructions = format!(
-                    "GlyphCraft font editor ({}). Every action is a command: call list_commands, then run_command. Prompts walk through common workflows; resources read one glyph, command, custom parameter or feature.",
+                    "GlyphCraft font editor ({}). Every action is a command: call list_commands, then run_command. Prompts walk through common workflows; resources read the font info, masters, exports, glyph list, feature list, one master's kerning, or one glyph, command, custom parameter or feature.",
                     self.backend.describe()
                 );
                 if let Some(restricted) = self.policy.describe() {
@@ -369,22 +390,28 @@ impl Server {
                 let name = params.get("name").and_then(Value::as_str).ok_or((INVALID_PARAMS, "`name` (a tool name) is required".to_string()))?;
                 let args = params.get("arguments").cloned().unwrap_or(Value::Null);
                 let result = match name {
-                    "list_commands" => self.list_commands(args.get("pattern").and_then(Value::as_str)),
+                    "list_commands" => {
+                        self.list_commands(args.get("pattern").and_then(Value::as_str), args.get("detail").and_then(Value::as_bool).unwrap_or(false))
+                    }
                     "run_command" => match args.get("command").and_then(Value::as_str) {
                         Some(command) => self.run_command(command, args.get("params").unwrap_or(&Value::Null)),
                         None => Err(self.refuse("`run_command`: `command` (a command id) is required".to_string())),
                     },
                     "inspect_document" => resources::Reader::document(self),
-                    "list_events" => match glyphcraft_engine::events::since_param(&args) {
-                        Ok(since) => self.backend.events(since),
+                    "list_events" => match glyphcraft_engine::events::list_query(&args) {
+                        Ok(query) => self.backend.events(&query),
                         Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
                     },
+                    "run_queries" => self.run_queries(&args),
                     other if tasks::NAMES.contains(&other) => match tasks::call(self, other, &args) {
                         Some(result) => result,
                         None => Err(format!("unknown tool `{other}`")),
                     },
                     other => {
                         if let Some(content) = edit_tools::call(self, other, &args) {
+                            return Ok(tool_result(content));
+                        }
+                        if let Some(content) = interaction_tools::call(self, other, &args) {
                             return Ok(tool_result(content));
                         }
                         return match ui_tools::call(self, other, &args) {
@@ -536,7 +563,64 @@ impl Server {
         result
     }
 
-    fn list_commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
+    /// Runs `{queries: [{command, params?}]}` from one state: `{revision, document, results}`, one result per query in
+    /// order, `{ok: true, result}` or `{ok: false, error}`. An item the policy refuses, or whose command is not a
+    /// query, fails alone; the others still run.
+    fn run_queries(&mut self, params: &Value) -> Result<Value, String> {
+        let Some(list) = params.get("queries").and_then(Value::as_array).filter(|list| list.len() <= MAX_QUERIES) else {
+            return Err(self.refuse(format!("`queries` is a list of at most {MAX_QUERIES} queries, each {{command, params?}}")));
+        };
+        let inspect = self.backend.inspect()?;
+        let document = inspect.get("active").cloned().unwrap_or(Value::Null);
+        let revision =
+            document.as_u64().and_then(|i| inspect.get("documents")?.get(usize::try_from(i).ok()?)?.get("revision").cloned()).unwrap_or(Value::Null);
+        let mut results = Vec::with_capacity(list.len());
+        for item in list {
+            results.push(match self.run_query(item) {
+                Ok(result) => json!({"ok": true, "result": result}),
+                Err(error) => json!({"ok": false, "error": error}),
+            });
+        }
+        Ok(json!({"revision": revision, "document": document, "results": results}))
+    }
+
+    /// One item of [`Server::run_queries`].
+    fn run_query(&mut self, item: &Value) -> Result<Value, String> {
+        let command = item.get("command").and_then(Value::as_str).ok_or("each query is {command, params?} with a command id")?;
+        let params = item.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
+        self.check_command(command, &params, 0)?;
+        if let Some(facts) = self.facts(command)?
+            && !facts.query
+        {
+            return Err(format!("`{command}` changes the document, so it is not a query: run it with engine.execute or run_command"));
+        }
+        self.backend.query(command, &params)
+    }
+
+    /// One of the live-preview methods ([`INTERACTION_METHODS`]). A read-only server refuses all but
+    /// `interaction.state`; the command a preview runs is checked as `run_command` checks it.
+    fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        if method != "interaction.state" && self.policy.is_read_only() {
+            return Err(self.refuse(format!("`{method}` changes documents, and this server is read-only")));
+        }
+        if method == "interaction.preview" {
+            let Some(command) = params.get("command").and_then(Value::as_str) else {
+                return Err(self.refuse(format!("{method}: `command` (a command id) is required")));
+            };
+            let inner = params.get("params").unwrap_or(&Value::Null);
+            if let Err(reason) = self.check_command(command, inner, 0) {
+                self.log(LogLevel::Warning, json!({"command": command, "refused": reason}));
+                self.backend.record_error(&format!("`{command}` refused: {reason}"));
+                return Err(reason);
+            }
+        }
+        self.backend.interaction(method, params)
+    }
+
+    /// The command catalogue the policy lets this server offer. With `detail`, every entry gets
+    /// `paramKeys`, `resultKeys` and `inputSchema` read from its params text, whichever backend
+    /// listed it.
+    fn list_commands(&mut self, pattern: Option<&str>, detail: bool) -> Result<Value, String> {
         let mut all = self.backend.commands(pattern)?;
         if self.policy.is_restricted() || self.roots.is_some() {
             let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalogue has no `commands` list")?;
@@ -547,6 +631,10 @@ impl Server {
                 let facts = policy::CommandFacts::from_entry(c).map(|(_, f)| f);
                 policy.admit(id, facts.as_ref()).is_ok() && !(confined && policy::INDIRECT_COMMANDS.contains(&id))
             });
+        }
+        if detail {
+            let list = all.get_mut("commands").and_then(Value::as_array_mut).ok_or("the command catalogue has no `commands` list")?;
+            list.iter_mut().for_each(glyphcraft_engine::params_doc::add_detail);
         }
         Ok(all)
     }
@@ -562,7 +650,7 @@ impl resources::Reader for Server {
         self.backend.inspect()
     }
     fn admitted_commands(&mut self) -> Result<Vec<Value>, String> {
-        let all = self.list_commands(None)?;
+        let all = self.list_commands(None, false)?;
         Ok(all.get("commands").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 }
@@ -657,6 +745,7 @@ mod tests {
                 "run_command",
                 "inspect_document",
                 "list_events",
+                "run_queries",
                 "open_font",
                 "draw_path",
                 "set_metrics",
@@ -666,12 +755,25 @@ mod tests {
                 "edit_pointer",
                 "edit_key",
                 "edit_selection",
+                "interaction_begin",
+                "interaction_preview",
+                "interaction_commit",
+                "interaction_cancel",
                 "render"
             ]
         );
 
         let (is_error, text) = tool(&mut s, "list_commands", json!({"pattern": "glyph"}));
         assert!(!is_error && text.contains("glyph.newGlyph") && !text.contains("file.save"));
+        assert!(!text.contains("inputSchema"));
+        let (is_error, text) = tool(&mut s, "list_commands", json!({"pattern": "kerning.pairsPreview", "detail": true}));
+        assert!(!is_error, "{text}");
+        let listed: Value = serde_json::from_str(&text).unwrap();
+        let entry = &listed["commands"][0];
+        assert_eq!(entry["id"], "kerning.pairsPreview");
+        assert_eq!(entry["inputSchema"]["type"], "object");
+        assert_eq!(entry["inputSchema"]["properties"]["order"]["enum"].as_array().map(Vec::len), Some(4));
+        assert!(entry["resultKeys"].as_array().unwrap().iter().any(|k| k["name"] == "rows"));
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "glyph.newGlyph", "params": {"name": "agent", "unicodes": ["E001"]}}));
         assert!(!is_error, "{text}");
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["name"], "agent");
@@ -758,6 +860,37 @@ mod tests {
         assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["events"], json!([]));
         let (is_error, text) = tool(&mut s, "list_events", json!({"since": "x"}));
         assert!(is_error && text.contains("since"), "{text}");
+    }
+
+    #[test]
+    fn run_queries_answers_each_query_and_respects_the_policy() {
+        let mut s = restricted(Policy::unrestricted().read_only(true));
+        let queries = json!({"queries": [{"command": "glyph.getInfo", "params": {}}, {"command": "glyph.newGlyph", "params": {"name": "q"}}]});
+        let (is_error, text) = tool(&mut s, "run_queries", queries);
+        assert!(!is_error, "{text}");
+        let reply: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(reply["results"][0]["ok"], true, "{reply}");
+        assert_eq!(reply["results"][1]["ok"], false, "{reply}");
+        assert!(reply["results"][1]["error"].as_str().unwrap().contains("read-only"), "{reply}");
+        assert!(reply["revision"].is_u64(), "{reply}");
+        let (is_error, _) = tool(&mut s, "run_queries", json!({"queries": "glyph.getInfo"}));
+        assert!(is_error);
+    }
+
+    #[test]
+    fn interaction_tools_preview_and_commit_headless() {
+        let mut s = server();
+        let (is_error, text) = tool(&mut s, "interaction_begin", json!({"label": "Scale"}));
+        assert!(!is_error, "{text}");
+        let (is_error, text) = tool(&mut s, "interaction_preview", json!({"command": "glyph.newGlyph", "params": {"name": "p"}}));
+        assert!(!is_error, "{text}");
+        let (is_error, text) = tool(&mut s, "interaction_commit", json!({}));
+        assert!(!is_error && text.contains("\"changed\":true"), "{text}");
+        let (is_error, text) = tool(&mut s, "interaction_cancel", json!({}));
+        assert!(is_error && text.contains("no interaction"), "{text}");
+        let mut read_only = restricted(Policy::unrestricted().read_only(true));
+        let (is_error, text) = tool(&mut read_only, "interaction_begin", json!({"label": "Scale"}));
+        assert!(is_error && text.contains("read-only"), "{text}");
     }
 
     fn restricted(policy: Policy) -> Server {
@@ -1072,12 +1205,77 @@ mod tests {
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 4, "method": "resources/read", "params": {"uri": "glyphcraft://document"}}));
         assert!(r["result"]["contents"][0]["text"].as_str().unwrap().contains("documents"));
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 5, "method": "resources/templates/list"}));
-        assert_eq!(r["result"]["resourceTemplates"].as_array().map(Vec::len), Some(4));
+        assert_eq!(r["result"]["resourceTemplates"].as_array().map(Vec::len), Some(5));
 
         // A refused query refuses the resource too.
         let mut s = restricted(Policy::unrestricted().deny("glyph.*").unwrap());
         let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 6, "method": "resources/read", "params": {"uri": "glyphcraft://glyph/A"}}));
         assert_eq!(r["error"]["code"].as_i64(), Some(RESOURCE_NOT_FOUND));
+    }
+
+    #[test]
+    fn font_resources_read_and_announce_only_their_own_changes() {
+        let mut s = server();
+        let read = |s: &mut Server, uri: &str| -> Value {
+            let r = ask(s, json!({"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}));
+            serde_json::from_str(r["result"]["contents"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 1, "method": "resources/list"}));
+        let uris: Vec<&str> = r["result"]["resources"].as_array().unwrap().iter().map(|x| x["uri"].as_str().unwrap()).collect();
+        for uri in [
+            "glyphcraft://document",
+            "glyphcraft://font/info",
+            "glyphcraft://masters",
+            "glyphcraft://instances",
+            "glyphcraft://glyphs",
+            "glyphcraft://features",
+        ] {
+            assert!(uris.contains(&uri), "{uri} in {uris:?}");
+        }
+        assert!(read(&mut s, "glyphcraft://font/info")["unitsPerEm"].is_number());
+        let masters = read(&mut s, "glyphcraft://masters");
+        let master = masters["masters"][0].clone();
+        assert!(read(&mut s, "glyphcraft://instances")["instances"].is_array());
+        assert!(read(&mut s, "glyphcraft://glyphs")["glyphs"].as_array().unwrap().iter().any(|g| g["name"] == "A"));
+        assert!(read(&mut s, "glyphcraft://features")["entries"].is_array());
+
+        // Kerning by master name or id; an unknown master is not found.
+        tool(&mut s, "run_command", json!({"command": "kerning.setPair", "params": {"left": "A", "right": "V", "value": -40}}));
+        let by_id = format!("glyphcraft://kerning/{}", master["id"].as_str().unwrap());
+        let kerning = read(&mut s, by_id.as_str());
+        assert_eq!(kerning["pairs"][0]["value"], -40);
+        assert_eq!(kerning["truncated"], false);
+        let name = master["name"].as_str().unwrap().replace(' ', "%20");
+        assert_eq!(read(&mut s, format!("glyphcraft://kerning/{name}").as_str())["pairs"], kerning["pairs"]);
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 2, "method": "resources/read", "params": {"uri": "glyphcraft://kerning/nope"}}));
+        assert_eq!(r["error"]["code"].as_i64(), Some(RESOURCE_NOT_FOUND));
+
+        // Completion of the master offers master names.
+        let r = ask(
+            &mut s,
+            json!({"jsonrpc": "2.0", "id": 3, "method": "completion/complete", "params": {
+                "ref": {"type": "ref/resource", "uri": "glyphcraft://kerning/{master}"}, "argument": {"name": "master", "value": ""}}}),
+        );
+        assert_eq!(r["result"]["completion"]["values"][0], master["name"]);
+
+        // A subscription to the font info hears of a Font Info change; one to the masters does not.
+        for (id, uri) in [(4, "glyphcraft://font/info"), (5, "glyphcraft://masters"), (6, by_id.as_str())] {
+            let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": id, "method": "resources/subscribe", "params": {"uri": uri}}));
+            assert_eq!(r["result"], json!({}), "{uri}: {r}");
+        }
+        let r = ask(&mut s, json!({"jsonrpc": "2.0", "id": 7, "method": "resources/subscribe", "params": {"uri": "glyphcraft://parameter/Axes"}}));
+        assert_eq!(r["error"]["code"].as_i64(), Some(INVALID_PARAMS));
+        s.take_notifications();
+        let (failed, text) = tool(&mut s, "run_command", json!({"command": "font.info.set", "params": {"values": {"familyName": "Subscribed"}}}));
+        assert!(!failed, "{text}");
+        let updated: Vec<String> = s
+            .take_notifications()
+            .iter()
+            .map(|n| serde_json::from_str::<Value>(n).unwrap())
+            .filter(|n| n["method"] == "notifications/resources/updated")
+            .map(|n| n["params"]["uri"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(updated, ["glyphcraft://font/info"]);
     }
 
     #[test]

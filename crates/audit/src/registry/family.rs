@@ -305,8 +305,8 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.family.duplicateFullNames",
         label: "Duplicate full names",
-        description: "Two fonts have the same full name (ID 4) or the same PostScript name (ID 6).",
-        codes: &["duplicate-full-names", "duplicate-postscript-names"],
+        description: "Two fonts have the same full name (ID 4) or the same PostScript name (ID 6), or Macintosh compatible full names (ID 18) that are the same in their first 31 characters.",
+        codes: &["duplicate-full-names", "duplicate-postscript-names", "duplicate-mac-compatible-names"],
         run: Runner::Family(f::duplicate_full_names),
         ..BASE
     },

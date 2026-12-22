@@ -11,7 +11,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
-use glyphcraft_textlayout::{Charmap, Direction, Item, KerningMode, MAX_ITEMS, Text, TextError, parse};
+use glyphcraft_textlayout::shaping::Tag;
+use glyphcraft_textlayout::{Charmap, Direction, Item, KerningMode, MAX_ITEMS, Text, TextError, parse, tag};
 use serde_json::{Map, Value, json};
 
 use crate::{EngineError, Result, Session};
@@ -95,6 +96,48 @@ pub struct TextSession {
     pub text: Text,
     pub direction: WritingDirection,
     pub kerning: KerningMode,
+    /// The cursor index where a pointer drag that selects text began (`editView.pointer`).
+    pub drag: Option<usize>,
+    /// The measurement line's height above the baseline, once set (`None`: half the x-height).
+    pub measurement_height: Option<f64>,
+    /// The preview features the text is shaped with.
+    pub features: TabFeatures,
+}
+
+/// Most features one tab keeps active.
+pub const MAX_ACTIVE_FEATURES: usize = 256;
+
+/// The OpenType features a tab's text is shaped with, through the preview font of the document's last feature
+/// compile (`editView.setFeature` and its kin).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TabFeatures {
+    /// The active feature tags, without padding, in the order they were turned on.
+    pub active: Vec<String>,
+    /// Localized Forms is on.
+    pub localized: bool,
+    /// The OpenType script and language tags Localized Forms evaluates `locl` for.
+    pub script: Option<String>,
+    pub language: Option<String>,
+}
+
+impl TabFeatures {
+    /// Whether the text is shaped at all.
+    pub fn any(&self) -> bool {
+        !self.active.is_empty() || self.localized
+    }
+
+    pub fn active_tags(&self) -> Vec<Tag> {
+        self.active.iter().filter_map(|t| tag(t)).collect()
+    }
+
+    /// Localized Forms' script and language tags while it is on (a missing one is the default).
+    pub fn localized_tags(&self) -> Option<(Tag, Tag)> {
+        self.localized.then(|| {
+            let script = self.script.as_deref().and_then(tag).unwrap_or(Tag::new(b"DFLT"));
+            let language = self.language.as_deref().and_then(tag).unwrap_or(Tag::new(b"dflt"));
+            (script, language)
+        })
+    }
 }
 
 impl TextSession {

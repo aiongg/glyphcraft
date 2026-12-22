@@ -221,3 +221,177 @@ fn every_spacing_and_kerning_edit_is_one_undo_step() {
         assert_eq!(s.doc().unwrap().history.undo.len(), steps, "{id} {params} made an undo step");
     }
 }
+
+/// A new font with three paths added to `A`, `B` and `C`: three undo steps labelled "Add Path".
+fn three_paths() -> Session {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "History Sans"}));
+    for g in ["A", "B", "C"] {
+        run(&mut s, "path.addPath", json!({"glyph": g, "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    }
+    s
+}
+
+#[test]
+fn the_history_lists_steps_newest_first_and_undo_takes_several() {
+    let mut s = three_paths();
+    let h = run(&mut s, "edit.history", json!({}));
+    assert_eq!(h["document"], json!(s.doc().unwrap().id));
+    let steps = h["steps"].as_array().unwrap();
+    assert_eq!(steps.len(), 3);
+    assert!(steps.iter().all(|st| st["label"] == "Add Path" && st["saved"] == false), "{h}");
+    let revisions: Vec<u64> = steps.iter().map(|st| st["revision"].as_u64().unwrap()).collect();
+    assert!(revisions.windows(2).all(|w| w[0] > w[1]), "newest first: {revisions:?}");
+    assert_eq!((h["undoCount"].as_u64(), h["redoCount"].as_u64(), h["redo"].as_array().map(Vec::len)), (Some(3), Some(0), Some(0)));
+    assert_eq!(run(&mut s, "edit.history", json!({"limit": 2}))["steps"].as_array().map(Vec::len), Some(2));
+
+    let r = run(&mut s, "edit.undo", json!({"steps": 2}));
+    assert_eq!(r["undone"], json!(["Add Path", "Add Path"]));
+    let h = run(&mut s, "edit.history", json!({}));
+    assert_eq!((h["undoCount"].as_u64(), h["redoCount"].as_u64()), (Some(1), Some(2)));
+    assert_eq!(h["steps"][0]["revision"].as_u64(), Some(revisions[2]), "the oldest step stays");
+    assert!(s.font().unwrap().glyph("B").unwrap().layers[0].shapes.is_empty(), "B's path is undone");
+    assert_eq!(r["revision"].as_u64(), Some(s.doc().unwrap().revision));
+
+    // One step keeps the string form; a redo by steps puts both back.
+    assert_eq!(run(&mut s, "edit.redo", json!({"steps": 2}))["redone"], json!(["Add Path", "Add Path"]));
+    assert_eq!(run(&mut s, "edit.undo", json!({}))["undone"], json!("Add Path"));
+
+    // More steps than kept: refused, nothing changes.
+    let before = s.doc().unwrap().font.clone();
+    let revision = s.doc().unwrap().revision;
+    let err = s.execute("edit.undo", &json!({"steps": 5})).unwrap_err();
+    assert!(err.to_string().contains("not 5"), "{err}");
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font));
+    assert_eq!(s.doc().unwrap().revision, revision);
+    assert!(s.execute("edit.undo", &json!({"steps": 0})).is_err(), "steps starts at 1");
+}
+
+#[test]
+fn the_history_says_which_step_holds_the_saved_font() {
+    let mut s = three_paths();
+    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], Value::Null, "no kept step holds the new font");
+    let dir = std::env::temp_dir().join(format!("glyphcraft-history-saved-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("History.glyphcraft")}));
+    assert_eq!(run(&mut s, "edit.history", json!({}))["savedAt"], "current");
+
+    run(&mut s, "path.addPath", json!({"glyph": "D", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    let h = run(&mut s, "edit.history", json!({}));
+    assert_eq!(h["savedAt"], "undo:0");
+    assert_eq!((h["steps"][0]["saved"].as_bool(), h["steps"][1]["saved"].as_bool()), (Some(true), Some(false)));
+
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    let h = run(&mut s, "edit.history", json!({}));
+    assert_eq!(h["savedAt"], "redo:0", "the saved font is the next redo step");
+    assert_eq!(h["redo"][0]["saved"].as_bool(), Some(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn undo_by_document_id_leaves_the_active_document_alone() {
+    let mut s = three_paths();
+    let first = s.doc().unwrap().id;
+    run(&mut s, "file.new", json!({"familyName": "Other Sans"}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    let active = s.doc().unwrap().clone();
+    assert_ne!(active.id, first);
+
+    run(&mut s, "edit.undo", json!({"document": first}));
+    assert!(Arc::ptr_eq(&active.font, &s.doc().unwrap().font), "the active document is untouched");
+    assert_eq!(s.doc().unwrap().history.undo.len(), 1);
+    let h = run(&mut s, "edit.history", json!({"document": first}));
+    assert_eq!((h["document"].as_u64(), h["undoCount"].as_u64(), h["redoCount"].as_u64()), (Some(first), Some(2), Some(1)));
+
+    // `edit.redo` is enabled by the active document's redo list, which is empty here.
+    for id in ["edit.undo", "edit.history"] {
+        let err = s.execute(id, &json!({"document": 999_999})).unwrap_err();
+        assert!(err.to_string().contains("999999"), "{id}: {err}");
+    }
+}
+
+#[test]
+fn inspect_lists_the_newest_hundred_history_labels() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Long History"}));
+    for i in 0..150 {
+        run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 500 + i}));
+    }
+    let inspect = s.inspect();
+    let doc = &inspect["documents"][0];
+    assert_eq!((doc["undo"].as_array().map(Vec::len), doc["undoCount"].as_u64(), doc["redoCount"].as_u64()), (Some(100), Some(150), Some(0)));
+    let h = run(&mut s, "edit.history", json!({"limit": 5000}));
+    assert_eq!(h["steps"].as_array().map(Vec::len), Some(150), "a limit over the cap is cut to 1,000");
+}
+
+#[test]
+fn history_steps_and_changes_since_say_what_changed() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Changes Sans"}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(50.0, 0.0, 300.0, 600.0)}));
+    let start = s.doc().unwrap().revision;
+    run(&mut s, "font.info.set", json!({"values": {"designers": "Ana"}}));
+    let after_info = s.doc().unwrap().revision;
+    run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 0]], "dx": 10, "dy": 0}));
+
+    let h = run(&mut s, "edit.history", json!({}));
+    let (newer, older) = (&h["steps"][0]["changes"], &h["steps"][1]["changes"]);
+    assert_eq!((&newer["areas"], &newer["glyphs"]), (&json!(["glyphs"]), &json!(["A"])), "{h}");
+    assert!(older["areas"].as_array().unwrap().contains(&json!("info")), "{h}");
+    assert_eq!(older["glyphs"], json!([]));
+
+    let c = run(&mut s, "document.changesSince", json!({"revision": start}));
+    assert_eq!((c["from"].as_u64(), c["to"].as_u64()), (Some(start), Some(s.doc().unwrap().revision)));
+    let areas = c["changes"]["areas"].as_array().unwrap();
+    assert!(areas.contains(&json!("info")) && areas.contains(&json!("glyphs")), "{c}");
+    assert_eq!(c["changes"]["glyphs"], json!(["A"]));
+
+    let now = s.doc().unwrap().revision;
+    let c = run(&mut s, "document.changesSince", json!({"revision": now}));
+    assert_eq!(c["changes"]["areas"], json!([]));
+
+    let c = run(&mut s, "document.changesSince", json!({"revision": 999_999_999u64}));
+    assert_eq!(c["changes"], Value::Null);
+    assert!(c["reason"].as_str().unwrap().contains("999999999"), "{c}");
+
+    // A redo step's font is found too, and its step says what redoing it changes.
+    run(&mut s, "edit.undo", json!({"steps": 2}));
+    let c = run(&mut s, "document.changesSince", json!({"revision": after_info}));
+    assert!(c["changes"]["areas"].as_array().unwrap().contains(&json!("info")), "{c}");
+    let h = run(&mut s, "edit.history", json!({}));
+    assert!(h["redo"][0]["changes"]["areas"].as_array().unwrap().contains(&json!("info")), "{h}");
+    assert_eq!(h["redo"][1]["changes"]["glyphs"], json!(["A"]), "{h}");
+}
+
+#[test]
+fn the_undo_memory_budget_drops_the_oldest_steps_and_says_so() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Budget Sans"}));
+    s.set_undo_budget_for_tests(50_000);
+    let names: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
+    assert_eq!(names.len(), 54);
+    for i in 0..40 {
+        run(&mut s, "spacing.setWidth", json!({"glyphs": names, "value": 500 + i}));
+    }
+    let kept = s.doc().unwrap().history.undo.len();
+    assert!((1..40).contains(&kept), "kept {kept} steps");
+    assert!(s.doc().unwrap().history.approx_bytes() <= 50_000 || kept == 1);
+
+    run(&mut s, "edit.undo", json!({}));
+    let width = s.font().unwrap().glyph("A").unwrap().layers[0].width;
+    assert!((width - 538.0).abs() < 1e-9, "the newest step undoes to the width before the last change: {width}");
+
+    let dropped: usize = s
+        .events(0)
+        .events
+        .iter()
+        .filter(|e| e["kind"] == "error")
+        .filter_map(|e| {
+            let m = e["message"].as_str()?;
+            let rest = m.split("the oldest ").nth(1)?;
+            assert!(m.contains("undo memory budget"), "{m}");
+            rest.split(' ').next()?.parse::<usize>().ok()
+        })
+        .sum();
+    assert_eq!(dropped + kept, 40, "the error events name every dropped step");
+}

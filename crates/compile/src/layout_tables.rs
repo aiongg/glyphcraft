@@ -15,14 +15,14 @@
 //! | `BASE`, `STAT` | the whole table; the code's `STAT` replaces the one a variable font builds |
 //!
 //! The code's name IDs of 256 and above are moved before the compile to start above the highest
-//! ID the source's names use ([`crate::info::first_free_name_id`]), so they add names and never
-//! replace one of the source's.
+//! ID the source's names use ([`crate::info::first_free_name_id`]) and, in a variable font, above
+//! its axis, instance and `STAT` names, so they add names and never replace one of the source's.
 //!
 //! [`max_context`] is ported from fontTools' `otlLib/maxContextCalc.py` (fontTools 4.66.1, MIT
 //! License, see `NOTICE`), which fontc ports too (`fontbe/src/os2/max_context.rs`).
 
 use read_fonts::tables::gpos::{Gpos, PositionSubtables};
-use read_fonts::tables::gsub::{Gsub, SubstitutionSubtables};
+use read_fonts::tables::gsub::{Gsub, SingleSubst, SubstitutionSubtables};
 use read_fonts::tables::layout::{ChainedSequenceContext, ExtensionLookup, SequenceContext, Subtables};
 use read_fonts::tables::name::Encoding;
 use read_fonts::{FontData, FontRead, ReadError};
@@ -340,9 +340,10 @@ pub(crate) fn apply_os2(values: &glyphcraft_fea::Os2Values, os2: &mut Os2) {
 
 /// The code's `name` table (records already moved above the source's IDs) merged into
 /// `records`: a record with the same platform, encoding, language and ID is replaced, others are
-/// added, and the list is sorted. `protected` IDs (a variable font's axis and instance names,
-/// which are allocated after the layout stage) are kept: a code record with one of them is left
-/// out with a warning. A record in an encoding the writer cannot store is left out too.
+/// added, and the list is sorted. `protected` IDs (a variable font's axis and instance names) are
+/// kept: a code record with one of them is left out with a warning. The code's IDs start above
+/// them, so this happens only when the name IDs run out. A record in an encoding the writer
+/// cannot store is left out too.
 pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected: &[u16], warnings: &mut Vec<String>) {
     let name = match read_fonts::tables::name::Name::read(FontData::new(code)) {
         Ok(n) => n,
@@ -391,6 +392,52 @@ pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected:
         ));
     }
     records.sort_by_key(|r| (r.platform, r.encoding, r.language, r.id));
+}
+
+/// The glyphs the single substitutions of a `vrt2` feature give, each with the first glyph it
+/// replaces, both by glyph id (row `fea.table.vmtx`: such a glyph's vertical advance defaults to
+/// the horizontal advance of the upright glyph). Empty when `gsub` is absent, unreadable or has
+/// no `vrt2` feature.
+pub(crate) fn vrt2_sources(gsub: Option<&[u8]>) -> std::collections::BTreeMap<u16, u16> {
+    read_vrt2_sources(gsub).unwrap_or_default()
+}
+
+fn read_vrt2_sources(gsub: Option<&[u8]>) -> Option<std::collections::BTreeMap<u16, u16>> {
+    let table = Gsub::read(FontData::new(gsub?)).ok()?;
+    let features = table.feature_list().ok()?;
+    let lookups = table.lookup_list().ok()?;
+    let mut wanted = std::collections::BTreeSet::new();
+    for record in features.feature_records() {
+        if record.feature_tag().into_bytes() != *b"vrt2" {
+            continue;
+        }
+        let feature = record.feature(features.offset_data()).ok()?;
+        wanted.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for index in wanted {
+        let lookup = lookups.lookups().get(usize::from(index)).ok()?;
+        let SubstitutionSubtables::Single(subtables) = lookup.subtables().ok()? else { continue };
+        for st in subtables.iter() {
+            let pairs: Vec<(u16, u16)> = match st.ok()? {
+                SingleSubst::Format1(f) => {
+                    let delta = i32::from(f.delta_glyph_id());
+                    f.coverage()
+                        .ok()?
+                        .iter()
+                        .map(|g| (g.to_u16(), u16::try_from((i32::from(g.to_u16()) + delta).rem_euclid(65_536)).unwrap_or(0)))
+                        .collect()
+                }
+                SingleSubst::Format2(f) => {
+                    f.coverage().ok()?.iter().map(|g| g.to_u16()).zip(f.substitute_glyph_ids().iter().map(|g| g.get().to_u16())).collect()
+                }
+            };
+            for (from, to) in pairs {
+                out.entry(to).or_insert(from);
+            }
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
@@ -542,6 +589,26 @@ mod tests {
         assert_eq!(names(&font, 300), ["Source name"]);
         assert_eq!(names(&font, 301), ["Alternate a"]);
         assert!(names(&font, 256).is_empty());
+    }
+
+    #[test]
+    fn stylistic_set_names_expand_text_tokens() {
+        use glyphcraft_model::{DEFAULT_LANGUAGE, Localized};
+        use skrifa::string::StringId;
+        use skrifa::{FontRef, MetadataProvider};
+        let mut f = block_font(false);
+        let features = std::sync::Arc::make_mut(&mut f.features);
+        let ss01 = features.features.iter_mut().find(|s| s.name == "ss01").unwrap();
+        ss01.code = "sub a by a.ss01;".into();
+        let label = |language: &str, value: &str| Localized { language: language.into(), value: value.into(), extra: Default::default() };
+        ss01.labels = vec![label(DEFAULT_LANGUAGE, "Alternate a {{{versionString}}}"), label("DEU", "Alternativ {{{noSuchToken}}}")];
+        let out = crate::compile_ttf(&f, &crate::Options::default()).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let names: Vec<String> = font.localized_strings(StringId::new(301)).map(|s| s.to_string()).collect();
+        let version = glyphcraft_fontinfo::tokens::APP_VERSION;
+        assert!(names.contains(&format!("Alternate a {version}")), "{names:?}");
+        assert!(names.contains(&"Alternativ {{{noSuchToken}}}".to_string()), "{names:?}");
+        assert!(out.warnings.iter().any(|w| w.contains("feature names") && w.contains("`noSuchToken`")), "{:?}", out.warnings);
     }
 
     #[test]

@@ -16,6 +16,7 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::check_cache::{self, Cache};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "check",
@@ -516,7 +517,11 @@ fn outlines(argv: &[String]) -> Outcome {
     let mut o = Output::read(&p)?;
     let mut s = Session::new();
     if p.switch("clear-cache") || p.switch("clear-hash-map") {
-        // No glyph hashes are stored yet: every run examines every glyph.
+        for input in p.positional.iter().filter(|i| check_cache::is_ufo(i)) {
+            if check_cache::remove(Path::new(input))? && !o.quiet {
+                io::note(&format!("{input}: deleted the glyph hashes"));
+            }
+        }
         return Ok(());
     }
     if p.positional.is_empty() {
@@ -546,23 +551,13 @@ fn outlines(argv: &[String]) -> Outcome {
         (false, other) => return Err(usage(format!("--keep-original takes backup-layer or none, not {other}"))),
     };
     q.insert("keepOriginal".into(), json!(keep));
+    q.insert("all".into(), json!(p.switch("all")));
     let mut results = Vec::with_capacity(p.positional.len());
     for input in &p.positional {
-        let mut call = q.clone();
-        let outcome = if fix {
-            if p.positional.len() > 1 && p.value("output").is_some_and(|v| !v.is_empty()) {
-                return Err(usage("--output takes one input"));
-            }
-            io::open(&mut s, input).and_then(|_| {
-                call.insert("fix".into(), json!(true));
-                let doc = exec(&mut s, "audit.checkOutlines", &Value::Object(call))?;
-                save(&mut s, &p, input)?;
-                Ok(doc)
-            })
-        } else {
-            call.insert("target".into(), json!(input));
-            exec(&mut s, "audit.checkOutlines", &Value::Object(call))
-        };
+        if fix && p.positional.len() > 1 && p.value("output").is_some_and(|v| !v.is_empty()) {
+            return Err(usage("--output takes one input"));
+        }
+        let outcome = outlines_of(&mut s, &p, input, q.clone(), fix, o.quiet);
         let result = outcome.and_then(|doc| finish(&mut s, doc, &mut o));
         if let Err(e) = &result
             && !matches!(e, Failure::Found(_))
@@ -581,6 +576,88 @@ fn outlines(argv: &[String]) -> Outcome {
             }
         }
         many => io::batch_outcome(many),
+    }
+}
+
+/// Runs `audit.checkOutlines` on `input` and returns its result document. A UFO is opened and
+/// keeps the hashes of the glyphs it examined in its `data` folder; a later run leaves the glyphs
+/// whose hash is unchanged out (`--all` examines them again). Other inputs keep no hashes.
+fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<String, Value>, fix: bool, quiet: bool) -> Result<Value, Failure> {
+    let ufo = check_cache::is_ufo(input);
+    if !fix && !ufo {
+        call.insert("target".into(), json!(input));
+        return exec(s, "audit.checkOutlines", &Value::Object(call));
+    }
+    io::open(s, input)?;
+    let mut kept = None;
+    let mut before = Map::new();
+    if ufo {
+        match Cache::read(Path::new(input)) {
+            Ok(cache) => {
+                before = glyph_hashes(s)?;
+                let unchanged = cache.unchanged(&before, p.switch("all"));
+                if !unchanged.is_empty() {
+                    call.insert("skipGlyphs".into(), json!(unchanged));
+                }
+                kept = Some(cache);
+            }
+            Err(why) => io::warn(&format!("{input}: {why}; every glyph is examined and no hashes are kept")),
+        }
+    }
+    if fix {
+        call.insert("fix".into(), json!(true));
+    }
+    let doc = exec(s, "audit.checkOutlines", &Value::Object(call))?;
+    if fix {
+        save(s, p, input)?;
+    }
+    if let Some(mut cache) = kept {
+        let after = if fix { glyph_hashes(s)? } else { before };
+        keep_hashes(&mut cache, &doc, &after);
+        let count = |key: &str| doc.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+        let (examined, unchanged) = (count("examined"), count("skipped"));
+        if !quiet {
+            io::note(&format!("{input}: {examined} glyphs examined, {unchanged} unchanged since the last run"));
+        }
+        let output = p.value("output").or_else(|| p.value("output-file")).filter(|v| !v.is_empty());
+        let home = if fix { output.unwrap_or(input) } else { input };
+        if check_cache::is_ufo(home)
+            && let Err(e) = cache.write(Path::new(home))
+        {
+            io::warn(&format!("{home}: the glyph hashes were not kept: {}", e.message()));
+        }
+    }
+    Ok(doc)
+}
+
+/// The hash of each glyph of the open document (`audit.glyphHashes`).
+fn glyph_hashes(s: &mut Session) -> Result<Map<String, Value>, Failure> {
+    let result = exec(s, "audit.glyphHashes", &json!({}))?;
+    Ok(result.get("hashes").and_then(Value::as_object).cloned().unwrap_or_default())
+}
+
+/// Records the hash of each glyph the run examined, except those it reported and did not repair:
+/// a later run reports them again.
+fn keep_hashes(cache: &mut Cache, doc: &Value, hashes: &Map<String, Value>) {
+    let names = |value: Option<&Value>, key: &str| -> Vec<String> {
+        value.and_then(Value::as_array).into_iter().flatten().filter_map(|r| r.pointer(key).and_then(Value::as_str).map(str::to_string)).collect()
+    };
+    let reported: Vec<String> = doc
+        .get("results")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|r| !r.get("ignored").and_then(Value::as_bool).unwrap_or(false))
+        .filter_map(|r| r.pointer("/location/glyph").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let repaired = names(doc.pointer("/fix/applied"), "/glyph");
+    for name in doc.get("examined").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        if reported.iter().any(|g| g == name) && !repaired.iter().any(|g| g == name) {
+            continue;
+        }
+        if let Some(hash) = hashes.get(name).and_then(Value::as_str) {
+            cache.record(name, hash);
+        }
     }
 }
 

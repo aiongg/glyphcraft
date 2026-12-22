@@ -1,6 +1,6 @@
 //! GlyphCraft image decoding (standalone, builds for wasm): what an image file is and how large,
-//! read from its header alone, then PNG, JPEG and TIFF decoded to RGBA within named limits, and
-//! RGBA encoded as PNG. Plan: `docs/plans/M11.md` § 3 › Image decoding and § 4 › M11.12; rows
+//! read from its header alone, then PNG, JPEG, TIFF and PSD decoded to RGBA within named limits,
+//! and RGBA encoded as PNG. Plan: `docs/plans/M11.md` § 3 › Image decoding and § 4 › M11.12; rows
 //! `image-png`, `image-jpeg`, `image-tiff`, `image.supportedFormats`.
 //!
 //! Contract:
@@ -11,12 +11,17 @@
 //!   [`MAX_TIFF_IFD_ENTRIES`] directory entries.
 //! - [`resolution`] reads the pixels per inch a header states, which Add Image uses to place an
 //!   image at one point per font unit.
-//! - PDF and PSD are recognised and kept as references; they are not decoded here
+//! - A PSD's merged image is decoded by the `psd` module (gray, RGB and CMYK, 8 and 16 bits, raw
+//!   or PackBits; its header states the size, so [`sniff`] reads it). A PSD of another kind is
+//!   [`ImageError::Corrupt`] with the reason.
+//! - PDF is recognised and kept as a reference; it is not decoded here
 //!   ([`ImageError::Unsupported`]). `glyphcraft-io-pdf`, which builds on this crate, draws a PDF's
-//!   first page; a PSD is shown as an unsupported-image marker.
-//! - Backed by the `image` crate with its `png`, `jpeg` and `tiff` decoders only. Nothing here
+//!   first page.
+//! - PNG, JPEG and TIFF are backed by the `image` crate with its `png`, `jpeg` and `tiff` decoders only. Nothing here
 //!   panics on input: errors are [`ImageError`].
 #![forbid(unsafe_code)]
+
+mod psd;
 
 /// Largest image file read for display or export.
 pub const MAX_FILE_BYTES: usize = 64 << 20;
@@ -42,7 +47,7 @@ pub enum ImageFormat {
 impl ImageFormat {
     /// Whether [`decode_rgba`] decodes this format.
     pub fn decodable(self) -> bool {
-        matches!(self, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff)
+        matches!(self, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff | ImageFormat::Psd)
     }
 
     /// The format a file name's extension suggests (`a.PNG` → [`ImageFormat::Png`]); for file
@@ -62,7 +67,7 @@ impl ImageFormat {
 }
 
 /// What [`sniff`] learns from a header. `width` and `height` are 0 for formats whose size is not
-/// read (PDF, PSD, SVG, other).
+/// read (PDF, SVG, other).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageInfo {
     pub format: ImageFormat,
@@ -120,7 +125,7 @@ pub fn sniff(bytes: &[u8]) -> Result<ImageInfo, ImageError> {
     } else if bytes.starts_with(b"%PDF-") {
         unsized_(ImageFormat::Pdf)
     } else if bytes.starts_with(b"8BPS") {
-        unsized_(ImageFormat::Psd)
+        sized(ImageFormat::Psd, psd::size(bytes)?)
     } else if looks_like_svg(bytes) {
         unsized_(ImageFormat::Svg)
     } else {
@@ -137,6 +142,7 @@ pub fn decode_rgba(bytes: &[u8], max_pixels: u64) -> Result<Rgba8, ImageError> {
         ImageFormat::Png => Codec::Png,
         ImageFormat::Jpeg => Codec::Jpeg,
         ImageFormat::Tiff => Codec::Tiff,
+        ImageFormat::Psd => return psd::decode(bytes, max_pixels.min(MAX_PIXELS)),
         other => return Err(ImageError::Unsupported(other)),
     };
     let budget = max_pixels.min(MAX_PIXELS);
@@ -626,7 +632,6 @@ mod tests {
     fn references_are_recognised_but_not_decoded() {
         for (bytes, format) in [
             (&b"%PDF-1.7\n"[..], ImageFormat::Pdf),
-            (&b"8BPS\0\x01"[..], ImageFormat::Psd),
             (&b"\xEF\xBB\xBF<?xml version=\"1.0\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"/>"[..], ImageFormat::Svg),
             (&b"GIF89a"[..], ImageFormat::Other),
             (&b""[..], ImageFormat::Other),
@@ -637,6 +642,9 @@ mod tests {
         assert_eq!(ImageFormat::from_extension("sun 48.PNG"), ImageFormat::Png);
         assert_eq!(ImageFormat::from_extension("noext"), ImageFormat::Other);
         assert!(!ImageFormat::Pdf.decodable());
+        assert!(ImageFormat::Psd.decodable());
+        // A PSD header cut short is corrupt, not a reference.
+        assert!(matches!(sniff(b"8BPS\0\x01"), Err(ImageError::Corrupt(_))));
     }
 
     #[test]

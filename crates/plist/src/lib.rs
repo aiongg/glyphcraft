@@ -28,6 +28,9 @@ pub mod openstep;
 pub mod xml;
 pub mod xmlplist;
 
+#[cfg(test)]
+mod hostile_tests;
+
 use std::fmt;
 
 /// Largest input accepted, in bytes.

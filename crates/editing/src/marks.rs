@@ -1,5 +1,5 @@
-//! What the headless tools' scene shows beside the geometry: the PostScript hint marks (`scene.ps_hints`) and the
-//! Higher-Order Interpolation tool's marks (`scene.hoi`). The window uses the same functions, with its own view state
+//! What the headless tools' scene shows beside the geometry: the PostScript hint marks (`scene.ps_hints`), the
+//! Higher-Order Interpolation tool's marks (`scene.hoi`) and the edited side's placed image (`scene.image`). The window uses the same functions, with its own view state
 //! and design tokens.
 
 use glyphcraft_engine::Session;
@@ -8,8 +8,10 @@ use glyphcraft_engine::interp::hoi::{Span, auto_center, handles, neighbour_layer
 use glyphcraft_engine::interp::{Designspace, GlyphSources};
 use glyphcraft_engine::model::{Font, Glyph, HoiCurve, HoiDirection, Layer, LayerSide, Path, Shape};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::handles::{CompatEnd, SceneImage, TtBadge};
 use glyphcraft_tools::hint_drag::{HintLayout, HintMark, HintMarks};
 use glyphcraft_tools::hoi::{HoiMarks, Kind, MAX_NODES, Span as Mark, Toward};
+use glyphcraft_tools::image::ImageGeom;
 use serde_json::{Value, json};
 
 use crate::target::{EditTarget, active_layer, active_master, edited_glyph, resolve};
@@ -30,6 +32,113 @@ pub fn ps_marks(session: &mut Session, edit: &EditTarget, shown: bool, layout: H
     out.bottom = bottom;
     out.hints = list.get("hints").and_then(Value::as_array).map(|a| a.iter().filter_map(HintMark::from_value).collect()).unwrap_or_default();
     out
+}
+
+/// The edited side's placed image with its file's pixel size, and whether it is drawn: `show_image` (View › Show
+/// Image) is on, or the side has no paths and no components. `None` without an image on the edited side. An image
+/// whose file cannot be read has no size; it can be hit only through its crop.
+pub fn scene_image(session: &Session, edit: &EditTarget, show_image: bool, sizes: &mut ImageSizes) -> Option<SceneImage> {
+    let font = session.font().ok()?;
+    let target = resolve(font, edit)?;
+    let layer = active_layer(font, edit)?;
+    let (image, shapes) = match target.side {
+        LayerSide::Foreground => (layer.info.image.as_ref()?, layer.shapes.as_slice()),
+        LayerSide::Background => {
+            let background = layer.info.background.as_ref()?;
+            (background.image.as_ref()?, background.shapes.as_slice())
+        }
+    };
+    let empty = !shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Component(_)));
+    let size = sizes.get(session, image.path.as_deref());
+    Some(SceneImage { geom: ImageGeom::new(image, size), shown: show_image || empty })
+}
+
+/// Most badges stacked on one spot that are placed apart; deeper ones share the last place.
+const MAX_BADGE_SLOT: usize = 64;
+
+/// The draggable line ends of the Master Compatibility view of the edited glyph: the start nodes and component centres
+/// on the layers beside the edited one, as `interpolation.compatibilityView` places them. None on the background.
+pub fn compat_ends(font: &Font, edit: &EditTarget) -> Vec<CompatEnd> {
+    use glyphcraft_engine::interp::compat_view::{LinkKind, view};
+    let Some(target) = resolve(font, edit).filter(|t| t.side == LayerSide::Foreground) else { return Vec::new() };
+    let Some(glyph) = font.glyph(&target.glyph) else { return Vec::new() };
+    let Some(layer) = glyph.layers.iter().find(|l| l.id == target.layer) else { return Vec::new() };
+    let placed = view(font, glyph, layer, &std::collections::BTreeSet::new());
+    let lines = placed.links.iter().filter(|l| matches!(l.kind, LinkKind::Start | LinkKind::Centre));
+    lines
+        .flat_map(|l| l.ends.iter())
+        .filter_map(|end| {
+            let shape = end.shape?;
+            let beside = placed.layers.get(end.placed).filter(|l| !l.current && !l.layer.is_empty())?;
+            Some(CompatEnd { at: end.at, placed: end.placed, layer: beside.layer.clone(), shape })
+        })
+        .collect()
+}
+
+/// The badges of the edited layer's TrueType instructions as `hint.displayItems` places them. None on the background
+/// or when the list cannot be read.
+pub fn tt_badges(session: &mut Session, edit: &EditTarget) -> Vec<TtBadge> {
+    let Ok(font) = session.font() else { return Vec::new() };
+    let Some(target) = resolve(font, edit).filter(|t| t.side == LayerSide::Foreground) else { return Vec::new() };
+    let Ok(items) = session.query("hint.displayItems", &json!({"glyph": target.glyph, "layer": target.layer, "kind": "tt"})) else {
+        return Vec::new();
+    };
+    let point = |v: Option<&Value>| match v.and_then(Value::as_array).map(Vec::as_slice) {
+        Some([x, y]) => Some(Point::new(x.as_f64()?, y.as_f64()?)).filter(|p| p.x.is_finite() && p.y.is_finite()),
+        _ => None,
+    };
+    let index_pair = |v: Option<&Value>| match v.and_then(Value::as_array).map(Vec::as_slice) {
+        Some([a, b]) => Some((usize::try_from(a.as_u64()?).ok()?, usize::try_from(b.as_u64()?).ok()?)),
+        _ => None,
+    };
+    let list = items.get("instructions").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    list.iter()
+        .filter_map(|ins| {
+            let index = usize::try_from(ins.get("index")?.as_u64()?).ok()?;
+            let badge = ins.get("badge")?;
+            let anchor = point(badge.get("at"))?;
+            let slot = badge.get("slot").and_then(Value::as_u64).and_then(|s| usize::try_from(s).ok()).unwrap_or(0).min(MAX_BADGE_SLOT);
+            let kind = ins.get("type").and_then(Value::as_str).unwrap_or_default();
+            let referenced = ins.get("references").and_then(Value::as_array).is_some_and(|r| !r.is_empty());
+            Some(TtBadge {
+                index,
+                anchor,
+                horizontal: ins.get("direction").and_then(Value::as_str) == Some("horizontal"),
+                offset: !(matches!(kind, "stem" | "tripleStem" | "shift") && referenced),
+                slot,
+                target_node: index_pair(ins.get("targetNode")),
+            })
+        })
+        .collect()
+}
+
+/// Most image files whose pixel size [`ImageSizes`] keeps.
+const MAX_KEPT_SIZES: usize = 16;
+
+/// The pixel sizes of image files, each read once until [`ImageSizes::clear`]: a drag asks for the image on every
+/// event, and the size comes from the file's header.
+#[derive(Clone, Debug, Default)]
+pub struct ImageSizes(std::collections::HashMap<String, Option<(f64, f64)>>);
+
+impl ImageSizes {
+    /// The pixel size of the file at `path`, read from the session's assets the first time.
+    pub fn get(&mut self, session: &Session, path: Option<&str>) -> Option<(f64, f64)> {
+        let path = path?;
+        if let Some(size) = self.0.get(path) {
+            return *size;
+        }
+        let size = glyphcraft_engine::cmd::file_pixel_size(session, Some(path));
+        if self.0.len() >= MAX_KEPT_SIZES {
+            self.0.clear();
+        }
+        self.0.insert(path.to_string(), size);
+        size
+    }
+
+    /// Forgets every size: the files may have changed.
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
 }
 
 /// The layer next to `layer` along `axis`.

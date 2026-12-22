@@ -814,7 +814,7 @@ summary = "Opening a compiled font is a reconstruction, not a faithful load: som
 ref = "Import & Export › Opening Font Files"
 status = "handbook"
 notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender). Colour bitmaps of sbix open as iColor layers (color.open.compiledColorTables). MATH comes back as source data: constants (and MinConnectorOverlap) in the default master's user data under com.nagwa.MATHPlugin.constants, extended shapes and size variants and assemblies in glyph user data (com.nagwa.MATHPlugin.extendedShape, .variants), italic correction, top accent and math kerning as the math.ic, math.ta and math.tr1/tl1/br1/bl1… anchors, so the export writes the same table; the advances of variants and parts are measured from the glyphs again, and device or variation tables are not read (a variable font's MATH keeps its default values, with a warning). meta comes back as the meta Table parameter (dlng and slng as text, other tags as hexadecimal text, which the export leaves out with a warning). CFF FamilyBlues and FamilyOtherBlues come back as the Family Alignment Zones parameter."
-guesses = ["An opened MATH table puts an italic correction, top accent and kerning anchors at the glyph's top (the table has no height for them; the last kern value of a corner has none either), keeps zero constants out of the constants dictionary, and gives an assembly's italic correction to the anchor of its last part, where the compiler reads it.", "An opened meta table stores the data of tags other than dlng and slng as lowercase hexadecimal text in the meta Table parameter."]
+guesses = ["An opened MATH table puts an italic correction, top accent and kerning anchors at the glyph's top (the table has no height for them; the last kern value of a corner has none either), keeps zero constants out of the constants dictionary, and gives an assembly's italic correction to the anchor of its last part, where the compiler reads it.", "An opened meta table stores the data of tags other than dlng and slng as lowercase hexadecimal text in the meta Table parameter. Mark, mark-to-mark, mark-to-ligature and cursive attachment come back as anchors (`open.reconstructsFeatures`)."]
 
 [[behavior]]
 id = "open.compiledIsViewOnly"
@@ -868,10 +868,11 @@ milestone = "M6"
 summary = "On opening a font file, composite glyphs are put under automatic alignment so their metrics follow their base glyphs. The setting Disable Automatic Alignment for Imported Files turns this off."
 ref = "Import & Export › Opening Font Files › Font File Importing Behaviors"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M6.15 (`cmd/file.rs`): file.open aligns every composite of a UFO or designspace before the document is shown and reports how many glyphs changed (`aligned`); a font whose own Disable Automatic Alignment option is on is left as read. A compiled font is left as compiled: it opens view-only, and without anchors alignment would set its mark components side by side as bases. The web app adds documents from bytes without this step."
+notes = "Documented, not yet observed. Built in M6.15 (`cmd/file.rs`): file.open aligns every composite of a UFO or designspace before the document is shown and reports how many glyphs changed (`aligned`); a font whose own Disable Automatic Alignment option is on is left as read. A compiled font whose mark attachment came back as anchors (`open.reconstructsFeatures`) is aligned the same way; one without anchors is left as compiled, since alignment would set its mark components side by side as bases. The web app adds documents from bytes without this step."
 guesses = [
   "A UFO counts as an imported file and is aligned on opening, because the Source Formats page points a UFO to the importing behaviours and gives it its own Disable Automatic Alignment option in Font Info; the running app opening a UFO with an out-of-date composite would settle it.",
   "Aligning on opening is not an undo step and does not mark the document as edited; the reference app's edited mark after opening a UFO with an out-of-date composite settles it.",
+  "A compiled font is aligned on opening only when it opened with anchors; one without mark attachment keeps its composites as compiled.",
 ]
 
 [[behavior]]
@@ -906,7 +907,7 @@ milestone = "M8"
 summary = "OpenType layout from a compiled font is turned back into feature code shown in Font Info › Features, but not every feature can be rebuilt. A lookup referenced by more than one feature is emitted once, in a prefix entry named Prefix, and referenced from the features."
 ref = "Import & Export › Opening Font Files › Importing OpenType Features"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M8.23 (`crates/decompile/src/fea.rs`): opening a compiled font turns GSUB, GPOS, GDEF and BASE into entries that compile back to equivalent tables. Glyph sets used more than once become classes; a prefix Languagesystems holds the languagesystem statements; the prefix Prefix holds the markClass statements, the GDEF and BASE blocks, every lookup more than one feature uses, every lookup a contextual rule calls or no feature uses, and the lookups that must come first to keep the lookup list in order; every other lookup is written inside its feature. aalt holds the rules of its own lookups; a stylistic set's name becomes its label. The kern feature's pair lookups are left out when the document's kerning gives them back, with an # Automatic Code line where they were when the feature keeps contextual kerning or later lookups follow; otherwise the kerning is cleared and kern stays code. When the entries open turned off, the kerning read stays and the kern entry leaves out every pair lookup it was read from, so turning the entry back on does not kern twice. What feature syntax cannot hold is a comment and a warning. A call to a lookup without subtables is left out (a rule left without calls becomes an ignore rule), and a ligature whose components an earlier ligature of its set already has is left out, since neither can apply."
+notes = "Documented, not yet observed. Built in M8.23 (`crates/decompile/src/fea.rs`): opening a compiled font turns GSUB, GPOS, GDEF and BASE into entries that compile back to equivalent tables. Glyph sets used more than once become classes; a prefix Languagesystems holds the languagesystem statements; the prefix Prefix holds the markClass statements, the GDEF and BASE blocks, every lookup more than one feature uses, every lookup a contextual rule calls or no feature uses, and the lookups that must come first to keep the lookup list in order; every other lookup is written inside its feature. aalt holds the rules of its own lookups; a stylistic set's name becomes its label. The kern feature's pair lookups are left out when the document's kerning gives them back, with an # Automatic Code line where they were when the feature keeps contextual kerning or later lookups follow; otherwise the kerning is cleared and kern stays code. When the entries open turned off, the kerning read stays and the kern entry leaves out every pair lookup it was read from, so turning the entry back on does not kern twice. What feature syntax cannot hold is a comment and a warning. A call to a lookup without subtables is left out (a rule left without calls becomes an ignore rule), and a ligature whose components an earlier ligature of its set already has is left out, since neither can apply. Mark attachment comes back as anchors (H7.open.1, `crates/decompile/src/anchors.rs`): the mark-to-base, mark-to-ligature, mark-to-mark and cursive lookups of mark, mkmk, abvm, blwm and curs give bases `top`, marks `_top`, marks that marks attach to `top`, ligature components `top_1`, `top_2`… (trailing components without anchors `_N`) and cursive glyphs `entry` and `exit`. A lookup the anchors reproduce, and no other feature or contextual rule uses, is left out of the code so the mark writer regenerates it at export; a mark feature that keeps other lookups gets an # Automatic Code line where the first one was. A lookup with flags the mark writer does not use (a mark filtering set on mark-to-base, other than exactly its glyphs on mark-to-mark), a glyph in two classes of one lookup, a glyph that would be a base in one lookup and a mark in another, or two positions for one anchor stays code, with a warning naming the GPOS lookup; its anchors are not written. Marks the glyph data does not class as marks get the category Mark/Nonspacing, ligatures the subcategory Ligature, and the Propagate Anchors parameter is turned off so export uses exactly the anchors read. Contour-point and device anchors give their x and y, with a warning. At most 1,000,000 anchor records are read (`MAX_ANCHOR_RULES`); lookups past it stay code. GDEF comes back too (H7.open.9): ligature carets by position become caret_1, caret_2… anchors on the ligature (device carets give their position, with a warning); a glyph class the glyph data's category does not give sets the glyph's category (mark: Mark/Nonspacing; ligature: subcategory Ligature, category Letter when it had none or Mark). The GlyphClassDef statement leaves the table GDEF block when the mark writer's classes from the categories and anchors equal the font's, and the whole block goes when its carets became anchors and it has no attachment points or carets by contour point. In a variable font (H7.open.10) an anchor coordinate with a variation index gets, on each master and intermediate layer, the default plus GDEF's item variation store delta at the layer's location, rounded; a delta that cannot be worked out keeps the default, with a warning."
 guesses = [
   "Lookups that must come before a shared lookup to keep the lookup order go into Prefix as well; opening a font with a shared lookup in the middle of its lookup list in the reference app would settle it.",
   "The languagesystem statements go into a prefix named Languagesystems; the handbook names only the Prefix entry.",
@@ -916,6 +917,9 @@ guesses = [
   "A font whose layout rules use glyph ids past its glyph count opens with every reconstructed entry turned off, a warning, and the kerning read kept; no source says what the reference does.",
   "When the reconstructed entries open turned off, the kerning read stays and the kern entry leaves out the pair lookups it was read from, even ones whose values the kerning cannot hold (those values are lost, with a warning), because the handbook treats kerning as generated beside any kern code; opening such a font in the reference app and turning the kern feature on would settle it.",
   "A stylistic set's name comes back as the default-language label, read from the name table's English record.",
+  "A mark class read from a compiled font takes the name of the class whose marks it shares (same glyph, same position) from an earlier lookup, else `top` when its attachment points average at least half the x-height, `bottom` below that, and `m1`, `m2`… when that name is taken; no source says how the reference names recovered anchors.",
+  "An opened compiled font whose mark attachment came back as anchors gets the Propagate Anchors parameter turned off, so composites pass on no anchors the font did not have; no source says what the reference does.",
+  "A GDEF base class on a glyph the glyph data calls a mark sets no category; the GlyphClassDef statement then stays feature code. Opening such a font in the reference app and reading the glyph's category would settle it.",
 ]
 observe = [
   "Open a compiled OTF exported from F1 (Latin features) with a lookup used by two features and contextual kerning: note whether a prefix named Prefix holds the shared lookup, and what happens to the contextual kerning.",
@@ -929,10 +933,11 @@ milestone = "M5"
 summary = "Pair kerning and kerning groups (classes) from a compiled font are mostly recovered into the document's kerning data; contextual kerning is not recovered."
 ref = "Import & Export › Opening Font Files › Importing OpenType Features"
 status = "handbook"
-notes = "Documented, not yet observed. Built in M5.15: opening a compiled font reads the pair lookups (glyph pairs and class pairs, extension lookups included) of the GPOS `kern` feature and stores kerning that gives every covered pair the value a shaper takes from the font: lookups add up in lookup-list order, and in one lookup the first subtable that applies decides. Classes become groups, class pairs group pairs, and covered pairs the groups do not reproduce become glyph pairs. A variable font's pair values get their variation deltas at each master (H7.open.3, `crates/decompile/src/variable.rs`). At most 2,000,000 covered pairs are read; a class table of more than 1,000,000 class pairs is skipped with a warning. Contextual kerning is not read into the kerning; it stays feature code in the kern entry (M8.23, `open.reconstructsFeatures`), and when the kerning cannot give back every pair lookup of the feature it is cleared and the feature stays code."
+notes = "Documented, not yet observed. Built in M5.15: opening a compiled font reads the pair lookups (glyph pairs and class pairs, extension lookups included) of the GPOS `kern` feature and stores kerning that gives every covered pair the value a shaper takes from the font: lookups add up in lookup-list order, and in one lookup the first subtable that applies decides. Classes become groups, class pairs group pairs, and covered pairs the groups do not reproduce become glyph pairs. A font with no GPOS kerning but a legacy `kern` table gets that table's pairs (H7.open.4, `crates/decompile/src/kern_table.rs`): Microsoft version 0 and Apple version 1 layouts, horizontal format 0 subtables that are neither cross-stream, minimum nor variation, values added up across subtables (a Microsoft override subtable replaces the sum); other subtables are counted in a warning and the table is then not listed as left out. A variable font's pair values get their variation deltas at each master (H7.open.3, `crates/decompile/src/variable.rs`). At most 2,000,000 covered pairs are read; a class table of more than 1,000,000 class pairs is skipped with a warning. Contextual kerning is not read into the kerning; it stays feature code in the kern entry (M8.23, `open.reconstructsFeatures`), and when the kerning cannot give back every pair lookup of the feature it is cleared and the feature stays code."
 guesses = [
   "A class read from a compiled font becomes a kerning group named after its first glyph in glyph order; no source says how the reference names recovered groups.",
   "A glyph keeps the first class it is in on each side, and pairs of a later class with other members are stored as glyph pairs; opening a font whose subtables use overlapping classes in the reference app would settle it.",
+  "A Microsoft kern subtable with the override bit replaces the pair values summed so far instead of adding to them; no source says how the reference treats the bit.",
   "A `kern` feature record used only by right-to-left scripts fills the right-to-left kerning, any other the left-to-right kerning; opening an Arabic font in the reference app would settle it.",
   "A pair two feature records of one direction cover (for two scripts) takes the first record's value; no source says what the reference does.",
 ]
@@ -1281,6 +1286,24 @@ guesses = [
   "A pasted shape with both fill and stroke may arrive as two contours; this is our reading of the handbook's advice, which gives no cause.",
 ]
 
+[[behavior]]
+id = "clipboard.otherEditors"
+area = "drawing"
+milestone = "M3"
+summary = "Outlines move between GlyphCraft and other font editors through the clipboard as text. Paste reads a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) and `.glyphs` source text: a glyph dictionary, a layer dictionary or a list of glyph dictionaries. A glyph or layer pastes its outlines, components, anchors and guides into the edited layer; a list adds each glyph as a new glyph, as copied glyphs are added. Copy gives a GLIF flavour beside the JSON and SVG ones."
+ref = "Edit View › Duplicating Paths; UFO 3 specification › GLIF"
+status = "inferred"
+notes = "Built in H9.clip.1 (`edit.paste` `glif`, `glyphs` and `text`; `edit.copy` and `edit.cut` reply `glif`). GLIF is read and written by `glyphcraft-io-ufo` (`glif::read`, `glif::write`, format 2, the fontTools layout). `.glyphs` text is read by `glyphcraft-io-glyphs` inside a minimal document: format version 3 (2 when the layers use `paths` and `components` and no `shapes`), one master per master id the layers name, and the font's units per em. Both texts are read up to 4 MiB; anything larger, or anything the readers refuse, fails with a message and changes nothing."
+guesses = [
+  "Which text the reference app puts on the clipboard for a copied glyph is not documented; the `.glyphs` glyph dictionary is the file's own form, and GLIF is what UFO editors copy.",
+  "A pasted glyph dictionary gives its first master layer (master layers' ids first, in file order); its other layers are not pasted.",
+  "A pasted list of glyphs maps its masters to the font's by the same id, else to the first master not used yet; a target master without a layer gets an empty one.",
+]
+observe = [
+  "Copy a glyph with two contours, a component and an anchor in the reference app and paste the clipboard into a text editor: note whether it is a `.glyphs` glyph dictionary, a layer dictionary or something else.",
+  "Copy several glyphs in Font View of the reference app and paste into a text editor: note whether the text is a list of glyph dictionaries.",
+]
+
 # ───────────────────────────── Projects ─────────────────────────────
 
 [[command]]
@@ -1431,6 +1454,20 @@ guesses = [
   "Edits are checked as Font Info › Exports checks an export of the linked font (its axes and masters), or of a new empty font while no font is linked.",
   "`instances` (instead of `instance`) applies the same changes to each named instance, as editing a multi-selection in the Exports tab does; the reference app's multi-selection edit settles whether every field can be edited that way.",
 ]
+
+[[command]]
+id = "project.editRow"
+label = "Edit Project Row"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key, occurrence?}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool}"
+area = "font-info"
+milestone = "M7"
+summary = "Makes one edit of a General field or custom parameter row of the selected project instances, with the same edit kinds and value rules as font.info.editRow on a font's exports."
+ref = "Import & Export › Projects › Setting up a Project"
+status = "inferred"
+notes = "Headless form of the project window's row edits (H11.info.1; `panels/project.rs::field_edits` and `parameter_edit`). The steps run on the project's instances as project.editInstance runs its edits."
 
 [[command]]
 id = "project.setExportDestination"

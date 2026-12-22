@@ -348,15 +348,8 @@ pub(crate) fn check_path_text(p: &Params, key: &str, path: &str) -> Result<()> {
 }
 
 /// The folder includes are read from: the source's folder, when automation may read it.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn source_feature_dir(path: &std::path::Path) -> Option<std::path::PathBuf> {
     crate::io::feature_dir(path).filter(|d| crate::file_access::check_read(d).is_ok())
-}
-
-/// The web build has no file system to read includes from.
-#[cfg(target_arch = "wasm32")]
-pub(crate) fn source_feature_dir(_path: &std::path::Path) -> Option<std::path::PathBuf> {
-    None
 }
 
 // ── Open documents ───────────────────────────────────────────────────────────────────────────
@@ -391,12 +384,21 @@ pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAl
 /// Automatic Alignment option is switched on, so its components stay where the file puts them;
 /// otherwise every composite is aligned, so its metrics follow its bases. A font whose own option
 /// is already on is left as read. `.glyphcraft` and `.glyphs` sources store aligned positions and
-/// are not touched; nor is a compiled font, which is view-only and has no anchors to align by. Alignment that fails, or gives a font that does not pass the model's checks,
-/// leaves the font as read with a warning. Returns the font and how many glyphs alignment changed.
+/// are not touched. A compiled font is aligned as a UFO is when it opened with anchors (its mark
+/// attachment read back); one without anchors has nothing to align by and is left as compiled.
+/// Alignment that fails, or gives a font that does not pass the model's checks, leaves the font
+/// as read with a warning. Returns the font and how many glyphs alignment changed.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) fn align_imported(s: &Session, mut font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
     use glyphcraft_model::SourceFormat;
-    if !matches!(font.source.format, SourceFormat::Ufo | SourceFormat::Ufoz | SourceFormat::Designspace) {
+    // A compiled font is aligned only when it opened with anchors (mark attachment read back):
+    // without them, alignment would set its mark components side by side as bases.
+    let imported = match font.source.format {
+        SourceFormat::Ufo | SourceFormat::Ufoz | SourceFormat::Designspace => true,
+        SourceFormat::Binary => font.glyphs.iter().any(|g| g.layers.iter().any(|l| !l.anchors.is_empty())),
+        _ => false,
+    };
+    if !imported {
         return (font, 0);
     }
     if s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true) {

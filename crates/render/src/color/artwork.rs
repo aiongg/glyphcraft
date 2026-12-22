@@ -77,8 +77,9 @@ pub enum Leaf {
         end: f64,
         stops: Stops,
     },
-    /// `leaf` of a referenced colour glyph, read in that glyph's font units: `to_leaf` maps the
-    /// drawn glyph's font units to them. Never nested: references compose their transforms.
+    /// `leaf` of a referenced colour glyph, read in that glyph's font units, or the circles of an
+    /// elliptical radial gradient: `to_leaf` maps the drawn glyph's font units to the leaf's.
+    /// Never nested: references and ellipses compose their transforms.
     Moved {
         to_leaf: Affine,
         leaf: Box<Leaf>,
@@ -249,9 +250,16 @@ pub fn leaf(paint: &Paint, palette: &[Rgba], text: [f32; 4]) -> Option<Leaf> {
             }
             Some(Leaf::Linear { p0: *p0, v: (vx / len2, vy / len2), stops })
         }
-        Paint::Radial { c0, r0, c1, r1, line } => {
+        Paint::Radial { c0, r0, c1, r1, transform, line } => {
             let ok = finite(*c0) && finite(*c1) && r0.is_finite() && r1.is_finite();
-            ok.then(|| stops(line, palette, text)).flatten().map(|stops| Leaf::Radial { c0: *c0, r0: r0.abs(), c1: *c1, r1: r1.abs(), stops })
+            let circles =
+                ok.then(|| stops(line, palette, text)).flatten().map(|stops| Leaf::Radial { c0: *c0, r0: r0.abs(), c1: *c1, r1: r1.abs(), stops });
+            // An ellipse is its circles read through the inverse of its squash and turn.
+            match transform {
+                Some(t) if t.determinant().abs() > 1e-12 => circles.map(|leaf| Leaf::Moved { to_leaf: t.inverse(), leaf: Box::new(leaf) }),
+                Some(_) => None,
+                None => circles,
+            }
         }
         Paint::Sweep { center, start, end, line } => {
             let ok = finite(*center) && start.is_finite() && end.is_finite();
@@ -379,7 +387,12 @@ impl Collect<'_> {
     }
 
     fn push(&mut self, clips: &[BezPath], leaf: Leaf, place: Affine, source: Option<ShapeRef>) {
-        let leaf = if place == Affine::IDENTITY { leaf } else { Leaf::Moved { to_leaf: place.inverse(), leaf: Box::new(leaf) } };
+        let leaf = match leaf {
+            leaf if place == Affine::IDENTITY => leaf,
+            // A leaf already read through a transform (an elliptical radial gradient) composes.
+            Leaf::Moved { to_leaf, leaf } => Leaf::Moved { to_leaf: to_leaf * place.inverse(), leaf },
+            leaf => Leaf::Moved { to_leaf: place.inverse(), leaf: Box::new(leaf) },
+        };
         self.out.push((Drawable { clips: clips.to_vec(), leaf }, source));
     }
 

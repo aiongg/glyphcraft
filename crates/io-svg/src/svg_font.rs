@@ -5,16 +5,17 @@
 //! default advance, the first `missing-glyph` as `.notdef`, each `glyph` with its path (font
 //! units, y up), advance, code point (a `unicode` of one character; a longer one names a ligature
 //! and gives none) and name (`glyph-name`, else made from the characters), and `hkern` pairs (by
-//! `g1`/`g2` names or `u1`/`u2` characters, the value being minus `k`). Quadratic segments and
-//! arcs become cubic curves; every subpath is closed, as SVG fonts fill them. Vertical kerning and
-//! the glyph-selection attributes (`arabic-form`, `lang`, `orientation`) are not read.
+//! `g1`/`g2` names or `u1`/`u2` characters and `U+` ranges, the value being minus `k`), and
+//! `vkern` pairs the same way into the vertical kerning. Quadratic segments and arcs become cubic
+//! curves; every subpath is closed, as SVG fonts fill them. The glyph-selection attributes
+//! (`arabic-form`, `lang`, `orientation`) are not read.
 //!
 //! Written: what AFDKO tx `-svg` writes: `font-face`, `missing-glyph` from `.notdef`, a `glyph`
 //! per other glyph with its first code point, its outline with the components resolved and
-//! quadratic curves raised to cubic ones, and `hkern` for pairs between two glyphs (group kerning
-//! is not written). [`SvgFontOptions`] chooses tx's forms: which glyphs get `glyph-name`
-//! (`-gn0`, `-gn1`, `-gn2`), relative or absolute path data (`-abs`), and the `font` element
-//! alone or a whole document (`-sa`).
+//! quadratic curves raised to cubic ones, and `hkern` (and `vkern` for vertical kerning) for pairs
+//! between two glyphs (group kerning is not written). [`SvgFontOptions`] chooses tx's forms:
+//! which glyphs get `glyph-name` (`-gn0`, `-gn1`, `-gn2`), relative or absolute path data
+//! (`-abs`), and the `font` element alone or a whole document (`-sa`).
 //!
 //! Input is untrusted: the document size, element count, path elements, coordinates and kerning
 //! pairs are checked against the crate's limits.
@@ -34,7 +35,8 @@ use crate::{MAX_SVG_BYTES, MAX_SVG_ELEMENTS, MAX_SVG_NODES, SvgError};
 
 /// Most kerning pairs read from one font (each `hkern` may name lists on both sides).
 pub const MAX_SVG_KERN_PAIRS: usize = 1_000_000;
-/// Most glyph names and characters read from the sides of all `hkern` elements together.
+/// Most glyph names and characters read from the sides of all `hkern` and `vkern` elements
+/// together.
 pub const MAX_SVG_KERN_SIDES: usize = 2_000_000;
 
 const MASTER: &str = "m01";
@@ -56,6 +58,46 @@ fn attr<'a>(n: &XmlNode<'a, '_>, name: &str) -> Option<&'a str> {
 
 fn num_attr(n: &XmlNode, name: &str) -> Option<f64> {
     attr(n, name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && v.abs() <= MAX_COORDINATE)
+}
+
+/// The character of a one-character string.
+fn single_char(s: &str) -> Option<char> {
+    let mut chars = s.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) => Some(c),
+        _ => None,
+    }
+}
+
+/// The code points a CSS `unicode-range` value names, first and last: `U+41`, `U+41-5A`, or
+/// `U+4??` (each `?` any hex digit, trailing only). At most six hex digits a side; a value past
+/// U+10FFFF or a reversed range is no range.
+fn unicode_range(s: &str) -> Option<(u32, u32)> {
+    let rest = s.strip_prefix("U+").or_else(|| s.strip_prefix("u+"))?;
+    let hex = |h: &str| -> Option<u32> {
+        if h.is_empty() || h.len() > 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        u32::from_str_radix(h, 16).ok()
+    };
+    let (lo, hi) = match rest.split_once('-') {
+        Some((a, b)) => (hex(a)?, hex(b)?),
+        None if rest.contains('?') => {
+            let digits = rest.trim_end_matches('?');
+            if rest.len() > 6 || digits.contains('?') || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return None;
+            }
+            let wild = u32::try_from(rest.len().saturating_sub(digits.len())).ok()?;
+            let base = if digits.is_empty() { 0 } else { u32::from_str_radix(digits, 16).ok()? };
+            let lo = base.checked_shl(4 * wild)?;
+            (lo, lo | (1u32.checked_shl(4 * wild)? - 1))
+        }
+        None => {
+            let c = hex(rest)?;
+            (c, c)
+        }
+    };
+    (lo <= hi && hi <= 0x10_FFFF).then_some((lo, hi))
 }
 
 /// A name the model accepts: control characters removed, at most [`MAX_NAME_LEN`] bytes.
@@ -208,26 +250,35 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         warnings.push(format!("{extra_missing} further missing-glyph elements were not read: the first one is the font's .notdef"));
     }
 
+    // Glyphs by the code point of a one-character `unicode`, for `U+` ranges in `u1` and `u2`.
+    let mut by_code: Vec<(u32, &str)> = by_char.iter().filter_map(|(u, n)| single_char(u).map(|c| (u32::from(c), n.as_str()))).collect();
+    by_code.sort_unstable();
     let mut kerning = Kerning::default();
     let (mut pairs, mut sides) = (0usize, 0usize);
-    let mut vkern = 0usize;
     for el in font_el.children() {
-        if el.has_tag_name("vkern") {
-            vkern += 1;
-            continue;
-        }
-        if !el.has_tag_name("hkern") {
+        let vertical = el.has_tag_name("vkern");
+        if !vertical && !el.has_tag_name("hkern") {
             continue;
         }
         let Some(k) = num_attr(&el, "k") else { continue };
-        let side = |g: &str, u: &str| -> Vec<&str> {
+        let side = |g: &str, u: &str| -> Result<Vec<&str>, SvgError> {
             let mut out: Vec<&str> = attr(&el, g).map(|v| v.split(',').map(str::trim).filter(|s| names.contains(s)).collect()).unwrap_or_default();
-            if let Some(v) = attr(&el, u) {
-                out.extend(v.split(',').filter_map(|s| by_char.get(s.trim()).map(String::as_str)));
+            for s in attr(&el, u).map(|v| v.split(',')).into_iter().flatten() {
+                match unicode_range(s.trim()) {
+                    Some((lo, hi)) => {
+                        let from = by_code.partition_point(|(c, _)| *c < lo);
+                        let to = by_code.partition_point(|(c, _)| *c <= hi);
+                        out.extend(by_code.get(from..to).unwrap_or_default().iter().map(|(_, n)| *n));
+                    }
+                    None => out.extend(by_char.get(s.trim()).map(String::as_str)),
+                }
+                if out.len() > MAX_SVG_KERN_SIDES {
+                    return Err(SvgError::Parse(format!("the kerning names more than {MAX_SVG_KERN_SIDES} glyphs")));
+                }
             }
-            out
+            Ok(out)
         };
-        let (firsts, seconds) = (side("g1", "u1"), side("g2", "u2"));
+        let (firsts, seconds) = (side("g1", "u1")?, side("g2", "u2")?);
         sides = sides.saturating_add(firsts.len()).saturating_add(seconds.len());
         if sides > MAX_SVG_KERN_SIDES {
             return Err(SvgError::Parse(format!("the kerning names more than {MAX_SVG_KERN_SIDES} glyphs")));
@@ -236,14 +287,12 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         if pairs > MAX_SVG_KERN_PAIRS {
             return Err(SvgError::Parse(format!("the font has more than {MAX_SVG_KERN_PAIRS} kerning pairs")));
         }
+        let table = if vertical { &mut kerning.vertical } else { &mut kerning.ltr };
         for first in &firsts {
             for second in &seconds {
-                kerning.ltr.set(MASTER, first, second, -k);
+                table.set(MASTER, first, second, -k);
             }
         }
-    }
-    if vkern > 0 {
-        warnings.push(format!("{vkern} vertical kerning pairs were not read"));
     }
 
     let face_num = |name: &str| face.and_then(|f| num_attr(&f, name));
@@ -567,9 +616,33 @@ pub fn write_svg_font_with(font: &Font, master: &str, options: &SvgFontOptions) 
             }
         }
     }
+    for mk in font.kerning.vertical.0.iter().filter(|k| k.master == master) {
+        for f in mk.firsts.iter().filter(|f| written.contains(f.first.as_str())) {
+            for (second, value) in f.seconds.iter().filter(|(s, _)| written.contains(s.as_str())) {
+                let _ = writeln!(out, "<vkern g1=\"{}\" g2=\"{}\" k=\"{}\"/>", escape(&f.first), escape(second), num(-value));
+            }
+        }
+    }
     out.push_str("</font>\n");
     if options.standalone {
         out.push_str("</defs>\n</svg>\n");
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unicode_range;
+
+    #[test]
+    fn unicode_ranges_parse_as_css_writes_them() {
+        assert_eq!(unicode_range("U+41"), Some((0x41, 0x41)));
+        assert_eq!(unicode_range("u+41-5a"), Some((0x41, 0x5A)));
+        assert_eq!(unicode_range("U+4??"), Some((0x400, 0x4FF)));
+        assert_eq!(unicode_range("U+??????"), None, "past U+10FFFF");
+        assert_eq!(unicode_range("U+10????"), Some((0x10_0000, 0x10_FFFF)));
+        for bad in ["A", "U+", "U+5A-41", "U+110000", "U+?4", "U+1234567", "U+4?-50", "U+G1"] {
+            assert_eq!(unicode_range(bad), None, "{bad}");
+        }
+    }
 }

@@ -263,7 +263,7 @@ pub fn before_engine(app: &mut GlyphCraftApp, id: &str, params: &mut Value) -> O
         map.insert("listed".into(), json!(listed));
     }
     let state = &app.view.text;
-    let session = TextSession { text: state.text.clone(), direction: state.direction, kerning: state.kerning };
+    let session = TextSession { text: state.text.clone(), direction: state.direction, kerning: state.kerning, ..TextSession::default() };
     app.session.put_text_session(&tab, session).ok()?;
     Some(tab)
 }

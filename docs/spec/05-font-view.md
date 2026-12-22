@@ -61,6 +61,15 @@ menu (`fontView.setColumns`). Columns the chapter documents individually:
 | Components | names of the components used | yes: adds/removes components (`glyph.setComponents`) |
 | Last Changed | timestamp of the last modification | no |
 
+Headless, `fontView.listRows` gives the rows of a page as text per column, in the list's order, and
+`fontView.visibleGlyphs` the names Font View shows in that order. Sorting compares numbers as
+numbers and text lowercased; a glyph without a value goes last in either direction, and ties keep
+glyph order.
+
+Editing headless: `fontView.cellEditor` says whether a cell is a field, a pop-up (with its entries)
+or a check box for a set of glyphs; `fontView.setCell` runs the command the cell runs on all of
+them in one undo step; `fontView.nextCell` names the cell Tab, Shift+Tab or Return moves to.
+
 The chapter says every glyph property has a column but does not enumerate the rest (behaviour row
 `fontView.column.otherProperties`).
 
@@ -578,6 +587,10 @@ Combination rules:
 | a filter folder | union of its contents |
 
 Filtering never affects export order.
+
+Headless, `fontView.selectEntries` gives the entries a click, Cmd-click or Shift-click selects and
+the selected glyphs that stay shown, without changing state: a Shift-click range stays inside the
+clicked entry's section, in sidebar order, with the last entry selected there kept last.
 
 ### 6.3 Smart filters
 

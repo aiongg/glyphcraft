@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-color.workspace = true
+glyphcraft-geom.workspace = true
 glyphcraft-hinting.workspace = true
 glyphcraft-imagery.workspace = true
 glyphcraft-model.workspace = true
@@ -24,5 +25,4 @@ thiserror.workspace = true
 
 [dev-dependencies]
 glyphcraft-compile.workspace = true
-glyphcraft-geom.workspace = true
 write-fonts.workspace = true

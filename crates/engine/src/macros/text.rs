@@ -3,9 +3,9 @@
 //! read it; any host can hand over a whole text or a range of its lines.
 //!
 //! A line is either a command id followed by its JSON parameters (`glyph.newGlyph {"name": "a"}`)
-//! or a run-style line as the command-line tool takes it (`run --cmd ID --params JSON`, the pair
-//! repeated; a leading `glyphcraft-cli` is allowed), which gives one step per `--cmd`. Blank lines
-//! give no steps. Lines are counted from 1.
+//! or by `key=value` pairs (`glyph.newGlyph name=a`), or a run-style line as the command-line
+//! tool takes it (`run --cmd ID --params JSON`, the pair repeated; a leading `glyphcraft-cli` is
+//! allowed), which gives one step per `--cmd`. Blank lines give no steps. Lines are counted from 1.
 //!
 //! The text is untrusted: it holds at most [`MAX_MACRO_BYTES`], a line [`MAX_LINE_BYTES`], a
 //! run-style line [`MAX_LINE_COMMANDS`] commands, a command id [`MAX_COMMAND_ID_BYTES`], and the
@@ -162,114 +162,157 @@ pub fn line_of(step: &Step) -> String {
     }
 }
 
+/// Why a line cannot be read, and the byte position in the line where the trouble starts.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ParseError {
+    pub message: String,
+    pub at: usize,
+}
+
+impl ParseError {
+    fn new(message: impl Into<String>, at: usize) -> Self {
+        Self { message: message.into(), at }
+    }
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "at {}: {}", self.at, self.message)
+    }
+}
+
 /// Reads one line into the steps it gives, in order. A blank line gives none.
 pub fn parse_line(line: &str) -> Result<Vec<Step>, String> {
+    parse_line_at(line).map_err(|e| e.message)
+}
+
+/// [`parse_line`] with the position of the trouble when the line cannot be read.
+///
+/// After the command id come either JSON parameters (an object) or `key=value` pairs. A value is
+/// split off as a shell splits words (quotes group, backslashes escape) and is then read as JSON
+/// when it is a number, `true`, `false`, `null`, a list, an object or a JSON string; otherwise it
+/// is the text itself. `name=A.alt` gives `{"name": "A.alt"}`, `width=500` a number, and
+/// `name='"true"'` the text `true`.
+pub fn parse_line_at(line: &str) -> Result<Vec<Step>, ParseError> {
     if line.len() > MAX_LINE_BYTES {
-        return Err(format!("a line has at most {MAX_LINE_BYTES} bytes"));
+        return Err(ParseError::new(format!("a line has at most {MAX_LINE_BYTES} bytes"), MAX_LINE_BYTES));
     }
-    let line = line.trim();
-    if line.is_empty() {
+    let lead = line.len() - line.trim_start().len();
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
         return Ok(Vec::new());
     }
-    let mut words = line.split_whitespace();
+    let mut words = trimmed.split_whitespace();
     let is_run = match words.next() {
         Some("run") => true,
         Some("glyphcraft-cli") => words.next() == Some("run"),
         _ => false,
     };
     if !is_run {
-        let (id, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let (id, rest) = trimmed.split_once(char::is_whitespace).unwrap_or((trimmed, ""));
+        let command = checked_id(id).map_err(|m| ParseError::new(m, lead))?;
         let rest = rest.trim();
-        let params = if rest.is_empty() { Value::Object(Map::new()) } else { parse_params(rest)? };
-        return Ok(vec![Step { command: checked_id(id)?, params }]);
+        let rest_at = lead + (trimmed.len() - rest.len());
+        let params = if rest.is_empty() {
+            Value::Object(Map::new())
+        } else if rest.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            key_values(rest, rest_at)?
+        } else {
+            parse_params(rest).map_err(|m| ParseError::new(m.message, rest_at + m.at))?
+        };
+        return Ok(vec![Step { command, params }]);
     }
     let mut steps: Vec<(Step, bool)> = Vec::new();
-    let mut it = shell_words(line)?.into_iter().peekable();
-    if it.peek().is_some_and(|w| w == "glyphcraft-cli") {
+    let mut it = shell_words(trimmed).map_err(|e| ParseError::new(e.message, lead + e.at))?.into_iter().peekable();
+    if it.peek().is_some_and(|w| w.1 == "glyphcraft-cli") {
         it.next();
     }
     it.next(); // `run`
-    while let Some(word) = it.next() {
+    while let Some((at, word)) = it.next() {
+        let at = lead + at;
         match word.as_str() {
             "--cmd" => {
-                let id = it.next().ok_or("--cmd needs a command id")?;
+                let (id_at, id) = it.next().ok_or_else(|| ParseError::new("--cmd needs a command id", at))?;
                 if steps.len() >= MAX_LINE_COMMANDS {
-                    return Err(format!("a run line names at most {MAX_LINE_COMMANDS} commands"));
+                    return Err(ParseError::new(format!("a run line names at most {MAX_LINE_COMMANDS} commands"), at));
                 }
-                steps.push((Step { command: checked_id(&id)?, params: json!({}) }, false));
+                let command = checked_id(&id).map_err(|m| ParseError::new(m, lead + id_at))?;
+                steps.push((Step { command, params: json!({}) }, false));
             }
             "--params" => {
-                let text = it.next().ok_or("--params needs JSON parameters")?;
-                let Some((step, given)) = steps.last_mut() else { return Err("--params comes after the --cmd it belongs to".into()) };
+                let (text_at, text) = it.next().ok_or_else(|| ParseError::new("--params needs JSON parameters", at))?;
+                let Some((step, given)) = steps.last_mut() else {
+                    return Err(ParseError::new("--params comes after the --cmd it belongs to", at));
+                };
                 if *given {
-                    return Err(format!("`{}` has --params twice", step.command));
+                    return Err(ParseError::new(format!("`{}` has --params twice", step.command), at));
                 }
-                step.params = parse_params(&text)?;
+                // The word may have been quoted, so a position inside the JSON does not map onto the line.
+                step.params = parse_params(&text).map_err(|m| ParseError::new(m.message, lead + text_at))?;
                 *given = true;
             }
             "--in" | "--save" | "--export" => {
-                return Err(format!("a macro line does not take `{word}`: open, save and export with the file commands (file.open, file.save…)"));
+                return Err(ParseError::new(
+                    format!("a macro line does not take `{word}`: open, save and export with the file commands (file.open, file.save…)"),
+                    at,
+                ));
             }
             other => {
                 let shown: String = other.chars().take(64).collect();
-                return Err(format!("unexpected `{shown}`: a run line holds --cmd ID and --params JSON pairs"));
+                return Err(ParseError::new(format!("unexpected `{shown}`: a run line holds --cmd ID and --params JSON pairs"), at));
             }
         }
     }
     if steps.is_empty() {
-        return Err("the run line names no command (--cmd ID)".into());
+        return Err(ParseError::new("the run line names no command (--cmd ID)", lead));
     }
     Ok(steps.into_iter().map(|(step, _)| step).collect())
 }
 
 /// Splits a run-style line into words as a shell does: whitespace separates, single quotes keep
-/// their text as it is, double quotes and backslashes escape.
-fn shell_words(line: &str) -> Result<Vec<String>, String> {
+/// their text as it is, double quotes and backslashes escape. Each word comes with the byte
+/// position where it starts.
+fn shell_words(line: &str) -> Result<Vec<(usize, String)>, ParseError> {
     let mut out = Vec::new();
-    let mut word: Option<String> = None;
-    let mut chars = line.chars();
-    while let Some(c) = chars.next() {
+    let mut word: Option<(usize, String)> = None;
+    let mut chars = line.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c.is_whitespace() {
+            if let Some(w) = word.take() {
+                out.push(w);
+            }
+            continue;
+        }
+        let w = &mut word.get_or_insert_with(|| (i, String::new())).1;
         match c {
-            c if c.is_whitespace() => {
-                if let Some(w) = word.take() {
-                    out.push(w);
+            '\'' => loop {
+                match chars.next() {
+                    Some((_, '\'')) => break,
+                    Some((_, c)) => w.push(c),
+                    None => return Err(ParseError::new("a single quote is not closed", i)),
                 }
-            }
-            '\'' => {
-                let w = word.get_or_insert_with(String::new);
-                loop {
-                    match chars.next() {
-                        Some('\'') => break,
-                        Some(c) => w.push(c),
-                        None => return Err("a single quote is not closed".into()),
-                    }
+            },
+            '"' => loop {
+                match chars.next() {
+                    Some((_, '"')) => break,
+                    Some((_, '\\')) => match chars.next() {
+                        Some((_, c @ ('"' | '\\' | '$' | '`'))) => w.push(c),
+                        Some((_, c)) => {
+                            w.push('\\');
+                            w.push(c);
+                        }
+                        None => return Err(ParseError::new("a double quote is not closed", i)),
+                    },
+                    Some((_, c)) => w.push(c),
+                    None => return Err(ParseError::new("a double quote is not closed", i)),
                 }
-            }
-            '"' => {
-                let w = word.get_or_insert_with(String::new);
-                loop {
-                    match chars.next() {
-                        Some('"') => break,
-                        Some('\\') => match chars.next() {
-                            Some(c @ ('"' | '\\' | '$' | '`')) => w.push(c),
-                            Some(c) => {
-                                w.push('\\');
-                                w.push(c);
-                            }
-                            None => return Err("a double quote is not closed".into()),
-                        },
-                        Some(c) => w.push(c),
-                        None => return Err("a double quote is not closed".into()),
-                    }
-                }
-            }
+            },
             '\\' => {
-                let w = word.get_or_insert_with(String::new);
-                if let Some(c) = chars.next() {
+                if let Some((_, c)) = chars.next() {
                     w.push(c);
                 }
             }
-            c => word.get_or_insert_with(String::new).push(c),
+            c => w.push(c),
         }
     }
     if let Some(w) = word {
@@ -278,10 +321,45 @@ fn shell_words(line: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// Reads a command's parameters: a JSON object.
-fn parse_params(text: &str) -> Result<Value, String> {
-    let v: Value = serde_json::from_str(text).map_err(|e| format!("the parameters are not JSON: {e}"))?;
-    if v.is_object() { Ok(v) } else { Err("the parameters must be a JSON object".into()) }
+/// Reads `key=value` pairs (see [`parse_line_at`]) into a parameters object; `base` is the byte
+/// position of `text` in the line.
+fn key_values(text: &str, base: usize) -> Result<Value, ParseError> {
+    let mut map = Map::new();
+    for (at, word) in shell_words(text).map_err(|e| ParseError::new(e.message, base + e.at))? {
+        let at = base + at;
+        let Some((key, value)) = word.split_once('=') else {
+            let shown: String = word.chars().take(64).collect();
+            return Err(ParseError::new(format!("`{shown}` is not key=value: write key=value pairs or a JSON object after the command id"), at));
+        };
+        if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')) {
+            let shown: String = key.chars().take(64).collect();
+            return Err(ParseError::new(format!("`{shown}` is not a parameter name: use letters, digits, `_`, `-` and `.`"), at));
+        }
+        if map.contains_key(key) {
+            return Err(ParseError::new(format!("`{key}` is given twice"), at));
+        }
+        let value = serde_json::from_str::<Value>(value).unwrap_or_else(|_| Value::String(value.to_string()));
+        map.insert(key.to_string(), value);
+    }
+    Ok(Value::Object(map))
+}
+
+/// Reads a command's parameters: a JSON object. A failure's position is a byte position in `text`.
+fn parse_params(text: &str) -> Result<Value, ParseError> {
+    let v: Value = serde_json::from_str(text)
+        .map_err(|e| ParseError::new(format!("the parameters are not JSON: {e}"), json_offset(text, e.line(), e.column())))?;
+    if v.is_object() { Ok(v) } else { Err(ParseError::new("the parameters must be a JSON object", 0)) }
+}
+
+/// The byte position in `text` of a JSON reader's 1-based line and column, kept on a character
+/// boundary inside the text.
+fn json_offset(text: &str, line: usize, column: usize) -> usize {
+    let line_start: usize = text.split_inclusive('\n').take(line.saturating_sub(1)).map(str::len).sum();
+    let mut at = line_start.saturating_add(column.saturating_sub(1)).min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
 }
 
 fn checked_id(id: &str) -> Result<String, String> {

@@ -109,7 +109,11 @@ fn tt_display_items_pixel_cells_match_the_render_preview_raster() {
     let rows = px["coverage"].as_array().unwrap();
     assert_eq!(rows.len(), h);
     assert!(rows.iter().all(|row| row.as_array().unwrap().len() == w));
-    assert!(rows.iter().flat_map(|row| row.as_array().unwrap()).any(|c| c == 255), "the bars cover whole pixels");
+    // The bars are 80 units wide, less than a pixel at 12 ppem (83.3 units), and both instructions
+    // move points in y only, so no cell is fully covered; the first bar (x 1.2 to 2.16 pixels)
+    // covers four fifths of a column.
+    let max = rows.iter().flat_map(|row| row.as_array().unwrap()).map(|c| c.as_u64().unwrap()).max().unwrap();
+    assert!(max > 128 && max < 255, "{max}");
     let unit = px["unit"].as_f64().unwrap();
     assert_eq!(unit, 1000.0 / 12.0);
     assert_eq!(px["bounds"][3].as_f64().unwrap(), px["top"].as_f64().unwrap() * unit);
@@ -131,4 +135,39 @@ fn hint_display_items_refuse_a_bad_kind_and_pixel_keys_for_ps() {
         let e = s.execute("hint.displayItems", &bad).expect_err(&bad.to_string());
         assert!(!e.to_string().is_empty());
     }
+}
+
+#[test]
+fn ps_badge_labels_write_numbers_as_fields_do() {
+    let mut s = session();
+    run(&mut s, "hint.ps.addHorizontalHint", json!({"glyph": "I", "origin": 100.256, "size": 20.5}));
+    let r = run(&mut s, "hint.displayItems", json!({"glyph": "I", "kind": "ps"}));
+    assert_eq!(r["hints"][0]["badge"]["label"], "100.26 / 20.5", "at most two decimals, no trailing zeros");
+}
+
+/// The x values of the points of `contour` (`[x, y, onCurve]` lists).
+fn xs(contour: &Value) -> Vec<f64> {
+    contour.as_array().unwrap().iter().map(|p| p[0].as_f64().unwrap()).collect()
+}
+
+#[test]
+fn tt_pixels_carry_the_fitted_outline_and_another_instance_s_unhinted_outline_in_font_units() {
+    let mut s = session();
+    run(&mut s, "hint.tt.snapPoint", json!({"glyph": "I", "nodes": [[0, 0]]}));
+    run(&mut s, "hint.tt.addStemHint", json!({"glyph": "I", "nodes": [[0, 0], [0, 3]]}));
+    let r = run(&mut s, "hint.displayItems", json!({"glyph": "I", "kind": "tt", "ppem": 12}));
+    let px = &r["pixels"];
+    assert_eq!(px["instructed"], true);
+    let fitted = px["fitted"].as_array().unwrap();
+    assert_eq!(fitted.len(), 2, "both bars: {px}");
+    // x is not instructed, so the first bar keeps its edges at 100 and 180 to within a 64th of a pixel.
+    assert!(xs(&fitted[0]).iter().all(|x| (x - 100.0).abs() < 1.0 || (x - 180.0).abs() < 1.0), "{:?}", xs(&fitted[0]));
+    assert!(px.get("instanceOutline").is_none(), "the layer's own master needs no instance outline");
+
+    let other = run(&mut s, "font.master.add", json!({"name": "Other"}))["master"]["id"].as_str().unwrap().to_string();
+    run(&mut s, "path.addRectangle", json!({"glyph": "I", "layer": other, "x": 120, "y": 0, "width": 100, "height": 700}));
+    let r = run(&mut s, "hint.displayItems", json!({"glyph": "I", "kind": "tt", "ppem": 12, "instance": other}));
+    let outline = r["pixels"]["instanceOutline"].as_array().unwrap();
+    assert_eq!(outline.len(), 1, "{}", r["pixels"]);
+    assert!(xs(&outline[0]).iter().all(|x| (x - 120.0).abs() < 1.0 || (x - 220.0).abs() < 1.0), "{:?}", xs(&outline[0]));
 }

@@ -80,6 +80,7 @@ several operations on one kind of object (`tables`, `glyphs`, `outlines`, `check
 | `features lint` | `layout.lintFeatures` | features | M12 | addfeatures, makeotf |
 | `features convert` | `layout.convertSyntax` | features | M12 | voltLib.voltToFea, mtiLib |
 | `features normalize` | `layout.normalize` | features | M12 | otl-normalizer |
+| `features freeze` | `font.freezeFeatures` | features | M12 | pyftfeatfreeze |
 | `variations` | (shell) | cli-tools | M12 | varLib.avar.unbuild |
 | `variations build-avar` | `variations.buildAvar` | cli-tools | M12 | varLib.avar |
 | `variations plan-avar` | `variations.planAvar` | cli-tools | M12 | varLib.avar.plan |
@@ -394,8 +395,8 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | makeotf | `-fi` | --fontinfo |  |
 | makeotf | `-fp` | --project-file (or --options FILE.fpr) |  |
 | makeotf | `-sp` | --save-options |  |
-| makeotf | `-cn / -ncn` | refused: a name-keyed source is not converted; a CID-keyed source builds a CID-keyed CFF |  |
-| makeotf | `-shw / -nshw` | refused: the compile does not report CFF glyphs without stem hints |  |
+| makeotf | `-cn / -ncn` | --cid-keyed[=R-O-S] (font.compile `cff.cidKeyed`): each static CFF font of a source without a collection is built CID-keyed, CID n for glyph n; a CID-keyed source keeps its collection |  |
+| makeotf | `-shw / -nshw` | compile --no-warn-unhinted / --warn-unhinted (font.compile `cff.warnUnhinted`; off by default, where makeotf warns by default) |  |
 | makeotf | `-swo / -nswo` | --no-optimize-widths / --optimize-widths |  |
 | makeotf | `-stubCmap4` | --stub-cmap4 |  |
 | makeotf | `-omitMacNames / -useMacNames` | --no-mac-names / --mac-names |  |
@@ -487,7 +488,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | fontc | `-b / --build-dir` | refused: the build keeps nothing in a working folder |  |
 | fontc | `-g / --glyph-name-filter` | --glyphs re:PATTERN |  |
 | fontc | `--skip-features` | --skip-features |  |
-| fontc | `--emit-lookup-debug-info` | refused: the compiled features carry no lookup names |  |
+| fontc | `--emit-lookup-debug-info` | --debug-lookups |  |
 | fontc | `--keep-direction` | --keep-direction |  |
 | fontc | `--no-production-names` | --no-production-names |  |
 | fontc | `--vv` | --version -v |  |
@@ -608,7 +609,7 @@ glyphcraft-cli dump FONT... [-t TAG[=VIEW]]... [-x TAG]... [--format ttx|json|te
 
 | Table | View | Shows | AFDKO spot |
 |---|---|---|---|
-| any spot reads | `raw` | every field as stored, as spot lists the table; built for cmap, head, hhea, vhea, hmtx, vmtx, maxp, post, OS/2, gasp, loca, LTSH, hdmx, trak, fvar, VORG, kern, BASE, GSUB, GDEF, glyf and name; GPOS, CFF, EBLC, META and feat are refused with "not built" | default (`=4`); `=3` for GSUB, VORG, kern and glyf (level 4 of glyf adds a disassembly of the TrueType instructions, which is not built), `=2` for name; BASE shows `list` |
+| any spot reads | `raw` | every field as stored, as spot lists the table; built for cmap, head, hhea, vhea, hmtx, vmtx, maxp, post, OS/2, gasp, loca, LTSH, hdmx, trak, fvar, VORG, kern, BASE, GSUB, GDEF, glyf, CFF, CFF2, EBLC, bloc, META, SING, feat, fdsc, TYP1, CID, MMVR and name; GPOS and the obsolete Adobe tables BBOX, BLND, ENCO, FNAM, GLOB, HFMX, MMFX and WDTH are refused with "not built"; spot has no EBDT listing. CFF lists the font information spot prints (its other levels are proofs; the structures are in `literal`); spot does not read CFF2, whose listing keeps the same layout for the units per em, the variation store, the font dicts and the glyph count | default (`=4`); `=3` for GSUB, VORG, kern and glyf (level 4 of glyf adds a disassembly of the TrueType instructions, which is not built), `=2` for name; BASE shows `list` |
 | BASE | `list`, `friendly` | baseline tags and coordinates; the second with script names and axis headings | `=4`, `=5` |
 | CFF, CFF2 | `literal` | the table's own structures, selected by `--cff-parts`; with `--glyphs`, those glyphs' charstrings with subroutine calls followed | `tx -dcf`, `tx -dcf -g` |
 | GDEF | `fea` | glyph classes, attachment points and carets as a feature-file `table GDEF` block | `=7` |
@@ -640,7 +641,10 @@ TrueType and Type 1 alike, as `tx -dump` does through its abstract font.
 functionally equal fonts. Charstrings are written without subroutines; GSUB/GPOS are written as feature
 code grouped by feature with script/language sets, with class names derived from their members so they do
 not depend on build order; lookups appear without Extension wrappers unless `--show-extensions`; glyph
-references use names; checksums are omitted.
+references use names; checksums are omitted. Two places go further than `ttxn`, so that two builds that
+differ only in glyph order or subroutinization compare equal: CFF2 outlines are written as paths, as
+CFF and glyf are (ttxn writes CFF2 as ttx does, subroutines included), and the names of the `post`
+`extraNames` list are sorted (ttxn keeps them in glyph order).
 
 **Fallbacks.** A table that cannot be parsed is written as hex with a warning, and the exit status is 0,
 unless `--strict`. Unknown tables are always hex.
@@ -1188,7 +1192,7 @@ Engine command: `font.convert`.
 | fontmake | `--ufo-structure / --indent-json / --save-ufo-as-zip` | --ufo-structure / --indent-json |  |
 | fontmake | `--designspace-path / --master-dir / --family-name` | --emit-designspace / --master-dir / --instance-dir / --family-name |  |
 | fontmake | `--validate-ufo` | --validate-sources |  |
-| makeotf | `-cn` | convert --cid-keyed on the finished font (or compile --cid-keyed) |  |
+| makeotf | `-cn` | compile --cid-keyed while building, or convert --cid-keyed on the finished font |  |
 | mergefonts | `-cid` | --cid-keyed with --cid-info (single input); merge --cid-info for several |  |
 
 **Sources to a designspace.** `convert IN --to designspace -o OUT.designspace` (or `--emit-designspace OUT.designspace`)
@@ -1198,7 +1202,7 @@ family name, and `--normalize` writes the document from the model alone with gen
 refuses an input whose reading left something out. `--indent-json` writes a `.glyphcraft` output as plain indented JSON.
 `--t1-leniv`, `--cid-info` and `--allow-virtual-gids` apply to compiled-font conversion (`--t1-leniv` to a Type 1 input,
 `--cid-info` to a name-keyed CFF result; `--allow-virtual-gids` changes nothing, since references past the glyph count
-are always named `glyphNNNNN`). `compile --cid-keyed[=R-O-S]` converts each written CFF font the same way afterwards.
+are always named `glyphNNNNN`). `compile --cid-keyed[=R-O-S]` builds each static CFF font CID-keyed the same way while it writes it.
 
 ### `subset`
 
@@ -2251,7 +2255,12 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
   and the originals untouched. Our default is the other way round; `--write-layer processed` gives the AFDKO
   layout, and `compile --layer processed` reads it back.
 
-Engine commands: `audit.checkOutlines`, `audit.clearCache`.
+- A UFO keeps the hashes of the glyphs it was checked with in `data/com.adobe.type.processedHashMap` (the
+  reference's file format and glyph hash; `audit.glyphHashes`). A later run leaves out the glyphs whose hash
+  is unchanged and says how many; `--all` examines them again and `--clear-cache` deletes the file. A glyph
+  that was reported and not repaired is not recorded, so it is reported again. Other inputs keep no hashes.
+
+Engine commands: `audit.checkOutlines`, `audit.glyphHashes`, `audit.clearCache`.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2516,10 +2525,10 @@ Engine command: `font.proof`.
 
 ### `features`
 
-Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; and print layout rules in a normalised form for comparison. Without an action it lists.
+Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; print layout rules in a normalised form for comparison; and freeze features into the character map. Without an action it lists.
 
 ```
-glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]
+glyphcraft-cli features list|compile|decompile|lint|convert|normalize|freeze INPUT [args]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2679,6 +2688,49 @@ Engine command: `layout.normalize`.
 | otl-normalizer | `-t / --table` | --table |  |
 | otl-normalizer | `-i / --index` | --face |  |
 
+#### `features freeze`
+
+Maps each character of a compiled font to the glyph the chosen GSUB features substitute for it, so
+applications without OpenType feature support show, say, small capitals or old-style figures by
+default. Only `cmap` changes, plus `name` and `post` when asked, so TrueType, CFF and variable fonts
+are handled alike.
+
+```
+glyphcraft-cli features freeze FONT [OUT] -f TAG,... [-s SCRIPT] [-l LANG] [-S [-U SUFFIX]] [-R SEARCH/REPLACE,...] [-i] [-z] [-r] [-n] [--face N|NAME] [--json]
+```
+
+- The features are read from one language system: `-s` (default `latn`, else `DFLT`) and `-l`
+  (default: the script's default system). A script, language or feature the font lacks is refused,
+  naming the ones it has.
+- The lookups of the chosen features run in lookup-list order, as a shaper runs them. Single
+  substitutions and the first glyph of alternate substitutions apply; the first subtable that
+  covers a glyph wins; a glyph one lookup gives is the input of the next. Other lookup types are
+  reported and left out. Lookup flags and `FeatureVariations` are not read.
+- `-S` adds a suffix to the family names (the feature tags, or `-U`'s text): appended to name IDs
+  1, 16 and 21, placed after the family in IDs 4 and 18, and, without spaces, in IDs 3 and 6.
+  `-R` replaces text in every name record first. `-i` appends the frozen features to name IDs 3
+  and 5. `-z` writes `post` version 3.
+- `-r` prints the characters that would be remapped (`U+0061 a -> a.sc`) and writes nothing; `-n`
+  prints them while writing.
+
+Engine command: `font.freezeFeatures`.
+
+| Reference tool | Reference option | Ours | Note |
+|---|---|---|---|
+| pyftfeatfreeze | inpath [outpath] | features freeze FONT [OUT] |  |
+| pyftfeatfreeze | `-f / --features` | -f |  |
+| pyftfeatfreeze | `-s / --script` | -s |  |
+| pyftfeatfreeze | `-l / --lang` | -l |  |
+| pyftfeatfreeze | `-z / --zapnames` | -z |  |
+| pyftfeatfreeze | `-S / --suffix` | -S |  |
+| pyftfeatfreeze | `-U / --usesuffix` | -U |  |
+| pyftfeatfreeze | `-R / --replacenames` | -R |  |
+| pyftfeatfreeze | `-i / --info` | -i |  |
+| pyftfeatfreeze | `-r / --report` | features list (scripts, languages and features) | `-r` here prints the remapped characters without writing |
+| pyftfeatfreeze | `-n / --names` | -n |  |
+| pyftfeatfreeze | `-v / --verbose` | -v |  |
+| pyftfeatfreeze | `-V / --version` | --version |  |
+
 ### `variations`
 
 Group of utilities for the variation data of a variable font or designspace: write an avar table from a designspace's axis maps, derive an avar that spaces an axis evenly by measurement, convert coordinates between user, design and normalised space, add advance-variation tables, and show or plot how the masters partition the design space.
@@ -2804,6 +2856,12 @@ glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...
 A script file holds one step per line: `ID {JSON}` runs an engine command on the open document, and a
 complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own. The run stops at the first
 failing step (exit status 5 when earlier steps succeeded) unless `--keep-going` is given.
+
+`--in` may be repeated: every file opens, and the steps run on the last one; `document.activate`
+switches. `--params-file` reads TOML when the file name ends in `.toml`. `--undo-group LABEL` runs
+the engine steps as one `command.batch`: one undo step, and when a step fails none of them takes
+effect. `--session` serves the control channel's requests from standard input once the steps have
+run, on the documents the run opened, and `--save` and `--export` apply at end of input.
 
 `run` is the generic door; every other subcommand is a convenience in front of it. A command that is
 `kind = "ui"` (view and window state) is refused headless with exit status 2 and a message saying so.

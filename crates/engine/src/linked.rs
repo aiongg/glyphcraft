@@ -101,7 +101,6 @@ pub(crate) fn resolve(font: &Font, path: Option<&Path>, warnings: &mut Vec<Strin
 /// The files [`resolve`] reads for `font` whose document file is `host`: the paths of the first
 /// Import Font and Import Master parameters, relative ones joined to the document's folder (left
 /// out without a document file, as [`resolve`] reads nothing for them), each once.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn linked_paths(font: &Font, host: Option<&Path>) -> Vec<std::path::PathBuf> {
     let fonts = font.info.params.all(IMPORT_FONT).take(MAX_IMPORT_FONT).filter_map(font_path);
     let masters = font.info.params.all(IMPORT_MASTER).take(MAX_IMPORT_MASTER).filter_map(|v| master_ref(v).map(|(p, _)| p));
@@ -212,8 +211,8 @@ impl Files {
     }
 }
 
-/// Reads the source `rel` names; a warning naming it when it cannot be read.
-#[cfg(not(target_arch = "wasm32"))]
+/// Reads the source `rel` names (in the browser, from the memory store); a warning naming it when
+/// it cannot be read.
 fn load(param: &str, rel: &str, host: Option<&Path>, warnings: &mut Vec<String>) -> Option<Font> {
     let written = Path::new(rel);
     let full = if written.is_absolute() {
@@ -250,13 +249,6 @@ fn load(param: &str, rel: &str, host: Option<&Path>, warnings: &mut Vec<String>)
             None
         }
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn load(param: &str, rel: &str, host: Option<&Path>, warnings: &mut Vec<String>) -> Option<Font> {
-    let _ = host;
-    warnings.push(format!("{param} `{rel}`: linked files cannot be read in the browser; the parameter is kept"));
-    None
 }
 
 /// The font's master each of `linked`'s masters maps to: the one with the same id, else the

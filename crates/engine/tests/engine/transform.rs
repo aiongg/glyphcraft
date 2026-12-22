@@ -388,7 +388,7 @@ fn align_selection_puts_points_on_one_coordinate() {
 }
 
 #[test]
-fn the_string_form_and_the_parameter_form_give_the_same_font() {
+fn the_string_form_and_the_parameter_form_write_and_run_alike() {
     let setup = || {
         let mut s = Session::with_document();
         for g in ["A", "B"] {
@@ -397,21 +397,27 @@ fn the_string_form_and_the_parameter_form_give_the_same_font() {
         s
     };
     let settings = json!({"scale": {"x": 90}, "slant": 10, "translate": {"x": 20, "y": 0}, "origin": "xHeight"});
-    let mut a = setup();
-    let mut p = settings.clone();
-    p["glyphs"] = json!(["A", "B"]);
-    run(&mut a, "path.transformations", p);
-
-    let copied = run(&mut a, "path.transformations.copyFilterParameter", settings);
+    let copied = run(&mut setup(), "path.transformations.copyFilterParameter", settings);
     let text = copied["text"].as_str().unwrap().to_string();
     assert_eq!(text, "Transformations;ScaleX:90;ScaleY:90;Slant:10;SlantCorrection:0;OffsetX:20;Origin:2;");
 
-    let mut b = setup();
-    run(&mut b, "path.transformations", json!({"glyphs": ["A", "B"], "string": text}));
-    for g in ["A", "B"] {
-        assert_eq!(nodes(&mut a, g), nodes(&mut b, g), "{g}");
+    // The string acts as the reference compiler's filter does: about x = 0 and the metric height,
+    // the points left unrounded, the advance scaled with the outline.
+    let mut a = setup();
+    let width = a.font().unwrap().glyph("A").unwrap().layers[0].width;
+    run(&mut a, "path.transformations", json!({"glyphs": ["A"], "string": "Transformations;ScaleX:90;ScaleY:90;OffsetX:20;Origin:4;"}));
+    let mut by_params = setup();
+    run(&mut by_params, "path.transformations", json!({"glyphs": ["A"], "scale": {"x": 90}, "translate": {"x": 20, "y": 0}, "origin": [0, 0]}));
+    for (p, q) in nodes(&mut a, "A")[0].iter().zip(&nodes(&mut by_params, "A")[0]) {
+        assert!((p.0 - q.0).abs() < 1e-6 && (p.1 - q.1).abs() < 1e-6, "{p:?} {q:?}");
     }
-    assert_ne!(nodes(&mut a, "A"), nodes(&mut setup(), "A"));
+    assert!((a.font().unwrap().glyph("A").unwrap().layers[0].width - width * 0.9).abs() < 1e-6);
+    assert_eq!(by_params.font().unwrap().glyph("A").unwrap().layers[0].width, width, "the palette form keeps the advance");
+    // Slant comes before scale in the string: a point at (100, 700) with ScaleX:200;Slant:45.
+    let mut s = setup();
+    run(&mut s, "path.transformations", json!({"glyphs": ["A"], "string": "Transformations;ScaleX:200;Slant:45;Origin:4;"}));
+    let left = nodes(&mut s, "A")[0].iter().filter(|p| p.1 == 700.0).map(|p| p.0).fold(f64::INFINITY, f64::min);
+    assert!((left - 2.0 * (100.0 + 700.0)).abs() < 1e-6, "{left}");
 
     // The example the reference's dialog copies.
     let v = run(&mut a, "path.transformations.copyFilterParameter", json!({"slant": 10, "origin": "baseline"}));
@@ -437,7 +443,7 @@ fn the_export_string_changes_metrics_after_the_transformation() {
     assert_eq!(n[0][1].0 - n[0][0].0, 100.0, "half as wide");
     assert_eq!(width(&s, "A") - n[0][1].0, 35.0, "the right sidebearing is set");
     let mut plain = setup();
-    run(&mut plain, "path.transformations", json!({"glyphs": ["A"], "scale": {"x": 50, "y": 100}}));
+    run(&mut plain, "path.transformations", json!({"glyphs": ["A"], "scale": {"x": 50, "y": 100}, "origin": [0, 0]}));
     assert_eq!(n[0][0].0 - nodes(&mut plain, "A")[0][0].0, 120.0, "the left one grows");
     // One undo step brings everything back.
     run(&mut s, "edit.undo", json!({}));
@@ -467,7 +473,11 @@ fn cursivy_keeps_round_strokes_and_straight_stems() {
     run(&mut s, "edit.undo", json!({}));
     // The export string with SlantCorrection runs the same.
     run(&mut s, "path.transformations", json!({"glyphs": ["A", "B"], "string": "Transformations;Slant:12;SlantCorrection:1;Origin:4;"}));
-    let by_string = (nodes(&mut s, "A"), nodes(&mut s, "B"));
+    // The string leaves its points unrounded; the palette form rounds to the grid.
+    let rounded = |v: Vec<Vec<(f64, f64)>>| -> Vec<Vec<(f64, f64)>> {
+        v.into_iter().map(|p| p.into_iter().map(|(x, y)| (x.round(), y.round())).collect()).collect()
+    };
+    let by_string = (rounded(nodes(&mut s, "A")), rounded(nodes(&mut s, "B")));
     run(&mut s, "edit.undo", json!({}));
     run(&mut s, "path.transformations", json!({"glyphs": ["A", "B"], "slant": 12, "cursivy": true}));
     let cursivy = (nodes(&mut s, "A"), nodes(&mut s, "B"));

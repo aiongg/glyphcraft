@@ -77,7 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// An empty glyph with a layer for every master of `font`. A name that starts with an
 /// underscore makes a helper glyph that does not export (`components.underscoreNameNotExported`).
-fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points: &[u32]) -> Glyph {
+pub(crate) fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points: &[u32]) -> Glyph {
     let mut g = Glyph::new(name);
     g.export = !name.starts_with('_');
     g.unicodes = code_points.to_vec();
@@ -557,15 +557,21 @@ fn map_layers(glyph: &Glyph, map: &HashMap<String, String>, font: &Font, fill: O
 /// given the first free counter suffix, and the renamed glyph drops its code points.
 pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Value> {
     let clip = decode(p, text)?;
+    let map = master_map(&clip, s.font()?);
+    add_pasted_glyphs(s, clip.glyphs.into_iter().map(|c| c.glyph).collect(), &map, "glyphs")
+}
+
+/// Adds pasted glyphs as new glyphs, their layers moved to the target's masters by `map`
+/// (pasted master id → target master id), in one undo step. A name the font has already is
+/// given the first free counter suffix, and the renamed glyph drops its code points.
+pub(crate) fn add_pasted_glyphs(s: &mut Session, pasted: Vec<Glyph>, map: &HashMap<String, String>, flavour: &str) -> Result<Value> {
     let data = s.glyph_data()?;
     let font = s.font()?;
-    let map = master_map(&clip, font);
     let mut taken: HashSet<String> = HashSet::new();
-    let mut glyphs = Vec::with_capacity(clip.glyphs.len());
+    let mut glyphs = Vec::with_capacity(pasted.len());
     let mut renamed = Vec::new();
-    for c in clip.glyphs {
-        let mut g = c.glyph;
-        g.layers = map_layers(&g, &map, font, Some(&data));
+    for mut g in pasted {
+        g.layers = map_layers(&g, map, font, Some(&data));
         g.file_name = None;
         if font.glyph(&g.name).is_some() || taken.contains(&g.name) {
             let name = free_name(font, &taken, &g.name);
@@ -578,7 +584,7 @@ pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Va
     }
     let names: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
     s.edit("Paste", |font| Ok(insert_by_sort_key(font, &data, glyphs)?))?;
-    Ok(json!({"pasted": names.len(), "flavour": "glyphs", "glyphs": names, "renamed": renamed}))
+    Ok(json!({"pasted": names.len(), "flavour": flavour, "glyphs": names, "renamed": renamed}))
 }
 
 // ── Paste Special ───────────────────────────────────────────────────────────────────────────────

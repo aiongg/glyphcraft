@@ -186,9 +186,18 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Cross-Axis Mappings",
             [],
             None,
-            "{mappings: [{input: {axisTag: number}, output: {axisTag: number}, description?: string}] (at most 1024), description?: string (of the whole list)} replaces the font's cross-axis mappings (the second version of the avar table): where the location reaches input, the axes in output take the values given there. Locations are design coordinates by axis tag; each side names at least one of the font's axes. Descriptions hold at most 4096 bytes. An empty list without a description removes the mappings. Exporting them waits for the variable-font compiler → {description?, mappings: [{description?, input, output}]}",
+            "{mappings: [{input: {axisTag: number} | [{axis: tag, on: bool, value: number}], output: (as input), description?: string}] (at most 1024; a side given as the cells of a `font.crossAxisMappings.draft` card keeps the cells that are on), description?: string (of the whole list)} replaces the font's cross-axis mappings (the second version of the avar table): where the location reaches input, the axes in output take the values given there. Locations are design coordinates by axis tag; each side names at least one of the font's axes. Descriptions hold at most 4096 bytes. An empty list without a description removes the mappings. A variable export writes them into a version 2 avar table → {description?, mappings: [{description?, input, output}]}",
             has_doc,
             set_mappings
+        ),
+        cmd!(
+            query "font.crossAxisMappings.draft",
+            "Draft Cross-Axis Mappings",
+            [],
+            None,
+            "{} the font's cross-axis mappings as cards to edit, one cell per font axis on each side: an axis a mapping names is on with its value, the others are off at the default master's location (the first master) → {axes: [{tag, name, default}], description: string, cards: [{description: string, input: [{axis, on, value}], output: [{axis, on, value}]}], newCard: {description, input, output} (every axis off at the default location)}. `font.setCrossAxisMappings` takes the cards back as its `mappings`",
+            has_doc,
+            draft
         ),
         cmd!(
             "font.interpolateFonts",
@@ -205,6 +214,14 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Reads one side of a mapping: the font's axis tags with finite values, in the font's order.
 fn parse_side(p: &Params, font: &Font, at: &str, v: Option<&Value>) -> Result<Vec<(String, f64)>> {
+    let cells;
+    let v = match v {
+        Some(Value::Array(list)) => {
+            cells = card_side(p, font, at, list)?;
+            Some(&cells)
+        }
+        v => v,
+    };
     let Some(Value::Object(o)) = v else {
         return Err(p.bad(format!("`{at}` must be an object of axis tags and numbers, got {}", v.map_or("nothing", kind))));
     };
@@ -221,6 +238,68 @@ fn parse_side(p: &Params, font: &Font, at: &str, v: Option<&Value>) -> Result<Ve
         }
     }
     Ok(font.axes.iter().filter_map(|a| Some((a.tag.clone(), o.get(&a.tag)?.as_f64()?))).collect())
+}
+
+/// The cells of a draft card's side (`[{axis, on, value}]`) as the object [`parse_side`] reads: the cells that are on.
+fn card_side(p: &Params, font: &Font, at: &str, list: &[Value]) -> Result<Value> {
+    if list.len() > font.axes.len() {
+        return Err(p.bad(format!("`{at}` lists {} cells; the font has {} axes", list.len(), font.axes.len())));
+    }
+    let mut out = Map::new();
+    for (n, cell) in list.iter().enumerate() {
+        let Value::Object(c) = cell else { return Err(p.bad(format!("`{at}[{n}]` must be an object {{axis, on, value}}, got {}", kind(cell)))) };
+        let Some(tag) = c.get("axis").and_then(Value::as_str) else { return Err(p.bad(format!("`{at}[{n}].axis` must be an axis tag"))) };
+        if !c.get("on").and_then(Value::as_bool).unwrap_or(false) {
+            continue;
+        }
+        let value = c.get("value").cloned().unwrap_or(Value::Null);
+        if out.insert(tag.to_string(), value).is_some() {
+            return Err(p.bad(format!("`{at}` names the axis `{tag}` twice")));
+        }
+    }
+    Ok(Value::Object(out))
+}
+
+/// One side of a draft card: a cell per font axis, on with its value where `side` names the axis, else off at the
+/// default location.
+fn card_cells(font: &Font, defaults: &[f64], side: &[(String, f64)]) -> Value {
+    let cells: Vec<Value> = font
+        .axes
+        .iter()
+        .zip(defaults)
+        .map(|(a, d)| match side.iter().find(|(t, _)| *t == a.tag) {
+            Some((_, v)) => json!({ "axis": a.tag, "on": true, "value": v }),
+            None => json!({ "axis": a.tag, "on": false, "value": d }),
+        })
+        .collect();
+    Value::Array(cells)
+}
+
+fn draft(s: &mut Session, v: &Value) -> Result<Value> {
+    let _p = Params::new("font.crossAxisMappings.draft", v)?;
+    let font = s.font()?;
+    let master = font.masters.first();
+    let defaults: Vec<f64> = (0..font.axes.len()).map(|i| master.and_then(|m| m.location.get(i).copied()).unwrap_or(0.0)).collect();
+    let axes: Vec<Value> = font.axes.iter().zip(&defaults).map(|(a, d)| json!({ "tag": a.tag, "name": a.name, "default": d })).collect();
+    let stored = mappings(font);
+    let cards: Vec<Value> = stored
+        .mappings
+        .iter()
+        .map(|m| {
+            json!({
+                "description": m.description.clone().unwrap_or_default(),
+                "input": card_cells(font, &defaults, &m.input),
+                "output": card_cells(font, &defaults, &m.output),
+            })
+        })
+        .collect();
+    let blank = card_cells(font, &defaults, &[]);
+    Ok(json!({
+        "axes": axes,
+        "description": stored.description.clone().unwrap_or_default(),
+        "cards": cards,
+        "newCard": { "description": "", "input": blank, "output": blank },
+    }))
 }
 
 fn parse_description(p: &Params, at: &str, v: Option<&Value>) -> Result<Option<String>> {

@@ -1363,6 +1363,7 @@ impl GlyphData {
             counters: self.cntr.clone(),
             flex,
             warnings: Vec::new(),
+            info: Vec::new(),
         }
     }
 }
@@ -1663,6 +1664,7 @@ mod tests {
             counters: vec![mask(&[true], &[true, true])],
             flex: vec![ElementPos { subpath: 0, element: 0 }],
             warnings: Vec::new(),
+            info: Vec::new(),
         };
         g.set_hints(&hints);
         assert_eq!(g.is_hm, Some(true));

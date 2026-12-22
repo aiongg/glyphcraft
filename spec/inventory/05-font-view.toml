@@ -1030,6 +1030,134 @@ observe = [
 ]
 
 [[command]]
+id = "fontView.listRows"
+label = "List Font View Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names] | query?: {entries?, rules?, search?}, columns?: [column], sort?: {column, ascending?}, master?: id, from?: n, count?: n (at most 5,000)} → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text], derived: [column], status: {code, name, color}|null}], total, next}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless List View: the text of every requested column for a page of rows, in the order the list shows them, so a UI draws the table without computing cells or sort keys itself."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Our own query; the column texts follow the window's List View: Unicode as four to six hex digits separated by spaces, Char only for a non-control first code point, Exports as Yes/No, Color as the label name or #RRGGBBAA, Tags joined with commas, Note's first line, metrics rounded to whole units in the requested master.",
+  "Numbers sort as numbers, everything else as lowercased text; Color sorts by label index with own colours after the twelve labels; Exports sorts exported glyphs first.",
+  "Column labels come back in English beside the stable column id; a UI translates by the id.",
+]
+notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1). Column ids are the ones fontView.setColumns and fontView.sortByColumn take."
+
+[[command]]
+id = "fontView.visibleGlyphs"
+label = "List Visible Glyphs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{query?: {entries?, rules?, search?}, sort?: {column, ascending?}, master?: id} → {glyphs: [names], count}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless query for the glyphs Font View shows, in the order it shows them; Edit › Select All and Invert Selection act on this list while Font View shows."
+ref = "Font View › Filtering Font View"
+status = "inferred"
+guesses = [
+  "Our own query; without a sort the order is the query's (glyph order, or a list filter's order).",
+]
+notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1)."
+
+[[command]]
+id = "fontView.cellEditor"
+label = "Describe List View Cell Editor"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{column, glyphs: [names], master?: id} → {column, kind: \"text\"|\"choice\"|\"toggle\"|\"none\", current, mixed, choices?: [{value, label}]}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless description of how a List View cell is edited for a set of glyphs: a text field, a pop-up with its entries, a check box, or not editable, with the value it shows and whether the glyphs differ."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Category, Case, Direction, Color and Status are pop-ups; Exports a check box; ID, Char and Last Changed are not editable; Name is a field only for one glyph; a Note of several lines is edited in Info for Selection, not in the cell.",
+  "The first pop-up entry returns to the glyph data's value and reads Automatic, with that value in brackets when every glyph takes the same one; a stored value outside the list keeps an entry of its own.",
+  "The Status pop-up's current entry is the stored status; a glyph that only shows the default status shows No Status.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2), ported from the window's List View editing."
+
+[[command]]
+id = "fontView.setCell"
+label = "Set List View Cell"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], column, text, master?: id} → {column, command: id | null, changed, result}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless List View edit: runs the property, metric, tag, component, colour, export, status or rename command the cell runs, on every glyph named, in one undo step."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Tags split on commas; Unicode values on spaces and commas; Components on commas and spaces, applied to each glyph's layer in the master.",
+  "Empty text or Automatic returns a property to the glyph data's value; an empty metric sets nothing; Case and Direction also take their labels (Uppercase, Small Caps).",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2)."
+
+[[command]]
+id = "fontView.nextCell"
+label = "Next List View Cell"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{column, glyph, direction: \"tab\"|\"backtab\"|\"return\", columns?: [column], order?: [names], selected?: [names]} → {glyph, column} | null"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless rule for the cell that takes the keyboard after a List View edit: Tab and Shift+Tab step through the row's text cells, Return goes one row down in the same column."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Return moves down only while at most one glyph is selected; Tab skips pop-ups, check boxes and the Name cell; neither wraps.",
+]
+observe = [
+  "In List View edit a Width cell and press Tab, then Return: note which cell takes the keyboard each time, and whether Tab at the last cell wraps to the next row.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2)."
+
+[[command]]
+id = "fontView.selectEntries"
+label = "Plan Sidebar Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{current?: [path], clicked: path, mode?: \"replace\"|\"toggle\"|\"range\", selected?: [names], search?, master?: id} → {entries: [path], glyphs: [names], count}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless sidebar click: the entries a click, Cmd-click or Shift-click selects, and the selected glyphs the new selection still shows, without changing any state."
+ref = "Font View › Filtering Font View"
+status = "inferred"
+guesses = [
+  "Shift-click selects the entries of the clicked entry's section from the last one selected there to it, in sidebar order, and keeps the other sections' entries; without a selected entry in that section it adds the clicked one.",
+  "Clicking All clears the sidebar selection; selected glyphs the new selection hides are deselected.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.3), ported from the window's fontView.selectSidebarEntries."
+
+[[command]]
+id = "selection.infoCommand"
+label = "Describe Info for Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{front?: \"fontView\"|\"editView\"|\"text\", glyph?, layer?: id, side?, guides?: [{scope, index}], shapes?: [index], nodes?: n} → {action: \"guideScope\"|\"command\"|\"panel\", command?, params?, panel?}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless rule for what Edit › Info for Selection opens: a global guide's scope rules, Smart Component or Smart Glyph settings, or the Selection Info panel."
+ref = "Font View › Glyph Properties"
+status = "inferred"
+guesses = [
+  "In Edit View's edit mode one global guide selected alone opens its scope rules, a selected smart component its settings, and nothing selected in a smart glyph (one with properties, or named _smart. or _part.) the Smart Glyph settings; everything else shows the Selection Info panel.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.3), ported from the window's edit.infoForSelection."
+
+[[command]]
 id = "fontView.queryGlyphs"
 label = "Query Glyphs"
 menu = []
@@ -3749,8 +3877,12 @@ milestone = "M8"
 summary = "Rule Custom holds a free-form glyph predicate written in the same expression language as glyph predicate tokens in feature code."
 ref = "Font View › Filtering Font View › Smart Filters"
 status = "handbook"
-notes = "Evaluated by crates/glyphquery, the same evaluator smart-filter rules compile to and predicate tokens use (`token.predicate.*` lists the attributes and forms). Glyph attributes, the count attributes reading the first master, and layer attributes reading the shown master, the bounds with components resolved. `name in class(X)` reads the font's enabled feature classes. isAligned, hasHints and isColorGlyph follow the guesses of `token.predicate.boolean`; editor-state attributes (mastersCompatible, changeCount, lastChange and the like) are refused as not supported yet. Nesting is limited to 64 levels and the text to 16 KB."
+notes = "Evaluated by crates/glyphquery, the same evaluator smart-filter rules compile to and predicate tokens use (`token.predicate.*` lists the attributes and forms). Glyph attributes, the count attributes reading the first master, and layer attributes reading the shown master, the bounds with components resolved. `name in class(X)` reads the font's enabled feature classes. isAligned, hasHints and isColorGlyph follow the guesses of `token.predicate.boolean`; mastersCompatible reads the compatibility check interpolation.checkCompatibility runs (Font View works it out for rules, feature-code tokens when a predicate asks for it); lastChange compares in time order with a date written YYYY-MM-DD, optionally with a time; hasAlignedWidth, isCornerGlyph (the `_corner.` prefix), baseString and glyphDataEntryString read the glyph and the glyph data. The attributes of an editing window's state (changeCount, justLocked, outlineHasChanges) and isHangulKeyGlyph are refused as not supported yet. Nesting is limited to 64 levels and the text to 16 KB."
 guesses = [
+  "lastChange compares dates in time order and ignores a time zone: the files we read store UTC dates (+0000), and a date without a time counts as midnight.",
+  "hasAlignedWidth holds when every master layer holds automatically aligned components and no paths, the layers whose width alignment writes; the reference's layer property is read for all masters, as isAligned is.",
+  "baseString is the glyph's first code point as text, else the characters the glyph data gives the `_`-separated parts of its name before the first dot (f_i.alt gives fi), and empty when a part has none.",
+  "glyphDataEntryString is the glyph's effective record written as a line of the glyph data file: <glyph unicode=… name=… category=… subCategory=… case=… script=… production=… description=… />, each attribute only when it has a value.",
   "The language adds matches (a regular expression over the whole value), which fea-rs refuses, because the Glyph Name rule offers matches and compiles to this language; && and || stand for AND and OR, and a yes-or-no attribute alone means == true. A comparison on tags holds when it holds for one tag. Settled by trying these forms in the reference's Custom rule.",
 ]
 observe = [
@@ -4176,4 +4308,58 @@ status = "inferred"
 own = true
 guesses = [
   "The layer swatches colour the layer of the master named by `master`, the first master by default; the window passes the master it shows.",
+]
+
+[[command]]
+id = "font.glyphOutlines"
+label = "Describe Glyph Outlines"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names], from?: index, count?: 1-2000, master?: id, location?: {axis tag: internal coordinate}, since?: revision} → {revision, master, glyphs: [{name, width, outline, box, empty, missing} | {name, unchanged: true}], next}"
+area = "font-view"
+milestone = "M4"
+summary = "Query returning the filled outlines of many glyphs in one call, as SVG path data with each glyph's width and bounding box: strokes expanded, masks applied, components resolved. Pages through the glyph order (2,000 glyphs at most per call), at a master or at an interpolated location. With `since`, a glyph unchanged since that revision, together with every glyph its components use, is listed by name only. Our own command."
+ref = "Font View › Viewing Glyphs"
+status = "inferred"
+own = true
+notes = "What a grid or text view draws, in one call. H9.api.4: `crates/engine/src/cmd/glyph_outlines.rs`; the outline is `layer_display::canvas_outline`, the foreground outline `layer.display` reports. `since` accepts the current revision and those of the undo and redo steps."
+guesses = [
+  "With `since`, a change to the masters, the axes or the source format version lists every glyph in full; other font-wide settings (open corners, corner components reached through hints) are not compared.",
+  "A glyph with no layer on the master, or one that cannot be interpolated at `location`, is listed with `missing: true`, an empty outline and a null width.",
+]
+
+[[command]]
+id = "rules.schema"
+label = "Smart Filter Rule Schema"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "font-view"
+milestone = "M4"
+summary = "Describes what a smart filter's rules take: the properties with their labels, kind of value, comparisons and defaults, the group kinds and the limits, so an editor needs no list of its own."
+ref = "Font View › Filtering Font View › Smart Filters"
+status = "inferred"
+notes = "GlyphCraft: crates/glyphquery/src/rules.rs (`Property::label`, `value_kind`, `ops`, `default_value`); the Smart Filter editor of the window keeps its own copy of these lists in crates/ui/src/dialogs/rule_tree.rs. Two properties the window's pop-up omits are listed, Metrics Keys Invalid and Has Background Image."
+guesses = [
+  "The labels of Metrics Keys Invalid and Has Background Image, which no source names, follow the pattern of the other Has/Metrics Keys labels.",
+]
+
+[[command]]
+id = "rules.apply"
+label = "Edit Smart Filter Rules"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tree: ruleTree, edit: {op, path?, match?, property?, comparison?, value?, at?}}"
+area = "font-view"
+milestone = "M4"
+summary = "Makes one edit to a smart filter's rule tree: the Match of a group, a rule's property, comparison or value, a rule or nested group added or removed. Changing the property fixes the comparison and value to fit it."
+ref = "Font View › Filtering Font View › Smart Filters"
+status = "inferred"
+notes = "GlyphCraft: crates/glyphquery/src/rule_edit.rs. The tree is not a document: the command changes nothing and makes no undo step. Values are not checked per edit (a regular expression is half typed while it is edited); the answer's `problem` says why the tree would not yet make a filter."
+guesses = [
+  "A count rule's value typed as text that reads as a number is stored as the number when it is set.",
+  "A comparison the property does not take is refused when set, where the window's pop-up only offers the valid ones.",
 ]

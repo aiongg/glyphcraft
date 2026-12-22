@@ -7,13 +7,17 @@
 //! exemplar characters grouped by script, [`crate::glyph_data::language_sets`]) and the entries of
 //! the user's `Groups*.plist` files ([`crate::Session::user_groups`]).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_components::describe::any_smart;
+
 use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
-use glyphcraft_model::{Glyph, MAX_GLYPHS, data_props, insert_by_sort_key};
+use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
+use super::font_view_rows::{self as rows, COLOR_LABEL_NAMES, Cell, Column, Lister, Props};
+use super::status;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -112,6 +116,51 @@ pub fn specs() -> Vec<CommandSpec> {
             "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts and languages with language data) → {entry: path, missing: [names], present, expected}",
             has_doc,
             list_missing_glyphs
+        ),
+        cmd!(
+            query "fontView.cellEditor",
+            "Describe List View Cell Editor",
+            [],
+            None,
+            "{column, glyphs: [names], master?: id|name|index} how List View edits the cell of `column` for these glyphs (an edit in a selected row changes every selected glyph): kind \"text\" (a field), \"choice\" (a pop-up: Category, Case, Direction, Color, Status), \"toggle\" (Exports) or \"none\" (ID, Char, Last Changed; Name with several glyphs; Note when a note has several lines: it is edited in Info for Selection). `current` is the common text, for a choice the value of the entry shown (empty: Automatic, No Color or No Status); `mixed` says the glyphs differ. A choice lists `choices: [{value, label}]`; a stored value outside the list keeps an entry of its own → {column, kind, current, mixed, choices?}",
+            has_doc,
+            cell_editor
+        ),
+        cmd!(
+            "fontView.setCell",
+            "Set List View Cell",
+            [],
+            None,
+            "{glyphs: [names], column, text, master?: id|name|index} sets the cell of `column` to `text` on every glyph named, with the command the List View cell runs: Unicode → glyph.setUnicodes (values split on spaces and commas), Production Name, Script, Category, Subcategory, Case, Direction, Sort Name → their glyph.set* command (empty text or Automatic returns to the glyph data's value; Case and Direction take values or labels such as Uppercase), Note → glyph.setNote, Tags → glyph.setTags (split on commas), Components → glyph.setComponents on each glyph's layer in `master` (names split on commas and spaces), LSB, RSB, Width → spacing.set* in `master` (a number, else a metrics key; empty text sets nothing), groups → kerning.setLeftGroup/RightGroup, Color → glyph.setColorLabel (index, label name or empty), Exports → glyph.setExport (yes/no), Status → glyph.setStatus (code, name or empty), Name → glyph.rename (one glyph). One undo step → {column, command: id|null (null when the text sets nothing), changed: bool, result}",
+            has_doc,
+            set_cell
+        ),
+        cmd!(
+            query "fontView.nextCell",
+            "Next List View Cell",
+            [],
+            None,
+            "{column, glyph, direction: \"tab\"|\"backtab\"|\"return\", columns?: [column] (the columns shown, in order; default all), order?: [names] (the glyphs shown, in order; default glyph order), selected?: [names]} the cell that takes the keyboard after a List View edit: Tab and Shift+Tab move to the next or previous text cell of the row among `columns`; Return moves to the same column one row down in `order`, unless several glyphs are selected → {glyph, column}|null",
+            has_doc,
+            next_cell
+        ),
+        cmd!(
+            query "fontView.selectEntries",
+            "Plan Sidebar Selection",
+            [],
+            None,
+            "{current?: [path], clicked: path, mode?: \"replace\" (default) | \"toggle\" | \"range\", selected?: [names], search?: (as fontView.queryGlyphs), master?: id} the sidebar selection a click makes, without changing anything: replace selects the clicked entry alone; toggle (Cmd-click) adds it or removes it; range (Shift-click) selects every entry of its section from the last one selected there to it, in sidebar order, keeping the other sections' entries and putting that last-selected entry last (without one in the section, the clicked entry is added). Clicking All clears the selection; repeats are dropped; at most 1,024 entries. `selected` (the selected glyphs) comes back pruned to the glyphs the new selection and `search` show → {entries: [path], glyphs: [names], count: glyphs shown}",
+            has_doc,
+            select_entries
+        ),
+        cmd!(
+            query "selection.infoCommand",
+            "Describe Info for Selection",
+            [],
+            None,
+            "{front?: \"fontView\" (default) | \"editView\" | \"text\", glyph?, layer?: id (default the first master's), side?: \"foreground\"|\"background\", guides?: [{scope: \"global\"|\"local\", index}], shapes?: [index], nodes?: n} what Edit › Info for Selection does for this selection: in Edit View's edit mode (`editView`, which needs `glyph`), one global guide selected alone opens its scope rules (`guideScope`: guide.setProperties with the guide's address and stored filter), a selected smart component opens smartComponent.showSettings, nothing selected in a smart glyph (one with properties, or named `_smart.` or `_part.`) opens smartGlyph.showSettings; otherwise the Selection Info panel shows. `nodes` counts the selected nodes, anchors and other items besides guides and shapes → {action: \"guideScope\"|\"command\"|\"panel\", command?: id, params?: {glyph, layer, side?, guide, filter}, panel?: \"selectionInfo\"}",
+            has_doc,
+            info_command
         ),
         cmd!(
             "fontView.generateMissingGlyphs",
@@ -504,4 +553,503 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
     }
     s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;
     Ok(json!({ "scripts": scripts }))
+}
+
+// ── List View cells (H11.fv.2) ──────────────────────────────────────────────────────────────────
+
+/// Longest text a cell takes, in characters.
+pub const MAX_CELL_CHARS: usize = 4096;
+
+const CATEGORIES: [&str; 8] = ["Letter", "Mark", "Number", "Punctuation", "Separator", "Symbol", "Space", "Other"];
+const CASES: [(&str, &str); 5] =
+    [("upper", "Uppercase"), ("lower", "Lowercase"), ("smallCaps", "Small Caps"), ("minor", "Minor"), ("noCase", "No Case")];
+const DIRECTIONS: [&str; 5] = ["LTR", "RTL", "BIDI", "VTR", "VTL"];
+
+/// How a List View cell is edited.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditorKind {
+    Text,
+    Choice,
+    Toggle,
+    None,
+}
+
+impl EditorKind {
+    fn id(self) -> &'static str {
+        match self {
+            EditorKind::Text => "text",
+            EditorKind::Choice => "choice",
+            EditorKind::Toggle => "toggle",
+            EditorKind::None => "none",
+        }
+    }
+}
+
+/// How the cell of `column` is edited for `glyphs`.
+fn editor_kind(font: &Font, column: Column, glyphs: &[String]) -> EditorKind {
+    match column {
+        // The cell holds one line; a longer note is edited in Info for Selection.
+        Column::Note => {
+            let long = glyphs.iter().any(|g| font.glyph(g).is_some_and(|g| g.info.note.trim_end().lines().nth(1).is_some()));
+            if long { EditorKind::None } else { EditorKind::Text }
+        }
+        Column::Name => {
+            if glyphs.len() == 1 {
+                EditorKind::Text
+            } else {
+                EditorKind::None
+            }
+        }
+        Column::Unicode
+        | Column::ProductionName
+        | Column::Script
+        | Column::SubCategory
+        | Column::Tags
+        | Column::SortName
+        | Column::Components
+        | Column::Lsb
+        | Column::Rsb
+        | Column::Width
+        | Column::LeftGroup
+        | Column::RightGroup => EditorKind::Text,
+        Column::Category | Column::Case | Column::Direction | Column::Color | Column::Status => EditorKind::Choice,
+        Column::Export => EditorKind::Toggle,
+        Column::Id | Column::Char | Column::LastChanged => EditorKind::None,
+    }
+}
+
+/// The glyphs an edit changes: at least one, all in the font.
+fn edited_glyphs(p: &Params, font: &Font) -> Result<Vec<String>> {
+    let names = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;
+    if names.is_empty() {
+        return Err(p.bad("`glyphs` names no glyph"));
+    }
+    Ok(names)
+}
+
+/// What a glyph's cell of `column` stands for in the editor: for a choice, the value of the entry it shows.
+fn editor_value(font: &Font, cell: &Cell<'_>, column: Column) -> String {
+    match column {
+        Column::Category | Column::Case | Column::Direction if cell.is_derived(column) => String::new(),
+        // A stored noCase shows as an empty cell; the pop-up shows its No Case entry.
+        Column::Case if cell.text(column).is_empty() => "noCase".to_string(),
+        Column::Color => {
+            let text = cell.text(column);
+            COLOR_LABEL_NAMES.iter().position(|n| *n == text).map_or(text, |i| i.to_string())
+        }
+        Column::Status => status::stored_status(font, &cell.glyph.name).map(|c| c.to_string()).unwrap_or_default(),
+        _ => cell.text(column),
+    }
+}
+
+/// The entries of the pop-up of `column`. `automatic` is the glyph data's value the Automatic entry names; a
+/// `current` value outside the list keeps an entry of its own.
+fn choices(font: &Font, column: Column, current: &str, automatic: Option<&str>) -> Vec<Value> {
+    let entry = |value: &str, label: &str| json!({"value": value, "label": label});
+    let mut out: Vec<Value> = Vec::new();
+    match column {
+        Column::Color => {
+            out.push(entry("", "No Color"));
+            out.extend(COLOR_LABEL_NAMES.iter().enumerate().map(|(i, n)| entry(&i.to_string(), n)));
+        }
+        Column::Status => {
+            out.push(entry("", "No Status"));
+            out.extend(status::definitions(font).iter().map(|d| entry(&d.code.to_string(), &d.name)));
+        }
+        _ => {
+            let list: Vec<(&str, &str)> = match column {
+                Column::Case => CASES.to_vec(),
+                Column::Direction => DIRECTIONS.iter().map(|d| (*d, *d)).collect(),
+                _ => CATEGORIES.iter().map(|c| (*c, *c)).collect(),
+            };
+            let name = |value: &str| list.iter().find(|(v, _)| *v == value).map_or(value, |(_, n)| *n).to_string();
+            let label = match automatic.filter(|t| !t.is_empty()) {
+                Some(text) => format!("Automatic ({})", name(text)),
+                None => "Automatic".to_string(),
+            };
+            out.push(entry("", &label));
+            out.extend(list.iter().map(|(v, n)| entry(v, n)));
+        }
+    }
+    if !out.iter().any(|e| e.get("value").and_then(Value::as_str) == Some(current)) {
+        out.push(entry(current, current));
+    }
+    out
+}
+
+fn cell_editor(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.cellEditor", v)?;
+    let font = s.font()?.clone();
+    let column = rows::column(&p, "column", p.str("column")?)?;
+    let glyphs = edited_glyphs(&p, &font)?;
+    let master = rows::master_id(&p, &font)?;
+    let props = Props::of(s, &font)?;
+    let lister = Lister::new(&font, &master, &props);
+    let cells: Vec<Cell<'_>> = glyphs.iter().filter_map(|g| lister.cell(g)).collect();
+    let values: Vec<String> = cells.iter().map(|c| editor_value(&font, c, column)).collect();
+    let first = values.first().cloned().unwrap_or_default();
+    let mixed = values.iter().any(|v| *v != first);
+    let current = if mixed { String::new() } else { first };
+    let kind = editor_kind(&font, column, &glyphs);
+    let mut out = Map::new();
+    out.insert("column".into(), json!(column.id()));
+    out.insert("kind".into(), json!(kind.id()));
+    out.insert("current".into(), json!(current));
+    out.insert("mixed".into(), json!(mixed));
+    if kind == EditorKind::Choice {
+        // Automatic names the glyph data's value when every glyph takes the same one from it.
+        let derived: Vec<String> = cells.iter().filter(|c| c.is_derived(column)).map(|c| c.text(column)).collect();
+        let automatic = derived.first().filter(|t| derived.len() == cells.len() && derived.iter().all(|d| d == *t)).map(String::as_str);
+        out.insert("choices".into(), json!(choices(&font, column, &current, automatic)));
+    }
+    Ok(Value::Object(out))
+}
+
+/// Null for an empty text, else the text.
+fn or_null(text: &str) -> Value {
+    if text.is_empty() { Value::Null } else { json!(text) }
+}
+
+/// The value a choice column's text picks: empty or Automatic returns to the glyph data's value; a label picks its
+/// value.
+fn choice_param(column: Column, text: &str) -> Value {
+    if text.is_empty() || text.eq_ignore_ascii_case("automatic") {
+        return Value::Null;
+    }
+    let found = match column {
+        Column::Case => CASES.iter().find(|(v, n)| v.eq_ignore_ascii_case(text) || n.eq_ignore_ascii_case(text)).map(|(v, _)| *v),
+        Column::Direction => DIRECTIONS.iter().find(|d| d.eq_ignore_ascii_case(text)).copied(),
+        _ => CATEGORIES.iter().find(|c| c.eq_ignore_ascii_case(text)).copied(),
+    };
+    json!(found.unwrap_or(text))
+}
+
+/// The `color` parameter a Color cell's text gives: the label index, or null for none.
+fn color_param(text: &str) -> Value {
+    if text.is_empty() || text.eq_ignore_ascii_case("no color") {
+        return Value::Null;
+    }
+    if let Some(i) = COLOR_LABEL_NAMES.iter().position(|n| n.eq_ignore_ascii_case(text)) {
+        return json!(i);
+    }
+    match text.parse::<u64>() {
+        Ok(i) => json!(i),
+        Err(_) => json!(text),
+    }
+}
+
+/// The commands an edit of `column` to `text` runs on `glyphs`, in order; none when the text sets nothing.
+fn cell_commands(p: &Params, column: Column, glyphs: &[String], master: &str, text: &str) -> Result<Vec<(&'static str, Value)>> {
+    let list = |t: &str| t.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).map(str::to_string).collect::<Vec<_>>();
+    let one = |id: &'static str, params: Value| Ok(vec![(id, params)]);
+    let metric = |id: &'static str| {
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        let value = match text.parse::<f64>() {
+            Ok(n) if n.is_finite() => json!(n),
+            _ => json!(text),
+        };
+        one(id, json!({"glyphs": glyphs, "layer": master, "value": value}))
+    };
+    match column {
+        Column::Unicode => one("glyph.setUnicodes", json!({"glyphs": glyphs, "unicodes": list(text)})),
+        Column::ProductionName => one("glyph.setProductionName", json!({"glyphs": glyphs, "productionName": or_null(text)})),
+        Column::Script => one("glyph.setScript", json!({"glyphs": glyphs, "script": or_null(text)})),
+        Column::Category => one("glyph.setCategory", json!({"glyphs": glyphs, "category": choice_param(column, text)})),
+        Column::SubCategory => one("glyph.setCategory", json!({"glyphs": glyphs, "subCategory": or_null(text)})),
+        Column::Case => one("glyph.setCase", json!({"glyphs": glyphs, "case": choice_param(column, text)})),
+        Column::Direction => one("glyph.setDirection", json!({"glyphs": glyphs, "direction": choice_param(column, text)})),
+        Column::SortName => one("glyph.setSortName", json!({"glyphs": glyphs, "sortName": or_null(text)})),
+        Column::Note => one("glyph.setNote", json!({"glyphs": glyphs, "note": text})),
+        Column::LeftGroup => one("kerning.setLeftGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
+        Column::RightGroup => one("kerning.setRightGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
+        Column::Color => one("glyph.setColorLabel", json!({"glyphs": glyphs, "color": color_param(text)})),
+        Column::Lsb => metric("spacing.setLeftSidebearing"),
+        Column::Rsb => metric("spacing.setRightSidebearing"),
+        Column::Width => metric("spacing.setWidth"),
+        Column::Tags => {
+            let tags: Vec<&str> = text.split(',').map(str::trim).filter(|t| !t.is_empty()).collect();
+            one("glyph.setTags", json!({"glyphs": glyphs, "tags": tags}))
+        }
+        Column::Components => {
+            let names = list(text);
+            Ok(glyphs.iter().map(|g| ("glyph.setComponents", json!({"glyph": g, "layer": master, "components": names}))).collect())
+        }
+        Column::Export => {
+            let on = match text.to_ascii_lowercase().as_str() {
+                "yes" | "true" | "on" | "1" => true,
+                "no" | "false" | "off" | "0" => false,
+                _ => return Err(p.bad("the Exports cell takes yes or no")),
+            };
+            one("glyph.setExport", json!({"glyphs": glyphs, "export": on}))
+        }
+        Column::Status => {
+            let status = if text.is_empty() || text.eq_ignore_ascii_case("no status") {
+                Value::Null
+            } else {
+                text.parse::<i64>().map_or_else(|_| json!(text), |code| json!(code))
+            };
+            one("glyph.setStatus", json!({"glyphs": glyphs, "status": status}))
+        }
+        Column::Name => {
+            let [glyph] = glyphs else { return Err(p.bad("the Name cell renames one glyph at a time")) };
+            if text.is_empty() || text == glyph {
+                return Ok(Vec::new());
+            }
+            one("glyph.rename", json!({"glyph": glyph, "newName": text}))
+        }
+        Column::Id | Column::Char | Column::LastChanged => Err(p.bad(format!("the {} column cannot be edited", column.label()))),
+    }
+}
+
+fn set_cell(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.setCell", v)?;
+    let font = s.font()?.clone();
+    let column = rows::column(&p, "column", p.str("column")?)?;
+    let glyphs = edited_glyphs(&p, &font)?;
+    let master = rows::master_id(&p, &font)?;
+    let text = p.str("text")?;
+    if text.chars().count() > MAX_CELL_CHARS {
+        return Err(p.bad(format!("`text` is longer than {MAX_CELL_CHARS} characters")));
+    }
+    let calls = cell_commands(&p, column, &glyphs, &master, text.trim())?;
+    let Some(&(command, _)) = calls.first() else {
+        return Ok(json!({"column": column.id(), "command": null, "changed": false, "result": null}));
+    };
+    let before = s.doc()?.font.clone();
+    let mut results: Vec<Value> = Vec::with_capacity(calls.len());
+    for (id, params) in &calls {
+        results.push(s.execute(id, params)?);
+    }
+    let changed = !Arc::ptr_eq(&before, &s.doc()?.font);
+    let result = match results.len() {
+        1 => results.pop().unwrap_or(Value::Null),
+        _ => json!(results),
+    };
+    Ok(json!({"column": column.id(), "command": command, "changed": changed, "result": result}))
+}
+
+fn next_cell(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.nextCell", v)?;
+    let font = s.font()?.clone();
+    let column = rows::column(&p, "column", p.str("column")?)?;
+    let glyph = p.str("glyph")?;
+    if font.glyph(glyph).is_none() {
+        return Err(p.bad(format!("`glyph`: there is no glyph `{glyph}`")));
+    }
+    let forward = match p.str("direction")? {
+        "tab" => true,
+        "backtab" => false,
+        "return" => {
+            if p.opt_strings("selected")?.is_some_and(|s| s.len() > 1) {
+                return Ok(Value::Null);
+            }
+            if p.opt_array("order")?.is_some_and(|a| a.len() > MAX_GLYPHS) {
+                return Err(p.bad(format!("`order` holds more than {MAX_GLYPHS} names")));
+            }
+            let order: Vec<String> = match p.opt_strings("order")? {
+                Some(names) => names.into_iter().map(str::to_string).collect(),
+                None => glyphcraft_model::glyph_order_names(&font).into_iter().map(str::to_string).collect(),
+            };
+            let next = order.iter().skip_while(|n| n.as_str() != glyph).nth(1);
+            return Ok(next.map_or(Value::Null, |n| json!({"glyph": n, "column": column.id()})));
+        }
+        other => return Err(p.bad(format!("`direction`: `{other}` is not tab, backtab or return"))),
+    };
+    let columns: Vec<Column> = match p.opt_strings("columns")? {
+        None => Column::ALL.to_vec(),
+        Some(ids) => ids.into_iter().map(|id| rows::column(&p, "columns", id)).collect::<Result<_>>()?,
+    };
+    // Tab stops are the text cells; Name is renamed in place, not tabbed into.
+    let one = [glyph.to_string()];
+    let stops: Vec<Column> = columns.into_iter().filter(|c| *c != Column::Name && editor_kind(&font, *c, &one) == EditorKind::Text).collect();
+    let at = stops.iter().position(|c| *c == column);
+    let to = at.and_then(|at| if forward { at.checked_add(1) } else { at.checked_sub(1) }).and_then(|at| stops.get(at));
+    Ok(to.map_or(Value::Null, |c| json!({"glyph": glyph, "column": c.id()})))
+}
+
+// ── Sidebar selection and Info for Selection (H11.fv.3) ─────────────────────────────────────────
+
+/// How deep the sidebar tree is read for a range's order.
+const MAX_SIDEBAR_DEPTH: usize = 32;
+/// Most guides and shapes an Info for Selection request names.
+const MAX_INFO_ITEMS: usize = 100_000;
+
+/// Whether `path` is the All entry, which stands for no selection.
+fn is_all(path: &[String]) -> bool {
+    matches!(path, [only] if only == "all")
+}
+
+/// A path as the query takes it: text, or a list when a part holds `/`.
+fn path_value(path: &[String]) -> Value {
+    if path.iter().any(|p| p.contains('/')) { json!(path) } else { json!(path.join("/")) }
+}
+
+/// The entries of the sidebar tree `items`, depth first, in the order the sidebar lists them; sections left out.
+fn sidebar_order(items: &[Value], depth: usize, out: &mut Vec<Vec<String>>) {
+    if depth > MAX_SIDEBAR_DEPTH {
+        return;
+    }
+    for item in items {
+        let path: Vec<String> =
+            item.get("path").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default();
+        let section = item.get("kind").and_then(Value::as_str) == Some("section");
+        if !path.is_empty() && !section {
+            out.push(path);
+        }
+        if let Some(children) = item.get("children").and_then(Value::as_array) {
+            sidebar_order(children, depth + 1, out);
+        }
+    }
+}
+
+/// Shift-click on `clicked`: the entries of its section from the last one selected there to it, in sidebar order,
+/// with the other sections' entries kept. Without a selected entry in that section, the clicked one is added.
+fn range(s: &mut Session, current: &[Vec<String>], clicked: &[String], master: Option<&str>) -> Result<Vec<Vec<String>>> {
+    let section = clicked.first().cloned().unwrap_or_default();
+    let mut next = current.to_vec();
+    let Some(anchor) = current.iter().rev().find(|c| c.first() == Some(&section)).cloned() else {
+        next.push(clicked.to_vec());
+        return Ok(next);
+    };
+    let mut params = Map::new();
+    params.insert("sidebar".into(), json!(true));
+    params.insert("knownCompatibility".into(), json!(true));
+    if let Some(m) = master {
+        params.insert("master".into(), json!(m));
+    }
+    let tree = query_glyphs(s, &Value::Object(params))?;
+    let mut order = Vec::new();
+    sidebar_order(tree.get("sidebar").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(), 0, &mut order);
+    order.retain(|p| p.first() == Some(&section));
+    let (Some(a), Some(b)) = (order.iter().position(|p| *p == anchor), order.iter().position(|p| p == clicked)) else {
+        next.push(clicked.to_vec());
+        return Ok(next);
+    };
+    let span = order.get(a.min(b)..=a.max(b)).unwrap_or_default();
+    next.retain(|c| c.first() != Some(&section));
+    next.extend(span.iter().filter(|p| **p != anchor).cloned());
+    // The anchor goes last, so it stays the anchor for the next Shift-click.
+    next.push(anchor);
+    Ok(next)
+}
+
+fn select_entries(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.selectEntries", v)?;
+    let current = match p.opt_array("current")? {
+        None => Vec::new(),
+        Some(list) if list.len() > gq::MAX_ENTRIES => {
+            return Err(p.bad(format!("`current` holds {} paths; at most {} are allowed", list.len(), gq::MAX_ENTRIES)));
+        }
+        Some(list) => list.iter().map(|e| gq::parse_path(e).map_err(|e| bad(&p, "current", e))).collect::<Result<Vec<_>>>()?,
+    };
+    let clicked = path(&p, "clicked")?;
+    let master = p.opt_str("master")?;
+    if p.opt_array("selected")?.is_some_and(|a| a.len() > MAX_GLYPHS) {
+        return Err(p.bad(format!("`selected` holds more than {MAX_GLYPHS} names")));
+    }
+    let selected = p.opt_strings("selected")?.unwrap_or_default();
+    let next = match p.opt_str("mode")?.unwrap_or("replace") {
+        "replace" => vec![clicked.clone()],
+        "toggle" => {
+            let mut next = current.clone();
+            match next.iter().position(|c| *c == clicked) {
+                Some(i) => {
+                    next.remove(i);
+                }
+                None => next.push(clicked.clone()),
+            }
+            next
+        }
+        "range" => range(s, &current, &clicked, master)?,
+        other => return Err(p.bad(format!("`mode` must be \"replace\", \"toggle\" or \"range\", got \"{other}\""))),
+    };
+    // All is the absence of a selection: choosing it drops the rest.
+    let mut next = if is_all(&clicked) { Vec::new() } else { next };
+    next.retain(|p| !is_all(p));
+    let mut seen = HashSet::new();
+    next.retain(|p| seen.insert(p.clone()));
+    if next.len() > gq::MAX_ENTRIES {
+        return Err(p.bad(format!("at most {} sidebar entries can be selected at once", gq::MAX_ENTRIES)));
+    }
+    let entries: Vec<Value> = next.iter().map(|e| path_value(e)).collect();
+    let mut query = Map::new();
+    if !entries.is_empty() {
+        query.insert("entries".into(), json!(entries));
+    }
+    if let Some(search) = p.get("search") {
+        query.insert("search".into(), search.clone());
+    }
+    if let Some(m) = master {
+        query.insert("master".into(), json!(m));
+    }
+    query.insert("knownCompatibility".into(), json!(true));
+    // A selection the query refuses is refused here too.
+    let result = query_glyphs(s, &Value::Object(query))?;
+    let shown: HashSet<&str> =
+        result.get("glyphs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let glyphs: Vec<&str> = selected.into_iter().filter(|n| shown.contains(n)).collect();
+    Ok(json!({ "entries": entries, "glyphs": glyphs, "count": shown.len() }))
+}
+
+fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("selection.infoCommand", v)?;
+    let panel = json!({"action": "panel", "panel": "selectionInfo"});
+    match p.opt_str("front")?.unwrap_or("fontView") {
+        "fontView" | "text" => return Ok(panel),
+        "editView" => {}
+        other => return Err(p.bad(format!("`front` must be \"fontView\", \"editView\" or \"text\", got \"{other}\""))),
+    }
+    let font = s.font()?.clone();
+    let name = p.str("glyph")?;
+    let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("`glyph`: there is no glyph `{name}`")))?;
+    let layer = match p.opt_str("layer")? {
+        Some(id) => glyph.layers.iter().find(|l| l.id == id).ok_or_else(|| p.bad(format!("`layer`: `{name}` has no layer `{id}`")))?,
+        None => font.masters.first().and_then(|m| glyph.layer(&m.id)).ok_or_else(|| p.bad(format!("`{name}` has no layer for the first master")))?,
+    };
+    let side = match p.opt_str("side")? {
+        None => LayerSide::Foreground,
+        Some(t) => LayerSide::parse(t).ok_or_else(|| p.bad("`side` must be \"foreground\" or \"background\""))?,
+    };
+    let guides = p.opt_array("guides")?.map(Vec::as_slice).unwrap_or_default();
+    let shapes_given = p.opt_array("shapes")?.map(Vec::as_slice).unwrap_or_default();
+    if guides.len() > MAX_INFO_ITEMS || shapes_given.len() > MAX_INFO_ITEMS {
+        return Err(p.bad(format!("`guides` and `shapes` hold at most {MAX_INFO_ITEMS} entries each")));
+    }
+    let mut shapes = BTreeSet::new();
+    for v in shapes_given {
+        let i = v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("`shapes` holds shape indices"))?;
+        shapes.insert(i);
+    }
+    let nodes = p.opt_int("nodes", 0, i64::MAX)?.unwrap_or(0);
+    // One global guide selected alone: its scope rules.
+    if let [guide] = guides
+        && nodes == 0
+        && shapes.is_empty()
+        && guide.get("scope").and_then(Value::as_str) == Some("global")
+    {
+        let index =
+            guide.get("index").and_then(Value::as_u64).and_then(|i| usize::try_from(i).ok()).ok_or_else(|| p.bad("a guide's `index` is required"))?;
+        if let Some(g) = font.master(&layer.master).ok().and_then(|m| m.guides.get(index)) {
+            let mut params = Map::new();
+            params.insert("glyph".into(), json!(glyph.name));
+            params.insert("layer".into(), json!(layer.id));
+            if side == LayerSide::Background {
+                params.insert("side".into(), json!(side.as_str()));
+            }
+            params.insert("guide".into(), json!({"scope": "global", "index": index}));
+            params.insert("filter".into(), json!(g.filter.clone().unwrap_or_default()));
+            return Ok(json!({"action": "guideScope", "command": "guide.setProperties", "params": params}));
+        }
+    }
+    if guides.is_empty() && nodes == 0 && shapes.is_empty() {
+        let named = ["_smart.", "_part."].iter().any(|prefix| glyph.name.starts_with(prefix));
+        if named || !glyph.info.parts.is_empty() {
+            return Ok(json!({"action": "command", "command": "smartGlyph.showSettings"}));
+        }
+    } else if any_smart(&font, layer.parts(side).shapes, &shapes) {
+        return Ok(json!({"action": "command", "command": "smartComponent.showSettings"}));
+    }
+    Ok(panel)
 }

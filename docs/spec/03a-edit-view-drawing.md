@@ -605,7 +605,9 @@ How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_ou
 | Fill | A closed path's own area is added to the ring |
 
 The pieces (one per segment, join and cap) are united with the nonzero rule, so the outline has no
-overlaps. The result does not interpolate yet (M9).
+overlaps. The result does not interpolate yet (M9). Expand Outline on a layer drawn with quadratic
+curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves)
+rewrites the outline's cubics, caps and joins included, as quadratic splines within 0.25 units.
 
 The offsets, the mitre, the arcs, the cap edges and the axis-aligned cut are the ones Offset
 Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke with equal width and
@@ -821,7 +823,9 @@ How GlyphCraft draws guides and snaps to them (our decisions where the handbook 
   metrics show, and the CJK grid, CJK guide box and design grid as dotted lines. The design grid
   reads its values as a horizontal and a vertical step in units, drawn over the CJK box, or over
   the glyph's width and metric span when no CJK grid is set: our reading of a parameter the
-  handbook does not explain.
+  handbook does not explain. These three parameters without a script prefix are drawn only in
+  glyphs of the han, hangul, kana or bopomofo script (as stored, else as the glyph data gives it);
+  a prefixed one is drawn in glyphs of its script.
 
 How GlyphCraft edits guides on the canvas (Select tool; documented, not yet observed):
 

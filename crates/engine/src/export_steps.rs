@@ -8,6 +8,9 @@
 //! 3. Scale to UPM, through `glyphcraft_fontinfo::scale`;
 //! 4. Filter strings, after every composite of the target master's layers is decomposed.
 //!
+//! A variable font's filters run in [`prepare_variable`] instead, on every master and on the
+//! intermediate and alternate layers too, since a variable font keeps those layers as sources.
+//!
 //! Every job built here is a static font, so PreFilter always runs. Filter and PreFilter strings
 //! come from the font, the master and the instance, in that order, and all of them run; at most
 //! [`glyphcraft_fontinfo::MAX_FILTER_STRINGS`] of both together. Scale to UPM is one value: the
@@ -67,7 +70,9 @@ use glyphcraft_compile::{Flavour, Options};
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Num, Number, Value as PValue};
-use glyphcraft_model::{Anchor, Font, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Params, Resolved, Shape, Target, Transform, param_flag};
+use glyphcraft_model::{
+    Anchor, Font, Layer, MAX_COMPONENT_DEPTH, MAX_OUTLINE_ELEMENTS, Master, Params, Resolved, Shape, Target, Transform, param_flag,
+};
 use glyphcraft_plugins::Plugin;
 use glyphcraft_plugins::export_filter::{self as module_filter, FilterCall};
 use serde_json::{Map, Value};
@@ -90,6 +95,11 @@ const AUTOHINT: &str = "Autohint";
 /// Most nodes and components decomposition for Filter may write for one job, over all glyphs.
 /// Each layer has [`MAX_OUTLINE_ELEMENTS`] of its own; glyphs past this keep their components.
 const MAX_DECOMPOSED_ELEMENTS: usize = 20_000_000;
+
+/// Most intermediate and alternate layers of one glyph under one master that the filters of a
+/// variable export reach; each takes a pass over the font. Layers past it are exported unfiltered,
+/// with a warning.
+const MAX_SPECIAL_LAYER_PASSES: usize = 64;
 
 /// Where two design locations count as the same (as the model's resolution).
 const SAME_LOCATION: f64 = 1e-9;
@@ -141,10 +151,11 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
         font = Cow::Owned(run_filters(font.into_owned(), &master, &pre, warnings)?);
     }
     if let Some(upm) = upm.filter(|u| *u != font.units_per_em) {
-        let scaled = glyphcraft_fontinfo::scale::scale_font(&font, upm).map_err(|e| EngineError::BadParams {
+        let (scaled, scale_warnings) = glyphcraft_fontinfo::scale::scale_font_reporting(&font, upm).map_err(|e| EngineError::BadParams {
             command: SCALE_TO_UPM.into(),
             message: format!("{} cannot be scaled to {upm} units per em: {e}", job.label),
         })?;
+        warnings.extend(scale_warnings.into_iter().map(|w| format!("{}: {w}", job.label)));
         font = Cow::Owned(scaled);
     }
     if !post.is_empty() {
@@ -162,10 +173,23 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
     Ok(font)
 }
 
+/// `font` as the export builds the master `master`: its PreFilter and Filter parameters run, as for
+/// a font without instances. For harnesses that compile one master themselves (the oracle CLI).
+pub fn filtered_master(font: &Font, master: &str, warnings: &mut Vec<String>) -> Result<Font> {
+    // The filter strings of the command-backed filters (Transformations) need the command tables.
+    crate::cmd::install()?;
+    let data = crate::glyph_data::builtin()?;
+    let job = Job { label: master.to_string(), source: "master", target: Target::Master(master.to_string()) };
+    Ok(prepare(font, &job, &StepContext { data: &data }, warnings)?.into_owned())
+}
+
 /// The font the variable font of `setting` is built from: `font` with the setting's PreFilter and
-/// Filter parameters, then `extra` (filter strings), run on every master
-/// (`variableFontSetting.wholeFontParameters`). The compile refuses outlines they leave
-/// incompatible.
+/// Filter parameters, then `extra` (filter strings), run on every master and on every
+/// intermediate and alternate layer that draws an outline
+/// (`variableFontSetting.wholeFontParameters`), so a filter that changes the point structure
+/// changes every source of a glyph alike. Every PreFilter runs before any Filter; before Filter,
+/// the components of the special layers are drawn as outlines, as the masters' are
+/// ([`decompose_special_layers`]). The compile refuses outlines the filters leave incompatible.
 pub(crate) fn prepare_variable<'f>(
     font: &'f Font,
     setting: Option<usize>,
@@ -189,14 +213,24 @@ pub(crate) fn prepare_variable<'f>(
             .flatten()
             .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
             .unwrap_or(false);
-        for master in font.masters.iter().map(|m| m.id.as_str()) {
-            crate::work::check()?;
-            if !pre.is_empty() {
+        let specials: Vec<(String, SpecialLayers)> = font.masters.iter().map(|m| (m.id.clone(), special_layers(font, &m.id))).collect();
+        if !pre.is_empty() {
+            for (master, layers) in &specials {
+                crate::work::check()?;
                 out = Cow::Owned(run_filters(out.into_owned(), master, &pre, &mut notes)?);
+                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &pre, None, &mut notes)?);
             }
-            if !post.is_empty() {
+        }
+        if !post.is_empty() {
+            let drawn = decompose_special_layers(&out, &specials, &mut notes);
+            for (master, _) in &specials {
+                crate::work::check()?;
                 let decomposed = decompose_master(&out, master, ctx.data, !disabled, &mut notes);
                 out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
+            }
+            for (master, layers) in &specials {
+                crate::work::check()?;
+                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &post, Some(&drawn), &mut notes)?);
             }
         }
     }
@@ -481,6 +515,7 @@ fn module_for(param: &'static str, text: &str, name: &str, modules: Option<&Modu
 /// cannot be run is skipped with a warning.
 fn run_filters(mut font: Font, master: &str, steps: &[FilterStep], warnings: &mut Vec<String>) -> Result<Font> {
     unlock(&mut font, master);
+    bake_origin(&mut font, master);
     let mut s = crate::Session::new();
     s.push_document(font, None);
     let layers = [master.to_string()];
@@ -567,6 +602,203 @@ fn unlock(font: &mut Font, master: &str) {
                 {
                     p.info.locked = false;
                 }
+            }
+        }
+    }
+}
+
+// ── special layers in a variable export ─────────────────────────────────────────────────────────
+
+/// Special layers of one master: each glyph's name with the ids of its layers.
+type SpecialLayers = Vec<(String, Vec<String>)>;
+/// Decomposed shapes by glyph name and layer id.
+type DrawnLayers = HashMap<(String, String), Vec<Shape>>;
+
+/// The intermediate and alternate layers of `master` that draw an outline, by glyph name: the ids
+/// of each glyph's layers, in layer order. Backup, colour and empty layers are left alone.
+fn special_layers(font: &Font, master: &str) -> SpecialLayers {
+    font.glyphs
+        .iter()
+        .filter_map(|g| {
+            let ids: Vec<String> = g.layers.iter().filter(|l| is_filtered_special(l, master)).map(|l| l.id.clone()).collect();
+            (!ids.is_empty()).then(|| (g.name.clone(), ids))
+        })
+        .collect()
+}
+
+fn is_filtered_special(l: &Layer, master: &str) -> bool {
+    let a = &l.info.attrs;
+    l.master == master
+        && !l.is_master_layer()
+        && glyphcraft_model::pinned::is_outline_layer(l)
+        && (!a.coordinates.is_empty() || !a.axis_rules.is_empty())
+        && !l.shapes.is_empty()
+}
+
+/// The shapes of every special layer in `specials` as Filter strings see them, by glyph name and
+/// layer id: corner, cap and smart components drawn ([`glyphcraft_compile::prepare_source`]),
+/// then each component replaced by the outline it draws. In an intermediate layer a component is
+/// drawn at the layer's location, interpolated from its base glyph's sources; in an alternate
+/// layer from its base glyph's master layer. A component that cannot be drawn stays, with a
+/// warning.
+fn decompose_special_layers(font: &Font, specials: &[(String, SpecialLayers)], warnings: &mut Vec<String>) -> DrawnLayers {
+    if specials.iter().all(|(_, layers)| layers.is_empty()) {
+        return HashMap::new();
+    }
+    let prepared = glyphcraft_compile::prepare_source(font, warnings);
+    let mut out = HashMap::new();
+    let mut kept: Vec<(String, String)> = Vec::new();
+    for (master, layers) in specials {
+        for (name, ids) in layers {
+            let Some(g) = prepared.glyph(name) else { continue };
+            for id in ids {
+                let Some(layer) = g.layers.iter().find(|l| l.id == *id) else { continue };
+                let location: Option<std::collections::BTreeMap<String, f64>> = glyphcraft_model::pinned::intermediate_location(&prepared, layer)
+                    .map(|at| prepared.axes.iter().zip(at).map(|(a, v)| (a.tag.clone(), v)).collect());
+                let mut shapes = Vec::with_capacity(layer.shapes.len());
+                for shape in &layer.shapes {
+                    let Shape::Component(c) = shape else {
+                        shapes.push(shape.clone());
+                        continue;
+                    };
+                    let mut c = c.clone();
+                    if let Some(at) = &location
+                        && c.location().is_none()
+                    {
+                        c.set_location(at);
+                    }
+                    match glyphcraft_model::pinned::component_paths(&prepared, &c, master) {
+                        Ok(paths) => shapes.extend(paths.into_iter().map(Shape::Path)),
+                        Err(why) => {
+                            kept.push((name.clone(), why));
+                            shapes.push(shape.clone());
+                        }
+                    }
+                }
+                out.insert((name.clone(), id.clone()), shapes);
+            }
+        }
+    }
+    if let Some((first, why)) = kept.first() {
+        let more = kept.len().saturating_sub(1);
+        let others = if more == 0 { String::new() } else { format!(" and {more} more") };
+        warnings.push(format!("a special layer of `{first}`{others} kept components for the Filter parameters: {why}"));
+    }
+    out
+}
+
+/// A master id `font` does not use, for the copy of `master` special layers are filtered under.
+fn unused_master_id(font: &Font, master: &str) -> String {
+    let taken = |id: &str| font.masters.iter().any(|m| m.id == id) || font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.id == id));
+    let mut id = format!("{master}.export-filter");
+    let mut n = 0usize;
+    while taken(&id) && n < MAX_SPECIAL_LAYER_PASSES {
+        n += 1;
+        id = format!("{master}.export-filter.{n}");
+    }
+    id
+}
+
+/// `font` with `steps` run on the special layers `layers` (glyph name, layer ids) of `master`.
+/// Pass `k` copies the `k`-th of each glyph's layers into a temporary master that is a copy of
+/// `master`, so the filters see its metrics, runs the filters on that master and writes each
+/// result back in place of its layer. With `drawn`, a layer's shapes are first replaced by its
+/// decomposed ones ([`decompose_special_layers`]).
+fn filter_special_layers(
+    mut font: Font,
+    master: &str,
+    layers: &[(String, Vec<String>)],
+    steps: &[FilterStep],
+    drawn: Option<&DrawnLayers>,
+    warnings: &mut Vec<String>,
+) -> Result<Font> {
+    let passes = layers.iter().map(|(_, ids)| ids.len()).max().unwrap_or(0);
+    if passes == 0 {
+        return Ok(font);
+    }
+    if passes > MAX_SPECIAL_LAYER_PASSES {
+        let over: Vec<&str> = layers.iter().filter(|(_, ids)| ids.len() > MAX_SPECIAL_LAYER_PASSES).map(|(n, _)| n.as_str()).collect();
+        warnings.push(format!(
+            "`{}` has more than {MAX_SPECIAL_LAYER_PASSES} special layers under one master; the filters ran on the first {MAX_SPECIAL_LAYER_PASSES}",
+            over.join("`, `")
+        ));
+    }
+    let Some(template) = font.masters.iter().find(|m| m.id == master).cloned() else { return Ok(font) };
+    let tmp = unused_master_id(&font, master);
+    for k in 0..passes.min(MAX_SPECIAL_LAYER_PASSES) {
+        crate::work::check()?;
+        let mut work = font.clone();
+        Arc::make_mut(&mut work.masters).push(Master { id: tmp.clone(), ..template.clone() });
+        let mut placed: Vec<(&str, &str)> = Vec::new();
+        for (name, ids) in layers {
+            let Some(id) = ids.get(k) else { continue };
+            let Ok(mut g) = work.glyph_mut(name) else { continue };
+            let Some(mut copy) = g.layers.iter().find(|l| l.id == *id).cloned() else { continue };
+            copy.id.clone_from(&tmp);
+            copy.master.clone_from(&tmp);
+            if let Some(shapes) = drawn.and_then(|d| d.get(&(name.clone(), id.clone()))) {
+                copy.shapes = shapes.clone();
+            }
+            g.layers.push(copy);
+            placed.push((name.as_str(), id.as_str()));
+        }
+        if placed.is_empty() {
+            continue;
+        }
+        let filtered = run_filters(work, &tmp, steps, warnings)?;
+        for (name, id) in placed {
+            let Some(mut new) = filtered.glyph(name).and_then(|g| g.layer(&tmp)).cloned() else { continue };
+            new.id = id.to_string();
+            new.master = master.to_string();
+            let Ok(mut g) = font.glyph_mut(name) else { continue };
+            if let Some(slot) = g.layers.iter_mut().find(|l| l.id == id) {
+                *slot = new;
+            }
+        }
+    }
+    Ok(font)
+}
+
+/// Moves the drawing of every master layer of `master` so that its `*origin` anchor lies at (0, 0)
+/// and drops the anchor, as the layer is drawn on export. Filter strings (Transformations) then
+/// act on the drawing as the compiler places it, and not on the anchor that places it.
+fn bake_origin(font: &mut Font, master: &str) {
+    let with_origin: Vec<(usize, f64, f64)> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, g)| {
+            let a = g.layer(master)?.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)?;
+            (a.x.is_finite() && a.y.is_finite() && (a.x != 0.0 || a.y != 0.0)).then_some((i, a.x, a.y))
+        })
+        .collect();
+    for (i, ox, oy) in with_origin {
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        let Some(layer) = g.layer_mut(master) else { continue };
+        layer.anchors.retain(|a| a.name != glyphcraft_model::ORIGIN_ANCHOR);
+        for a in &mut layer.anchors {
+            a.x -= ox;
+            a.y -= oy;
+        }
+        for shape in &mut layer.shapes {
+            match shape {
+                Shape::Path(p) => {
+                    for n in &mut p.nodes {
+                        n.x -= ox;
+                        n.y -= oy;
+                    }
+                }
+                Shape::Component(c) => match &mut c.transform {
+                    Transform::Decomposed { pos, .. } => {
+                        pos.0 -= ox;
+                        pos.1 -= oy;
+                    }
+                    Transform::Matrix(m) => {
+                        m[4] -= ox;
+                        m[5] -= oy;
+                    }
+                },
+                _ => {}
             }
         }
     }

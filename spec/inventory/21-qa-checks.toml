@@ -1449,7 +1449,7 @@ milestone = "M12"
 summary = "A menu name breaks the hard limits of old systems: one of IDs 1, 2, 4, 16, 17 or 18 is longer than 63 characters, the Mac compatible full name (ID 18) is not unique among the family's fonts within its first 31 characters, or the full name (ID 4) is not unique within a typographic family."
 ref = "comparefamily single-face test 1; comparefamily single-face test 2"
 status = "docs"
-notes = "The binary check reports the 63-character limits. The two uniqueness rules need several fonts: full names that repeat are check.family.duplicateFullNames; the rule that name ID 18 is unique within its first 31 characters is not built yet."
+notes = "The binary check reports the 63-character limits. The two uniqueness rules need several fonts: full names that repeat are check.family.duplicateFullNames; the rule that name ID 18 is unique within its first 31 characters is check.family.duplicateFullNames too, with the code duplicate-mac-compatible-names."
 
 [[check]]
 id = "check.names.versionString"
@@ -2774,12 +2774,12 @@ scope = "binary"
 fixable = true
 area = "qa"
 milestone = "M12"
-summary = "A legacy kern table is present and unusable: it kerns glyphs that have no cmap entry (failure) or has no format 0 subtable (warning). A well-formed kern table is only noted. The fix removes it."
+summary = "A legacy kern table is present and unusable: it kerns glyphs that have no cmap entry (failure) or has no format 0 subtable (warning). A well-formed kern table is only noted. The first fix removes it; the second (regenerateKern, chosen with audit.fix fixes) rebuilds it as format 0 from the GPOS pair kerning of encoded glyphs."
 ref = "fontbakery opentype/kern_table; MS Font Validator W0022 (afdko MSFontValidatorIssues.md 1.a)"
 status = "docs"
 notes = "Follows FontBakery 1.1.0 opentype/kern_table: the glyphs every cmap subtable maps are the encoded ones, format 0 subtables are the usable ones. A kern table that cannot be read is a warning (kern-unreadable)."
 guesses = [
-  "The fix only removes the table (tables.delete); regenerating a format 0 table from GPOS for encoded glyphs is not built, and nothing says which of the two a user expects first.",
+  "Removing the table is the first fix and regenerating it from GPOS the second: modern systems read GPOS, and no source says which of the two a user expects first.",
 ]
 
 [[check]]
@@ -3224,10 +3224,11 @@ scope = "family"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "Two fonts of a family have the same full name (ID 4) or the same PostScript name (ID 6)."
-ref = "fontbakery typenetwork/family/duplicated_names"
+summary = "Two fonts of a family have the same full name (ID 4) or the same PostScript name (ID 6), or Macintosh compatible full names (ID 18) that are the same in their first 31 characters."
+ref = "fontbakery typenetwork/family/duplicated_names; comparefamily single-face test 2"
 status = "docs"
-notes = "Compares the Windows English IDs 4 and 6 of every font given. The reference collects duplicate PostScript names into the wrong set and so never reports them; this check does."
+notes = "Compares the Windows English IDs 4 and 6 of every font given. The reference collects duplicate PostScript names into the wrong set and so never reports them; this check does. The Macintosh Roman English ID 18 is compared on its first 31 characters across every font given; a font without that record is skipped."
+guesses = ["The fonts given are compared with each other as one family, as for IDs 4 and 6, though the comparefamily test names the family's fonts only; the characters counted are Unicode scalar values of the decoded Macintosh Roman string."]
 
 # ---------------------------------------------------------------------------
 # files: Files
@@ -3737,12 +3738,66 @@ guesses = [
 ]
 
 [[command]]
+id = "audit.listResults"
+label = "List Audit Results"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{report?: resultDocument, runId?: id, target?: 'document'|path, filter?: {severity?: 'info'|'warn'|'fail', ignored?: bool, fixable?: bool, glyph?: name, text?: string, groups?: [group]}, groupBy?: 'check'|'glyph'|'severity'}"
+area = "qa"
+milestone = "M12"
+summary = "Lists the results of a result document, or of the kept run, as the Font Audit panel's list shows them: filtered by severity, ignore list, fix, glyph, check group and search text, and grouped by check, glyph or severity, each group with the ids of its results. Read-only."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Headless half of audit.filterResults and the panel's list (H11.audit.1). Groups come in the order of their first result, grouped by severity failures first; results keep report order within a group. A check group is named by the check's description. Without `report` the kept run is read as audit.results reads it, with every result, the ignore list as it is now and stale results marked. `fixable` is tri-state as in audit.results."
+guesses = [
+  "`filter.fixable: false` lists only the results without a fix, as audit.results' `fixable` does, where the panel's Fixable Only check box has no such state.",
+]
+
+[[command]]
+id = "audit.revealPlan"
+label = "Plan Reveal of Audit Result"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{result: resultId, runId?: id}"
+area = "qa"
+milestone = "M12"
+summary = "Says what revealing a result of the document's kept run would open without opening anything: the glyph and layer, the nodes and shapes to select and the area to zoom to, or the Font Info tab of a result's source field. A window runs the view commands itself."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Headless half of audit.revealIssue (H11.audit.1). The layer is the result's layer, else its master's layer. The selection holds the nodes the result names, the end node of each segment it names, every node of a path it names when it names no node, and components or other shapes as shape indices. The rect [x, y, width, height] is the result's bounds, else its point, grown by half their size and at least 200 units each way. A stale result gets no selection and no rect. A compiled-table result without a source field is refused."
+guesses = [
+  "The area around a result is its bounds grown by half their size, at least 200 units each way: enough context to see the spot inside its glyph.",
+]
+
+[[command]]
+id = "audit.profileDraft"
+label = "Audit Profile Draft"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{profile?: id, duplicate?: bool}"
+area = "qa"
+milestone = "M12"
+summary = "Gives the profile editor's draft of an audit profile as the audit.profile.save parameters that store it: a built-in profile as a read-only draft that includes it, a saved profile as itself, or an editable copy under a free id. Stores nothing."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Headless half of audit.editProfile (H11.audit.1). Without `profile` it reads the profile audit.run uses by default. A duplicate goes to the user's profiles under the first free id of <id>-copy, <id>-copy-2… among every listed profile, and its label gets \" Copy\" after it."
+guesses = [
+  "A copy of a project profile goes to the user's profiles, as a copy of a built-in does; the editor's store choice can move it back before Save.",
+]
+
+[[command]]
 id = "audit.fix"
 label = "Fix Issues"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, safeOnly?: bool = true, dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, safeOnly?: bool = true, fixes?: [fixId], dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "qa"
 milestone = "M3"
 summary = "Applies the registered fix of every selected result that has one, as a single undo step, then re-runs the affected checks and returns what changed and what remains. `dryRun` reports the planned edits only; `safeOnly` (default true) skips fixes that alter the design; `output` writes a fixed copy of a file target instead of overwriting it."
@@ -3992,14 +4047,29 @@ label = "Check Outlines"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false}"
+params = "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false}"
 area = "qa"
 milestone = "M12"
 summary = "Shortcut for the classic outline check: runs overlap, coincident points, flat curves, collinear lines, tiny contours and empty glyphs, and repairs them when `fix` is set. Defaults: minArea 25, tolerance 0, integer rounding, both check families on, fixed outlines written with the original kept in a backup layer."
 ref = "AFDKO checkoutlinesufo (all options)"
 status = "docs"
-notes = "Built in M12.44 as one audit.run of overlap, coincidentPoints, flatCurve, collinearLines, tinyContour and noContours with the reference defaults (minArea 25, tolerance 0; collinearLines without its nearly-collinear variant) and no result cap; `fix` then runs audit.fix on the open document with every repair, not only the safe ones, as the reference's error correction mode does. Repair order read from AFDKO 5.0.1's checkoutlinesufo (Apache-2.0): coincident points, flat curves, collinear lines, overlap removal repeated until the rounded point list stops changing, tiny contours, collinear lines again; coordinates rounded (three decimals with decimal), points closer than one unit merged, then the original contour order restored for contours that did not change. `all` (X.audit3) passes to audit.run, which otherwise reuses the layer-check results of glyphs unchanged since the kept run (audit.glyphHashCache). `quiet` (X.audit3) leaves the `results` list out of the reply and keeps the summary and the per-check counts, as the reference prints no line per glyph in quiet mode. After audit.fix, each layer it changed is cleaned up as the reference cleans up each glyph it changed (X.audit4, ported from AFDKO 5.0.1's checkoutlinesufo and ufotools): every point rounded half to even, to integers or to three decimals with `decimal`; each segment whose end lies less than one unit from the point before it dropped, as fontPens' threshold pen does; then, unless keepContourOrder is false, the reference's contour matching: contours sorted by their top point and node count, each matched to the first original contour with as many nodes, else to the first original contour with an on-curve node on its top point (taking that contour's start point), the rest last. The reference's quirks are kept so the order matches its output: the node-count match ignores coordinates, and the top point compares x with y on a tie. The reply lists the cleaned layers under `cleanup` with the number of points merged. On an outline of four rectangles (two overlapping) the order and rounding equal AFDKO 5.0.1's `checkoutlinesufo -e -w` with and without `-d`."
+notes = "Built in M12.44 as one audit.run of overlap, coincidentPoints, flatCurve, collinearLines, tinyContour and noContours with the reference defaults (minArea 25, tolerance 0; collinearLines without its nearly-collinear variant) and no result cap; `fix` then runs audit.fix on the open document with every repair, not only the safe ones, as the reference's error correction mode does. Repair order read from AFDKO 5.0.1's checkoutlinesufo (Apache-2.0): coincident points, flat curves, collinear lines, overlap removal repeated until the rounded point list stops changing, tiny contours, collinear lines again; coordinates rounded (three decimals with decimal), points closer than one unit merged, then the original contour order restored for contours that did not change. `all` (X.audit3) passes to audit.run, which otherwise reuses the layer-check results of glyphs unchanged since the kept run (audit.glyphHashCache). `quiet` (X.audit3) leaves the `results` list out of the reply and keeps the summary and the per-check counts, as the reference prints no line per glyph in quiet mode. After audit.fix, each layer it changed is cleaned up as the reference cleans up each glyph it changed (X.audit4, ported from AFDKO 5.0.1's checkoutlinesufo and ufotools): every point rounded half to even, to integers or to three decimals with `decimal`; each segment whose end lies less than one unit from the point before it dropped, as fontPens' threshold pen does; then, unless keepContourOrder is false, the reference's contour matching: contours sorted by their top point and node count, each matched to the first original contour with as many nodes, else to the first original contour with an on-curve node on its top point (taking that contour's start point), the rest last. The reference's quirks are kept so the order matches its output: the node-count match ignores coordinates, and the top point compares x with y on a tie. The reply lists the cleaned layers under `cleanup` with the number of points merged. On an outline of four rectangles (two overlapping) the order and rounding equal AFDKO 5.0.1's `checkoutlinesufo -e -w` with and without `-d`. `skipGlyphs` (H7.cli.3) leaves glyphs out of the selection, or out of all glyphs, in the run and in the fix; the result names the glyphs covered (`examined`) and the selected glyphs left out (`skipped`), in font order. The command line fills `skipGlyphs` from a UFO's hash map (audit.glyphHashes)."
 guesses = ["A fix of a file given by path is refused; the command line opens the source, fixes it and saves it, so the engine command only fixes the open document.", "The clean-up keeps node types, smooth flags and node names; the reference redraws the glyph through a segment pen, which loses smooth flags and point names. Running it on a UFO with smooth points would show whether that matters to users.", "Only paths are cleaned up and reordered; components keep their places in the shape list and their offsets, fractional ones included. The reference decomposes components before testing, so a fixed glyph never has any.", "`quiet` drops the results list and keeps the counts; the reference's quiet mode still prints how many glyphs it skipped, which the summary covers."]
+
+[[command]]
+id = "audit.glyphHashes"
+label = "Glyph Outline Hashes"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "qa"
+milestone = "M12"
+summary = "Returns the outline hash of each glyph of the open document, the value `check outlines` compares with the hash a UFO's hash map kept, so that glyphs unchanged since the last run are left out (`skipGlyphs` of audit.checkOutlines)."
+ref = "AFDKO checkoutlinesufo hash map (ufotools.py buildGlyphHashValue)"
+status = "docs"
+notes = "Built in H7.cli.3, ported from AFDKO 5.0.1 (Apache-2.0): the text is `w` and the advance width, then for each contour of two or more points each point's type letter (m for the first point of an open contour, l, c, q, nothing for an off-curve point) and its x and y, and for each component `base:` and the base glyph's name, its six transform values (xScale, xyScale, yxScale, yScale, xOffset, yOffset) and the base glyph's own text; numbers are rounded to four decimals and written as integers when whole. A text of 128 characters or more is replaced by its SHA-512 hex digest. The texts of a glyph's master layers are joined. A glyph with a component to a missing glyph, a chain of components deeper than ten, or a text over four million characters has no hash."
+guesses = ["A glyph with several master layers hashes all of them; the reference hashes the one default layer of a UFO.", "A component takes the layer of its base glyph that belongs to the same master, else the base glyph's first master layer; the reference reads the default layer's file."]
 
 [[command]]
 id = "audit.checkInterpolation"
@@ -4570,7 +4640,7 @@ milestone = "M3"
 summary = "After overlap removal the auditor puts contours back in their earlier order: untouched contours keep their index, merged contours are matched by their topmost point, and a contour's start point is moved back to its old node when that node survives. Can be switched off."
 ref = "AFDKO checkoutlinesufo restore_contour_order, --ignore-contour-order"
 status = "docs"
-notes = "audit.checkOutlines with `fix` restores the order and start points; `keepContourOrder: false` switches it off. path.removeOverlap on its own keeps node names and data, but not the earlier contour order or start points."
+notes = "audit.checkOutlines with `fix` restores the order and start points; `keepContourOrder: false` switches it off. The matching lives in crates/pathops/src/contour_order.rs (rule Reference). path.removeOverlap and outlines.removeOverlaps on TrueType fonts keep the order and start points too (keepContourOrder, default true) with rule Unchanged: paths that come back unchanged are matched exactly first, the rest by the reference's top-point rule."
 
 [[behavior]]
 id = "audit.fixKeepsOriginal"
@@ -4821,6 +4891,26 @@ ref = "Our design; OpenType GPOS specification (lookup types 7 and 8); fontbaker
 status = "inferred"
 own = true
 notes = "The audit fix recompileLayout runs it on compiled fonts (check.layout.gpos7); added by the M12 spec pass. Sources need no such fix: the feature compiler writes contextual positioning as type 8."
+
+[[command]]
+id = "tables.regenerateKern"
+label = "Regenerate kern Table"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, face?: int|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} → {output, pairs, unencoded, overLimit, clamped, warnings}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Replaces the legacy kern table, or adds one, with format 0 subtables built from the font's GPOS pair kerning: the left-to-right kern feature value of every pair whose two glyphs a cmap subtable maps, at the default location, in glyph order. Pairs whose value is 0 are left out, at most 65,535 pairs are written, and values outside the 16-bit range are clamped. A font whose GPOS gives no such pair is refused and left unchanged."
+ref = "Our design; OpenType kern table specification (format 0); docs/spec/21-qa.md § 5 (fix regenerateKern)"
+status = "inferred"
+own = true
+notes = "The second fix of check.kerning.kernTable (audit.fix fixes: [\"regenerateKern\"]). The pairs are read as the decompiler's GPOS reader reads them (lookups in lookup-list order, values added up, the first subtable that applies decides); contextual kerning is not read."
+guesses = [
+  "Past 65,535 pairs the pairs left out are the last in glyph-id order; the compiler's own kern table keeps exceptions first, but a compiled GPOS no longer says which pairs were exceptions.",
+  "Only left-to-right kerning is written, as the compiler's kern table does: the format 0 table has no direction, and the programs that read it lay out left-to-right text.",
+  "A font with no GPOS kerning between encoded glyphs is refused rather than left without a kern table, so the command never deletes what it is asked to rebuild.",
+]
 
 [[command]]
 id = "tables.dropAxis"

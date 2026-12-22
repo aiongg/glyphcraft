@@ -926,6 +926,13 @@ impl Font {
         self.outline_at(glyph, master, 0, &mut budget)
     }
 
+    /// The outline of one layer of `glyph` (a master layer or any other), with its components
+    /// resolved as [`Font::outline_of`] does, read for the layer's master.
+    pub fn layer_outline_of(&self, glyph: &Glyph, layer: &Layer) -> Result<BezPath, ModelError> {
+        let mut budget = OutlineBudget::default();
+        self.layer_outline(glyph, layer, 0, &mut budget)
+    }
+
     fn outline_at(&self, g: &Glyph, master: &str, depth: usize, budget: &mut OutlineBudget) -> Result<BezPath, ModelError> {
         match g.layer(master) {
             Some(layer) => self.layer_outline(g, layer, depth, budget),

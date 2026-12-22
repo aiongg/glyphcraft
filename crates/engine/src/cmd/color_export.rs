@@ -80,14 +80,16 @@ fn jobs(p: &Params, font: &Font) -> Result<Vec<Job>> {
             Ok(vec![Job { instance: Some(instance_label(index, &inst.name)), target: Target::Instance(index) }])
         }
         (None, None) => {
-            let statics: Vec<Job> = font
-                .instances
-                .iter()
-                .enumerate()
-                .filter(|(_, inst)| inst.kind.is_none() && inst.exports)
-                .map(|(i, inst)| Job { instance: Some(instance_label(i, &inst.name)), target: Target::Instance(i) })
+            let exported: Vec<usize> =
+                font.instances.iter().enumerate().filter(|(_, inst)| inst.kind.is_none() && inst.exports).map(|(i, _)| i).collect();
+            let has_statics = !exported.is_empty();
+            let statics: Vec<Job> = glyphcraft_interp::instance::without_out_of_bounds(font, exported)
+                .0
+                .into_iter()
+                .filter_map(|i| font.instances.get(i).map(|inst| Job { instance: Some(instance_label(i, &inst.name)), target: Target::Instance(i) }))
                 .collect();
-            if !statics.is_empty() {
+            // Instances Ignore out of bounds instances leaves out still keep the master out, as in font.compile.
+            if has_statics {
                 return Ok(statics);
             }
             let master = font.default_master()?;

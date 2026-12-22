@@ -201,13 +201,31 @@ kind = "engine"
 params = "{scope: 'font'|'master'|'instance', targets?: [id|name|index], check?: [{key: string, kind?: 'field'|'param', value}]}"
 area = "font-info"
 milestone = "M7"
-summary = "Returns the rows of the Font, Masters or Exports tab as the tab shows them: the built-in fields, the added fields and the custom parameters, each with the editor its value takes (check box, number, text, lines, menu with its choices, menu of several, master, axis, dictionary, text per language, dialog, feature code, summary), whether the selected targets disagree on it, which targets hold it, the warnings under it and why the stored value would be refused. The Masters tab adds the axes coordinates, the metrics and alignment zones, the stems and the number values, each with a mixed flag; the Exports tab adds the axes coordinates."
+summary = "Returns the rows of the Font, Masters or Exports tab as the tab shows them: the built-in fields, the added fields and the custom parameters, each with the editor its value takes (check box, number, text, lines, menu with its choices, menu of several, master, axis, dictionary, text per language, dialog, feature code, summary), whether the selected targets disagree on it, which targets hold it, the warnings under it (for a built-in field, the cautions of font.info.set and font.instance.set) and why the stored value would be refused; a master menu names the master's id and a menu of several lists the items it has on. The Masters tab lists the master name and the parameters, no added fields, and adds the axes coordinates, the metrics (labelled by name, else by category) and alignment zones, the stems and the number values, each with a mixed flag; the Exports tab adds the axes coordinates."
 ref = "Font Info"
 status = "inferred"
 notes = "Headless form of the window's row models (H3.q.6): the editor kinds follow the catalogue's value kinds and the parameter rows' `values`; the font adds the axis tags and master ids a menu lists. A row the targets disagree on has a null value; `check` answers what a candidate value would be refused with, using the same checks as font.info.set and font.customParameters.set."
 guesses = [
   "Without `targets`, the Masters and Exports tabs read the first master or instance, as the tab does with nothing selected.",
-  "The Exports tab's Bold, Italic and Link Style rows read the static entries only, and Active reads every entry; a variable font setting has none of the first three.",
+  "The Exports tab's weight and width classes, axes coordinates, Bold, Italic and Link Style read the static entries only and do not show when the first selected entry is a variable font setting, whose name field is labelled Name; Active and the name read every entry.",
+]
+
+[[command]]
+id = "font.info.editRow"
+label = "Edit Font Info Row"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', targets?: [id|name|index], row: {kind: 'field'|'param', key, occurrence?}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool}"
+area = "font-info"
+milestone = "M7"
+summary = "Makes one edit of a row of the Font, Masters or Exports tab as the row's controls make it, in one undo step: a new value (added to the selected targets that lack the row), the parameter's check box, the minus button, and adding, removing or renaming one language of a localizable field. Typed text for a number becomes a number, a menu choice that reads as a whole number stays one, and one entry of a dictionary or one language of a localized parameter rebuilds the whole stored value."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the window's row edits (H11.info.1; `panels/font_info/rows.rs::commands` and `param_value.rs`): it picks font.info.set, font.info.removeField, font.info.setLocalizedValue, font.info.removeLocalizedValue, font.customParameters.set or font.customParameters.remove and runs them as one step; dryRun lists them. Which targets hold the row is read from the font, not from the caller."
+guesses = [
+  "A value goes to every selected target and adds the row where one lacks it, while the check box, the minus button and removing or renaming a language act only on the targets that hold the row, as the window's row does; the reference app with three masters of which one lacks a parameter settles it.",
+  "Setting one language of a localized parameter that lacks it appends that language to the list.",
 ]
 
 [[command]]
@@ -658,7 +676,8 @@ guesses = [
   "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like); metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.",
   "Scaled coordinates are rounded to the font's grid (none when the grid spacing is 0), and a scale that would put a coordinate beyond ±32768 is refused; the reference app settles the rounding.",
   "A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.",
-  "Shapes the model keeps as stored (shape groups, paths with node kinds it cannot read) are not scaled, and a font with a locked glyph is refused naming the glyph, as every other edit of a locked glyph is; the reference app settles whether it scales locked glyphs.",
+  "Shapes the model keeps as stored (shape groups, quartic, Hobby and spiral paths) are scaled in their stored form: the first two numbers of each node, `pos`, the offset of `transform`, numeric stroke widths and the same keys in nested shapes; one whose data does not read keeps its size and is named in the warnings. The reference app on a font with a quartic path and a shape group settles it.",
+  "A font with a locked glyph is refused naming the glyph, as every other edit of a locked glyph is; the reference app settles whether it scales locked glyphs.",
 ]
 observe = [
   "In font A (m7-one), click the double arrow beside Units per Em, scale to 2048 and save: note which of outlines, component offsets, anchors, the guide, kerning, metrics, zones, stems and typoAscender changed, and how half units were rounded.",
@@ -970,6 +989,41 @@ status = "inferred"
 notes = "The catalogue is generated from the rows of spec/inventory/18-custom-parameters.toml (name, kind, scopes, our own summary) and the parameter rows of the other chapters. M7 plan § 4: M7.2. Each entry also gives `choices` (the row's `values`, empty for a free value) and `checked` (whether the value gets a value list, syntax or range check beyond its kind); M7.21."
 guesses = [
   "The search matches the query against names, aliases and summaries, case ignored; the Font Info parameter picker's filter in the running app would settle it.",
+]
+
+[[command]]
+id = "font.customParameters.editor"
+label = "Describe Custom Parameter Editor"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer}"
+area = "font-info"
+milestone = "M7"
+summary = "Describes the editor a custom parameter's value takes, over a given value or a stored row: one check box per bit for the embedding (fsType), code page and Unicode range bits, with the values no box shows; ten menus for the PANOSE digits, whose value names follow the family kind; a table with columns, rows and a blank row for gasp Table, meta Table and Name Table Entry; the choices of a parameter with a fixed set of values; or the plain value."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the window's value dialogs (H11.cp.1; `dialogs/os2_bits.rs`, `panose.rs`, `record_table.rs`). The value tables are in `crates/model/src/param_tables.rs`: code page and Unicode range names as the OpenType OS/2 table names its bits, PANOSE value names as the PANOSE classification names them. font.customParameters.encode turns an editor's state back into the value."
+guesses = [
+  "A stored code page bit below 64 that a code page stands for reads as that page, and the value is written back as page numbers.",
+  "PANOSE value names are given for family kind 2 (Latin Text) only; the digits of other family kinds are plain numbers.",
+]
+
+[[command]]
+id = "font.customParameters.encode"
+label = "Encode Custom Parameter Value"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string, entries?: [{value, checked}], checked?: [value], kept?: [value], toggle?: {value, checked}, digits?: [integer], rows?: [row], value?: any}"
+area = "font-info"
+milestone = "M7"
+summary = "Returns the value an editor's state of a custom parameter stores, or why it cannot be stored: the checked bits plus the kept ones (checking one embedding level clears the other two), the ten PANOSE digits, or a record table's rows (gasp sizes whole numbers from 0 to 65535, each once; a Name Table Entry's words filled from the left, one word each). The value then passes the check font.customParameters.set makes."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the OK button of the window's value dialogs (H11.cp.1). A refusal comes back as `{error}`, not as a failed command, so an editor can show it while the user types."
+guesses = [
+  "The fsType usage levels 1, 2 and 3 exclude each other: checking one clears the others, and a state with two of them checked is refused.",
 ]
 
 [[command]]
@@ -2083,11 +2137,12 @@ milestone = "M7"
 summary = "Returns what the export of each entry writes besides the glyphs: the file name, the name records with their tokens expanded, the classes and style flags, the style-linked family, a variable font's named instances and axis values, the tokens that name nothing (each with the row or place that holds it and a message), and the entries that take the same file name, PostScript name or style-linked style (per entry, and once per shared name in `clashes`)."
 ref = "Font Info › Exports"
 status = "inferred"
-notes = "A query of ours (M7.32) for the As Exported section of Font Info › Exports. It runs the compiler's own rules (crates/compile/src/exported.rs) on the font without the glyphs no token reads, so it agrees with the export: crates/engine/tests/engine/instance_names.rs compares it with the compiled tables. The names that feature code (featureNames, cvParameters, sizemenuname, a name table block) and colour palettes (CPAL labels) add are in it, with the IDs the compiler allocates (build::merge_code_names, build::cpal_with_labels); the feature code is compiled against the glyph names alone. Not in it: the suffix TrueType autohinting adds to the version string, linked sources (Import Font, Import Master), and what Filter, PreFilter and Scale to UPM change in a glyph or the UPM a token reads."
+notes = "A query of ours (M7.32) for the As Exported section of Font Info › Exports. It runs the compiler's own rules (crates/compile/src/exported.rs) on the font without the glyphs no token reads, so it agrees with the export: crates/engine/tests/engine/instance_names.rs compares it with the compiled tables. The names that feature code (featureNames, cvParameters, sizemenuname, a name table block) and colour palettes (CPAL labels) add are in it, with the IDs the compiler allocates (build::merge_code_names, build::cpal_with_labels); the feature code is compiled against the glyph names alone. H10.names.1: when the entry's TrueType autohinting has Detailed info on (autohint.tt.option.info), the version string ends with the autohinter's suffix, found by the compiler's own test (tt_hints::version_suffix) without hinting a glyph; a CFF export writes no such suffix. Not in it: linked sources (Import Font, Import Master), and what Filter, PreFilter and Scale to UPM change in a glyph or the UPM a token reads."
 guesses = [
   "A query of ours: the reference app shows no exported names before export; the section, its place below Custom Parameters and the marks in the list are ours.",
   "Entries of one kind (static or variable) conflict when both are active; a variable font may share its PostScript name with a static instance.",
   "The feature code is compiled against the names of the exported glyphs as stored, so a glyph an export parameter renames is not found by its exported name; the code's names are then left out with a warning. Running a compile of such a font and comparing the name tables would show how often this matters.",
+  "The answer describes the TrueType export, so the autohinter's version suffix is in it whatever outline format the entry is later exported in.",
 ]
 
 [[command]]
@@ -2515,13 +2570,13 @@ label = "Add Class"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{name: string, code?: string, glyphs?: [glyphName], automatic?: bool}"
+params = "{name?: string, code?: string, glyphs?: [glyphName], automatic?: bool}"
 area = "features"
 milestone = "M8"
 summary = "Adds a glyph class whose body is a list of glyph names separated by spaces or line breaks. Classes that can be generated but are not added by Update, such as All (every exporting glyph), are added this way."
 ref = "Font Info › Features › Editing Feature Code; Automatic Feature Code"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Without `name` the class is called NewClass, NewClass1, NewClass2… (the first free)."
 
 [[command]]
 id = "font.features.addFeature"
@@ -3088,7 +3143,8 @@ ref = "Font Info › Features › Naming Stylistic Sets"
 status = "handbook"
 notes = "Documented, not yet observed. The names are written as a `featureNames` block at the start of the feature, the default language as `name \"…\";` and the others as Windows names in their language, as glyphsLib writes them. The language menu shows the languages by their registered names, Default first (M8.50)."
 guesses = [
-  "A name in a language without a Windows language id is left out, as fontc does (glyphsLib stops with an error), and text tokens in names are not expanded yet; a name in such a language exported from the reference app settles it.",
+  "A name in a language without a Windows language id is left out, as fontc does (glyphsLib stops with an error); a name in such a language exported from the reference app settles it.",
+  "Text tokens in the names are expanded at export in the context of the master or instance being built, as in the name table's strings, and a token that names nothing is written as it is with a warning; an exported stylistic set name holding a token settles it.",
   "Choosing another language for a name row removes the name and adds it in the new language, as two undo steps; changing a row's language in the reference app settles whether it is one step.",
 ]
 
@@ -3167,6 +3223,24 @@ status = "inferred"
 notes = "M7 plan § 4: M7.3."
 guesses = [
   "keyboardIncrementShift is the format's keyboardIncrementBig and keyboardIncrementCmd its keyboardIncrementHuge, with 10 and 100 when the font sets none; saving after changing the two fields in the reference app settles the keys.",
+]
+
+[[command]]
+id = "font.settings.schema"
+label = "Get Font Settings Schema"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "font-info"
+milestone = "M7"
+summary = "Describes the Other Settings keys for a settings screen: each key's kind, range or choices, default and the open font's value."
+ref = "Font Info › Other Settings"
+status = "inferred"
+own = true
+notes = "GlyphCraft (H9.api.3): the bounds are the ones font.settings.set checks (spacing 0 to 10000, subdivision 1 to 1000 as a whole number, the keyboard increments above 0 to 10000, file format version 2, 3 or 4, font type default or variable)."
+guesses = [
+  "Our own query; the reference has no headless access to these settings, so there is nothing to settle.",
 ]
 
 [[command]]
@@ -3556,6 +3630,72 @@ notes = "Not in the handbook. A query (H3.q.8); it changes nothing. Spans come f
 guesses = [
   "The colour classes are those of the editor's highlighter (keyword, tag, glyph name, class name, lookup name, number, string, comment, token, punctuation); comparing the reference app's editor colours on one line of each would settle its classes.",
 ]
+
+[[command]]
+id = "text.codeEdit"
+label = "Code Editor Key"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, selection: [start, end], op: 'indent'|'outdent'|'toggleComment'|'newLine'}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: what Tab, Shift+Tab, the comment key and Return do to feature code (the edit to make and the selection after it), with offsets in Unicode scalar indexes and UTF-16 units."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); it changes nothing. GlyphCraft: crates/features/src/code_edit.rs, crates/engine/src/cmd/feature_code_edit.rs."
+guesses = [
+  "Indent adds a tab; Outdent takes a tab, else up to four spaces; comments are `# `; observing the reference app's editor on a three-line block would settle each.",
+]
+
+[[command]]
+id = "text.bracketPair"
+label = "Bracket Pair"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text: string, caret: integer}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: the bracket beside the caret and its partner among ( ), [ ] and { }, as the editor highlights them."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); scalar indexes with UTF-16 alongside; the scan stops after 100,000 characters."
+
+[[command]]
+id = "font.features.findStep"
+label = "Step Through Feature Code Matches"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{query: string, matchCase?: bool, wholeWord?: bool, regex?: bool, kind, name, index?: integer, code?: string, selection: [start, end], direction: 'next'|'previous', allEntries?: bool}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: the match Find Next or Previous goes to, moving on to the next entry that has one in the all-entries scope and wrapping at the end."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); matching is font.features.find's. GlyphCraft: crates/engine/src/cmd/feature_code_edit.rs."
+guesses = [
+  "Next goes to the first match starting at or after the selection's end and Previous to the last one ending at or before its start; in the all-entries scope entries are visited in sidebar order and wrap round.",
+]
+
+[[command]]
+id = "font.features.gutterMarks"
+label = "Feature Code Gutter Marks"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind, name, index?: integer}"
+area = "features"
+milestone = "M8"
+summary = "Query for other front ends: the editor's gutter marks, one per line with diagnostics (error or warning, fixable, first message), from the last compile."
+ref = "Font Info › Features › Manual Feature Code"
+status = "inferred"
+own = true
+notes = "A query (H11.code.1); empty while the last compile no longer describes the font."
 
 [[command]]
 id = "font.features.find"

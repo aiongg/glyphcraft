@@ -1,0 +1,1564 @@
+# The panels and window areas a GlyphCraft UI shows, and what each one reads from the engine and runs.
+#
+# This is the reference for building a UI on the engine: for every panel, the queries that give it
+# what to draw, the commands its controls run, and the events after which it re-reads. `cargo xtask
+# panels` checks it against the command registry and writes `docs/panels.md` from it.
+#
+# One `[[panel]]` table per panel, dialog group or window area:
+#
+# - `id`: unique, camelCase, dotted where a panel belongs to a larger one (`fontInfo.masters`).
+# - `title`: the name a user sees; it may match the reference app's.
+# - `modules`: the files or folders under `crates/ui/src/` that build the panel in the current egui
+#   window. A survey for orientation, not an ownership rule; a folder means every `.rs` file in it
+#   except tests. `cargo xtask panels` warns about a path that does not exist.
+# - `queries`: ids of engine queries (commands that change nothing) the panel reads. Most panels of
+#   the current window compute their view in Rust; the queries listed give the same answer without a
+#   window and are what a new UI calls.
+# - `commands`: ids of engine commands the panel's controls run. Window (shell) commands are the UI's
+#   own and are not listed. Every engine id written as a string literal in the panel's modules is in
+#   `queries` or `commands`; `cargo xtask panels` warns about one that is not.
+# - `refresh`: the events after which the panel re-reads its queries (`docs/control-protocol.md`
+#   § Events):
+#   - `document`: a document was opened, saved or closed.
+#   - `command`: any command event.
+#   - `command:<area>`: a command event whose `changes.areas` has the area: `glyphs`, `axes`,
+#     `metrics`, `stems`, `numbers`, `masters`, `instances`, `info`, `kerning`, `features`, `groups`,
+#     `displayStrings`, `files`, `bitmapStrikes`, `extra`, `names`.
+#   - `command:glyphOrder`: a command event with `changes.glyphOrder`.
+#   - `interaction`: a drag or a dialog's live preview began, previewed, committed or was cancelled.
+#   - `selection`, `tool`: the edit selection or the chosen tool changed.
+#   - `dialog`, `error`: a form dialog opened or closed; a failure outside a command.
+#   On `command:glyphs`, a panel that shows some glyphs re-reads only when `changes.glyphs` names one
+#   of them or `glyphsTruncated` is set.
+# - `notes`: what the panel shows and anything a UI needs to know to build it.
+#
+# Not panels, so not listed: the control channel (`control/`), file pickers and save questions
+# (`app/files.rs`, `app/close.rs`, `app/file_questions.rs`), the clipboard plumbing
+# (`app/clipboard.rs`) and status notices (`app/notices.rs`).
+
+[[panel]]
+id = "fontView"
+title = "Font View"
+modules = [
+    "panels/font_view/mod.rs",
+    "panels/font_view/grid.rs",
+    "panels/font_view/cells.rs",
+    "panels/font_view/list.rs",
+    "panels/font_view/list_edit.rs",
+    "panels/font_view/keys.rs",
+    "panels/font_view/marks.rs",
+    "panels/font_view/metrics.rs",
+    "panels/font_view/status.rs",
+    "app/font_view.rs",
+    "app/models/font_view.rs",
+    "app/models/cell_marks.rs",
+    "shell/font_view.rs",
+]
+queries = [
+    "fontView.queryGlyphs",
+    "glyphs.cellMarks",
+    "glyph.getInfo",
+    "font.listGlyphs",
+    "font.master.list",
+]
+commands = [
+    "command.batch",
+    "edit.paste",
+    "edit.pasteSpecial",
+    "fontView.generateMissingGlyphs",
+    "glyph.addGlyphs",
+    "glyph.addImage",
+    "glyph.duplicateGlyph",
+    "glyph.newGlyph",
+    "glyph.removeGlyph",
+    "glyph.rename",
+    "glyph.setComponents",
+    "glyph.setExport",
+    "glyph.setStatus",
+    "glyph.setTags",
+    "glyphInfo.addToFont",
+    "path.roundCoordinates",
+    "path.roundCoordinatesForAllMasters",
+    "path.tidyUpPaths",
+    "path.tidyUpPathsForAllMasters",
+]
+refresh = [
+    "document",
+    "command:glyphs",
+    "command:glyphOrder",
+    "command:masters",
+    "command:metrics",
+    "command:kerning",
+    "command:groups",
+]
+notes = "The glyphs of the font as a grid of cells or as a table of their properties. fontView.queryGlyphs gives the shown glyphs in order for the search text and the sidebar filter; glyphs.cellMarks gives what a cell draws besides the outline; the list columns come from glyph.getInfo. A cell's drawing is the layer outline of the chosen master."
+
+[[panel]]
+id = "fontView.search"
+title = "Font View search field"
+modules = ["panels/font_view/search.rs"]
+queries = ["fontView.queryGlyphs", "glyph.search"]
+commands = []
+refresh = ["command:glyphs", "command:glyphOrder"]
+notes = "The search field above the glyphs. Each keystroke re-runs fontView.queryGlyphs with the text; the panel keeps no index of its own."
+
+[[panel]]
+id = "fontView.sidebar"
+title = "Font View sidebar"
+modules = [
+    "panels/font_view/sidebar.rs",
+    "app/sidebar.rs",
+    "app/models/sidebar.rs",
+    "shell/sidebar.rs",
+    "dialogs/sidebar_filters.rs",
+    "shell/encoding.rs",
+]
+queries = ["fontView.queryGlyphs", "fontView.listMissingGlyphs", "glyphData.glyphSets"]
+commands = [
+    "fontView.addFilterFolder",
+    "fontView.addListFilter",
+    "fontView.addSmartFilter",
+    "fontView.editFilter",
+    "fontView.generateMissingGlyphs",
+    "fontView.removeFilter",
+    "fontView.renameFilter",
+]
+refresh = ["document", "command:glyphs", "command:extra"]
+notes = "Categories, languages and the user's filters with a count of glyphs each. Counts come from fontView.queryGlyphs with the entry as the filter; a language entry also lists the glyphs the font lacks (fontView.listMissingGlyphs). The user's filters are stored in the font, so they change with the extra area."
+
+[[panel]]
+id = "fontView.inspector"
+title = "Font View inspector"
+modules = ["panels/font_view/inspector.rs", "app/models/glyph_props.rs"]
+queries = ["glyph.properties", "glyph.getInfo"]
+commands = [
+    "glyph.addTag",
+    "glyph.removeTag",
+    "glyph.rename",
+    "glyph.setCase",
+    "glyph.setCategory",
+    "glyph.setColorLabel",
+    "glyph.setDirection",
+    "glyph.setExport",
+    "glyph.setLayerColorLabel",
+    "glyph.setNote",
+    "glyph.setProductionName",
+    "glyph.setScript",
+    "glyph.setSortName",
+    "glyph.setUnicodes",
+    "kerning.setLeftGroup",
+    "kerning.setRightGroup",
+    "spacing.setBottomSidebearing",
+    "spacing.setLeftSidebearing",
+    "spacing.setRightSidebearing",
+    "spacing.setTopSidebearing",
+    "spacing.setVerticalOrigin",
+    "spacing.setVerticalWidth",
+    "spacing.setWidth",
+]
+refresh = ["command:glyphs", "command:metrics", "command:kerning", "command:groups"]
+notes = "The properties of the selected glyphs under Font View: one field per property, shared or mixed, with where each value comes from and the command a change runs (glyph.properties gives both)."
+
+[[panel]]
+id = "fontView.glyphMenu"
+title = "Glyph cell menu"
+modules = ["app/context_menu/glyph_menu.rs", "dialogs/status_definitions.rs"]
+queries = ["fontView.glyphMenu", "commands.availability", "glyph.copyGlyphNames"]
+commands = [
+    "font.setStatusDefinitions",
+    "glyph.addTag",
+    "glyph.setColorLabel",
+    "glyph.setExport",
+    "glyph.setLayerColorLabel",
+    "glyph.setStatus",
+    "hint.ps.autohintGlyph",
+    "hint.ps.clearGlyphHints",
+    "hint.tt.autohintGlyph",
+    "hint.tt.removeHints",
+]
+refresh = ["command:glyphs", "command:extra", "command:bitmapStrikes"]
+notes = "The context menu of a Font View cell or list row. fontView.glyphMenu gives its rows (colour swatches, exports, tags, copy-name formats, statuses, hinting items) with the command and parameters each runs; commands.availability greys out the rest for the chosen glyphs. Built when the menu opens, so refresh matters only while it stays open."
+
+[[panel]]
+id = "editView.canvas"
+title = "Edit View canvas"
+modules = [
+    "canvas/mod.rs",
+    "canvas/access.rs",
+    "canvas/camera.rs",
+    "canvas/layers.rs",
+    "canvas/paint",
+    "canvas/scroll_bars.rs",
+    "canvas/tokens.rs",
+    "canvas/tools",
+    "canvas/bounding_box.rs",
+    "canvas/anchor_editor.rs",
+    "canvas/annotation_editor.rs",
+    "canvas/smart.rs",
+    "canvas/images",
+    "canvas/color",
+    "app/models/canvas.rs",
+    "app/targets.rs",
+]
+queries = ["layer.display", "layer.inspect", "editView.getText", "annotation.list", "font.master.list"]
+commands = [
+    "anchor.add",
+    "anchor.rename",
+    "annotation.add",
+    "annotation.delete",
+    "annotation.update",
+    "attributes.setGradientPosition",
+    "command.batch",
+    "edit.redo",
+    "edit.undo",
+    "glyph.addComponent",
+    "glyph.addComponentAllMasters",
+    "glyph.addImage",
+]
+refresh = [
+    "command:glyphs",
+    "command:metrics",
+    "command:masters",
+    "command:kerning",
+    "interaction",
+    "selection",
+    "tool",
+]
+notes = "The glyphs of a tab's text drawn at the camera's scale, the edited glyph with its nodes, handles, anchors, components and images, and the tools' drag feedback. layer.display gives what is drawn of a layer in font units; layer.inspect gives the addresses tools and commands target. Previews of a drag arrive as interaction events with their changes; the commit is a command event. Headless tools run through edit.pointer, edit.key and edit.selection."
+
+[[panel]]
+id = "editView.text"
+title = "Edit View text and text tool"
+modules = ["canvas/text"]
+queries = ["editView.getText", "font.expandTextTokens", "layout.listFeatures", "edit.copy"]
+commands = [
+    "edit.addPlaceholder",
+    "edit.cut",
+    "edit.delete",
+    "edit.deleteInAllMasters",
+    "edit.paste",
+    "edit.pasteSpecial",
+    "editView.delete",
+    "editView.insertText",
+    "editView.moveCursor",
+    "editView.nextGlyph",
+    "editView.nextVisibleGlyph",
+    "editView.previousGlyph",
+    "editView.previousVisibleGlyph",
+    "editView.setCursor",
+    "editView.setText",
+    "editView.setWritingDirection",
+    "kerning.setMode",
+]
+refresh = ["command:glyphs", "command:kerning", "command:features", "command:glyphOrder"]
+notes = "A tab's text: typing, the cursor and selection, the current glyph and writing direction, shaped with the features that are on. editView.getText gives the glyphs and cursor of a tab; layout.listFeatures gives the features the Features menu can turn on."
+
+[[panel]]
+id = "editView.overlays"
+title = "Edit View overlays"
+modules = [
+    "canvas/overlays",
+    "canvas/badges.rs",
+    "canvas/mark_cloud.rs",
+    "canvas/reporters.rs",
+    "canvas/reference_font.rs",
+    "canvas/hoi",
+]
+queries = [
+    "layer.displayAids",
+    "guide.displayItems",
+    "guide.displayLines",
+    "measure.coordinates",
+    "measure.ruler",
+    "measure.sidebearingsAtHeight",
+    "audit.quickOutlineErrors",
+    "plugin.reporterDrawing",
+    "hoi.describe",
+    "autometer.quickMeasure",
+    "audit.results",
+    "audit.run",
+]
+commands = []
+refresh = [
+    "command:glyphs",
+    "command:metrics",
+    "command:masters",
+    "command:stems",
+    "interaction",
+    "selection",
+]
+notes = "What the canvas draws over the outline: guides and grid lines, metrics lines, measurement and ruler labels, Tunni lines, tension and point indexes, outline errors, power guides, suggestions, reporter drawings and the interpolation curve. Each list comes from the query named, in font units; the window still computes some of them itself."
+
+[[panel]]
+id = "editView.contextMenu"
+title = "Canvas context menu"
+modules = [
+    "app/context_menu/mod.rs",
+    "app/context_menu/item_state.rs",
+    "panels/context_menu.rs",
+    "shell/context_menu.rs",
+]
+queries = ["contextMenu.items", "commands.availability", "edit.copy"]
+commands = [
+    "brush.add",
+    "brush.decompose",
+    "capComponent.add",
+    "capComponent.decompose",
+    "cornerComponent.decompose",
+    "edit.cut",
+    "glyph.toggleLocked",
+    "guide.add",
+    "guide.addGlobal",
+    "guide.lock",
+    "guide.makeGlobal",
+    "guide.makeLocal",
+    "guide.toggleMeasurement",
+    "guide.unlock",
+    "path.closeOpenPaths",
+    "path.connectNodes",
+    "path.expandOutline",
+    "path.expandOutlineForAllMasters",
+    "path.lockPath",
+    "path.makeNodeFirst",
+    "path.openCorner",
+    "path.reverseContours",
+    "path.unlockPath",
+    "segmentComponent.add",
+    "segmentComponent.decompose",
+]
+refresh = ["selection", "command:glyphs"]
+notes = "The menu a right click on the canvas opens: the sections of the click (object, wholly selected path, glyph, image, hint, instruction, interpolation curve), their items in order with enabled, checked, alternates and the parameters each runs with. contextMenu.items gives it all from a click and a selection; the window builds it when it opens."
+
+[[panel]]
+id = "editView.bar"
+title = "Edit View status bar and Features menu"
+modules = [
+    "panels/edit_bar.rs",
+    "panels/features_menu.rs",
+    "panels/master_switcher.rs",
+    "panels/master_icons.rs",
+    "shell/bars.rs",
+    "panels/tab_strip.rs",
+    "app/models/tabs.rs",
+    "shell/tabs",
+]
+queries = ["layout.listFeatures", "font.master.list", "editView.getText"]
+commands = [
+    "edit.findAndReplace",
+    "editView.setWritingDirection",
+    "file.saveAs",
+    "glyph.rename",
+    "glyph.updateGlyphInfo",
+    "kerning.setMode",
+]
+refresh = ["command:masters", "command:features", "command:glyphs"]
+notes = "The tab strip, the master icons of the toolbar, the zoom, glyph and size controls of the status bar, and the Features menu with the features the text can turn on."
+
+[[panel]]
+id = "infoBox"
+title = "Info box"
+modules = [
+    "panels/info_box.rs",
+    "panels/info_box_component.rs",
+    "panels/info_box_guide.rs",
+    "panels/info_box_hoi.rs",
+    "panels/info_box_image.rs",
+    "panels/info_box_kerning.rs",
+    "panels/hoi_timing.rs",
+    "app/models/info_box_kerning.rs",
+    "app/models/guide_box.rs",
+    "app/models/image_box.rs",
+    "app/models/glyph.rs",
+    "app/models/components.rs",
+    "app/models/hoi.rs",
+    "dialogs/guide_properties.rs",
+    "dialogs/guide_scope.rs",
+]
+queries = [
+    "selection.getInfo",
+    "selection.describe",
+    "spacing.getMetrics",
+    "spacing.getSharedMetrics",
+    "spacing.getDerivedMetrics",
+    "editView.kerningContext",
+    "kerning.getPair",
+    "component.describe",
+    "corner.describe",
+    "image.getInfo",
+    "hoi.describe",
+    "guide.list",
+]
+commands = [
+    "anchor.rename",
+    "capComponent.setAlignment",
+    "capComponent.setFit",
+    "capComponent.setScale",
+    "component.setAnchor",
+    "component.setTransform",
+    "cornerComponent.setAlignment",
+    "cornerComponent.setScale",
+    "guide.setProperties",
+    "hoi.centerRotation",
+    "hoi.setControlPoints",
+    "hoi.setInterpolationType",
+    "hoi.setRotationDirection",
+    "image.lock",
+    "image.setTransform",
+    "kerning.addException",
+    "kerning.removeException",
+    "kerning.removePair",
+    "kerning.setBottomGroup",
+    "kerning.setLeftGroup",
+    "kerning.setPair",
+    "kerning.setRightGroup",
+    "kerning.setTopGroup",
+    "selection.setPosition",
+    "spacing.setBottomSidebearing",
+    "spacing.setLeftSidebearing",
+    "spacing.setRightSidebearing",
+    "spacing.setTopSidebearing",
+    "spacing.setVerticalOrigin",
+    "spacing.setVerticalWidth",
+    "spacing.setWidth",
+    "spacing.updateMetricsKey",
+    "transform.scale",
+]
+refresh = [
+    "selection",
+    "tool",
+    "interaction",
+    "command:glyphs",
+    "command:metrics",
+    "command:kerning",
+    "command:groups",
+]
+notes = "The edited glyph's name, metrics and kerning groups, and the part for what is selected: nodes, a component, corner or cap, a guide, an image, a node's interpolation curve with its timing graph. In text mode it shows the kerning with each neighbour (editView.kerningContext). Hint and instruction parts are in the hinting panels."
+
+[[panel]]
+id = "palette.dimensions"
+title = "Palette: Dimensions"
+modules = ["panels/dimensions.rs", "app/models/dimensions.rs"]
+queries = ["dimensions.getValues"]
+commands = ["dimensions.setValue"]
+refresh = ["command:masters", "command:glyphs"]
+notes = "The measurement notepad of the shown master: one field per key of the shown glyph's group (stems, bowls, serifs), stored in the master."
+
+[[panel]]
+id = "palette.transformations"
+title = "Palette: Transformations"
+modules = ["panels/transformations.rs"]
+queries = ["selection.describe"]
+commands = [
+    "transform.alignBottom",
+    "transform.alignCenterHorizontal",
+    "transform.alignCenterVertical",
+    "transform.alignLeft",
+    "transform.alignRight",
+    "transform.alignTop",
+    "transform.booleanIntersect",
+    "transform.booleanSubtract",
+    "transform.booleanUnion",
+    "transform.mirrorHorizontal",
+    "transform.mirrorVertical",
+    "transform.reverseScale",
+    "transform.rotateClockwise",
+    "transform.rotateCounterclockwise",
+    "transform.scale",
+    "transform.slantDown",
+    "transform.slantLeft",
+    "transform.slantRight",
+    "transform.slantUp",
+]
+refresh = ["selection"]
+notes = "Origin, mirror, scale, rotate, slant, align and distribute, and the path operations. Each button runs its command on the selection (or the glyphs chosen in Font View); the panel reads only whether there is a selection."
+
+[[panel]]
+id = "palette.fitCurve"
+title = "Palette: Fit Curve"
+modules = ["panels/fit_curve.rs"]
+queries = ["fitCurve.getHandleLength"]
+commands = ["fitCurve.applyStep", "fitCurve.balanceHandles", "fitCurve.decrease", "fitCurve.increase"]
+refresh = ["selection", "command:glyphs", "command:extra"]
+notes = "The two range fields and the eight step buttons; each step sets the handles of the selected curves to a share of the range. The range is stored in the font."
+
+[[panel]]
+id = "palette.anchorContext"
+title = "Palette: Anchor Context"
+modules = ["panels/anchor_context.rs"]
+queries = ["selection.getInfo"]
+commands = ["anchor.setContext"]
+refresh = ["selection", "command:glyphs"]
+notes = "Shown while one contextual anchor is selected: its context field and the glyph it applies to."
+
+[[panel]]
+id = "palette"
+title = "Palette frame"
+modules = ["app/models/palette.rs", "shell/palette.rs"]
+queries = ["selection.describe", "fitCurve.getHandleLength"]
+commands = [
+    "anchor.rename",
+    "anchor.setContext",
+    "fitCurve.applyStep",
+    "path.setStroke",
+    "selection.setPosition",
+    "transform.mirrorHorizontal",
+    "transform.scale",
+]
+refresh = ["selection", "tool"]
+notes = "The palette's sections, which show and in what order; each section has its own entry here. The frame decides visibility from the selection and the tool."
+
+[[panel]]
+id = "palette.layers"
+title = "Palette: Layers"
+modules = ["panels/layers.rs", "app/models/layers.rs", "dialogs/layers.rs"]
+queries = ["layers.rows", "layers.list", "font.compareLayers"]
+commands = [
+    "command.batch",
+    "edit.copyLayerToLayer",
+    "layer.setColorPaletteIndex",
+    "layer.setIColorSize",
+    "layers.addBackupLayer",
+    "layers.clearAlternate",
+    "layers.clearIntermediate",
+    "layers.delete",
+    "layers.rename",
+    "layers.reorder",
+    "layers.setAlternate",
+    "layers.setIntermediate",
+    "layers.toggleVisibility",
+    "layers.useAsMaster",
+    "path.assignBackground",
+]
+refresh = ["command:glyphs", "command:masters", "command:axes"]
+notes = "The layers of the panel's glyphs by master: master, backup, intermediate and alternate layers, with visibility, colour and the layer shown. layers.rows gives the rows for several glyphs at once."
+
+[[panel]]
+id = "palette.stroke"
+title = "Palette: Stroke"
+modules = ["panels/stroke.rs"]
+queries = ["selection.describe"]
+commands = ["path.setStroke"]
+refresh = ["selection", "command:glyphs"]
+notes = "Stroke width, height, position and caps of the selected open or closed paths; shown while a path is selected."
+
+[[panel]]
+id = "palette.colour"
+title = "Palette: Colour and Attributes"
+modules = ["panels/attributes.rs", "app/models/color.rs"]
+queries = ["attributes.describe", "layer.listColorLayers", "colorPalette.list"]
+commands = [
+    "attributes.addAttribute",
+    "attributes.addGradientStop",
+    "attributes.removeFill",
+    "attributes.removeGradient",
+    "attributes.removeGradientStop",
+    "attributes.removeStroke",
+    "attributes.setFillColor",
+    "attributes.setGradientStopColor",
+    "attributes.setGradientType",
+    "attributes.setStrokeAlignment",
+    "attributes.setStrokeColor",
+    "attributes.setStrokeWidth",
+]
+refresh = ["selection", "command:glyphs", "command:extra"]
+notes = "Fill, stroke, gradient and shadows of the selected paths of a full-colour layer, mixed where they differ, and the palette colour of a colour-palette layer."
+
+[[panel]]
+id = "palette.smartComponent"
+title = "Palette: Smart Component"
+modules = ["panels/smart_component.rs", "dialogs/smart_settings.rs"]
+queries = ["smart.describe", "smartGlyph.listProperties"]
+commands = [
+    "command.batch",
+    "smartComponent.setValue",
+    "smartGlyph.addProperty",
+    "smartGlyph.removeProperty",
+    "smartGlyph.setLayerPole",
+    "smartGlyph.setProperty",
+]
+refresh = ["selection", "command:glyphs"]
+notes = "One slider per property of the selected smart components, and the Smart Component Settings dialog of the glyph's properties and pole layers."
+
+[[panel]]
+id = "palette.modules"
+title = "Palette: Modules"
+modules = ["panels/palette_modules.rs", "app/models/palette_modules.rs", "shell/palette_modules.rs"]
+queries = ["filter.list"]
+commands = []
+refresh = ["command"]
+notes = "A section per installed filter module that declares parameters, with its controls and a Run button. The module list changes only when extensions are installed."
+
+[[panel]]
+id = "fontInfo.font"
+title = "Font Info: Font tab"
+modules = [
+    "panels/font_info/mod.rs",
+    "panels/font_info/font_tab.rs",
+    "panels/font_info/rows.rs",
+    "panels/font_info/param_value.rs",
+    "shell/font_info.rs",
+    "app/models/font_info.rs",
+    "dialogs/field_picker.rs",
+    "dialogs/custom_parameter_picker.rs",
+    "dialogs/panose.rs",
+    "dialogs/os2_bits.rs",
+    "dialogs/record_table.rs",
+    "dialogs/glyph_list.rs",
+]
+queries = [
+    "font.info.rows",
+    "font.info.get",
+    "font.info.listFields",
+    "font.customParameters.list",
+    "font.customParameters.describe",
+    "font.axes.list",
+    "font.axes.listPredefined",
+    "font.info.copyRows",
+    "font.settings.get",
+]
+commands = [
+    "font.axes.add",
+    "font.axes.remove",
+    "font.axes.reorder",
+    "font.axes.set",
+    "font.customParameters.add",
+    "font.customParameters.remove",
+    "font.customParameters.set",
+    "font.info.addField",
+    "font.info.removeField",
+    "font.info.removeLocalizedValue",
+    "font.info.removeRows",
+    "font.info.scaleToUnitsPerEm",
+    "font.info.set",
+    "font.info.setLocalizedValue",
+    "font.info.stepVersion",
+    "font.info.updateDate",
+    "font.instance.add",
+    "font.instance.addForEachMaster",
+    "font.instance.addVariableFontSetting",
+    "font.instance.remove",
+    "font.instance.reorder",
+    "font.instance.toMaster",
+    "font.master.add",
+    "font.master.addFromOtherFont",
+    "font.master.duplicate",
+    "font.master.remove",
+    "font.master.reorder",
+    "project.editInstance",
+]
+refresh = ["document", "command:info", "command:names", "command:axes"]
+notes = "The font-wide fields: names, version, dates, vendor, the General fields and custom parameters, each row with its editor kind, choices, languages and refusals (font.info.rows). The tab strip and the shared row code live here too."
+
+[[panel]]
+id = "fontInfo.masters"
+title = "Font Info: Masters tab"
+modules = [
+    "panels/font_info/masters_tab.rs",
+    "panels/font_info/designspace.rs",
+    "shell/font_info_masters.rs",
+    "app/models/font_masters.rs",
+    "app/models/designspace.rs",
+    "dialogs/axis_mappings.rs",
+    "dialogs/master_color.rs",
+    "dialogs/cross_axis.rs",
+]
+queries = [
+    "font.info.rows",
+    "font.master.list",
+    "font.master.get",
+    "font.axes.list",
+    "font.axes.listPredefined",
+    "font.metrics.list",
+    "font.stems.list",
+    "font.numbers.list",
+    "interpolation.describeDesignspace",
+    "axisMappings.convertCoordinate",
+]
+commands = [
+    "axisMappings.addPoint",
+    "axisMappings.nudgePoint",
+    "axisMappings.removePoint",
+    "axisMappings.setPoint",
+    "command.batch",
+    "font.customParameters.set",
+    "font.instance.setAxisLocation",
+    "font.master.add",
+    "font.master.duplicate",
+    "font.master.remove",
+    "font.master.reorder",
+    "font.master.setAxisLocation",
+    "font.master.setMetric",
+    "font.master.setNumber",
+    "font.master.setStem",
+    "font.metrics.remove",
+    "font.numbers.add",
+    "font.numbers.remove",
+    "font.numbers.rename",
+    "font.setCrossAxisMappings",
+    "font.stems.add",
+    "font.stems.remove",
+    "font.stems.set",
+]
+refresh = ["command:masters", "command:axes", "command:metrics", "command:stems", "command:numbers"]
+notes = "One master at a time: axis coordinates, metrics, stems, number values, alignment zones and custom parameters, and the designspace drawing of masters and exports with the axis mappings."
+
+[[panel]]
+id = "fontInfo.exports"
+title = "Font Info: Exports tab"
+modules = [
+    "panels/font_info/exports_tab.rs",
+    "panels/font_info/exported_names.rs",
+    "panels/font_info/instance_preview.rs",
+    "app/models/font_exports.rs",
+    "app/models/exported_names.rs",
+    "app/models/instance_preview.rs",
+    "shell/export_names.rs",
+]
+queries = [
+    "font.info.rows",
+    "font.instance.list",
+    "font.instance.get",
+    "font.instance.names",
+    "font.instance.placement",
+    "font.instance.preview",
+]
+commands = [
+    "font.instance.add",
+    "font.instance.addForEachMaster",
+    "font.instance.addVariableFontSetting",
+    "font.instance.remove",
+    "font.instance.reorder",
+    "font.instance.set",
+    "font.instance.setActive",
+    "font.instance.setAxisLocation",
+    "font.instance.setStyleLinking",
+    "font.instance.setWeightClass",
+    "font.instance.setWidthClass",
+    "font.instance.toMaster",
+]
+refresh = ["command:instances", "command:axes", "command:masters", "command:glyphs"]
+notes = "One export at a time: its kind, style names, axis coordinates, linked styles and custom parameters, the names it will be exported with and their clashes, and the instance preview."
+
+[[panel]]
+id = "fontInfo.features"
+title = "Font Info: Features tab"
+modules = [
+    "panels/font_info/features_tab.rs",
+    "shell/font_info_tabs.rs",
+    "shell/feature_work.rs",
+    "dialogs/feature_picker.rs",
+]
+queries = [
+    "font.features.list",
+    "font.features.get",
+    "font.features.listErrors",
+    "font.features.listAvailable",
+    "font.features.check",
+    "font.features.copyEntries",
+    "font.features.jumpToError",
+    "font.features.openSpec",
+]
+commands = [
+    "font.features.addClass",
+    "font.features.addFeature",
+    "font.features.addPrefix",
+    "font.features.insertSnippet",
+    "font.features.remove",
+    "font.features.removeLabel",
+    "font.features.rename",
+    "font.features.reorder",
+    "font.features.setAutomatic",
+    "font.features.setDisabled",
+    "font.features.setLabel",
+    "font.features.setNotes",
+    "font.features.showSnippetFolder",
+    "font.features.update",
+    "font.features.updateEntry",
+]
+refresh = ["command:features", "command:glyphs", "command:groups"]
+notes = "The list of prefixes, classes and features with their automatic state, and the check of the code as it is typed. The code editor is its own entry (features.editor)."
+
+[[panel]]
+id = "fontInfo.other"
+title = "Font Info: Other tab"
+modules = ["panels/font_info/other_tab.rs"]
+queries = ["font.settings.get"]
+commands = ["font.settings.set"]
+refresh = ["command:extra", "command:info"]
+notes = "The font's settings that are not names or metrics: grid spacing, subdivision, keyboard increments, the glyph order and the custom glyph data files."
+
+[[panel]]
+id = "fontInfo.notes"
+title = "Font Info: Notes tab"
+modules = ["panels/font_info/notes_tab.rs"]
+queries = ["font.note.get"]
+commands = ["font.note.set"]
+refresh = ["command:names"]
+notes = "The font's free-text note."
+
+[[panel]]
+id = "features.editor"
+title = "Features editor"
+modules = [
+    "panels/font_info/code_editor.rs",
+    "panels/font_info/code_find.rs",
+    "panels/font_info/expanded_code.rs",
+    "panels/font_info/feature_previews.rs",
+    "app/models/font_features.rs",
+]
+queries = [
+    "font.features.get",
+    "font.features.highlight",
+    "font.features.complete",
+    "font.features.evaluateToken",
+    "font.features.find",
+    "font.features.listErrors",
+    "font.features.listSnippets",
+    "font.features.previewName",
+    "font.features.expandCode",
+    "font.features.showErrorDetails",
+    "font.features.jumpToError",
+    "font.features.openSpec",
+]
+commands = ["font.features.applyFix", "font.features.replace", "font.features.setCode"]
+refresh = ["command:features", "command:glyphs", "command:groups"]
+notes = "The code of one entry with colours (font.features.highlight), completion, find, the errors of the last compile, snippets, the expanded code and a preview of the glyph or class under the cursor."
+
+[[panel]]
+id = "kerning.window"
+title = "Kerning window"
+modules = ["panels/kerning_window", "shell/kerning_window.rs", "app/models/kerning_window.rs"]
+queries = ["kerning.listPairs", "kerning.listGroups", "kerning.expandPair", "kerning.copyPairs"]
+commands = [
+    "kerning.auditExceptions",
+    "kerning.cleanUp",
+    "kerning.compress",
+    "kerning.deletePairs",
+    "kerning.makeGroupException",
+    "kerning.matchAcrossMasters",
+    "kerning.pastePairs",
+    "kerning.setPair",
+    "kerning.setPairs",
+]
+refresh = ["command:kerning", "command:groups", "command:masters"]
+notes = "The stored pairs of the current master in one writing direction, by group or glyph, filtered, with exceptions under their group pair."
+
+[[panel]]
+id = "kerning.groupsEditor"
+title = "Kerning Groups Editor"
+modules = [
+    "panels/kerning_tools/mod.rs",
+    "panels/kerning_tools/groups_editor.rs",
+    "shell/kerning_tools.rs",
+    "app/models/kerning_tools.rs",
+]
+queries = ["kerning.groupsEditor", "kerning.listGroups"]
+commands = ["kerning.buildGroups", "kerning.setLeftGroup", "kerning.setRightGroup"]
+refresh = ["command:groups", "command:kerning", "command:glyphs"]
+notes = "The kerning groups of one side with their members drawn stacked, and the pairs a group pair stands for."
+
+[[panel]]
+id = "kerning.pairsPreview"
+title = "Kerning Pairs Preview"
+modules = ["panels/kerning_tools/pairs_preview.rs"]
+queries = ["kerning.pairsPreview"]
+commands = ["kerning.setPair"]
+refresh = ["command:kerning", "command:groups", "command:glyphs"]
+notes = "The pairs of the current master drawn in rows, a page at a time, each with the glyphs that stand for it."
+
+[[panel]]
+id = "pairsPhrases"
+title = "Pairs & Phrases"
+modules = [
+    "panels/pairs_phrases.rs",
+    "shell/kerning_review.rs",
+    "app/models/kerning_review.rs",
+    "dialogs/kerning_questions.rs",
+]
+queries = ["kerning.reviewRows", "kerning.listPairs"]
+commands = [
+    "editView.setCursor",
+    "editView.setText",
+    "kerning.autoKern",
+    "kerning.pastePairs",
+    "kerning.renameGroup",
+]
+refresh = ["command:kerning", "command:groups", "command:glyphs", "command:displayStrings"]
+notes = "A work list of kerning pairs and spacing phrases: rows with their state, which the user steps through into the edit view."
+
+[[panel]]
+id = "spaceCenter"
+title = "Space Center"
+modules = ["panels/space_center", "shell/space_center", "app/models/space_center.rs"]
+queries = ["spaceCenter.layout", "spacing.getMetrics", "kerning.getPair"]
+commands = ["command.batch", "spaceCenter.setValue"]
+refresh = ["command:glyphs", "command:kerning", "command:groups", "command:metrics", "command:masters"]
+notes = "Text at reading size in one, several or a waterfall of lines, with the spacing matrix (widths, sidebearings, kerning) under it; dragging in it changes sidebearings and kerning."
+
+[[panel]]
+id = "textPreview"
+title = "Text Preview"
+modules = [
+    "panels/text_preview.rs",
+    "shell/text_preview.rs",
+    "app/models/text_preview",
+    "app/models/text.rs",
+]
+queries = ["textPreview.layout", "settings.listSampleStrings"]
+commands = []
+refresh = ["command:glyphs", "command:kerning", "command:features", "command:instances", "command:masters"]
+notes = "Running text of any length in a master, an export or a compiled file, broken into lines, with colour layers."
+
+[[panel]]
+id = "preview"
+title = "Preview area and panel"
+modules = [
+    "panels/preview",
+    "app/models/preview.rs",
+    "app/models/preview_shaping.rs",
+    "shell/preview.rs",
+    "app/preview_host.rs",
+]
+queries = ["preview.render", "preview.compare"]
+commands = ["editView.setCursor", "preview.toggleInstanceVisibility"]
+refresh = ["command:glyphs", "command:kerning", "command:features", "command:instances"]
+notes = "The strip under the edit view and the Preview panel: the tab's text filled, in a master or an export."
+
+[[panel]]
+id = "glyphSources"
+title = "Glyph Sources"
+modules = ["panels/glyph_sources.rs", "app/models/glyph_sources.rs"]
+queries = ["interpolation.glyphSources", "view.showSourceInfluence"]
+commands = ["glyph.setSourceActive", "layers.addIntermediate", "layers.delete"]
+refresh = ["command:glyphs", "command:masters", "command:axes", "command:instances"]
+notes = "The shown glyph's master, intermediate and alternate layers with each one's weight at a location or export, and the masters it has no layer for."
+
+[[panel]]
+id = "compatibility"
+title = "Master Compatibility"
+modules = [
+    "shell/compatibility.rs",
+    "canvas/compatibility.rs",
+    "app/models/compatibility.rs",
+    "app/models/incompatibility.rs",
+    "shell/show_all_masters.rs",
+]
+queries = ["interpolation.compatibilityView", "interpolation.checkCompatibility", "layers.list"]
+commands = [
+    "edit.delete",
+    "editView.setCursor",
+    "glyph.swapShapes",
+    "path.insertNode",
+    "path.makeNodeFirst",
+    "path.reverseContours",
+]
+refresh = ["command:glyphs", "command:masters", "command:axes"]
+notes = "The glyph's source layers side by side by group, segments coloured by state with the difference in words, and lines joining start nodes and components."
+
+[[panel]]
+id = "hinting.ps"
+title = "PostScript hinting"
+modules = [
+    "canvas/hinting/ps.rs",
+    "canvas/hinting/badges.rs",
+    "panels/info_box_ps_hint.rs",
+    "dialogs/review_hints.rs",
+]
+queries = [
+    "hint.displayItems",
+    "hint.describeSelection",
+    "hint.ps.listHints",
+    "hint.ps.getFontHints",
+    "hint.ps.validateFontHints",
+    "hint.ps.renderPreview",
+    "autohint.ps.reportStems",
+    "autohint.ps.reportZones",
+]
+commands = [
+    "hint.ps.addHorizontalHint",
+    "hint.ps.addVerticalHint",
+    "hint.ps.deleteHints",
+    "hint.ps.setGhostDirection",
+    "hint.ps.setHintValues",
+    "hint.tt.deleteInstructions",
+    "hint.tt.moveInstruction",
+]
+refresh = ["command:glyphs", "command:masters", "command:stems", "selection"]
+notes = "Stems and ghost hints on the canvas with their badges, the Info box of a selected hint, and the review of hints across the font."
+
+[[panel]]
+id = "hinting.tt"
+title = "TrueType hinting"
+modules = [
+    "canvas/hinting/mod.rs",
+    "canvas/hinting/pixels.rs",
+    "canvas/hinting/commands.rs",
+    "canvas/hinting/tokens.rs",
+    "panels/info_box_tt.rs",
+    "panels/hinting_waterfall.rs",
+    "dialogs/tt/mod.rs",
+    "dialogs/tt/instructions.rs",
+    "dialogs/tt/deltas.rs",
+    "dialogs/tt/zones.rs",
+    "dialogs/tt/preview_address.rs",
+    "app/models/hinting.rs",
+    "app/models/hint_canvas.rs",
+]
+queries = [
+    "hint.displayItems",
+    "hint.describeSelection",
+    "hint.tt.listInstructions",
+    "hint.tt.getPointIndexes",
+    "hint.tt.renderPreview",
+    "hint.tt.suggestDeltas",
+]
+commands = [
+    "file.exportStatic",
+    "hint.ps.autohintGlyph",
+    "hint.ps.clearGlyphHints",
+    "hint.tt.addDelta",
+    "hint.tt.addStemDefinition",
+    "hint.tt.addStemHint",
+    "hint.tt.addZone",
+    "hint.tt.autohintGlyph",
+    "hint.tt.deleteInstructions",
+    "hint.tt.getPsStems",
+    "hint.tt.getPsZones",
+    "hint.tt.interpolate",
+    "hint.tt.makeTripleHint",
+    "hint.tt.removeHints",
+    "hint.tt.removeStemDefinition",
+    "hint.tt.removeZone",
+    "hint.tt.reverse",
+    "hint.tt.setAssembly",
+    "hint.tt.setDeltas",
+    "hint.tt.setRounding",
+    "hint.tt.setSnapZone",
+    "hint.tt.setStemDefinition",
+    "hint.tt.setStemReference",
+    "hint.tt.setZone",
+    "hint.tt.shiftPoints",
+    "hint.tt.snapPoint",
+]
+refresh = ["command:glyphs", "command:masters", "command:stems", "command:extra", "selection", "tool"]
+notes = "The Instructor tool's instructions with point numbers, the pixel preview and waterfall at chosen sizes, zones, stems and delta dialogs, and the Info box while the Instructor is the tool."
+
+[[panel]]
+id = "hinting.ttDebugger"
+title = "TrueType debugger"
+modules = ["dialogs/tt/debugger.rs"]
+queries = ["hint.tt.debugStep"]
+commands = []
+refresh = ["command:glyphs", "command:extra"]
+notes = "Steps through a glyph's instructions at one size, with the stack, storage and point positions after each step."
+
+[[panel]]
+id = "filters"
+title = "Filters and path dialogs"
+modules = ["dialogs/filters.rs", "dialogs/path.rs", "dialogs/mod.rs", "dialogs/primitive_measurements.rs"]
+queries = [
+    "filter.list",
+    "path.findOutlinePattern",
+    "path.transformations.copyFilterParameter",
+    "path.transformations.copyPreFilterParameter",
+]
+commands = [
+    "filter.adjustStems",
+    "filter.changeWeight",
+    "filter.changeXHeight",
+    "filter.condenseExtend",
+    "filter.glyphAsImage",
+    "glyph.transformMetrics",
+    "path.addEllipse",
+    "path.addRectangle",
+    "path.replaceOutlinePattern",
+    "path.transformations",
+]
+refresh = ["selection"]
+notes = "A dialog per filter built from its filter.list schema, and the path and glyph dialogs that preview on the outlines (Transformations, Offset Curve, Find Outline…). The preview runs as an interaction; OK commits it."
+
+[[panel]]
+id = "glyphSearch"
+title = "Glyph search"
+modules = ["dialogs/find_glyphs.rs", "dialogs/glyph_picker.rs", "dialogs/component_name.rs"]
+queries = ["glyph.search"]
+commands = [
+    "brush.add",
+    "brush.setGlyph",
+    "capComponent.add",
+    "capComponent.setGlyph",
+    "component.setBaseGlyph",
+    "cornerComponent.add",
+    "cornerComponent.setGlyph",
+    "editView.insertText",
+    "glyph.addComponent",
+    "glyph.addComponentAllMasters",
+    "glyph.componentFromSelection",
+    "segmentComponent.add",
+    "segmentComponent.setGlyph",
+]
+refresh = ["command:glyphs"]
+notes = "Find Glyphs and the glyph picker of the component commands: a search field over a list of matching glyphs."
+
+[[panel]]
+id = "showDependencies"
+title = "Show Dependencies"
+modules = ["shell/components.rs"]
+queries = ["glyph.listComposites", "glyph.listDependencies"]
+commands = ["glyph.componentFromSelection"]
+refresh = ["command:glyphs", "command:features"]
+notes = "The glyphs that use the shown glyph as a component, and through substitutions, and the glyphs it uses."
+
+[[panel]]
+id = "shapeOrder"
+title = "Shape Order"
+modules = [
+    "panels/shape_order.rs",
+    "dialogs/shape_order.rs",
+    "shell/shape_order.rs",
+    "app/models/shape_order.rs",
+]
+queries = ["glyph.shapeOrderView", "layer.inspect"]
+commands = ["filter.shapeOrder", "glyph.setShapeOrder"]
+refresh = ["command:glyphs", "command:masters"]
+notes = "The shapes of every interpolating layer of one glyph in stacking order, one list per layer, with thumbnails; a drag reorders them."
+
+[[panel]]
+id = "bitmapEditor"
+title = "Bitmap Glyph Editor"
+modules = [
+    "panels/bitmap_editor.rs",
+    "shell/bitmap_editor.rs",
+    "shell/bitmap_editor",
+    "app/models/bitmap_editor.rs",
+    "dialogs/strike_properties.rs",
+    "dialogs/add_pixel_glyph.rs",
+]
+queries = ["bitmap.glyphView"]
+commands = [
+    "bitmap.regenerateGlyphs",
+    "bitmap.setPixels",
+    "bitmap.setStrikeProperties",
+    "bitmap.transform",
+    "pixel.addPixelGlyph",
+    "pixel.setPixels",
+]
+refresh = ["command:bitmapStrikes", "command:glyphs"]
+notes = "One glyph's bitmap in one strike, pixel by pixel over the strike's line band, with the outline scaled to the strike."
+
+[[panel]]
+id = "glyphInfo"
+title = "Glyph Info"
+modules = ["panels/glyph_info.rs", "app/models/glyph_info.rs", "shell/glyph_info.rs"]
+queries = ["glyphData.search", "glyphData.lookup"]
+commands = ["glyphInfo.addToFont"]
+refresh = ["command:extra"]
+notes = "The glyph data as a searchable, sortable table, with Add to Font. Changes only when the font's custom glyph data changes."
+
+[[panel]]
+id = "selectionInfo"
+title = "Selection Info"
+modules = ["panels/selection_info.rs"]
+queries = ["glyph.properties"]
+commands = []
+refresh = ["command:glyphs", "command:metrics", "command:kerning", "command:groups", "selection"]
+notes = "Every Glyph Properties field for the selected glyphs, mixed where they differ; each field runs its command on every glyph."
+
+[[panel]]
+id = "glyphSections"
+title = "Related Glyphs, Selections, Measurements and Metrics"
+modules = [
+    "panels/related_glyphs.rs",
+    "panels/selections.rs",
+    "panels/measurements.rs",
+    "panels/glyph_metrics.rs",
+    "app/models/glyph_sections.rs",
+    "shell/selection.rs",
+]
+queries = [
+    "edit.getStoredSelections",
+    "font.metrics.list",
+    "font.stems.list",
+    "spacing.getMetrics",
+    "glyph.listComposites",
+]
+commands = [
+    "edit.removeStoredSelection",
+    "edit.storeSelection",
+    "font.master.setMetric",
+    "font.master.setStem",
+    "font.recalculateMeasurements",
+    "spacing.setLeftSidebearing",
+    "spacing.setRightSidebearing",
+    "spacing.setWidth",
+]
+refresh = ["command:glyphs", "command:metrics", "command:stems", "command:masters"]
+notes = "The glyph sections of the sidebar: glyphs and characters related to the shown one, its stored selections, the shown master's metrics and stems, and its width and sidebearings."
+
+[[panel]]
+id = "referenceFont"
+title = "Reference Font"
+modules = ["panels/reference_font.rs", "shell/reference_font.rs", "dialogs/overlay_fonts.rs"]
+queries = ["font.overlayPreview"]
+commands = ["font.overlayFonts"]
+refresh = ["document"]
+notes = "Fonts to draw against the edited glyph, and the overlay of other fonts' glyphs."
+
+[[panel]]
+id = "project"
+title = "Project"
+modules = ["panels/project.rs", "shell/project.rs", "app/models/project.rs"]
+queries = ["project.describe", "project.list"]
+commands = [
+    "file.newProject",
+    "project.addInstance",
+    "project.close",
+    "project.duplicateInstances",
+    "project.editInstance",
+    "project.export",
+    "project.linkFont",
+    "project.moveInstances",
+    "project.open",
+    "project.removeInstances",
+    "project.revertInstances",
+    "project.save",
+    "project.setExportDestination",
+]
+refresh = ["document", "command:files", "command:instances"]
+notes = "One open project: the font link, the destination, its entries with their fields, and every reason Export is not yet possible."
+
+[[panel]]
+id = "tableViewer"
+title = "Table Viewer"
+modules = ["panels/table_viewer.rs", "shell/table_viewer.rs", "app/models/table_viewer.rs"]
+queries = ["tables.list", "tables.show", "font.dumpTables", "font.diff"]
+commands = []
+refresh = ["document"]
+notes = "A compiled font's tables as trees of decoded fields, and the difference between two fonts."
+
+[[panel]]
+id = "compare"
+title = "Compare Fonts and Compare Family"
+modules = [
+    "panels/compare_fonts.rs",
+    "panels/compare_family.rs",
+    "panels/compare_in_list.rs",
+    "shell/compare_fonts.rs",
+    "shell/compare_family.rs",
+    "shell/compare_in_list.rs",
+    "app/models/compare.rs",
+    "app/models/compare_list.rs",
+]
+queries = ["compareFonts.diff", "compareFamily.report", "font.diff"]
+commands = ["compareFonts.useLeft", "compareFonts.useRight", "document.activate"]
+refresh = ["document", "command:glyphs", "command:metrics", "command:kerning"]
+notes = "Two masters side by side with the differences by category, one glyph attribute across the open documents, and one property per glyph across compared fonts."
+
+[[panel]]
+id = "commandConsole"
+title = "Command Console"
+modules = ["panels/command_console.rs", "app/console.rs", "app/models/console.rs"]
+queries = ["commands.list"]
+commands = ["command.batch"]
+refresh = ["command", "error"]
+notes = "The log of commands run and their replies, and an input line that runs a command by id with completion and its parameters doc."
+
+[[panel]]
+id = "settings"
+title = "Settings"
+modules = [
+    "dialogs/settings.rs",
+    "dialogs/settings_appearance.rs",
+    "dialogs/settings_shortcuts.rs",
+    "dialogs/sample_strings.rs",
+    "shell/settings.rs",
+    "app/shortcuts.rs",
+    "app/appearance.rs",
+]
+queries = ["settings.get", "settings.listShortcuts", "settings.listSampleStrings", "settings.exportText"]
+commands = [
+    "editView.setText",
+    "settings.addSampleStringGroup",
+    "settings.exportShortcuts",
+    "settings.importShortcuts",
+    "settings.removeSampleStringGroup",
+    "settings.resetColors",
+    "settings.resetSampleStrings",
+    "settings.resetShortcut",
+    "settings.resetTrustedDevices",
+    "settings.set",
+    "settings.setSampleStrings",
+    "sharing.answerDevice",
+]
+refresh = ["command"]
+notes = "The app's settings by tab: general, appearance, shortcuts and sample strings. Settings are not part of a document; settings.* commands change them, so any command event can."
+
+[[panel]]
+id = "pluginManager"
+title = "Plugin manager"
+modules = [
+    "dialogs/extension_manager.rs",
+    "dialogs/extension_indexes.rs",
+    "shell/extension_manager.rs",
+    "shell/extensions.rs",
+    "shell/extension_downloads.rs",
+]
+queries = ["pluginManager.list", "plugin.info"]
+commands = [
+    "plugin.installFromFile",
+    "plugin.setEnabled",
+    "pluginManager.install",
+    "pluginManager.reloadIndexes",
+    "pluginManager.remove",
+    "settings.set",
+]
+refresh = ["command"]
+notes = "Installed and available extensions with their state, and the package indexes they come from."
+
+[[panel]]
+id = "qa"
+title = "Font Audit"
+modules = [
+    "panels/font_audit.rs",
+    "shell/font_audit",
+    "app/models/font_audit.rs",
+    "dialogs/audit_profile.rs",
+    "dialogs/kerning_audit.rs",
+]
+queries = [
+    "audit.list",
+    "audit.describe",
+    "audit.results",
+    "audit.start",
+    "audit.step",
+    "audit.cancel",
+    "audit.config.get",
+    "audit.profile.list",
+    "audit.profile.show",
+    "audit.listIgnored",
+    "audit.glyphsWithIssue",
+]
+commands = [
+    "audit.clearCache",
+    "audit.config.set",
+    "audit.profile.delete",
+    "audit.profile.save",
+    "command.batch",
+    "document.activate",
+]
+refresh = ["command:glyphs", "command:info", "command:masters", "command:kerning"]
+notes = "The checks to run with their profile, a run in steps that can be cancelled, and the results by check and glyph with ignored issues; a result reveals its glyph in the edit view. A finished run goes stale after any change to the areas it checked."
+
+[[panel]]
+id = "export"
+title = "Export dialogs"
+modules = [
+    "dialogs/export.rs",
+    "dialogs/export_results.rs",
+    "app/export_results.rs",
+    "dialogs/print.rs",
+    "dialogs/loss_question.rs",
+]
+queries = [
+    "file.exportSettings",
+    "file.listExportProfiles",
+    "file.exportCheck",
+    "font.compilePlan",
+    "color.describeExport",
+    "file.exportWindowContents",
+    "font.proof",
+]
+commands = [
+    "file.exportAll",
+    "file.exportMetrics",
+    "file.exportStatic",
+    "file.exportUfo",
+    "file.exportVariable",
+    "file.exportWithProfiles",
+    "file.saveExportProfile",
+    "glyph.exportArtwork",
+    "project.export",
+]
+refresh = ["command:instances", "command:features", "command:info"]
+notes = "The export dialog's tabs (static, variable, web, UFO and others) with their settings and a check of what will fail, the results after an export, and the print dialog's proof sheet."
+
+[[panel]]
+id = "startWindow"
+title = "Start Window"
+modules = ["dialogs/start_window.rs", "shell/start.rs"]
+queries = ["file.recentDocuments", "glyphData.glyphSets"]
+commands = ["file.new", "file.newFromGlyphSets", "file.open", "file.openRecent", "settings.set"]
+refresh = ["document"]
+notes = "Recent documents and new fonts from a script or glyph set."
+
+[[panel]]
+id = "menuBar"
+title = "Menu bar"
+modules = [
+    "app/catalog.rs",
+    "app/menu_alternates.rs",
+    "app/menu_states.rs",
+    "app/menus_dynamic.rs",
+    "shell/command_surfaces.rs",
+    "shell/command_palette.rs",
+]
+queries = [
+    "commands.list",
+    "commands.availability",
+    "menus.dynamicRows",
+    "file.recentDocuments",
+    "edit.copy",
+]
+commands = [
+    "brush.add",
+    "capComponent.add",
+    "cornerComponent.add",
+    "edit.cut",
+    "edit.delete",
+    "edit.paste",
+    "edit.pasteSpecial",
+    "file.open",
+    "font.overlayFonts",
+    "glyph.addComponent",
+    "glyph.addComponentAllMasters",
+    "glyph.decomposeGlyph",
+    "glyph.decomposeGlyphForAllMasters",
+    "glyph.resetAnchors",
+    "glyph.resetAnchorsForAllMasters",
+    "glyph.setAnchors",
+    "glyph.setAnchorsForAllMasters",
+    "glyph.updateMetrics",
+    "glyph.updateMetricsForAllMasters",
+    "kerning.auditExceptions",
+    "kerning.autoKern",
+    "kerning.kernToDistance",
+    "kerning.matchAcrossMasters",
+    "kerning.removePairsByRule",
+    "kerning.verticalFromHorizontal",
+    "path.addExtremes",
+    "path.addSelectionToBackground",
+    "path.alignSelection",
+    "path.alignSelectionInAllMasters",
+    "path.assignBackground",
+    "path.clearBackground",
+    "path.correctPathDirection",
+    "path.correctPathDirectionForAllMasters",
+    "path.forceExtremes",
+    "path.removeOverlap",
+    "path.removeOverlapForAllMasters",
+    "path.reverseContours",
+    "path.reverseContoursForAllMasters",
+    "path.roundCoordinates",
+    "path.roundCoordinatesForAllMasters",
+    "path.selectionToBackground",
+    "path.tidyUpPaths",
+    "path.tidyUpPathsForAllMasters",
+    "path.togglePowerNudge",
+    "plugin.runFilter",
+    "script.run",
+    "segmentComponent.add",
+]
+refresh = ["command", "document", "selection"]
+notes = "Every engine command with a menu path, in menu order, with shortcuts, Option alternates and enabled state (commands.availability), and the rows that change with the font or the installed extensions (menus.dynamicRows). Undo and Redo labels follow the history, so any command event changes them."
+
+[[panel]]
+id = "documentRows"
+title = "Document rows"
+modules = ["app/document_menu.rs"]
+queries = ["document.inspect", "file.recentDocuments"]
+commands = ["document.activate", "file.openRecent"]
+refresh = ["document", "command"]
+notes = "The open documents as rows at the end of the Window menu and in the title's pop-up: the active one checked, unsaved ones marked, then the recent files."
+
+[[panel]]
+id = "kerning.batch"
+title = "Kerning batch dialogs"
+modules = ["dialogs/kerning_batch.rs"]
+queries = ["kerning.listPairs", "fontView.queryGlyphs"]
+commands = [
+    "kerning.autoKern",
+    "kerning.kernToDistance",
+    "kerning.removePairsByRule",
+    "kerning.verticalFromHorizontal",
+]
+refresh = ["command:kerning", "command:groups"]
+notes = "Auto Kern, Kern to Distance, Remove Pairs and Vertical Kerning from Horizontal: each dialog chooses glyphs and masters and runs one command."
+
+[[panel]]
+id = "colorPalettes"
+title = "Colour palettes dialog"
+modules = ["dialogs/color_palettes.rs"]
+queries = ["colorPalette.list"]
+commands = [
+    "colorPalette.addColor",
+    "colorPalette.addPalette",
+    "colorPalette.removeColor",
+    "colorPalette.removePalette",
+    "colorPalette.setColor",
+    "command.batch",
+]
+refresh = ["command:extra", "command:masters"]
+notes = "The font's colour palettes and their colours; edits run as one batch when the dialog closes."
+
+[[panel]]
+id = "interpolation.dialogs"
+title = "Interpolation dialogs"
+modules = ["dialogs/interp"]
+queries = ["font.master.list", "font.axes.list", "font.instance.list", "variations.describeModel"]
+commands = [
+    "file.generateInstances",
+    "font.addVariation",
+    "font.customParameters.set",
+    "font.interpolateFonts",
+    "font.master.addFromOtherFont",
+    "font.master.setIcon",
+    "font.mergeFontsToMasters",
+    "font.metrics.add",
+    "font.metrics.set",
+    "font.setMasterLocations",
+    "font.stems.set",
+    "glyph.replaceWithInstance",
+    "layers.rename",
+    "layers.setAlternate",
+    "layers.setIntermediate",
+    "path.interpolateWithBackground",
+]
+refresh = ["command:masters", "command:axes", "command:instances"]
+notes = "Add Variation, Merge Fonts to Masters, Interpolate Fonts, master from another font, intermediate and alternate layers, and corner sizes."
+
+[[panel]]
+id = "macroEditor"
+title = "Macro panel and action sets"
+modules = ["shell/macro_editor.rs", "dialogs/actions"]
+queries = ["script.parseText"]
+commands = ["script.recordMacro", "script.runText", "script.saveActionSet"]
+refresh = ["command"]
+notes = "The macro text with its record and run controls, and the saved action sets."
+
+[[panel]]
+id = "glyphSet"
+title = "Glyph set dialogs"
+modules = ["dialogs/glyph_set.rs", "dialogs/import.rs"]
+queries = ["glyphData.glyphSets", "glyph.search"]
+commands = [
+    "edit.findAndReplace",
+    "edit.paste",
+    "edit.pasteSpecial",
+    "file.importFeatures",
+    "file.importMetrics",
+    "file.importOutlines",
+    "glyph.addGlyphs",
+    "glyph.removeGlyph",
+    "selection.move",
+]
+refresh = ["command:glyphs"]
+notes = "Add Glyphs, Find and Replace in glyph names and the import dialogs for outlines, metrics and feature code."
+
+[[panel]]
+id = "externalChanges"
+title = "Changed on disk"
+modules = ["dialogs/external_changes.rs", "dialogs/changed_on_disk.rs", "shell/external_changes.rs"]
+queries = ["document.compareWithFile"]
+commands = ["file.reviewExternalChanges", "file.save"]
+refresh = ["document"]
+notes = "The question when the open file changed on disk, and the review of each change before it is taken in."

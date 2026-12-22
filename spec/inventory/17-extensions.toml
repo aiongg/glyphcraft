@@ -336,7 +336,7 @@ summary = "Runs lines `first` to `last` of a macro text (one step per line, coun
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "GlyphCraft (H.ext.1): the logic behind the Macro Panel's Run All and Run Selection, so any host runs a macro text or a range of its lines; the window's buttons call it. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, repeated; a leading `glyphcraft-cli` allowed) giving one step per `--cmd`; blank lines give no steps. The text holds at most 4 MiB, a line 1 MiB, a run-style line 1,000 commands. `header` carries the title, description, declared arguments and required modules; `args`, `glyphs` and `layers` fill them as in script.run."
+notes = "GlyphCraft (H.ext.1): the logic behind the Macro Panel's Run All and Run Selection, so any host runs a macro text or a range of its lines; the window's buttons call it. A line is a command id then its JSON parameters or key=value pairs, or a run-style line (`run --cmd ID --params JSON`, repeated; a leading `glyphcraft-cli` allowed) giving one step per `--cmd`; blank lines give no steps. The text holds at most 4 MiB, a line 1 MiB, a run-style line 1,000 commands. `header` carries the title, description, declared arguments and required modules; `args`, `glyphs` and `layers` fill them as in script.run."
 guesses = [
   "When several lines fail to read, the error names the first and counts the rest, so one message stays short; script.parseText lists them all.",
   "A range with only blank lines is refused rather than run as an empty macro, so an empty undo step never appears.",
@@ -522,7 +522,7 @@ kind = "ui"
 params = "{open?: bool, line?: string, clear?: bool, copy?: bool, input?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Opens the Macro Panel, whose console receives the log output of scripts and plug-ins unless output is redirected to the system console; this chapter and the Settings chapter say nothing more about it. GlyphCraft: opens the Command Console, where a command is typed as an id followed by JSON parameters, or as a `glyphcraft-cli run` style line, with the log of commands and module output below."
+summary = "Opens the Macro Panel, whose console receives the log output of scripts and plug-ins unless output is redirected to the system console; this chapter and the Settings chapter say nothing more about it. GlyphCraft: opens the Command Console, where a command is typed as an id followed by JSON parameters or key=value pairs, or as a `glyphcraft-cli run` style line, with the log of commands and module output below."
 ref = "Settings › Addons › Console Output"
 status = "inferred"
 notes = "The handbook names the window and its shortcut (Window › Macro Panel, Cmd+Alt+M) in the Console Output setting; documented, not yet observed. GlyphCraft (M13.9): `line` runs a console line through the same path as every other surface; a line of several engine commands runs as one `command.batch`; shell commands and lines that cannot be read are logged by the console; `clear` empties the pane only; `copy` puts the pane's text on the clipboard."
@@ -548,7 +548,7 @@ summary = "Puts text in the Macro Panel's editor, as typing there does: one macr
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M13.74): the editor holds at most 4 MiB, a macro file's limit. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, repeated), which gives one step per `--cmd`; blank lines are skipped."
+notes = "GlyphCraft (M13.74): the editor holds at most 4 MiB, a macro file's limit. A line is a command id then its JSON parameters or key=value pairs, or a run-style line (`run --cmd ID --params JSON`, repeated), which gives one step per `--cmd`; blank lines are skipped."
 guesses = [
   "The editor holds one step per line in the console's syntax rather than the macro file's JSON, so a macro reads and edits like the commands typed in the input line; the reference's editor holds Python, which GlyphCraft does not run.",
 ]
@@ -961,10 +961,10 @@ label = "Get Dynamic Menu Rows"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{reporters?: [id], strike?: {ppem, depth}|null, magnification?: int} → {script: [node], filter: [row], view: [row], strikes: {menu, rows}}"
+params = "{reporters?: [id], strike?: {ppem, depth}|null, magnification?: int, targets?: [target object]} → {script: [node], filter: [row], view: [row], strikes: {menu, rows}}"
 area = "extensions"
 milestone = "M10"
-summary = "Query behind the menu rows that come from the Macros folder and the installed modules rather than from the command catalog: the Script menu's tree of macros (folders first as the listing has them, subfolders as submenus, the description as tooltip, a file that cannot be read greyed out with the error as tooltip), one Filter row per filter module by name (greyed with the reason when it cannot run now), one View row per reporter module with its shown flag taken from `reporters`, and the Font View Strike rows (Outlines, then each strike of the active font). Each row carries the fixed command and parameters it runs: script.run {macro}, plugin.runFilter {id}, view.showReporter {id, on}, view.setFontViewStrike {strike}. Script module kinds are not covered."
+summary = "Query behind the menu rows that come from the Macros folder and the installed modules rather than from the command catalog: the Script menu's tree of macros (folders first as the listing has them, subfolders as submenus, the description as tooltip, a file that cannot be read greyed out with the error as tooltip), one Filter row per filter module by name (greyed with the reason when it cannot run now), one View row per reporter module with its shown flag taken from `reporters`, and the Font View Strike rows (Outlines, then each strike of the active font). Each row carries the fixed command and parameters it runs: script.run {macro}, plugin.runFilter {id}, view.showReporter {id, on}, view.setFontViewStrike {strike}. With `targets` (what a menu command acts on now, one object per layer) the rows carry them as the window adds them when a row is chosen: a macro takes the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`; a filter takes the one object, or runs once per object as one command.batch; with an empty list a macro runs without targets and a filter row is greyed out with `<label>: select a glyph first`. Script module kinds are not covered."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true

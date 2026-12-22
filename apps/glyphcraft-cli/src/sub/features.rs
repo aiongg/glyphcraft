@@ -1,7 +1,7 @@
-//! `glyphcraft-cli features` (M12.11–M12.14). `list`, `decompile`, `convert`, `normalize`,
-//! `compile` and `lint` run `layout.listFeatures`, `layout.decompileFeatures`,
-//! `layout.convertSyntax`, `layout.normalize`, `layout.compileFeatures` and
-//! `layout.lintFeatures`; an action whose
+//! `glyphcraft-cli features` (M12.11–M12.14, H10.cli.1). `list`, `decompile`, `convert`,
+//! `normalize`, `compile`, `lint` and `freeze` run `layout.listFeatures`,
+//! `layout.decompileFeatures`, `layout.convertSyntax`, `layout.normalize`,
+//! `layout.compileFeatures`, `layout.lintFeatures` and `font.freezeFeatures`; an action whose
 //! package has not landed prints its usage with `--help` and exits 4 with "not built yet" otherwise.
 
 use glyphcraft_engine::Session;
@@ -14,21 +14,22 @@ use super::Subcommand;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "features",
-    summary: "List, compile, decompile, check, convert and normalise layout features",
+    summary: "List, compile, decompile, check, convert, normalise and freeze layout features",
     usage: USAGE,
     options: OPTIONS,
-    actions: &["list", "compile", "decompile", "lint", "convert", "normalize"],
+    actions: &["list", "compile", "decompile", "lint", "convert", "normalize", "freeze"],
     run,
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]
+  glyphcraft-cli features list|compile|decompile|lint|convert|normalize|freeze INPUT [args]
   glyphcraft-cli features list FONT [--table GSUB|GPOS] [--lookups] [--face N|NAME] [--json]
   glyphcraft-cli features compile FEATURES... --font FONT [-o OUT] [--tables TAG,...] [--debug-lookups] [--include-dir DIR] [--syntax fea|mti|volt] [--goadb FILE] [--emit-fea FILE] [--ship] [--to font|ttx]
   glyphcraft-cli features decompile FONT [--table GSUB|GPOS|GDEF|BASE,...] [--features TAG,...] [--show-extensions] [--names final|source] [--goadb FILE] [--classes auto|inline] [-o OUT.fea]
   glyphcraft-cli features lint FEATURES [--font FONT | --glyph-order FILE] [--include-dir DIR] [--warnings default|all] [--json]
   glyphcraft-cli features convert INPUT --to fea|ttx [-o OUT] [--table GSUB|GPOS|GDEF,...]
   glyphcraft-cli features normalize FONT [--table gpos|gsub|gdef|all] [--location AXIS=VALUE,...] [--face N|NAME] [-o OUT] [--no-clobber]
+  glyphcraft-cli features freeze FONT [OUT] -f TAG,... [-s SCRIPT] [-l LANG] [-S [-U SUFFIX]] [-R SEARCH/REPLACE,...] [-i] [-z] [-r] [-n] [--face N|NAME] [--json]
 ";
 
 /// The options, as data (M12.11–M12.14).
@@ -80,6 +81,90 @@ const CONVERT_OPTIONS: &[OptSpec] = &[
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output file"),
 ];
 
+/// The options of `features freeze` (H10.cli.1); the short forms are the reference feature
+/// freezer's.
+const FREEZE_OPTIONS: &[OptSpec] = &[
+    OptSpec::list("features", "TAG", "", "the features to freeze, e.g. smcp,c2sc,onum").short('f'),
+    OptSpec::value("script", "TAG", "", "the script whose features are read (default latn, else DFLT)").short('s'),
+    OptSpec::value("lang", "TAG", "", "the language system under the script (default: the script's default)").short('l'),
+    OptSpec::switch("suffix", false, "add a suffix to the family names: the feature tags, or --use-suffix").short('S'),
+    OptSpec::value("use-suffix", "TEXT", "", "the suffix --suffix adds").short('U'),
+    OptSpec::list("replace-names", "SEARCH/REPLACE", "", "replace text in every name record, e.g. Pro/Pro SC").short('R'),
+    OptSpec::switch("info", false, "add the frozen features to the version string and unique ID").short('i'),
+    OptSpec::switch("zap-names", false, "remove the glyph names (post table version 3)").short('z'),
+    OptSpec::switch("report", false, "print the characters that would be remapped and write nothing").short('r'),
+    OptSpec::switch("names", false, "also print the remapped characters when writing").short('n'),
+    OptSpec::value("output", "FILE", "", "the output font (default: OUT, else the font's name with .frozen)").short('o'),
+    OptSpec::switch("in-place", false, "replace the font"),
+    OptSpec::switch("no-clobber", false, "refuse to replace an existing output file"),
+    OptSpec::value("face", "N|NAME", "", "the face of a collection, by number, full name or PostScript name"),
+    OptSpec::switch("json", false, "print the engine command's result as JSON"),
+];
+
+/// `features freeze FONT [OUT] -f TAGS`: the characters the features substitute mapped to their
+/// substitutes (`font.freezeFeatures`).
+fn freeze(args: &[String]) -> Outcome {
+    let parsed = args::parse(FREEZE_OPTIONS, args)?;
+    if parsed.help {
+        return out(&format!("{}\n{}", super::help(&SUBCOMMAND), args::help("", FREEZE_OPTIONS)));
+    }
+    let (font, out_path) = match parsed.positional.as_slice() {
+        [font] => (font, parsed.value("output")),
+        [font, output] if parsed.value("output").is_none() => (font, Some(output.as_str())),
+        [_, _] => return Err(usage("give the output as OUT or -o, not both")),
+        _ => return Err(usage("features freeze needs FONT and, optionally, OUT")),
+    };
+    let features = parsed.list("features");
+    if features.is_empty() {
+        return Err(usage("features freeze needs -f TAG,... (the features to freeze)"));
+    }
+    let mut params = serde_json::Map::new();
+    params.insert("font".into(), json!(font));
+    params.insert("features".into(), json!(features));
+    if let Some(output) = out_path {
+        params.insert("output".into(), json!(output));
+    }
+    for (option, key) in [("script", "script"), ("lang", "lang"), ("use-suffix", "useSuffix")] {
+        if let Some(v) = parsed.value(option) {
+            params.insert(key.into(), json!(v));
+        }
+    }
+    let replace = parsed.list("replace-names");
+    if !replace.is_empty() {
+        params.insert("replaceNames".into(), json!(replace));
+    }
+    for (option, key) in [
+        ("suffix", "suffix"),
+        ("info", "info"),
+        ("zap-names", "zapNames"),
+        ("report", "reportOnly"),
+        ("in-place", "inPlace"),
+        ("no-clobber", "noClobber"),
+    ] {
+        params.insert(key.into(), json!(parsed.switch(option)));
+    }
+    face_value(&mut params, parsed.value("face"));
+    let result = execute("font.freezeFeatures", params)?;
+    if parsed.switch("json") {
+        return io::out_json(&result);
+    }
+    for s in result.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        io::note(s);
+    }
+    let remapped = result.get("remapped").and_then(Value::as_array).cloned().unwrap_or_default();
+    if parsed.switch("report") || parsed.switch("names") {
+        for r in &remapped {
+            let cp = r.get("codepoint").and_then(Value::as_u64).unwrap_or_default();
+            let text = |key: &str| r.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+            out(&format!("U+{cp:04X} {} -> {}", text("from"), text("to")))?;
+        }
+    }
+    if let Some(output) = result.get("output").and_then(Value::as_str) {
+        io::note(&format!("wrote {output} ({} characters remapped)", remapped.len()));
+    }
+    Ok(())
+}
+
 fn run(args: &[String]) -> Outcome {
     match args.first().map(String::as_str) {
         Some("normalize") => normalize(args.get(1..).unwrap_or_default()),
@@ -88,6 +173,7 @@ fn run(args: &[String]) -> Outcome {
         Some("compile") => compile(args.get(1..).unwrap_or_default()),
         Some("lint") => lint(args.get(1..).unwrap_or_default()),
         Some("convert") => convert(args.get(1..).unwrap_or_default()),
+        Some("freeze") => freeze(args.get(1..).unwrap_or_default()),
         _ => super::not_built(&SUBCOMMAND, args),
     }
 }

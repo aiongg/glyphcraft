@@ -15,7 +15,6 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_components::construction::MAX_RULES_BYTES;
 use glyphcraft_components::construction::{ApplyOptions, Built, MAX_RULES, Rule, RuleFile, build_rule, construct_glyph, parse_rules};
 use glyphcraft_model::glyphdata::GlyphData;
@@ -236,22 +235,20 @@ fn summary(rule: &Rule, built: &Built, glyph: &Glyph, created: bool) -> Value {
     })
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_rules(path: &std::path::Path) -> Result<String> {
     use std::io::Read as _;
     let shown = path.display();
     let mut bytes = Vec::new();
     let cap = u64::try_from(MAX_RULES_BYTES).unwrap_or(u64::MAX).saturating_add(1);
-    std::fs::File::open(path)
-        .and_then(|f| f.take(cap).read_to_end(&mut bytes))
-        .map_err(|e| EngineError::Io(format!("cannot read the rules file {shown}: {e}")))?;
+    if let Some(held) = glyphcraft_format::output::held(path) {
+        bytes = held;
+    } else {
+        std::fs::File::open(path)
+            .and_then(|f| f.take(cap).read_to_end(&mut bytes))
+            .map_err(|e| EngineError::Io(format!("cannot read the rules file {shown}: {e}")))?;
+    }
     if bytes.len() > MAX_RULES_BYTES {
         return Err(EngineError::Io(format!("the rules file {shown} is larger than {} MB", MAX_RULES_BYTES >> 20)));
     }
     String::from_utf8(bytes).map_err(|_| EngineError::Io(format!("the rules file {shown} is not UTF-8 text")))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_rules(_: &std::path::Path) -> Result<String> {
-    Err(EngineError::Unsupported("reading a rules file in the browser: pass the rules as `rules`".into()))
 }

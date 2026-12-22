@@ -1,4 +1,4 @@
-//! Audit fixes on compiled fonts: the `tables.*` fix options `patchTable`, `dropTables`, `cleanNameRecords`, `cleanInstances`, `rebuildCmap`, `recompileCff`, `recompileLayout` (M12.61; `glyphcraft_tables::patch`).
+//! Audit fixes on compiled fonts: the `tables.*` fix options `patchTable`, `dropTables`, `cleanNameRecords`, `cleanInstances`, `rebuildCmap`, `recompileCff`, `recompileLayout`, `regenerateKern` (M12.61; `glyphcraft_tables::patch`).
 //!
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
@@ -207,8 +207,9 @@ fn tables_drop_axis(_: &mut Session, v: &Value) -> Result<Value> {
 // ── audit.fix on a file ─────────────────────────────────────────────────────────────────────────
 
 /// The table repairs, in the order they run, with the command each one calls.
-const FILE_FIXES: [(&str, &str); 10] = [
+const FILE_FIXES: [(&str, &str); 11] = [
     ("dropTables", "tables.delete"),
+    ("regenerateKern", "tables.regenerateKern"),
     ("recompileCff", "tables.recompileCff"),
     ("recompileLayout", "tables.recompileLayout"),
     ("rebuildCmap", "tables.rebuildCmap"),
@@ -286,15 +287,39 @@ impl FileReport {
     }
 }
 
+/// The `fixes` parameter of `audit.fix`: the fix ids it lists, or `None` when it is absent.
+fn chosen_fixes<'a>(p: &Params<'a>) -> Result<Option<Vec<&'a str>>> {
+    p.opt_strings("fixes")
+}
+
+/// The fix of result `r` that `chosen` picks: the first of its fix and its alternatives that
+/// the list names, or its first fix when there is no list.
+fn chosen_fix<'v>(r: &'v Value, chosen: Option<&[&str]>) -> std::result::Result<&'v Value, Option<&'v str>> {
+    let first = r.get("fix").filter(|f| f.get("id").is_some()).ok_or(None)?;
+    let Some(list) = chosen else { return Ok(first) };
+    let alternatives = first.get("alternatives").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    std::iter::once(first)
+        .chain(alternatives.iter())
+        .find(|f| text(f, "id").is_some_and(|id| list.iter().any(|l| *l == id)))
+        .ok_or_else(|| text(first, "id"))
+}
+
 /// The calls the results ask for, in the order they run.
 /// `truetype` says whether the file is an uncompressed TrueType font, the only kind
-/// `variations.buildHvar` reads.
-fn plan(results: &[Value], safe_only: bool, truetype: bool, report: &mut FileReport) -> Vec<Call> {
+/// `variations.buildHvar` reads. `chosen` is the `fixes` parameter.
+fn plan(results: &[Value], safe_only: bool, chosen: Option<&[&str]>, truetype: bool, report: &mut FileReport) -> Vec<Call> {
     // (fix order, face) → call
     let mut calls: BTreeMap<(usize, u64), Call> = BTreeMap::new();
     for r in results {
         let check = text(r, "check").unwrap_or_default();
-        let Some(fix) = r.get("fix").filter(|f| f.get("id").is_some()) else { continue };
+        let fix = match chosen_fix(r, chosen) {
+            Ok(fix) => fix,
+            Err(None) => continue,
+            Err(Some(first)) => {
+                report.skip(check, Some(first), "`fixes` lists none of the fixes this result offers");
+                continue;
+            }
+        };
         let id = text(fix, "id").unwrap_or_default();
         let Some(order) = FILE_FIXES.iter().position(|(f, _)| *f == id) else {
             report.skip(check, Some(id), "the fix edits glyph data or Font Info in a source; it does not apply to a compiled font");
@@ -423,6 +448,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`{key}` applies to a source; on a compiled font, select results with `checks` and the other filters")));
     }
     let safe_only = p.bool_or("safeOnly", true)?;
+    let chosen = chosen_fixes(&p)?;
     // The fixes work on a copy on disk, so a dry run of the process plans them too.
     let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)? || dry_process;
@@ -446,7 +472,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     let results = before.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
 
     let mut report = FileReport::default();
-    let calls = plan(&results, safe_only, matches!(source.kind, file_io::InputKind::TrueType), &mut report);
+    let calls = plan(&results, safe_only, chosen.as_deref(), matches!(source.kind, file_io::InputKind::TrueType), &mut report);
     if dry_process && !calls.is_empty() {
         glyphcraft_format::output::plan_whole(&output, None)?;
     }
@@ -558,6 +584,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         return Err(p.bad("a family is written one output per file: give outputDir or inPlace, not output"));
     }
     let safe_only = p.bool_or("safeOnly", true)?;
+    let chosen = chosen_fixes(p)?;
     // The fixes work on a copy on disk, so a dry run of the process plans them too.
     let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)? || dry_process;
@@ -681,7 +708,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         }
     }
     for (i, f) in files.iter_mut().enumerate() {
-        f.calls = plan(per_file.get(i).map(Vec::as_slice).unwrap_or_default(), safe_only, f.truetype, &mut report);
+        f.calls = plan(per_file.get(i).map(Vec::as_slice).unwrap_or_default(), safe_only, chosen.as_deref(), f.truetype, &mut report);
     }
     for ((file, face), (values, checks)) in family {
         let Some(f) = files.get_mut(file) else { continue };

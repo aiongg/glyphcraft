@@ -7,7 +7,7 @@
 use std::collections::HashSet;
 
 use glyphcraft_fontinfo::target;
-use glyphcraft_model::{ColorLabel, Glyph, glyph_order, keeps_alternates};
+use glyphcraft_model::{ColorLabel, Glyph, glyph_order, glyph_props, keeps_alternates};
 use serde_json::{Value, json};
 
 use super::*;
@@ -80,8 +80,9 @@ fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
         Ok(sync) => sync.all(&font).filter(|f| matches!(f.problem, glyphcraft_spacing::Problem::OutOfSync { .. })).map(|f| f.glyph.clone()).collect(),
         Err(_) => HashSet::new(),
     };
+    let keep_alternates = keeps_alternates(&font);
     let data = s.glyph_data().ok();
-    let props = s.effective_props().ok().filter(|c| data.as_deref().is_some_and(|d| c.is_for(d, keeps_alternates(&font))));
+    let props = s.effective_props().ok().filter(|c| data.as_deref().is_some_and(|d| c.is_for(d, keep_alternates)));
 
     let indicators = s.compat_indicators();
     let states = if indicators {
@@ -97,7 +98,11 @@ fn cell_marks(s: &mut Session, v: &Value) -> Result<Value> {
     for (name, state) in names.iter().zip(states) {
         let Some(glyph) = font.glyph(name) else { continue };
         let layer = glyph.layer(&master);
-        let custom = props.as_ref().and_then(|c| c.get(glyph)).is_some_and(|p| p.has_custom_info);
+        // The session's cache, else the properties worked out from the glyph data, as Font View reads them.
+        let custom = match props.as_ref().and_then(|c| c.get(glyph)) {
+            Some(p) => p.has_custom_info,
+            None => data.as_deref().is_some_and(|d| glyph_props(glyph, d, keep_alternates).has_custom_info),
+        };
         let mut badges = Vec::new();
         if out_of_sync.contains(name) {
             badges.push("outOfSyncMetrics");

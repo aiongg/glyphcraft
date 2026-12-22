@@ -654,6 +654,37 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "fields.parseNumber"
+label = "Parse Number Field Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Query, our addition for other front ends: reads text typed into a number field (a number or an arithmetic expression with + - * / and parentheses) and returns the value, or why it is not a number, and the text a field shows for it."
+ref = "Spacing & Kerning › Spacing › Metrics Keys"
+status = "inferred"
+own = true
+guesses = [
+  "Expressions are capped at 256 bytes and 32 nesting levels, and a division by zero is an error, not infinity; the reference app's limits are unknown.",
+]
+
+[[command]]
+id = "metrics.commitValue"
+label = "Metrics Field Commit Value"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string, glyph: name, layer?: id, field: "left"|"right"|"width"|"top"|"bottom"|"vertWidth"|"vertOrigin"}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Query, our addition for other front ends: the value parameter that committing text in a metric's key-or-number field sets (a number, a key, the current number for an emptied keyed field, or =+0 for an emptied derived one)."
+ref = "Spacing & Kerning › Spacing › Metrics Keys"
+status = "inferred"
+own = true
+
+[[command]]
 id = "spacing.listOutOfSyncMetrics"
 label = "List Out-of-Sync Metrics"
 menu = []
@@ -1895,14 +1926,14 @@ label = "Set Kerning Pairs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{pairs?: [{left, right, value?}], query?: {term?, match?, kind?, side?, glyphs?}, value?: number, add?: units, factor?: number, master?: id, direction?: "ltr"|"rtl"|"vertical"}'
+params = '{pairs?: [{left, right, value?}], query?: {term?, match?, kind?, side?, glyphs?}, value?: number, add?: units, factor?: number, text?: string, master?: id, direction?: "ltr"|"rtl"|"vertical"}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Sets, shifts or scales several pairs of one master in one undo step. In the UI it is what a value typed for several rows of the Kerning window runs."
 ref = "Our design (M5.52); Spacing & Kerning › Kerning › Kerning Window › Editing Kerning Pairs"
 status = "inferred"
 own = true
-notes = "The reference's chapter describes editing one entry at a time. One of `value`, `add` and `factor`, or a value in every pair. A pair that cannot take its value refuses the whole command; a stored pair may be obsolete, a new one must name glyphs and groups the font has."
+notes = "The reference's chapter describes editing one entry at a time. One of `value`, `add`, `factor` and `text` (the typed value: `5` and `=-10` set, `+10` and `-10` add, `*0.9` multiplies), or a value in every pair. A pair that cannot take its value refuses the whole command; a stored pair may be obsolete, a new one must name glyphs and groups the font has."
 guesses = [
   "With several rows selected a typed number sets them all, `+10`, `-10` and `*0.9` change each, and `=-10` sets a negative value.",
 ]
@@ -2228,3 +2259,91 @@ summary = "Hand-written kerning code may use feature-code tokens, so adjustment 
 ref = "Spacing & Kerning › Kerning › Manual Kerning Code"
 status = "handbook"
 notes = "Documented, not yet observed."
+
+[[command]]
+id = "kerning.batchPlan"
+label = "Plan Kerning Batch"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{kind: "autoKern"|"kernToDistance"|"removeByRule"|"verticalFromHorizontal", source?: "pairs"|"glyphs"|"typed"|"list"|"all", pairs?: [[left, right]], glyphs?: [names], typed?: string, order?: "first"|"second"|"both", list?: pair-list text, selected?: [row indices], master?: id, direction?: "ltr"|"rtl"|"vertical", settings?: object}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The command a kerning batch dialog (Auto Kern, Kern to Distance, Remove Pairs, Vertical Kerning from Horizontal) runs and its parameters: the pairs its source names, deduplicated, and its settings."
+ref = "Our design; Spacing & Kerning › Kerning › Auto Kerning"
+status = "inferred"
+own = true
+notes = "Sources: rows picked in a list (`pairs`), the selected glyphs each with each, the selected glyphs with a typed list of glyphs, @groups and filters (selected glyphs first, second or both), the rows of a pair list (the built-in pairs list by default), or every stored pair of the masters. Kern to Distance reads the stored pairs by itself, so its plan with source all names none. At most 20,000 pairs; the rest are left out and the reply says `capped`. A typed list holds at most 10,000 characters."
+guesses = [
+  "A plan over 20,000 pairs keeps the first 20,000 and reports `capped`, rather than refusing; the dialog decides whether to run it.",
+  "A typed text that names a filter as a whole takes that filter's glyphs; otherwise each word is a glyph, an @group or a filter.",
+]
+
+[[command]]
+id = "kerning.verticalCounts"
+label = "Count Vertical Kerning"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The vertical pairs each master stores itself: what Vertical Kerning from Horizontal deletes, which its confirmation states."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "A master that takes its kerning from another counts 0 and names that master in `linked`."
+
+[[command]]
+id = "kerning.rowActions"
+label = "Kerning Row Actions"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{current?: {left, right}, pairs?: [{left, right}], master?: id, direction?: "ltr"|"rtl"|"vertical"}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "The Kerning window's row menu: which of Show All Glyphs, Rename Left Group, Rename Right Group, Make Exception, Copy, Delete and Delete from All Masters apply, each with the command it runs and its parameters."
+ref = "Spacing & Kerning › Kerning › Kerning Window"
+status = "inferred"
+own = true
+notes = "Show All Glyphs needs a pressed row; a rename needs a group on that side of it; Make Exception needs a group on either side; Copy and the deletes need selected rows. A rename's parameters lack `to` and `scope`, which the rename question supplies."
+guesses = [
+  "Make Exception is offered only for a row with a group side, as a row of two glyphs is already an exception or a plain pair.",
+]
+
+[[command]]
+id = "kerning.stepList"
+label = "Step Through Pair List"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{list?: "pairs"|"phrases"|"window", text?: pair-list text, rows?: [{left, right}], current?: {row, line?}, direction?: "next"|"previous", index?: row}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "Where a step through the Pairs and Phrases lists, or through the Kerning window's rows, lands, and what the line shows: a pair's two sides or a phrase's glyphs."
+ref = "Our design; the stepping of kerning.stepPairList"
+status = "inferred"
+own = true
+notes = "The headless form of the stepping kerning.stepPairList and the Kerning window's next and previous pair do: the caller holds the list and where it stands. A pair-list row steps through its `\\n` lines before the next row. A pair side is a glyph name, an @group, or a single character mapped through the font's character map. Pair-list text is read as kerning.loadPairList reads files (4 MiB, 100,000 lines)."
+guesses = [
+  "Next on the last line and previous on the first leave the list where it is instead of wrapping round (the guess of kerning.stepPairList).",
+]
+
+[[command]]
+id = "text.glyphsForString"
+label = "Glyphs for Phrase"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "The glyphs a phrase line of a pair list stands for: a word naming a glyph is that glyph, other words map through the character map, with the space glyph between two such words."
+ref = "Our design; the phrase lines of kerning.stepPairList"
+status = "inferred"
+own = true
+notes = "A character no glyph encodes refuses the text. At most 64 KiB of text and 1,000 glyphs. Unlike Insert Text it reads no `/name` escapes."
+guesses = [
+  "A word that names a glyph cuts the run of character words, so no space glyph goes before or after it.",
+]

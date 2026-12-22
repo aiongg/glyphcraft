@@ -24,11 +24,14 @@
 #![forbid(unsafe_code)]
 
 pub mod assets;
+pub mod changes;
 pub mod cmd;
 pub mod color_drawing;
 pub mod crash_reports;
+pub mod dialog;
 pub mod events;
 pub(crate) mod export_steps;
+pub use export_steps::filtered_master;
 pub mod extension_index;
 pub mod extensions;
 pub mod external_autohint;
@@ -36,11 +39,11 @@ pub mod feature_state;
 pub mod file_access;
 pub mod glyph_data;
 pub mod interp_cache;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod io;
 pub(crate) mod linked;
 pub mod log;
 pub mod macros;
+pub mod menu_tables;
 pub mod preview_shapers;
 pub mod project;
 pub mod recovery;
@@ -65,7 +68,9 @@ pub use glyphcraft_color as color;
 pub use glyphcraft_compile as compile;
 pub use glyphcraft_components as components;
 pub use glyphcraft_container as container;
-pub use glyphcraft_engine_core::{Clock, EngineError, Result, check_unlocked, clock, crash, guard, params, sample_strings, settings, work};
+pub use glyphcraft_engine_core::{
+    Clock, EngineError, Result, check_unlocked, clock, crash, guard, params, params_doc, sample_strings, settings, work,
+};
 pub use glyphcraft_fea as fea;
 pub use glyphcraft_features as features;
 pub use glyphcraft_fontinfo as fontinfo;
@@ -103,6 +108,11 @@ pub mod prelude {
 /// Most undo steps kept per document. A step is a pointer to the font as it was (glyphs it shares
 /// with its neighbours are not copied) plus a label.
 pub const UNDO_LIMIT: usize = 10_000;
+/// Most bytes, by [`HistoryEntry::approx_bytes`], one document's undo and redo steps may hold
+/// beyond what the current font shares; past it the oldest steps are dropped.
+pub const UNDO_BYTES: usize = 1 << 30;
+/// What a step is counted to hold besides its own glyphs: the label, the font's other parts.
+const STEP_OVERHEAD_BYTES: usize = 4 * 1024;
 /// Most journal entries kept; older ones are dropped.
 pub const JOURNAL_LIMIT: usize = 10_000;
 /// How deeply commands may call other commands.
@@ -182,13 +192,28 @@ fn with_hint_upkeep(v: Value, upkeep: glyphcraft_hinting::RemapReport) -> Value 
 }
 
 /// Records `before`, the document at `revision`, as the step that undoes its last change, and drops the redo steps.
-pub(crate) fn push_undo(doc: &mut DocState, label: Arc<str>, before: Arc<Font>, revision: u64) {
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision });
+/// Then drops the oldest steps while the history holds more than `budget` bytes ([`History::trim_to`]) and returns
+/// the message for the event log when it dropped any.
+pub(crate) fn push_undo(doc: &mut DocState, label: Arc<str>, before: Arc<Font>, revision: u64, budget: usize) -> Option<String> {
+    let approx_bytes = unshared_bytes(&before, &doc.font);
+    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, approx_bytes });
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
     }
     doc.history.redo.clear();
+    let (undo, redo) = doc.history.trim_to(budget);
+    let steps = |n: usize, kind: &str| if n == 1 { format!("1 {kind} step") } else { format!("{n} {kind} steps") };
+    match (undo, redo) {
+        (0, 0) => None,
+        (n, 0) => Some(format!("{}: the oldest {} dropped to stay within the undo memory budget", doc.title, were(&steps(n, "undo"), n))),
+        (n, r) => Some(format!(
+            "{}: the oldest {} and {} were dropped to stay within the undo memory budget",
+            doc.title,
+            steps(n, "undo"),
+            steps(r, "redo")
+        )),
+    }
 }
 
 /// The first glyph that was locked in `before` and whose drawing (layers or metrics keys)
@@ -216,6 +241,56 @@ fn locked_glyph_changed(next: &Font, before: &Font) -> Option<String> {
     None
 }
 
+/// Most labels of each history list `document.inspect` shows; `edit.history` lists more.
+const INSPECT_HISTORY_LABELS: usize = 100;
+
+/// The labels of the newest [`INSPECT_HISTORY_LABELS`] entries of a history list, oldest first.
+fn newest_labels(list: &[HistoryEntry]) -> Vec<&str> {
+    let skip = list.len().saturating_sub(INSPECT_HISTORY_LABELS);
+    list.iter().skip(skip).map(|h| h.label.as_ref()).collect()
+}
+
+/// `what` followed by "was" for one, "were" for more.
+fn were(what: &str, n: usize) -> String {
+    if n == 1 { format!("{what} was") } else { format!("{what} were") }
+}
+
+/// A rough size of one glyph's data in memory, for the undo memory budget: 48 bytes per node,
+/// 64 per shape and 256 for the rest. It bounds the worst case; it is not a measurement.
+pub fn approx_bytes(g: &glyphcraft_model::Glyph) -> usize {
+    let (mut nodes, mut shapes) = (0usize, 0usize);
+    for layer in &g.layers {
+        shapes = shapes.saturating_add(layer.shapes.len());
+        for shape in &layer.shapes {
+            if let glyphcraft_model::Shape::Path(path) = shape {
+                nodes = nodes.saturating_add(path.nodes.len());
+            }
+        }
+    }
+    nodes.saturating_mul(48).saturating_add(shapes.saturating_mul(64)).saturating_add(256)
+}
+
+/// What a step holding `old` keeps alive that `new`, the font that replaced it, does not share: the
+/// glyphs of `old` that are not the very same allocation in `new`, plus [`STEP_OVERHEAD_BYTES`].
+pub(crate) fn unshared_bytes(old: &Font, new: &Font) -> usize {
+    let (was, now) = (old.glyphs.as_arcs(), new.glyphs.as_arcs());
+    if std::ptr::eq(was, now) {
+        return STEP_OVERHEAD_BYTES;
+    }
+    let mut bytes = STEP_OVERHEAD_BYTES;
+    for (i, g) in was.iter().enumerate() {
+        let shared = match now.get(i) {
+            Some(n) if Arc::ptr_eq(n, g) => true,
+            Some(n) if n.name == g.name => false,
+            _ => new.glyph(&g.name).is_some_and(|n| Arc::ptr_eq(n, g)),
+        };
+        if !shared {
+            bytes = bytes.saturating_add(approx_bytes(g));
+        }
+    }
+    bytes
+}
+
 /// One undo step: the font as it was before the change.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
@@ -227,12 +302,50 @@ pub struct HistoryEntry {
     pub path: Option<PathBuf>,
     /// The document's revision while `font` was current.
     pub revision: u64,
+    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]).
+    pub approx_bytes: usize,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct History {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
+}
+
+impl History {
+    /// The bytes all undo and redo steps are counted to hold.
+    pub fn approx_bytes(&self) -> usize {
+        self.undo.iter().chain(&self.redo).fold(0usize, |sum, e| sum.saturating_add(e.approx_bytes))
+    }
+
+    /// Drops steps while the history holds more than `budget` bytes: redo steps first, the one
+    /// furthest from the current font first, then the oldest undo steps. The newest undo step stays.
+    /// Returns how many undo and redo steps were dropped.
+    pub(crate) fn trim_to(&mut self, budget: usize) -> (usize, usize) {
+        let mut total = self.approx_bytes();
+        if total <= budget {
+            return (0, 0);
+        }
+        let mut redo = 0;
+        for e in &self.redo {
+            if total <= budget {
+                break;
+            }
+            total = total.saturating_sub(e.approx_bytes);
+            redo += 1;
+        }
+        self.redo.drain(..redo);
+        let mut undo = 0;
+        for e in self.undo.iter().take(self.undo.len().saturating_sub(1)) {
+            if total <= budget {
+                break;
+            }
+            total = total.saturating_sub(e.approx_bytes);
+            undo += 1;
+        }
+        self.undo.drain(..undo);
+        (undo, redo)
+    }
 }
 
 /// One open font.
@@ -255,10 +368,8 @@ pub struct DocState {
     pub saved: Arc<Font>,
     /// What the file on disk looked like when it was last read or written, so a save notices a
     /// change made by something else in between.
-    #[cfg(not(target_arch = "wasm32"))]
     pub stamp: Option<io::Stamp>,
     /// Recovered from a copy and not saved yet: its file may hold work the copy does not, so a save over it asks.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) recovered: bool,
     /// The command areas' state for this document ([`slots`]).
     pub(crate) exts: slots::DocExts,
@@ -292,7 +403,6 @@ impl DocState {
     }
 
     /// Records the format of the document's file, with what the file looks like now.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn set_file_format(&mut self, format: glyphcraft_model::SourceFormat) {
         self.set_ext(SavedAs(format));
         self.stamp = self.path.as_deref().and_then(|p| io::document_stamp(p, &self.saved, format));
@@ -308,6 +418,20 @@ impl DocState {
     /// The member of a font collection the document was opened from.
     pub fn collection_face(&self) -> Option<u32> {
         self.ext::<CollectionFace>().map(|f| f.0)
+    }
+}
+
+/// The name `file.open` and `document.inspect` give a document's format.
+fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
+    use glyphcraft_model::SourceFormat as F;
+    match format {
+        F::Native => "glyphcraft",
+        F::Glyphs => "glyphs",
+        F::GlyphsPackage => "glyphspackage",
+        F::Ufo => "ufo",
+        F::Ufoz => "ufoz",
+        F::Designspace => "designspace",
+        F::Binary => "binary",
     }
 }
 
@@ -373,6 +497,8 @@ pub struct Session {
     window_commands: Vec<shortcuts::WindowCommand>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
+    /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
+    undo_budget: Option<usize>,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -410,6 +536,9 @@ pub(crate) struct Batch {
 
 impl Session {
     pub fn new() -> Self {
+        // In the browser every absolute path is in the memory store (`files.put`, `files.get`).
+        #[cfg(target_arch = "wasm32")]
+        glyphcraft_format::output::hold(std::path::Path::new("/"));
         Self::default()
     }
 
@@ -429,7 +558,7 @@ impl Session {
         let mut s = Self::new();
         s.push_document(Font::new("Untitled"), None);
         // The starting document is the event log's baseline, not an event.
-        s.events.seen(&s.docs);
+        s.events.seen(&s.docs, s.active);
         s
     }
 
@@ -467,7 +596,7 @@ impl Session {
         // A host opening a document outside a command: record it now, before whatever runs next. Inside a
         // command, the command's own event comes first.
         if self.depth == 0 {
-            self.events.observe(&self.docs);
+            self.observe_events();
         }
         Ok(())
     }
@@ -482,7 +611,6 @@ impl Session {
             }
         };
         let font = Arc::new(font);
-        #[cfg(not(target_arch = "wasm32"))]
         let stamp = path.as_deref().and_then(|p| io::document_stamp(p, &font, font.source.format));
         self.next_id += 1;
         self.docs.push(DocState {
@@ -493,9 +621,7 @@ impl Session {
             path,
             title,
             revision: 0,
-            #[cfg(not(target_arch = "wasm32"))]
             stamp,
-            #[cfg(not(target_arch = "wasm32"))]
             recovered: false,
             exts: slots::DocExts::default(),
             glyph_data: glyph_data::CustomData::default(),
@@ -548,6 +674,7 @@ impl Session {
     pub fn edit<T>(&mut self, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
+        let budget = self.undo_budget();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let mut next = Font::clone(&doc.font);
         let out = f(&mut next)?;
@@ -572,9 +699,37 @@ impl Session {
                     batch.before.push((doc.id, before, revision));
                 }
             }
-            None => push_undo(doc, label.into(), before, revision),
+            None => {
+                if let Some(dropped) = push_undo(doc, label.into(), before, revision, budget) {
+                    self.events.error(&dropped);
+                }
+            }
         }
         Ok(out)
+    }
+
+    /// The active document's newest undo step, when it is the last thing that happened: no batch is running and no
+    /// step was undone after it. Its label, the font it restores and the document's revision now.
+    pub(crate) fn newest_undo_step(&self) -> Option<(&str, &Font, u64)> {
+        let doc = self.active()?;
+        if self.batch.is_some() || !doc.history.redo.is_empty() {
+            return None;
+        }
+        doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
+    }
+
+    /// How many undo steps the active document has; 0 without a document.
+    pub(crate) fn undo_len(&self) -> usize {
+        self.active().map_or(0, |d| d.history.undo.len())
+    }
+
+    /// Drops the active document's newest `n` undo steps and keeps its font: their changes join the step before
+    /// them, which then undoes all of them at once. Naming a new anchor or note this way stays part of its add.
+    pub(crate) fn fold_newest_undo_steps(&mut self, n: usize) -> Result<()> {
+        let doc = self.doc_mut()?;
+        let keep = doc.history.undo.len().saturating_sub(n);
+        doc.history.undo.truncate(keep);
+        Ok(())
     }
 
     /// No `command.batch` is running (for tests and the command sweep).
@@ -593,6 +748,7 @@ impl Session {
         let out = f(self);
         if outer {
             let finished = self.batch.take();
+            let budget = self.undo_budget();
             if out.is_ok()
                 && let Some(batch) = finished
             {
@@ -600,8 +756,9 @@ impl Session {
                     let Some(i) = self.position_of(id) else { continue };
                     if let Some(doc) = self.docs.get_mut(i)
                         && !doc.font.same_as(&before)
+                        && let Some(dropped) = push_undo(doc, batch.label.clone(), before, revision, budget)
                     {
-                        push_undo(doc, batch.label.clone(), before, revision);
+                        self.events.error(&dropped);
                     }
                 }
             }
@@ -805,8 +962,10 @@ impl Session {
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
         let spec = cmd::registry::find(id);
         let logged = self.depth == 0 && !spec.is_some_and(|c| !c.journal);
+        // Each open document's font before the command, to say in its event what it changed.
+        let before: Vec<(u64, Arc<Font>)> = if logged { self.docs.iter().map(|d| (d.id, d.font.clone())).collect() } else { Vec::new() };
         if logged {
-            self.events.observe(&self.docs);
+            self.observe_events();
         }
         let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
             Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
@@ -814,23 +973,47 @@ impl Session {
             self.run_command(id, params, true, |_| Ok(()))
         };
         if logged {
-            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string));
+            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string), &before);
         }
         result
     }
 
-    /// Records a command run in the event log, then the documents it opened, saved or closed.
-    fn log_command(&mut self, id: &str, result: std::result::Result<(), String>) {
-        let revision = self.active().map(|d| d.revision);
-        self.events.command(id, result, revision);
-        self.events.observe(&self.docs);
+    /// Records a command run in the event log, with what it changed in each document against `before` (each
+    /// document's id and font before it ran), then the documents it opened, saved or closed.
+    fn log_command(&mut self, id: &str, result: std::result::Result<(), String>, before: &[(u64, Arc<Font>)]) {
+        let active = self.active();
+        let revision = active.map(|d| d.revision);
+        let mut fields = changes::command_fields(before, &self.docs, active.map(|d| d.id), result.is_ok());
+        if let Some(spec) = cmd::registry::find(id) {
+            fields.insert("label".into(), json!(spec.label));
+        }
+        self.events.command(id, result, revision, fields);
+        self.observe_events();
+    }
+
+    /// Records in the event log what changed since it last looked: documents opened, saved and closed, the active
+    /// document, the settings, the extensions and the glyph data.
+    fn observe_events(&mut self) {
+        let marks = events::SessionMarks {
+            settings: self.settings.clone(),
+            extensions: (self.extensions.revision(), self.extensions.safe_mode),
+            glyph_data: self.glyph_data_revision,
+        };
+        self.events.observe(&self.docs, self.active);
+        self.events.observe_session(marks);
     }
 
     /// The event log's entries after sequence number `since` (0: all it holds), oldest first, after recording
     /// the documents opened, saved or closed since it last looked: `events.list` on the control channel and MCP.
     pub fn events(&mut self, since: u64) -> events::EventPage {
-        self.events.observe(&self.docs);
+        self.observe_events();
         self.events.after(since)
+    }
+
+    /// [`Session::events`] narrowed by `query`: the kinds and document it names, at most its `limit` entries.
+    pub fn events_filtered(&mut self, query: &events::ListQuery) -> events::EventPage {
+        self.events.observe(&self.docs);
+        self.events.after_filtered(query)
     }
 
     /// Empties the event log and returns how many entries it held; sequence numbers keep counting.
@@ -842,6 +1025,23 @@ impl Session {
     /// log. The text is cut at [`events::MAX_EVENT_TEXT`] bytes.
     pub fn record_error(&mut self, message: &str) {
         self.events.error(message);
+    }
+
+    /// Records what a host saw happen outside the commands (the active tool, the edit selection) in the event log.
+    /// `data` must be a JSON object; its top-level texts are cut at [`events::MAX_EVENT_TEXT`] bytes.
+    pub fn record_host_event(&mut self, kind: events::HostEvent, data: Value) {
+        self.events.host(kind, data);
+    }
+
+    /// The undo memory budget of each document, in bytes ([`UNDO_BYTES`] unless set).
+    pub fn undo_budget(&self) -> usize {
+        self.undo_budget.unwrap_or(UNDO_BYTES)
+    }
+
+    /// Sets the undo memory budget of each document, in bytes, from the next change on. Tests use a
+    /// small one to see steps dropped.
+    pub fn set_undo_budget_for_tests(&mut self, bytes: usize) {
+        self.undo_budget = Some(bytes);
     }
 
     /// Runs the query `id` without writing it to the command log, for views that read engine
@@ -979,7 +1179,9 @@ impl Session {
             return Err(EngineError::Interaction("an interaction cannot begin inside a command".into()));
         }
         let doc = self.doc()?;
-        self.interaction = Some(Interaction { label: label.into(), doc: doc.id, before: doc.font.clone(), revision: doc.revision, last: None });
+        let id = doc.id;
+        self.interaction = Some(Interaction { label: label.into(), doc: id, before: doc.font.clone(), revision: doc.revision, last: None });
+        self.events.interaction("begun", label, id, serde_json::Map::new());
         Ok(())
     }
 
@@ -997,8 +1199,8 @@ impl Session {
     /// without history or journal. A preview that fails changes nothing: the previous one stays
     /// shown. Undo, redo and commands that open, close or switch documents cannot be previewed.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value> {
-        let (doc_id, before) = match &self.interaction {
-            Some(i) => (i.doc, i.before.clone()),
+        let (doc_id, before, label) = match &self.interaction {
+            Some(i) => (i.doc, i.before.clone(), i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
@@ -1007,7 +1209,7 @@ impl Session {
         }
         let i = self.interaction_doc(doc_id)?;
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
-        let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before), doc.revision);
+        let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
@@ -1023,9 +1225,14 @@ impl Session {
         match result {
             Ok(value) => {
                 doc.revision = if Arc::ptr_eq(&doc.font, &shown) { shown_revision } else { next_revision() };
+                let changed = changes::between(&before, &doc.font);
                 if let Some(it) = &mut self.interaction {
                     it.last = Some((id.to_string(), params.clone()));
                 }
+                let mut fields = serde_json::Map::new();
+                fields.insert("command".into(), json!(id));
+                fields.insert("changes".into(), changed.to_json());
+                self.events.interaction("previewed", &label, doc_id, fields);
                 Ok(value)
             }
             Err(e) => {
@@ -1042,11 +1249,27 @@ impl Session {
     /// A commit that changed the font, or failed, goes into the event log as its last previewed command.
     pub fn commit(&mut self) -> Result<bool> {
         let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
+        let before: Vec<(u64, Arc<Font>)> = self.interaction.as_ref().map(|it| vec![(it.doc, it.before.clone())]).unwrap_or_default();
+        let ending = self.interaction.as_ref().map(|it| (it.label.clone(), it.doc));
         let result = self.commit_interaction();
-        if let Some(id) = last
+        if let Some(id) = &last
             && !matches!(result, Ok(false))
         {
-            self.log_command(&id, result.as_ref().map(drop).map_err(ToString::to_string));
+            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string), &before);
+        }
+        if let Some((label, doc)) = ending {
+            let mut fields = serde_json::Map::new();
+            match &result {
+                Ok(changed) => {
+                    fields.insert("command".into(), json!(last));
+                    fields.insert("changed".into(), json!(changed));
+                    self.events.interaction("committed", &label, doc, fields);
+                }
+                Err(e) => {
+                    fields.insert("error".into(), json!(e.to_string()));
+                    self.events.interaction("cancelled", &label, doc, fields);
+                }
+            }
         }
         result
     }
@@ -1055,6 +1278,7 @@ impl Session {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         let Some(i) = self.position_of(it.doc) else { return Ok(false) };
         let stamp = self.stamp();
+        let budget = self.undo_budget();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
@@ -1074,7 +1298,9 @@ impl Session {
                 return Err(e);
             }
         }
-        push_undo(doc, it.label, it.before, it.revision);
+        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, budget) {
+            self.events.error(&dropped);
+        }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.
@@ -1092,6 +1318,7 @@ impl Session {
     /// was when the interaction began.
     pub fn cancel(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
+        self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
         if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
             && !Arc::ptr_eq(&doc.font, &it.before)
         {
@@ -1113,7 +1340,9 @@ impl Session {
         }
     }
 
-    /// A summary of the session for agents: `document.inspect` on the control channel and MCP.
+    /// A summary of the session for agents and UIs: `document.inspect` on the control channel and MCP. A document's
+    /// `id` is the `document` its events carry; `interaction` is the running one (`Session::begin`), and `projects`
+    /// lists the open projects as `project.list` does.
     pub fn inspect(&self) -> Value {
         let docs: Vec<Value> = self
             .docs
@@ -1122,6 +1351,7 @@ impl Session {
             .map(|(i, d)| {
                 json!({
                     "index": i,
+                    "id": d.id,
                     "active": self.active == Some(i),
                     "title": d.title,
                     "path": d.path.as_ref().map(|p| p.to_string_lossy()),
@@ -1130,11 +1360,26 @@ impl Session {
                     "familyName": d.font.family_name,
                     "glyphs": d.font.glyphs.len(),
                     "masters": d.font.masters.iter().map(|m| json!({"id": m.id, "name": m.name})).collect::<Vec<_>>(),
-                    "undo": d.history.undo.iter().map(|h| h.label.as_ref()).collect::<Vec<_>>(),
-                    "redo": d.history.redo.iter().map(|h| h.label.as_ref()).collect::<Vec<_>>(),
+                    "undo": newest_labels(&d.history.undo),
+                    "redo": newest_labels(&d.history.redo),
+                    "undoCount": d.history.undo.len(),
+                    "redoCount": d.history.redo.len(),
+                    "canUndo": !d.history.undo.is_empty(),
+                    "canRedo": !d.history.redo.is_empty(),
+                    "viewOnly": d.view_only(),
+                    "format": format_name(d.file_format()),
+                    "face": d.collection_face(),
                 })
             })
             .collect();
-        json!({ "documents": docs, "active": self.active })
+        let interaction = self.interaction.as_ref().map(|i| json!({"label": i.label.as_ref(), "document": i.doc}));
+        let projects: Vec<Value> = self.projects().iter().map(|p| p.summary()).collect();
+        json!({
+            "documents": docs,
+            "active": self.active,
+            "interaction": interaction,
+            "projects": projects,
+            "activeProject": self.active_project().map(|p| p.id),
+        })
     }
 }

@@ -331,7 +331,8 @@ impl Menu<'_> {
             .map(|(choice, checked)| {
                 let mut params = base.as_object().cloned().unwrap_or_default();
                 params.insert("stem".into(), json!(choice.param()));
-                json!({"value": choice.param(), "label": choice.label(), "checked": checked, "params": params})
+                let steps = [super::step(SET_STEM_REFERENCE, Value::Object(params.clone()))];
+                json!({"value": choice.param(), "label": choice.label(), "checked": checked, "params": params, "steps": steps})
             })
             .collect()
     }
@@ -389,8 +390,9 @@ impl Menu<'_> {
     pub(super) fn instructor_section(&self) -> Option<Value> {
         let state = self.extras.instructor.as_ref()?;
         let item = |command: &str, label: &str, checked: Option<bool>, runs: Option<&str>, params: Value| {
-            let mut m = super::entry(command, label, &Ok(()), checked, params);
+            let mut m = super::entry(command, label, &Ok(()), checked, params.clone());
             m.insert("visible".into(), json!(true));
+            m.insert("steps".into(), json!([super::step(runs.unwrap_or(command), params.clone())]));
             if let Some(runs) = runs {
                 m.insert("runs".into(), json!(runs));
             }
@@ -437,7 +439,8 @@ impl Menu<'_> {
                         Value::Object(m)
                     })
                     .collect();
-                json!({"value": kind.as_str(), "label": label(kind), "checked": shared == Some(kind), "params": runs})
+                let steps = super::one_transaction(runs.iter().map(|r| super::step(INTERPOLATION, r.clone())).collect(), "Interpolation");
+                json!({"value": kind.as_str(), "label": label(kind), "checked": shared == Some(kind), "params": runs, "steps": steps})
             })
             .collect();
         let check = crate::find_command(INTERPOLATION).map_or(Ok(()), |spec| (spec.enabled)(self.session));

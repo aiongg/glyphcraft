@@ -11,8 +11,14 @@
 //! As in fontc (`fontbe` `avar.rs`, Apache-2.0), an axis whose points all map to themselves at
 //! F2Dot14 precision writes the required (−1, −1), (0, 0), (1, 1) map.
 
-use glyphcraft_interp::Designspace;
+use glyphcraft_geom::variation::VariationModel;
+use glyphcraft_interp::{Designspace, Location};
+use glyphcraft_model::plist::{Num, Value as PValue};
+use glyphcraft_model::{Font, MAX_COORDINATE, fc_keys};
+use write_fonts::NullableOffsetMarker;
 use write_fonts::tables::avar::{Avar, AxisValueMap, SegmentMaps};
+use write_fonts::tables::variations::ivs_builder::VariationStoreBuilder;
+use write_fonts::tables::variations::{DeltaSetIndexMap, ItemVariationStore, RegionAxisCoordinates, VariationRegion};
 use write_fonts::types::F2Dot14;
 
 use super::VarAxes;
@@ -20,6 +26,10 @@ use crate::CompileError;
 
 /// The most points of one segment map (the map's own limit, plus the three required points).
 pub const MAX_SEGMENT_POINTS: usize = glyphcraft_interp::error::MAX_MAPPING_POINTS + 3;
+/// Most cross-axis mappings written (the engine's and the tables crate's limit).
+pub const MAX_CROSS_AXIS_MAPPINGS: usize = 1_024;
+/// The index map entry of an axis without deltas.
+const NO_VARIATION_INDEX: u32 = 0xFFFF_FFFF;
 
 fn avar_error(message: String) -> CompileError {
     CompileError::Table { table: "avar", message }
@@ -98,6 +108,146 @@ pub fn build_avar(axes: &VarAxes) -> Result<Option<Avar>, CompileError> {
         maps.push(SegmentMaps::new(values));
     }
     Ok(any.then(|| Avar::new(maps)))
+}
+
+/// One cross-axis mapping in normalized coordinates (after the segment maps), one slot per
+/// designspace axis: `None` for an axis the side does not name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NormalizedMapping {
+    pub input: Vec<Option<f64>>,
+    pub output: Vec<Option<f64>>,
+}
+
+/// The font's cross-axis mappings ([`fc_keys::CROSS_AXIS_MAPPINGS`]) normalized through
+/// `designspace`, read as the engine's `font.setCrossAxisMappings` stores them: entries that are
+/// malformed, name none of the font's axes on a side, or come past
+/// [`MAX_CROSS_AXIS_MAPPINGS`] are skipped. A mapping that names an axis the designspace leaves
+/// out (a variable font setting dropped it) is left out with a note. Values beyond an axis range
+/// are clamped to it, as fontTools' `_add_avar` normalizes them.
+pub fn cross_axis_mappings(font: &Font, designspace: &Designspace, notes: &mut Vec<String>) -> Vec<NormalizedMapping> {
+    let Some(list) =
+        font.info.user_data.get(fc_keys::CROSS_AXIS_MAPPINGS).and_then(PValue::as_dict).and_then(|d| d.get("mappings")).and_then(PValue::as_array)
+    else {
+        return Vec::new();
+    };
+    let Some(filler) = designspace.origin().map(|o| o.location.clone()) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut dropped = 0usize;
+    for item in list.items.iter().take(MAX_CROSS_AXIS_MAPPINGS) {
+        let Some(d) = item.as_dict() else { continue };
+        let side = |key: &str| normalized_side(font, designspace, &filler, d.get(key));
+        match (side("input"), side("output")) {
+            (Ok(Some(input)), Ok(Some(output))) => out.push(NormalizedMapping { input, output }),
+            (Err(()), _) | (_, Err(())) => dropped += 1,
+            _ => {}
+        }
+    }
+    if dropped > 0 {
+        notes.push(format!("{dropped} cross-axis mapping(s) name an axis this variable font leaves out; avar is written without them"));
+    }
+    out
+}
+
+/// One side of a stored cross-axis mapping, normalized. `Ok(None)` for a side that is malformed
+/// or names none of the font's axes; `Err(())` when it names a font axis `designspace` lacks.
+fn normalized_side(font: &Font, designspace: &Designspace, filler: &Location, side: Option<&PValue>) -> Result<Option<Vec<Option<f64>>>, ()> {
+    let Some(side) = side.and_then(PValue::as_dict) else { return Ok(None) };
+    let mut out: Vec<Option<f64>> = vec![None; designspace.axes().len()];
+    let mut any = false;
+    for (font_axis, axis) in font.axes.iter().enumerate() {
+        let Some(value) = side.get(axis.tag.as_str()) else { continue };
+        let Some(v) = value.as_num().map(Num::as_f64).filter(|v| v.is_finite() && v.abs() <= MAX_COORDINATE) else { return Ok(None) };
+        let Some(k) = designspace.axes().iter().position(|a| a.font_axis == font_axis) else { return Err(()) };
+        let mut location = filler.clone();
+        let Some(slot) = location.0.get_mut(k) else { return Ok(None) };
+        *slot = v;
+        let Some(n) = designspace.to_normalized(&location).ok().and_then(|n| n.0.get(k).copied()) else { return Ok(None) };
+        if let Some(slot) = out.get_mut(k) {
+            *slot = Some(n.clamp(-1.0, 1.0));
+            any = true;
+        }
+    }
+    Ok(any.then_some(out))
+}
+
+/// [`build_avar`] with the cross-axis mappings added as `avar` version 2: a variation store and
+/// its index map, with identity segment maps when every axis's own map is the identity. Without
+/// mappings it is [`build_avar`].
+pub fn build_avar_with(axes: &VarAxes, mappings: &[NormalizedMapping]) -> Result<Option<Avar>, CompileError> {
+    let avar = build_avar(axes)?;
+    if mappings.is_empty() {
+        return Ok(avar);
+    }
+    let mut avar = avar.unwrap_or_else(|| Avar::new(axes.axes.iter().map(|_| identity_map()).collect()));
+    let (store, map) = cross_axis_store(axes.axes.len(), mappings)?;
+    avar.axis_index_map = NullableOffsetMarker::new(Some(map));
+    avar.var_store = NullableOffsetMarker::new(Some(store));
+    Ok(Some(avar))
+}
+
+/// fontTools' `floatToFixed(v, 14)` as a number of F2Dot14 units, saturated to the type's range.
+fn f2_units(v: f64) -> f64 {
+    crate::ot_round(v * 16384.0).clamp(f64::from(i16::MIN), f64::from(i16::MAX))
+}
+
+/// The variation store and index map of the cross-axis mappings, following fontTools'
+/// `varLib._add_avar`: deltas of `output − input` per axis at each normalized input location,
+/// with the default location added when no mapping starts there. The same computation as the
+/// tables crate's `avar` builder, on coordinates already normalized.
+fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result<(ItemVariationStore, DeltaSetIndexMap), CompileError> {
+    if mappings.len() > MAX_CROSS_AXIS_MAPPINGS {
+        return Err(avar_error(format!("{} cross-axis mappings are more than the {MAX_CROSS_AXIS_MAPPINGS} written", mappings.len())));
+    }
+    let count = u16::try_from(axis_count).map_err(|_| avar_error(format!("{axis_count} axes are more than the table holds")))?;
+    let fit = |side: &[Option<f64>]| -> Vec<Option<f64>> { (0..axis_count).map(|i| side.get(i).copied().flatten()).collect() };
+    let mut inputs: Vec<Vec<Option<f64>>> = Vec::with_capacity(mappings.len() + 1);
+    let mut outputs: Vec<Vec<Option<f64>>> = Vec::with_capacity(mappings.len() + 1);
+    for m in mappings {
+        if m.input.iter().chain(&m.output).flatten().any(|v| !v.is_finite()) {
+            return Err(avar_error("a cross-axis mapping has a value that is not a finite number".into()));
+        }
+        inputs.push(fit(&m.input));
+        outputs.push(fit(&m.output));
+    }
+    if !inputs.iter().any(|loc| loc.iter().all(|v| v.is_none_or(|v| v == 0.0))) {
+        inputs.insert(0, vec![None; axis_count]);
+        outputs.insert(0, vec![None; axis_count]);
+    }
+    let locations: Vec<Vec<f64>> = inputs.iter().map(|loc| loc.iter().map(|v| v.unwrap_or(0.0)).collect()).collect();
+    let model = VariationModel::new(&locations, false).map_err(|e| avar_error(format!("the cross-axis mappings: {e}")))?;
+    // One row of master values per mapping, one column per axis, in F2Dot14 units.
+    let masters: Vec<Vec<f64>> = inputs
+        .iter()
+        .zip(&outputs)
+        .map(|(vi, vo)| vi.iter().zip(vo).map(|(i, o)| o.map_or(0.0, |o| f2_units(o - i.unwrap_or(0.0)))).collect())
+        .collect();
+    let deltas = model.deltas(&masters).map_err(|e| avar_error(format!("the cross-axis mappings: {e}")))?;
+    let regions = model.regions();
+    if regions.len() != deltas.len() {
+        return Err(avar_error("the variation model of the cross-axis mappings gives no regions".into()));
+    }
+    let units = |v: f64| F2Dot14::from_bits(f2_units(v) as i16);
+    let mut builder = VariationStoreBuilder::new(count);
+    let mut ids = Vec::with_capacity(axis_count);
+    for a in 0..axis_count {
+        let row: Vec<(VariationRegion, i32)> = regions
+            .iter()
+            .zip(&deltas)
+            .skip(1)
+            .map(|(region, d)| {
+                let coords = region.0.iter().map(|r| RegionAxisCoordinates::new(units(r.start), units(r.peak), units(r.end))).collect();
+                let delta = crate::ot_round(d.get(a).copied().unwrap_or(0.0)).clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+                (VariationRegion::new(coords), delta)
+            })
+            .collect();
+        ids.push(builder.add_deltas(row));
+    }
+    let (store, remap) = builder.build();
+    let map: DeltaSetIndexMap = ids
+        .into_iter()
+        .map(|id| remap.get(id).map_or(NO_VARIATION_INDEX, |v| (u32::from(v.delta_set_outer_index) << 16) | u32::from(v.delta_set_inner_index)))
+        .collect();
+    Ok((store, map))
 }
 
 #[cfg(test)]

@@ -10,10 +10,10 @@ label = "Undo"
 menu = ["Edit"]
 shortcut = "Cmd+Z"
 kind = "engine"
-params = "{} → {undone: label, revision}"
+params = "{document?: id, steps?: 1..1000 = 1} → {undone: label | [labels], revision}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Reverts the last change of the active document and moves it to the redo list. GlyphCraft keeps one history per document; the reference keeps one per glyph, with font-level changes outside it (docs/spec/00-open-decisions.md, D4)."
+summary = "Reverts the last change of the active document, or of the document whose id `document` gives, and moves it to the redo list. `steps` undoes several steps in one call with one new revision; asking for more steps than are kept changes nothing. Enablement follows the active document. GlyphCraft keeps one history per document; the reference keeps one per glyph, with font-level changes outside it (docs/spec/00-open-decisions.md, D4)."
 ref = "platform convention"
 status = "memory"
 guesses = [
@@ -26,14 +26,60 @@ label = "Redo"
 menu = ["Edit"]
 shortcut = "Cmd+Shift+Z"
 kind = "engine"
-params = "{} → {redone: label, revision}"
+params = "{document?: id, steps?: 1..1000 = 1} → {redone: label | [labels], revision}"
 area = "ui-chrome"
 milestone = "M0"
-summary = "Reapplies the change last undone. Any new change empties the redo list."
+summary = "Reapplies the change last undone, in the active document or the one whose id `document` gives; `steps` redoes several in one call. Any new change empties the redo list."
 ref = "platform convention"
 status = "memory"
 guesses = [
   "The menu label and Cmd+Shift+Z are recalled from the reference, not read in a source.",
+]
+
+[[command]]
+id = "edit.history"
+label = "Undo History"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Lists a document's undo steps newest first and its redo steps next first, at most `limit` each (capped at 1,000), with each step's revision, whether it holds the font as last saved, and `changes`: the font's areas and at most 50 glyph names the step's change touched (for a redo step, what redoing it changes). `savedAt` says where the saved state is: `current`, `undo:N`, `redo:N` or null. For a history panel in a new UI and for agents."
+ref = "platform convention"
+status = "inferred"
+guesses = [
+  "The reference shows no history list; the query, its label and its fields are ours.",
+  "`undone` and `redone` stay a string for one step and become an array for several, so existing callers keep working.",
+]
+
+[[behavior]]
+id = "edit.undoMemoryBudget"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Besides the 10,000-step limit, each document's undo and redo steps share a memory budget of 1 GiB, counted as the glyphs each step holds that the font replacing it does not share plus 4 KiB per step. A change that takes the history past the budget drops redo steps first, then the oldest undo steps, never the newest, and the event log gets one error entry saying how many were dropped."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+guesses = [
+  "The 1 GiB budget and the size estimate per glyph (48 bytes per node, 64 per shape, 256 for the rest) are ours; the estimate bounds the worst case and is not a measurement.",
+]
+
+[[command]]
+id = "document.changesSince"
+label = "Changes Since Revision"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{document?: id, revision: number} → {document, from, to, changes: {areas, glyphs, glyphsTruncated?, glyphOrder?} | null, reason?}"
+area = "automation"
+milestone = "M0"
+summary = "Says what differs between the font a document had at `revision` (the current font, or one an undo or redo step keeps) and its current font: the areas and at most 1,000 glyph names. A revision the history no longer holds gives `changes: null` with a reason, so a UI or agent reloads everything. For cache invalidation by a new UI and for agents."
+ref = "GlyphCraft design (docs/control-protocol.md)"
+status = "inferred"
+own = true
+guesses = [
+  "A revision no longer in the history is answered with `changes: null`, not an error, so a caller can fall back to a full reload without error handling.",
 ]
 
 [[command]]
@@ -42,7 +88,7 @@ label = "Cut"
 menu = ["Edit"]
 shortcut = "Cmd+X"
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} → {json: string, svg: string, selection}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} → {json: string, svg: string, glif?: string, selection}"
 area = "drawing"
 milestone = "M3"
 summary = "Copies the targeted points, shapes, anchors and guides (edit.copy) and then deletes them (edit.delete), as one undo step. Font View cuts whole glyphs and text mode cuts text (M4, M5). The handbook names Cut in the Edit menu; the data it returns is our design (clipboard format)."
@@ -58,15 +104,16 @@ label = "Copy"
 menu = ["Edit"]
 shortcut = "Cmd+C"
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} → {json: string, svg: string, skipped?: count}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} → {json: string, svg: string, glif?: string, skipped?: count}"
 area = "drawing"
 milestone = "M3"
-summary = "Returns the targeted points, shapes, anchors and guides as our JSON fragment (clipboard format) and as an SVG path for other apps. A partly selected path is copied as open paths made of its selected segments; without targets the whole layer side is copied. The engine never touches the system clipboard. The handbook names copy and paste as the alternative to Option-drag; the flavours are our design."
+summary = "Returns the targeted points, shapes, anchors and guides as our JSON fragment (clipboard format), as an SVG path for other apps and as a GLIF document (format 2) for other font editors (clipboard.otherEditors). A partly selected path is copied as open paths made of its selected segments; without targets the whole layer side is copied. The engine never touches the system clipboard. The handbook names copy and paste as the alternative to Option-drag; the flavours are our design."
 ref = "Edit View › Duplicating Paths; Import & Export › Vector Drawing Applications"
 status = "inferred"
 notes = "Shell (M3.8): Cmd+C and Edit › Copy in Edit View run this on the selection and put the `json` text on the system clipboard. egui hands the platform one text per copy, so the SVG flavour reaches other apps only through this command's result. Cmd+X and Edit › Cut do the same with edit.cut. In Font View, Cmd+C and Edit › Copy run it with the selected glyphs as `glyphs` and the master shown as `master`, and put the copied glyphs on the system clipboard; Cut does nothing there. Nothing is copied while a text field has the keyboard or a dialog is open."
 guesses = [
   "The clipboard text is our JSON format with an SVG flavour; what the reference puts on the clipboard is not documented.",
+  "The GLIF flavour holds the copied outlines, components, anchors and local guides in a layer as wide as the copied one, under the glyph's name, without code points; which text the reference writes for a copied glyph is not documented.",
 ]
 
 [[command]]
@@ -75,13 +122,13 @@ label = "Copy Attributes"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index]} → {text: string, kind: path|node}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], tags?: bool} → {text: string, kind: path|node|tags, tags?: [string]}"
 area = "drawing"
 milestone = "M3"
 summary = "Copies how the selected path is drawn (stroke, fill, colours, gradient, shadows, mask), or the type and name of one selected node, for Paste Attributes. The text goes on the system clipboard."
 ref = "Release notes 4.1 (4100), builds 3820 and 3824"
 status = "docs"
-notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html): path and node attributes can be copied and pasted (build 3824), and the Shape sidebar has Copy and Paste Attributes (build 3820). Built in M3.57 (`crates/engine/src/cmd/attributes_clipboard.rs`); the same note's copying of glyph tags is not built."
+notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html): path and node attributes can be copied and pasted (build 3824), and the Shape sidebar has Copy and Paste Attributes (build 3820). Built in M3.57 (`crates/engine/src/cmd/attributes_clipboard.rs`). With `tags: true` the command copies a glyph's tags (kind `tags`); edit.pasteAttributes adds them to the glyphs named in `glyphs`."
 guesses = [
   "The attributes are the stroke's width, height, position, join, caps and cap axis, the fill flag, the fill and stroke colours, gradient, shadows and mask of a path, and the type and name of a node; no source lists them.",
   "The items are in the Edit menu; the release notes name only a sidebar.",
@@ -98,14 +145,15 @@ label = "Paste Attributes"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], text: string} → {glyph, kind: path|node, changed: count, selection}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string} → {glyph, kind: path|node|tags, changed: count, selection}"
 area = "drawing"
 milestone = "M3"
 summary = "Gives the attributes copied with Copy Attributes to every selected path, or the copied node's type and name to every selected on-curve node, as one undo step. No point moves."
 ref = "Release notes 4.1 (4100), builds 3820 and 3824"
 status = "docs"
-notes = "See edit.copyAttributes. The window reads the system clipboard as Paste does; the text is checked before anything changes."
+notes = "See edit.copyAttributes. The window reads the system clipboard as Paste does; the text is checked before anything changes. Copied glyph tags go to the glyphs in `glyphs` (Font View's selection) and are added to the tags those glyphs have."
 guesses = [
+  "Pasted glyph tags are added to the target glyphs' own tags, none are taken away; no source says whether the reference adds or replaces.",
   "Pasting replaces: a path without a stroke takes the target's stroke away. Colours, gradient and shadows arrive on full-colour layers only.",
   "A pasted node type changes the type alone, as Toggle Node Type with Option does; a node copied without a name leaves the target's name.",
 ]
@@ -116,17 +164,17 @@ label = "Paste"
 menu = ["Edit"]
 shortcut = "Cmd+V"
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, json?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]]} → {pasted: count, flavour: json|svg|pdf, outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: string, selection}"
+params = "{glyph: name, layer?: id, side?: foreground|background, json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]]} → {pasted: count, flavour: json|glif|glyphsText|svg|pdf, glyphs?: [names], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: string, selection}"
 area = "drawing"
 milestone = "M3"
-summary = "Inserts a JSON fragment, SVG or PDF into the layer at the original coordinates (or at `at`), rounds them to the grid (paste.roundsToGrid) and reports when the result lies far outside the glyph box (paste.outOfBoundsCorrection): more than half an em outside it, with the move that brings the box's bottom left to the origin as the suggested correction (our choices; the handbook gives neither). Paste Special and Paste After are separate commands (edit.pasteSpecial, edit.pasteAfter). The handbook names Edit › Paste for outlines from vector apps (paste.vectorOutlines); the flavours are our design."
+summary = "Inserts a JSON fragment, GLIF or `.glyphs` glyph text (clipboard.otherEditors), SVG or PDF into the layer at the original coordinates (or at `at`), rounds them to the grid (paste.roundsToGrid) and reports when the result lies far outside the glyph box (paste.outOfBoundsCorrection): more than half an em outside it, with the move that brings the box's bottom left to the origin as the suggested correction (our choices; the handbook gives neither). Paste Special and Paste After are separate commands (edit.pasteSpecial, edit.pasteAfter). The handbook names Edit › Paste for outlines from vector apps (paste.vectorOutlines); the flavours are our design."
 ref = "Edit View › Duplicating Paths; Import & Export › Vector Drawing Applications"
 status = "inferred"
 notes = "Shell (M3.8): Cmd+V in Edit View runs this with the system clipboard's text as `text` on the edited layer, as the person's run, so dialog.pastedOutlineBounds can follow. Edit › Paste asks the platform for the clipboard text first. In Font View, Cmd+V runs it with the clipboard text when that text holds copied glyphs (from this document or another); other text is not pasted there, and the status bar says why. Clipboard text over 16 MiB is refused with a message. `pdf` is a drawing app's PDF clipboard data as base64, read by `glyphcraft-io-pdf` (first page, outlines only, a stroked path's line width kept as its stroke width); over 64 MiB it is refused with a message, and io-pdf's own limits refuse hostile files. On the canvas the desktop window reads the system clipboard's PDF (`ClipboardFlavours` in `crates/ui/src/app/clipboard.rs`; the desktop app reads it in `apps/glyphcraft/src/clipboard/`, through the system clipboard's own interface on Windows and macOS, and through `wl-paste` or `xclip` on Linux and BSD) and passes it as `pdf` when the clipboard's text is neither our fragment nor SVG, and when Edit › Paste or the paste key finds no text. The read runs off the window's thread; a later frame pastes into the glyph that was edited when the read started, or pastes the text when the clipboard holds no PDF. Paste Special and Font View never read the PDF. The browser has no reader and pastes text only."
 guesses = [
   "Paste reads our JSON clipboard format, SVG or PDF; which other clipboard data the reference accepts is not documented.",
   "A pasted PDF keeps one font unit per point with its page's bottom-left corner on the glyph's origin, as a pasted SVG keeps its own coordinates; pasting a PDF of known geometry from a drawing app into the reference would settle it.",
-  "When several flavours are given, JSON is read first, then SVG, then PDF, and one that cannot be read gives way to the next; which flavour the reference prefers when a drawing app offers both SVG and PDF is not documented.",
+  "When several flavours are given, JSON is read first, then GLIF, `.glyphs` text, SVG and PDF, and one that cannot be read gives way to the next; which flavour the reference prefers when a drawing app offers both SVG and PDF is not documented.",
   "The desktop shell passes the clipboard's PDF only when its text cannot be pasted, so readable text wins over a PDF; copying a shape from a drawing app that offers both and pasting it into the reference would settle it.",
   "A paste made while the clipboard's PDF is still being read for the previous one is dropped with a message in the status bar; pasting twice quickly from a drawing app into the reference would settle what it does.",
 ]
@@ -137,13 +185,13 @@ label = "Close"
 menu = ["File"]
 shortcut = "Cmd+W"
 kind = "engine"
-params = "{discard?: bool} → {closed: title}"
+params = "{discard?: bool | [document id]} → {closed: title}"
 area = "ui-chrome"
 milestone = "M0"
 summary = "Closes the active document. With unsaved changes the app asks Save, Don't Save or Cancel; headless, the command fails unless discard is true. With the user setting Use Versions on and a file for the document, closing saves it first without asking (`user.versionsAutosaveOnClose`)."
 ref = "platform convention"
 status = "memory"
-notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true."
+notes = "Window (M14.3): File › Close, Cmd+W and `ui.menu.invoke` on a modified document open window.closePrompt for it instead of failing. Save writes it (with the save chooser when it has no file) and closes it; Don't Save closes it with discard; Cancel, a cancelled chooser or a failed save keep it open. Run as a command (`engine.execute`, MCP, the CLI) it keeps refusing unsaved changes unless discard is true or a list naming the document (`app.closePlan` lists what to ask about)."
 guesses = [
   "The Save, Don't Save and Cancel question and Cmd+W are recalled from the reference, not read in a source.",
 ]
@@ -301,10 +349,10 @@ label = "Inspect Documents"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{} → {documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo}], active}"
+params = "{} → {documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, canUndo, canRedo, viewOnly, format, face, undoCount, redoCount}], active, interaction, projects, activeProject}"
 area = "automation"
 milestone = "M0"
-summary = "Summarises the open documents. `revision` grows with every change, so an agent can tell whether a document changed since it last looked, whoever changed it."
+summary = "Summarises the open documents. `revision` grows with every change, so an agent can tell whether a document changed since it last looked, whoever changed it. Each document's `id` is the one its events carry; the reply also names the running interaction and the open projects, so a UI can draw its document list from one call. `undo` and `redo` list at most the newest 100 labels, oldest first; `undoCount` and `redoCount` give the full lengths, and `edit.history` lists more."
 ref = "GlyphCraft design (docs/control-protocol.md)"
 status = "inferred"
 own = true
@@ -602,6 +650,56 @@ ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 
+[[command]]
+id = "dialog.describe"
+label = "Describe Dialog"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {…}, glyphs?: [names], master?: id} → {id, title, command, mode, buttons, message?, third?, actions, tabs?, fields: [{key, label, kind, min?, max?, step?, choices?: [{value, label}], default, doc, group?, sameAs?, lockedWith?, links?, custom?, readOnly?}], values, targets, needsDestination, needsTargets} | null"
+area = "ui-chrome"
+milestone = "M3"
+summary = "What a dialog shows, as data, without opening it: its fields with their kinds, ranges, choices, groups and locks, the values it opens with (defaults read from the font, such as half the units per em for a width, or the first master), its buttons, actions and tabs, and the given parameters that say what it acts on. A dialog is named by its id, by the command whose menu item opens it, or by a command's result that asks a follow-up question (`after`); a result that asks nothing gives null, and so does Export All's command while every open document has an export folder of its own (it runs without asking). What a window supplies is given: the selection as `glyphs` or in `params`, the current master as `master`. Filters with parameters get their fields from filter.list. Fields of a kind the UI draws itself (a rule tree) carry `custom` with that kind's id."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+guesses = [
+  "Dialog ids are ours; several dialogs share one when they are one inventory row (Find and Replace Outline, Primitive Measurements, the filter editors), and the id finds the first.",
+  "Without a strike named, Strike Properties and Set Bitmap Width open on the font's first strike; the window gives the strike its Bitmap Glyph Editor shows.",
+]
+
+[[command]]
+id = "dialog.check"
+label = "Check Dialog Values"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{dialog? | command? | after?, tab?, params?, glyphs?, master?, values: {key: value}, changed?: key} → {ok, errors: [{key: key | null, text}], values}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "Checks values typed into a dialog's fields against each field's kind and range and the dialog's rules across fields, and brings linked fields in step (a closed lock copies one field into the others). Values not given keep what the dialog opens with; a value that does not fit is listed in `errors` and keeps the opening value. Number fields take typed text. A previewing dialog with nothing to act on gives an error of its own (key null)."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+guesses = [
+  "Transformations refuses a scale of 0 %, which flattens the outline onto a line; the command itself takes it.",
+  "Typed text in a number field is plain decimal notation; arithmetic such as `100+20` is read only by the window's fields.",
+]
+
+[[command]]
+id = "dialog.params"
+label = "Dialog Command"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{dialog? | command? | after?, tab?, params?, glyphs?, master?, values?, changed?, button?: \"ok\" | third button id, also?: [{targets}]} → {command, params}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "The command run a dialog's OK makes from its values: the targets plus the field values shaped into the command's parameters (Transformations leaves out a move of 0 and a scale of 100 %), with empty file and folder fields left out. A third button answers its field with its own value. With more sets of targets (`also`) it is one command.batch that runs the command on each as one undo step. A value that does not fit refuses with its message, and nothing is returned to run."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+
 [[behavior]]
 id = "dialog.livePreview"
 area = "ui-chrome"
@@ -631,14 +729,314 @@ label = "Get Command Availability"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{ids?: [id], view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id]} → {commands: [{id, enabled, reason?}]}"
+params = "{ids?: [id], view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id]} → {commands: [{id, enabled, reason?}], switches: [{id, checked?}]}"
 area = "ui-chrome"
 milestone = "M3"
-summary = "Which commands the menu bar greys out, as a query. A command is disabled when its own enabled rule refuses, else when it takes targets and the chosen ones do not supply them: no glyph chosen gives `<label>: select a glyph first`; with glyphs selected in Font View a command on nodes, paths or anchors gives `edit a glyph and select nodes first` and one on a single layer `edit a glyph first`; in the edit view a command whose objects are not selected gives `select nodes first`. The reasons are the ones a menu row shows as its tooltip and `ui.menu.list` gives as `disabled_reason`. Without `ids` it lists every command with a menu row."
+summary = "Which commands the menu bar greys out, as a query. A command is disabled when its own enabled rule refuses, else when it takes targets and the chosen ones do not supply them: no glyph chosen gives `<label>: select a glyph first`; with glyphs selected in Font View a command on nodes, paths or anchors gives `edit a glyph and select nodes first` and one on a single layer `edit a glyph first`; in the edit view a command whose objects are not selected gives `select nodes first`. The reasons are the ones a menu row shows as its tooltip and `ui.menu.list` gives as `disabled_reason`. Without `ids` it lists every command with a menu row. `switches` lists the menu commands that flip an on/off switch (their rows show a check mark while it is on), with `checked` where the engine holds the state (Power Nudge, a user setting); the view switches' state is the window's."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 guesses = [
   "Rules that read the drawing itself (Connect Nodes needs two open ends, Close Open Paths an open path) are not part of it; the answer depends on the targets named, not on the outlines.",
   "The query answers for the active document; naming a document to ask about is not supported.",
+]
+
+[[command]]
+id = "menus.bar"
+label = "Get Menu Bar"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id], dynamic?: {reporters?, strike?, magnification?}} → {menus: [{title, rows: [{command, label, path, shortcut, enabled, disabledReason?, params?, tooltip?, checked?, edited?, alternate?: {command, label, shortcut, enabled, disabledReason?}} | {separator: true, path}]}]}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in registry order, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. The window's view commands are its own and not listed."
+ref = "GlyphCraft design (decision 0004, item 6)"
+status = "inferred"
+own = true
+guesses = [
+  "The Window menu lists 32 documents itself and the rest under More Documents, as the window does; open projects are not listed, since their rows run a window command.",
+  "Menus without rows are left out.",
+  "A greyed row from menus.dynamicRows gives its tooltip as the disabled reason.",
+  "Separators come only before the documents and before Clear Menu, where the window draws them; separators between groups of commands are not part of the command table.",
+]
+
+[[command]]
+id = "files.put"
+label = "Put File in Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string, data?: base64, text?: string, asFolder?: bool} → {path, bytes, folder}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Keeps a file in the memory store at a path, from base64 or UTF-8 text, or marks a folder whose writes stay in memory. Every command that reads a path reads the store first, and a write to a held path stays in memory. The browser build holds every absolute path, so the host puts a file there before file.open; natively only the paths put here are held."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+notes = "Kept by glyphcraft_format::output (the same store the command line uses for standard input and output). Caps: one file at most MAX_BYTES, the store MAX_HELD bytes and MAX_HELD_FILES files."
+guesses = [
+  "The browser host puts a document's files in the store before file.open and reads saved files back with files.get; there is no separate upload or download command.",
+  "A file put at a path shadows a file on disk at the same path until files.remove.",
+]
+
+[[command]]
+id = "files.get"
+label = "Get File from Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string} → {path, bytes, data: base64}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Gives back the bytes held at a path in the memory store as base64: a file put there, or one a save or export wrote there. Refused when nothing is held at the path; the disk is never read."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "files.list"
+label = "List Files in Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{prefix?: string} → {files: [{path, bytes}]}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Lists the files held in the memory store at or under a folder (all of them without one), in path order, with their sizes: what a save of a package or UFO, or a UFO export, wrote there."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "files.remove"
+label = "Remove File from Memory"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string} → {removed}"
+area = "ui-chrome"
+milestone = "M4"
+summary = "Drops a file, or every file under a folder, from the memory store, and ends the holds at or under it, so natively a later write there goes to disk again. In the browser every path stays in the store."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "document.setDisplayStrings"
+label = "Set Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{strings: [string] (at most 256, each at most 64 KB)} → {changed, written}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Replaces the active document's display strings, the texts of its Edit View tabs, which the file stores (a glyph with no character is written `/name`). The window sets them from its open tabs through the same session method before it saves."
+ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
+status = "inferred"
+own = true
+guesses = [
+  "Setting display strings is not an undo step and does not mark an unmodified document modified, as the stored tab texts are view state the reference app saves with the file; the window's edited mark after typing in a tab of the reference app settles it.",
+]
+
+[[command]]
+id = "document.displayStrings"
+label = "Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {strings: [string], written: bool}"
+area = "ui-chrome"
+milestone = "M0"
+summary = "The active document's display strings, and whether saving writes them (false when the Write DisplayStrings parameter is off)."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+
+[[command]]
+id = "commands.resolveTargets"
+label = "Resolve Command Targets"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command, params?, front: fontView|editView|text, glyphs?: [{glyph, layer?} | name], editedGlyph?, master?, layer?, side?, selection?, image?: bool} → {run: {command, params}, batch?: {label, steps}} | {refused}"
+area = "automation"
+milestone = "M3"
+summary = "What a command fired from a menu, a shortcut, a dialog or a panel button acts on, as a query; the caller passes what is in front and what is selected. Font View's selected glyphs act in the current master; the glyphs of a text selection act on the layer each item shows, one step of one command.batch per layer, and only for commands that take glyphs; the edit view gives the edited glyph, its layer and the selected objects. Add Component runs once per glyph; the glyph hint commands take the main master. A filter or macro run gets the glyphs and layers. With nothing chosen a command with targets refuses with `<label>: select a glyph first`; a command on one glyph's parts in Font View refuses with `<label>: edit a glyph first` or `<label>: edit a glyph and select nodes first`. A command fired with parameters runs as it was fired."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "The refusal wording is ours, the one the window shows.",
+  "A text item's layer is passed by the caller; an item that names a layer its glyph lacks acts on the current master.",
+  "From Font View a filter run gets the current master's layer as `layers`, as from the text selection; a macro gets `layers` only from the edit view.",
+  "The canvas hint and Instructor targets (selected hints, instructions) are not part of it; the edit view gives only the selection's object lists.",
+]
+
+[[command]]
+id = "file.pickerRequest"
+label = "Get File Picker Request"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command: id, params?: {…}} → null | {param, mode: open|openMany|save|folder, purpose, title, filters: [{name, extensions}], fileName?, suggestedExtension?, fill: one|each|all}"
+area = "import-export"
+milestone = "M1"
+summary = "The file picker a command needs when it arrives without its path, as a query: the kind of picker, its title, the file types offered, the suggested name and the parameter the chosen path fills. File › Open… asks for several files of every kind Open reads, plus modules and macros, and runs once per file; Save As offers the document's title with the extension of the format it was read or last saved in; Save asks as Save As for a document never saved or read from a compiled font, which it saves as a native file. A command whose path is given, or that needs no file, answers null. Covers file.open, file.openFolder, file.save, file.saveAs, file.importOutlines, file.print with saveAs, project.save, project.linkFont, project.setExportDestination, the Table Viewer's two file commands, plugin.installFromFile, view.filterByEncodingFile, the shortcut import and export, kerning.loadPairList and the Macro Panel's open and save."
+ref = "GlyphCraft design; platform convention (Save of an untitled document asks for a file)"
+status = "inferred"
+own = true
+notes = "A query (H11.file.1); it changes nothing (`crates/engine/src/cmd/file_picker.rs`). It answers what the desktop app's picker table asks; front ends show the picker and run the command again with the answer. `purpose` groups pickers that share a remembered folder."
+guesses = [
+  "Save of a compiled font offers a native file, not a compiled one: Save never writes a compiled font.",
+  "The Link Font and export destination pickers are titled `Link Font` and `Export Destination`; no source names them.",
+]
+
+[[command]]
+id = "file.classifyPath"
+label = "Classify Path"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string} → {opensAs: font|project|extension|macro|image|none, format?, saveFormat?}"
+area = "import-export"
+milestone = "M1"
+summary = "What opening a path does, judged by its name: a font or a project opens as a document, a `.wasm` module or `.fcmacro` macro installs, an image (PNG, JPEG, TIFF, PDF, PSD, SVG) is placed on a glyph, anything else is left alone. Fonts include `.pcf.gz` and `.bdf.gz`, TeX bitmap fonts named by resolution (`cmr10.600pk`), `.sfdir` and `.ufoz`. `format` names the file kind; `saveFormat` the format Save writes the opened font back in, absent where Save asks for a new file. Open, a file dropped on the window and a launch argument use the same answer."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+notes = "A query (H11.file.1) that reads no file (`crates/engine/src/cmd/file_picker.rs`)."
+guesses = [
+  "An SVG path classifies as an image, which a drop places on a glyph; File › Open… with an explicit path still reads it as an SVG font.",
+  "A `.gz` file other than `.pcf.gz` or `.bdf.gz` is left alone rather than opened.",
+]
+
+[[command]]
+id = "app.closePlan"
+label = "Get Close Plan"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{purpose: quit|close, documents?: [id], projects?: [id]} → {ask: [{document, kind: font|project, title, needsPath}], free: [{document, kind}]}"
+area = "ui-chrome"
+milestone = "M14"
+summary = "Which open documents a close or a quit asks about before closing, as a query: the fonts, then the projects, with unsaved changes, in the order they were opened, each saying whether saving needs a file chosen first (never saved, or a format Save cannot write back). Close covers the active font, quit every open font and project, unless the lists name others. The rest close without a question. The caller asks Save, Don't Save or Cancel; `file.close` takes the documents given up in its `discard` list."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "Fonts are asked about before projects, each in the order they were opened, as the window asks.",
+  "Font and project ids are separate numbers, so the plan names each entry's kind and takes the two lists apart.",
+]
+
+[[command]]
+id = "commands.describeResult"
+label = "Describe Command Result"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command: id, params?: object, reply: value} → {notice?: {key, args, text}, selectGlyphs?: [names]}"
+area = "ui-chrome"
+milestone = "M3"
+summary = "What the window says in its status line and selects in Font View after a command ran, as a query on the command's id, parameters and reply. Notices, first match wins: the glyphs Tidy up Paths or Round Coordinates left incompatible across masters (also as steps of a batch); what a command that adds glyphs did (counts of added, replaced, renamed, already there and skipped, the first skip reason, then the first format warning); the glyphs, component bases or Font Info rows a command skipped, each with its reason (at most 20 named, then `…`); Compile's error and warning counts; the entries Update added, changed and removed; the dark palette Generate Dark Palette added; the first format or command warning and how many follow; the locked glyphs of the active font the reply skipped. Each notice carries its catalogue key, the values it is built from, and the English sentence. The glyphs New Glyph, Add Glyphs, Generate Missing Glyphs, Add to Font, Duplicate, Paste of glyphs and Paste Special added become the Font View selection."
+ref = "GlyphCraft design (decision 0004; plan 36 owner decision 5)"
+status = "inferred"
+own = true
+guesses = [
+  "Each notice family has one catalogue key (`glyphcraftNotice.skipped`, `.incompatible`, `.locked`, `.darkPalette`, `.compiled`, `.updated`, `.addedGlyphs`, `.firstWarning`); the window's word keys are reused where a family starts with that word, and the arguments are named values, not positional ones.",
+  "A notice for glyphs added carries the format warning that follows it as a nested notice under `args.warning`.",
+  "A skipped list whose entries name no glyph, base or row gives no notice, where the window shows the label and the word alone.",
+]
+
+[[command]]
+id = "export.resultRows"
+label = "List Export Results"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{reply: value, command?: id} → {rows: [{group, subject, text, target?}], counts: {written, skipped, warnings}, truncated, notice?}"
+area = "compile"
+milestone = "M3"
+summary = "The rows of the Export Results list as a query on an export's reply or its error's data: errors first, then skipped fonts and their glyphs, warnings (each subject and message once), and written files. A row's target is a glyph of an open document (the document the reply names by id or title, else the active one; the layer only when the glyph has it), a feature code entry with its line and column, or a file; a compiler message that names a glyph `NAME` targets that glyph. Counts: files written (the reply's `written`, else the file rows), fonts skipped across documents and profiles, warning rows. At most 5000 rows of at most 2000 characters each; nested documents and profiles are read four levels deep. With `command`, also the status line `<label>: wrote N files, M skipped, K warnings`."
+ref = "GlyphCraft design (decision 0004; plan 36 owner decision 5)"
+status = "inferred"
+own = true
+guesses = [
+  "A feature target names the entry by `feature` (its name) with `kind` and `index`, so a front end can find a prefix or class entry too.",
+  "The status line notice is given only when the request names the export command; its key is `glyphcraftExportStatus.wrote`.",
+  "Rows past the 5000 limit are dropped and the reply says `truncated: true`; the warning count counts listed warning rows only.",
+]
+
+[[command]]
+id = "console.parse"
+label = "Parse Console Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{line: string} → [{command, params}] | {error, at}"
+area = "ui-chrome"
+milestone = "M13"
+summary = "Reads a Command Console line into the commands it runs, in order, as the console's input line and the Macro Panel's editor read it: a command id followed by JSON parameters or key=value pairs, or a run-style line (`run --cmd ID --params JSON`, repeated) giving one command per --cmd. A blank line gives none. A line that cannot be read gives the reason and the byte position where the trouble starts, so a host can mark it."
+ref = "GlyphCraft design (Command Console, M13.9)"
+status = "inferred"
+own = true
+guesses = [
+  "After the command id, key=value pairs are accepted besides a JSON object; a value is split off as a shell splits words and read as JSON when it is a number, true, false, null, a list, an object or a JSON string, else as text, so `name=A.alt` is the text A.alt and `name='\"true\"'` the text true.",
+  "Parameters start with a letter, digit or underscore to be read as key=value pairs; anything else is read as JSON, so `[1]` is refused as not being an object.",
+  "A parse failure is the query's answer ({error, at}), not a failed command, since a console asks while the line is being typed.",
+]
+
+[[command]]
+id = "console.complete"
+label = "Complete Console Line"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{line: string, caret?: byte position, glyphs?: [name]} → {start, items: [{text, kind: command|param|glyph|value, insert}], doc?: {command, label, params}}"
+area = "ui-chrome"
+milestone = "M13"
+summary = "Completes the word that ends at the caret of a Command Console line: command ids for the first word (and after --cmd), the command's parameter names after the id, the choices a parameter's doc lists or glyph names after `key=`, and inside JSON parameters parameter names for object keys and glyph names for string values. Each item carries the text to insert in place of the word, which starts at `start`. `doc` is the parameters doc of the command the line names, or of the first command suggested. The console's history stays with the host."
+ref = "GlyphCraft design (Command Console, M13.9)"
+status = "inferred"
+own = true
+guesses = [
+  "Names starting with the typed word come first, then names containing it in any case, at most 50 items, as the console's completion list showed them.",
+  "A value after `key=` completes to glyph names unless the parameter's doc lists choices (quoted alternatives, or true and false for a bool) or gives it a number type; the doc does not say which parameters take glyph names.",
+  "Window commands are not offered: the engine lists only its own commands, and the window adds its own when it shows the list.",
+  "The caret is a byte position in the line; a caret inside a character is refused.",
+]
+
+[[command]]
+id = "edit.classifyClipboard"
+label = "Classify Clipboard Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text} → {flavour: glyphs|corners|attachments|attributes|drawing|infoRows|featureEntries|kerningPairs|glif|svg|json|glyphsDict|text}"
+area = "drawing"
+milestone = "M3"
+summary = "What clipboard text holds, as a query, so a host can route a paste: copied glyphs, copied corner components, copied caps, segment components or brushes, copied attributes, a copied drawing, Font Info rows (ours or the reference app's property list), feature entries, kerning text, a GLIF document, an SVG document, other JSON, .glyphs text, or plain text, tested in that order."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "Kerning text without its header counts when it has a tab and reads as at least one pair; other tab-separated text is plain text.",
+]
+
+[[command]]
+id = "edit.pasteTarget"
+label = "Get Paste Target"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text?, flavour?, front: fontView|canvas|fontInfo|features|kerning|project, special?, attributes?, glyphs?, editedGlyph?, master?, targets?, points?, infoTarget?, direction?, project?} → {command, params, readsPdf?} | {dialog, params} | {refused}"
+area = "drawing"
+milestone = "M3"
+summary = "Which command a paste runs from where the person pasted, as a query. The Features sidebar pastes entries, a Font Info tab with rows pastes rows (so does a plain Paste of rows while such a tab shows), the Kerning window opens the paste-kerning dialog, a project's instance list pastes instances, Paste Attributes pastes onto the canvas targets, Paste Special opens its dialog for copied glyphs only, Font View pastes copied glyphs into the font, and the canvas pastes into the edited glyph, with the selected nodes for copied corner components and attachments. Text edit.paste cannot read on the canvas sets `readsPdf`, so a host with the clipboard's PDF pastes that. Refusals: `Paste: select a glyph first`, `Paste: the clipboard holds no copied glyphs to add to the font`, `Paste Special: the clipboard holds no copied glyphs`, `Paste Attributes: select a glyph first`."
+ref = "GlyphCraft design (decision 0004)"
+status = "inferred"
+own = true
+guesses = [
+  "The refusal wording is ours, the one the window shows.",
+  "The Kerning window's direction defaults to left to right when the caller names none.",
 ]

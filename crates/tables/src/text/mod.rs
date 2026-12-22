@@ -13,8 +13,9 @@
 //!
 //! [`unicode_data`] reads the character names the TTX dump writes after `cmap` mappings.
 //!
-//! Not built, and refused with [`TablesError::NotBuilt`]: `raw` for GPOS, CFF and the other tables
-//! spot reads that are not listed in [`spot`] and [`spot_raw`] (EBLC, feat, META…).
+//! Not built, and refused with [`TablesError::NotBuilt`]: `raw` for GPOS and for the obsolete
+//! Adobe tables spot reads that are not listed in [`spot`] (BBOX, BLND, ENCO, FNAM, GLOB, HFMX,
+//! MMFX, WDTH).
 //!
 //! Every function here reads untrusted bytes: counts are capped by the limits of
 //! [`crate::limits`], the text by [`MAX_TEXT_OUTPUT`], and nothing panics.
@@ -32,7 +33,9 @@ mod spot_gsub;
 mod spot_kern;
 mod spot_os2;
 mod spot_raw;
+mod spot_raw_cff;
 mod spot_raw_lists;
+mod spot_raw_rare;
 mod spot_tto;
 pub mod ttxn;
 pub mod ttxn_otl;
@@ -47,13 +50,19 @@ mod spot_fields_tests;
 #[cfg(test)]
 mod spot_gsub_tests;
 #[cfg(test)]
+mod spot_raw_cff_tests;
+#[cfg(test)]
 mod spot_raw_lists_tests;
+#[cfg(test)]
+mod spot_raw_rare_tests;
 #[cfg(test)]
 mod spot_raw_tests;
 #[cfg(test)]
 mod spot_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ttxn_tests;
 
 /// Largest text one view produces, in bytes (the limit of the TTX dump).
 pub const MAX_TEXT_OUTPUT: usize = crate::limits::MAX_TTX_OUTPUT;

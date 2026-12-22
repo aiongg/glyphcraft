@@ -1118,7 +1118,7 @@ label = "Add Smart Property"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, name: string, min?: number, max?: number}"
+params = "{glyph: name, name?: string, min?: number, max?: number}"
 area = "components"
 milestone = "M6"
 summary = "Adds a property (a local axis) to a smart glyph: a free-form name plus a minimum and maximum, defaulting to 0 and 100. The minimum must be smaller than the maximum; negative numbers are allowed. In the UI it is the plus button at the bottom left of the Properties tab."
@@ -1176,6 +1176,36 @@ summary = "Records, for one smart layer and one property, whether the layer repr
 ref = "Reusing Shapes › Smart Components › Smart Glyph Layers Settings"
 status = "handbook"
 notes = "Documented, not yet observed. A layer is found by id, else by its palette name; one master may have at most 64 layers with poles (MAX_SMART_POLE_LAYERS)."
+
+[[command]]
+id = "smartGlyph.togglePole"
+label = "Toggle Layer Pole"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id | name, property: name, top: bool}"
+area = "components"
+milestone = "M6"
+summary = "What a click on a layer's Minimum or Maximum checkbox does: ticking an end sets that pole, unticking the end the layer holds clears it. Runs smartGlyph.setLayerPole with the resulting pole."
+ref = "Reusing Shapes › Smart Components › Smart Glyph Layers Settings"
+status = "handbook"
+notes = "Built in H11.small.1 from the dialog's pole_command. Documented, not yet observed."
+own = true
+
+[[command]]
+id = "glyph.suggestPartName"
+label = "Suggest Part Name"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name}"
+area = "components"
+milestone = "M6"
+summary = "Query: the name Component from Selection gives the new glyph when none is given: `_part.` and the glyph's name, numbered while taken."
+ref = "Reusing Shapes › Components › Turning Paths into Components"
+status = "handbook"
+notes = "Built in H11.small.1; the same function glyph.componentFromSelection uses."
+own = true
 
 [[command]]
 id = "smartGlyph.listProperties"
@@ -1244,6 +1274,7 @@ ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
 notes = "Documented, not yet observed. Every control runs one command: the name, minimum and maximum fields `smartGlyph.setProperty`, the plus button `smartGlyph.addProperty`, a minus button `smartGlyph.removeProperty`, the Layers checkboxes `smartGlyph.setLayerPole`. A refused edit changes nothing and shows its message in the status bar."
 guesses = [
+  "`smartGlyph.addProperty` without `name` picks that name itself, so the plus button sends no name.",
   "The plus button names a new property Property, then Property 2, Property 3 and so on, with the range 0 to 100; adding a property in the reference app settles the name.",
   "Each property row has a minus button that removes it, because the handbook names no way to remove a property; the reference app's settings window settles it.",
   "The Layers tab lists every layer of the glyph, master layers in bold and, in a font with several masters, other layers with their master's name; whether the reference app hides backup or other masters' layers settles it.",
@@ -1409,7 +1440,7 @@ label = "Add Corner Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, points?: [[shape, node]], extraNodes?: [[x, y]], corner: name}"
+params = "{glyph: name, layer?: id, points?: [[shape, node]], extraNodes?: [[x, y]], corner: name, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Attaches a corner component to each selected node, or to an extra node at a path intersection. In the UI it is a context-menu item that opens a glyph picker listing corner glyphs; Return inserts the highlighted one."
@@ -1765,7 +1796,7 @@ label = "Add Cap Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, points: [[shape, node], [shape, node]], cap: name}"
+params = "{glyph: name, layer?: id, points: [[shape, node], [shape, node]], cap: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Attaches a cap component to two selected adjacent nodes of one path. In the UI it is a context-menu item that opens a glyph picker listing only cap glyphs; Return inserts the highlighted one."
@@ -2473,16 +2504,18 @@ label = "Describe Layer Display"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates]} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box}], extraNodes, atLocation}"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool, textMode?: bool, fillPreview?: bool} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box, filled}], fillComponents, extraNodes, atLocation, nodeMarks: null | {startNodes, openEnds, duplicates, onMetric, handleLines, impliedNodes}}"
 area = "components"
 milestone = "M6"
 summary = "Query returning what the canvas draws of one layer side: the composite outline with strokes, masks, open corners, corners and caps applied, each component's outline and state (aligned, horizontal only, manual, or a placeholder for an empty base, a missing base or a cycle), the Extra Node crossings, the metric lines and zones the glyph's scope leaves, and the vertical span. Outlines are SVG path data. Our own command: the canvas model calls the same function."
 ref = "Reusing Shapes › Components › Component states"
 status = "inferred"
 own = true
-notes = "H.comp.2: `crates/engine/src/cmd/layer_display.rs`; the canvas model (`crates/ui/src/app/models/canvas.rs`) calls `display`. Behaviour of the states: row `components.autoAlignColors`; `docs/spec/09` § 3.7, 5.1; `docs/spec/03a` § 17, 18; `docs/spec/03b` View options. `location` adds `atLocation`, the glyph interpolated there (row `view.showOutlineAtLocation`)."
+notes = "H.comp.2: `crates/engine/src/cmd/layer_display.rs`; the canvas model (`crates/ui/src/app/models/canvas.rs`) calls `display`. Behaviour of the states: row `components.autoAlignColors`; `docs/spec/09` § 3.7, 5.1; `docs/spec/03a` § 17, 18; `docs/spec/03b` View options. `location` adds `atLocation`, the glyph interpolated there (row `view.showOutlineAtLocation`). H11.disp.1: `nodeMarks` returns how Show Nodes marks the nodes (`docs/spec/03a` § 4): the start node of each closed path with its direction, both ends of open paths, a node at the same place as the next, nodes on a metric line or in a zone, the handle lines and the implied nodes of quadratic segments; ported from `crates/ui/src/canvas/paint/nodes.rs`. `filled` and `fillComponents` give the rule of `paint/components.rs`: no light fill on the background, in text mode or under Fill Preview, and components fill in order while they fit in 1,500 outline elements."
 guesses = [
   "A component whose outline cannot be built for a reason other than a missing base or an empty one reads as a circular placeholder.",
+  "A node counts as on a metric line when its height is within 0.000001 units of it, as coordinates are stored as typed; a node in a zone but not on a line is marked as in the zone.",
+  "The light fill of components stops at a budget of 1,500 outline elements, a limit of ours for drawing speed; components past it show their outline alone.",
 ]
 
 [[command]]

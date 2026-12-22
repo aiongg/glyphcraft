@@ -112,6 +112,8 @@ pub struct TtAutohintOptions {
     pub fallback_scaling: bool,
     /// Grayscale, GDI ClearType, DirectWrite ClearType: `qsq` by default.
     pub stem_width_mode: [StemWidthMode; 3],
+    /// Appended to the family name of an autohinted export (`--family-suffix`); empty: none.
+    pub family_suffix: String,
 }
 
 impl Default for TtAutohintOptions {
@@ -136,12 +138,16 @@ impl Default for TtAutohintOptions {
             fallback_script: "none".into(),
             fallback_scaling: false,
             stem_width_mode: [StemWidthMode::Quantized, StemWidthMode::Strong, StemWidthMode::Quantized],
+            family_suffix: String::new(),
         }
     }
 }
 
 /// The options our autohinter has no use for: accepted, checked and reported as ignored.
-const IGNORED_OPTIONS: [&str; 7] = ["adjust-subglyphs", "reference", "reference-index", "family-suffix", "control-file", "epoch", "verbose"];
+const IGNORED_OPTIONS: [&str; 6] = ["adjust-subglyphs", "reference", "reference-index", "control-file", "epoch", "verbose"];
+/// Characters the family suffix may not hold, besides those outside printable ASCII (the manual's
+/// list, which keeps the suffix valid in a PostScript name).
+const SUFFIX_FORBIDDEN: &str = "%()/<>[]{}";
 /// Longest option text read, and longest single value.
 const MAX_OPTIONS_TEXT: usize = 4_096;
 const MAX_OPTION_VALUE: usize = 256;
@@ -186,7 +192,8 @@ fn option_name(name: &str) -> Option<(&'static str, bool)> {
 
 impl TtAutohintOptions {
     /// Reads the TTFAutohint options parameter (command-line options, long or short, a value
-    /// after `=` or as the next word); returns the options and the long names of options given
+    /// after `=` or as the next word; a value that starts with a quote runs to the closing quote,
+    /// its words joined by single spaces); returns the options and the long names of options given
     /// but ignored by our autohinter. An unknown option or a bad value is an error.
     pub fn parse(text: &str) -> Result<(Self, Vec<String>), HintingError> {
         let bad = |message: String| HintingError::BadParameter { name: "TTFAutohint options".into(), message };
@@ -212,11 +219,23 @@ impl TtAutohintOptions {
                 },
             };
             let Some((name, takes_value)) = option_name(raw) else { return Err(bad(format!("unknown option `{word}`"))) };
-            let value = if takes_value {
-                let v = match inline {
+            let owned = if takes_value {
+                let mut v = match inline {
                     Some(v) => v,
                     None => words.next().ok_or_else(|| bad(format!("`{name}` needs a value")))?,
-                };
+                }
+                .to_string();
+                if let Some(quote) = v.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+                    while v.len() < 2 || !v.ends_with(quote) {
+                        let next = words.next().ok_or_else(|| bad(format!("the value of `{name}` has no closing quote")))?;
+                        if v.len() > MAX_OPTION_VALUE {
+                            return Err(bad(format!("the value of `{name}` is too long")));
+                        }
+                        v.push(' ');
+                        v.push_str(next);
+                    }
+                    v = v.get(1..v.len().saturating_sub(1)).unwrap_or_default().to_string();
+                }
                 if v.len() > MAX_OPTION_VALUE {
                     return Err(bad(format!("the value of `{name}` is too long")));
                 }
@@ -225,8 +244,9 @@ impl TtAutohintOptions {
                 if inline.is_some() {
                     return Err(bad(format!("`{name}` takes no value")));
                 }
-                ""
+                String::new()
             };
+            let value = owned.as_str();
             let ppm =
                 |v: &str| v.parse::<u16>().ok().filter(|p| *p <= MAX_OPTION_PPM).ok_or_else(|| bad(format!("`{name}`: `{v}` is not a pixel size")));
             match name {
@@ -283,6 +303,12 @@ impl TtAutohintOptions {
                     o.stem_width_mode = [mode('g'), mode('G'), mode('D')];
                 }
                 "ignore-restrictions" => o.ignore_restrictions = true,
+                "family-suffix" => {
+                    if !value.chars().all(|c| (' '..='~').contains(&c) && !SUFFIX_FORBIDDEN.contains(c)) {
+                        return Err(bad(format!("`{name}`: `{value}` holds a character outside printable ASCII or one of {SUFFIX_FORBIDDEN}")));
+                    }
+                    o.family_suffix = value.to_string();
+                }
                 _ => {}
             }
             let reported = if matches!(name, "pre-hinting") { "adjust-subglyphs" } else { name };
@@ -315,6 +341,7 @@ impl TtAutohintOptions {
             (self.default_script != d.default_script, "default-script"),
             (self.fallback_script != d.fallback_script, "fallback-script"),
             (self.fallback_scaling, "fallback-scaling"),
+            (!self.family_suffix.is_empty(), "family-suffix"),
         ]
         .into_iter()
         .filter(|(on, _)| *on)
@@ -371,6 +398,15 @@ impl TtAutohintOptions {
                 StemWidthMode::Strong => 's',
             };
             out.push(format!("--stem-width-mode={}", self.stem_width_mode.iter().map(letter).collect::<String>()));
+        }
+        if !self.family_suffix.is_empty() {
+            let s = &self.family_suffix;
+            let bare = !s.contains(' ') && !s.starts_with(['"', '\'']);
+            out.push(match (bare, s.contains('"')) {
+                (true, _) => format!("--family-suffix={s}"),
+                (false, false) => format!("--family-suffix=\"{s}\""),
+                (false, true) => format!("--family-suffix='{s}'"),
+            });
         }
         out.join(" ")
     }
@@ -1736,6 +1772,12 @@ mod tests {
         assert_eq!(TtAutohintOptions::parse("-p -i -l 10 -r 20 -D grek").unwrap().1, ["adjust-subglyphs"]);
         assert_eq!(TtAutohintOptions::parse(&o.to_text()).unwrap().0, o, "{}", o.to_text());
         assert_eq!(TtAutohintOptions::default().to_text(), "");
+        let (suffixed, ignored) = TtAutohintOptions::parse("-F \" Hinted 2\" -W").unwrap();
+        assert_eq!(suffixed.family_suffix, " Hinted 2");
+        assert!(suffixed.windows_compatibility && ignored.is_empty(), "{ignored:?}");
+        assert_eq!(suffixed.export_only(), ["family-suffix"]);
+        assert_eq!(TtAutohintOptions::parse(&suffixed.to_text()).unwrap().0, suffixed, "{}", suffixed.to_text());
+        assert_eq!(TtAutohintOptions::parse("--family-suffix=-ah").unwrap().0.family_suffix, "-ah");
         assert_eq!(snapping_exceptions("-").unwrap(), [(1, MAX_OPTION_PPM)]);
         for bad in [
             "--frobnicate",
@@ -1749,6 +1791,8 @@ mod tests {
             "--no-info --detailed-info",
             "--x-height-snapping-exceptions=9-3",
             "--default-script=no/tag",
+            "--family-suffix=(1)",
+            "--family-suffix=\"open",
             "plain",
         ] {
             assert!(TtAutohintOptions::parse(bad).is_err(), "{bad}");

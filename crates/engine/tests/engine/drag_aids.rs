@@ -107,3 +107,68 @@ fn power_nudge_switches_and_lasts_in_the_settings() {
     run(&mut s, "settings.set", json!({"id": "editing.leverRatio", "value": 4}));
     assert!(s.execute("settings.set", &json!({"id": "editing.leverRatio", "value": 0.5})).is_err(), "the ratio is at least 1");
 }
+
+/// The point at `t` of the cubic `c`.
+fn bez(c: [(f64, f64); 4], t: f64) -> (f64, f64) {
+    let u = 1.0 - t;
+    let w = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+    (0..4).fold((0.0, 0.0), |acc, i| (acc.0 + w[i] * c[i].0, acc.1 + w[i] * c[i].1))
+}
+
+/// How far `p` lies from the cubic `c` over the parameters `lo..=hi`, sampled finely.
+fn off_curve(c: [(f64, f64); 4], lo: f64, hi: f64, p: (f64, f64)) -> f64 {
+    (0..=20_000).map(|i| bez(c, lo + (hi - lo) * f64::from(i) / 20_000.0)).map(|q| (q.0 - p.0).hypot(q.1 - p.1)).fold(f64::INFINITY, f64::min)
+}
+
+/// Every point of the first path of A as (x, y).
+fn path_points(s: &Session) -> Vec<(f64, f64)> {
+    (0..7).map(|i| node(s, i)).map(|n| (n.x, n.y)).collect()
+}
+
+#[test]
+fn slide_node_moves_a_node_along_its_curve_and_extends_an_open_end() {
+    // One cubic (0,0) (0,200) (200,200) (200,0), cut in half at its smooth top (100,150).
+    let whole = [(0.0, 0.0), (0.0, 200.0), (200.0, 200.0), (200.0, 0.0)];
+    let mut s = Session::with_document();
+    let nodes = json!([
+        {"x": 0, "y": 0},
+        {"x": 0, "y": 100, "type": "offcurve"}, {"x": 50, "y": 150, "type": "offcurve"}, {"x": 100, "y": 150, "type": "curve", "smooth": true},
+        {"x": 150, "y": 150, "type": "offcurve"}, {"x": 200, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": nodes}));
+    let before = path_points(&s);
+
+    // 10 units forward: the node lands 10 units further along the same curve, and both
+    // segments still trace it.
+    let r = run(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 3], "distance": 10}));
+    assert_eq!(r["moved"], json!(5));
+    let p = path_points(&s);
+    let top = p[3];
+    assert!((top.0 - 110.0).abs() < 0.2 && off_curve(whole, 0.0, 1.0, top) < 0.05, "{top:?}");
+    let first = [p[0], p[1], p[2], p[3]];
+    let second = [p[3], p[4], p[5], p[6]];
+    for i in 0..=10 {
+        let t = f64::from(i) / 10.0;
+        for part in [first, second] {
+            let q = bez(part, t);
+            assert!(off_curve(whole, 0.0, 1.0, q) < 0.05, "{q:?} left the curve");
+        }
+    }
+    // One undo step puts it back.
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(path_points(&s), before);
+
+    // Back past the open start: the path grows along its first curve, which still runs
+    // through where it began.
+    run(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 0], "distance": -10}));
+    let p = path_points(&s);
+    assert!(p[0].1 < -9.0 && p[0].1 > -11.0 && p[0].0.abs() < 1.0, "{:?}", p[0]);
+    let extended = [p[0], p[1], p[2], p[3]];
+    assert!(off_curve(extended, 0.0, 1.0, (0.0, 0.0)) < 0.05);
+    assert_eq!(p[3], (100.0, 150.0));
+
+    // A handle, a zero distance and a missing node are refused without a change.
+    refused(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 1], "distance": 10}));
+    refused(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 3], "distance": 0}));
+    refused(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 30], "distance": 10}));
+}

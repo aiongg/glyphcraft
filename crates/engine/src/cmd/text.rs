@@ -9,14 +9,15 @@ use std::sync::Arc;
 
 use glyphcraft_model::MAX_GLYPHS;
 use glyphcraft_textlayout::shaping::Tag;
-use glyphcraft_textlayout::{DEFAULT_LINE_WIDTH, Item, KerningMode, Options, Shaping, tag};
+use glyphcraft_textlayout::{Item, KerningMode, Options, Shaping, tag};
 use serde_json::{Value, json};
 
+use super::edit_view_layout::{apply_layers, chosen_master, line_width};
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::preview_shapers::{PreviewPlace, shaper};
-use crate::text_session::{DEFAULT_TAB, Extent, SessionTextExt, Step, TextSession, WritingDirection, check_tab, parse_items};
+use crate::text_session::{DEFAULT_TAB, Extent, SessionTextExt, Step, TabFeatures, TextSession, WritingDirection, check_tab, parse_items};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -43,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), bidi?: bool (default false), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features: `features` names them (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
+            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items laid out in another layer of their glyph for this call), bidi?: bool (default false), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped at `width` as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features (editView.setFeature), or with those `features` names (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
             has_doc,
             get_text
         ),
@@ -177,7 +178,7 @@ fn span(p: &Params) -> Result<Option<Range<usize>>> {
 
 /// Runs `edit` on a copy of tab `tab`'s session (a new one when the document has none) and keeps the copy when it
 /// succeeds.
-fn edit(
+pub(super) fn edit(
     s: &mut Session,
     v: &Value,
     id: &'static str,
@@ -310,17 +311,17 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     if !shaped && (p.get("features").is_some() || p.get("localized").is_some()) {
         return Err(p.bad("`features` and `localized` need `shaped`"));
     }
-    let features = if shaped { shaping_features(&p)? } else { ShapeFeatures::default() };
+    let features = if shaped { shaping_features(&p, &session.features)? } else { ShapeFeatures::default() };
     let index = if with_layout && session.kerning.shows_kerning() { Some(s.kern_index()?) } else { None };
     let font = Arc::clone(&s.doc()?.font);
     let mut reply = session.reply(&font, &tab);
     if !with_layout {
         return Ok(reply);
     }
-    let master = match p.opt_str("master")? {
-        Some(id) => font.masters.iter().find(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))?,
-        None => font.masters.first().ok_or_else(|| p.bad("the font has no master"))?,
-    };
+    let master = chosen_master(&p, &font)?;
+    let line_width = line_width(s, &p, font.units_per_em)?;
+    let mut text = session.text.clone();
+    apply_layers(&p, &font, &mut text)?;
     // Edit View shapes only while a feature is on; the shaper is the master's GSUB-only preview font.
     let made = if features.any() { Some(shaper(s, &PreviewPlace::Master(master.id.clone()))?) } else { None };
     let shaping = match &made {
@@ -330,14 +331,14 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
     let options = Options {
         direction: session.direction.layout(),
         kerning: session.kerning,
-        line_width: DEFAULT_LINE_WIDTH,
+        line_width,
         index: index.as_deref(),
         cursive: true,
         bidi: p.bool_or("bidi", false)?,
         shaping,
         ..Default::default()
     };
-    let layout = glyphcraft_textlayout::layout(&font, &master.id, &session.text, &options).map_err(|e| p.bad(e.to_string()))?;
+    let layout = glyphcraft_textlayout::layout(&font, &master.id, &text, &options).map_err(|e| p.bad(e.to_string()))?;
     let placed: Vec<Value> = layout
         .placed
         .iter()
@@ -383,7 +384,11 @@ impl ShapeFeatures {
 /// Most features one text keeps active, as in the window.
 const MAX_FEATURES: usize = 256;
 
-fn shaping_features(p: &Params) -> Result<ShapeFeatures> {
+/// The features `features` and `localized` name; neither given, the tab's own (`editView.setFeature`).
+fn shaping_features(p: &Params, tab: &TabFeatures) -> Result<ShapeFeatures> {
+    if p.get("features").is_none() && p.get("localized").is_none() {
+        return Ok(ShapeFeatures { active: tab.active_tags(), localized: tab.localized_tags() });
+    }
     let parse = |key: &str, text: &str| {
         tag(text).ok_or_else(|| {
             p.bad(format!("`{key}` must be one to four printable ASCII characters, got \"{}\"", text.chars().take(16).collect::<String>()))

@@ -693,17 +693,18 @@ fn tt_contour(pts: &[(f64, f64, bool)], ops: &mut Vec<String>) {
 
 /// One DICT operand.
 #[derive(Clone, Copy)]
-struct Operand(f64);
+pub(super) struct Operand(pub(super) f64);
 
 /// The operator (12-escaped ones as `1200 + b1`) and operands of each DICT entry.
-fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
+pub(super) fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
     let mut out = Vec::new();
     let mut stack: Vec<Operand> = Vec::new();
     let mut i = 0usize;
     let byte = |k: usize| data.get(k).copied();
     while let Some(b0) = byte(i) {
         match b0 {
-            0..=21 => {
+            // 22 to 27 are reserved in CFF; CFF2 uses 23 (blend) and 24 (vstore).
+            0..=27 => {
                 let op = if b0 == 12 {
                     i += 1;
                     1200 + u16::from(byte(i).unwrap_or(0))
@@ -766,7 +767,7 @@ fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
 }
 
 /// The items of a CFF INDEX at `pos` and the offset after it.
-fn cff_index(data: &[u8], pos: usize, cff2: bool) -> Option<(Vec<&[u8]>, usize)> {
+pub(super) fn cff_index(data: &[u8], pos: usize, cff2: bool) -> Option<(Vec<&[u8]>, usize)> {
     let rd = |k: usize, n: usize| -> Option<usize> {
         let mut v = 0usize;
         for b in data.get(k..k.checked_add(n)?)? {
@@ -794,12 +795,12 @@ fn cff_index(data: &[u8], pos: usize, cff2: bool) -> Option<(Vec<&[u8]>, usize)>
     Some((items, data_at.checked_add(prev)?))
 }
 
-struct CffStrings<'a> {
-    strings: Vec<&'a [u8]>,
+pub(super) struct CffStrings<'a> {
+    pub(super) strings: Vec<&'a [u8]>,
 }
 
 impl CffStrings<'_> {
-    fn get(&self, sid: f64) -> String {
+    pub(super) fn get(&self, sid: f64) -> String {
         let sid = sid as usize;
         if sid < 391 {
             let s = read_fonts::ps::string::Sid::new(sid as u16);

@@ -168,7 +168,17 @@ milestone = "M9"
 summary = "Besides outlines, per-master data must interpolate between masters: advance widths, anchors, component placement, vertical metrics, kerning, and stems and number values matched by name. The chapter only says an instance has outlines and metrics; the name-matching rule for stems and numbers is in the Font Info chapter, and the rest of the list is our reading of what an instance needs."
 ref = "Interpolation › Working with Multiple Fonts; Font Info › Masters"
 status = "inferred"
-notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names."
+notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
+guesses = [
+  "A named guide matches the guide of the same name in each master; unnamed guides, hints and annotations match by index, and only when every weighted master has as many; settle by generating an instance in the reference app from masters whose guides differ in count and order.",
+  "Where guides, hints or annotations do not match, the instance keeps those of its heaviest master unchanged rather than refusing the glyph; settle as above.",
+  "A guide's angle, an annotation's angle and text, and a hint's node references are taken from the heaviest master, not interpolated; settle by generating an instance from masters whose guides lean at different angles.",
+  "A hint's `place` numbers interpolate with the vertical weights for a horizontal stem or a ghost hint and the horizontal weights otherwise, and stay whole numbers when every master's are; settle by generating an instance with Generate Instances in the reference app and reading the hint in the instance's glyph.",
+]
+observe = [
+  "Make two masters of one glyph with a horizontal guide at y 100 and 300 and a numeric horizontal stem hint at 80/20 and 120/40; generate the instance at the midpoint with Generate Instances (Add as Master) and note the guide's y and the hint's place and width.",
+  "In the same glyph add a second unnamed guide to one master only, generate the instance again, and note which guides moved.",
+]
 
 # ───────────────────────────────────────────────────────────────────────────────
 # Instances and variable font settings (Font Info › Exports)
@@ -281,13 +291,15 @@ milestone = "M9"
 summary = "A variable font setting acts on the whole variable font, so it accepts the parameters that static instances cannot pass on: filters, glyph removal, added features. If such a parameter leaves outlines incompatible, export stops with an error."
 ref = "Interpolation › Setting up Instances › Variable Font Settings"
 status = "handbook"
-notes = "The setting's parameters stand in for the font's and the masters' of the same name, so Keep, Remove, Rename and Reencode Glyphs apply to every source, and a setting's panose wins over the origin master's (fontc writes the same in WghtVarInstancePanose). The setting's name properties other than its family, style and PostScript names (preferred family and subfamily names, the name ID 25 prefix, designers, copyrights…) stand in for the font's and the masters' too, as fontc writes them for PreferableNames. M12.101 runs its PreFilter and Filter strings on every master, the composites drawn as contours first for Filter. Intermediate layers are not filtered: a filter that changes their point structure stops the export."
+notes = "The setting's parameters stand in for the font's and the masters' of the same name, so Keep, Remove, Rename and Reencode Glyphs apply to every source, and a setting's panose wins over the origin master's (fontc writes the same in WghtVarInstancePanose). The setting's name properties other than its family, style and PostScript names (preferred family and subfamily names, the name ID 25 prefix, designers, copyrights…) stand in for the font's and the masters' too, as fontc writes them for PreferableNames. M12.101 runs its PreFilter and Filter strings on every master, the composites drawn as contours first for Filter. They also run on every intermediate and alternate layer that draws an outline (crates/engine/src/export_steps.rs prepare_variable, filter_special_layers): each is copied into a temporary copy of its master, filtered there and written back, every PreFilter before any Filter; before Filter its components are drawn as contours, in an intermediate layer at the layer's location."
 guesses = [
   "A variable font runs the Filter and PreFilter parameters of its setting only, not those of the font or its masters; a font-wide Filter exported as a variable font would settle it.",
   "A setting's parameter also replaces a master's parameter of the same name, so a metric parameter on the setting is the same at every master; a variable export of a font whose masters and setting both set Typo Ascender would settle it.",
+  "A filter on an intermediate or alternate layer sees that layer's master's metrics, and a component in an alternate layer is drawn from its base glyph's master layer before Filter, not from a matching alternate layer of the base.",
 ]
 observe = [
   "Add Remove Glyphs and Rename Glyphs to a variable font setting, export it, and list the glyph order of the font.",
+  "Give a glyph with two masters an intermediate layer, add a Filter RoundCorner;20 to a variable font setting, export it, and check that the corners are round at the intermediate layer's location.",
   "Add a Filter parameter to the font (not the setting), export a variable font, and note whether its outlines are filtered.",
 ]
 
@@ -626,8 +638,9 @@ milestone = "M9"
 summary = "Segments are green when compatible; yellow when compatible but their angle differs between masters by more than 20°, a hint that a node is missing; red when incompatible because the other master has no such segment or the types differ (curve against line). After a missing node all following segments of that path turn red."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. A segment is red when another layer of its group lacks the path or when the first node whose kind, count or closedness differs is the segment's end or one of its handles, so every later segment is red too; otherwise it is yellow when its chord turns by more than 20 degrees against another layer of the group."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. A segment is red when another layer of its group lacks the path or when the first node whose kind, count or closedness differs is the segment's end or one of its handles, so every later segment is red too; otherwise it is yellow when its chord turns by more than 20 degrees against another layer of the group. interpolation.compatibilityView (crates/interp/src/compat_view.rs) also makes a closed path's closing segment red on both layers when the node counts differ, as it joins different nodes on each; the egui panel's copy of the rule (crates/ui/src/app/models/compatibility.rs) does not."
 guesses = [
+  "When two paths differ only in their node count, segments turn red from the first node the shorter path lacks (plus the closing segment), not from the inserted node, which only the yellow angle hint points to. Settle by adding one node in the middle of a path on one master and noting which segments turn red.",
   "The angle compared is the chord from the segment's first on-curve node to its last, with the threshold fixed at 20 degrees, as `glyphcraft_interp::compat` measures its warnings. Settle by bending one segment's handles on one master and watching when it turns yellow.",
 ]
 
@@ -656,7 +669,7 @@ milestone = "M9"
 summary = "The ends of connecting lines on layers other than the current one can be dragged onto the end of another line; the two correspondences swap, which reorders shapes (or start nodes) on that layer."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The draggable ends are dots, the one under the pointer has a ring, and the press goes to the view before the tool. Dropping an end within three end radii of another shape's line end on the same layer runs glyph.swapShapes on that layer with the two shapes' indices, one undo step; Escape ends the drag, as another glyph, layer or document and an edit do. Under the tools other than Select and Text the press is the tool's."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The draggable ends are dots, the one under the pointer has a ring, and the press goes to the view before the tool. Dropping an end within three end radii of another shape's line end on the same layer runs glyph.swapShapes on that layer with the two shapes' indices, one undo step; Escape ends the drag, as another glyph, layer or document and an edit do. Under the tools other than Select and Text the press is the tool's. H11.tool.3: the line-end drag lives in `glyphcraft_tools::handles`; headless, `edit.selection` option `masterCompatibility` puts the ends in the scene and a Select-tool drag over `edit.pointer` swaps the shapes. The bar click (edit-view text cursor) stays window-only until the edit view is headless."
 guesses = [
   "Only the ends of shape lines (start nodes and component centres) can be dragged; anchor and selected-point lines cannot, and start nodes are not moved within a path. Settle by dragging an anchor line's end in the reference app.",
 ]
@@ -1056,7 +1069,7 @@ milestone = "M9"
 summary = "In a variable font, alternate layers are switched on by an OpenType feature whose substitution applies only inside the stated region (a feature variation). The feature is chosen by the Feature for Feature Variations parameter; without it a default is used (the chapter says rlig, the appendix says rvrn). Compiling the alternate outlines as extra glyphs that the feature swaps in is our implementation choice, following fontc and fonttools."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "Both oracles default to `rvrn` (fontc `glyphs2fontir/src/source.rs` `make_feature_variations`, glyphsLib `builder/bracket_layers.py`); fontc's comment notes the reference's own tutorial says `rlig`. GlyphCraft's default is `rvrn` (docs/plans/M9.md § 7, question 2 (a), decided by the orchestrator on the owner's behalf). M9.8b: `compile_variable` builds the alternate glyphs and merges the feature variations into the feature code's GSUB; the variable measure's GSUB variations, kerning and marks match both oracles on the corpus sources with alternate layers, except where a layer has axis rules with every bound empty: both oracles make such a layer an alternate set covering the whole designspace (BlankAlternateLayers, ReverseBracketLayers, ReverseBracketLayersMirror), where GlyphCraft reads it as the `[]` partner of a master layer with a range (`alternateLayer.onMasterLayer`)."
+notes = "Both oracles default to `rvrn` (fontc `glyphs2fontir/src/source.rs` `make_feature_variations`, glyphsLib `builder/bracket_layers.py`); fontc's comment notes the reference's own tutorial says `rlig`. GlyphCraft's default is `rvrn` (docs/plans/M9.md § 7, question 2 (a), decided by the orchestrator on the owner's behalf). M9.8b: `compile_variable` builds the alternate glyphs and merges the feature variations into the feature code's GSUB; the variable measure's GSUB variations, kerning and marks match both oracles on the corpus sources with alternate layers, except where a layer has axis rules with every bound empty: both oracles make such a layer an alternate set covering the whole designspace (BlankAlternateLayers, ReverseBracketLayers, ReverseBracketLayersMirror), where GlyphCraft reads it as the `[]` partner of a master layer with a range (`alternateLayer.onMasterLayer`). Opening such a variable font reverses it (H7.open.2, `variable-ttf.open`): each alternate glyph becomes alternate layers of its parent again, its components name the parent glyphs, and compiling the opened font gives the same feature variations."
 observe = [
   "In F2 (special layers), export the variable font with no Feature for Feature Variations parameter and read GSUB: note the feature that holds the `dollar` swap (rvrn or rlig).",
 ]
@@ -1103,7 +1116,7 @@ milestone = "M9"
 summary = "In Edit View, inserts every master layer of the current glyph into the tab's text, followed by its intermediate and alternate layers, so all can be seen and edited side by side."
 ref = "Interpolation › Editing Multiple Masters › Show All Masters"
 status = "handbook"
-notes = "Built in M9.28 (crates/ui/src/shell/show_all_masters.rs). A text item can have its own layer (`glyphcraft_textlayout::Text::set_layer`): the Edit View and the previews space and draw the item with it, and while the item is the edited one (the cursor is before it) its layer is the active layer, which the canvas draws and the tools edit (`canvas::text::sync_layer`). Tabs keep the item layers while another tab shows; edits elsewhere in the text move them with their items. Display strings do not hold them, so a saved document's tabs open without them. Color, backup and other layers are not inserted."
+notes = "Built in M9.28 (crates/ui/src/shell/show_all_masters.rs). The query editView.allMastersItems lists the same items headless (H8.q.1). A text item can have its own layer (`glyphcraft_textlayout::Text::set_layer`): the Edit View and the previews space and draw the item with it, and while the item is the edited one (the cursor is before it) its layer is the active layer, which the canvas draws and the tools edit (`canvas::text::sync_layer`). Tabs keep the item layers while another tab shows; edits elsewhere in the text move them with their items. Display strings do not hold them, so a saved document's tabs open without them. Color, backup and other layers are not inserted."
 guesses = [
   "The layers go after the edited glyph, which stays, masters first and then the intermediate and alternate layers in the order of the Layers panel; settle by choosing the menu item with one glyph in a tab of the reference app and counting the glyphs.",
   "The cursor stays before the edited glyph, so it stays the edited one; settle in the reference app.",
@@ -1114,6 +1127,23 @@ guesses = [
 observe = [
   "In F2 (special layers), open one glyph with an intermediate layer in a tab, choose Edit › Show All Masters and note where the layers are inserted, their order, and whether the glyph that was there is replaced.",
   "With all masters shown, click another layer's glyph, then press Cmd+1 and Cmd+2: note which glyphs of the tab change master.",
+]
+
+[[command]]
+id = "editView.allMastersItems"
+label = "List All Masters Items"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name} → {glyph, items: [{glyph, layer, kind, master, label}]}"
+area = "interpolation"
+milestone = "M9"
+summary = "Lists the items Show All Masters inserts for a glyph: its master layers in master order, then its intermediate and alternate layers, each with its kind, master and label. Read-only."
+ref = "Interpolation › Editing Multiple Masters › Show All Masters"
+status = "handbook"
+notes = "Built in H8.q.1 (crates/engine/src/cmd/all_masters.rs) so a UI can insert the items without reading the layers itself; the order is that of edit.showAllMasters (masters, then the intermediate and alternate layers in the Layers panel's order). The label is the master's name with the brace or bracket label of a special layer (`Light {400}`)."
+guesses = [
+  "An item's label is the master's name followed by the layer's brace or bracket label; settle by reading the layer names the reference app shows under the glyphs after Show All Masters.",
 ]
 
 [[command]]
@@ -1741,6 +1771,38 @@ ref = "Interpolation › Variable Font Options › Axis Mappings"
 status = "inferred"
 guesses = [
   "A query of ours: internal to external goes through Axis Location and then the inverse of Axis Mappings, external to internal the other way; comparing with the reference app's displayed external values on a test font would settle edge cases between mapping points.",
+]
+
+[[command]]
+id = "axisMappings.points"
+label = "List Mapping Points"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{axis: tag, variableFontSetting?: id|name|index} → {axis, source: setting|font|implied, points: [{external, internal}]}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: the points of an axis's mapping as the Axis Mappings window shows them and the mapping commands edit them, in external order: the variable font setting's own Axis Mappings, else the font's, else the map the font implies from Axis Location, the instances or the masters, with which of the three it is."
+ref = "Interpolation › Variable Font Options › Axis Mappings"
+status = "inferred"
+guesses = [
+  "Without an Axis Mappings parameter the window shows the map the font implies, so the first edit starts from what the font already does.",
+]
+
+[[command]]
+id = "axisMappings.suggestPoint"
+label = "Suggest Mapping Point"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{axis: tag, variableFontSetting?: id|name|index, selected?: index} → {axis, internal, external}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: where the plus button puts a new mapping point: halfway on the internal axis, rounded, between the selected point and the next one (the one before it for the last point), on the current mapping line so adding it changes no location."
+ref = "Interpolation › Variable Font Options › Axis Mappings"
+status = "inferred"
+guesses = [
+  "The plus button adds a point halfway between the selected point and the next one, on the current mapping line.",
 ]
 
 [[behavior]]

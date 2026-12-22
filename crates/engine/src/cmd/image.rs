@@ -142,7 +142,7 @@ fn image_of(layer: &Layer, side: LayerSide) -> Option<&Image> {
 }
 
 /// Where the addressed image is stored, for placing or editing it.
-fn image_slot(layer: &mut Layer, side: LayerSide) -> &mut Option<Image> {
+pub(super) fn image_slot(layer: &mut Layer, side: LayerSide) -> &mut Option<Image> {
     match side {
         LayerSide::Foreground => &mut layer.info.image,
         LayerSide::Background => &mut layer.info.background.get_or_insert_with(Default::default).image,
@@ -240,6 +240,12 @@ fn format_name(f: ImageFormat) -> &'static str {
         ImageFormat::Svg => "svg",
         ImageFormat::Other => "other",
     }
+}
+
+/// The pixel size of the image file at `path` (a PDF's first page in points), when its header states one: what the
+/// pointer tools need to hit, scale and crop a placed image without a window.
+pub fn file_pixel_size(s: &Session, path: Option<&str>) -> Option<(f64, f64)> {
+    probe(s.assets().as_ref(), path).pixels.map(|(w, h)| (f64::from(w), f64::from(h)))
 }
 
 /// The pixel size of the addressed image's file, refused when it cannot be learnt.

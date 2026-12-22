@@ -1,7 +1,8 @@
 //! The control channel without a window: `glyphcraft-cli control --listen PORT`.
 //!
 //! Serves the methods of `docs/control-protocol.md` that need no window over an engine session: `engine.execute`,
-//! `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `control.cancel` and `control.methods`.
+//! `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`, `events.subscribe`, `events.unsubscribe`,
+//! `control.cancel`, `control.methods` and the live previews (`interaction.*`).
 //! A headless backend also answers the `edit.*` methods of the pointer tools ([`glyphcraft_editing::METHODS`]). The `ui.*` methods answer that they need the running app. The wire format, line limit, `cancelKey`, `progress`
 //! and error replies are those of the window server (`crates/ui/src/control/server.rs`).
 //!
@@ -10,16 +11,17 @@
 //!   automation roots of the wrapped [`Server`], and runs the command under a cancel token and a progress reporter.
 //! - [`serve`] is the transport: JSON lines on a loopback TCP port. Connection threads read and validate lines and
 //!   answer `control.cancel` themselves; requests go to the calling thread, which owns the engine session and runs
-//!   them one at a time.
+//!   them one at a time. Each connection has a writer thread: replies, progress lines and pushed events reach the
+//!   socket through it in the order they were made, so a slow client never holds up the session.
 //!
 //! There is no authentication: the listener is on only when the user starts it.
 
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,6 +40,13 @@ pub const MAX_LINE: u64 = 4 << 20;
 pub const MAX_CONNECTIONS: usize = 16;
 /// A connection that sends nothing for this long is closed, so idle clients cannot hold every slot.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// A line the client does not take for this long closes the connection.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
+/// A subscriber with more pushed events than this not yet written to its socket is dropped.
+pub const MAX_UNSENT_EVENTS: usize = 10_000;
+/// Most event kinds one `events.subscribe` names, and the longest kind name in bytes.
+const MAX_KINDS: usize = 32;
+const MAX_KIND_LEN: usize = 64;
 /// Longest `cancelKey`, in bytes.
 pub const MAX_CANCEL_KEY: usize = 128;
 /// Most progress lines sent for one request, and the least time between two of them.
@@ -49,11 +58,62 @@ const MAX_PROGRESS_MESSAGE: usize = 200;
 pub const DEFAULT_PORT: u16 = 7985;
 
 /// The methods this server answers itself.
-const METHODS: &[&str] =
-    &["engine.execute", "engine.commands", "document.inspect", "events.list", "events.clear", "control.cancel", "control.methods"];
+const METHODS: &[&str] = &[
+    "engine.execute",
+    "engine.queries",
+    "engine.commands",
+    "document.inspect",
+    "events.list",
+    "events.clear",
+    "events.subscribe",
+    "events.unsubscribe",
+    "control.cancel",
+    "control.methods",
+];
 
 /// Methods of the protocol that need the window; they answer with an error that says so.
 const WINDOW_PREFIX: &str = "ui.";
+
+/// What `control.methods` says of one method: its params and result in one line each, as
+/// `docs/control-protocol.md` describes them.
+struct MethodDoc {
+    name: &'static str,
+    params: &'static str,
+    result: &'static str,
+}
+
+const fn doc(name: &'static str, params: &'static str, result: &'static str) -> MethodDoc {
+    MethodDoc { name, params, result }
+}
+
+/// Every method of [`METHODS`], [`crate::INTERACTION_METHODS`] and [`glyphcraft_editing::METHODS`], in that order.
+/// A test checks it against those lists and against the "Without a window" section of `docs/control-protocol.md`.
+const METHOD_DOCS: &[MethodDoc] = &[
+    doc("engine.execute", "{command, params?}", "the command's own result"),
+    doc(
+        "engine.queries",
+        "{queries: [{command, params?}]} (at most 64 read-only queries)",
+        "{revision, document, results: [{ok: true, result} | {ok: false, error}]}",
+    ),
+    doc("engine.commands", "{}", "{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}"),
+    doc("document.inspect", "{}", "{documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo}], active}"),
+    doc("events.list", "{since?}", "{events: [{seq, kind, …}], last, dropped}"),
+    doc("events.clear", "{}", "{cleared}"),
+    doc("events.subscribe", "{since?, kinds?: [kind] (at most 32)}", "{subscribed: true, last}, then a line {event} for each new event"),
+    doc("events.unsubscribe", "{}", "{unsubscribed}"),
+    doc("control.cancel", "{key} (the cancelKey of a running request)", "{cancelled}"),
+    doc("control.methods", "{}", "{methods: [{name, params, result, headless}], names: [name], later: []}"),
+    doc("interaction.begin", "{label}", "{running, label, document, revision}"),
+    doc("interaction.preview", "{command, params?}", "{result, running, label, document, revision}"),
+    doc("interaction.commit", "{}", "{changed, running, label, document, revision}"),
+    doc("interaction.cancel", "{}", "{cancelled, running, label, document, revision}"),
+    doc("interaction.state", "{}", "{running, label, document, revision}"),
+    doc("edit.tool.select", "{tool}", "the tool state and previous (the tool before)"),
+    doc("edit.tool.list", "{}", "{active, tools: [{id, label, shortcut, group}]}"),
+    doc("edit.pointer", "{events: [{kind, x, y, mods?}]} (at most 10,000, font units of the edited glyph)", "the tool state"),
+    doc("edit.key", "{key, mods?, shift?, alt?, cmd?, ctrl?, action?}", "the tool state and handled"),
+    doc("edit.selection", "{glyph?, layer?, master?, side?, selection?, clear?, options?}", "the tool state"),
+];
 
 /// Answers methods beyond [`METHODS`] (the tool driver of the new UI framework): `Some(reply)` for a method it knows,
 /// `None` otherwise. It runs inside the roots and cancel token like every method.
@@ -101,17 +161,25 @@ impl Control {
                 let inner = params.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
                 self.server.run_command(command, &inner)
             }
-            "engine.commands" => self.server.list_commands(None),
+            "engine.queries" => self.server.run_queries(params),
+            "engine.commands" => {
+                let pattern = params.get("pattern").and_then(Value::as_str);
+                let detail = params.get("detail").and_then(Value::as_bool).unwrap_or(false);
+                self.server.list_commands(pattern, detail)
+            }
             "document.inspect" => self.server.backend.inspect(),
             "events.list" => {
-                let since = glyphcraft_engine::events::since_param(params).map_err(|e| e.to_string())?;
-                self.server.backend.events(since)
+                let query = glyphcraft_engine::events::list_query(params).map_err(|e| e.to_string())?;
+                self.server.backend.events(&query)
             }
             "events.clear" => self.server.backend.clear_events(),
-            "control.methods" => Ok(json!({"methods": self.method_names(), "later": []})),
+            "control.methods" => Ok(self.methods()),
             // A cancel is answered by the connection that reads it; one that reaches here has no connection to
             // find the request by.
             "control.cancel" => Err("control.cancel: this server answers it on the connection that reads it".into()),
+            // Subscriptions belong to a connection, which only the transport knows.
+            "events.subscribe" | "events.unsubscribe" => Err(format!("{method}: this host has no connection to push events to")),
+            other if crate::INTERACTION_METHODS.contains(&other) => self.server.interaction(other, params),
             other if self.server.backend.has_edit() && glyphcraft_editing::METHODS.contains(&other) => {
                 // The pointer and the keyboard run commands the policy cannot name first.
                 if self.server.policy.is_restricted() && matches!(other, "edit.pointer" | "edit.key") {
@@ -136,15 +204,53 @@ impl Control {
         }
     }
 
+    /// The event log after `since`, as `events.list` answers it. A bug becomes an error.
+    fn events_after(&mut self, since: u64) -> Result<Value, String> {
+        guard::catch_panic(|| self.server.backend.events(since))
+            .unwrap_or_else(|panic| Err(format!("reading the event log failed unexpectedly: {panic}")))
+    }
+
+    /// Cancels the running interaction if it is still the one labelled `label`: the connection that began it has
+    /// closed.
+    fn abandon_interaction(&mut self, label: &str) {
+        let state = self.answer("interaction.state", &json!({}), Token::new(), None);
+        let state = state.get("result");
+        let running = state.and_then(|s| s.get("running")).and_then(Value::as_bool) == Some(true);
+        if running && state.and_then(|s| s.get("label")).and_then(Value::as_str) == Some(label) {
+            let _ = self.answer("interaction.cancel", &json!({}), Token::new(), None);
+        }
+    }
+
     fn method_names(&self) -> Vec<String> {
         let extra = self.extension.iter().flat_map(|(names, _)| names.iter().cloned());
         let edit = if self.server.backend.has_edit() { glyphcraft_editing::METHODS } else { &[] };
-        METHODS.iter().chain(edit).map(|m| m.to_string()).chain(extra).collect()
+        METHODS.iter().chain(crate::INTERACTION_METHODS).chain(edit).map(|m| m.to_string()).chain(extra).collect()
+    }
+
+    /// The `control.methods` reply: each method this server answers with its params and result (null for an
+    /// extension's, which the host documents), and the bare names under `names`, the reply's older form.
+    fn methods(&self) -> Value {
+        let names = self.method_names();
+        let methods: Vec<Value> = names
+            .iter()
+            .map(|name| {
+                let doc = METHOD_DOCS.iter().find(|d| d.name == name.as_str());
+                json!({"name": name, "params": doc.map(|d| d.params), "result": doc.map(|d| d.result), "headless": true})
+            })
+            .collect();
+        json!({"methods": methods, "names": names, "later": []})
     }
 }
 
 /// What cancels the requests that run or wait, by `cancelKey`.
 type Running = Arc<Mutex<HashMap<String, Arc<Token>>>>;
+
+/// What the connection threads tell the engine thread.
+enum Inbound {
+    Request(Job),
+    /// The connection with this id has closed.
+    Closed(u64),
+}
 
 /// A request on its way to the engine thread.
 struct Job {
@@ -154,7 +260,120 @@ struct Job {
     progress: bool,
     /// Dropped before the reply goes out, so the client can use the key again.
     registered: Option<Registered>,
-    reply: Sender<Value>,
+    /// The request's `id`, put first in its reply and progress lines.
+    id: Value,
+    peer: Peer,
+    /// Signalled once the reply has gone to the writer, so the connection reads its next request.
+    done: Sender<()>,
+}
+
+/// One line for a connection's writer thread.
+enum Out {
+    Line(Value),
+    /// A pushed event: counted in the connection's unsent events until it is written.
+    Event(Value),
+    /// Ends the writer and closes the socket, after the lines sent before it.
+    Close,
+}
+
+/// A connection as the engine thread reaches it: the lines it sends go out in order.
+#[derive(Clone)]
+struct Peer {
+    conn: u64,
+    out: Sender<Out>,
+    /// Pushed events sent to the writer and not yet written.
+    unsent: Arc<AtomicUsize>,
+}
+
+/// A connection that asked for events with `events.subscribe`.
+struct Subscriber {
+    peer: Peer,
+    /// Only events of these kinds; `None`: all.
+    kinds: Option<Vec<String>>,
+    /// The sequence number of the newest event it has been sent or was not to get.
+    last: u64,
+}
+
+impl Subscriber {
+    /// Sends the events of `events` after `last` that it asked for, oldest first. `newest` is the log's newest
+    /// sequence number. False when the subscriber is to be dropped: its connection has gone, or it did not take
+    /// its lines (it is then told so in one last line).
+    fn push(&mut self, events: &[Value], newest: u64) -> bool {
+        for event in events {
+            let seq = event.get("seq").and_then(Value::as_u64).unwrap_or(0);
+            if seq <= self.last {
+                continue;
+            }
+            self.last = seq;
+            let kind = event.get("kind").and_then(Value::as_str).unwrap_or("");
+            if self.kinds.as_ref().is_some_and(|kinds| !kinds.iter().any(|k| k == kind)) {
+                continue;
+            }
+            if self.peer.unsent.load(Ordering::SeqCst) >= MAX_UNSENT_EVENTS {
+                let _ = self.peer.out.send(Out::Line(json!({"event": null, "dropped": true})));
+                return false;
+            }
+            self.peer.unsent.fetch_add(1, Ordering::SeqCst);
+            if self.peer.out.send(Out::Event(json!({"event": event}))).is_err() {
+                return false;
+            }
+        }
+        self.last = self.last.max(newest);
+        true
+    }
+}
+
+/// `{since?, kinds?}` of `events.subscribe`.
+fn subscription(params: &Value) -> Result<(Option<u64>, Option<Vec<String>>), String> {
+    let bad = |why: &str| format!("events.subscribe: {why}");
+    let map = match params {
+        Value::Null => return Ok((None, None)),
+        Value::Object(map) => map,
+        _ => return Err(bad("the parameters must be a JSON object")),
+    };
+    let since = match map.get("since") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().ok_or_else(|| bad("`since` is a sequence number (a whole number from 0)"))?),
+    };
+    let kinds_error = || bad(&format!("`kinds` is a list of at most {MAX_KINDS} event kinds, such as [\"command\", \"document\"]"));
+    let kinds = match map.get("kinds") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(list)) if list.len() <= MAX_KINDS => {
+            let kind = |k: &Value| k.as_str().filter(|k| !k.is_empty() && k.len() <= MAX_KIND_LEN).map(str::to_string);
+            Some(list.iter().map(|k| kind(k).ok_or_else(kinds_error)).collect::<Result<Vec<_>, _>>()?)
+        }
+        Some(_) => return Err(kinds_error()),
+    };
+    Ok((since, kinds))
+}
+
+/// `events.subscribe` for `peer`: `{subscribed: true, last}`. A second subscribe on a connection replaces the first.
+/// With `since`, the events after it follow the reply.
+fn subscribe(control: &mut Control, subscribers: &mut Vec<Subscriber>, peer: &Peer, params: &Value) -> Result<Value, String> {
+    let (since, kinds) = subscription(params)?;
+    let page = control.events_after(u64::MAX)?;
+    let newest = page.get("last").and_then(Value::as_u64).unwrap_or(0);
+    subscribers.retain(|s| s.peer.conn != peer.conn);
+    if subscribers.len() >= MAX_CONNECTIONS {
+        return Err(format!("events.subscribe: at most {MAX_CONNECTIONS} connections can subscribe"));
+    }
+    subscribers.push(Subscriber { peer: peer.clone(), kinds, last: since.map_or(newest, |since| since.min(newest)) });
+    Ok(json!({"subscribed": true, "last": newest}))
+}
+
+/// Sends every subscriber the events it has not had yet, reading the log once.
+fn push_events(control: &mut Control, subscribers: &mut Vec<Subscriber>) {
+    let Some(since) = subscribers.iter().map(|s| s.last).min() else { return };
+    let page = match control.events_after(since) {
+        Ok(page) => page,
+        Err(e) => {
+            log::warn!("control channel: cannot read the event log for subscribers: {e}");
+            return;
+        }
+    };
+    let events = page.get("events").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let newest = page.get("last").and_then(Value::as_u64).unwrap_or(since);
+    subscribers.retain_mut(|s| s.push(events, newest));
 }
 
 /// A request that `control.cancel` finds by its key, until it is dropped.
@@ -203,12 +422,18 @@ fn reply(result: Result<Value, String>) -> Value {
     }
 }
 
-fn refuse(mut stream: TcpStream, why: &str) -> io::Result<()> {
-    writeln!(stream, "{}", json!({"id": null, "ok": false, "error": why}))
+/// The line that refuses a request or connection: it has no request `id`.
+fn refusal(why: &str) -> Value {
+    json!({"id": null, "ok": false, "error": why})
 }
 
-/// The progress reporter for one request: lines go to `to`, at most one per [`PROGRESS_INTERVAL`] and [`MAX_PROGRESS`] in all.
-fn reporter(to: Sender<Value>) -> work::Report {
+fn refuse(mut stream: TcpStream, why: &str) -> io::Result<()> {
+    writeln!(stream, "{}", refusal(why))
+}
+
+/// The progress reporter for the request `id`: lines go to `peer`, at most one per [`PROGRESS_INTERVAL`] and
+/// [`MAX_PROGRESS`] in all.
+fn reporter(peer: Peer, id: Value) -> work::Report {
     let (last, sent) = (Cell::new(None::<Instant>), Cell::new(0u32));
     Rc::new(move |done: u64, total: u64, message: &str| {
         let now = Instant::now();
@@ -219,7 +444,7 @@ fn reporter(to: Sender<Value>) -> work::Report {
         last.set(Some(now));
         sent.set(sent.get().saturating_add(1));
         let message: String = message.chars().take(MAX_PROGRESS_MESSAGE).collect();
-        let _ = to.send(json!({"progress": {"done": done, "total": total, "message": message}}));
+        let _ = peer.out.send(Out::Line(with_id(json!({"progress": {"done": done, "total": total, "message": message}}), &id)));
     })
 }
 
@@ -227,9 +452,10 @@ fn reporter(to: Sender<Value>) -> work::Report {
 /// need not be `Send`); threads of its own accept and read the connections. Returns early only when the accepting
 /// thread cannot be started.
 pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
-    let (jobs, inbox): (Sender<Job>, Receiver<Job>) = channel();
+    let (jobs, inbox): (Sender<Inbound>, Receiver<Inbound>) = channel();
     let running = Running::default();
     let open = Arc::new(AtomicUsize::new(0));
+    let ids = AtomicU64::new(0);
     std::thread::Builder::new().name("control-accept".into()).spawn(move || {
         for stream in listener.incoming() {
             let stream = match stream {
@@ -247,8 +473,9 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
                 continue;
             }
             let (jobs, slot, running) = (jobs.clone(), Arc::clone(&open), Arc::clone(&running));
+            let conn = ids.fetch_add(1, Ordering::SeqCst);
             let spawned = std::thread::Builder::new().name("control-connection".into()).spawn(move || {
-                let _ = connection(stream, &jobs, &running);
+                let _ = connection(stream, &jobs, &running, conn);
                 slot.fetch_sub(1, Ordering::SeqCst);
             });
             if spawned.is_err() {
@@ -258,25 +485,94 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
             }
         }
     })?;
-    for job in inbox {
-        let Job { method, params, token, progress, registered, reply } = job;
+    let mut subscribers: Vec<Subscriber> = Vec::new();
+    // The connection that began the running interaction, and its label: closing it cancels the interaction.
+    let mut began: Option<(u64, String)> = None;
+    for inbound in inbox {
+        let job = match inbound {
+            Inbound::Request(job) => job,
+            Inbound::Closed(conn) => {
+                subscribers.retain(|s| s.peer.conn != conn);
+                if let Some((owner, label)) = began.take() {
+                    if owner == conn {
+                        control.abandon_interaction(&label);
+                        push_events(&mut control, &mut subscribers);
+                    } else {
+                        began = Some((owner, label));
+                    }
+                }
+                continue;
+            }
+        };
+        let Job { method, params, token, progress, registered, id, peer, done } = job;
         let answer = if token.is_cancelled() {
             json!({"ok": false, "error": "cancelled"})
+        } else if method == "events.subscribe" {
+            reply(subscribe(&mut control, &mut subscribers, &peer, &params))
+        } else if method == "events.unsubscribe" {
+            let subscribed = subscribers.iter().any(|s| s.peer.conn == peer.conn);
+            subscribers.retain(|s| s.peer.conn != peer.conn);
+            reply(Ok(json!({"unsubscribed": subscribed})))
         } else {
-            let report = progress.then(|| reporter(reply.clone()));
+            let report = progress.then(|| reporter(peer.clone(), id.clone()));
             control.answer(&method, &params, token, report)
         };
         drop(registered);
+        if answer.get("ok").and_then(Value::as_bool) == Some(true) {
+            match method.as_str() {
+                "interaction.begin" => began = Some((peer.conn, params.get("label").and_then(Value::as_str).unwrap_or_default().to_string())),
+                "interaction.commit" | "interaction.cancel" => began = None,
+                _ => {}
+            }
+        }
         // The connection may have gone while the request ran.
-        let _ = reply.send(answer);
+        let _ = peer.out.send(Out::Line(with_id(answer, &id)));
+        let _ = done.send(());
+        push_events(&mut control, &mut subscribers);
     }
     Ok(())
 }
 
-/// Reads one connection's requests, one line each, and writes each reply with the request's `id`.
-fn connection(stream: TcpStream, jobs: &Sender<Job>, running: &Running) -> io::Result<()> {
+/// Serves one connection: its requests are read here, its lines written by a writer thread of its own.
+fn connection(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, conn: u64) -> io::Result<()> {
     stream.set_read_timeout(Some(IDLE_TIMEOUT))?;
-    let mut writer = stream.try_clone()?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+    let socket = stream.try_clone()?;
+    let (out, lines) = channel::<Out>();
+    let unsent = Arc::new(AtomicUsize::new(0));
+    let peer = Peer { conn, out, unsent: Arc::clone(&unsent) };
+    let writer = std::thread::Builder::new().name("control-writer".into()).spawn(move || write_lines(socket, &lines, &unsent))?;
+    let result = requests(stream, jobs, running, &peer);
+    let _ = peer.out.send(Out::Close);
+    let _ = jobs.send(Inbound::Closed(conn));
+    let _ = writer.join();
+    result
+}
+
+/// Writes `lines` to `socket`, one JSON value per line, until [`Out::Close`] or a failed write; then closes it.
+fn write_lines(mut socket: TcpStream, lines: &Receiver<Out>, unsent: &AtomicUsize) {
+    for out in lines {
+        let (line, event) = match out {
+            Out::Line(line) => (line, false),
+            Out::Event(line) => (line, true),
+            Out::Close => break,
+        };
+        let mut text = line.to_string();
+        text.push('\n');
+        let written = socket.write_all(text.as_bytes());
+        if event {
+            let _ = unsent.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
+        }
+        if written.is_err() {
+            break;
+        }
+    }
+    let _ = socket.shutdown(Shutdown::Both);
+}
+
+/// Reads one connection's requests, one line each; each reply goes out with the request's `id`.
+fn requests(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, peer: &Peer) -> io::Result<()> {
+    let write = |line: Value| peer.out.send(Out::Line(line)).map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = Vec::new();
@@ -291,14 +587,14 @@ fn connection(stream: TcpStream, jobs: &Sender<Job>, running: &Running) -> io::R
             Some(v) if line.len() as u64 <= MAX_LINE && v.get("method").is_some_and(Value::is_string) => v,
             _ => {
                 let why = "a request is one line holding a JSON object with a string `method`, at most 4 MiB; closing the connection";
-                return refuse(writer, why);
+                return write(refusal(why));
             }
         };
         let id = request.get("id").cloned().unwrap_or(Value::Null);
         let method = request.get("method").and_then(Value::as_str).unwrap_or_default().to_string();
         let params = request.get("params").cloned().unwrap_or(Value::Null);
         if method == "control.cancel" {
-            writeln!(writer, "{}", with_id(reply(cancel(running, &params)), &id))?;
+            write(with_id(reply(cancel(running, &params)), &id))?;
             continue;
         }
         let token = Token::new();
@@ -307,24 +603,20 @@ fn connection(stream: TcpStream, jobs: &Sender<Job>, running: &Running) -> io::R
             Some(key) => match Registered::new(running, key, &token) {
                 Ok(registered) => Some(registered),
                 Err(e) => {
-                    writeln!(writer, "{}", with_id(reply(Err(e)), &id))?;
+                    write(with_id(reply(Err(e)), &id))?;
                     continue;
                 }
             },
         };
         let progress = request.get("progress").and_then(Value::as_bool).unwrap_or(false);
-        let (to, replies) = channel::<Value>();
-        if jobs.send(Job { method, params, token, progress, registered, reply: to }).is_err() {
-            return refuse(writer, "the server is shutting down; closing the connection");
+        let (done, finished) = channel::<()>();
+        let job = Job { method, params, token, progress, registered, id: id.clone(), peer: peer.clone(), done };
+        if jobs.send(Inbound::Request(job)).is_err() {
+            return write(refusal("the server is shutting down; closing the connection"));
         }
-        let answer = loop {
-            match replies.recv() {
-                Ok(line) if line.get("ok").is_none() && line.get("progress").is_some() => writeln!(writer, "{}", with_id(line, &id))?,
-                Ok(answer) => break answer,
-                Err(_) => break json!({"ok": false, "error": "the server stopped before answering"}),
-            }
-        };
-        writeln!(writer, "{}", with_id(answer, &id))?;
+        if finished.recv().is_err() {
+            write(with_id(json!({"ok": false, "error": "the server stopped before answering"}), &id))?;
+        }
     }
 }
 
@@ -408,7 +700,15 @@ mod tests {
         let missing = c.call("engine.execute", json!({}));
         assert!(missing["error"].as_str().unwrap().contains("`command`"));
         let methods = c.call("control.methods", json!({}));
-        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m == "events.list"));
+        assert!(methods["result"]["names"].as_array().unwrap().iter().any(|m| m == "events.list"));
+        let list = methods["result"]["methods"].as_array().unwrap();
+        assert_eq!(list.len(), methods["result"]["names"].as_array().unwrap().len());
+        let events = list.iter().find(|m| m["name"] == "events.list").unwrap();
+        assert_eq!(
+            events,
+            &json!({"name": "events.list", "params": "{since?}", "result": "{events: [{seq, kind, …}], last, dropped}", "headless": true})
+        );
+        assert!(list.iter().all(|m| m["params"].is_string() && m["result"].is_string()), "{methods}");
     }
 
     #[test]
@@ -416,7 +716,7 @@ mod tests {
         let mut c = Client::connect(start(headless));
         c.call("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "A"}}));
         let methods = c.call("control.methods", json!({}));
-        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m == "edit.pointer"));
+        assert!(methods["result"]["methods"].as_array().unwrap().iter().any(|m| m["name"] == "edit.pointer"));
         assert_eq!(c.call("edit.tool.select", json!({"tool": "rectangle"}))["result"]["tool"], "rectangle");
         assert_eq!(c.call("edit.selection", json!({"glyph": "A"}))["result"]["target"]["glyph"], "A");
         let events =
@@ -447,11 +747,143 @@ mod tests {
         assert_eq!(none["result"]["events"].as_array().unwrap().len(), 0);
         let bad = c.call("events.list", json!({"since": "x"}));
         assert_eq!(bad["ok"], false);
+        let first = c.call("events.list", json!({"kinds": ["command"], "limit": 1}));
+        let page = first["result"]["events"].as_array().unwrap();
+        assert_eq!((page.len(), first["result"]["more"].as_bool()), (1, Some(true)));
+        assert_eq!(page[0]["ok"], true);
+        assert_eq!(c.call("events.list", json!({"limit": 0}))["ok"], false);
         let cleared = c.call("events.clear", json!({}));
         assert!(cleared["result"]["cleared"].as_u64().unwrap() >= 2);
         let after = c.call("events.list", json!({}));
         assert_eq!(after["result"]["events"].as_array().unwrap().len(), 0);
         assert_eq!(after["result"]["last"].as_u64().unwrap(), last, "sequence numbers keep counting");
+    }
+
+    #[test]
+    fn a_subscriber_gets_the_events_of_every_connection_until_it_unsubscribes() {
+        let addr = start(headless);
+        let mut a = Client::connect(addr);
+        let subscribed = a.call("events.subscribe", json!({"kinds": ["command"]}));
+        assert_eq!(subscribed["result"]["subscribed"], true, "{subscribed}");
+        let last = subscribed["result"]["last"].as_u64().unwrap();
+        let mut b = Client::connect(addr);
+        assert_eq!(b.call("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "C.alt"}}))["ok"], true);
+        let line = a.line().expect("an event line");
+        assert!(line.get("id").is_none(), "{line}");
+        assert_eq!((&line["event"]["kind"], &line["event"]["command"]), (&json!("command"), &json!("glyph.newGlyph")), "{line}");
+        assert!(line["event"]["seq"].as_u64().unwrap() > last);
+        assert_eq!(a.call("events.unsubscribe", json!({}))["result"]["unsubscribed"], true);
+        b.call("engine.execute", json!({"command": "glyph.newGlyph", "params": {"name": "D.alt"}}));
+        // A late subscriber with `since` gets the events it missed after its reply.
+        let mut c = Client::connect(addr);
+        let caught_up = c.call("events.subscribe", json!({"since": last, "kinds": ["command"]}));
+        assert_eq!(caught_up["ok"], true, "{caught_up}");
+        for _ in 0..2 {
+            assert_eq!(c.line().expect("a missed event")["event"]["command"], "glyph.newGlyph");
+        }
+        a.reader.get_ref().set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+        assert!(a.line().is_none(), "no event after unsubscribing");
+        assert_eq!(c.call("events.subscribe", json!({"kinds": "command"}))["ok"], false);
+        assert_eq!(c.call("events.subscribe", json!({"since": -1}))["ok"], false);
+    }
+
+    #[test]
+    fn a_subscriber_that_does_not_read_is_dropped_with_one_line() {
+        let (out, lines) = channel();
+        let peer = Peer { conn: 1, out, unsent: Arc::new(AtomicUsize::new(MAX_UNSENT_EVENTS)) };
+        let mut subscriber = Subscriber { peer, kinds: None, last: 0 };
+        assert!(!subscriber.push(&[json!({"seq": 1, "kind": "command"})], 1));
+        let Ok(Out::Line(line)) = lines.try_recv() else { panic!("a dropped line") };
+        assert_eq!(line, json!({"event": null, "dropped": true}));
+        assert!(lines.try_recv().is_err());
+    }
+
+    #[test]
+    fn several_queries_answer_in_one_request_and_each_fails_alone() {
+        let mut c = Client::connect(start(headless));
+        let before = c.call("document.inspect", json!({}));
+        let revision = before["result"]["documents"][0]["revision"].clone();
+        let queries = json!({"queries": [
+            {"command": "glyph.getInfo", "params": {}},
+            {"command": "no.such.query"},
+            {"command": "commands.list", "params": {"pattern": "glyph.newGlyph"}},
+            {"command": "glyph.newGlyph", "params": {"name": "Q.alt"}},
+            42,
+        ]});
+        let answer = c.call("engine.queries", queries);
+        assert_eq!(answer["ok"], true, "{answer}");
+        let result = &answer["result"];
+        assert_eq!((&result["document"], &result["revision"]), (&json!(0), &revision), "{result}");
+        let oks: Vec<bool> = result["results"].as_array().unwrap().iter().map(|r| r["ok"].as_bool().unwrap()).collect();
+        assert_eq!(oks, [true, false, true, false, false], "{result}");
+        assert!(result["results"][2]["result"]["commands"].as_array().unwrap().iter().any(|e| e["id"] == "glyph.newGlyph"));
+        assert!(result["results"][3]["error"].as_str().unwrap().contains("not a query"), "{result}");
+        let after = c.call("document.inspect", json!({}));
+        assert_eq!(after["result"]["documents"][0]["revision"], revision, "the command item changed nothing");
+        assert_eq!(after["result"]["documents"][0]["undo"], json!([]));
+        assert_eq!(c.call("engine.queries", json!({"queries": vec![json!({"command": "glyph.getInfo"}); crate::MAX_QUERIES + 1]}))["ok"], false);
+        assert_eq!(c.call("engine.queries", json!({}))["ok"], false);
+    }
+
+    #[test]
+    fn a_live_preview_commits_as_one_undo_step_or_cancels_back() {
+        let addr = start(headless);
+        let mut c = Client::connect(addr);
+        let nodes = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 310, "y": 700}]);
+        assert_eq!(c.call("engine.execute", json!({"command": "path.addPath", "params": {"glyph": "A", "nodes": nodes}}))["ok"], true);
+        let undo = |c: &mut Client| c.call("document.inspect", json!({}))["result"]["documents"][0]["undo"].as_array().unwrap().len();
+        let outline =
+            |c: &mut Client| c.call("engine.execute", json!({"command": "layer.inspect", "params": {"glyph": "A"}}))["result"]["shapes"].clone();
+        let drawn = outline(&mut c);
+        assert!(drawn.as_array().is_some_and(|shapes| shapes.len() == 1), "{drawn}");
+        assert_eq!(undo(&mut c), 1);
+
+        let begun = c.call("interaction.begin", json!({"label": "Scale"}));
+        assert_eq!((&begun["result"]["running"], &begun["result"]["label"]), (&json!(true), &json!("Scale")), "{begun}");
+        assert_eq!(c.call("interaction.begin", json!({"label": "Again"}))["ok"], false, "one runs at a time");
+        for x in [150, 200] {
+            let shown = c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": x}}));
+            assert_eq!(shown["ok"], true, "{shown}");
+        }
+        assert_eq!(undo(&mut c), 1, "previews leave no undo step");
+        let state = c.call("interaction.state", json!({}));
+        assert_eq!((&state["result"]["running"], &state["result"]["document"]), (&json!(true), &json!(0)), "{state}");
+        let committed = c.call("interaction.commit", json!({}));
+        assert_eq!((&committed["result"]["changed"], &committed["result"]["running"]), (&json!(true), &json!(false)), "{committed}");
+        let after = c.call("document.inspect", json!({}));
+        assert_eq!(after["result"]["documents"][0]["undo"].as_array().unwrap().last().unwrap(), "Scale");
+        assert_eq!(undo(&mut c), 2, "the commit is one undo step");
+
+        let scaled = outline(&mut c);
+        assert_ne!(scaled, drawn, "the last preview was kept");
+        c.call("interaction.begin", json!({"label": "Scale"}));
+        c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 50}}));
+        assert_eq!(c.call("interaction.cancel", json!({}))["result"]["cancelled"], true);
+        assert_eq!(outline(&mut c), scaled, "cancel puts the font back");
+        assert_eq!(undo(&mut c), 2);
+        assert_eq!(c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 50}}))["ok"], false);
+
+        // A connection that closes with an interaction it began cancels it.
+        let mut d = Client::connect(addr);
+        assert_eq!(d.call("interaction.begin", json!({"label": "Drag"}))["ok"], true);
+        d.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 300}}));
+        drop(d);
+        let ended = (0..100).any(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            c.call("interaction.state", json!({}))["result"]["running"] == false
+        });
+        assert!(ended, "the closed connection's interaction is cancelled");
+        assert_eq!(outline(&mut c), scaled);
+    }
+
+    #[test]
+    fn a_read_only_server_refuses_previews_but_answers_the_state() {
+        let mut c = Client::connect(start(|| Server::with_policy(Box::new(Headless::with_document()), Policy::unrestricted().read_only(true))));
+        let refused = c.call("interaction.begin", json!({"label": "Scale"}));
+        assert!(refused["error"].as_str().unwrap().contains("read-only"), "{refused}");
+        let refused = c.call("interaction.preview", json!({"command": "transform.scale", "params": {"glyph": "A", "x": 50}}));
+        assert!(refused["error"].as_str().unwrap().contains("read-only"), "{refused}");
+        assert_eq!(c.call("interaction.state", json!({}))["result"]["running"], false);
     }
 
     #[test]
@@ -568,6 +1000,60 @@ mod tests {
         });
         let mut c = Client::connect(addr);
         assert_eq!(c.call("tool.ping", json!({}))["result"], "pong");
-        assert!(c.call("control.methods", json!({}))["result"]["methods"].as_array().unwrap().iter().any(|m| m == "tool.ping"));
+        let methods = c.call("control.methods", json!({}));
+        assert!(methods["result"]["names"].as_array().unwrap().iter().any(|m| m == "tool.ping"));
+        let ping = methods["result"]["methods"].as_array().unwrap().iter().find(|m| m["name"] == "tool.ping").cloned();
+        assert_eq!(ping, Some(json!({"name": "tool.ping", "params": null, "result": null, "headless": true})));
+    }
+
+    #[test]
+    fn the_method_table_covers_exactly_the_methods_served() {
+        let served: Vec<&str> = METHODS.iter().chain(crate::INTERACTION_METHODS).chain(glyphcraft_editing::METHODS).copied().collect();
+        let documented: Vec<&str> = METHOD_DOCS.iter().map(|d| d.name).collect();
+        assert_eq!(documented, served, "METHOD_DOCS lists every served method once, in the order control.methods gives them");
+        for d in METHOD_DOCS {
+            assert!(!d.params.is_empty() && !d.result.is_empty(), "`{}` has a params and a result line", d.name);
+        }
+    }
+
+    /// The names the "Without a window" section of the protocol doc writes in backticks: a method
+    /// (`events.list`) or a family (`interaction.*`), read from the first word of each span.
+    fn names_in_doc() -> Vec<String> {
+        let doc = include_str!("../../../docs/control-protocol.md");
+        let start = doc.find("\n## Without a window").expect("the doc has a \"Without a window\" section");
+        let rest = &doc[start + 1..];
+        let section = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
+        let is_name = |w: &str| {
+            let w = w.strip_suffix(".*").unwrap_or(w);
+            w.contains('.') && w.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
+        };
+        let mut names: Vec<String> = section
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter_map(|span| span.split_whitespace().next())
+            .filter(|w| is_name(w))
+            .map(str::to_string)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    }
+
+    #[test]
+    fn the_protocol_doc_names_every_method_and_no_other() {
+        // Engine commands the section mentions, which are not methods of this server.
+        const COMMANDS: &[&str] = &["file.open"];
+        let names = names_in_doc();
+        let families: Vec<&str> = names.iter().filter_map(|n| n.strip_suffix('*')).collect();
+        for d in METHOD_DOCS {
+            let named = names.iter().any(|n| n == d.name) || families.iter().any(|f| d.name.starts_with(f));
+            assert!(named, "docs/control-protocol.md \"Without a window\" does not name `{}`", d.name);
+        }
+        for name in names.iter().filter(|n| !n.ends_with(".*")) {
+            let served = METHOD_DOCS.iter().any(|d| d.name == name) || COMMANDS.contains(&name.as_str());
+            assert!(served, "docs/control-protocol.md \"Without a window\" names `{name}`, which this server does not answer");
+        }
+        assert!(names.iter().any(|n| n == "engine.queries"), "{names:?}");
     }
 }

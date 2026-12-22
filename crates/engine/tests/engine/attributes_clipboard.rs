@@ -93,3 +93,37 @@ fn a_nodes_type_and_name_go_onto_nodes_and_bad_text_changes_nothing() {
     assert!(s.execute("edit.pasteAttributes", &json!({"glyph": "A", "shapes": [1], "text": copied["text"]})).is_err(), "a node needs nodes");
     assert_eq!(s.font().unwrap().glyph("A").unwrap().layers, before.layers);
 }
+
+#[test]
+fn a_glyphs_tags_are_added_to_other_glyphs_in_one_undo_step() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.setTags", json!({"glyphs": ["a"], "tags": ["round", "lowercase"]}));
+    run(&mut s, "glyph.setTags", json!({"glyphs": ["c"], "tags": ["round", "mine"]}));
+    let copied = run(&mut s, "edit.copyAttributes", json!({"glyph": "a", "tags": true}));
+    assert_eq!(copied["kind"], "tags");
+    assert_eq!(copied["tags"], json!(["lowercase", "round"]));
+    let tags = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().info.tags.clone();
+
+    let r = run(&mut s, "edit.pasteAttributes", json!({"glyphs": ["b", "c"], "text": copied["text"]}));
+    assert_eq!((&r["kind"], &r["changed"]), (&json!("tags"), &json!(2)));
+    assert_eq!(tags(&s, "b"), ["lowercase", "round"]);
+    assert_eq!(tags(&s, "c"), ["lowercase", "mine", "round"], "the tags a glyph has stay");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(tags(&s, "b"), Vec::<String>::new());
+    assert_eq!(tags(&s, "c"), ["mine", "round"], "one undo step undoes both glyphs");
+
+    // A glyph that has every tag changes nothing and adds no undo step.
+    let r = run(&mut s, "edit.pasteAttributes", json!({"glyphs": ["a"], "text": copied["text"]}));
+    assert_eq!(r["changed"], 0);
+
+    // Tags need `glyphs`; bad text and path attributes pasted onto glyphs are refused.
+    for bad in [
+        json!({"glyph": "b", "shapes": [0], "text": copied["text"]}),
+        json!({"glyphs": ["b"], "shapes": [0], "text": copied["text"]}),
+        json!({"glyphs": ["b"], "text": r#"{"format":"glyphcraft-attributes","version":1,"tags":["a,b"]}"#}),
+        json!({"glyphs": ["nope"], "text": copied["text"]}),
+    ] {
+        assert!(s.execute("edit.pasteAttributes", &bad).is_err(), "{bad}");
+    }
+    assert_eq!(tags(&s, "b"), Vec::<String>::new());
+}

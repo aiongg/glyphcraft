@@ -493,8 +493,12 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         bitmap_strikes: Arc::default(),
         extra: Arc::new(extra),
     };
-    // A default source glyphsLib would not find by the masters' names is named.
-    if font.masters.len() > 1 && glyphcraft_model::axes::origin_without_parameter(&font).is_some_and(|m| m.id != default_id) {
+    // A default source glyphsLib would not find by the masters' names
+    // (and one the variable font would not take, which starts from the first master) is named.
+    if font.masters.len() > 1
+        && (glyphcraft_model::axes::origin_without_parameter(&font).is_some_and(|m| m.id != default_id)
+            || font.masters.first().is_some_and(|m| m.id != default_id))
+    {
         Arc::make_mut(&mut font.info).params.0.push(Param::new(ORIGIN, Value::String(default_id.as_str().into())));
     }
     crate::glyphkeys::read(&mut font, &default_id);
@@ -588,7 +592,9 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     let maps_back = mappings_come_back(font);
     let origin_back = font.info.params.get(ORIGIN).and_then(Value::as_str).is_some_and(|id| {
         let origin = glyphcraft_model::axes::origin(font).map(|m| m.id.as_str());
-        origin == Some(id) && glyphcraft_model::axes::origin_without_parameter(font).map(|m| m.id.as_str()) != Some(id)
+        origin == Some(id)
+            && (glyphcraft_model::axes::origin_without_parameter(font).map(|m| m.id.as_str()) != Some(id)
+                || font.masters.first().map(|m| m.id.as_str()) != Some(id))
     });
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace);
     let alternates = rules::alternate_losses(font);

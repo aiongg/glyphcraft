@@ -6,18 +6,25 @@
 //! were); commands run as themselves with the selection's targets filled in when they were given none; a tool's
 //! `tool.select` switches the tool. Overlays and badges come back as data in the [`Report`].
 //!
-//! Not part of a headless session: the window's view (the scale stays 1 screen point per font unit unless a tool
-//! zooms), the parallel outlines Suggest Distance draws, and text mode. Smart handles and sizes,
+//! The view is the canvas's camera as the caller gives it (`view: {scale, origin, size}`): distances the tools measure
+//! on screen (hit tolerance, snap distance, drag threshold) are screen points at that scale. Not part of a headless
+//! session: the parallel outlines Suggest Distance draws, and text mode. Smart handles and sizes,
 //! the PostScript hint marks and the interpolation knobs are in the scene as the window has them; Lock Outline, Tunni
 //! lines, the bounding box, the reference point, the Instructor direction, Show Hints, the interpolation axis and the
 //! snapping suggestions are [`Options`](crate::Options). Hint marks stand at the window's default lane and badge sizes, in screen points.
 //!
+//! After each request the session's event log gets a `tool` event when the chosen tool changed and a `selection`
+//! event when the selection did ([`Session::record_host_event`]).
+//!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
 //! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
 
+use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
+use glyphcraft_engine::shortcuts::{self, Chord, Custom, Place};
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
+use glyphcraft_tools::handles::Handles;
 use glyphcraft_tools::hint_drag::HintLayout;
 use glyphcraft_tools::toolbox::Keyboard;
 use glyphcraft_tools::{
@@ -27,7 +34,7 @@ use glyphcraft_tools::{
 use serde_json::{Value, json};
 
 use crate::lock::{LOCKED, without_outline_edits};
-use crate::marks::{hoi_marks, ps_marks};
+use crate::marks::{ImageSizes, compat_ends, hoi_marks, ps_marks, scene_image, tt_badges};
 use crate::options::Options;
 use crate::selection::{KeptSelection, retain_valid, selection_targets};
 use crate::smart::SmartCache;
@@ -40,8 +47,15 @@ pub const MAX_POINTER_EVENTS: usize = 10_000;
 const MAX_MODIFIER_NAMES: usize = 8;
 /// The id of the command that makes a tool current.
 const SELECT_TOOL: &str = "tool.select";
+/// The Rotate and Scale tools' click: the window keeps the reference point in its Palette state, a headless session
+/// in [`Options::reference`].
+const SET_ORIGIN: &str = "transform.setOrigin";
 /// The tools' dialog on a Primitives click; a headless session has no dialog.
 const PRIMITIVE_DIALOG: &str = "dialog.primitiveMeasurements";
+/// Largest view width or height a request may give, in screen points.
+const MAX_VIEW_SIZE: f64 = 1e6;
+/// The size the Primitives dialog's fields open with, in font units: the window's value.
+const PRIMITIVE_DEFAULT_SIZE: f64 = 100.0;
 /// Distances the tools measure on screen, in screen points: the canvas's values.
 const HIT_TOLERANCE: f64 = 6.0;
 const SNAP_DISTANCE: f64 = 4.0;
@@ -65,6 +79,18 @@ pub struct Report {
     pub options: Options,
     /// The interpolation knobs the Higher-Order Interpolation tool has picked.
     pub hoi_picks: Vec<glyphcraft_tools::hoi::Knob>,
+    /// The edited side's placed image is selected, and nothing else is.
+    pub image_selected: bool,
+    /// The TrueType instructions the Instructor has selected, by index in the edited layer's list.
+    pub instructions: Vec<usize>,
+    /// The camera the tools measured with, and the canvas size in screen points when the caller gave one.
+    pub view: View,
+    pub size: Option<(f64, f64)>,
+    /// What the window would show in its status bar after the request (Lock Outline refusing an edit).
+    pub status: Option<String>,
+    /// A dialog a tool asked for: `{id, command, params, defaults}`; the caller asks for the values and runs `command`
+    /// with `params` and them.
+    pub dialog: Option<Value>,
     pub errors: Vec<String>,
 }
 
@@ -79,6 +105,15 @@ impl Report {
             "overlays": serde_json::to_value(&self.overlays).unwrap_or(Value::Null),
             "options": self.options.to_json(),
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
+            "imageSelected": self.image_selected,
+            "instructions": self.instructions,
+            "view": {
+                "scale": self.view.scale(),
+                "origin": [self.view.origin.x, self.view.origin.y],
+                "size": self.size.map(|(w, h)| [w, h]),
+            },
+            "status": self.status,
+            "dialog": self.dialog,
             "errors": self.errors,
         })
     }
@@ -96,6 +131,20 @@ pub struct ToolSession {
     /// a tool began runs.
     before: Option<Selection>,
     view: View,
+    /// The canvas size in screen points, when the caller gave it: Zoom to a rectangle needs it.
+    size: Option<(f64, f64)>,
+    /// The status message and the dialog of the request in progress; [`ToolSession::report`] takes them.
+    status: Option<String>,
+    dialog: Option<Value>,
+    /// The placed image and the gradient knobs, which take presses before the tool.
+    handles: Handles,
+    image_sizes: ImageSizes,
+}
+
+/// The tool and the selection before a request ([`ToolSession::record_changes`]).
+struct Seen {
+    tool: &'static str,
+    selection: Selection,
 }
 
 impl Default for ToolSession {
@@ -119,6 +168,11 @@ impl ToolSession {
             smart: SmartCache::default(),
             before: None,
             view: View::default(),
+            size: None,
+            status: None,
+            dialog: None,
+            handles: Handles::default(),
+            image_sizes: ImageSizes::default(),
         }
     }
 
@@ -147,19 +201,36 @@ impl ToolSession {
         if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();
+            self.handles.reset();
+            self.image_sizes.clear();
             if self.before.take().is_some() && session.interaction().is_some() {
                 let _ = session.cancel();
             }
         }
         if self.before.is_some() && session.interaction().is_none() {
             let _ = self.toolbox.cancel();
+            self.handles.drop_drag();
             if let Some(before) = self.before.take() {
                 self.kept.selection = before;
             }
         }
     }
 
-    /// The tools' state now.
+    /// The camera the tools measure with.
+    pub fn view(&self) -> View {
+        self.view
+    }
+
+    /// Measures with `view` from now on, and `size` (screen points) as the canvas size when given.
+    pub fn set_view(&mut self, view: View, size: Option<(f64, f64)>) {
+        self.view = view;
+        if size.is_some() {
+            self.size = size;
+        }
+    }
+
+    /// The tools' state now. The status message and the dialog the request asked for go into this report and are
+    /// cleared.
     pub fn report(&mut self, session: &mut Session, errors: Vec<String>) -> Report {
         self.sync(session);
         Report {
@@ -171,6 +242,12 @@ impl ToolSession {
             overlays: self.toolbox.overlays(),
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
+            image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
+            instructions: self.handles.instructions().to_vec(),
+            view: self.view,
+            size: self.size,
+            status: self.status.take(),
+            dialog: self.dialog.take(),
             errors,
         }
     }
@@ -184,9 +261,15 @@ impl ToolSession {
     /// `previous` by [`ToolSession::call`].
     pub fn select_tool(&mut self, session: &mut Session, id: &str) -> Result<Report, String> {
         self.sync(session);
+        let before = self.seen();
         let switch = self.toolbox.select(id)?;
-        let errors = self.apply(session, switch.output);
-        Ok(self.report(session, errors))
+        // A drag on the image or a gradient knob ends with the tool.
+        let stale = self.handles.cancel();
+        let mut errors = self.apply(session, stale);
+        errors.extend(self.apply(session, switch.output));
+        let report = self.report(session, errors);
+        self.record_changes(session, before);
+        Ok(report)
     }
 
     /// Hands pointer events to the active tool, in order. Each sees what the one before it did.
@@ -198,14 +281,31 @@ impl ToolSession {
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
+        let before = self.seen();
         let mut errors = Vec::new();
         for ev in events {
-            match self.run_tool(session, |toolbox, cx| toolbox.pointer(cx, ev)) {
+            let open = session.interaction().is_some();
+            let out = self.run_tool(session, |toolbox, handles, cx| {
+                handles.sync(cx);
+                let busy = toolbox.busy() || open;
+                match handles.pointer(cx, toolbox.active_id(), ev, busy) {
+                    Some(out) if out.handled => out,
+                    // A stale handle drag was cancelled; the press goes on to the tool.
+                    Some(mut out) => {
+                        out.extend(toolbox.pointer(cx, ev));
+                        out
+                    }
+                    None => toolbox.pointer(cx, ev),
+                }
+            });
+            match out {
                 Ok(out) => errors.extend(self.apply(session, out)),
                 Err(e) => errors.push(e),
             }
         }
-        Ok(self.report(session, errors))
+        let report = self.report(session, errors);
+        self.record_changes(session, before);
+        Ok(report)
     }
 
     /// Hands a key to the active tool, then the Edit View keys. `handled` is false for a key no tool takes.
@@ -214,15 +314,25 @@ impl ToolSession {
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
-        let out = self.run_tool(session, |toolbox, cx| toolbox.key(cx, &ev))?;
+        let before = self.seen();
+        let out = self.run_tool(session, |toolbox, handles, cx| {
+            handles.sync(cx);
+            if handles.busy() && ev.pressed && ev.key == Key::Escape {
+                return handles.cancel();
+            }
+            handles.key(cx, toolbox.active_id(), &ev, toolbox.busy()).unwrap_or_else(|| toolbox.key(cx, &ev))
+        })?;
         let handled = out.handled;
         let errors = self.apply(session, out);
-        Ok((self.report(session, errors), handled))
+        let report = self.report(session, errors);
+        self.record_changes(session, before);
+        Ok((report, handled))
     }
 
     /// Replaces the selection by `selection`, keeping only the addresses the edited layer has.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
         self.sync(session);
+        let before = self.seen();
         if let Ok(font) = session.font()
             && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
         {
@@ -232,7 +342,62 @@ impl ToolSession {
             selection = Selection::new();
         }
         self.kept.selection = selection;
-        self.report(session, Vec::new())
+        let report = self.report(session, Vec::new());
+        self.record_changes(session, before);
+        report
+    }
+
+    /// The tool and the selection now, to compare after a request ([`ToolSession::record_changes`]).
+    fn seen(&self) -> Seen {
+        Seen { tool: self.toolbox.base_id(), selection: self.kept.selection.clone() }
+    }
+
+    /// Records a `tool` event when the chosen tool differs from `before`'s, and a `selection` event when the selection
+    /// does, in the session's event log. The chosen tool is the base tool: a tool held for the length of a key (the
+    /// hand on Space) is not a change.
+    fn record_changes(&self, session: &mut Session, before: Seen) {
+        let tool = self.toolbox.base_id();
+        if tool != before.tool {
+            session.record_host_event(HostEvent::Tool, json!({"tool": tool, "previous": before.tool}));
+        }
+        if self.kept.selection != before.selection {
+            let data = self.selection_event(session);
+            session.record_host_event(HostEvent::Selection, data);
+        }
+    }
+
+    /// The `selection` event's data: what is edited and how many items of each kind are selected.
+    fn selection_event(&self, session: &Session) -> Value {
+        let sel = &self.kept.selection;
+        let mut paths = sel.shapes.len();
+        let mut master = None;
+        if let Ok(font) = session.font() {
+            master = crate::target::active_master(font, &self.edit).map(|m| m.id.clone());
+            if let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options) {
+                paths = sel.shapes.iter().filter(|&&shape| scene.path(shape).is_some()).count();
+            }
+        }
+        let components = sel.shapes.len().saturating_sub(paths);
+        let total = sel.points.len()
+            + sel.shapes.len()
+            + sel.anchors.len()
+            + sel.guides.len()
+            + sel.annotations.len()
+            + sel.hints.len()
+            + sel.intersections.len();
+        let target = self.kept.target();
+        json!({
+            "glyph": target.map(|t| t.glyph.as_str()),
+            "layer": target.map(|t| t.layer.as_str()),
+            "master": master,
+            "nodes": sel.points.len(),
+            "paths": paths,
+            "anchors": sel.anchors.len(),
+            "components": components,
+            "guides": sel.guides.len(),
+            "hints": sel.hints.len(),
+            "total": total,
+        })
     }
 
     /// The settings the tools work with: the screen distances of the canvas, arrow steps and curve tension from the
@@ -254,8 +419,9 @@ impl ToolSession {
     }
 
     /// Runs `f` with the toolbox and the context of the edited glyph.
-    fn run_tool(&mut self, session: &mut Session, f: impl FnOnce(&mut Toolbox, &Context<'_>) -> Output) -> Result<Output, String> {
+    fn run_tool(&mut self, session: &mut Session, f: impl FnOnce(&mut Toolbox, &mut Handles, &Context<'_>) -> Output) -> Result<Output, String> {
         let marks = ps_marks(session, &self.edit, self.options.show_hints, HintLayout::default());
+        let badges = if self.toolbox.base_id() == "trueTypeInstructor" { tt_badges(session, &self.edit) } else { Vec::new() };
         let font = session.font().map_err(|e| e.to_string())?;
         let data = session.glyph_data().ok();
         let mut scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or("no glyph is being edited")?;
@@ -266,9 +432,14 @@ impl ToolSession {
         if self.toolbox.base_id() == glyphcraft_tools::hoi::ID {
             scene.hoi = hoi_marks(font, &self.edit, self.options.hoi_axis.as_deref());
         }
+        scene.image = scene_image(session, &self.edit, !self.options.hide_image, &mut self.image_sizes);
+        if self.options.master_compatibility {
+            scene.compat_ends = compat_ends(font, &self.edit);
+        }
+        scene.tt_badges = badges;
         let settings = self.settings(session, font);
         let cx = Context { scene: &scene, view: self.view, selection: &self.kept.selection, settings };
-        Ok(f(&mut self.toolbox, &cx))
+        Ok(f(&mut self.toolbox, &mut self.handles, &cx))
     }
 
     /// Carries out a tool's actions in order. Returns the errors.
@@ -278,6 +449,7 @@ impl ToolSession {
             let (out, dropped) = without_outline_edits(out);
             if dropped {
                 errors.push(LOCKED.to_string());
+                self.status = Some(LOCKED.to_string());
             }
             out
         } else {
@@ -290,6 +462,7 @@ impl ToolSession {
                         errors.push(e);
                         // The tool cannot drag without an interaction: end its gesture and skip the previews after.
                         let _ = self.toolbox.cancel();
+                        self.handles.drop_drag();
                         break;
                     }
                 }
@@ -347,9 +520,17 @@ impl ToolSession {
     /// when they were given no parameters.
     fn run(&mut self, session: &mut Session, invocation: Invocation) -> Result<(), String> {
         if invocation.id == PRIMITIVE_DIALOG {
-            return Err(
-                "the Primitives tool asks for the shape's size in a dialog; run path.addRectangle or path.addEllipse with its size instead".into()
-            );
+            self.dialog = Some(primitive_dialog(invocation.params)?);
+            return Ok(());
+        }
+        if invocation.id == SET_ORIGIN {
+            // `point: [x, y]` places the reference point, `point: null` removes it.
+            let mut options = self.options.clone();
+            if let Some(point) = invocation.params.get("point") {
+                options.set_from(&json!({"reference": point})).map_err(|e| format!("{SET_ORIGIN}: {e}"))?;
+            }
+            self.options = options;
+            return Ok(());
         }
         if invocation.id == SELECT_TOOL {
             let id = invocation.params.get("tool").and_then(Value::as_str).ok_or("tool.select: `tool` is required")?;
@@ -389,7 +570,11 @@ impl ToolSession {
         }
     }
 
-    /// Moves the tools' view as a tool asked.
+    /// Moves the tools' view as a tool asked: pans, zooms about a point, or fits a rectangle to the canvas size.
+    pub fn change_view(&mut self, change: ViewChange) {
+        self.view_change(change);
+    }
+
     fn view_change(&mut self, change: ViewChange) {
         match change {
             ViewChange::Pan { dx, dy } => {
@@ -409,8 +594,21 @@ impl ToolSession {
                 self.view.scale = scale;
                 self.view.origin = Point::new(sx - at.x * scale, sy + at.y * scale);
             }
-            // A window fits a rectangle to its size; a headless session has none.
-            ViewChange::ZoomToRect { .. } => {}
+            // The rectangle fills the canvas and sits in its middle; without a canvas size nothing changes.
+            ViewChange::ZoomToRect { x, y, width, height } => {
+                let Some((w, h)) = self.size else { return };
+                if !(width > 0.0 && height > 0.0 && width.is_finite() && height.is_finite() && x.is_finite() && y.is_finite()) {
+                    return;
+                }
+                let scale = (w / width).min(h / height);
+                if !scale.is_finite() || scale <= 0.0 {
+                    return;
+                }
+                let scale = scale.clamp(*View::SCALE_RANGE.start(), *View::SCALE_RANGE.end());
+                let (cx, cy) = (x + width / 2.0, y + height / 2.0);
+                self.view.scale = scale;
+                self.view.origin = Point::new(w / 2.0 - cx * scale, h / 2.0 + cy * scale);
+            }
         }
     }
 }
@@ -466,10 +664,13 @@ impl ToolSession {
             };
             parsed.push(PointerEvent { kind, pos: Point::new(coord("x")?, coord("y")?), mods: modifiers(M, e.get("mods"))? });
         }
+        self.take_view(M, params.get("view"))?;
         self.pointer(session, &parsed).map(|r| r.to_json()).map_err(|e| format!("{M}: {e}"))
     }
 
-    /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release}` → the report and `handled`.
+    /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release, menuShortcuts?: bool}` → the report,
+    /// `handled` and `command` (the command a menu shortcut ran, else null). With `menuShortcuts`, a pressed key the
+    /// tool does not take runs the command whose shortcut it is in the edit view, with the selection's targets.
     fn call_key(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
         const M: &str = "edit.key";
         let name = params
@@ -491,20 +692,59 @@ impl ToolSession {
             Some("release") => (false, true),
             Some(_) => return Err(format!("{M}: `action` must be tap, press or release")),
         };
+        let menu_shortcuts = match params.get("menuShortcuts") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(format!("{M}: `menuShortcuts` must be true or false")),
+        };
+        self.take_view(M, params.get("view"))?;
         let mut handled = false;
         let mut errors = Vec::new();
-        for (on, event) in [(press, KeyEvent::press(key, mods)), (release, KeyEvent::release(key, mods))] {
+        let mut ran = None;
+        let (mut status, mut dialog) = (None, None);
+        for (on, pressed, event) in [(press, true, KeyEvent::press(key, mods)), (release, false, KeyEvent::release(key, mods))] {
             if on {
                 let (report, taken) = self.key(session, event).map_err(|e| format!("{M}: {e}"))?;
                 handled |= taken;
                 errors.extend(report.errors);
+                status = status.or(report.status);
+                dialog = dialog.or(report.dialog);
+                if pressed && !taken && menu_shortcuts {
+                    match self.menu_shortcut(session, name, mods) {
+                        Ok(id) => ran = id,
+                        Err(e) => errors.push(e),
+                    }
+                }
             }
         }
-        let mut reply = self.report(session, errors).to_json();
+        let mut report = self.report(session, errors);
+        report.status = report.status.or(status);
+        report.dialog = report.dialog.or(dialog);
+        let mut reply = report.to_json();
         if let Some(object) = reply.as_object_mut() {
             object.insert("handled".into(), json!(handled));
+            object.insert("command".into(), json!(ran));
         }
         Ok(reply)
+    }
+
+    /// Runs the engine command whose shortcut (the user's own, else the built-in one) is `key` with `mods` in the edit
+    /// view with the current tool, with the selection's targets when it takes some. Returns its id; `None` when no
+    /// command has that shortcut.
+    fn menu_shortcut(&mut self, session: &mut Session, key: &str, mods: Modifiers) -> Result<Option<String>, String> {
+        let mut text = String::new();
+        for (held, name) in [(mods.cmd, "Cmd+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")] {
+            if held {
+                text.push_str(name);
+            }
+        }
+        text.push_str(key);
+        // A key the shortcuts cannot name runs nothing.
+        let Ok(chord) = Chord::parse(&text) else { return Ok(None) };
+        let custom = Custom::of(session.settings());
+        let Some(found) = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id()) else { return Ok(None) };
+        self.run(session, Invocation::new(found.command, Value::Null))?;
+        Ok(Some(found.command.to_string()))
     }
 
     /// `{glyph?, layer?, master?, side?, selection?, clear?, options?}`: names what is edited and what is selected, and
@@ -541,12 +781,18 @@ impl ToolSession {
         if let Some(value) = params.get("options") {
             options.set_from(value).map_err(|e| format!("{M}: {e}"))?;
         }
+        let view = parse_view(M, params.get("view"), &mut options, self.view)?;
         self.sync(session);
+        let before = self.seen();
         self.options = options;
+        if let Some((view, size)) = view {
+            self.set_view(view, size);
+        }
         if edit != self.edit {
             self.edit = edit;
             self.sync(session);
         }
+        self.record_changes(session, before);
         let clear = params.get("clear").and_then(Value::as_bool).unwrap_or(false);
         if let Some(selection) = selection {
             self.set_selection(session, selection);
@@ -555,6 +801,84 @@ impl ToolSession {
         }
         Ok(self.report(session, Vec::new()).to_json())
     }
+}
+
+impl ToolSession {
+    /// Takes a request's `view` ([`parse_view`]); nothing changes when a part is invalid.
+    fn take_view(&mut self, method: &str, value: Option<&Value>) -> Result<(), String> {
+        let mut options = self.options.clone();
+        let view = parse_view(method, value, &mut options, self.view)?;
+        self.options = options;
+        if let Some((view, size)) = view {
+            self.set_view(view, size);
+        }
+        Ok(())
+    }
+}
+
+/// A request's `view: {scale?, origin?: [x, y], size?: [width, height], display?: {…options}}`: the canvas camera
+/// (screen points per font unit, where the font origin sits on screen; the parts not given stay as `current`), the
+/// canvas size, and the display switches, which are the same as `edit.selection`'s `options` and go into `options`.
+/// `None` when no view was given; `options` changes only when everything is valid.
+fn parse_view(method: &str, value: Option<&Value>, options: &mut Options, current: View) -> Result<Option<(View, Option<(f64, f64)>)>, String> {
+    let object = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(object)) => object,
+        Some(_) => return Err(format!("{method}: `view` must be an object {{scale, origin, size, display}}")),
+    };
+    const KNOWN: [&str; 4] = ["scale", "origin", "size", "display"];
+    if let Some(key) = object.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return Err(format!("{method}: `view.{key}` is not a view field; they are {}", KNOWN.join(", ")));
+    }
+    let mut view = current;
+    match object.get("scale") {
+        None | Some(Value::Null) => {}
+        Some(v) => {
+            let scale = v.as_f64().filter(|s| s.is_finite() && View::SCALE_RANGE.contains(s)).ok_or_else(|| {
+                format!("{method}: `view.scale` must be a number from {} to {}", View::SCALE_RANGE.start(), View::SCALE_RANGE.end())
+            })?;
+            view.scale = scale;
+        }
+    }
+    if let Some([x, y]) = pair(method, "view.origin", object.get("origin"), |v| v.is_finite())? {
+        view.origin = Point::new(x, y);
+    }
+    let size = pair(method, "view.size", object.get("size"), |v| v.is_finite() && v > 0.0 && v <= MAX_VIEW_SIZE)?.map(|[w, h]| (w, h));
+    if let Some(display) = object.get("display").filter(|d| !d.is_null()) {
+        options.set_from(display).map_err(|e| format!("{method}: view.display: {e}"))?;
+    }
+    Ok(Some((view, size)))
+}
+
+/// `[a, b]` at `key`, each number passing `ok`; `None` when absent or null.
+fn pair(method: &str, key: &str, value: Option<&Value>, ok: impl Fn(f64) -> bool) -> Result<Option<[f64; 2]>, String> {
+    let bad = || format!("{method}: `{key}` must be two numbers [a, b] in range");
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(list)) => {
+            let [a, b] = list.as_slice() else { return Err(bad()) };
+            let a = a.as_f64().filter(|v| ok(*v)).ok_or_else(bad)?;
+            let b = b.as_f64().filter(|v| ok(*v)).ok_or_else(bad)?;
+            Ok(Some([a, b]))
+        }
+        Some(_) => Err(bad()),
+    }
+}
+
+/// What a Primitives click asks for headless: the dialog the window opens for the click's shape. `params` are the
+/// click's `{glyph, layer?, side?, x, y, shape}`; the command takes them without `shape`, plus `width` and `height`.
+fn primitive_dialog(params: Value) -> Result<Value, String> {
+    let Value::Object(mut given) = params else { return Err(format!("{PRIMITIVE_DIALOG}: the click names no glyph")) };
+    let command = match given.remove("shape").as_ref().and_then(Value::as_str) {
+        Some("ellipse") => "path.addEllipse",
+        _ => "path.addRectangle",
+    };
+    Ok(json!({
+        "id": PRIMITIVE_DIALOG,
+        "command": command,
+        "params": given,
+        "defaults": {"width": PRIMITIVE_DEFAULT_SIZE, "height": PRIMITIVE_DEFAULT_SIZE},
+    }))
 }
 
 /// Modifiers given as a list of names (`["shift", "alt"]`) or as `{shift, alt, cmd, ctrl}`.
