@@ -6,7 +6,8 @@
 //! layer (`shared::shift_with_right_edge`) and keeps the right sidebearing; a right sidebearing or a
 //! width moves the right edge; a top sidebearing moves the vertical origin and keeps the bottom one; a
 //! bottom sidebearing or a vertical width changes the vertical width; a vertical origin moves the
-//! vertical box and keeps its height.
+//! vertical box and keeps its height. `=|` in a sidebearing whose width has a key as well moves the
+//! outline to the middle of that width, which stays (`spacing::move_in_width`).
 //!
 //! A key on an intermediate (brace) layer reads the referenced glyph at that layer's location:
 //! its layer there, else the glyph interpolated there ([`KeyInterp`], the `LayerAt` this module
@@ -224,11 +225,19 @@ enum Change {
     },
     /// The vertical origin alone: the vertical box moves and keeps its height.
     Origin(f64),
+    /// The sidebearing `field` by `delta`, the outline moving inside a width that stays.
+    InWidth {
+        field: Field,
+        delta: f64,
+    },
 }
 
 /// How to bring `field` of `layer` from `actual` to `value`.
 fn plan(font: &Font, glyph: &Glyph, layer: &Layer, field: Field, value: f64, actual: f64) -> std::result::Result<Change, String> {
     let delta = value - actual;
+    if glyphcraft_spacing::centres_in_width(font, glyph, layer, field) {
+        return Ok(Change::InWidth { field, delta });
+    }
     let width = |w: f64| {
         if WIDTH_RANGE.contains(&w) { Ok(w) } else { Err(format!("the width would be {w}, outside 0 to 65535")) }
     };
@@ -284,6 +293,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
             layer.info.vert_width = Some(width);
         }
         Change::Origin(origin) => layer.info.vert_origin = Some(origin),
+        Change::InWidth { field, delta } => super::spacing::move_in_width(layer, field, delta, both)?,
     }
     Ok(())
 }

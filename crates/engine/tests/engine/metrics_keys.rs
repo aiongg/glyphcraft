@@ -73,6 +73,7 @@ fn set_key(s: &mut Session, glyph: &str, layer: Option<&str>, field: &str, text:
             "right" => &mut keys.right,
             "width" => &mut keys.width,
             "top" => &mut keys.top,
+            "vertWidth" => &mut keys.vert_width,
             _ => &mut keys.bottom,
         };
         *slot = Some(text.into());
@@ -313,6 +314,42 @@ fn glyph_update_metrics_settles_a_width_key_beside_a_waiting_left_key() {
     run(&mut s, "glyph.updateMetrics", json!({"glyphs": ["a", "o"], "layer": "m01"}));
     let m = get(&mut s, "a", "m01");
     assert_eq!((&m["left"], &m["width"]), (&json!(50.0), &json!(600.0)), "{m}");
+}
+
+/// `=|` beside a width key centres the outline in that width, on either side and vertically, and a second
+/// run finds nothing to do. o is 410 wide, so 601 leaves the odd unit to the side that holds the key.
+#[test]
+fn glyph_update_metrics_centres_the_outline_in_the_width_its_key_gives() {
+    for (side, other, width) in
+        [("left", "right", "width"), ("right", "left", "width"), ("top", "bottom", "vertWidth"), ("bottom", "top", "vertWidth")]
+    {
+        for total in [600.0, 601.0] {
+            let mut s = session();
+            set_key(&mut s, "o", None, side, "=|");
+            set_key(&mut s, "o", None, width, &format!("={total}"));
+            run(&mut s, "glyph.updateMetrics", json!({"glyphs": ["o"]}));
+            let m = get(&mut s, "o", "m01");
+            let of = |field: &str| m[field].as_f64().unwrap();
+            let odd = (of(side) + of(other)).rem_euclid(2.0);
+            assert_eq!((of(width), of(side) - of(other)), (total, odd), "{side} {total}: {m}");
+            assert_eq!(m["keys"][side]["inSync"], true, "{side} {total}: {m}");
+            let again = run(&mut s, "glyph.updateMetrics", json!({"glyphs": ["o"]}));
+            assert_eq!((&again["updated"], &again["skipped"]), (&json!([]), &json!([])), "{side} {total}");
+        }
+    }
+    // The anchor moves with the outline, and one key updated or typed alone keeps the width too.
+    let mut s = session();
+    set_key(&mut s, "o", None, "width", "=500");
+    set_key(&mut s, "o", None, "left", "=|");
+    run(&mut s, "spacing.updateMetricsKey", json!({"glyph": "o", "field": "left"}));
+    let m = get(&mut s, "o", "m01");
+    assert_eq!((&m["left"], &m["right"], &m["width"]), (&json!(45.0), &json!(45.0), &json!(500.0)), "{m}");
+    assert_eq!(font_arc(&s).glyph("o").unwrap().layers[0].anchors[0].x, 250.0);
+    let mut s = session();
+    set_key(&mut s, "o", None, "width", "=500");
+    run(&mut s, "spacing.setRightSidebearing", json!({"glyphs": ["o"], "value": "=|"}));
+    let m = get(&mut s, "o", "m01");
+    assert_eq!((&m["left"], &m["right"], &m["width"]), (&json!(45.0), &json!(45.0), &json!(500.0)), "{m}");
 }
 
 #[test]

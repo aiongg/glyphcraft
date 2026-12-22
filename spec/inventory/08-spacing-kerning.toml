@@ -806,6 +806,13 @@ milestone = "M5"
 summary = "'=|' with no glyph name refers to this glyph's own sidebearing on the other side, making the two sidebearings equal and so keeping the outline centred in its advance width."
 ref = "Spacing & Kerning › Spacing › Metrics Keys › Mirrored Metrics Keys"
 status = "handbook"
+notes = "Without a width key the sidebearing takes the value of the other one and the width follows. With one, Update Metrics applies the width key first and then moves the outline inside that width (`centres_in_width` in crates/spacing/src/eval.rs)."
+guesses = [
+  "Beside a width key `=|` centres the outline in the width that key gives, the odd unit going to the side that holds `=|`; the same for the top and bottom sidebearings beside a vertical width key.",
+]
+observe = [
+  "Give a glyph the width key =600 and the left key =|, run Update Metrics twice, and note the sidebearings and the width after each run.",
+]
 
 [[behavior]]
 id = "metricsKey.glyphLevelByDefault"
