@@ -22,9 +22,10 @@
 //! | `lookup n { … };` | `lookup n { … } n;` |
 //! | `lookupflag;` | `lookupflag 0;` |
 //! | `standalone lookup n { … } n;` in a feature block | the feature block closed before the lookup and reopened after it, with its `script`, `language` and `lookupflag` statements repeated |
+//! | the same in a feature block with a `condition`, or with a `language` after the lookup that inherits the rules before it | the lookup moved before the feature block, which stays whole |
 //! | `standalone lookup …` outside any block | the keyword dropped |
 //! | `sub @A by @B [x];`, `sub @A by @B @One;` | the one-member class written as its glyph, so it repeats |
-//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that |
+//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that; each repeat starts under the `condition` its `language` statement stood under |
 //! | `sub @A by @B @C;` | unchanged: the compiler reads it |
 //!
 //! A feature entry is lowered with its `feature tag { … } tag;` wrapper: the `standalone`
@@ -33,10 +34,10 @@
 //!
 //! An anonymous block's text passes through as it is, whatever its braces and quotes.
 //!
-//! A one-member class is only known when its definition is in the same text; a class defined in
-//! another entry reaches the compiler as it is.
+//! A one-member class is known from its definition in the same text or in a text lowered before
+//! it with the same [`SingleClasses`]; a member with a hyphen is a glyph when the font has it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use glyphcraft_fea::{Diagnostic, MAX_DIAGNOSTICS, MAX_NESTING_DEPTH, Severity};
@@ -47,14 +48,36 @@ use crate::source_map::OffsetMap;
 /// assembled text's cap).
 pub const MAX_LOWER_BYTES: usize = 16 << 20;
 
+/// The one-member classes defined so far in one feature file.
+#[derive(Clone, Debug, Default)]
+pub struct SingleClasses {
+    /// Class name (with its `@`) to glyph.
+    classes: HashMap<String, String>,
+    /// The font's glyph names with a hyphen, which would read as ranges without this.
+    hyphenated: HashSet<String>,
+}
+
+impl SingleClasses {
+    /// For a feature file of a font with `glyphs`.
+    pub fn new<'n>(glyphs: impl IntoIterator<Item = &'n str>) -> Self {
+        Self { classes: HashMap::new(), hyphenated: glyphs.into_iter().filter(|g| g.contains('-')).map(str::to_string).collect() }
+    }
+}
+
 /// `code` with the extensions lowered, and the map from the result back to `code`. Diagnostics
 /// have no file; their spans are in `code`.
 pub fn lower(code: &str, variable: bool) -> Result<(String, OffsetMap), Vec<Diagnostic>> {
+    lower_after(code, variable, &mut SingleClasses::default())
+}
+
+/// [`lower`] for one text of a feature file: `classes` holds the one-member classes of the texts
+/// before it and gets those of `code`.
+pub fn lower_after(code: &str, variable: bool, classes: &mut SingleClasses) -> Result<(String, OffsetMap), Vec<Diagnostic>> {
     if code.len() > MAX_LOWER_BYTES {
         return Err(vec![error(0..0, format!("the feature code is larger than {} MB", MAX_LOWER_BYTES >> 20))]);
     }
-    let (text, map) = Lowering::new(code, variable).run()?;
-    match split_languages(&text) {
+    let (text, map) = Lowering::new(code, variable, classes).run()?;
+    match split_languages(&text, variable) {
         Ok(None) => Ok((text, map)),
         Ok(Some((split, split_map))) => Ok((split, OffsetMap::compose(&map, &split_map))),
         Err(found) => Err(found.into_iter().map(|d| Diagnostic { span: map.source_range(d.span.clone()), ..d }).collect()),
@@ -277,6 +300,47 @@ impl<'a> Out<'a> {
         self.restart(range.end);
     }
 
+    /// Copies up to `input` and ends the segment there: the output offset. Nothing written later
+    /// shares a segment with what is before it.
+    fn cut(&mut self, input: usize) -> usize {
+        self.copy_to(input);
+        self.flush();
+        self.restart(input);
+        self.text.len()
+    }
+
+    /// Moves the output `ranges` (ascending, each starting and ending at a [`Out::cut`]) to `to`,
+    /// an earlier cut, each on lines of its own.
+    fn hoist(&mut self, to: usize, ranges: &[Range<usize>]) {
+        if ranges.is_empty() || !self.text.is_char_boundary(to) {
+            return;
+        }
+        self.flush();
+        let tail = self.text.split_off(to);
+        let first = self.segments.partition_point(|(out, _)| out.start < to);
+        let segments = self.segments.split_off(first.min(self.segments.len()));
+        let mut rest = Vec::with_capacity(ranges.len().saturating_add(1));
+        let mut at = to;
+        for range in ranges {
+            rest.push(at..range.start);
+            at = range.end;
+        }
+        rest.push(at..to.saturating_add(tail.len()));
+        for (piece, moved) in ranges.iter().map(|r| (r, true)).chain(rest.iter().map(|r| (r, false))) {
+            let start = self.text.len();
+            self.text.push_str(tail.get(piece.start.saturating_sub(to)..piece.end.saturating_sub(to)).unwrap_or(""));
+            let from = segments.partition_point(|(out, _)| out.start < piece.start);
+            for (out, input) in segments.iter().skip(from).take_while(|(out, _)| out.end <= piece.end) {
+                let begin = start.saturating_add(out.start.saturating_sub(piece.start));
+                self.segments.push((begin..begin.saturating_add(out.len()), input.clone()));
+            }
+            if moved {
+                self.text.push('\n');
+            }
+        }
+        self.restart(self.copied);
+    }
+
     /// Leaves out the input up to `end`.
     fn skip_to(&mut self, end: usize) {
         self.copy_to(self.copied);
@@ -316,6 +380,11 @@ struct FeatureState {
     /// (first tag, statement)
     language: Option<(String, String)>,
     lookupflag: Option<String>,
+    /// Where the block starts in the output, when its standalone lookups are moved before it
+    /// instead of splitting it ([`hoists_standalone`]).
+    hoist_to: Option<usize>,
+    /// The output ranges of those lookups.
+    hoisted: Vec<Range<usize>>,
 }
 
 enum Frame {
@@ -332,6 +401,7 @@ enum Pending {
     Feature {
         tag: Option<String>,
         use_extension: bool,
+        hoist_to: Option<usize>,
     },
     Lookup {
         name: Option<String>,
@@ -369,6 +439,9 @@ struct Lowering<'a> {
     reopen: Option<String>,
     /// `standalone` was lowered by closing the feature; the `lookup` that follows reopens it.
     split_next: bool,
+    /// The standalone lookup being moved before its feature: where it starts in the output, and
+    /// the feature's flags there.
+    hoisting: Option<(usize, Option<String>)>,
     delete_pending: bool,
     /// Inside a `lookupflag` statement; whether it named any flag.
     lookupflag: Option<bool>,
@@ -376,14 +449,13 @@ struct Lowering<'a> {
     /// Rewrites planned for the current substitution, last first.
     rewrites: Vec<(Range<usize>, String)>,
     skip_until: usize,
-    /// One-member classes defined in this text: name to glyph.
-    singletons: HashMap<&'a str, &'a str>,
+    singletons: &'a mut SingleClasses,
     /// The brace depth of the open `#ifdef`/`#ifndef` block whose contents are kept.
     open_if: Option<usize>,
 }
 
 impl<'a> Lowering<'a> {
-    fn new(code: &'a str, variable: bool) -> Self {
+    fn new(code: &'a str, variable: bool, singletons: &'a mut SingleClasses) -> Self {
         Self {
             code,
             variable,
@@ -397,12 +469,13 @@ impl<'a> Lowering<'a> {
             tail: Tail::None,
             reopen: None,
             split_next: false,
+            hoisting: None,
             delete_pending: false,
             lookupflag: None,
             recording: None,
             rewrites: Vec::new(),
             skip_until: 0,
-            singletons: HashMap::new(),
+            singletons,
             open_if: None,
         }
     }
@@ -448,9 +521,7 @@ impl<'a> Lowering<'a> {
                 self.significant(tok, &lexer);
             }
         }
-        if let Some(reopen) = self.reopen.take() {
-            self.insert(self.code.len(), &reopen);
-        }
+        self.end_standalone(self.code.len());
         if !self.errors.is_empty() {
             return Err(self.errors);
         }
@@ -530,9 +601,7 @@ impl<'a> Lowering<'a> {
                 return;
             }
             self.tail = Tail::None;
-            if let Some(reopen) = self.reopen.take() {
-                self.insert(tok.start, &reopen);
-            }
+            self.end_standalone(tok.start);
         }
         match tok.kind {
             Kind::Punct(b';') => self.semicolon(tok),
@@ -578,7 +647,7 @@ impl<'a> Lowering<'a> {
             return;
         }
         match &mut self.pending {
-            Pending::Feature { tag, use_extension } => {
+            Pending::Feature { tag, use_extension, .. } => {
                 if tag.is_none() {
                     *tag = Some(text.to_string());
                 } else if text == "useExtension" {
@@ -600,7 +669,10 @@ impl<'a> Lowering<'a> {
         let text = self.text(tok);
         let in_feature_block = self.feature.is_some() && matches!(self.stack.last(), Some(Frame::Feature));
         match text {
-            "feature" => self.pending = Pending::Feature { tag: None, use_extension: false },
+            "feature" => {
+                let hoist_to = (self.stack.is_empty() && hoists_standalone(lexer)).then(|| self.out.cut(tok.start));
+                self.pending = Pending::Feature { tag: None, use_extension: false, hoist_to };
+            }
             "lookup" => self.pending = Pending::Lookup { name: None, split: std::mem::take(&mut self.split_next) },
             "standalone" => self.standalone(tok, lexer),
             "delete" | "del" => self.delete(tok, lexer),
@@ -630,6 +702,12 @@ impl<'a> Lowering<'a> {
             return;
         };
         match (&self.feature, self.stack.last()) {
+            (Some(feature), Some(Frame::Feature)) if feature.hoist_to.is_some() => {
+                let flags = feature.lookupflag.clone();
+                self.replace(tok.start..lookup.start, "");
+                self.hoisting = Some((self.out.cut(lookup.start), flags));
+                self.split_next = true;
+            }
             (Some(feature), Some(Frame::Feature)) => {
                 let close = format!("}} {};\n", feature.tag);
                 self.replace(tok.start..lookup.start, &close);
@@ -639,6 +717,25 @@ impl<'a> Lowering<'a> {
             _ => self.error(tok.range(), "a standalone lookup belongs directly in a feature block, or outside every block"),
         }
         self.stmt_start = true;
+    }
+
+    /// After a standalone lookup's closing statement, which ends at `at`: reopens the feature
+    /// block, or notes the lookup for the move before it.
+    fn end_standalone(&mut self, at: usize) {
+        if let Some(reopen) = self.reopen.take() {
+            self.insert(at, &reopen);
+        }
+        if self.split_next || matches!(self.stack.last(), Some(Frame::Lookup { .. })) {
+            return;
+        }
+        let Some((from, flags)) = self.hoisting.take() else { return };
+        let to = self.out.cut(at);
+        let Some(feature) = &mut self.feature else { return };
+        feature.hoisted.push(from..to);
+        // Flags the lookup set stay in effect after it.
+        if let Some(now) = feature.lookupflag.clone().filter(|now| Some(now) != flags.as_ref()) {
+            self.insert(at, &format!(" {now}"));
+        }
     }
 
     fn delete(&mut self, tok: Tok, lexer: &Lexer<'a>) {
@@ -658,16 +755,25 @@ impl<'a> Lowering<'a> {
             return;
         }
         let toks: Vec<Option<Tok>> = (0..4).map(|_| peek.next_significant()).collect();
-        let one = match toks.as_slice() {
-            [Some(open), Some(glyph), Some(close), Some(semi)] if open.is(b'[') && close.is(b']') && semi.is(b';') => {
-                Some(self.text(*glyph)).filter(|g| glyph.kind == Kind::Word && single_glyph(g))
-            }
+        let member = match toks.as_slice() {
+            [Some(open), Some(member), Some(close), Some(semi)] if open.is(b'[') && close.is(b']') && semi.is(b';') => Some(*member),
+            [Some(alias), Some(semi), ..] if semi.is(b';') && self.text(*alias).starts_with('@') => Some(*alias),
             _ => None,
         };
-        match one {
-            Some(glyph) => self.singletons.insert(name, glyph),
-            None => self.singletons.remove(name),
+        match member.and_then(|m| self.single_member(m)) {
+            Some(glyph) => self.singletons.classes.insert(name.to_string(), glyph),
+            None => self.singletons.classes.remove(name),
         };
+    }
+
+    /// The glyph `member` stands for: a glyph name, or a class known to have one member.
+    fn single_member(&self, member: Tok) -> Option<String> {
+        let text = self.text(member);
+        match member.kind {
+            Kind::Word if text.starts_with('@') => self.singletons.classes.get(text).cloned(),
+            Kind::Word => Some(text.to_string()).filter(|g| single_glyph(g) || self.singletons.hyphenated.contains(g)),
+            _ => None,
+        }
     }
 
     /// In a one-to-many substitution, plans a rewrite of each one-member class after `by` to its
@@ -725,11 +831,8 @@ impl<'a> Lowering<'a> {
                 Item::Group { range, first, count: 1 } => (range, first),
                 _ => continue,
             };
-            let Some(member) = member.filter(|t| t.kind == Kind::Word) else { continue };
-            let text = self.text(member);
-            let glyph = if text.starts_with('@') { self.singletons.get(text).copied() } else { Some(text).filter(|g| single_glyph(g)) };
-            if let Some(glyph) = glyph {
-                rewrites.push((range, glyph.to_string()));
+            if let Some(glyph) = member.and_then(|m| self.single_member(m)) {
+                rewrites.push((range, glyph));
             }
         }
         rewrites.reverse();
@@ -761,9 +864,7 @@ impl<'a> Lowering<'a> {
         self.end_statement();
         if self.tail != Tail::None {
             self.tail = Tail::None;
-            if let Some(reopen) = self.reopen.take() {
-                self.insert(tok.end, &reopen);
-            }
+            self.end_standalone(tok.end);
         }
     }
 
@@ -789,8 +890,8 @@ impl<'a> Lowering<'a> {
 
     fn open_brace(&mut self, tok: Tok) {
         let frame = match std::mem::take(&mut self.pending) {
-            Pending::Feature { tag: Some(tag), use_extension } => {
-                self.feature = Some(FeatureState { tag, use_extension, ..FeatureState::default() });
+            Pending::Feature { tag: Some(tag), use_extension, hoist_to } => {
+                self.feature = Some(FeatureState { tag, use_extension, hoist_to, ..FeatureState::default() });
                 Frame::Feature
             }
             Pending::Lookup { name: Some(name), split } => {
@@ -813,7 +914,10 @@ impl<'a> Lowering<'a> {
         }
         match self.stack.pop() {
             Some(Frame::Feature) => {
-                self.feature = None;
+                if let Some(FeatureState { hoist_to: Some(to), hoisted, .. }) = self.feature.take() {
+                    self.out.cut(tok.start);
+                    self.out.hoist(to, &hoisted);
+                }
                 self.tail = Tail::Name;
             }
             Some(Frame::Lookup { name, reopen }) => {
@@ -821,7 +925,7 @@ impl<'a> Lowering<'a> {
                 if peek.next_significant().is_some_and(|t| t.is(b';')) {
                     self.insert(tok.end, &format!(" {name}"));
                 }
-                if reopen {
+                if reopen && self.hoisting.is_none() {
                     self.reopen = Some(self.reopen_text());
                 }
                 self.tail = Tail::Name;
@@ -848,6 +952,60 @@ impl<'a> Lowering<'a> {
     }
 }
 
+/// Whether the feature block after `lexer` (which has read the word `feature`) needs its
+/// standalone lookups moved before it: splitting the block at the lookup would take the rules
+/// before it away from a `language` after it that inherits them, and keep `condition` regions
+/// on the two sides from being combined.
+fn hoists_standalone(lexer: &Lexer<'_>) -> bool {
+    let mut scan = lexer.clone();
+    loop {
+        match scan.next_significant() {
+            Some(t) if t.is(b'{') => break,
+            Some(t) if t.is(b';') || t.is(b'}') => return false,
+            Some(_) => {}
+            None => return false,
+        }
+    }
+    let (mut depth, mut start) = (0usize, true);
+    let (mut standalone, mut condition, mut inherits) = (false, false, false);
+    while let Some(tok) = scan.next_significant() {
+        match tok.kind {
+            Kind::Punct(b'{') => {
+                depth = depth.saturating_add(1);
+                start = true;
+            }
+            Kind::Punct(b'}') if depth == 0 => break,
+            Kind::Punct(b'}') => {
+                depth -= 1;
+                // The name after a closing brace is no statement.
+                start = false;
+            }
+            Kind::Punct(b';') => start = true,
+            Kind::Word if start => {
+                start = false;
+                match scan.text(tok) {
+                    "standalone" if depth == 0 => standalone = true,
+                    "condition" if depth == 0 => condition = true,
+                    "language" if depth == 0 && standalone => {
+                        let mut ahead = scan.clone();
+                        let words: Vec<&str> = std::iter::from_fn(|| ahead.next_significant().filter(|t| t.kind == Kind::Word))
+                            .take(MAX_LANGUAGE_WORDS)
+                            .map(|t| scan.text(t))
+                            .collect();
+                        inherits |= words != ["dflt"] && !words.iter().any(|w| matches!(*w, "exclude_dflt" | "excludeDFLT"));
+                    }
+                    _ => {}
+                }
+            }
+            _ => start = false,
+        }
+    }
+    standalone && (condition || inherits)
+}
+
+/// Words of a `language` statement looked at for `exclude_dflt`.
+const MAX_LANGUAGE_WORDS: usize = 1_024;
+
 /// A glyph name that cannot be a range (`a-z`) or a class.
 fn single_glyph(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('@') && !name.contains('-')
@@ -868,13 +1026,19 @@ struct LanguageSection {
     start: usize,
     /// Named lookup blocks in the section: (range, name).
     lookups: Vec<(Range<usize>, String)>,
+    /// The `condition` statement in effect at the section's start (`condition;` for none).
+    condition: String,
+    /// The `condition` statements in the section, and whether each is a bare `condition;`.
+    conditions: Vec<(Range<usize>, bool)>,
 }
 
 /// The second pass over already lowered text: `language A B C;` and the statements that follow
 /// it, up to the next `script` or `language` statement or the end of the feature block, become
 /// `language A;` with the statements, then the same for B and C. A named lookup block is
-/// written once; the repeats refer to it by name. `None` when the text has no such statement.
-fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
+/// written once; the repeats refer to it by name. For the `variable` target the repeats leave out
+/// the rules of a `condition` in the section: those go to a feature variation, which has no
+/// language. `None` when the text has no such statement.
+fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
     let mut out = Out::new(text);
     let mut lexer = Lexer::new(text);
     // For each open brace: whether it opened a feature block.
@@ -884,6 +1048,7 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
     let mut section: Option<LanguageSection> = None;
     let mut grown = text.len();
     let mut no_anonymous = false;
+    let mut condition = BARE_CONDITION.to_string();
     while let Some(tok) = lexer.next_significant() {
         if stmt_start
             && stack.is_empty()
@@ -908,10 +1073,11 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
                 continue;
             }
             Kind::Punct(b'}') => {
-                if stack.pop() == Some(true)
-                    && let Some(open) = section.take()
-                {
-                    close_section(&mut out, text, open, tok.start, &mut grown)?;
+                if stack.pop() == Some(true) {
+                    if let Some(open) = section.take() {
+                        close_section(&mut out, text, open, tok.start, &mut grown, variable)?;
+                    }
+                    condition = BARE_CONDITION.to_string();
                 }
                 stmt_start = true;
                 continue;
@@ -926,7 +1092,7 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
             "feature" => feature_pending = true,
             "script" | "language" if in_feature => {
                 if let Some(open) = section.take() {
-                    close_section(&mut out, text, open, tok.start, &mut grown)?;
+                    close_section(&mut out, text, open, tok.start, &mut grown, variable)?;
                 }
                 if lexer.text(tok) == "script" {
                     continue;
@@ -949,7 +1115,37 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
                 if let Some(end) = end
                     && tags.len() > 1
                 {
-                    section = Some(LanguageSection { statement: tok.start..end, tags, options, start: end, lookups: Vec::new() });
+                    section = Some(LanguageSection {
+                        statement: tok.start..end,
+                        tags,
+                        options,
+                        start: end,
+                        lookups: Vec::new(),
+                        condition: condition.clone(),
+                        conditions: Vec::new(),
+                    });
+                }
+            }
+            "condition" if in_feature => {
+                let mut ahead = lexer.clone();
+                let mut end = tok.end;
+                let mut bare = true;
+                while let Some(next) = ahead.next_significant() {
+                    if next.is(b'{') || next.is(b'}') {
+                        break;
+                    }
+                    end = next.end;
+                    if next.is(b';') {
+                        break;
+                    }
+                    bare = false;
+                }
+                if end.saturating_sub(tok.start) > MAX_CONDITION_BYTES {
+                    return Err(vec![error(tok.start..end, format!("a `condition` statement is longer than {MAX_CONDITION_BYTES} bytes"))]);
+                }
+                condition = text.get(tok.start..end).unwrap_or(BARE_CONDITION).to_string();
+                if let Some(open) = section.as_mut() {
+                    open.conditions.push((tok.start..end, bare));
                 }
             }
             "lookup" if in_feature => {
@@ -994,7 +1190,7 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
         }
     }
     if let Some(open) = section.take() {
-        close_section(&mut out, text, open, text.len(), &mut grown)?;
+        close_section(&mut out, text, open, text.len(), &mut grown, variable)?;
     }
     if !out.changed {
         return Ok(None);
@@ -1002,18 +1198,60 @@ fn split_languages(text: &str) -> Result<Option<(String, OffsetMap)>, Vec<Diagno
     Ok(Some(out.finish()))
 }
 
+/// The statement that returns to unconditional rules.
+const BARE_CONDITION: &str = "condition;";
+/// Longest `condition` statement read when languages are written out.
+const MAX_CONDITION_BYTES: usize = 4_096;
+
 /// Writes the first language in place of the statement and the repeats at `end`.
-fn close_section(out: &mut Out<'_>, text: &str, section: LanguageSection, end: usize, grown: &mut usize) -> Result<(), Vec<Diagnostic>> {
+fn close_section(
+    out: &mut Out<'_>,
+    text: &str,
+    section: LanguageSection,
+    end: usize,
+    grown: &mut usize,
+    variable: bool,
+) -> Result<(), Vec<Diagnostic>> {
     let rules = text.get(section.start..end).unwrap_or_default();
     let mut repeat = String::with_capacity(rules.len());
+    // What a repeat writes instead of a range of the section: a reference for a named lookup,
+    // nothing for conditional rules that stand in a feature variation once already.
+    let mut instead: Vec<(Range<usize>, String)> = section.lookups.iter().map(|(range, name)| (range.clone(), format!("lookup {name};"))).collect();
+    if variable && section.condition == BARE_CONDITION {
+        let mut open: Option<usize> = None;
+        for (range, bare) in &section.conditions {
+            match (open, *bare) {
+                (None, false) => open = Some(range.start),
+                (Some(from), true) => {
+                    instead.push((from..range.end, String::new()));
+                    open = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(from) = open {
+            instead.push((from..end, String::new()));
+        }
+        instead.sort_by_key(|(range, _)| range.start);
+    }
     let mut copied = section.start;
-    for (range, name) in &section.lookups {
+    for (range, with) in &instead {
+        // A lookup inside rules left out.
+        if range.start < copied {
+            continue;
+        }
         repeat.push_str(text.get(copied..range.start).unwrap_or_default());
-        repeat.push_str(&format!("lookup {name};"));
+        repeat.push_str(with);
         copied = range.end;
     }
     repeat.push_str(text.get(copied..end).unwrap_or_default());
-    let per_language = repeat.len().saturating_add(32);
+    // Each repeat starts under the condition the section started under; the last condition of the
+    // section holds after it.
+    let (reset, after) = match section.conditions.last() {
+        Some((last, _)) => (format!("\n{}", section.condition), format!("\n{}", text.get(last.clone()).unwrap_or(BARE_CONDITION))),
+        None => (String::new(), String::new()),
+    };
+    let per_language = repeat.len().saturating_add(reset.len()).saturating_add(after.len()).saturating_add(32);
     *grown = grown.saturating_add(per_language.saturating_mul(section.tags.len()));
     if *grown > MAX_LOWER_BYTES {
         return Err(vec![error(
@@ -1026,9 +1264,11 @@ fn close_section(out: &mut Out<'_>, text: &str, section: LanguageSection, end: u
     out.replace(section.statement.clone(), &format!("language {first}{};", section.options));
     let mut inserted = String::new();
     for tag in tags {
+        inserted.push_str(&reset);
         inserted.push_str(&format!("\nlanguage {tag}{};", section.options));
         inserted.push_str(&repeat);
     }
+    inserted.push_str(&after);
     out.replace(end..end, &inserted);
     Ok(())
 }

@@ -176,6 +176,7 @@ milestone = "M8"
 summary = "A range may instead differ in one run of up to three decimal digits, e.g. `[ampersand.01 - ampersand.58]`; names of different length are an error, and ranges that are not an alphabetic or numeric sequence (zero - nine) are invalid. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §2.g.i"
 status = "docs"
+notes = "fea-rs 1.0.0 leaves the last member out of a numeric range (`num_range` in compile/glyph_range.rs), so GlyphCraft writes the members out before fea-rs reads the code."
 
 [[behavior]]
 id = "fea.glyphRange.cid"
@@ -527,6 +528,7 @@ milestone = "M8"
 summary = "`MarkAttachmentType <class>` skips all marks except those in the given class, which may be a literal class, a named class or a mark class. The classes used this way must not overlap, at most 15 may be used, and they become the GDEF mark attachment class definition. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.d, §9.b"
 status = "docs"
+notes = "fea-rs puts a glyph of two overlapping classes in either; GlyphCraft refuses classes that overlap without being equal, and more than 255 of them (the 8 bits of the flag)."
 
 [[behavior]]
 id = "fea.lookupflag.useMarkFilteringSet"
@@ -747,6 +749,7 @@ milestone = "M8"
 summary = "One ignore statement may list several complete match sequences separated by commas, each with its own backtrack, marked input and lookahead. fea-rs: yes (ignore_sub_comma test)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §5.f.ii"
 status = "docs"
+notes = "fea-rs panics when only some of the patterns have a marked glyph; GlyphCraft marks the first glyph of the others, with a warning."
 
 [[behavior]]
 id = "fea.gsub7.extension"
@@ -1081,7 +1084,7 @@ milestone = "M8"
 summary = "`table TAG { ... } TAG;` sets or overrides fields of BASE, GDEF, head, hhea, name, OS/2, vhea, vmtx and STAT. Any other tag is an error. fea-rs: yes for these nine tables."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §9"
 status = "docs"
-notes = "Output side (M8.8): the values reach the compiled font as `compile.feaTableOverrides` and `compile.nameFeaOverrides` describe; `BASE` and `STAT` are written whole, `GDEF` is the layout stage's."
+notes = "Output side (M8.8): the values reach the compiled font as `compile.feaTableOverrides` and `compile.nameFeaOverrides` describe; `BASE` and `STAT` are written whole, `GDEF` is the layout stage's. Of several blocks for one of BASE, GDEF, OS/2 and STAT fea-rs keeps the last, which is a warning; the statements of every hhea and vhea block count."
 
 [[behavior]]
 id = "fea.table.base.tagList"
@@ -1476,7 +1479,7 @@ milestone = "M9"
 summary = "anchorDef accepts both variable anchor forms. fea-rs: yes for per-coordinate values (variable_anchor parse test), no for per-location pairs."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §2.e.viii"
 status = "docs"
-notes = "GlyphCraft (M9.12): compiled by fea-rs in the variable font export, with the variation info of `glyphcraft_features::var_info`. Both forms of a variable anchor are read (`fea.var.anchorPerLocation`). A static export of a master or an instance writes the value at its own location (P12.layout.1, `crates/fea/src/lift.rs`); a font without axes refuses it."
+notes = "GlyphCraft (M9.12): compiled by fea-rs in the variable font export, with the variation info of `glyphcraft_features::var_info`. Both forms of a variable anchor are read (`fea.var.anchorPerLocation`). A static export of a master or an instance writes the value at its own location (P12.layout.1, `crates/fea/src/lift.rs`); a font without axes refuses it. fea-rs panics on a named anchor with a variable coordinate where it is used, so GlyphCraft writes the anchor out there."
 
 [[behavior]]
 id = "fea.var.tableValues"
