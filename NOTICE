@@ -371,7 +371,8 @@ bundled, the file says so in its header and the project is listed here with its 
   FontBakery 1.1.0 (https://github.com/fonttools/fontbakery) and of comparefamily in AFDKO 5.0.1,
   both Apache License 2.0.
 
-  The master-compatibility checks (crates/audit/src/checks/compat.rs) port fontTools'
+  The master-compatibility checks (crates/audit/src/checks/compat.rs, with the contour statistics
+  and matching in crates/geom/src/contour_match.rs) port fontTools'
   varLib.interpolatable and its helpers, contour-order and start-point tests, and the statistics
   of pens/statisticsPen.py (fontTools 4.66.1, MIT License, Copyright (c) 2017 Just van Rossum).
 

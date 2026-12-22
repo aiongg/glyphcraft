@@ -45,6 +45,10 @@ fn glyph(name: &str, layers: Vec<Layer>) -> Glyph {
 /// - `i`: compatible masters and an intermediate layer at 500 with two rectangles.
 /// - `a`: like `n`, with alternate layers from 600 up, 100 and 280 wide.
 fn session() -> Session {
+    session_with(Vec::new())
+}
+
+fn session_with(extra: Vec<Glyph>) -> Session {
     let mut f = Font::new("Interp Test");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     let template = f.masters[0].clone();
@@ -64,7 +68,7 @@ fn session() -> Session {
         l.info.attrs.axis_rules = vec![AxisRule { min: Some(600.0), max: None }];
         l
     };
-    let glyphs = vec![
+    let mut glyphs = vec![
         glyph("n", vec![layer("thin", "thin", 500.0, vec![rect(0.0, 100.0)]), layer("black", "black", 700.0, vec![rect(0.0, 300.0)])]),
         glyph(
             "x",
@@ -81,6 +85,7 @@ fn session() -> Session {
             ],
         ),
     ];
+    glyphs.extend(extra);
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
     let mut s = Session::new();
     s.add_document(f, None).unwrap();
@@ -188,6 +193,27 @@ fn interpolation_check_compatibility_reports_the_first_mismatch_per_layer_pair()
     let n = run(&mut s, "interpolation.checkCompatibility", json!({"glyphs": ["n"], "enforceAll": true}));
     assert_eq!((n["checked"].as_u64(), n["incompatible"].clone(), n["glyphs"].clone()), (Some(1), json!([]), json!([])));
     assert!(refused(&mut s, "interpolation.checkCompatibility", json!({"masters": ["Thin"], "enforceAll": true})).contains("not both"));
+}
+
+#[test]
+fn interpolation_check_compatibility_reports_swapped_shapes_with_the_order_that_fixes_them() {
+    let shape = |y0: f64, w: f64, h: f64| Shape::Path(Path::rect(40.0, y0, 40.0 + w, y0 + h));
+    let thin = vec![shape(0.0, 30.0, 500.0), shape(600.0, 30.0, 30.0)];
+    let black = vec![shape(600.0, 90.0, 90.0), shape(0.0, 90.0, 500.0)];
+    let j = glyph("j", vec![layer("thin", "thin", 200.0, thin), layer("black", "black", 300.0, black)]);
+    let mut s = session_with(vec![j]);
+
+    let out = run(&mut s, "interpolation.checkCompatibility", json!({"glyphs": ["j"]}));
+    assert_eq!(out["incompatible"], json!([]), "crossing shapes are a warning");
+    let crossings = out["glyphs"][0]["crossings"].as_array().unwrap();
+    assert_eq!(crossings.len(), 1, "{out}");
+    let c = &crossings[0];
+    assert_eq!((c["layerA"].as_str(), c["layerB"].as_str()), (Some("thin"), Some("black")));
+    assert_eq!((c["shapeA"].as_u64(), c["shapeB"].as_u64(), c["order"].clone()), (Some(0), Some(1), json!([1, 0])));
+
+    run(&mut s, "glyph.setShapeOrder", json!({"glyph": "j", "layer": "black", "order": c["order"]}));
+    let fixed = run(&mut s, "interpolation.checkCompatibility", json!({"glyphs": ["j"]}));
+    assert_eq!(fixed["glyphs"], json!([]), "{fixed}");
 }
 
 #[test]
