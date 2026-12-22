@@ -39,6 +39,10 @@ pub const MAX_SVG_KERN_PAIRS: usize = 1_000_000;
 /// together.
 pub const MAX_SVG_KERN_SIDES: usize = 2_000_000;
 
+/// Most nodes, on-curve and off-curve, all glyphs of one font may give. A glyph of its own is held
+/// to [`MAX_SVG_NODES`], as a drawing is.
+pub const MAX_SVG_FONT_NODES: usize = 4_000_000;
+
 const MASTER: &str = "m01";
 
 /// A document read from an SVG font, and what was left out.
@@ -98,6 +102,25 @@ fn unicode_range(s: &str) -> Option<(u32, u32)> {
         }
     };
     (lo <= hi && hi <= 0x10_FFFF).then_some((lo, hi))
+}
+
+/// The items of a `u1` or `u2` list. A comma separates items, and a kerned comma is written as
+/// itself (`u1=","`, or `a,,,b` for a, a comma and b), so two empty items in a row are one comma.
+fn kerned_characters(list: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut empty = false;
+    for item in list.split(',') {
+        if !item.is_empty() {
+            out.push(item);
+            empty = false;
+        } else if empty {
+            out.push(",");
+            empty = false;
+        } else {
+            empty = true;
+        }
+    }
+    out
 }
 
 /// A name the model accepts: control characters removed, at most [`MAX_NAME_LEN`] bytes.
@@ -227,9 +250,17 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         }
         let mut layer = Layer::new(MASTER, num_attr(&el, "horiz-adv-x").unwrap_or(default_advance));
         if let Some(d) = attr(&el, "d").filter(|d| !d.trim().is_empty()) {
-            match BezPath::from_svg(d).map_err(|e| e.to_string()).and_then(|b| to_paths(&b, &mut nodes_total)) {
-                Ok(paths) => layer.shapes.extend(paths.into_iter().map(Shape::Path)),
-                Err(_) if nodes_total > MAX_SVG_NODES => return Err(SvgError::TooManyNodes),
+            match BezPath::from_svg(d).map_err(|e| e.to_string()).and_then(|b| to_paths(&b)) {
+                Ok(paths) => {
+                    let nodes: usize = paths.iter().map(|p| p.nodes.len()).sum();
+                    nodes_total = nodes_total.saturating_add(nodes);
+                    if nodes > MAX_SVG_NODES || nodes_total > MAX_SVG_FONT_NODES {
+                        return Err(SvgError::Parse(format!(
+                            "a glyph has more than {MAX_SVG_NODES} nodes, or the font more than {MAX_SVG_FONT_NODES}"
+                        )));
+                    }
+                    layer.shapes.extend(paths.into_iter().map(Shape::Path));
+                }
                 Err(_) => bad_paths += 1,
             }
         }
@@ -263,14 +294,15 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
         let Some(k) = num_attr(&el, "k") else { continue };
         let side = |g: &str, u: &str| -> Result<Vec<&str>, SvgError> {
             let mut out: Vec<&str> = attr(&el, g).map(|v| v.split(',').map(str::trim).filter(|s| names.contains(s)).collect()).unwrap_or_default();
-            for s in attr(&el, u).map(|v| v.split(',')).into_iter().flatten() {
+            for s in attr(&el, u).map(kerned_characters).unwrap_or_default() {
                 match unicode_range(s.trim()) {
                     Some((lo, hi)) => {
                         let from = by_code.partition_point(|(c, _)| *c < lo);
                         let to = by_code.partition_point(|(c, _)| *c <= hi);
                         out.extend(by_code.get(from..to).unwrap_or_default().iter().map(|(_, n)| *n));
                     }
-                    None => out.extend(by_char.get(s.trim()).map(String::as_str)),
+                    // As it stands first: the kerned character may be a space.
+                    None => out.extend(by_char.get(s).or_else(|| by_char.get(s.trim())).map(String::as_str)),
                 }
                 if out.len() > MAX_SVG_KERN_SIDES {
                     return Err(SvgError::Parse(format!("the kerning names more than {MAX_SVG_KERN_SIDES} glyphs")));
@@ -338,7 +370,7 @@ pub fn read_svg_font(data: &[u8]) -> Result<SvgFont, SvgError> {
 }
 
 /// Closed model paths from SVG path data, quadratic segments raised to cubic.
-fn to_paths(b: &BezPath, total: &mut usize) -> Result<Vec<Path>, String> {
+fn to_paths(b: &BezPath) -> Result<Vec<Path>, String> {
     let mut paths = Vec::new();
     let mut start: Option<Point> = None;
     let mut last = Point::ZERO;
@@ -364,10 +396,6 @@ fn to_paths(b: &BezPath, total: &mut usize) -> Result<Vec<Path>, String> {
         }
     };
     for el in b.elements() {
-        *total += 3;
-        if *total > MAX_SVG_NODES {
-            return Err("too many nodes".into());
-        }
         let points: &[Point] = match el {
             PathEl::MoveTo(p) | PathEl::LineTo(p) => std::slice::from_ref(p),
             PathEl::QuadTo(a, p) => &[*a, *p],
@@ -423,7 +451,13 @@ fn num(v: f64) -> String {
     if r == 0.0 { "0".to_string() } else { format!("{r}") }
 }
 
-/// Text for an XML attribute value; characters outside printable ASCII as references.
+/// Whether an XML 1.0 document can hold `c`, even as a reference.
+fn xml_holds(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | ' '..='\u{FFFD}' | '\u{10000}'..)
+}
+
+/// Text for an XML attribute value; characters outside printable ASCII as references, and those
+/// XML cannot hold left out.
 fn escape(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
@@ -433,9 +467,10 @@ fn escape(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             ' '..='~' => out.push(c),
-            c => {
+            c if xml_holds(c) => {
                 let _ = write!(out, "&#x{:X};", u32::from(c));
             }
+            _ => {}
         }
     }
     out
@@ -589,7 +624,7 @@ pub fn write_svg_font_with(font: &Font, master: &str, options: &SvgFontOptions) 
             out.push_str("<missing-glyph");
         } else {
             out.push_str("<glyph");
-            let character = g.unicodes.first().and_then(|u| char::from_u32(*u));
+            let character = g.unicodes.first().and_then(|u| char::from_u32(*u)).filter(|c| xml_holds(*c));
             if let Some(c) = character {
                 let _ = write!(out, " unicode=\"{}\"", escape(&c.to_string()));
             }
