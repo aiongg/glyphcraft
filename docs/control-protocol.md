@@ -101,6 +101,10 @@ false, error}]}`, one result per query in order; `document` is the active docume
 revision. A command that changes something, an unknown id or a query the restrictions refuse fails in its own
 result and the others still run. MCP's `run_queries` tool takes the same.
 
+`control.methods` answers `{methods: [{name, params, result, headless: true}], names: [name], later: []}`: every
+method the server answers, with its params and result in one line each as this page gives them, and `names`, the
+bare names. A method the host adds beyond these has null `params` and `result`.
+
 ### Live previews without a window
 
 A client previews a command the way a dialog or a drag does: the font changes on screen with each new value, and
