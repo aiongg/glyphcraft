@@ -213,6 +213,10 @@ impl<'a> Glyf<'a> {
                 put_u16(&mut loca, to_u16(at / 2, "the glyf table")?);
             }
         }
+        // Some readers refuse a table of no bytes; fontTools writes one zero byte.
+        if glyf.is_empty() {
+            glyf.push(0);
+        }
         Ok((glyf, loca, long))
     }
 }

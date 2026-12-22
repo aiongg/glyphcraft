@@ -7,7 +7,7 @@
 //! there too. Ported from fontTools' `ttLib.tables` `_t_r_a_k`, `_l_t_a_g`, `D_S_I_G_`,
 //! `F_F_T_M_`, `L_T_S_H_` and `V_D_M_X_` (MIT).
 
-mod morph;
+pub(crate) mod morph;
 #[cfg(test)]
 mod morph_tests;
 #[cfg(test)]
