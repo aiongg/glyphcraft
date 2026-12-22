@@ -147,9 +147,9 @@ fn realigned(what: &str, old: &Arc<Font>, new: &Arc<Font>, stamp: Option<&str>) 
     Ok(Some(Arc::new(next)))
 }
 
-/// `new` with the hint node references of each layer whose nodes changed since `old` kept on
-/// the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to change. Remove Overlap
-/// moves TrueType instructions on removed nodes to the nearest node it created.
+/// `new` with the hint node references and power-guide links of each layer whose nodes changed
+/// since `old` kept on the same nodes (`glyphcraft_hinting::remap`); `None` when none needs to
+/// change. Remove Overlap moves TrueType instructions on removed nodes to the nearest node it created.
 fn hint_upkeep(
     what: &str,
     old: &Arc<Font>,
@@ -166,7 +166,11 @@ fn hint_upkeep(
     };
     let (next, found) = glyphcraft_hinting::remap_after_edit(old, Font::clone(new), mode, skip)
         .map_err(|e| EngineError::Disabled(what.to_string(), format!("the hints on the changed nodes cannot be kept: {e}")))?;
-    if found.is_empty() && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b)) {
+    // The masters hold the global guides, whose links follow the nodes too.
+    if found.is_empty()
+        && Arc::ptr_eq(&next.masters, &new.masters)
+        && next.glyphs.as_arcs().iter().zip(new.glyphs.as_arcs()).all(|(a, b)| Arc::ptr_eq(a, b))
+    {
         return Ok(None);
     }
     next.check_changed(new)?;
@@ -177,7 +181,8 @@ fn hint_upkeep(
 }
 
 /// A command's result with what the hint upkeep did added as `hintUpkeep` (`removed`: one
-/// message per removed TrueType instruction; `unlinked`: PostScript ends turned into numbers;
+/// message per removed TrueType instruction, corner, cap, segment, brush or set of power-guide
+/// links; `unlinked`: PostScript ends turned into numbers;
 /// `moved`: TrueType points moved to a node Remove Overlap created). A `null` result becomes an
 /// object holding only the report. An array or scalar result is returned as it is and the report
 /// is dropped: wrapping it in an object would change the result type its callers parse, and the
