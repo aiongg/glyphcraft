@@ -193,8 +193,11 @@ fn both_outline_formats_are_built_from_the_transformed_glyphs() {
     }
 }
 
+/// A glyph's name, code point, and the width and shapes of its two layers.
+type TwoLayers<'a> = (&'a str, u32, [(f64, Vec<Shape>); 2]);
+
 /// Thin (`wght` 100) and Black (900), each glyph given by its two layers' widths and shapes.
-fn two_masters(glyphs: Vec<(&str, u32, [(f64, Vec<Shape>); 2])>) -> Font {
+fn two_masters(glyphs: Vec<TwoLayers<'_>>) -> Font {
     let mut f = Font::new("Two Masters");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     let master = |id: &str, wght: f64| Master { id: id.into(), name: id.into(), location: vec![wght], ..Master::default() };

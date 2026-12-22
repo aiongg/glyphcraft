@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use super::paste_scale::{self, PasteScale};
 use super::widths::{new_glyph_layers, new_layer_width};
 use super::*;
+use crate::EngineError;
 use crate::params::{Params, TargetKind, kind};
 
 /// The `format` value of copied glyphs on the clipboard.

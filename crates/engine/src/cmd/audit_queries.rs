@@ -51,8 +51,8 @@ fn glyphs_with_issue(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`{id}` examines compiled fonts, which have no glyphs of the document to select")));
     }
     let doc = s.doc()?;
-    let settings = DocumentSettings::read(&doc.font).0;
-    let mut run = read_run(&p, s, &doc.font, &settings)?;
+    let mut settings = DocumentSettings::read(&doc.font).0;
+    let mut run = read_run(&p, s, &doc.font, &mut settings)?;
     run.checks = vec![spec];
     run.modules = Default::default();
     run.include_ignored = false;
