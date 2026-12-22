@@ -831,6 +831,9 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
         s.hints_renumbered(done);
         return Ok(out.to_json());
     }
+    if p.get("layers").is_some() {
+        return Err(p.bad("`layers` goes with `glyphs`; with one `glyph` give `layer`"));
+    }
     let mut t = Targets::parse(&p)?;
     if !(t.points.is_empty() && t.segments.is_empty() && t.anchors.is_empty() && t.guides.is_empty() && t.annotations.is_empty()) {
         return Err(p.bad("takes `shapes` only"));
