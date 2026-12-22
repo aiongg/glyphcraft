@@ -349,7 +349,7 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
     let unfitted = if t.side == LayerSide::Background { Vec::new() } else { unfitted(font, &layer) };
     let at_location = match location {
         Some(loc) => {
-            let there = s.location_view(&loc, std::slice::from_ref(&glyph)).map_err(|e| p.bad(format!("`location`: {e}")))?;
+            let there = s.location_view(&loc, std::slice::from_ref(&glyph)).map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
             let id = there.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("`location` gave no layer"))?;
             there.outline(&glyph, &id).ok().map(|o| o.to_svg())
         }

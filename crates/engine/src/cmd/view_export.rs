@@ -162,7 +162,7 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
             let typed = (0..tab_text.len()).filter_map(|i| tab_text.item_glyph(i));
             let shaped = layout.placed.iter().flat_map(|g| g.glyph.as_deref().into_iter().chain(g.extra.iter().map(|(n, ..)| n.as_ref())));
             let names: Vec<String> = typed.chain(shaped).filter(|n| seen.insert(n.to_string())).map(str::to_string).collect();
-            let view = if color { s.instance_color_view(i, &names) } else { s.instance_view(i, &names) }.map_err(|e| p.bad(e))?;
+            let view = if color { s.instance_color_view(i, &names) } else { s.instance_view(i, &names) }.map_err(|e| e.refusing(|why| p.bad(why)))?;
             (view, view_master_id(i))
         }
     };
