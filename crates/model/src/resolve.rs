@@ -324,8 +324,8 @@ impl Font {
         }
         if ufo_instance {
             // The embedding type is copied from the default source, so its file decides.
-            let default_id = self.extra.get(crate::Family::Designspace, "defaultSource").and_then(glyphcraft_plist::Value::as_str);
-            let source = if lone { master } else { self.masters.iter().find(|m| Some(m.id.as_str()) == default_id).unwrap_or(master) };
+            let of_document = self.extra.get(crate::Family::Designspace, crate::axes::DEFAULT_SOURCE).filter(|_| !lone);
+            let source = of_document.and_then(|_| crate::axes::default_source(self)).unwrap_or(master);
             for (param, _, value) in crate::ufo_instance::glyphs_defaults(self, &params, source) {
                 params.set(param, value);
             }
