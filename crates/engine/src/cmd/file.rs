@@ -362,7 +362,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
             font.source.compressed = glyphcraft_format::save(&font)?.len() as f64 > compress_above;
         }
     }
-    let smart = smart_choice(&font, outlines);
+    let smart = smart_choice(&font, outlines)?;
     let written = smart.drawn.as_ref().unwrap_or(&font);
     if p.bool_or("strict", false)? {
         let mut losses = io::save_losses(written, format);
@@ -705,11 +705,12 @@ pub(super) struct SmartChoice {
 }
 
 /// With `outlines`, `font` with its corners, caps, segments, brushes, smart and pinned components
-/// drawn into the paths, and what that did. The document keeps them.
-pub(super) fn smart_choice(font: &Font, outlines: bool) -> SmartChoice {
+/// drawn into the paths, the other hints and the guide links kept on their nodes, and what that
+/// did. The document keeps them.
+pub(super) fn smart_choice(font: &Font, outlines: bool) -> Result<SmartChoice> {
     let mut choice = SmartChoice::default();
     if !outlines {
-        return choice;
+        return Ok(choice);
     }
     let (drawn, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
     let loss = |entries: usize, what: String| json!({ "family": "glyphs", "entries": entries, "what": what });
@@ -739,9 +740,51 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> SmartChoice {
         choice.dropped.push(listed(&done.attachments.failed, "corners, caps, segments or brushes not fitted into the outlines"));
     }
     if let std::borrow::Cow::Owned(f) = drawn {
+        let (f, removed) = keep_references(font, f)?;
+        if !removed.is_empty() {
+            choice.dropped.push(listed(&removed, "hints and guide links whose nodes are not in the outlines"));
+        }
         choice.drawn = Some(f);
     }
-    choice
+    Ok(choice)
+}
+
+/// `drawn`, made from `font` by fitting attachments and drawing components, with the references to
+/// nodes that are left (stem hints, instructions, power-guide links) moved to where their nodes
+/// went, and what had to go.
+fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> {
+    use glyphcraft_hinting::{RemapMode, RemapReport, remap_after_edit, remap_layer};
+    let mut report = RemapReport::default();
+    let mut edits = Vec::new();
+    for (i, (was, now)) in font.glyphs.as_arcs().iter().zip(drawn.glyphs.as_arcs()).enumerate() {
+        if Arc::ptr_eq(was, now) || was.name != now.name {
+            continue;
+        }
+        for (li, (old, new)) in was.layers.iter().zip(&now.layers).enumerate() {
+            // The upkeep below compares whole hint lists, so it leaves a layer alone whose
+            // attachments were taken off.
+            if new.info.hints.is_empty() || old.info.hints == new.info.hints {
+                continue;
+            }
+            let mut before = old.clone();
+            before.info.hints.clone_from(&new.info.hints);
+            if let Some(moved) = remap_layer(&before, new, &now.name, RemapMode::Edit, &mut report) {
+                edits.push((i, li, moved));
+            }
+        }
+    }
+    for (i, li, layer) in edits {
+        if let Some(mut g) = drawn.glyphs.get_mut_at(i)
+            && let Some(slot) = g.layers.get_mut(li)
+        {
+            *slot = layer;
+        }
+    }
+    let (drawn, rest) = remap_after_edit(font, drawn, RemapMode::Edit, &Default::default())
+        .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on the drawn outlines cannot be kept: {e}")))?;
+    let mut removed = report.removed;
+    removed.extend(rest.removed);
+    Ok((drawn, removed))
 }
 
 /// `font` without its stray handles (`Path::stray_handles`), which UFO contours cannot hold,
@@ -890,7 +933,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     if glyphcraft_format::output::held_file(&destination) || (destination.exists() && !destination.is_dir()) {
         return Err(p.bad(format!("{} is a file: give a folder", destination.display())));
     }
-    let smart = smart_choice(font, outlines);
+    let smart = smart_choice(font, outlines)?;
     let written = smart.drawn.as_ref().unwrap_or(font);
     let (cleaned, stray_loss) = without_stray_handles(written)?;
     let written = cleaned.as_ref().unwrap_or(written);
@@ -1059,5 +1102,72 @@ mod stray_handle_tests {
         let Shape::Path(kept) = &font.glyph("stray").unwrap().layer("m01").unwrap().shapes[0] else { panic!("not a path") };
         assert_eq!(kept.nodes.len(), 5);
         assert!(without_stray_handles(&out).unwrap().0.is_none());
+    }
+}
+
+#[cfg(test)]
+mod drawn_reference_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_model::corner::CornerHint;
+    use glyphcraft_model::{Component, Layer, Node, NodeKind, Path};
+
+    use super::*;
+
+    /// The places of the two nodes that the layer's one stem hint links.
+    fn stem(layer: &Layer) -> Vec<(f64, f64)> {
+        let paths: Vec<&Path> = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect();
+        let hints = ps_hints(layer).unwrap();
+        let [(_, h)] = hints.as_slice() else { panic!("one stem: {hints:?}") };
+        let at = |e: &Edge| {
+            let Edge::Node(r) = e else { panic!("not on a node: {h:?}") };
+            let n = &paths[r.path].nodes[r.node];
+            (n.x, n.y)
+        };
+        vec![at(&h.origin), at(h.other.as_ref().unwrap())]
+    }
+
+    /// Fitted corners add nodes before the ones a stem hint links, and a pinned component drawn before a path adds paths:
+    /// the stem stays where it was in both.
+    #[test]
+    fn stem_hints_stay_on_their_nodes_in_the_drawn_outlines() {
+        let mut font = Font::new("Drawn");
+        let mut bold = font.masters[0].clone();
+        bold.id = "m02".into();
+        Arc::make_mut(&mut font.masters).push(bold);
+        for g in ["_corner.one", "base", "corner_host", "pin_host"] {
+            font.add_glyph(g, Vec::new(), 600.0).unwrap();
+        }
+        let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
+        let corner = Path::new(false, points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect());
+        let mut pinned = Component::new("base", 0.0, 0.0);
+        pinned.info.master_id = Some("m02".into());
+        let host = || Shape::Path(Path::rect(100.0, 0.0, 400.0, 500.0));
+        let drawings = [
+            ("_corner.one", vec![Shape::Path(corner)]),
+            ("base", vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 60.0)), Shape::Path(Path::rect(60.0, 0.0, 90.0, 70.0))]),
+            ("corner_host", vec![host()]),
+            ("pin_host", vec![Shape::Component(pinned), host()]),
+        ];
+        for (name, shapes) in drawings {
+            for layer in &mut font.glyph_mut(name).unwrap().layers {
+                layer.shapes.clone_from(&shapes);
+                if name.ends_with("_host") {
+                    let node = |i| Edge::Node(NodeRef::new(0, i));
+                    set_ps_hints(layer, &[PsHint::stem(true, node(1), node(2))]).unwrap();
+                }
+                if name == "corner_host" {
+                    // On the first node, which the file counts last.
+                    layer.info.hints.push(CornerHint::new("_corner.one", 0, 3).to_hint());
+                }
+            }
+        }
+        let drawn = smart_choice(&font, true).unwrap().drawn.unwrap();
+        for name in ["corner_host", "pin_host"] {
+            let layer = |f: &Font| f.glyph(name).unwrap().layer("m01").unwrap().clone();
+            assert_ne!(layer(&drawn).shapes, layer(&font).shapes, "{name} is drawn");
+            assert_eq!(stem(&layer(&font)), [(400.0, 0.0), (400.0, 500.0)]);
+            assert_eq!(stem(&layer(&drawn)), [(400.0, 0.0), (400.0, 500.0)], "{name}");
+        }
     }
 }
