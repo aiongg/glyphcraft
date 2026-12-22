@@ -61,6 +61,7 @@
 //! Limits are named in [`error`]; nothing panics on any input.
 #![forbid(unsafe_code)]
 
+pub mod arcs;
 pub mod bezier;
 pub mod dimension;
 pub mod driver;

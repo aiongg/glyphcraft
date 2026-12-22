@@ -991,8 +991,8 @@ milestone = "M10"
 summary = "With -c (--allow-changes) the hinter may alter outlines to hint better: it reorders contours to need fewer hint switches and turns nearly straight curves into lines. It is off by default, so hinting normally leaves every coordinate untouched."
 ref = "AFDKO otfautohint --help"
 status = "docs"
-notes = "GlyphCraft's port (crates/autohint, driver.rs and masters.rs) follows otfautohint: with changes allowed, glyphs of 4 to 100 contours may have their contours reordered, and when several masters are hinted together a segment that is a line in some masters and a curve in others becomes a curve in all; without changes allowed such masters are not hinted. The `allowChanges` parameter of autohint.ps.run and the CLI's -c reach it (M10.36); the CLI refuses -c with --report-only, as otfautohint's parser does."
-guesses = ["With allowChanges the changed outline only guides the autohinter: the stems it finds are stored and the layers' outlines stay as they were, since a source stores stems and an export builds the hint masks from them; otfautohint writes the reordered contours into the font. Comparing contour order in a font hinted by otfautohint -c with GlyphCraft's output would show what that changes."]
+notes = "GlyphCraft's port (crates/autohint, driver.rs and masters.rs) follows otfautohint: with changes allowed, nearly straight curves are read as lines, and when several masters are hinted together a segment that is a line in some masters and a curve in others becomes a curve in all; without changes allowed such masters are not hinted. The `allowChanges` parameter of autohint.ps.run and the CLI's -c reach it (M10.36); the CLI refuses -c with --report-only, as otfautohint's parser does."
+guesses = ["GlyphCraft never reorders contours: a source stores stems and a charstring keeps its outline, and hint masks hold in drawing order, so masks made for another order would switch stems at the wrong contours. otfautohint -c writes the reordered contours into the font."]
 
 [[behavior]]
 id = "autohint.ps.decimalCoordinates"
@@ -1027,7 +1027,7 @@ milestone = "M10"
 summary = "When a glyph needs stems that conflict (overlap) in one direction, the hinter distributes them over hint masks that switch the active set along the outline; this mask distribution is what older documentation calls hint substitution. --no-hint-sub disables it, leaving one non-conflicting set for the whole glyph."
 ref = "AFDKO otfautohint --help; docs/otfautohint_Notes.md"
 status = "docs"
-notes = "GlyphCraft's port (crates/autohint/src/driver.rs, distributeMasks) places each new mask on the element where it takes over; a mask placed on a contour's closing element is written before that contour's moveto, as otfautohint writes it."
+notes = "GlyphCraft's port (crates/autohint/src/driver.rs, distributeMasks) places each new mask on the element where it takes over; a mask placed on a contour's closing element is written before that contour's moveto, as otfautohint writes it. With `hintSubstitution` false (--no-hint-sub) the stems that overlap none of higher weight are kept and no mask is written; otfautohint 5.0.1 accepts the option, but its hinter does not read it."
 
 [[behavior]]
 id = "autohint.ps.noZonesStems"
@@ -1079,7 +1079,7 @@ milestone = "M10"
 summary = "Counter hints keep the gaps between three or more stems open and equal. The hinter only tries them on a short built-in list: vertical counters for m, M, T and ellipsis, horizontal counters for element, equivalence, notelement and divide. VCounterChars and HCounterChars extend the lists by at most 64 glyph names each, and LanguageGroup 1 marks a zone set whose (ideographic) glyphs should all get counter hints."
 ref = "AFDKO otfautohint --doc-fontinfo"
 status = "docs"
-notes = "Ported in crates/autohint/src/stems.rs (tryCounterHinting): the three highest main stems are kept as counter hints when their widths and both gaps agree within 0.05 units and the fourth stem, if any, scores at most a tenth of the first and no more than 1000. Without such stems the bounding boxes of the subpaths are added and the test is repeated; then the glyph is hinted normally. otfautohint reads LanguageGroup but its hinter does not use it, so neither does the port. The fontinfo lists reach the hinter through the glyph's dictionary."
+notes = "Ported in crates/autohint/src/stems.rs (tryCounterHinting): the three highest main stems are kept as counter hints when their widths and both gaps agree within 0.05 units and the fourth stem, if any, scores at most a tenth of the first and no more than 1000. Without such stems the bounding boxes of the subpaths are added and the test is repeated; then the glyph is hinted normally. otfautohint reads LanguageGroup but its hinter does not use it, so neither does the port. A name in the fontinfo list of any set counts for that glyph whichever set it is hinted with, as in otfautohint."
 
 [[behavior]]
 id = "autohint.ps.fontinfoOverrides"
