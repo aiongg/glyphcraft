@@ -14,17 +14,23 @@
 //!   ([`ORDER`]), plus the items of [`OBJECT_ITEMS`], [`GLYPH_ITEMS`] and [`SHELL_ITEMS`]. A command listed for several
 //!   sections appears in the first only.
 //! - Rules that hide, relabel or check an item are in `context_menu_rules`.
+//! - Every item and submenu choice lists the `steps` choosing it runs, in order: its command, or the dialog or glyph
+//!   picker that asks first, and what follows (a new guide becomes the selection, deleted instructions leave the
+//!   instruction selection empty). Engine commands at the start that are more than one run as one `command.batch`, one
+//!   undo step. A window command the engine does not run is marked `shell`.
+//! - The glyph section starts with the colour swatches and ends with the Copy Glyph Names submenu ([`glyph`]).
 
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Hit, HitResult, Item, Scene, Selection, guide_drag, segment};
 use serde_json::{Map, Value, json};
 
+mod glyph;
 mod hint;
 
 use self::hint::{Extras, HINT, HOI, IMAGE, IMAGE_ITEMS, Instructor, PS_ITEMS, SET_STEM_REFERENCE, TT_INSTRUCTION, TT_INSTRUCTOR, TT_ITEMS};
 use super::context_menu_rules as rules;
 use super::*;
-use crate::model::LayerSide;
+use crate::model::{LayerSide, Shape};
 use crate::params::{Params, TargetKind};
 use crate::selection_targets::{selected_paths, selection_targets};
 
@@ -45,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Canvas Context Menu",
         [],
         None,
-        "{glyph: name, layer?: id (default the layer of the first master), side?: \"foreground\" | \"background\" (default foreground), selection?: {points?: [[shape, node]], segments?: [[shape, node]] (by the node that ends them), shapes?: [index], components?: [shape index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], hints?: [index], intersections?: [[shape, node, shape, node]]}, object?: {kind: \"node\" | \"handle\" | \"implied\" | \"segment\" | \"anchor\" | \"component\" | \"guide\" | \"extraNode\" | \"attachment\" | \"hint\" | \"image\" | \"instruction\" | \"knob\", index? (a hint or instruction), shape?, node?, before?, after?, start?, name?, guide?: {scope, index}, key?: [shape, node, shape, node], hint?, at?: [x, y]} (what the click hit, as glyphcraft_tools::hit_test reports it), at?: [x, y] (the click in font units, default [0, 0]), focus?: [shape] (the paths that have the focus), tool?: id (the active tool; default none; `trueTypeInstructor` adds the Instructor's items), hintsShown?: bool (Show Hints is on: the hint items join the menu), instructor?: {direction?: \"vertical\" | \"horizontal\", selected?: [instruction position], pixelPreview?: bool, pointIndexes?: bool, previewScale?: 1 | 2 | 4} (the Instructor's state, read while `tool` is the Instructor), hoi?: {axis: tag, picks: [{shape, node, toward: \"up\" | \"down\", kind: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"}]} (the picked knobs, with the kind of each one's span), includeHidden?: bool} → {glyph, layer, side, at, selection, instructions? (the selected instructions, while the Instructor is the tool), sections: [{context, items: [{command, label, visible, enabled, reason?, checked?, alternate?, params, asks?}]}]}; `params` are what the item's command runs with (the selection's targets plus the click); an item that is not enabled carries the refusal in `reason`; a submenu item (Set Stem Reference, Interpolation) lists `choices: [{value, label, checked, params}]` and runs its command with a choice's `params`; the Instructor's view items run `runs` when it is given; `asks` says what the item opens first instead of running (`{dialog}` or `{glyphPicker: purpose}`); items that do not apply to the selection are left out unless `includeHidden`, which lists them with `visible: false`",
+        "{glyph: name, layer?: id (default the layer of the first master), side?: \"foreground\" | \"background\" (default foreground), selection?: {points?: [[shape, node]], segments?: [[shape, node]] (by the node that ends them), shapes?: [index], components?: [shape index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], hints?: [index], intersections?: [[shape, node, shape, node]]}, object?: {kind: \"node\" | \"handle\" | \"implied\" | \"segment\" | \"anchor\" | \"component\" | \"guide\" | \"extraNode\" | \"attachment\" | \"hint\" | \"image\" | \"instruction\" | \"knob\", index? (a hint or instruction), shape?, node?, before?, after?, start?, name?, guide?: {scope, index}, key?: [shape, node, shape, node], hint?, at?: [x, y]} (what the click hit, as glyphcraft_tools::hit_test reports it), at?: [x, y] (the click in font units, default [0, 0]), focus?: [shape] (the paths that have the focus), tool?: id (the active tool; default none; `trueTypeInstructor` adds the Instructor's items), hintsShown?: bool (Show Hints is on: the hint items join the menu), instructor?: {direction?: \"vertical\" | \"horizontal\", selected?: [instruction position], pixelPreview?: bool, pointIndexes?: bool, previewScale?: 1 | 2 | 4} (the Instructor's state, read while `tool` is the Instructor), hoi?: {axis: tag, picks: [{shape, node, toward: \"up\" | \"down\", kind: \"linear\" | \"intermediatePoint\" | \"handles\" | \"rotation\"}]} (the picked knobs, with the kind of each one's span), includeHidden?: bool} → {glyph, layer, side, at, selection, instructions? (the selected instructions, while the Instructor is the tool), sections: [{context, items: [{command, label, visible, enabled, reason?, checked?, alternate?, params, asks?}]}]}; `params` are what the item's command runs with (the selection's targets plus the click); an item that is not enabled carries the refusal in `reason`; a submenu item (Set Stem Reference, Interpolation) lists `choices: [{value, label, checked, params}]` and runs its command with a choice's `params`; the Instructor's view items run `runs` when it is given; `asks` says what the item opens first instead of running (`{dialog}` or `{glyphPicker: purpose}`); every item and choice lists `steps: [{command, params, shell?: true}]`, what choosing it runs in order (`shell` marks a window command the engine does not run; leading engine commands that are several are one `command.batch`); `destructive: true` marks an item that removes something; textGlyphs?: [name] (text mode with glyphs of the text selected: the menu is the glyph section, with only the items that act on whole glyphs, acting on these glyphs); the glyph section also holds `colors: [{value: 0-11 | null, label, checked, steps, layerSteps}]` (the swatches; `layerSteps` colour the edited layer, as with Alt held) and ends with the Copy Glyph Names item, whose `choices` are the formats; items that do not apply to the selection are left out unless `includeHidden`, which lists them with `visible: false`",
         has_doc,
         context_menu_items
     )]
@@ -80,6 +86,15 @@ const SHELL_ITEMS: &[(&str, &str, &[&str])] = &[
 
 /// The glyph section's Show Glyph in Font View: selects the edited glyph in Font View and shows Font View.
 pub const SHOW_IN_FONT_VIEW: &str = "contextMenu.showGlyphInFontView";
+
+/// Items whose command removes something from the glyph: their rows show the danger tone.
+const DESTRUCTIVE: &[&str] = &["guide.remove", "hint.ps.deleteHints", "hint.ps.clearGlyphHints", "hint.tt.deleteInstructions", "hint.tt.removeHints"];
+
+/// What runs several engine commands as one undo step.
+const BATCH: &str = "command.batch";
+
+/// The window command that opens the glyph picker (`asks.glyphPicker`).
+const GLYPH_PICKER: &str = "editView.chooseGlyph";
 
 /// Commands whose registry entries list a context but that the menus leave out: the attachment anchor is chosen from
 /// the anchor menu of the component Info box.
@@ -195,6 +210,40 @@ fn entry(command: &str, label: &str, check: &std::result::Result<(), String>, ch
     m
 }
 
+/// One step of an item: `command` with `params`, marked `shell` when it is a window command the engine does not run.
+fn step(command: &str, params: Value) -> Value {
+    let mut m = Map::new();
+    m.insert("command".into(), json!(command));
+    m.insert("params".into(), params);
+    if crate::find_command(command).is_none() {
+        m.insert("shell".into(), json!(true));
+    }
+    Value::Object(m)
+}
+
+/// `steps` with the engine commands they start with as one `command.batch` labelled `label`, so that they are one undo
+/// step and all or none take effect. One engine command stays as it is.
+fn one_transaction(mut steps: Vec<Value>, label: &str) -> Vec<Value> {
+    let runs = steps.iter().take_while(|s| s.get("shell").is_none()).count();
+    if runs < 2 {
+        return steps;
+    }
+    let rest = steps.split_off(runs);
+    let batch: Vec<Value> = steps
+        .into_iter()
+        .map(|s| match s.get("params") {
+            Some(Value::Null) | None => json!({"command": s.get("command")}),
+            Some(params) => json!({"command": s.get("command"), "params": params}),
+        })
+        .collect();
+    std::iter::once(step(BATCH, json!({"label": label, "steps": batch}))).chain(rest).collect()
+}
+
+/// Whether item `id` acts on whole glyphs: the items text mode shows.
+fn glyph_item(id: &str) -> bool {
+    id == SHOW_IN_FONT_VIEW || crate::find_command(id).is_some_and(|spec| spec.targets.contains(&TargetKind::Glyphs))
+}
+
 /// What a click hit besides the objects `tools::hit_test` finds.
 enum Clicked {
     Hit(HitResult),
@@ -216,6 +265,8 @@ struct Menu<'a> {
     hit: Option<HitResult>,
     click: Point,
     extras: Extras,
+    /// Text mode: the glyphs of the text selection, which the glyph items act on. Empty otherwise.
+    text_glyphs: Vec<String>,
 }
 
 /// Every command a menu may show, in menu order. A command whose `when` names a tool shows only while `tool` is it.
@@ -294,6 +345,17 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
     let layer_id = p.opt_str("layer")?;
     let tool = p.opt_str("tool")?.unwrap_or_default();
     let include_hidden = p.bool_or("includeHidden", false)?;
+    let text_glyphs: Vec<String> = match p.opt_strings("textGlyphs")? {
+        Some(names) if names.len() > MAX_LIST => {
+            return Err(p.bad(format!("`textGlyphs` holds {} names; at most {MAX_LIST} are allowed", names.len())));
+        }
+        Some(names) => {
+            let font = s.font()?;
+            let mut seen = std::collections::BTreeSet::new();
+            names.into_iter().filter(|n| font.glyph(n).is_some() && seen.insert(*n)).map(str::to_string).collect()
+        }
+        None => Vec::new(),
+    };
     let instructor = Instructor::parse(&p, tool, side)?;
     let hoi = hint::Hoi::parse(&p)?;
     // The PostScript hints come from a query, which needs the session whole: ask before the scene borrows the font.
@@ -380,10 +442,15 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let on_knob = kinds.as_ref().is_some_and(|k| k.contains(&HOI));
     let mut kinds = kinds.take().unwrap_or_else(|| kinds_of(&scene, &selection, hit.as_ref().map(|h| &h.hit)));
-    if extras.instructor.is_some() && !on_knob {
+    if !text_glyphs.is_empty() {
+        // Text mode: the click hits no object, and the menu is the glyph section.
+        kinds = vec![CANVAS];
+        hit = None;
+    }
+    if extras.instructor.is_some() && !on_knob && text_glyphs.is_empty() {
         kinds.push(TT_INSTRUCTOR);
     }
-    let menu = Menu { session: s, scene, selection, hit, click, extras };
+    let menu = Menu { session: s, scene, selection, hit, click, extras, text_glyphs };
     let all = candidates(tool, menu.scene.ps_hints.shown, menu.extras.instructor.is_some());
     let on_guide = kinds.contains(&GUIDE);
     let mut shown: Vec<&'static str> = Vec::new();
@@ -405,8 +472,17 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
+        if kind == CANVAS {
+            items.push(menu.copy_names_item());
+        }
         if items.iter().any(|i| i["visible"] == true) || (include_hidden && !items.is_empty()) {
-            sections.push(json!({"context": kind, "items": items}));
+            let mut section = json!({"context": kind, "items": items});
+            if kind == CANVAS
+                && let (Some(m), Ok(font)) = (section.as_object_mut(), menu.session.font())
+            {
+                m.insert("colors".into(), json!(glyph::colors(font, &menu.glyphs(), Some(menu.scene.layer_id.as_str()))));
+            }
+            sections.push(section);
         }
     }
     let selection = serde_json::to_value(&menu.selection).map_err(|e| p.bad(e.to_string()))?;
@@ -431,6 +507,9 @@ impl Menu<'_> {
         if on_guide && matches!(id, "guide.add" | "guide.addGlobal") || HIDDEN.contains(&id) {
             return false;
         }
+        if !self.text_glyphs.is_empty() && !glyph_item(id) {
+            return false;
+        }
         if IMAGE_ITEMS.contains(&id) {
             return self.image_item_visible(id);
         }
@@ -453,8 +532,14 @@ impl Menu<'_> {
             "glyph.setExport" => self.session.font().ok().and_then(|f| f.glyph(&self.scene.glyph)).map(|g| g.export),
             _ => rules::checked(&self.scene, &self.selection, c.id),
         };
-        let mut m = entry(c.id, label, &check, checked, self.params_for(c.id));
+        let params = self.params_for(c.id);
+        let steps = self.steps_for(c.id, &params, label);
+        let mut m = entry(c.id, label, &check, checked, params);
         m.insert("visible".into(), json!(visible));
+        m.insert("steps".into(), Value::Array(steps));
+        if DESTRUCTIVE.contains(&c.id) {
+            m.insert("destructive".into(), json!(true));
+        }
         if ALTERNATES.contains(&c.id) {
             m.insert("alternate".into(), json!(true));
         }
@@ -469,6 +554,67 @@ impl Menu<'_> {
         Value::Object(m)
     }
 
+    /// The glyphs the glyph items act on: the text selection's in text mode, else the edited glyph.
+    fn glyphs(&self) -> Vec<String> {
+        if self.text_glyphs.is_empty() { vec![self.scene.glyph.clone()] } else { self.text_glyphs.clone() }
+    }
+
+    /// The glyph section's last item: Copy Glyph Names, a submenu of the formats.
+    fn copy_names_item(&self) -> Value {
+        let glyphs = self.glyphs();
+        let choices: Vec<Value> = glyph::COPY_FORMATS
+            .iter()
+            .map(|(format, label)| {
+                let params = json!({"glyphs": glyphs, "format": format});
+                let steps = [step("glyph.copyGlyphNames", params.clone())];
+                json!({"value": format, "label": label, "checked": false, "params": params, "steps": steps})
+            })
+            .collect();
+        let mut m = entry("glyph.copyGlyphNames", "Copy Glyph Names", &Ok(()), None, json!({"glyphs": glyphs}));
+        m.insert("visible".into(), json!(true));
+        m.insert("choices".into(), Value::Array(choices));
+        Value::Object(m)
+    }
+
+    /// What choosing item `id` runs, in order, given the `params` it runs with: the dialog or glyph picker that asks
+    /// first, else its command, then what follows it.
+    fn steps_for(&self, id: &str, params: &Value, label: &str) -> Vec<Value> {
+        let scene = &self.scene;
+        if id == rules::GUIDE_PROPERTIES {
+            return vec![step("dialog.open", params.clone())];
+        }
+        if id == SHOW_IN_FONT_VIEW {
+            return vec![step("fontView.setSelection", json!({"glyphs": self.glyphs(), "reveal": true})), step("fontView.show", json!({}))];
+        }
+        if id == "smartGlyph.showSettings" {
+            let base = match self.hit.as_ref().map(|h| &h.hit) {
+                Some(Hit::Component { shape }) => match scene.layer.shapes.get(*shape) {
+                    Some(Shape::Component(c)) => Some(c.glyph.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            return vec![step(id, base.map_or_else(|| json!({}), |glyph| json!({"glyph": glyph})))];
+        }
+        if let Some((_, purpose)) = PICKS.iter().find(|(item, _)| *item == id) {
+            let mut m = params.as_object().cloned().unwrap_or_default();
+            m.insert("purpose".into(), json!(purpose));
+            return vec![step(GLYPH_PICKER, Value::Object(m))];
+        }
+        if ASKS.contains(&id) {
+            return vec![step("dialog.open", json!({"command": id, "params": params}))];
+        }
+        let mut out = vec![step(id, params.clone())];
+        match id {
+            "guide.add" => out.push(step("selection.set", json!({"guides": [{"scope": "local", "index": scene.local_guides().len()}]}))),
+            "guide.addGlobal" => out.push(step("selection.set", json!({"guides": [{"scope": "global", "index": scene.global_guides.len()}]}))),
+            // The positions after deleted instructions move, so no instruction stays selected.
+            "hint.tt.deleteInstructions" => out.push(step("hint.tt.selectInstructions", json!({"instructions": [], "mode": "replace"}))),
+            _ => {}
+        }
+        one_transaction(out, label)
+    }
+
     /// Whether a shell item of [`SHELL_ITEMS`] can run now.
     fn shell_enabled(&self, id: &str) -> std::result::Result<(), String> {
         match id {
@@ -479,8 +625,22 @@ impl Menu<'_> {
         }
     }
 
-    /// The parameters item `id` runs with: the targets from the selection, plus what the click adds.
+    /// The parameters item `id` runs with: [`Self::object_params`], and in text mode the text selection's glyphs for
+    /// an item that acts on whole glyphs.
     fn params_for(&self, id: &str) -> Value {
+        let mut params = self.object_params(id);
+        if !self.text_glyphs.is_empty()
+            && glyph_item(id)
+            && let Some(m) = params.as_object_mut()
+        {
+            m.remove("glyph");
+            m.insert("glyphs".into(), json!(self.text_glyphs));
+        }
+        params
+    }
+
+    /// The parameters item `id` runs with: the targets from the selection, plus what the click adds.
+    fn object_params(&self, id: &str) -> Value {
         let scene = &self.scene;
         let selection = &self.selection;
         if id == rules::GUIDE_PROPERTIES {
