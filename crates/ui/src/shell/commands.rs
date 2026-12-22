@@ -102,7 +102,7 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
 }
 
 /// The handler of an engine command the window runs on state of its own: its Edit View tabs, with the master, the layers
-/// and the side each shows, its previews' settings, the TrueType Instructor's view state and the interpolation axis. The engine keeps those for hosts without this window
+/// and the side each shows, its previews' settings, the TrueType Instructor's view state, the interpolation axis and the palette sections' settings. The engine keeps those for hosts without this window
 /// (`glyphcraft_engine::edit_tabs`), whose strip stays empty here.
 pub fn own(id: &str) -> Option<Handler> {
     Some(match id {
@@ -133,6 +133,13 @@ pub fn own(id: &str) -> Option<Handler> {
         | "hint.tt.setPixelSize"
         | "hint.tt.setRenderingIntent" => crate::canvas::hinting::commands::run,
         "hoi.selectAxis" => crate::canvas::hoi::run,
+        "infoBox.setReferencePoint"
+        | "infoBox.setSizeLock"
+        | "transform.setOrigin"
+        | "transform.setScaleLock"
+        | "transform.setSettings"
+        | "fitCurve.setRange" => super::palette::run,
+        "transform.getSettings" => super::getters::run,
         _ => return None,
     })
 }

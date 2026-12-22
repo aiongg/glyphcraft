@@ -656,48 +656,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{open?: bool (default true)} show the Selection Info panel on the selected glyphs (without Font View: the shown glyph); false hides it. In Edit View it opens the guide's scope rules instead with one global guide selected alone, the Smart Component settings with smart components selected, and the Smart Glyph Settings with nothing selected in a smart glyph",
     ),
     window(
-        "infoBox.setReferencePoint",
-        "Set Info Box Reference Point",
-        &[],
-        None,
-        "{point: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\"} the point of the selection's box that the Info box X and Y report and edit",
-    ),
-    window(
-        "infoBox.setSizeLock",
-        "Lock Info Box Proportions",
-        &[],
-        None,
-        "{locked?: bool (omitted: toggle)} locked: editing the Info box width or height scales both",
-    ),
-    window(
-        "transform.setOrigin",
-        "Set Transformation Origin",
-        &[],
-        None,
-        "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point (what a click with the Rotate or Scale tool does), which those tools turn and scale about in every glyph; without `mode` the mode stays. `point: null` takes the reference point away: the tools turn about the centre of the selection's box again, and mode \"reference\" becomes \"box\". `boxPoint` and `metric` are kept for their modes",
-    ),
-    window(
-        "transform.setScaleLock",
-        "Lock Scale Proportions",
-        &[],
-        None,
-        "{locked?: bool} lock the vertical scale field to the horizontal one (omitted: toggle)",
-    ),
-    window(
-        "transform.setSettings",
-        "Set Transformation Values",
-        &[],
-        None,
-        "{scaleX?: percent (non-zero, within ±1000000), scaleY?: percent, rotate?: degrees (within ±3600), slant?: degrees (between -90 and 90)} the values of the Transformations fields",
-    ),
-    window(
-        "fitCurve.setRange",
-        "Set Fit Curve Range",
-        &[],
-        None,
-        "{min?: percent, max?: percent} the Fit Curve range fields, each held to 1..100; step 1 applies min, step 8 max",
-    ),
-    window(
         "palette.setModuleValue",
         "Set Module Parameter",
         &[],
@@ -1545,14 +1503,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{} → {showing, mode, cellSize, master, sort, columns, hidden, sidebarEntries, search, selected: [names], visible: [names in display order], counts: {selected, visible, total}, error}; visible and the counts are empty while Font View does not show",
-    )
-    .query(),
-    window(
-        "transform.getSettings",
-        "Get Transformation Settings",
-        &[],
-        None,
-        "{} the Transformations panel's settings → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
     )
     .query(),
     window(

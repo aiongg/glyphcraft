@@ -879,6 +879,7 @@
 "infoBox.setReferencePoint" = "Chooses which point of the selection the Info box position refers to."
 "infoBox.setSizeLock" = "Keeps width and height in proportion when you change either in the Info box."
 "transform.setOrigin" = "Chooses the fixed point that transformations work around."
+"transform.getSettings" = "Reports the origin and values the Transformations section holds."
 "transform.setScaleLock" = "Ties the vertical scale value to the horizontal one, or frees it."
 "transform.setSettings" = "Sets the scale, rotation and slant values in the Transformations section."
 "fitCurve.setRange" = "Sets the lowest and highest values of the Fit Curve range."

@@ -261,6 +261,7 @@ mod outline_cleanup;
 mod overlay_fonts;
 mod pair_list;
 mod paste_em;
+mod palette_settings;
 mod pathops;
 mod per_master_features;
 mod pixel;

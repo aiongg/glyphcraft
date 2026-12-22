@@ -310,7 +310,8 @@ gesture. Without parameters it reads the state.
 `showHints`, `showImage`, `masterCompatibility` and the four of `suggest` follow the session's view switches
 (`view.lockOutline` and the rest of `view.getDisplayOptions`) until one is given here: true or false holds for these
 tools alone, and null follows the session again. `lockOutline`, `tunniLines` and `boundingBox` are off in a new session. `reference` is the
-Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` or
+Rotate and Scale tools' reference point, `[x, y]` in font units, or null; it is the session's, the same value as
+`transform.setOrigin`'s `point`. `ttDirection` is `vertical` or
 `horizontal`, the TrueType Instructor's direction; it and `hoiAxis` follow the session (`hint.tt.toggleDirection`,
 `hoi.selectAxis`) until one is given here, and null follows it again. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at

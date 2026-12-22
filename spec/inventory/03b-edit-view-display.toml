@@ -172,14 +172,14 @@ id = "infoBox.setReferencePoint"
 label = "Set Info Box Reference Point"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{point: 'topLeft'|'top'|'topRight'|'left'|'center'|'right'|'bottomLeft'|'bottom'|'bottomRight'}"
 area = "drawing"
 milestone = "M3"
 summary = "Chooses which of the nine points of the selection bounding box the X and Y fields of the Info box report and edit. The chosen point is highlighted in blue; picking the centre makes X/Y the centre of the selection."
 ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
-notes = "Built in M3.15. Bottom left is also the default of `selection.getInfo`."
+notes = "Built in M3.15. Bottom left is also the default of `selection.getInfo`. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The reference point starts at bottom left; the handbook gives no default.",
 ]
