@@ -251,12 +251,14 @@ pub fn match_offsets(text: &str, ranges: &[(usize, usize)]) -> Vec<MatchRange> {
         }
         (chars, units)
     };
+    let mut last = 0usize;
     for &(start, end) in ranges {
-        if start < byte || end < start {
+        if start < last || end < start {
             continue;
         }
         let (s, s16) = to(start);
         let (e, e16) = to(end);
+        last = end;
         out.push(MatchRange { start: s, end: e, start_utf16: s16, end_utf16: e16 });
     }
     out
@@ -302,7 +304,7 @@ pub fn next_entry(with_matches: &[usize], current: usize, step: Step) -> Option<
     let others = || with_matches.iter().copied().filter(move |e| *e != current);
     match step {
         Step::Next => others().find(|e| *e > current).or_else(|| others().next()),
-        Step::Previous => others().filter(|e| *e < current).last().or_else(|| others().last()),
+        Step::Previous => others().rfind(|e| *e < current).or_else(|| others().next_back()),
     }
 }
 

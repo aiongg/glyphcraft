@@ -1205,7 +1205,8 @@ mod tests {
         let stroke = |cap: &'static str| vec![("horizontal", Input::Number(10.0)), ("makeStroke", Input::Bool(true)), ("capStyle", Input::Text(cap))];
         let mut compatible = stroke("round");
         compatible.push(("keepCompatible", Input::Bool(true)));
-        let cases: [(&[Contour], Vec<(&str, Input)>, OffsetOptions); 5] = [
+        type Case<'a> = (&'a [Contour], Vec<(&'static str, Input<'a>)>, OffsetOptions);
+        let cases: [Case<'_>; 5] = [
             (&ring, vec![("horizontal", Input::Number(20.0))], options(20.0, 20.0)),
             (&ring, vec![("horizontal", Input::Number(-15.0))], options(-15.0, -15.0)),
             (&ring, stroke("flat"), stroked(10.0, CapStyle::Flat)),

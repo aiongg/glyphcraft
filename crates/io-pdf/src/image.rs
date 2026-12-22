@@ -297,7 +297,7 @@ fn decode_inner(
         && let Some(alpha) = decode_inner(doc, budget, soft, resources, [0.0; 3], left, false)?
     {
         let (mw, mh) = (alpha.width as usize, alpha.height as usize);
-        for (i, px) in rgba.chunks_exact_mut(4).enumerate() {
+        for (i, px) in rgba.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let (x, y) = (i % dw, i / dw);
             let at = (y * mh / dh * mw + x * mw / dw) * 4;
             if let (Some(a), [_, _, _, pa]) = (alpha.rgba.get(at), px) {

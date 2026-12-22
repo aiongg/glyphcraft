@@ -237,15 +237,13 @@ fn split_notes(body: &str) -> (&str, Vec<&str>) {
                     break;
                 }
             }
-            ')' | '}' | ']' => {
-                if depth > 0 {
-                    depth -= 1;
-                    if depth == 0
-                        && c == ')'
-                        && let Some(note) = body.get(note_start..i)
-                    {
-                        notes.push(note);
-                    }
+            ')' | '}' | ']' if depth > 0 => {
+                depth -= 1;
+                if depth == 0
+                    && c == ')'
+                    && let Some(note) = body.get(note_start..i)
+                {
+                    notes.push(note);
                 }
             }
             _ => {}

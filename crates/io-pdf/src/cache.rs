@@ -117,9 +117,12 @@ pub(crate) fn first_page(data: &[u8]) -> Parsed {
     PageCache::get(&SHARED, data, crate::load::first_page_drawing)
 }
 
+/// A page's width and height, or why it could not be measured.
+type PageSize = Result<(f64, f64), PdfError>;
+
 /// First-page sizes measured from a parse of the paths alone, for files whose full drawing is not
 /// kept: measuring never decodes images. At most [`MAX_PDF_CACHE_ENTRIES`], oldest dropped first.
-static SIZES: Mutex<Vec<(Key, Result<(f64, f64), PdfError>)>> = Mutex::new(Vec::new());
+static SIZES: Mutex<Vec<(Key, PageSize)>> = Mutex::new(Vec::new());
 
 /// The first page of `data` measured by `measure`: from the kept drawing when there is one, else
 /// from the paths alone ([`crate::load::first_page_outlines`]), remembered for the next call.
@@ -136,7 +139,7 @@ pub(crate) fn first_page_size(data: &[u8], measure: fn(&PageDrawing) -> Result<(
     let mut kept = sizes();
     if !kept.iter().any(|(k, _)| *k == key) {
         if kept.len() >= MAX_PDF_CACHE_ENTRIES {
-            kept.remove(0);
+            drop(kept.remove(0));
         }
         kept.push((key, size.clone()));
     }
