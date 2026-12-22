@@ -232,6 +232,7 @@ mod actions_plan;
 mod attach_cap;
 mod attach_clipboard;
 mod attach_segment;
+mod attachment_match;
 mod attributes_clipboard;
 mod autokern;
 mod autospace;

@@ -555,7 +555,7 @@ milestone = "M6"
 summary = "On a layer that has paths, the first Select All (Cmd+A) takes only the paths; a second Select All adds all components (and, per the Edit View chapter, anchors)."
 ref = "Reusing Shapes › Components › Editing Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.10: edit.selectAll takes every point first; when they are all selected already, or the layer has no paths, it takes the components and anchors too."
+notes = "Documented, not yet observed. M6.10: edit.selectAll takes every point first; when they are all selected already, or the layer has no paths, it takes the components and anchors too. A third Select All, once nodes, components and anchors are all selected, takes the corners, caps, segment components and brushes too (foreground, paths in focus)."
 
 [[behavior]]
 id = "components.transformVia"
@@ -1495,7 +1495,7 @@ label = "Replace Corner Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, corners: [hint indices], corner: name}"
+params = "{glyph: name, layer?: id, corners: [hint indices], corner: name, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Swaps the corner glyph an attached corner component uses, keeping its node, scale and alignment. In the UI: click the component name in its Info box and pick another."
@@ -1509,7 +1509,7 @@ label = "Set Corner Scale"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, corners: [hint indices], scaleX?: percent, scaleY?: percent, flip?: horizontal | vertical}"
+params = "{glyph: name, layer?: id, corners: [hint indices], scaleX?: percent, scaleY?: percent, flip?: horizontal | vertical, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Sets the horizontal and vertical scale of a corner component in percent. A negative value mirrors the corner on that axis, so one serif glyph serves left and right or bottom and top."
@@ -1530,7 +1530,7 @@ label = "Set Corner Alignment"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, corners: [hint indices], mode: left | right | both | none}"
+params = "{glyph: name, layer?: id, corners: [hint indices], mode: left | right | both | none, matchLayers?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Chooses how a corner adapts to a diagonal stem. left: the start node follows the diagonal and the end node stays; right: the end node follows and the start node stays; both: a blend of the two; none: neither end is adjusted."
@@ -1616,12 +1616,13 @@ milestone = "M6"
 summary = "In Edit View a corner component is tinted with a faint blue background. A click selects it, Shift-click extends the selection to several corners, and Delete removes the selected ones."
 ref = "Reusing Shapes › Corner Components › Using Corner Components"
 status = "handbook"
-notes = "Documented, not yet observed. M6.10: Edit View tints each corner component on a node with a faint disc (`corner_highlight`); X.fix107: a corner on an extra node is marked and selected on the outline of its two paths with their overlap removed, where it is drawn. M6.20: a click on a corner's fitted outline (the segments between the nodes fitting put in) selects it as a hint item (`Item::Hint`, its position in the layer's hint list), Shift-click toggles it, and a marquee leaves corners out (`crates/tools/src/attachment.rs`, `hit.rs`); a selected corner's band is drawn in `attachment_band_selected`; Delete sends the selected corners to `edit.delete` as `hints`, one undo step; the corner Info box shows the selected corner. Select All does not cycle to corners yet. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the corner tutorial (W8) shows corner components as blue particles and selects them by a click or Shift-click on their blue line; the release-notes screenshot of caps (W5) and the tutorial screenshots of segment components and brushes (W6, W7) draw the highlight as a wide, faint blue band along the fitted outline of the attachment. The disc drawn by M6.10 differs from that and is a UI follow-up. W8 also says Select All, pressed repeatedly, cycles through all paths, all paths and anchors, all corner components and all anchors, so Delete can remove every corner at once."
+notes = "Documented, not yet observed. M6.10: Edit View tints each corner component on a node with a faint disc (`corner_highlight`); X.fix107: a corner on an extra node is marked and selected on the outline of its two paths with their overlap removed, where it is drawn. M6.20: a click on a corner's fitted outline (the segments between the nodes fitting put in) selects it as a hint item (`Item::Hint`, its position in the layer's hint list), Shift-click toggles it, and a marquee leaves corners out (`crates/tools/src/attachment.rs`, `hit.rs`); a selected corner's band is drawn in `attachment_band_selected`; Delete sends the selected corners to `edit.delete` as `hints`, one undo step; the corner Info box shows the selected corner. A third Select All reaches the corners, caps, segment components and brushes (`select_all` in `crates/tools/src/selection.rs`). Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the corner tutorial (W8) shows corner components as blue particles and selects them by a click or Shift-click on their blue line; the release-notes screenshot of caps (W5) and the tutorial screenshots of segment components and brushes (W6, W7) draw the highlight as a wide, faint blue band along the fitted outline of the attachment. The disc drawn by M6.10 differs from that and is a UI follow-up. W8 also says Select All, pressed repeatedly, cycles through all paths, all paths and anchors, all corner components and all anchors, so Delete can remove every corner at once."
 guesses = [
   "The highlight is a wide, faint blue band along the corner's fitted outline, as the sources show for caps, segments and brushes; its width and colour are ours, and a corner at 400 % zoom in the reference app settles them.",
   "A click hits a corner along the segments between its inserted nodes; the host node itself stays a node hit, and where a path segment is as near as the corner, the corner wins.",
   "A selected corner's band is drawn in a stronger tint of the same blue.",
   "A drag that starts on a corner moves nothing: a corner moves with its node.",
+  "A third Select All adds every corner, cap and segment component and brush once nodes, components and anchors are all selected; with no components or anchors the second press does. With every node selected, Copy, Cut and the mirrors act on the outlines, not on the attachments alone.",
 ]
 observe = [
   "Attach a corner component at 400 % zoom and note the width and colour of its blue band, and how a selected corner differs from an unselected one.",
@@ -1858,7 +1859,7 @@ label = "Fit Cap to Stroke"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], fit: bool}"
+params = "{glyph: name, layer?: id, caps: [indices], fit: bool, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Toggles the Fit option of a cap component. When on, the cap is resized automatically to the width of the stroke end it sits on, that is the distance between its two nodes."
@@ -1881,7 +1882,7 @@ label = "Replace Cap Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], cap: name}"
+params = "{glyph: name, layer?: id, caps: [indices], cap: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Swaps the cap glyph used by an attached cap component. The handbook says caps are replaced the same way as corners, that is through the name in the Info box."
@@ -1901,7 +1902,7 @@ label = "Set Cap Scale"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], scaleX?: percent, scaleY?: percent}"
+params = "{glyph: name, layer?: id, caps: [indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Sets the horizontal and vertical scale of a cap component; negative values flip it. The Info box has a horizontal and a vertical scale field, and with Fit on the horizontal value is computed from the stroke and the stored one is not used."
@@ -1911,6 +1912,8 @@ notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/pla
 guesses = [
   "Scale applies in the cap glyph's own frame, about its origin or node1, before the cap is turned and placed on the stem; exporting a cap with each scale field at 50 % settles it.",
   "A negative scale mirrors the cap about its origin or node1 without reversing its path.",
+  "With Fit on, a horizontal flip negates the stored horizontal scale, which is not used, and the computed one keeps its sign, so the outline does not change.",
+  "Match Moves reaches every setting of an attachment (glyph, scale, alignment, Fit): the hint of the same kind on the same node of each compatible layer, paired in hint order where a node holds several; a layer without one is listed as skipped.",
 ]
 observe = [
   "Type 50 into each scale field of an attached cap with Fit off and export: note whether the cap shrinks along the stroke end, across it, and about which point.",
@@ -1922,7 +1925,7 @@ label = "Set Cap Alignment"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, caps: [indices], mode: left | right | both | none}"
+params = "{glyph: name, layer?: id, caps: [indices], mode: left | right | both | none, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Sets the alignment mode of a cap component using the same four modes as corners. The handbook says caps align like corners without describing what each mode does on a two-node attachment."
@@ -1986,7 +1989,7 @@ milestone = "M13"
 summary = "A cap component is tinted with a faint blue background in Edit View. Click selects, Shift-click selects several, Delete removes the selected caps."
 ref = "Reusing Shapes › Cap Components › Using Cap Components"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the 3.0.3 screenshot (W5) shows each cap's highlight as a wide, faint blue band along the fitted cap outline, and one Info box for several selected caps. GlyphCraft's band is the cap's own outline, from its first node to its last, without the two sides it cuts (`crates/tools/src/attachment.rs`)."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the 3.0.3 screenshot (W5) shows each cap's highlight as a wide, faint blue band along the fitted cap outline, and one Info box for several selected caps. GlyphCraft's band is the cap's own outline, from its first node to its last, without the two sides it cuts (`crates/tools/src/attachment.rs`). A third Select All reaches the caps (guess on `corner.highlightAndSelection`)."
 observe = [
   "Screenshot a selected and an unselected cap at 400 % zoom to record how a selected cap differs from the plain highlight.",
 ]
@@ -2066,7 +2069,7 @@ label = "Add Segment Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, segments: [[shape, node]], segmentGlyph: name}"
+params = "{glyph: name, layer?: id, segments: [[shape, node]], segmentGlyph: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Attaches a segment component to a selected path segment (a segment counts as selected after a click on it or when its two nodes are both selected). In the UI it is a context-menu item that opens a picker listing only segment glyphs; Return inserts the highlighted one."
@@ -2109,7 +2112,7 @@ label = "Replace Segment Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, segmentComponents: [hint indices], segmentGlyph: name}"
+params = "{glyph: name, layer?: id, segmentComponents: [hint indices], segmentGlyph: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Swaps the segment glyph used by an attached segment component; in the UI by clicking the component name in its Info box."
@@ -2171,7 +2174,7 @@ milestone = "M13"
 summary = "A segment component is tinted with a faint blue background in Edit View. Click selects, Shift-click selects several, Delete removes the selected ones."
 ref = "Reusing Shapes › Segment Components › Using Segment Components"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the segment tutorial's curve screenshot (W6) shows the highlight as a faint blue band along the fitted segment outline."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the segment tutorial's curve screenshot (W6) shows the highlight as a faint blue band along the fitted segment outline. A third Select All reaches the segment components (guess on `corner.highlightAndSelection`)."
 guesses = [
   "A segment component whose glyph puts no node inside its host segment is highlighted, and hit, along the host segment itself.",
 ]
@@ -2258,7 +2261,7 @@ label = "Add Brush"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, segments?: [[shape, node]], points?: [[shape, node]], brush: name}"
+params = "{glyph: name, layer?: id, segments?: [[shape, node]], points?: [[shape, node]], brush: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Attaches a brush to every selected segment. If nodes are selected in place of segments, brushes are added so that each selected node is the end node of a new brush. In the UI it is a context-menu item that opens a picker listing only brush glyphs; Return inserts the highlighted one."
@@ -2299,7 +2302,7 @@ label = "Replace Brush"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, brushes: [hint indices], brush: name}"
+params = "{glyph: name, layer?: id, brushes: [hint indices], brush: name, matchLayers?: bool}"
 area = "components"
 milestone = "M13"
 summary = "Swaps the brush glyph used by an attached brush; in the UI by clicking the component name in its Info box."
@@ -2361,7 +2364,7 @@ milestone = "M13"
 summary = "A brush is tinted with a faint blue background in Edit View. Clicking on the brush's outline selects it, Shift-click selects several, Delete removes the selected brushes."
 ref = "Reusing Shapes › Brushes › Using Brushes"
 status = "handbook"
-notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the brush tutorial's screenshot (W7) shows a faint blue band along each brush outline. A staff answer (forum 21893, 2024) says pressing Cmd-A several times selects all brushes."
+notes = "Moved from M6 to M13 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 4 (b)). The M13 plan (docs/plans/M13.md, packages M13.40 to M13.42) builds it after the checks of its § 8 have been made in the reference app; neither oracle supports it and no corpus source uses it, so a font exported by the reference app from our synthetic test font is the only comparison. Written sources (M6.25; labels W1 to W8 and forum threads are listed in docs/spec/09-reusing-shapes.md § 8.6): the brush tutorial's screenshot (W7) shows a faint blue band along each brush outline. A staff answer (forum 21893, 2024) says pressing Cmd-A several times selects all brushes. A third Select All reaches the brushes (guess on `corner.highlightAndSelection`)."
 guesses = [
   "A brush is highlighted along the whole outline it draws, and a click anywhere on that outline selects it.",
 ]

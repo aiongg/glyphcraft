@@ -11,12 +11,12 @@
 use std::collections::BTreeSet;
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{NodeKind, Shape};
+use glyphcraft_model::{LayerSide, NodeKind, Shape};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::MAX_SELECTION_LIST;
-use crate::attachment::AttachmentKind;
+use crate::attachment::{AttachmentKind, host_editable, is_selectable};
 use crate::geometry::point_in_polygon;
 use crate::scene::Scene;
 
@@ -332,20 +332,25 @@ pub fn path_points(scene: &Scene, shape: usize) -> Selection {
 }
 
 /// `edit.selectAll`: every point of every path; when they are all selected already, the anchors
-/// and components too.
+/// and components too; when those are all selected as well, the corner, cap and segment components
+/// and brushes (foreground only).
 pub fn select_all(scene: &Scene, current: &Selection) -> Selection {
     let mut s = Selection::new();
     for (i, path) in scene.paths() {
         s.points.extend((0..path.nodes.len()).map(|n| (i, n)));
     }
-    let all_points = s.points.iter().all(|p| current.points.contains(p));
-    if all_points {
-        s.anchors.extend(scene.layer.anchors.iter().map(|a| a.name.clone()));
-        for (i, shape) in scene.layer.shapes.iter().enumerate() {
-            if matches!(shape, Shape::Component(_)) && scene.shape_editable(i) {
-                s.shapes.insert(i);
-            }
+    if !s.points.is_subset(&current.points) {
+        return s;
+    }
+    s.anchors.extend(scene.layer.anchors.iter().map(|a| a.name.clone()));
+    for (i, shape) in scene.layer.shapes.iter().enumerate() {
+        if matches!(shape, Shape::Component(_)) && scene.shape_editable(i) {
+            s.shapes.insert(i);
         }
+    }
+    if scene.side == LayerSide::Foreground && s.anchors.is_subset(&current.anchors) && s.shapes.is_subset(&current.shapes) {
+        let hints = scene.layer.info.hints.iter().enumerate();
+        s.hints.extend(hints.filter(|&(i, h)| is_selectable(&scene.layer, i) && host_editable(scene, h)).map(|(i, _)| i));
     }
     s
 }

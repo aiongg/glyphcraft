@@ -90,6 +90,23 @@ impl Plan {
         Ok(Some(plan))
     }
 
+    /// Takes out of the match each layer `why` gives a reason against; a master or intermediate
+    /// layer is then listed as skipped.
+    pub(in crate::cmd) fn leave_out(&mut self, font: &Font, why: impl Fn(&Layer) -> Option<String>) {
+        let Some(g) = font.glyph(&self.glyph) else { return };
+        for layer in &g.layers {
+            if !self.layers.contains(&layer.id) {
+                continue;
+            }
+            let Some(reason) = why(layer) else { continue };
+            self.layers.retain(|id| *id != layer.id);
+            if layer.info.attrs.axis_rules.is_empty() {
+                let name = layer_title(font, layer);
+                self.skipped.push(json!({"glyph": self.glyph, "layer": layer.id, "reason": format!("{name}: {reason}")}));
+            }
+        }
+    }
+
     /// The matched layers.
     pub(in crate::cmd) fn layers<'f>(&self, font: &'f Font) -> Vec<&'f Layer> {
         font.glyph(&self.glyph).map(|g| g.layers.iter().filter(|l| self.layers.contains(&l.id)).collect()).unwrap_or_default()

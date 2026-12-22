@@ -14,7 +14,8 @@ use glyphcraft_model::plist::{Dict, Number, Str, Value as Plist};
 use glyphcraft_model::{Font, Hint, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde_json::{Value, json};
 
-use super::corner::{file_index, pair, parse_mode, set_entry};
+use super::attachment_match::{Attached, edit_matched};
+use super::corner::{file_index, pair, parse_flip, parse_mode, set_entry};
 use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -47,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Fit Cap to Stroke",
             [],
             None,
-            "{glyph: name, layer?: id, caps: [hint indices], fit: bool} turns Fit on or off: with Fit on, the cap's horizontal scale is the width of the stroke end over the cap's own width (node1 to node2, or without them from one end of its path to the other; its drawn width, then its advance width, when that is 0) and the stored horizontal scale is kept but not used → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}}",
+            "{glyph: name, layer?: id, caps: [hint indices], fit: bool, matchLayers?: bool} turns Fit on or off: with Fit on, the cap's horizontal scale is the width of the stroke end over the cap's own width (node1 to node2, or without them from one end of its path to the other; its drawn width, then its advance width, when that is 0) and the stored horizontal scale is kept but not used; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_fit
         ),
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace Cap Component",
             [],
             None,
-            "{glyph: name, layer?: id, caps: [hint indices], cap: name} gives the listed caps the cap glyph `cap`, keeping their nodes, scale, alignment and Fit → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}}",
+            "{glyph: name, layer?: id, caps: [hint indices], cap: name, matchLayers?: bool} gives the listed caps the cap glyph `cap`, keeping their nodes, scale, alignment and Fit; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_glyph
         ),
@@ -65,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Cap Scale",
             [],
             None,
-            "{glyph: name, layer?: id, caps: [hint indices], scaleX?: percent, scaleY?: percent} sets the horizontal (along the stroke end) and vertical scale of the listed caps, about the cap's origin or node1; a negative value mirrors the cap. Give at least one; a scale is not 0 and within ±10,000 percent → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}}",
+            "{glyph: name, layer?: id, caps: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", matchLayers?: bool} sets the horizontal (along the stroke end) and vertical scale of the listed caps, about the cap's origin or node1; a negative value mirrors the cap. `flip` then negates the horizontal or vertical scale of each cap; with Fit on a horizontal flip changes only the stored scale, and the computed one keeps its sign. Give at least one; a scale is not 0 and within ±10,000 percent; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_scale
         ),
@@ -74,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Cap Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, caps: [hint indices], mode: \"left\" | \"right\" | \"both\" | \"none\"} sets how the listed caps turn: left follows the side before the first node, right the side after the second, both the line between the two nodes, none keeps the cap as drawn; Fit is kept → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}}",
+            "{glyph: name, layer?: id, caps: [hint indices], mode: \"left\" | \"right\" | \"both\" | \"none\", matchLayers?: bool} sets how the listed caps turn: left follows the side before the first node, right the side after the second, both the line between the two nodes, none keeps the cap as drawn; Fit is kept; matchLayers: the same change also goes to the cap on the same nodes of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such cap is left alone and listed in `skipped` → {glyph, layer, caps, warning?, selection: {glyph, layer, caps}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_alignment
         ),
@@ -112,7 +113,7 @@ fn foreground_targets(p: &Params, points_allowed: bool, why: &str) -> Result<Tar
 }
 
 /// `caps`: hint indices, at least one, each once.
-fn cap_list(p: &Params) -> Result<Vec<usize>> {
+pub(super) fn cap_list(p: &Params) -> Result<Vec<usize>> {
     let list = p.array("caps")?;
     if list.is_empty() {
         return Err(p.bad("`caps` must not be empty"));
@@ -176,7 +177,7 @@ fn cap_targets(hints: &[Hint]) -> Vec<Option<(usize, usize)>> {
 }
 
 /// Why the caps of the layer cannot be fitted, if they cannot.
-fn fit_warning(font: &Font, glyph: &str, layer: &str) -> Option<String> {
+pub(super) fn fit_warning(font: &Font, glyph: &str, layer: &str) -> Option<String> {
     let l = font.glyph(glyph)?.layers.iter().find(|l| l.id == layer)?;
     attach::insert_attachments(font, l).err().map(|e| e.to_string())
 }
@@ -288,27 +289,51 @@ fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"glyph": t.glyph, "layer": t.layer, "decomposed": count, "selection": t.to_json()}))
 }
 
-/// Runs `f` on each listed cap's stored dictionary, as one undo step named `label`.
+/// Runs `f` on the stored dictionary of each cap of `caps` on `l`.
+fn change_caps(p: &Params, l: &mut glyphcraft_model::Layer, caps: &[usize], f: impl Fn(&CapHint, &mut Dict) -> Result<()>) -> Result<()> {
+    let count = l.info.hints.len();
+    for &i in caps {
+        let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {count} hints")))?;
+        let cap = attach::cap_hint(hint)
+            .map_err(|m| p.bad(format!("`caps`: hint {i}: {m}")))?
+            .ok_or_else(|| p.bad(format!("`caps`: hint {i} is not a cap component")))?;
+        let Plist::Dict(d) = &mut hint.value else { return Err(p.bad(format!("`caps`: hint {i} is not a cap component"))) };
+        f(&cap, d)?;
+    }
+    Ok(())
+}
+
+/// Runs `f` on each listed cap's stored dictionary, and with `matchLayers` on its counterparts, as
+/// one undo step named `label`.
 fn edit_caps(s: &mut Session, p: &Params, label: &str, f: impl Fn(&CapHint, &mut Dict) -> Result<()>) -> Result<Value> {
     let mut t = foreground_targets(p, false, NO_LISTS)?;
     let caps = cap_list(p)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
-    s.edit(label, |font| {
-        t.edit_layer(font, |l| {
-            let count = l.info.hints.len();
-            for &i in &caps {
-                let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {count} hints")))?;
-                let cap = attach::cap_hint(hint)
-                    .map_err(|m| p.bad(format!("`caps`: hint {i}: {m}")))?
-                    .ok_or_else(|| p.bad(format!("`caps`: hint {i} is not a cap component")))?;
-                let Plist::Dict(d) = &mut hint.value else { return Err(p.bad(format!("`caps`: hint {i} is not a cap component"))) };
-                f(&cap, d)?;
-            }
-            Ok(())
-        })
-    })?;
-    result(s, p, &t, &layer, &caps)
+    let lists = [(Attached::Cap, caps.clone())];
+    let plan = edit_matched(s, p, &t, label, &lists, |l, lists| lists.iter().try_for_each(|(_, list)| change_caps(p, l, list, &f)))?;
+    Ok(with_matched(result(s, p, &t, &layer, &caps)?, plan))
+}
+
+/// Sets the scale of a cap's dictionary: `x` and `y` as factors where given, then negated on the
+/// axis `flip` names (`true` horizontal). With Fit on the horizontal factor is stored all the same.
+fn rescale(p: &Params, c: &CapHint, d: &mut Dict, x: Option<f64>, y: Option<f64>, flip: Option<bool>) -> Result<()> {
+    let (mut sx, mut sy) = (x.unwrap_or(c.scale.x), y.unwrap_or(c.scale.y));
+    match flip {
+        Some(true) => sx = -sx,
+        Some(false) => sy = -sy,
+        None => {}
+    }
+    check_factor(p, "scaleX", sx)?;
+    check_factor(p, "scaleY", sy)?;
+    let value = (sx != 1.0 || sy != 1.0).then(|| pair(d, sx, sy));
+    set_entry(d, "scale", value);
+    Ok(())
+}
+
+/// Mirrors the listed caps of `l` in place, left to right (`horizontal`) or top to bottom.
+pub(super) fn flip_caps(p: &Params, l: &mut glyphcraft_model::Layer, caps: &[usize], horizontal: bool) -> Result<()> {
+    change_caps(p, l, caps, |c, d| rescale(p, c, d, None, None, Some(horizontal)))
 }
 
 /// Writes `options` for `alignment` and `fit`; 0 (left, Fit off) is written without the key.
@@ -340,20 +365,16 @@ fn set_scale(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("capComponent.setScale", v)?;
     let x = p.opt_f64("scaleX")?.map(|v| v / 100.0);
     let y = p.opt_f64("scaleY")?.map(|v| v / 100.0);
-    if x.is_none() && y.is_none() {
-        return Err(p.bad("give `scaleX` or `scaleY`"));
+    let flip = parse_flip(&p)?;
+    if x.is_none() && y.is_none() && flip.is_none() {
+        return Err(p.bad("give `scaleX`, `scaleY` or `flip`"));
     }
     for (key, f) in [("scaleX", x), ("scaleY", y)] {
         if let Some(f) = f {
             check_factor(&p, key, f)?;
         }
     }
-    edit_caps(s, &p, "Set Cap Scale", |c, d| {
-        let (sx, sy) = (x.unwrap_or(c.scale.x), y.unwrap_or(c.scale.y));
-        let value = (sx != 1.0 || sy != 1.0).then(|| pair(d, sx, sy));
-        set_entry(d, "scale", value);
-        Ok(())
-    })
+    edit_caps(s, &p, "Set Cap Scale", |c, d| rescale(&p, c, d, x, y, flip))
 }
 
 fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {
