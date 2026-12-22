@@ -243,8 +243,8 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let vertical = vertical::Vertical::new(font, f64::from(typo_ascender), f64::from(typo_descender));
     let mut recovered = gpos_kern::read(font, &glyph_names, MASTER, &mut warnings);
     let gpos_kerning = !recovered.kerning.is_empty();
-    // A font with no GPOS kerning may still kern through the legacy table.
-    let legacy_kern = !gpos_kerning && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
+    // Shapers use the legacy table only when GPOS has no `kern` feature, whatever that feature holds.
+    let legacy_kern = !gpos_kern::has_kern_feature(font) && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();

@@ -1,5 +1,5 @@
 //! Pair kerning recovered from a compiled font's legacy `kern` table (`open.kerningMostlyPreserved`),
-//! for a font that has no GPOS kerning.
+//! for a font whose GPOS has no `kern` feature.
 //!
 //! Both table layouts are read: Microsoft's (version 0) and Apple's (version 1). Of the subtables
 //! only horizontal format 0 ones that add to the advance are: a cross-stream, minimum, variation or
