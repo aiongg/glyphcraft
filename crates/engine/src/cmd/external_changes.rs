@@ -38,7 +38,7 @@ pub const MAX_DIFF_LINES: usize = 1_500;
 pub const MAX_TEXT_LINES: usize = 20_000;
 
 /// The font-level parts compared besides the glyphs, in the order they are listed.
-pub const PARTS: [&str; 9] = ["info", "axes", "masters", "instances", "kerning", "features", "groups", "glyphOrder", "other"];
+pub const PARTS: [&str; 10] = ["info", "axes", "masters", "instances", "kerning", "features", "groups", "glyphOrder", "bitmapStrikes", "other"];
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Review External Changes",
         [],
         None,
-        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents or the path it was opened from; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph refuses an accepted change. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [text]}",
+        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents or the path it was opened from; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph refuses an accepted change. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, and whether the text was cut]}",
         has_file,
         review
     )]
@@ -118,7 +118,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Taken before the read: a change made while reading shows on the next check.
     let stamp = crate::io::document_stamp(&path, &doc.saved, doc.file_format());
-    let disk = read_disk(s, &path, doc.collection_face())?;
+    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (base, cur) = (doc.saved.clone(), doc.font.clone());
@@ -158,7 +158,6 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
             o.insert("accepted".into(), json!(accepted));
             o.insert("rejected".into(), json!(rejected));
         }
-        let mut warnings = Vec::new();
         if let Some((text, cut)) = text {
             o.insert("text".into(), Value::Array(text.into_iter().map(|(op, line)| json!({ "op": op.to_string(), "text": line })).collect()));
             o.insert("textTruncated".into(), json!(cut));
@@ -192,24 +191,29 @@ fn target(s: &Session, p: &Params) -> Result<usize> {
     }
 }
 
-/// The file as `file.open` would give it now.
+/// The file as `file.open` would give it now, and what reading it reported.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<Font> {
-    read_original(s, path, face).map(|(font, _)| font)
+fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
+    read_source(s, path, face).map(|(font, _, warnings)| (font, warnings))
 }
 
-/// [`read_disk`], and whether the file is a native one.
+/// The file's font as [`read_disk`] reads it, and whether the file is a native one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn read_original(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool)> {
+    read_source(s, path, face).map(|(font, native, _)| (font, native))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool, Vec<String>)> {
     crate::file_access::check_read(path).map_err(EngineError::Io)?;
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, face, &mut native)?;
     let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);
     if native {
-        return Ok((font, true));
+        return Ok((font, true, warnings));
     }
     let (font, _) = super::shared::align_imported(s, font, &mut warnings);
-    Ok((font, false))
+    Ok((font, false, warnings))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -409,6 +413,7 @@ fn part_differs(a: &Font, b: &Font, part: &str) -> bool {
         "features" => ne(&a.features, &b.features),
         "groups" => ne(&a.groups, &b.groups),
         "glyphOrder" => common_order(a, b) != common_order(b, a),
+        "bitmapStrikes" => ne(&a.bitmap_strikes, &b.bitmap_strikes),
         "other" => ne(&a.display_strings, &b.display_strings) || a.note != b.note || ne(&a.files, &b.files) || ne(&a.extra, &b.extra),
         _ => false,
     }
@@ -453,6 +458,7 @@ fn take_part(next: &mut Font, disk: &Font, part: &str) {
             order.extend(next.glyphs.as_arcs().iter().filter(|g| !placed.contains(&g.name)).cloned());
             next.glyphs = GlyphTable::from_glyphs(order);
         }
+        "bitmapStrikes" => next.bitmap_strikes = disk.bitmap_strikes.clone(),
         "other" => {
             next.display_strings = disk.display_strings.clone();
             next.note = disk.note.clone();
