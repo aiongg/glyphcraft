@@ -64,13 +64,15 @@ fn font() -> Font {
         glyph("loop", vec![comp("loop", 0.0, 0.0)]),
         glyph("useit", vec![comp("_part", 0.0, 0.0)]),
         glyph("spacecomp", vec![comp("space", 0.0, 0.0)]),
+        // Empty on purpose.
+        glyph("nbspace", vec![comp("space", 0.0, 0.0)]),
     ] {
         font.glyphs.push(g);
     }
     font
 }
 
-const CLEAN: [&str; 5] = ["a", "acutecomb", "aacute", "quotesingle", "dot"];
+const CLEAN: [&str; 6] = ["a", "acutecomb", "aacute", "quotesingle", "dot", "nbspace"];
 
 const LAYER_CHECKS: [&str; 9] = [
     "check.components.nested",

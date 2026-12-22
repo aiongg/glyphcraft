@@ -32,6 +32,12 @@ const MAX_FONT_DICTS: u32 = 256;
 const MAX_DICT_OPERANDS: usize = 513;
 /// Nibbles read from one real number in a DICT.
 const MAX_REAL_NIBBLES: usize = 64;
+/// The longest Private DICT read; a real one takes a few hundred bytes. Each of the font
+/// dictionaries of a damaged font could name the whole table.
+const MAX_PRIVATE_DICT_BYTES: usize = 65_536;
+/// Most bytes of glyph data read for instructions, over all glyphs together. Glyphs lie side by
+/// side in a sound font, so only one whose offsets overlap a great deal reaches this.
+const MAX_GLYPH_BYTES: usize = 1 << 30;
 /// Stems recorded for one glyph (Type 2 allows 96).
 const MAX_GLYPH_STEMS: usize = 1_024;
 /// Alignment zones of one master that the source check compares pairwise.
@@ -180,7 +186,16 @@ fn truetype_hint_bytes(ctx: &BinaryCtx<'_>) -> Result<usize, String> {
     let maxp = ctx.font.maxp().map_err(|e| format!("the font's 'maxp' table cannot be read: {e}"))?;
     let glyf = ctx.font.glyf().map_err(|e| format!("the font's 'glyf' table cannot be read: {e}"))?;
     let loca = ctx.font.loca(None).map_err(|e| format!("the font's 'loca' table cannot be read: {e}"))?;
+    let table = glyf.offset_data().len();
+    let mut read = 0usize;
     for gid in 0..u32::from(maxp.num_glyphs()) {
+        let index = gid as usize;
+        if let (Some(start), Some(end)) = (loca.get_raw(index), loca.get_raw(index.saturating_add(1))) {
+            read = read.saturating_add((end.saturating_sub(start) as usize).min(table));
+        }
+        if read > MAX_GLYPH_BYTES {
+            return Err(format!("the glyphs' data overlap so much that they add up to more than {MAX_GLYPH_BYTES} bytes"));
+        }
         let bytes = match loca.get(GlyphId::new(gid), &glyf) {
             Some(LocaGlyph::Glyph(TtGlyph::Simple(g))) => usize::from(g.instruction_length()),
             Some(LocaGlyph::Glyph(TtGlyph::Composite(g))) => g.instructions().map_or(0, <[u8]>::len),
@@ -748,6 +763,9 @@ fn private_dicts(ctx: &BinaryCtx<'_>) -> Result<Vec<PrivateDict>, String> {
     }
     let read = |range: Range<usize>, fd: Option<u32>| -> Result<PrivateDict, String> {
         let dict = bytes.get(range).ok_or("a Private DICT lies outside the CFF table")?;
+        if dict.len() > MAX_PRIVATE_DICT_BYTES {
+            return Err(format!("a Private DICT is longer than {MAX_PRIVATE_DICT_BYTES} bytes"));
+        }
         Ok(parse_private(dict, fd))
     };
     if let Some(offset) = fd_array {
@@ -1101,18 +1119,19 @@ fn metric_lines(font: &Font, master: &Master) -> Vec<f64> {
         .collect()
 }
 
-/// `check.hinting.zonesOverlapInSource`.
+/// `check.hinting.zonesOverlapInSource`. Zones with the same edges are one zone, as for a master
+/// whose ascender and cap height share a position and an overshoot.
 pub(crate) fn zones_overlap_in_source(ctx: &SourceCtx<'_>, params: &Params<'_>, sink: &mut Sink) {
     let font = ctx.audit.font;
     let min_gap = params.get(&MIN_ZONE_GAP);
     for master in font.masters.iter() {
-        let zones: Vec<(f64, f64)> = font
-            .alignment_zones(master)
-            .iter()
-            .filter(|z| z.pos.is_finite() && z.size.is_finite())
-            .take(MAX_MASTER_ZONES)
-            .map(|z| (z.pos.min(z.pos + z.size), z.pos.max(z.pos + z.size)))
-            .collect();
+        let mut zones: Vec<(f64, f64)> = Vec::new();
+        for z in font.alignment_zones(master).iter().filter(|z| z.pos.is_finite() && z.size.is_finite()).take(MAX_MASTER_ZONES) {
+            let span = (z.pos.min(z.pos + z.size), z.pos.max(z.pos + z.size));
+            if !zones.contains(&span) {
+                zones.push(span);
+            }
+        }
         let lines = metric_lines(font, master);
         for (i, a) in zones.iter().enumerate() {
             for b in zones.iter().skip(i + 1) {

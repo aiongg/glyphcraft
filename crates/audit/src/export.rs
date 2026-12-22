@@ -12,8 +12,8 @@
 //! each such difference is listed on the rows in `spec/inventory/21-qa-checks.toml`.
 //!
 //! Everything here reads bytes it is given and never fails on them: an unreadable table leaves
-//! its values out, and the layout walk stops at [`MAX_LAYOUT_ENTRIES`] and
-//! [`MAX_LOOKUP_REFS`].
+//! its values out, and the layout walk stops at [`MAX_LAYOUT_ENTRIES`],
+//! [`MAX_LOOKUP_REFS`] and [`MAX_FEATURE_CELLS`].
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -29,8 +29,12 @@ use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 
 /// Most results one exported report renders.
 pub const MAX_EXPORT_RESULTS: usize = 100_000;
-/// Most (script, language, feature) entries read from one GSUB or GPOS table.
+/// Most script, language system and feature entries read from one GSUB or GPOS table, counted
+/// together.
 pub const MAX_LAYOUT_ENTRIES: usize = 100_000;
+/// Most cells (features by language systems) the feature report lists for one GSUB or GPOS table; the
+/// features past it are left out.
+pub const MAX_FEATURE_CELLS: usize = 1_000_000;
 /// Most lookup indices read from one GSUB or GPOS table, over all its features.
 pub const MAX_LOOKUP_REFS: usize = 1_000_000;
 
@@ -430,7 +434,7 @@ pub struct PostInfo {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FaceInfo {
     pub path: String,
-    /// The Macintosh PostScript name when the font has Macintosh names, else the Windows one.
+    /// The Macintosh Roman English PostScript name when the font has one, else the Windows one.
     pub postscript_name: String,
     /// Typographic family (ID 16, else 1) the faces are grouped by, Macintosh records first as
     /// for the PostScript name.
@@ -505,6 +509,14 @@ impl FaceInfo {
             info.compatible_full_name = mac.get(&18).cloned().unwrap_or(full);
             info.copyright = get(&mac, 0);
             info.trademark = get(&mac, 7);
+            // Macintosh records in another language or script only, or without these names.
+            if info.postscript_name.is_empty() {
+                info.postscript_name = info.postscript_name_win.clone();
+            }
+            if info.family.is_empty() {
+                info.family = info.typographic_family_win.clone();
+                info.subfamily = info.typographic_subfamily_win.clone();
+            }
         } else {
             info.postscript_name = info.postscript_name_win.clone();
             info.family = info.typographic_family_win.clone();
@@ -1443,7 +1455,8 @@ pub struct TableLayout {
     pub columns: Vec<Column>,
     pub lookup_sets: Vec<LookupSet>,
     pub features: Vec<FeatureRow>,
-    /// The walk stopped at [`MAX_LAYOUT_ENTRIES`] or [`MAX_LOOKUP_REFS`].
+    /// The walk stopped at [`MAX_LAYOUT_ENTRIES`] or [`MAX_LOOKUP_REFS`], or the features at
+    /// [`MAX_FEATURE_CELLS`].
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1506,6 +1519,12 @@ fn walk_layout(
         let Ok(script) = sr.script(scripts.offset_data()) else { continue };
         let mut systems = Vec::new();
         for lr in script.lang_sys_records() {
+            // Many scripts can share one list of language systems, so listing them counts too.
+            entries += 1;
+            if entries > MAX_LAYOUT_ENTRIES {
+                out.truncated = true;
+                break 'walk;
+            }
             if let Ok(ls) = lr.lang_sys(script.offset_data()) {
                 systems.push((tag_text(lr.lang_sys_tag()), ls));
             }
@@ -1557,7 +1576,9 @@ fn walk_layout(
             out.columns.push(Column { script: script.clone(), language: language.clone() });
         }
     }
-    for tag in tags {
+    let most = MAX_FEATURE_CELLS / out.columns.len().max(1);
+    out.truncated |= tags.len() > most;
+    for tag in tags.into_iter().take(most) {
         let sets: Vec<Option<usize>> = tree.values().flat_map(|langs| langs.values().map(|feats| feats.get(&tag).copied())).collect();
         let same = sets.windows(2).all(|w| w.first() == w.get(1));
         out.features.push(FeatureRow { feature: tag, same, sets });

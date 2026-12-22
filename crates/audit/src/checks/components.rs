@@ -22,7 +22,7 @@ use read_fonts::{FontRef, TableProvider};
 use skrifa::{GlyphNameSource, GlyphNames};
 
 use crate::contour::{Bez, dist_to_segment, overlaps, proper_cross};
-use crate::contours::MAX_OVERLAP_TESTS;
+use crate::contours::{MAX_OVERLAP_TESTS, is_space};
 use crate::{BinaryCtx, GlyphCtx, Hit, LayerInput, Location, MAX_LAYER_NODES, Nth, Params, Severity, Sink, Threshold, num};
 
 /// Most glyph layers the search for a component cycle visits from one layer.
@@ -514,8 +514,12 @@ fn draws(input: &LayerInput<'_>, layer: &Layer, depth: usize, visits: &mut usize
     })
 }
 
-/// A component whose base glyph draws nothing on this master.
+/// A component whose base glyph draws nothing on this master. A glyph that is empty on purpose, such
+/// as a no-break space made of the space, may use an empty base.
 pub(crate) fn empty_base(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
+    if is_space(input.glyph) {
+        return;
+    }
     let mut visits = 0usize;
     for (i, c) in components(input.layer) {
         let Some(base) = input.ctx.font.glyph(&c.glyph) else { continue };

@@ -463,7 +463,8 @@ pub(crate) fn x_avg_char_width(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
 
 /// Is the font monospaced by FontBakery's rule? At least 80% of the ASCII characters have
 /// glyphs: 80% of those glyphs share one width. Otherwise the glyphs of printable characters,
-/// marks left out, have at most two non-zero widths.
+/// marks left out, have at most two non-zero widths; a font that maps no such character (an icon
+/// font in the private-use area) is judged by all its glyphs.
 fn seems_monospaced(font: &FontRef<'_>, adv: &[u16]) -> bool {
     let charmap = font.charmap();
     let ascii: Vec<u32> = (32u32..127).filter_map(|c| charmap.map(c)).map(|g| g.to_u32()).collect();
@@ -494,7 +495,10 @@ fn seems_monospaced(font: &FontRef<'_>, adv: &[u16]) -> bool {
             }
         }
     }
-    true
+    if widths.is_empty() {
+        widths.extend(adv.iter().copied().filter(|w| *w != 0));
+    }
+    widths.len() <= 2
 }
 
 /// PANOSE says monospaced: Latin Text with proportion 9, or Latin Hand Written or Latin Symbol
@@ -532,19 +536,26 @@ pub(crate) fn monospace_flags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
             let msg = "The font is monospaced but its PANOSE values do not say so (proportion 9 for Latin Text, spacing 3 for Latin Hand Written and Latin Symbol).";
             sink.push(Hit::new("mono-bad-panose", msg).place(field(ctx, "OS/2", "panose")));
         }
-        let outliers: Vec<usize> = adv
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter(|(_, w)| **w != 0 && **w != common)
-            .map(|(g, _)| g)
-            .filter(|g| {
-                let name = glyph_name(ctx, GlyphId::new(*g as u32));
-                name != ".null" && name != "NULL"
-            })
-            .collect();
+        // The font's own names are read in one pass: looking one up by glyph id walks every
+        // `post` string before it, and a monospaced CJK font has tens of thousands of outliers.
+        let glyph_names = ctx.font.glyph_names();
+        let mut own_names = glyph_names.iter();
+        let mut outliers: Vec<String> = Vec::new();
+        for (g, w) in adv.iter().enumerate() {
+            let own = own_names.next();
+            if g == 0 || *w == 0 || *w == common {
+                continue;
+            }
+            let name = match ctx.source.and_then(|s| s.glyph(g as u32)) {
+                Some(name) => name.to_string(),
+                None => own.map_or_else(|| format!("glyph {g}"), |(_, n)| n.as_str().to_string()),
+            };
+            if name != ".null" && name != "NULL" {
+                outliers.push(name);
+            }
+        }
         if !outliers.is_empty() {
-            let names: Vec<String> = outliers.iter().take(MAX_NAMES_IN_MESSAGE).map(|g| glyph_name(ctx, GlyphId::new(*g as u32))).collect();
+            let names: Vec<&str> = outliers.iter().take(MAX_NAMES_IN_MESSAGE).map(String::as_str).collect();
             let more = if outliers.len() > MAX_NAMES_IN_MESSAGE { ", …" } else { "" };
             let msg =
                 format!("The font is monospaced ({common} units) but {} glyphs have another width: {}{more}.", outliers.len(), names.join(", "));
@@ -656,15 +667,15 @@ pub(crate) fn hhea_matches_typo(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
 
 /// A y value and the glyph that reaches it.
 type Extreme = (i16, Option<GlyphId>);
-/// The lowest and highest glyph extents as FontBakery reads them: the head box for CFF fonts,
-/// the glyph headers (with 0) for TrueType ones, with the glyph that reaches each.
+/// The lowest and highest glyph extents as FontBakery reads them, the baseline included: the head
+/// box for CFF fonts, the glyph headers for TrueType ones, with the glyph that reaches each.
 fn y_extents(font: &FontRef<'_>) -> Option<(Extreme, Extreme)> {
     let head = font.head().ok()?;
     let otto = font.table_directory.sfnt_version() == 0x4F54_544F;
     let glyf = font.glyf().ok();
     let loca = font.loca(Some(head.index_to_loc_format() == 1)).ok();
     let (Some(glyf), Some(loca), false) = (glyf, loca, otto) else {
-        return Some(((head.y_min(), None), (head.y_max(), None)));
+        return Some(((head.y_min().min(0), None), (head.y_max().max(0), None)));
     };
     let count = font.maxp().ok()?.num_glyphs();
     let (mut lo, mut hi) = ((0i16, None), (0i16, None));
@@ -911,7 +922,7 @@ fn google_scheme(ctx: &BinaryCtx<'_>, v: &Vertical, sink: &mut Sink) {
             format!("hhea ascender, |descender| and line gap add up to {total}; 120% to 150% of the em is recommended."),
         );
     }
-    if v.typo[0] < 0 {
+    if v.typo[0] <= 0 {
         push_field(ctx, sink, "typo-ascender", "OS/2", "sTypoAscender", format!("OS/2.sTypoAscender is {}; it must be positive.", v.typo[0]));
     }
     if v.hhea[0] <= 0 {
@@ -1092,7 +1103,8 @@ fn type_network_scheme(ctx: &BinaryCtx<'_>, v: &Vertical, sink: &mut Sink) {
             );
         }
     }
-    if let Some(cap) = v.cap_height {
+    // Fonts without capitals store 0.
+    if let Some(cap) = v.cap_height.filter(|c| *c > 0) {
         let above = i32::from(v.hhea[0]) - i32::from(cap);
         let below = hhea_desc;
         let larger = above.max(below);

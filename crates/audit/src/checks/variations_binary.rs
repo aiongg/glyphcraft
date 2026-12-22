@@ -22,6 +22,7 @@ use skrifa::MetadataProvider;
 use skrifa::instance::Size;
 use skrifa::outline::{DrawSettings, OutlinePen};
 
+use super::layout::Budget;
 use crate::budget::{CountingPen, DrawBudget};
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::{BinaryCtx, Hit, Location, Params, Precondition, Sink, Threshold, num};
@@ -32,8 +33,15 @@ pub(crate) const MAX_AXES: usize = 64;
 pub(crate) const MAX_INSTANCES: usize = 4_096;
 /// Most STAT axis records and axis values a check reads; a font with more is skipped.
 pub(crate) const MAX_STAT_ENTRIES: usize = 4_096;
+/// Most (axis, value) records the format 4 STAT axis values may hold together; a font with more is
+/// skipped.
+pub(crate) const MAX_STAT_RECORDS: usize = 65_536;
+/// Most tuples, points and deltas the glyph part of the reflow check reads.
+pub(crate) const MAX_GLYPH_DELTAS: usize = 100_000_000;
 /// Most pair-adjustment value records the kerning part of the reflow check reads.
 pub(crate) const MAX_PAIR_RECORDS: usize = 1_000_000;
+/// Most deltas of those records it reads.
+pub(crate) const MAX_PAIR_DELTAS: usize = 50_000_000;
 
 /// The registered axis tags of the OpenType specification.
 const REGISTERED: [&str; 5] = ["ital", "opsz", "slnt", "wdth", "wght"];
@@ -279,6 +287,8 @@ pub(crate) struct StatValue {
     /// Format 1 and 3: the value; format 2: the nominal value.
     pub value: Option<f64>,
     pub linked: Option<f64>,
+    /// Format 2: the lowest and highest value of its range.
+    pub range: Option<(f64, f64)>,
     /// Format 4: (axis index, value).
     pub records: Vec<(u16, f64)>,
 }
@@ -322,6 +332,7 @@ fn read_stat(font: &FontRef<'_>) -> Result<Option<Stat>, String> {
         Some(array) => Some(array.map_err(|e| format!("the STAT axis values cannot be read: {e}"))?),
         None => None,
     };
+    let mut records_read = 0usize;
     if let Some(array) = &array {
         for value in array.axis_values().iter() {
             let value = value.map_err(|e| format!("a STAT axis value cannot be read: {e}"))?;
@@ -333,6 +344,7 @@ fn read_stat(font: &FontRef<'_>) -> Result<Option<Stat>, String> {
                     name_id: v.value_name_id().to_u16(),
                     value: Some(v.value().to_f64()),
                     linked: None,
+                    range: None,
                     records: Vec::new(),
                 },
                 AxisValue::Format2(v) => StatValue {
@@ -342,6 +354,7 @@ fn read_stat(font: &FontRef<'_>) -> Result<Option<Stat>, String> {
                     name_id: v.value_name_id().to_u16(),
                     value: Some(v.nominal_value().to_f64()),
                     linked: None,
+                    range: Some((v.range_min_value().to_f64(), v.range_max_value().to_f64())),
                     records: Vec::new(),
                 },
                 AxisValue::Format3(v) => StatValue {
@@ -351,17 +364,26 @@ fn read_stat(font: &FontRef<'_>) -> Result<Option<Stat>, String> {
                     name_id: v.value_name_id().to_u16(),
                     value: Some(v.value().to_f64()),
                     linked: Some(v.linked_value().to_f64()),
+                    range: None,
                     records: Vec::new(),
                 },
-                AxisValue::Format4(v) => StatValue {
-                    format: 4,
-                    axis: None,
-                    flags: v.flags().bits(),
-                    name_id: v.value_name_id().to_u16(),
-                    value: None,
-                    linked: None,
-                    records: v.axis_values().iter().map(|r| (r.axis_index(), r.value().to_f64())).collect(),
-                },
+                AxisValue::Format4(v) => {
+                    // Many offsets can point at one long value.
+                    records_read = records_read.saturating_add(v.axis_values().len());
+                    if records_read > MAX_STAT_RECORDS {
+                        return Err(format!("the format 4 STAT axis values hold more than {MAX_STAT_RECORDS} records"));
+                    }
+                    StatValue {
+                        format: 4,
+                        axis: None,
+                        flags: v.flags().bits(),
+                        name_id: v.value_name_id().to_u16(),
+                        value: None,
+                        linked: None,
+                        range: None,
+                        records: v.axis_values().iter().map(|r| (r.axis_index(), r.value().to_f64())).collect(),
+                    }
+                }
             });
         }
     }
@@ -456,7 +478,8 @@ fn glyph_count(font: &FontRef<'_>) -> u16 {
 // ---------------------------------------------------------------------------------------------
 
 /// `check.variations.axisRanges` (FontBakery `opentype/fvar/axis_ranges_correct`). Every
-/// offending instance is reported, where FontBakery stops at the first.
+/// offending instance is reported, where FontBakery stops at the first, and so is a wght or wdth
+/// axis that runs outside the registered range, which FontBakery does not look at.
 pub(crate) fn axis_ranges(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(fvar) = read_fvar(ctx, sink) else { return };
     let names = Names::read(&ctx.font);
@@ -478,6 +501,22 @@ pub(crate) fn axis_ranges(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
             }
         }
     }
+    if let Some(a) = fvar.axis("wght")
+        && (a.min < 1.0 || a.max > 1000.0)
+    {
+        let message = format!("The wght axis runs from {} to {}; weights run from 1 to 1000.", num(a.min), num(a.max));
+        sink.push(Hit::new("wght-out-of-range", message).place(at_axis("fvar", "wght")));
+    }
+    if let Some(a) = fvar.axis("wdth") {
+        if a.min < 1.0 {
+            let message = format!("The wdth axis starts at {}; widths start at 1.", num(a.min));
+            sink.push(Hit::new("wdth-out-of-range", message).data("value", a.min).place(at_axis("fvar", "wdth")));
+        }
+        if a.max > 1000.0 {
+            let message = format!("The wdth axis runs up to {}, which is valid but unusual.", num(a.max));
+            sink.push(Hit::new("wdth-greater-than-1000", message).data("value", a.max).place(at_axis("fvar", "wdth")));
+        }
+    }
     if let Some(a) = fvar.axis("ital")
         && !(a.min == 0.0 && a.max == 1.0)
     {
@@ -496,7 +535,8 @@ pub(crate) fn axis_ranges(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
     }
 }
 
-/// `check.variations.regularInstanceCoordinates` (FontBakery `opentype/fvar/regular_coords_correct`).
+/// `check.variations.regularInstanceCoordinates` (FontBakery `opentype/fvar/regular_coords_correct`,
+/// which also calls the instance missing when the font has none of the axes it reads).
 pub(crate) fn regular_instance_coordinates(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(fvar) = read_fvar(ctx, sink) else { return };
     let names = Names::read(&ctx.font);
@@ -512,7 +552,7 @@ pub(crate) fn regular_instance_coordinates(ctx: &BinaryCtx<'_>, _: &Params<'_>, 
         ("ital", 0.0, only_upright("ital"), "ital-not-0"),
     ];
     let opsz = either("opsz");
-    if expected.iter().all(|e| e.2.is_none()) && opsz.is_none() {
+    if upright.or(italic).or(regular_italic).is_none() {
         sink.push(Hit::new("no-regular-instance", "There is no instance named Regular.").place(at("fvar")));
         return;
     }
@@ -1036,7 +1076,8 @@ pub(crate) fn stat_italic_naming(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink:
 }
 
 /// `check.variations.statCoversInstances` (FontBakery `inconsistencies_between_fvar_STAT`). A
-/// format 4 value whose coordinates equal an instance's covers every axis of that instance.
+/// format 4 value whose coordinates equal an instance's covers every axis of that instance, and a
+/// format 2 value covers its whole range (FontBakery reads neither).
 pub(crate) fn stat_covers_instances(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(fvar) = read_fvar(ctx, sink) else { return };
     let stat = match read_stat(&ctx.font) {
@@ -1050,6 +1091,28 @@ pub(crate) fn stat_covers_instances(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &
             return;
         }
     };
+    // The axis values, indexed so that many instances against many values stay cheap. Values come
+    // from 16.16 numbers, so equal ones have equal bits.
+    let mut combined: HashSet<Vec<(&str, u64)>> = HashSet::new();
+    let mut exact: HashSet<(&str, u64)> = HashSet::new();
+    let mut ranges: BTreeMap<&str, Vec<(f64, f64)>> = BTreeMap::new();
+    let mut named: BTreeMap<(&str, u64), usize> = BTreeMap::new();
+    for v in &stat.values {
+        if v.format == 4 {
+            let mut location: Vec<(&str, u64)> = v.records.iter().filter_map(|(a, x)| Some((stat.axis_tag(*a)?, x.to_bits()))).collect();
+            location.sort_unstable();
+            combined.insert(location);
+            continue;
+        }
+        let Some(tag) = v.axis.and_then(|a| stat.axis_tag(a)) else { continue };
+        exact.extend([v.value, v.linked].into_iter().flatten().map(|x| (tag, x.to_bits())));
+        if let Some(range) = v.range {
+            ranges.entry(tag).or_default().push(range);
+        }
+        if let Some(value) = v.value.filter(|_| matches!(v.format, 1 | 3)) {
+            *named.entry((tag, value.to_bits())).or_default() += 1;
+        }
+    }
     let names = Names::read(&ctx.font);
     for instance in &fvar.instances {
         let Some(name) = names.debug(instance.subfamily) else {
@@ -1057,29 +1120,19 @@ pub(crate) fn stat_covers_instances(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &
             sink.push(Hit::new("missing-name-id", message).place(at_name("name", instance.subfamily)));
             continue;
         };
-        let combined = stat.values.iter().filter(|v| v.format == 4).any(|v| {
-            let mut want: Vec<(&str, u64)> = fvar.axes.iter().map(|a| a.tag.as_str()).zip(instance.coords.iter().map(|c| c.to_bits())).collect();
-            let mut got: Vec<(&str, u64)> = v.records.iter().filter_map(|(a, x)| Some((stat.axis_tag(*a)?, x.to_bits()))).collect();
-            want.sort_unstable();
-            got.sort_unstable();
-            want == got
-        });
-        if combined {
+        let mut location: Vec<(&str, u64)> = fvar.axes.iter().map(|a| a.tag.as_str()).zip(instance.coords.iter().map(|c| c.to_bits())).collect();
+        location.sort_unstable();
+        if combined.contains(&location) {
             continue;
         }
         for (axis, value) in fvar.axes.iter().zip(&instance.coords) {
-            let covered = stat
-                .values
-                .iter()
-                .any(|v| v.axis.and_then(|a| stat.axis_tag(a)) == Some(axis.tag.as_str()) && (v.value == Some(*value) || v.linked == Some(*value)));
-            let named = stat
-                .values
-                .iter()
-                .filter(|v| matches!(v.format, 1 | 3) && v.axis.and_then(|a| stat.axis_tag(a)) == Some(axis.tag.as_str()) && v.value == Some(*value));
-            if named.count() > 1 {
+            let key = (axis.tag.as_str(), value.to_bits());
+            if named.get(&key).is_some_and(|n| *n > 1) {
                 let message = format!("Instance {name} has {} {}, which more than one STAT axis value names.", axis.tag, num(*value));
                 sink.push(Hit::new("ambiguous-axis-value", message).data("value", *value).place(at_instance_axis(name, &axis.tag)));
             }
+            let covered =
+                exact.contains(&key) || ranges.get(axis.tag.as_str()).is_some_and(|r| r.iter().any(|(low, high)| (*low..=*high).contains(value)));
             if !covered {
                 let message = format!("Instance {name} has {} {}, which no STAT axis value names.", axis.tag, num(*value));
                 sink.push(Hit::new("missing-fvar-instance-axis-value", message).data("value", *value).place(at_instance_axis(name, &axis.tag)));
@@ -1188,7 +1241,9 @@ pub(crate) fn duplexed_axis_reflow(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
 fn glyph_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Sink) {
     let (Ok(gvar), Ok(glyf), Ok(loca)) = (ctx.font.gvar(), ctx.font.glyf(), ctx.font.loca(None)) else { return };
     let namer = GlyphNamer::new(ctx);
-    for gid in 0..glyph_count(&ctx.font) {
+    let total = glyph_count(&ctx.font);
+    let mut budget = MAX_GLYPH_DELTAS;
+    for gid in 0..total {
         let id = GlyphId::new(u32::from(gid));
         let Ok(Some(data)) = gvar.glyph_variation_data(id) else { continue };
         let points = match loca.get_glyf(id, &glyf) {
@@ -1196,9 +1251,13 @@ fn glyph_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Sink
             Ok(Some(GlyfGlyph::Composite(g))) => g.components().count(),
             _ => 0,
         };
+        spend(&mut budget, points);
         let phantom = points..points.saturating_add(4);
         let mut reflowing: Vec<&str> = Vec::new();
         for tuple in data.tuples() {
+            if !spend(&mut budget, 1) {
+                break;
+            }
             let peak = tuple.peak();
             let ends = [tuple.intermediate_start(), tuple.intermediate_end()];
             for (axis, tag) in duplexed {
@@ -1207,7 +1266,11 @@ fn glyph_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Sink
                 if !involved || reflowing.contains(tag) {
                     continue;
                 }
-                if tuple.deltas().any(|d| phantom.contains(&usize::from(d.position)) && (d.x_delta != 0 || d.y_delta != 0)) {
+                let moves_phantom = tuple
+                    .deltas()
+                    .take_while(|_| spend(&mut budget, 1))
+                    .any(|d| phantom.contains(&usize::from(d.position)) && (d.x_delta != 0 || d.y_delta != 0));
+                if moves_phantom {
                     reflowing.push(tag);
                 }
             }
@@ -1216,6 +1279,10 @@ fn glyph_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Sink
             let name = namer.get(gid);
             let message = format!("The advance of {name} changes along the {tag} axis, which must leave text length unchanged.");
             sink.push(Hit::new("axis-causes-reflow", message).place(Location { glyph: name, ..at_axis("gvar", tag) }));
+        }
+        if budget == 0 {
+            sink.skip(format!("the check stopped at glyph {gid} of {total}: the glyphs up to it have more than {MAX_GLYPH_DELTAS} deltas"));
+            return;
         }
     }
 }
@@ -1242,18 +1309,58 @@ fn kerning_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Si
     }
     let Ok(gpos) = ctx.font.gpos() else { return };
     let Ok(list) = gpos.lookup_list() else { return };
+    let mut tables = Budget::new();
     let mut budget = MAX_PAIR_RECORDS;
+    let mut deltas = MAX_PAIR_DELTAS;
     for (lookup_index, lookup) in list.lookups().iter().enumerate() {
         let Ok(lookup) = lookup else { continue };
+        if !tables.take_gpos_lookup(&lookup) {
+            sink.skip(Budget::reason());
+            return;
+        }
         let Ok(PositionSubtables::Pair(subtables)) = lookup.subtables() else { continue };
+        if !tables.take(subtables.len()) {
+            sink.skip(Budget::reason());
+            return;
+        }
         for subtable in subtables.iter().flatten() {
-            let varies = match subtable {
-                PairPos::Format1(f) => f.pair_sets().iter().flatten().any(|set| {
-                    set.pair_value_records().iter().flatten().any(|r| spend(&mut budget) && advance_varies(r.value_record1(), &store, &effective))
-                }),
-                PairPos::Format2(f) => f.class1_records().iter().flatten().any(|c1| {
-                    c1.class2_records().iter().flatten().any(|c2| spend(&mut budget) && advance_varies(c2.value_record1(), &store, &effective))
-                }),
+            let rows = match &subtable {
+                PairPos::Format1(f) => f.pair_set_offsets().len(),
+                PairPos::Format2(f) => usize::from(f.class1_count()),
+            };
+            if !tables.take(rows) {
+                sink.skip(Budget::reason());
+                return;
+            }
+            // Leaves the loops as soon as a budget runs out: the records left may be billions.
+            let varies = 'read: {
+                match &subtable {
+                    PairPos::Format1(f) => {
+                        for set in f.pair_sets().iter().flatten() {
+                            for r in set.pair_value_records().iter().flatten() {
+                                if !spend(&mut budget, 1) || deltas == 0 {
+                                    break 'read false;
+                                }
+                                if advance_varies(r.value_record1(), &store, &effective, &mut deltas) {
+                                    break 'read true;
+                                }
+                            }
+                        }
+                    }
+                    PairPos::Format2(f) => {
+                        for c1 in f.class1_records().iter().flatten() {
+                            for c2 in c1.class2_records().iter().flatten() {
+                                if !spend(&mut budget, 1) || deltas == 0 {
+                                    break 'read false;
+                                }
+                                if advance_varies(c2.value_record1(), &store, &effective, &mut deltas) {
+                                    break 'read true;
+                                }
+                            }
+                        }
+                    }
+                }
+                false
             };
             if varies {
                 let tags: Vec<&str> = effective_tags.into_iter().collect();
@@ -1269,27 +1376,30 @@ fn kerning_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Si
                 sink.skip(format!("the font has more than {MAX_PAIR_RECORDS} kerning records"));
                 return;
             }
+            if deltas == 0 {
+                sink.skip(format!("the font's kerning records have more than {MAX_PAIR_DELTAS} deltas"));
+                return;
+            }
         }
     }
 }
 
-/// Takes one unit of the work budget; false once it is spent.
-fn spend(budget: &mut usize) -> bool {
-    match budget.checked_sub(1) {
-        Some(left) => {
-            *budget = left;
-            true
-        }
-        None => false,
-    }
+/// Takes `n` units of a work budget; false, with nothing left, when it does not hold them.
+fn spend(budget: &mut usize, n: usize) -> bool {
+    let left = budget.checked_sub(n);
+    *budget = left.unwrap_or(0);
+    left.is_some()
 }
 
 /// Does the first glyph's advance adjustment of `record` have a non-zero delta in one of the
-/// `effective` regions?
-fn advance_varies(record: &ValueRecord<'_>, store: &ItemVariationStore<'_>, effective: &BTreeSet<usize>) -> bool {
+/// `effective` regions? Charges the deltas it reads to `budget`.
+fn advance_varies(record: &ValueRecord<'_>, store: &ItemVariationStore<'_>, effective: &BTreeSet<usize>, budget: &mut usize) -> bool {
     let Some(Ok(DeviceOrVariationIndex::VariationIndex(index))) = record.x_advance_device() else { return false };
     let Some(Ok(data)) = store.item_variation_data().get(usize::from(index.delta_set_outer_index())) else { return false };
     let regions = data.region_indexes();
+    if !spend(budget, regions.len()) {
+        return false;
+    }
     data.delta_set(index.delta_set_inner_index())
         .zip(regions.iter())
         .any(|(delta, region)| delta != 0 && effective.contains(&usize::from(region.get())))
