@@ -7,8 +7,14 @@
 //! signed 16-bit value, a CID over 65,535, an empty `table head`, a `size` feature whose
 //! subfamily and menu names disagree, a character variant character beyond Unicode, a Windows
 //! name string whose escapes are not valid UTF-16, a contextual rule that calls a named lookup
-//! with no rules, more lookups, features, mark filtering sets or character variant entries
-//! than a 16-bit index holds). Each has a test in `rows_tests.rs`.
+//! with no rules or a substitution that calls one of positioning rules, a mark attached by a NULL
+//! anchor, a named anchor that is not two plain numbers, a `STAT` axis value without a location or
+//! for an axis the block does not list, more lookups, features, mark filtering sets or character
+//! variant entries than a 16-bit index holds). Each has a test in `rows_tests.rs`.
+//!
+//! Two things fea-rs compiles wrongly without a message are refused too: mark attachment classes
+//! that overlap (a glyph can be in one only, and fea-rs picks one at random), and a division by
+//! zero in a number expression.
 //!
 //! The tree is one tree for all files, so its offsets are not file offsets; a refusal is placed
 //! by finding the statement's text in the files.
@@ -16,7 +22,7 @@
 //! `range_size` follows fea-rs 1.0.0's `compile/glyph_range.rs` (MIT OR Apache-2.0), which
 //! decides which part of two glyph names a range runs over.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use fea_rs::{Kind, Node, NodeOrToken, Token};
@@ -32,6 +38,8 @@ const SNIPPET_BYTES: usize = 160;
 /// Most lookups in one table, features, mark filtering sets, and named parameters or characters
 /// in one `cvParameters` block: fea-rs stores each index or count in 16 bits and panics past it.
 const MAX_INDEX: usize = 65_535;
+/// Most mark attachment classes: a lookup flag holds the class in 8 bits.
+const MAX_ATTACHMENT_CLASSES: usize = 255;
 
 pub(crate) fn tree(root: &Node, glyph_count: usize, limits: &Limits, files: &BTreeMap<String, Arc<str>>) -> Vec<Diagnostic> {
     let mut walk = Walk {
@@ -43,6 +51,10 @@ pub(crate) fn tree(root: &Node, glyph_count: usize, limits: &Limits, files: &BTr
         name_ids: HashSet::new(),
         elided_names: Vec::new(),
         empty_lookups: HashSet::new(),
+        positioning_lookups: HashSet::new(),
+        class_items: HashMap::new(),
+        attachment_flags: HashSet::new(),
+        attachment_classes: Vec::new(),
         lookups: [0; 2],
         features: 0,
         filter_sets: 0,
@@ -76,6 +88,14 @@ struct Walk<'a> {
     /// Named lookup blocks with no rule: fea-rs gives them no lookup index, and a contextual
     /// rule that calls one makes its compiler panic.
     empty_lookups: HashSet<String>,
+    /// Named lookup blocks with positioning rules only: compiling substitutions alone, fea-rs
+    /// gives them no index either.
+    positioning_lookups: HashSet<String>,
+    /// The glyph items each glyph class and mark class is defined by.
+    class_items: HashMap<String, Vec<NodeOrToken>>,
+    /// The text of each `MarkAttachmentType` class met, and the distinct sets of glyphs they name.
+    attachment_flags: HashSet<String>,
+    attachment_classes: Vec<BTreeSet<String>>,
     /// At least as many lookups as fea-rs builds, in GSUB and in GPOS.
     lookups: [usize; 2],
     /// At least as many feature records as fea-rs builds.
@@ -104,6 +124,9 @@ impl Walk<'_> {
         if depth > MAX_TREE_DEPTH {
             self.refuse(node, "the feature code is nested too deeply".into());
             return;
+        }
+        if node.kind() == Kind::LookupFlagNode {
+            self.mark_attachment(node);
         }
         match node.kind() {
             Kind::GlyphClassDefNode => return self.class_def(node),
@@ -137,6 +160,12 @@ impl Walk<'_> {
                     self.refuse(node, format!("the feature code uses more than {MAX_INDEX} mark filtering sets"));
                 }
             }
+            Kind::AnchorDefNode if [Kind::VariableMetricNode, Kind::GlyphsNumberValueNode].into_iter().any(|kind| has_kind(node, kind, 0)) => {
+                self.refuse(node, "a named anchor takes two numbers here; write the anchor out where it is used".into());
+            }
+            Kind::AnchorMarkNode => self.null_anchor(node, "the anchor attached to a mark class may not be NULL"),
+            Kind::GlyphsNumberValueExprNode => self.number_expression(node),
+            Kind::StatTableNode => self.stat(node),
             Kind::CvParametersKw => self.cv_parameters(node),
             Kind::NameSpecNode => self.name_spec(node),
             Kind::CharacterKw => self.character(node),
@@ -154,8 +183,15 @@ impl Walk<'_> {
             Kind::LookupBlockNode => {
                 let holds_rule = node.iter_children().filter_map(NodeOrToken::as_node).any(|n| has_rule(n, 0));
                 let label = node.iter_children().find(|c| c.kind() == Kind::Label).and_then(NodeOrToken::token_text);
-                if let (false, Some(label)) = (holds_rule, label) {
-                    self.empty_lookups.insert(label.to_string());
+                let substitutes = node.iter_children().any(|c| is_rule(c.kind()) && !is_gpos(c.kind()));
+                match label {
+                    Some(label) if !holds_rule => {
+                        self.empty_lookups.insert(label.to_string());
+                    }
+                    Some(label) if !substitutes => {
+                        self.positioning_lookups.insert(label.to_string());
+                    }
+                    _ => {}
                 }
             }
             kind if is_rule(kind) => {
@@ -227,13 +263,16 @@ impl Walk<'_> {
         let Some(name) = children.next().and_then(NodeOrToken::token_text).map(str::to_string) else {
             return;
         };
-        let size = children.filter_map(|c| self.size(c)).fold(0usize, usize::saturating_add);
+        let items: Vec<&NodeOrToken> = children.collect();
+        let size = items.iter().filter_map(|c| self.size(c)).fold(0usize, usize::saturating_add);
         self.add_class_total(node, size);
+        self.class_items.insert(name.clone(), items.into_iter().cloned().collect());
         self.classes.insert(name, size);
     }
 
     fn mark_class(&mut self, node: &Node) {
         self.tokens_in(node);
+        self.null_anchor(node, "the anchor of a mark class may not be NULL");
         let items: Vec<&NodeOrToken> = node.iter_children().filter(|c| is_glyph_item(c.kind())).collect();
         let (Some(glyphs), Some(name)) = (items.first(), items.last().and_then(|c| c.token_text())) else {
             return;
@@ -243,8 +282,105 @@ impl Walk<'_> {
         }
         let size = self.size(glyphs).unwrap_or(0);
         self.add_class_total(node, size);
+        self.class_items.entry(name.to_string()).or_default().push((*glyphs).clone());
         let entry = self.classes.entry(name.to_string()).or_insert(0);
         *entry = entry.saturating_add(size);
+    }
+
+    /// Refuses a mark class or an attachment to one whose anchor is NULL.
+    fn null_anchor(&mut self, node: &Node, message: &str) {
+        let attaches = node.iter_children().any(|c| c.kind() == Kind::NamedGlyphClass);
+        let anchors = node.iter_children().filter_map(NodeOrToken::as_node).filter(|n| n.kind() == Kind::AnchorNode);
+        if attaches && anchors.flat_map(Node::iter_children).any(|c| c.kind() == Kind::NullKw) {
+            self.refuse(node, message.into());
+        }
+    }
+
+    /// Refuses a division by a written zero, which fea-rs rounds to the largest value.
+    fn number_expression(&mut self, node: &Node) {
+        let tokens: Vec<&Token> = node.iter_tokens().filter(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment)).collect();
+        let zero = |t: &Token| matches!(t.kind, Kind::Number | Kind::Float) && t.text.parse::<f64>().is_ok_and(|v| v == 0.0);
+        if tokens.windows(2).any(|pair| matches!(pair, &[op, value] if op.kind == Kind::Slash && zero(value))) {
+            self.refuse(node, "this expression divides by zero".into());
+        }
+    }
+
+    /// A `table STAT` block: fea-rs reads its axis orders and name ids as unsigned, needs a
+    /// location in every axis value, and either panics on a location on an axis the block does
+    /// not list or drops the value.
+    fn stat(&mut self, table: &Node) {
+        let statements = || table.iter_children().filter_map(NodeOrToken::as_node);
+        let axes: HashSet<String> = statements().filter(|n| n.kind() == Kind::StatDesignAxisNode).filter_map(tag_text).collect();
+        for statement in statements() {
+            match statement.kind() {
+                Kind::StatDesignAxisNode | Kind::StatElidedFallbackNameNode => {
+                    let mut tokens = statement.iter_children().filter_map(NodeOrToken::as_token);
+                    if let Some(number) = tokens.find(|t| t.kind == Kind::Number && t.text.starts_with('-')) {
+                        self.refuse(statement, format!("the number {} may not be negative here", number.text));
+                    }
+                }
+                Kind::StatAxisValueNode => {
+                    let fields = statement.iter_children().filter_map(NodeOrToken::as_node);
+                    let tags: Vec<String> = fields.filter(|n| n.kind() == Kind::StatAxisValueLocationNode).filter_map(tag_text).collect();
+                    if tags.is_empty() {
+                        self.refuse(statement, "an AxisValue needs a location".into());
+                    }
+                    if let Some(tag) = tags.iter().find(|t| !axes.contains(*t)) {
+                        self.refuse(statement, format!("this AxisValue has a location on the axis `{tag}`, which no DesignAxis statement lists"));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Refuses `MarkAttachmentType` classes that share a glyph without being equal, as feaLib
+    /// does, and more of them than a lookup flag tells apart.
+    fn mark_attachment(&mut self, node: &Node) {
+        let mut after = node.iter_children().skip_while(|c| c.kind() != Kind::MarkAttachmentTypeKw).skip(1);
+        let Some(class) = after.find(|c| matches!(c.kind(), Kind::GlyphClass | Kind::NamedGlyphClass)) else { return };
+        if !self.attachment_flags.insert(item_text(class)) || self.attachment_classes.len() > MAX_ATTACHMENT_CLASSES {
+            return;
+        }
+        let mut glyphs = BTreeSet::new();
+        self.members(class, 0, &mut HashSet::new(), &mut glyphs);
+        if self.attachment_classes.contains(&glyphs) {
+            return;
+        }
+        if let Some(shared) = self.attachment_classes.iter().find_map(|other| glyphs.iter().find(|g| other.contains(*g))) {
+            let message = format!("the glyph `{shared}` is in another MarkAttachmentType class already: the classes used this way may not overlap");
+            self.refuse(node, message);
+        }
+        self.attachment_classes.push(glyphs);
+        if self.attachment_classes.len() > MAX_ATTACHMENT_CLASSES {
+            self.refuse(node, format!("the feature code uses more than {MAX_ATTACHMENT_CLASSES} MarkAttachmentType classes"));
+        }
+    }
+
+    /// Adds the names of the glyphs `item` stands for to `out`; `seen` holds the named classes
+    /// followed. The names of CIDs and glyph predicates are not known here and are left out.
+    fn members(&self, item: &NodeOrToken, depth: usize, seen: &mut HashSet<String>, out: &mut BTreeSet<String>) {
+        if depth > crate::MAX_NESTING_DEPTH.saturating_mul(2) {
+            return;
+        }
+        match item {
+            NodeOrToken::Token(t) if t.kind == Kind::GlyphName => {
+                out.insert(t.text.to_string());
+            }
+            NodeOrToken::Token(t) if t.kind == Kind::NamedGlyphClass && seen.insert(t.text.to_string()) => {
+                for item in self.class_items.get(t.text.as_str()).into_iter().flatten() {
+                    self.members(item, depth + 1, seen, out);
+                }
+            }
+            NodeOrToken::Node(n) if n.kind() == Kind::GlyphClass => n.iter_children().for_each(|c| self.members(c, depth + 1, seen, out)),
+            NodeOrToken::Node(n) if n.kind() == Kind::GlyphRange => {
+                let mut ends = n.iter_children().filter_map(NodeOrToken::as_token).filter(|t| t.kind == Kind::GlyphName);
+                if let (Some(from), Some(to)) = (ends.next(), ends.next()) {
+                    out.extend(crate::lift::expand(&from.text, &to.text).into_iter().flat_map(|r| r.names));
+                }
+            }
+            _ => {}
+        }
     }
 
     /// How many glyphs an item expands to; `None` for anything that is not a glyph item.
@@ -301,7 +437,8 @@ impl Walk<'_> {
     /// statement, a `script` statement that changes the language system, and a nested lookup
     /// block; a lookup reference, a `subtable` break or a class definition does not end it.
     /// The inline substitutions and value records of a contextual lookup share anonymous
-    /// lookups until a `subtable` break, so each part with one counts once. A lookup block
+    /// lookups until a `subtable` break, except where they give one glyph different results
+    /// ([`Anonymous`] counts those). A lookup block
     /// written in a feature block is counted with the feature: it starts with the feature's
     /// flags and language system, and the flags it sets stay in force after it. Where the tree
     /// does not show fea-rs's flags (a `script` statement outside a feature, a flag number that
@@ -337,10 +474,10 @@ impl Walk<'_> {
     /// and returns those in force at its end.
     fn count_block(&mut self, block: &Node, mut flags: usize, mut system: System) -> (usize, System) {
         let in_feature = block.kind() == Kind::FeatureNode;
-        // The current lookup's kind and flags, and whether its part since the last `subtable`
-        // break has an anonymous lookup.
+        // The current lookup's kind and flags, and the anonymous lookups of its part since the
+        // last `subtable` break.
         let mut current: Option<(Kind, usize)> = None;
-        let mut anonymous = false;
+        let mut anonymous = Anonymous::default();
         for child in block.iter_children().filter_map(NodeOrToken::as_node) {
             let kind = child.kind();
             match kind {
@@ -352,7 +489,7 @@ impl Walk<'_> {
                     continue;
                 }
                 Kind::SubtableNode => {
-                    anonymous = false;
+                    anonymous = Anonymous::default();
                     continue;
                 }
                 Kind::LanguageNode => {
@@ -406,17 +543,9 @@ impl Walk<'_> {
             if !joins {
                 added += 1;
                 current = Some((group, flags));
-                anonymous = false;
+                anonymous = Anonymous::default();
             }
-            let inline = match kind {
-                Kind::GsubType6 => child.iter_children().any(|c| c.kind() == Kind::InlineSubNode),
-                Kind::GposType8 => has_kind(child, Kind::ValueRecordNode, 0),
-                _ => false,
-            };
-            if inline && !anonymous {
-                added += 1;
-                anonymous = true;
-            }
+            added += anonymous.add(child);
             self.add_lookups(child, is_gpos(kind), added);
         }
         (flags, system)
@@ -450,7 +579,8 @@ impl Walk<'_> {
         }
     }
 
-    /// Refuses a rule's `lookup NAME` calls to a lookup block with no rules.
+    /// Refuses a rule's `lookup NAME` calls to a lookup block with no rules, and a substitution's
+    /// to one of positioning rules.
     fn calls(&mut self, node: &Node) {
         let mut tokens = node.iter_tokens().filter(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment));
         while let Some(token) = tokens.next() {
@@ -462,6 +592,9 @@ impl Walk<'_> {
             };
             if self.empty_lookups.contains(name.text.as_str()) {
                 let message = format!("this rule calls the lookup `{}`, which has no rules; add a rule to it or remove the call", name.text);
+                self.refuse(node, message);
+            } else if !is_gpos(node.kind()) && self.positioning_lookups.contains(name.text.as_str()) {
+                let message = format!("this substitution calls the lookup `{}`, which holds positioning rules", name.text);
                 self.refuse(node, message);
             }
         }
@@ -579,6 +712,106 @@ pub(crate) fn is_rule(kind: Kind) -> bool {
             | GposType8
             | GposIgnore
     )
+}
+
+/// The anonymous lookups fea-rs makes for the inline substitutions and value records of one part
+/// of a contextual lookup, counted from above. A result goes into the first lookup of its type
+/// that does not give one of its glyphs another result (`contextual.rs`), so results for single
+/// glyphs need as many lookups as one glyph has different results; where a class takes part, the
+/// glyphs are not compared and every different result counts.
+#[derive(Default)]
+struct Anonymous {
+    /// By lookup type.
+    kinds: BTreeMap<u8, AnonymousKind>,
+}
+
+#[derive(Default)]
+struct AnonymousKind {
+    /// The different results of each glyph, class or sequence.
+    results: HashMap<String, HashSet<String>>,
+    /// How many there are in all, and at most for one glyph.
+    all: usize,
+    most: usize,
+    class: bool,
+    /// The lookups counted so far.
+    lookups: usize,
+}
+
+impl Anonymous {
+    /// How many more lookups `rule` may need.
+    fn add(&mut self, rule: &Node) -> usize {
+        fn target(glyph: &Node) -> String {
+            glyph.iter_children().find(|c| is_glyph_item(c.kind())).map(item_text).unwrap_or_default()
+        }
+        fn is_class(glyph: &Node) -> bool {
+            glyph.iter_children().any(|c| matches!(c.kind(), Kind::GlyphClass | Kind::NamedGlyphClass))
+        }
+        fn child(of: &Node, kind: Kind) -> Option<String> {
+            of.iter_children().find(|c| c.kind() == kind).map(item_text)
+        }
+        let glyphs = rule
+            .iter_children()
+            .filter_map(NodeOrToken::as_node)
+            .filter(|n| n.kind() == Kind::ContextSequence)
+            .flat_map(|n| n.iter_children().filter_map(NodeOrToken::as_node));
+        let mut added = 0usize;
+        match rule.kind() {
+            Kind::GsubType6 => {
+                let Some(result) = child(rule, Kind::InlineSubNode) else { return 0 };
+                let glyphs: Vec<&Node> = glyphs.collect();
+                let single = rule
+                    .iter_children()
+                    .filter_map(NodeOrToken::as_node)
+                    .filter(|n| n.kind() == Kind::InlineSubNode)
+                    .flat_map(Node::iter_children)
+                    .filter(|c| is_glyph_item(c.kind()))
+                    .count()
+                    == 1;
+                let kind = if glyphs.len() > 1 { 4 } else { 1 + u8::from(!single) };
+                let targets: Vec<String> = glyphs.iter().map(|g| target(g)).collect();
+                added = self.result(kind, targets.join("' "), result, glyphs.iter().any(|g| is_class(g)));
+            }
+            Kind::GposType8 => {
+                let trailing = child(rule, Kind::ValueRecordNode);
+                for glyph in glyphs {
+                    if let Some(result) = trailing.clone().or_else(|| child(glyph, Kind::ValueRecordNode)) {
+                        added = added.saturating_add(self.result(1, target(glyph), result, is_class(glyph)));
+                    }
+                }
+            }
+            _ => {}
+        }
+        added
+    }
+
+    fn result(&mut self, kind: u8, target: String, result: String, class: bool) -> usize {
+        let kind = self.kinds.entry(kind).or_default();
+        kind.class |= class;
+        let results = kind.results.entry(target).or_default();
+        if results.insert(result) {
+            kind.all = kind.all.saturating_add(1);
+            kind.most = kind.most.max(results.len());
+        }
+        let needed = if kind.class { kind.all } else { kind.most };
+        let added = needed.saturating_sub(kind.lookups);
+        kind.lookups = kind.lookups.saturating_add(added);
+        added
+    }
+}
+
+/// The text of a glyph item or statement part, its tokens separated by single spaces.
+fn item_text(item: &NodeOrToken) -> String {
+    match item {
+        NodeOrToken::Token(t) => t.text.to_string(),
+        NodeOrToken::Node(n) => {
+            let mut out = String::new();
+            for token in n.iter_tokens().filter(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment)) {
+                out.push_str(&token.text);
+                out.push(' ');
+            }
+            out
+        }
+    }
 }
 
 /// The language system a block's `script` and `language` statements have set, as far as the

@@ -433,6 +433,48 @@ mod tests {
     }
 
     #[test]
+    fn a_later_statement_for_a_field_counts() {
+        let c = variable("table OS/2 { XHeight (500 wght=700:520); XHeight 480; CapHeight 1; CapHeight (700 wght=700:710); } OS/2;");
+        assert_eq!((c.os2.x_height, c.os2.cap_height), (Some(480), Some(700)));
+        assert_eq!(c.metric_variations.iter().map(|(t, _)| t.to_string()).collect::<Vec<_>>(), ["cpht"]);
+        let c = variable("table OS/2 { XHeight (500 wght=700:520); XHeight (480 wght=700:480); } OS/2;");
+        assert_eq!(c.os2.x_height, Some(480));
+        assert!(c.metric_variations.is_empty());
+    }
+
+    #[test]
+    fn variable_named_anchors_stand_for_their_anchor() {
+        let marks = "markClass a <anchor 0 0> @TOP;";
+        let named = format!(
+            "locationDef wght=700 @bold; anchorDef (10 @bold:30) 5 TOP; anchorDef 1 2 FIXED; {marks} \
+             feature mark {{ pos base f_i <anchor TOP> mark @TOP; }} mark; feature mkmk {{ pos mark a <anchor FIXED> mark @TOP; }} mkmk;"
+        );
+        let written = format!(
+            "{marks} feature mark {{ pos base f_i <anchor (10 wght=700:30) 5> mark @TOP; }} mark; \
+             feature mkmk {{ pos mark a <anchor 1 2> mark @TOP; }} mkmk;"
+        );
+        let (named, written) = (variable(&named), variable(&written));
+        assert_eq!((named.gpos, named.gdef), (written.gpos, written.gdef));
+        // An in-line contextual rule takes named values too.
+        let rule = |anchor: &str| {
+            variable(&format!(
+                "locationDef wght=700 @bold; anchorDef (10 wght=700:30) 5 TOP; {marks} feature mark {{ pos f_i base f_i {anchor} mark @TOP'; }} mark;"
+            ))
+            .gpos
+        };
+        assert_eq!(rule("<anchor TOP>"), rule("<anchor (10 @bold:30) 5>"));
+        // Without axes there is nothing to vary: a message, not a panic.
+        let d = compile_with("anchorDef (10 wght=700:30) 5 TOP; markClass a <anchor TOP> @TOP;", None, None).unwrap_err();
+        assert!(!d.iter().any(|d| d.message.contains("please report")), "{d:#?}");
+    }
+
+    #[test]
+    fn a_division_by_zero_is_refused() {
+        let d = compile_with("feature kern { pos a ${10/0}; } kern;", Some(&Wght::new()), None).unwrap_err();
+        assert!(d.iter().any(|d| d.message.contains("divides by zero")), "{d:#?}");
+    }
+
+    #[test]
     fn hostile_variable_values_fail_with_a_message() {
         for code in [
             "table OS/2 { XHeight (; } OS/2;",
