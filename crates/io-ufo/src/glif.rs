@@ -901,7 +901,8 @@ fn read_contour(el: &Element, at: &str, style: &Style, format: u32) -> Result<Op
         path.nodes.push(node);
     }
     // The model's node lists are stricter than GLIF's.
-    if path.to_bez().is_err() || path.nodes.iter().any(|n| n.kind == NodeKind::OffCurve && n.smooth) {
+    // GLIF does not allow off-curve points before a line point either.
+    if path.to_bez().is_err() || !path.stray_handles().is_empty() || path.nodes.iter().any(|n| n.kind == NodeKind::OffCurve && n.smooth) {
         return Ok(None);
     }
     if format >= 2

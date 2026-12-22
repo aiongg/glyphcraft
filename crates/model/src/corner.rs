@@ -20,6 +20,10 @@
 //! - On a mirrored corner (one negative scale) the path runs the other way round, so the two anchors
 //!   change ends: the entry anchor is put on the outgoing stroke, and the exit anchor stands in for
 //!   the end node at the incoming one. A corner without anchors is fitted as the port fits it.
+//! - A stroke of no length beside the node (two nodes in the same place) is read as running
+//!   straight up. The node is not cut there: on the incoming side it moves to the corner's start,
+//!   on the outgoing side the corner's end stays where it was fitted.
+//! - Off-curve nodes before a line node are read past: the outline drops them.
 //! - Intermediate layers of the corner glyph named with a width and height in percent
 //!   (`Width 150 Height 100`) are interpolated for the hint's scale on each axis they vary, their
 //!   `origin`, entry and exit anchors with their nodes; an axis without such a layer is stretched. A
@@ -614,6 +618,9 @@ fn fit(
         return Err(format!("the path at shape index {shape} has fewer than two nodes").into());
     }
     let point_idx = node.checked_add(delta).ok_or("the node index is too large")? % len;
+    if path.nodes.get(point_idx).is_some_and(|n| !n.on_curve()) {
+        return Err("the corner sits on an off-curve node".into());
+    }
     component.apply_transform(Affine::scale_non_uniform(component.scale.x, component.scale.y));
     let state = component.align_to_main_path(&path.nodes, hint, point_idx)?;
     let mut instroke_pt = state.instroke_pt;
@@ -629,8 +636,10 @@ fn fit(
             component.stretch_first_seg_to_fit(instroke_pt);
         }
     }
-    split_instroke(&mut path.nodes, point_idx, instroke_pt).ok_or("the node has no incoming segment")?;
-    if exit_on_instroke.is_some() {
+    if !state.empty_instroke {
+        split_instroke(&mut path.nodes, point_idx, instroke_pt).ok_or("the node has no incoming segment")?;
+    }
+    if exit_on_instroke.is_some() || state.empty_instroke {
         set_point(&mut path.nodes, point_idx, component.first_point());
     }
 
@@ -648,7 +657,9 @@ fn fit(
     path.nodes.splice(insert_pt..insert_pt, new_nodes);
     // The last inserted node starts the outgoing stroke.
     let new_outstroke_idx = prev_idx(path.nodes.len(), insert_pt + added);
-    if let Some(p) = component.recompute_outstroke_intersection_point(original_outstroke, flipped) {
+    if !state.empty_outstroke
+        && let Some(p) = component.recompute_outstroke_intersection_point(original_outstroke, flipped)
+    {
         fixup_outstroke(&mut path.nodes, original_outstroke, p, new_outstroke_idx);
         // With an exit anchor the outgoing stroke is cut at the anchor and the end node stays.
         if !flipped
@@ -701,6 +712,15 @@ fn previous_segment(nodes: &[Node], idx: usize) -> Option<PathSeg> {
     }
     let end = point_at(nodes, idx)?;
     let mut i = prev_idx(len, idx);
+    if nodes.get(idx).is_some_and(|n| n.kind == NodeKind::Line) {
+        // Past any stray off-curve nodes.
+        for _ in 0..len {
+            if nodes.get(i).is_some_and(Node::on_curve) {
+                break;
+            }
+            i = prev_idx(len, i);
+        }
+    }
     let prev = nodes.get(i)?;
     if prev.kind == NodeKind::OffCurve {
         i = prev_idx(len, i);
@@ -725,6 +745,18 @@ fn next_segment(nodes: &[Node], idx: usize) -> Option<PathSeg> {
     let mut i = next_idx(len, idx);
     let next = nodes.get(i)?;
     if next.kind == NodeKind::OffCurve {
+        // Off-curve nodes before a line node are stray: the segment is the line.
+        let mut j = i;
+        for _ in 0..len {
+            let Some(n) = nodes.get(j) else { break };
+            if n.on_curve() {
+                if n.kind == NodeKind::Line {
+                    return Some(PathSeg::Line(Line::new(start, n.point())));
+                }
+                break;
+            }
+            j = next_idx(len, j);
+        }
         i = next_idx(len, i);
         let c2 = nodes.get(i)?;
         if c2.kind != NodeKind::OffCurve {
@@ -887,22 +919,23 @@ impl CornerComponent {
         }
         let instroke = previous_segment(nodes, point_idx).ok_or("the node has no incoming segment")?;
         let outstroke = next_segment(nodes, point_idx).ok_or("the node has no outgoing segment")?;
-        if degenerate(instroke) || degenerate(outstroke) {
-            return Err("the corner sits next to a segment of zero length".into());
-        }
+        let (empty_instroke, empty_outstroke) = (degenerate(instroke), degenerate(outstroke));
+        // The direction a stroke of no length is read to have.
+        let up = std::f64::consts::FRAC_PI_2;
         let target = point_at(nodes, point_idx).ok_or("the node does not exist")?;
 
         // How far the corner reaches along each stroke.
         let (out_reach, in_reach) = if flipped { (start.y, end.x) } else { (end.x, start.y) };
-        let outstroke_t = outstroke.inv_arclen(out_reach.abs(), 1e-6);
-        let outstroke_pt = outstroke.eval(outstroke_t);
-        let outstroke_angle = (outstroke_pt - target).angle();
+        let outstroke_angle = if empty_outstroke { up } else { (outstroke.eval(outstroke.inv_arclen(out_reach.abs(), 1e-6)) - target).angle() };
 
-        let instroke_t = instroke.inv_arclen(in_reach.abs(), 1e-6);
-        let mut instroke_pt = instroke.reverse().eval(instroke_t);
-        let instroke_angle = (target - instroke_pt).angle() + std::f64::consts::FRAC_PI_2;
-
-        let correction = !(py_is_close(instroke_t, 0.0) || py_is_close(instroke_t, 1.0));
+        let (mut instroke_pt, instroke_angle, correction) = if empty_instroke {
+            (target, up + std::f64::consts::FRAC_PI_2, false)
+        } else {
+            let t = instroke.inv_arclen(in_reach.abs(), 1e-6);
+            let at = instroke.reverse().eval(t);
+            let angle = (target - at).angle() + std::f64::consts::FRAC_PI_2;
+            (at, angle, !(py_is_close(t, 0.0) || py_is_close(t, 1.0)))
+        };
         angle += match hint.alignment {
             CornerAlignment::Left => outstroke_angle,
             CornerAlignment::Right => instroke_angle,
@@ -927,7 +960,7 @@ impl CornerComponent {
                 }
             }
         }
-        Ok(AlignmentState { instroke_pt, correction })
+        Ok(AlignmentState { instroke_pt, correction, empty_instroke, empty_outstroke })
     }
 
     /// Where the corner's first segment, taken as a line, crosses the incoming stroke.
@@ -960,6 +993,9 @@ impl CornerComponent {
 struct AlignmentState {
     instroke_pt: Point,
     correction: bool,
+    /// The incoming or outgoing stroke of the host node has no length.
+    empty_instroke: bool,
+    empty_outstroke: bool,
 }
 
 /// Where two segments meet when lines among them are taken as unbounded.
