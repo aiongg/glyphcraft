@@ -404,12 +404,25 @@ Alignment modes, relevant on diagonal stems:
 So in a left-facing corner glyph `left` = entry and `right` = exit; in a right-facing one the names
 swap.
 
+A mirrored corner (one negative scale) keeps both anchors (ours). Its path runs the other way round, so
+the entry anchor is put on the outgoing stroke and the exit anchor replaces the end node at the incoming
+one. For a corner whose first segment is straight, the result with an exit anchor is the mirror image of
+the plain corner on the mirrored stem, left and right alignment exchanged; with an entry anchor alone it
+is so when the corner is aligned to its baseline.
+Without anchors both reference compilers, and GlyphCraft with them, fit a mirrored corner by slightly
+different rules: on a slanted stem a corner turned to the stem cuts the baseline at the node instead of
+next to its end node, and a curved first segment is not stretched to the stem. Two results of theirs look
+wrong and are kept, with anchors too, until the reference app shows what it draws: a mirrored corner without alignment is
+turned by a quarter, and one mirrored top to bottom with the middle alignment by half a turn.
+
 ### 7.5 Scaling (`corner.scaleStretchesByDefault`, `corner.scaleInterpolatesWithIntermediateLayers`)
 
 - Default: geometric stretch.
 - If the corner glyph has Intermediate layers given as Width % and Height %, scaling interpolates.
   Stated example: a layer at 150 % × 100 %; a component at 125 % horizontal gets an interpolated
   outline; vertical scaling still stretches because no layer has a height other than 100 %.
+- Ours: the origin, entry and exit anchors are interpolated with the nodes. The differences of the width
+  layers and the height layers are added, and a layer that varies both overrides the sum at its size.
 
 ## 8. Cap components
 
@@ -754,7 +767,7 @@ Corners, caps, segments, brushes
 - **Q-27** Facing of a corner glyph. **Answered (handbook, oracle):** from the order of the open
   path's nodes and the end node's side of the origin (`corner.pathDirection`).
 - **Q-28** Intermediate layers for corner scaling. **Answered (ours):** percentages read from the
-  layer name, linear per axis (`corner.scaleInterpolatesWithIntermediateLayers`).
+  layer name, linear per axis, the axes added (`corner.scaleInterpolatesWithIntermediateLayers`).
 - **Q-29** Cap fitting maths. **Partly answered (written sources, § 8.4 and § 8.5):** the stored
   keys, the Fit bit, the alignment values, what Fit does to the two scales, how centre alignment
   with `node1` and `node2` turns the cap, and that the cap glyph's open path joins the stem at its
