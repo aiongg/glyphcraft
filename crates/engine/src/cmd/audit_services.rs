@@ -15,8 +15,7 @@ use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
 use glyphcraft_audit::services::{
-    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph, ShapingTestFile,
-    UndefinedFeatureGlyph,
+    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph, ShapingTestFile, UndefinedFeatureGlyph, MAX_BATCH_GLYPHS,
 };
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
 use glyphcraft_compile::var::VariableOptions;
@@ -78,6 +77,22 @@ impl AuditServices for EngineServices {
         shape_compiled(bytes, request)
     }
 
+    fn shape_all(&self, bytes: &[u8], requests: &[ShapeRequest]) -> std::result::Result<Vec<Vec<ShapedGlyph>>, Unavailable> {
+        let font = shaping_font(bytes)?;
+        let mut total = 0usize;
+        requests
+            .iter()
+            .map(|request| {
+                let glyphs = shape_with(&font, request)?;
+                total = total.saturating_add(glyphs.len());
+                if total > MAX_BATCH_GLYPHS {
+                    return Err(Unavailable::new(format!("shaping gives more than {MAX_BATCH_GLYPHS} glyphs")));
+                }
+                Ok(glyphs)
+            })
+            .collect()
+    }
+
     fn shaping_tests(&self, path: &str) -> std::result::Result<Vec<ShapingTestFile>, Unavailable> {
         shaping_test_files(self.base.as_deref(), path)
     }
@@ -134,9 +149,17 @@ fn tag_of(text: &str) -> Option<glyphcraft_shaping::Tag> {
 /// encoded), at its location when it is variable. Bad tags are refused with the reason; more
 /// than [`MAX_SHAPED_GLYPHS`] output glyphs are cut there.
 fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
-    use glyphcraft_shaping::{FeatureSetting, ShapingFont};
+    shape_with(&shaping_font(bytes)?, request)
+}
+
+fn shaping_font(bytes: &[u8]) -> std::result::Result<glyphcraft_shaping::ShapingFont, Unavailable> {
+    glyphcraft_shaping::ShapingFont::new(std::sync::Arc::from(bytes), &[]).map_err(|e| Unavailable::new(e.to_string()))
+}
+
+fn shape_with(font: &glyphcraft_shaping::ShapingFont, request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
+    use glyphcraft_shaping::FeatureSetting;
     let unavailable = |e: glyphcraft_shaping::ShapeError| Unavailable::new(e.to_string());
-    let font = ShapingFont::new(std::sync::Arc::from(bytes), &[]).map_err(unavailable)?;
+    let placed;
     let font = if request.location.is_empty() {
         font
     } else {
@@ -145,7 +168,8 @@ fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<V
             let tag = tag_of(axis).ok_or_else(|| Unavailable::new(format!("`{axis}` is not an axis tag")))?;
             location.push((tag, *value as f32));
         }
-        font.at_location(&location)
+        placed = font.at_location(&location);
+        &placed
     };
     let script = match request.script.as_deref() {
         None => None,
@@ -161,7 +185,7 @@ fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<V
     shape_request.language = request.language.as_deref().filter(|l| !l.is_empty());
     shape_request.features = &features;
     shape_request.direction = direction_of(request)?;
-    let shaped = glyphcraft_shaping::shape(&font, &shape_request).map_err(unavailable)?;
+    let shaped = glyphcraft_shaping::shape(font, &shape_request).map_err(unavailable)?;
     Ok(shaped
         .into_iter()
         .take(MAX_SHAPED_GLYPHS)

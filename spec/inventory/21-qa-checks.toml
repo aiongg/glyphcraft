@@ -2089,10 +2089,16 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "For the languages of each glyph set the font claims to cover, a rule from a shaping-expectations database fails (missing mark attachment, missing locl form, unreachable letter). Needs our own or a licensed rule database."
+summary = "For each language whose exemplar characters the font nearly covers: a character it lacks, an exemplar sequence that shapes to .notdef or leaves its mark unattached, a letter of a joining script that does not change form in context, or no localised small-cap i."
 ref = "fontbakery googlefonts/glyphsets/shape_languages"
 status = "docs"
-notes = "Skipped with a reason: no shaping-expectations database is available."
+notes = "Threshold minCoverage (0.9, 0.5 to 1): the share of a language's CLDR main exemplar characters the font must map. One result per language and rule: missing-exemplars, sequence-notdef, unattached-mark (only with a GPOS mark feature), unjoined-letter, missing-localised-form. The language data is that of crates/glyphdata/data/sets.bin; CLDR's auxiliary sets and a shaping-expectations database are not used."
+guesses = [
+  "The rules come from the CLDR main exemplars alone: a language is examined when the font maps at least 90% of them, whatever glyph sets it claims.",
+  "A non-spacing mark counts as unattached when it is shaped with no offset and no mark attachment lookup of GPOS pairs it with another glyph of the sequence; overlay marks are not examined.",
+  "A joining letter counts as unchanged when a zero width joiner beside it leaves the glyphs it has alone, in any of the positions its joining type has.",
+  "The only localised form asked for is the small-cap i (i.loclTRK) of languages that write İ, in a font with smcp; the other localised names of the glyph data are not.",
+]
 
 [[check]]
 id = "check.layout.undefinedGlyphInFeatures"

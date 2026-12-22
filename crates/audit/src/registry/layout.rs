@@ -33,7 +33,7 @@ const BASE: CheckSpec = CheckSpec {
     codes: &[],
     code_severities: &[],
     preconditions: &[],
-    run: Runner::Binary(l::shaping_regression),
+    run: Runner::Binary(crate::checks::shaping::shaping_regression),
 };
 
 pub(super) const CHECKS: &[CheckSpec] = &[
@@ -220,10 +220,11 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.layout.languageShaping",
         label: "Language shaping",
-        description: "A shaping expectation of a language the font claims fails: a missing mark attachment, a missing localised form or an unreachable letter.",
+        description: "A language the font nearly covers has a character the font lacks, a sequence that shapes to .notdef or leaves its mark unattached, a letter that does not join, or no localised small-cap i.",
         profile: Strict,
-        codes: &["shaping-expectation"],
-        run: Runner::Binary(l::language_shaping),
+        thresholds: &[crate::checks::languages::MIN_COVERAGE],
+        codes: &["missing-exemplars", "sequence-notdef", "unattached-mark", "unjoined-letter", "missing-localised-form"],
+        run: Runner::Binary(crate::checks::languages::language_shaping),
         ..BASE
     },
     CheckSpec {

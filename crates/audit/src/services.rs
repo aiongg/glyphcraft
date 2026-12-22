@@ -16,6 +16,8 @@ use crate::context::SourceMap;
 pub const MAX_COMPAT_ISSUES: usize = 100_000;
 /// Most glyphs one shaping request returns.
 pub const MAX_SHAPED_GLYPHS: usize = 65_535;
+/// Most glyphs the requests of one batch return together.
+pub const MAX_BATCH_GLYPHS: usize = 4_000_000;
 /// Largest pixels-per-em a raster request may ask for.
 pub const MAX_RASTER_PPEM: u16 = 4_096;
 /// Most messages one run of an external tool passes on; the rest are dropped.
@@ -299,6 +301,24 @@ pub trait AuditServices {
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> Result<Vec<ShapedGlyph>, Unavailable> {
         let _ = (bytes, request);
         Err(Unavailable::new("shaping is not available here"))
+    }
+
+    /// [`AuditServices::shape`] for each of `requests`, in their order. An implementer that reads
+    /// the font once for all of them overrides it. Unavailable when one request cannot be shaped
+    /// or they give more than [`MAX_BATCH_GLYPHS`] glyphs together.
+    fn shape_all(&self, bytes: &[u8], requests: &[ShapeRequest]) -> Result<Vec<Vec<ShapedGlyph>>, Unavailable> {
+        let mut total = 0usize;
+        requests
+            .iter()
+            .map(|request| {
+                let glyphs = self.shape(bytes, request)?;
+                total = total.saturating_add(glyphs.len());
+                if total > MAX_BATCH_GLYPHS {
+                    return Err(Unavailable::new(format!("shaping gives more than {MAX_BATCH_GLYPHS} glyphs")));
+                }
+                Ok(glyphs)
+            })
+            .collect()
     }
 
     /// The shaping test files at `path`: the file itself, or the `.json` files directly in the
