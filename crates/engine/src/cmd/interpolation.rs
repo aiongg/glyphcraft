@@ -129,6 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
 fn interp_err(p: &Params, e: InterpError) -> EngineError {
     match e {
         InterpError::Incompatible { glyph, mismatches } => p.bad(incompatible_message(&glyph, &mismatches)),
+        InterpError::Cancelled => EngineError::Cancelled,
         other => p.bad(other.to_string()),
     }
 }

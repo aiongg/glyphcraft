@@ -93,7 +93,10 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Shared ──────────────────────────────────────────────────────────────────────────────────────
 
 fn interp_error(p: &Params, e: glyphcraft_interp::InterpError) -> EngineError {
-    p.bad(e.to_string())
+    match e {
+        glyphcraft_interp::InterpError::Cancelled => EngineError::Cancelled,
+        other => p.bad(other.to_string()),
+    }
 }
 
 fn is_variable_setting(inst: &Instance) -> bool {

@@ -99,27 +99,35 @@ pub(crate) fn build(
     if autohint {
         warnings.append(&mut dict_warnings);
     }
-    let mut glyphs = Vec::with_capacity(order.len());
-    for (gid, ((g, prepared), name)) in order.iter().zip(outlines).zip(names).enumerate() {
-        crate::check_stop()?;
-        let mut path = match prepared {
-            Prepared::Empty => Vec::new(),
-            Prepared::Simple(path) if two_decimals => two_decimal_ops(path),
-            Prepared::Simple(path) => {
-                rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef) && !cff_options.keep_closing.contains(&g.name)))
-            }
-            Prepared::Composite(_) | Prepared::Points(_) | Prepared::Cubic(_) => {
-                return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
-            }
-        };
-        let hints = match (source, &settings) {
-            (Some(source), Some(settings)) if !hinting.strip => {
-                cff_hints::glyph_hints(source, settings, g, &mut path, dict.as_ref(), autohint, warnings)?
-            }
-            _ => None,
-        };
-        glyphs.push(cff::Glyph { name: name.clone(), advance: g.width, path, hints });
-    }
+    let drawn: Vec<_> = order.iter().zip(outlines).zip(names).enumerate().collect();
+    let settings_ref = settings.as_ref();
+    let dict = dict.as_ref();
+    let glyphs = crate::parallel::per_glyph(
+        &drawn,
+        |(_, ((g, _), _))| g.name.as_str(),
+        || (),
+        |(), &(gid, ((g, prepared), name)), warnings| {
+            let mut path = match prepared {
+                Prepared::Empty => Vec::new(),
+                Prepared::Simple(path) if two_decimals => two_decimal_ops(path),
+                Prepared::Simple(path) => {
+                    rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef) && !cff_options.keep_closing.contains(&g.name)))
+                }
+                Prepared::Composite(_) | Prepared::Points(_) | Prepared::Cubic(_) => {
+                    return Err(CompileError::Glyph {
+                        glyph: g.name.clone(),
+                        message: "a CFF outline cannot hold components or TrueType points".into(),
+                    });
+                }
+            };
+            let hints = match (source, settings_ref) {
+                (Some(source), Some(settings)) if !hinting.strip => cff_hints::glyph_hints(source, settings, g, &mut path, dict, autohint, warnings)?,
+                _ => None,
+            };
+            Ok(cff::Glyph { name: name.clone(), advance: g.width, path, hints })
+        },
+        warnings,
+    )?;
     if cff_options.warn_unhinted {
         warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.name.as_str(), cff_hints::is_unhinted(g)))));
     }

@@ -764,11 +764,45 @@ pub fn cff2_font(
     let mut fd_select = Vec::with_capacity(if several { glyphs.len() } else { 0 });
     let mut homeless = Vec::new();
 
+    // Each glyph's deltas and hints on their own; the variation data lists them share are
+    // numbered afterwards, in glyph order.
+    let made = crate::parallel::per_glyph(
+        glyphs,
+        |g| g.glyph.as_str(),
+        Models::default,
+        |models, g, _| {
+            let mut notes = Vec::new();
+            let fd = font_dicts.map_or(0, |f| f.of(&g.glyph));
+            let ops = source_ops(g)?;
+            let shape = ops.first().map_or(&[][..], Vec::as_slice);
+            if g.locations.len() < 2 {
+                let values = flat(shape, rounding);
+                let hints = match hints {
+                    Some(ctx) => glyph_hints(ctx, g, fd, ops.get(..1).unwrap_or(&[]), None, &mut notes)?,
+                    None => None,
+                };
+                return Ok((Cff2Glyph { name: g.glyph.clone(), vsindex: 0, path: blend_ops(shape, &values, &[]), hints }, notes));
+            }
+            if g.locations.len() != ops.len() {
+                return Err(bad(&g.glyph, format!("it has {} source locations but {} source outlines", g.locations.len(), ops.len())));
+            }
+            let model = models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?;
+            let values: Vec<Vec<f64>> = ops.iter().map(|o| flat(o, rounding)).collect();
+            let deltas = model.deltas_with(&values, |v| rounding.delta(v)).map_err(|e| bad(&g.glyph, e.to_string()))?;
+            let default = deltas.first().cloned().unwrap_or_default();
+            let rest = deltas.get(1..).unwrap_or(&[]);
+            let hints = match hints {
+                Some(ctx) => glyph_hints(ctx, g, fd, &ops, Some(model), &mut notes)?,
+                None => None,
+            };
+            Ok((Cff2Glyph { name: g.glyph.clone(), vsindex: 0, path: blend_ops(shape, &default, rest), hints }, notes))
+        },
+        &mut Vec::new(),
+    )?;
     let mut models = Models::default();
-    let mut out = Vec::with_capacity(glyphs.len());
-    for g in glyphs {
+    let mut out = Vec::with_capacity(made.len());
+    for (g, (mut glyph, notes)) in glyphs.iter().zip(made) {
         crate::check_stop()?;
-        let fd = font_dicts.map_or(0, |f| f.of(&g.glyph));
         if let Some(f) = font_dicts
             && !f.of_glyph.contains_key(&g.glyph)
             && g.glyph != crate::order::NOTDEF
@@ -776,33 +810,13 @@ pub fn cff2_font(
             homeless.push(g.glyph.clone());
         }
         if several {
-            fd_select.push(fd);
+            fd_select.push(font_dicts.map_or(0, |f| f.of(&g.glyph)));
         }
-        let ops = source_ops(g)?;
-        let shape = ops.first().map_or(&[][..], Vec::as_slice);
-        if g.locations.len() < 2 {
-            let values = flat(shape, rounding);
-            let hints = match hints {
-                Some(ctx) => glyph_hints(ctx, g, fd, ops.get(..1).unwrap_or(&[]), None, warnings)?,
-                None => None,
-            };
-            out.push(Cff2Glyph { name: g.glyph.clone(), vsindex: 0, path: blend_ops(shape, &values, &[]), hints });
-            continue;
+        if g.locations.len() >= 2 {
+            glyph.vsindex = store.list(models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?)?;
         }
-        if g.locations.len() != ops.len() {
-            return Err(bad(&g.glyph, format!("it has {} source locations but {} source outlines", g.locations.len(), ops.len())));
-        }
-        let model = models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?;
-        let values: Vec<Vec<f64>> = ops.iter().map(|o| flat(o, rounding)).collect();
-        let deltas = model.deltas_with(&values, |v| rounding.delta(v)).map_err(|e| bad(&g.glyph, e.to_string()))?;
-        let vsindex = store.list(model)?;
-        let default = deltas.first().cloned().unwrap_or_default();
-        let rest = deltas.get(1..).unwrap_or(&[]);
-        let hints = match hints {
-            Some(ctx) => glyph_hints(ctx, g, fd, &ops, Some(model), warnings)?,
-            None => None,
-        };
-        out.push(Cff2Glyph { name: g.glyph.clone(), vsindex, path: blend_ops(shape, &default, rest), hints });
+        push_unique(warnings, notes);
+        out.push(glyph);
     }
     if !homeless.is_empty() {
         warnings.push(format!("{} belong to no sub-font, so they are written with sub-font 0", crate::cid::list(&homeless)));
