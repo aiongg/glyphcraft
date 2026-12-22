@@ -4311,13 +4311,13 @@ label = "Import Bitmap Strikes…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
-params = "{paths: [path], asBackground?: bool}"
+params = "{paths: [path], asBackground?: bool, strike?: ppem, imagesFolder?: folder}"
 area = "import-export"
 milestone = "M13"
 summary = "Adds the strikes found in bitmap font files to the current font, matching glyphs by encoding or name. The reference reads BDF, X11 PCF, TeX PK and GF, the strikes embedded in TrueType and OpenType files, and Mac bitmap resources. A bitmap font can also be opened on its own as a bitmap-only font."
 ref = "FontForge File menu › Import (font view); Open"
 status = "docs"
-notes = "Built in M13.55b (`crates/engine/src/cmd/bitmap_strikes.rs`) for BDF and PCF files, read by `crates/io-bitmap`, into the open font; M13.55e adds gzip-compressed PCF and BDF (`.pcf.gz`, `.bdf.gz`), Windows FNT and Windows FON, whose every font becomes a strike, and M13.55f adds TeX PK and GF files and Mac bitmap fonts (formats `pk`, `gf`, `nfnt`). A Mac file adds one strike per plain-style size of its first font family; the files of one import may hold 64 strikes in all. `asBackground` is refused as not built, and so is reading strikes from compiled fonts here. Opening a bitmap font file on its own as a bitmap-only font is `file.open` (M13.55d). The primary reference has no strikes and its handbook says nothing about bitmap fonts, so the model addition (`crates/model/src/strike.rs`: size, depth, name, point size, resolution, ascent, descent, the file's X properties, and per glyph its code, advance, scalable width, offsets and pixels) is ours. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). Documented, not yet checked in the secondary reference."
+notes = "Built in M13.55b (`crates/engine/src/cmd/bitmap_strikes.rs`) for BDF and PCF files, read by `crates/io-bitmap`, into the open font; M13.55e adds gzip-compressed PCF and BDF (`.pcf.gz`, `.bdf.gz`), Windows FNT and Windows FON, whose every font becomes a strike, and M13.55f adds TeX PK and GF files and Mac bitmap fonts (formats `pk`, `gf`, `nfnt`). A Mac file adds one strike per plain-style size of its first font family; the files of one import may hold 64 strikes in all. H9.bmp.1 builds `asBackground`: one strike's bitmaps are written as PNG files to `imagesFolder` and placed as background images of the glyphs' first-master layers, one pixel to units per em ÷ ppem units, with no strike added. Reading strikes from compiled fonts here is not built. Opening a bitmap font file on its own as a bitmap-only font is `file.open` (M13.55d). The primary reference has no strikes and its handbook says nothing about bitmap fonts, so the model addition (`crates/model/src/strike.rs`: size, depth, name, point size, resolution, ascent, descent, the file's X properties, and per glyph its code, advance, scalable width, offsets and pixels) is ours. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5). Documented, not yet checked in the secondary reference."
 origin = "fontforge"
 guesses = [
   "A bitmap goes to the glyph whose code point is its code when the file's codes are Unicode, else to the glyph of its name; the summary names both keys but not their order. Importing a BDF whose names and codes disagree into the secondary reference would settle it.",
@@ -4326,6 +4326,9 @@ guesses = [
   "When the files of one import hold two strikes of one size and depth, the first is added and the second left out with a warning, as opening the file does; the two are not merged. Importing a FON with a regular and a bold font of one size into the secondary reference would settle it.",
   "Importing a strike whose size and depth the font has replaces the strike's name, metrics and properties and the bitmaps of the glyphs the file holds, and keeps the strike's other bitmaps.",
   "A strike keeps each bitmap's code from the file and writes it back on export, so a strike in a non-Unicode encoding survives a round trip.",
+  "With asBackground, only one strike is placed: the size `strike` names, else the largest size whose bitmaps match a glyph, the first of the files when two have it; the other strikes are named in a warning.",
+  "With asBackground, the background images are PNG files written to a folder the caller names (`imagesFolder`, needed), named like UFO glyph files so names differing only in case do not collide; undo removes the images and keeps the files.",
+  "With asBackground, a bitmap is black with its grey level as opacity, and its image goes on the first master's layer only, replacing that layer's background image.",
 ]
 
 [[command]]

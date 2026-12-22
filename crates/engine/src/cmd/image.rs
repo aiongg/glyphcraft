@@ -142,7 +142,7 @@ fn image_of(layer: &Layer, side: LayerSide) -> Option<&Image> {
 }
 
 /// Where the addressed image is stored, for placing or editing it.
-fn image_slot(layer: &mut Layer, side: LayerSide) -> &mut Option<Image> {
+pub(super) fn image_slot(layer: &mut Layer, side: LayerSide) -> &mut Option<Image> {
     match side {
         LayerSide::Foreground => &mut layer.info.image,
         LayerSide::Background => &mut layer.info.background.get_or_insert_with(Default::default).image,
