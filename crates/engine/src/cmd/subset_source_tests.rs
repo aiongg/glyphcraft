@@ -103,6 +103,12 @@ fn a_source_subset_keeps_components_and_loses_what_names_removed_glyphs() {
     ] {
         assert!(s.execute("font.subset", &bad).is_err(), "{bad}");
     }
+    // Lists too long to work through: a repeated `*`, and tag lists compared item by item.
+    for (keep, features) in [(json!({"excludeGlyphs": vec!["*"; 400_000]}), json!([])), (json!({"glyphs": ["A"]}), json!(vec!["liga"; 5_000]))] {
+        let bad = json!({"font": input, "keep": keep, "layoutFeatures": features, "output": d.join("x.glyphcraft")});
+        let e = s.execute("font.subset", &bad).unwrap_err().to_string();
+        assert!(e.contains("more than"), "{e}");
+    }
     assert!(!d.join("x.glyphcraft").exists(), "a refused subset writes nothing");
     let _ = std::fs::remove_dir_all(&d);
 }

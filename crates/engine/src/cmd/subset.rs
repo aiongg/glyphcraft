@@ -26,6 +26,10 @@ use crate::{EngineError, Result, Session};
 /// Most items one list parameter may hold, ranges counted by their size.
 const MAX_LIST_ITEMS: usize = 1_114_112;
 
+/// Most items one tag, script or feature list, or its `add` or `remove`, may hold: they are
+/// compared with each other one by one.
+const MAX_EDIT_ITEMS: usize = 4096;
+
 /// Most Font DICTs `keep.fd` and `keep.excludeFd` may name, as CFF allows.
 const MAX_FONT_DICTS: usize = 256;
 
@@ -294,7 +298,8 @@ fn edited_list(p: &Params<'_>, key: &str, default: &[String]) -> Result<Option<V
     let items = |v: Option<&Value>, what: &str| -> Result<Vec<Value>> {
         match v {
             None => Ok(Vec::new()),
-            Some(Value::Array(a)) => Ok(a.clone()),
+            Some(Value::Array(a)) if a.len() <= MAX_EDIT_ITEMS => Ok(a.clone()),
+            Some(Value::Array(_)) => Err(p.bad(format!("`{what}` lists more than {MAX_EDIT_ITEMS} items"))),
             Some(_) => Err(p.bad(format!("`{what}` must be a list"))),
         }
     };
@@ -349,6 +354,8 @@ fn id_list(p: &Params<'_>, key: &str, default: &[u16]) -> Result<Option<IdList>>
             }
             let part = |k: &str| edit.get(k).map(|v| u16_list(p, &format!("{key}.{k}"), v)).transpose().map(Option::unwrap_or_default);
             let (add, remove) = (part("add")?, part("remove")?);
+            // Sets: each side may hold every ID there is.
+            let remove: BTreeSet<u16> = remove.into_iter().collect();
             let mut list = default.to_vec();
             list.extend(add.into_iter().filter(|a| !default.contains(a)));
             list.retain(|v| !remove.contains(v));
@@ -436,6 +443,7 @@ fn layout_features(p: &Params<'_>) -> Result<Option<Vec<String>>> {
     let tags = |v: Option<&Value>, key: &str| -> Result<Vec<String>> {
         match v {
             None => Ok(Vec::new()),
+            Some(Value::Array(a)) if a.len() > MAX_EDIT_ITEMS => Err(p.bad(format!("`{key}` lists more than {MAX_EDIT_ITEMS} items"))),
             Some(Value::Array(a)) => {
                 a.iter().map(|t| t.as_str().map(str::to_string).ok_or_else(|| p.bad(format!("`{key}` items must be tags")))).collect()
             }

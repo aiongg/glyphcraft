@@ -1,13 +1,13 @@
 //! Transform Metrics (M5.3): width mode, on both sides, sidebearing mode, relative values, the
 //! Font View batch, and the Default Layer Width parameter for new layers.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::{Number, Value as PValue};
-use glyphcraft_engine::model::{Anchor, Background, Guide, Layer, Param, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Background, Component, Guide, Layer, Param, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -163,4 +163,47 @@ fn default_layer_width_sets_the_width_of_a_new_master_layer() {
         assert_eq!(g.layer("m02").unwrap().width, width, "{glyph}");
         assert_eq!(g.layer("m01").unwrap().width, 600.0, "{glyph}");
     }
+}
+
+#[test]
+fn glyph_transform_metrics_sets_a_composite_and_its_base_once() {
+    for glyphs in [json!(["A", "C"]), json!(["C", "A"])] {
+        let mut s = session();
+        s.edit("composite", |font| {
+            let mut c = Component::new("A", 0.0, 0.0);
+            c.info.alignment = Alignment::Disabled;
+            font.glyph_mut("C")?.layer_mut("m01").unwrap().shapes.push(Shape::Component(c));
+            Ok(())
+        })
+        .unwrap();
+        let width = layer(&s, "C").width;
+        run(&mut s, "glyph.transformMetrics", json!({"glyphs": glyphs, "lsb": 40}));
+        assert_eq!(xs(&layer(&s, "A")).into_iter().fold(f64::INFINITY, f64::min), 40.0);
+        let c = layer(&s, "C");
+        let Shape::Component(component) = &c.shapes[0] else { panic!("no component") };
+        assert_eq!(component.affine().as_coeffs()[4], 0.0, "{glyphs}: the base moved to 40, and so the composite shows 40");
+        assert_eq!(c.width, width - 60.0);
+    }
+}
+
+#[test]
+fn glyph_transform_metrics_rounds_a_width_to_the_grid() {
+    let mut s = session();
+    run(&mut s, "glyph.transformMetrics", json!({"glyph": "A", "width": 500.4}));
+    assert_eq!(layer(&s, "A").width, 500.0);
+}
+
+#[test]
+fn glyph_transform_metrics_skips_a_locked_glyph_whose_width_would_be_refused() {
+    let mut s = session();
+    s.edit("lock", |font| {
+        let mut g = font.glyph_mut("A")?;
+        g.layer_mut("m01").unwrap().width = 10.0;
+        g.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "glyph.transformMetrics", json!({"glyphs": ["A", "B"], "rsb": -20, "relative": true}));
+    assert_eq!((&r["glyphs"], &r["skipped"][0]["glyph"]), (&json!(["B"]), &json!("A")));
+    assert_eq!((layer(&s, "A").width, layer(&s, "B").width), (10.0, 580.0));
 }

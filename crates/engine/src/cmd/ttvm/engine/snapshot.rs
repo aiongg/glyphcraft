@@ -137,12 +137,12 @@ impl Engine<'_> {
                 Err(e) => return self.snapshot(Outcome::Failed(e), steps, None),
             };
             let info = StepInfo { step: steps, program, pc: ins.pc, depth: self.program.call_stack.len() };
-            let next = Some((program, ins.pc, ins.to_string()));
+            // The text is made at a stop only: making it for every instruction costs far more than running them.
             if stop(&info) {
-                return self.snapshot(Outcome::Stopped, steps, next);
+                return self.snapshot(Outcome::Stopped, steps, Some((program, ins.pc, ins.to_string())));
             }
             if let Err(e) = self.dispatch(&ins) {
-                return self.snapshot(Outcome::Failed(e), steps, next);
+                return self.snapshot(Outcome::Failed(e), steps, Some((program, ins.pc, ins.to_string())));
             }
             steps += 1;
             if steps > MAX_RUN_INSTRUCTIONS {
