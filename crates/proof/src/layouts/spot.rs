@@ -42,7 +42,8 @@ const LABEL_ROW_2: f64 = 0.83;
 /// The glyphs of a sheet that shows glyphs beyond the selection (feature results, text): each
 /// glyph goes into [`Document::glyphs`] once, its outline counted against the proof's budget.
 pub(crate) struct Glyphs {
-    index: HashMap<u32, usize>,
+    /// By font number ([`ShownGlyph::font`]) and glyph id.
+    index: HashMap<(usize, u32), usize>,
     budget: usize,
 }
 
@@ -51,7 +52,7 @@ impl Glyphs {
         let mut index = HashMap::new();
         let mut used = 0usize;
         for (i, g) in doc.glyphs.iter().enumerate() {
-            index.entry(g.gid).or_insert(i);
+            index.entry((g.font, g.gid)).or_insert(i);
             used = used.saturating_add(g.outline.els.len());
         }
         Glyphs { index, budget: crate::font::MAX_TOTAL_ELEMENTS.saturating_sub(used) }
@@ -59,7 +60,12 @@ impl Glyphs {
 
     /// The index in [`Document::glyphs`] of glyph `gid`, drawn now when it is not there yet.
     pub(crate) fn get(&mut self, face: &Face<'_>, doc: &mut Document, gid: u32) -> Result<usize, ProofError> {
-        if let Some(i) = self.index.get(&gid) {
+        self.get_in(0, face, doc, gid)
+    }
+
+    /// [`Glyphs::get`] for glyph `gid` of font number `font` (`face` is that font's face).
+    pub(crate) fn get_in(&mut self, font: usize, face: &Face<'_>, doc: &mut Document, gid: u32) -> Result<usize, ProofError> {
+        if let Some(i) = self.index.get(&(font, gid)) {
             return Ok(*i);
         }
         if doc.glyphs.len() >= MAX_SHEET_GLYPHS {
@@ -67,8 +73,8 @@ impl Glyphs {
         }
         let outline = face.outline(gid, &mut self.budget)?;
         let i = doc.glyphs.len();
-        doc.glyphs.push(ShownGlyph { font: 0, gid, name: face.name(gid).to_string(), unicode: face.unicode(gid), outline });
-        self.index.insert(gid, i);
+        doc.glyphs.push(ShownGlyph { font, gid, name: face.name(gid).to_string(), unicode: face.unicode(gid), outline });
+        self.index.insert((font, gid), i);
         Ok(i)
     }
 }

@@ -341,3 +341,32 @@ fn proof_text_runs_set_each_run_at_its_own_size_and_refuse_text_with_runs() {
         assert!(s.execute("font.proof", &base(bad.clone())).is_err(), "{bad}");
     }
 }
+
+/// The `d` attribute of each glyph outline a page defines, in definition order.
+fn path_defs(svg: &str) -> Vec<String> {
+    svg.split("<path id=\"g").skip(1).filter_map(|rest| rest.split("d=\"").nth(1)).map(|d| d.split('"').next().unwrap().to_string()).collect()
+}
+
+#[test]
+fn proof_text_runs_draw_with_their_own_font_from_an_open_document_or_a_file() {
+    let (dir, ttf) = font("runfont");
+    // The open document draws an A of its own; the file is a second font with another A.
+    let mut s = Session::with_document();
+    let rect = |x1: f64| json!([{"x": 10.0, "y": 0.0}, {"x": x1, "y": 0.0}, {"x": x1, "y": 500.0}, {"x": 10.0, "y": 500.0}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(90.0)}));
+    let second = dir.join("Second.ttf");
+    run(&mut s, "file.exportStatic", json!({ "destination": second, "timestamp": 0 }));
+    let set = |font: &str| {
+        let runs = json!([{"text": "A", "size": 40}, {"text": "A", "size": 40, "font": font}]);
+        json!({ "fonts": [ttf], "layout": "text", "format": "svg", "outputDir": dir.join(format!("out-{}", font.len())), "runs": runs })
+    };
+    for font in ["Untitled".to_string(), second.display().to_string()] {
+        let result = run(&mut s, "font.proof", set(&font));
+        let svg = std::fs::read_to_string(&files(&result)[0]).unwrap();
+        let defs = path_defs(&svg);
+        assert_eq!(defs.len(), 2, "the proof's A and the run font's A are two outlines: {font}");
+        assert_ne!(defs[0], defs[1], "{font}");
+    }
+    let err = s.execute("font.proof", &set("No Such Font")).unwrap_err().to_string();
+    assert!(err.contains("No Such Font"), "{err}");
+}
