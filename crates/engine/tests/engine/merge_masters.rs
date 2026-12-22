@@ -274,6 +274,14 @@ fn a_run_that_fails_writes_nothing() {
     let e = case(&dir.join("masters/Thin.ttf"), json!({}));
     assert!(e.contains("designspace"), "{e}");
 
+    // Neither the designspace nor a master is written over.
+    for kept in [input.clone(), dir.join("masters/Thin.ttf")] {
+        let before = std::fs::read(&kept).unwrap();
+        let e = case(&input, json!({ "outputDir": null, "output": kept }));
+        assert!(e.contains("built from"), "{e}");
+        assert_eq!(std::fs::read(&kept).unwrap(), before, "{}", kept.display());
+    }
+
     // The axis says 400 is its default, and no source is there.
     let other = designspace(&dir, &[&WEIGHT.replace("default=\"100\"", "default=\"400\""), SOURCES]);
     let e = case(&other, json!({}));
