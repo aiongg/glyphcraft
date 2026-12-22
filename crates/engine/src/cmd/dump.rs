@@ -836,9 +836,16 @@ pub(super) mod staged {
     /// check (which refuses every path on the web, so nothing past it runs there), and with
     /// `noClobber` none may exist. When a file cannot be written, the temporary files and the
     /// folders made for them are removed and nothing is replaced. When a temporary file cannot be
-    /// moved into place, the files moved before it stay; the other temporary files and the empty
-    /// folders made for them are removed.
+    /// moved into place, the files moved before it are put back as they were too.
     pub(in crate::cmd) fn write_all(files: Vec<(PathBuf, Vec<u8>)>, request: &OutputRequest) -> Result<()> {
+        // The browser has no files: the write check in `write_each` refuses every path there.
+        #[cfg(target_arch = "wasm32")]
+        return write_each(files, request);
+        #[cfg(not(target_arch = "wasm32"))]
+        super::super::file_io::undone(glyphcraft_format::rollback::atomic(|| write_each(files, request)))
+    }
+
+    fn write_each(files: Vec<(PathBuf, Vec<u8>)>, request: &OutputRequest) -> Result<()> {
         let mut unique: Vec<(PathBuf, Vec<u8>)> = Vec::with_capacity(files.len());
         let mut index: HashMap<PathBuf, usize> = HashMap::new();
         for (path, bytes) in files {
@@ -856,6 +863,10 @@ pub(super) mod staged {
                 return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
             }
         }
+        // Before any folder is made: this also notes what a failure has to put back.
+        for (path, _) in &unique {
+            output::check_clobber(path)?;
+        }
         // Folders in the order they were made; removed in the reverse order, deepest first.
         let mut made: Vec<PathBuf> = create_output_dir(request)?.into_iter().rev().collect();
         let mut staged: Vec<(PathBuf, &Path)> = Vec::with_capacity(unique.len());
@@ -868,9 +879,6 @@ pub(super) mod staged {
                     break;
                 }
             }
-        }
-        if failure.is_none() {
-            failure = staged.iter().find_map(|(_, target)| output::check_clobber(target).err()).map(EngineError::from);
         }
         if failure.is_none()
             && let Some((_, target)) = staged.iter().find(|(_, target)| target.is_dir())
@@ -897,11 +905,10 @@ pub(super) mod staged {
                 for (rest, _) in staged.iter().skip(i) {
                     let _ = std::fs::remove_file(rest);
                 }
-                // Deepest first; a folder that holds a file moved into place stays.
                 for dir in made.iter().rev() {
                     let _ = std::fs::remove_dir(dir);
                 }
-                return Err(EngineError::Io(format!("cannot write {}: {e} ({i} of {} files were written)", target.display(), staged.len())));
+                return Err(EngineError::Io(format!("cannot write {}: {e}", target.display())));
             }
             glyphcraft_format::written::record(target);
         }

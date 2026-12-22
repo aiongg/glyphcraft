@@ -138,17 +138,23 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
     if to.is_none() && first_program == Some(PsSource::Type1) {
         notes.push("the first font is a Type 1 font, which is read, not written: the result is a bare CFF font program".into());
     }
-    let (bytes, left_behind) = match target {
+    let first_input = item_path(&p, items.first().unwrap_or(&Value::Null))?;
+    let (mut bytes, left_behind) = match target {
         Some(t) => super::convert_file::convert_to(&font, t)?,
         None => (glyphcraft_tables::write(&font, &WriteOptions { order: TableOrder::Recommended })?, Vec::new()),
     };
-    let extension = target.map(|t| match t {
+    let mut extension = target.map(|t| match t {
         "ttf" => "ttf",
         "cff" => "cff",
         "cff2" => "cff2",
         _ => "otf",
     });
-    let first_input = item_path(&p, items.first().unwrap_or(&Value::Null))?;
+    if target.is_none() {
+        let first = file_io::read_input(&first_input)?;
+        file_io::check_in_place(&first, &request)?;
+        extension = file_io::plain_extension(first.kind, font.is_cff());
+        bytes = file_io::in_container(&first, &request, bytes)?;
+    }
     let path = file_io::output_path(&first_input, &request, ".merged", extension)?;
     let target = file_io::resolved(&path);
     for item in items.iter().skip(1) {

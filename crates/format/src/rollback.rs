@@ -98,6 +98,32 @@ pub fn collect<T>(f: impl FnOnce() -> T) -> (T, Journal) {
     (out, Journal(state))
 }
 
+/// Runs `f`, which writes several files that belong together. When it fails, every path it wrote is put
+/// back; the error then comes with those that could not be. When it succeeds, a [`collect`] around this
+/// call knows what it wrote.
+pub fn atomic<T, E>(f: impl FnOnce() -> Result<T, E>) -> Result<T, (E, Vec<PathBuf>)> {
+    let (out, journal) = collect(f);
+    match out {
+        Ok(v) => {
+            JOURNAL.with(|j| {
+                if let Ok(mut j) = j.try_borrow_mut()
+                    && let Some(outer) = j.as_mut()
+                {
+                    outer.bytes = outer.bytes.saturating_add(journal.0.bytes);
+                    outer.files = outer.files.saturating_add(journal.0.files);
+                    for (path, before) in journal.0.entries {
+                        if outer.seen.insert(path.clone()) {
+                            outer.entries.push((path, before));
+                        }
+                    }
+                }
+            });
+            Ok(v)
+        }
+        Err(e) => Err((e, journal.undo())),
+    }
+}
+
 /// Tells the journal that `path` is about to be written. The first note of a path keeps its state.
 pub(crate) fn note(path: &Path) {
     if crate::output::diverted(path) {
@@ -241,6 +267,35 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("kept.txt")).unwrap(), b"before");
         assert_eq!(std::fs::read(dir.join("old.ufo/glyphs/a.glif")).unwrap(), b"one");
         assert!(!dir.join("out").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_puts_back_a_failed_run_and_tells_the_journal_around_a_finished_one() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-rollback-atomic-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a.txt"), dir.join("b.txt"));
+        std::fs::write(&a, b"old").unwrap();
+        let write = |fail: bool| {
+            atomic(|| {
+                note(&a);
+                std::fs::write(&a, b"new").unwrap();
+                note(&b);
+                std::fs::write(&b, b"made").unwrap();
+                if fail { Err("stop") } else { Ok(()) }
+            })
+        };
+        assert_eq!(write(true), Err(("stop", Vec::new())));
+        assert_eq!(std::fs::read(&a).unwrap(), b"old");
+        assert!(!b.exists());
+
+        let (done, journal) = collect(|| write(false));
+        assert_eq!(done, Ok(()));
+        assert_eq!(std::fs::read(&a).unwrap(), b"new");
+        assert!(journal.undo().is_empty());
+        assert_eq!(std::fs::read(&a).unwrap(), b"old", "the run around it takes the files back");
+        assert!(!b.exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
