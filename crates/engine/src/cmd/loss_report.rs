@@ -94,7 +94,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let outlines = outlines && format.is_ufo();
     let smart = if format.is_ufo() { super::format_warnings::smart_components(&font) } else { 0 };
-    let choice = super::file::smart_choice(&font, outlines);
+    let choice = super::file::smart_choice(&font, outlines)?;
     let written = choice.drawn.as_ref().unwrap_or(&font);
     let losses_of = |font: &glyphcraft_model::Font| if export { io::export_losses(font) } else { io::save_losses(font, format) };
     let mut losses = losses_of(written);

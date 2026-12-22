@@ -15,11 +15,12 @@ use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
 use glyphcraft_io_svg::{Placement, glyph_name_for_file, looks_like_eps, looks_like_svg, read_eps, read_svg, shapes_to_svg};
 use glyphcraft_io_ufo::glif;
+use glyphcraft_model::guide_data::{self, Link};
 use glyphcraft_model::guide_follow::{place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
-    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
+    Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
 };
 use serde_json::{Value, json};
 
@@ -167,10 +168,13 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
     copied.side = t.side;
     let mut fragment = Fragment { units_per_em: Some(font.units_per_em), ..Fragment::default() };
     let mut skipped = 0usize;
+    // Where the whole shapes copied are in the fragment.
+    let mut places: BTreeMap<usize, usize> = BTreeMap::new();
     if !t.has_lists() {
         for (i, shape) in parts.shapes.iter().enumerate() {
             match FragmentShape::from_shape(shape) {
                 Some(f) => {
+                    places.insert(i, fragment.shapes.len());
                     fragment.shapes.push(f);
                     copied.shapes.push(i);
                 }
@@ -197,7 +201,10 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
             let Some(shape) = parts.shapes.get(i) else { continue };
             if whole.contains(&i) {
                 match FragmentShape::from_shape(shape) {
-                    Some(f) => fragment.shapes.push(f),
+                    Some(f) => {
+                        places.insert(i, fragment.shapes.len());
+                        fragment.shapes.push(f);
+                    }
                     None => skipped += 1,
                 }
             } else if let Shape::Path(path) = shape {
@@ -223,6 +230,9 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
         copied.shapes = whole.iter().copied().filter(|i| matches!(parts.shapes.get(*i), Some(Shape::Path(_) | Shape::Component(_)))).collect();
         copied.anchors = t.anchors.clone();
         copied.guides = t.guides.clone();
+    }
+    for g in fragment.guides.iter_mut().filter(|g| g.scope == FragmentScope::Local) {
+        relink(&mut g.guide, |shape| places.get(&shape).copied());
     }
     if fragment.is_empty() {
         return Err(p.bad("nothing to copy: the targets hold no shape, complete segment, anchor or guide"));
@@ -405,12 +415,28 @@ fn too_long(text: &str) -> Option<String> {
     (text.len() > MAX_PASTED_TEXT).then(|| format!("it is {} bytes; at most {} MiB are read", text.len(), MAX_PASTED_TEXT >> 20))
 }
 
+/// Moves a local guide's power-guide links to the shapes `place` gives; links to other shapes go.
+fn relink(g: &mut Guide, place: impl Fn(usize) -> Option<usize>) {
+    let links = guide_data::links(g);
+    if links.is_empty() {
+        return;
+    }
+    let moved: Vec<Link> =
+        links.into_iter().filter(|l| l.glyph.is_none()).filter_map(|l| place(l.shape).map(|shape| Link::local(shape, l.node))).collect();
+    // No longer than the list just read, so storing it cannot fail.
+    let _ = guide_data::set_links(g, &moved);
+}
+
 /// The things a layer holds, as a fragment: outlines, components, anchors and local guides.
 /// Images and shapes the model keeps unread are left out and counted in the note.
 fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
     let shapes: Vec<FragmentShape> = layer.shapes.iter().filter_map(FragmentShape::from_shape).collect();
     let left_out = layer.shapes.len().saturating_sub(shapes.len());
-    let guides = layer.info.guides.iter().map(|g| FragmentGuide { scope: FragmentScope::Local, guide: g.clone() }).collect();
+    let kept: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, s)| FragmentShape::from_shape(s).is_some()).map(|(i, _)| i).collect();
+    let mut guides: Vec<FragmentGuide> = layer.info.guides.iter().map(|g| FragmentGuide { scope: FragmentScope::Local, guide: g.clone() }).collect();
+    for g in &mut guides {
+        relink(&mut g.guide, |shape| kept.binary_search(&shape).ok());
+    }
     let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
     (Fragment { shapes, anchors: layer.anchors.clone(), guides, units_per_em: None }, flavour, notes)
 }
@@ -729,7 +755,11 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let refs: Vec<GuideRef> =
                 (parts.guides.len()..parts.guides.len() + local.len()).map(|index| GuideRef { scope: GuideScope::Local, index }).collect();
-            parts.guides.extend(local.into_iter().map(|g| g.guide));
+            parts.guides.extend(local.into_iter().map(|mut g| {
+                // The links count the fragment's shapes.
+                relink(&mut g.guide, |shape| (shape < shape_count).then_some(first + shape));
+                g.guide
+            }));
             Ok((first, refs))
         })?;
         if !global.is_empty() {
