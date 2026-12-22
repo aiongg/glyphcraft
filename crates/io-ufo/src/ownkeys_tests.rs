@@ -693,6 +693,48 @@ fn a_pair_of_both_directions_keeps_both_values() {
     assert_eq!(merged, ltr);
 }
 
+/// A right-to-left pair joins the file under the names its groups have there: a UFO's, or the
+/// reference's where the file has the group under that name.
+#[test]
+fn right_to_left_pairs_use_the_group_names_of_the_file() {
+    let pair = |first: &str, second: &str| KernFirst { first: first.into(), seconds: vec![(second.into(), 4.0)] };
+    let mut groups = Dict::new();
+    groups.insert("@MMK_L_x", list(vec![text("a")]));
+    let merged = |groups: &Dict| {
+        let mut ltr = Vec::new();
+        merge_pairs(&mut ltr, &named_as_in_file(&[pair("@MMK_R_x", "@MMK_L_y")], groups));
+        ltr
+    };
+    assert_eq!(merged(&groups), [pair("@MMK_L_x", "public.kern2.y")]);
+    assert_eq!(merged(&Dict::new()), [pair("public.kern1.x", "public.kern2.y")]);
+}
+
+/// The format allows 7 pairs of blue values, 5 of other blues and 12 stems a direction: a file gets
+/// the first ones, and our keys the whole lists.
+#[test]
+fn zones_and_stems_beyond_what_the_format_allows_come_back() {
+    let mut font = Font::new("Many");
+    font.stems = Arc::new((0..13).map(|_| stem("", false, None)).collect());
+    {
+        let m = &mut Arc::make_mut(&mut font.masters)[0];
+        m.zones = (0..6)
+            .flat_map(|i| [(510.0 + 20.0 * f64::from(i), 5.0), (-90.0 + 20.0 * f64::from(i), -5.0)])
+            .map(|(pos, size)| AlignmentZone { pos, size })
+            .collect();
+        m.stem_values = (0..13).map(|i| 80.0 + f64::from(i)).collect();
+    }
+    let files = ufo::write(&font).unwrap();
+    let info = s(&files, "fontinfo.plist");
+    let count = |key: &str| part(&info, &format!("<key>{key}</key>"), "</array>").matches("<integer>").count();
+    assert_eq!((count("postscriptBlueValues"), count("postscriptOtherBlues"), count("postscriptStemSnapV")), (14, 10, 12), "{info}");
+    let (back, warnings) = ufo::read_reporting(&files).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    let (b, m) = (&back.masters[0], &font.masters[0]);
+    assert_eq!((&b.metric_values, &b.zones, &b.stem_values), (&m.metric_values, &m.zones, &m.stem_values));
+    assert_eq!(ufo::info_losses(&font), Vec::<String>::new());
+    assert_eq!(ufo::write(&back).unwrap(), files);
+}
+
 #[test]
 fn one_master_of_a_family_and_a_built_ufo_do_not_carry_the_family() {
     let font = two_masters();
@@ -814,7 +856,11 @@ fn assert_same_glyph(back: &Glyph, glyph: &Glyph) {
             file(&mut l.extra);
             l.shapes.clear();
             l.info.hints.iter_mut().for_each(|h| h.value = codec::canon(&h.value));
-            l.info.image.iter_mut().for_each(|i| file(&mut i.extra));
+            // A GLIF holds an image's transform as a matrix.
+            l.info.image.iter_mut().for_each(|i| {
+                file(&mut i.extra);
+                i.transform = glyphcraft_model::Transform::Matrix(i.transform.affine().as_coeffs());
+            });
             l.info.guides.iter_mut().for_each(|g| file(&mut g.extra));
             if let Some(b) = &mut l.info.background {
                 file(&mut b.extra);
