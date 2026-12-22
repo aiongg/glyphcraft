@@ -5,7 +5,8 @@
 //! - `path.eraseOpenCorners` trims an open corner (segments `a` and `b` that cross just before
 //!   they meet, joined by a short segment between them, [`find_open_corners`]) back to the crossing
 //!   point: the two nodes of the corner become one corner node there.
-//! - `component.flatten` replaces a nested component by components of the innermost glyphs.
+//! - `component.flatten` replaces a nested component by components of the innermost glyphs. A
+//!   locked one is refused when named and stays in place otherwise, as in `component.decompose`.
 //!
 //! The audit fix `fixCompatibility` reorders shapes with `glyph.setShapeOrder`.
 
@@ -41,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Flatten Components",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [indices] (default every nested component of the layer)} replaces each nested component (one whose base glyph is made only of components) by components of the innermost glyphs, transforms combined, so the outline does not change. The new components take the nested one's place in the shape list, in its base glyph's order, follow nesting up to 32 levels, and keep their place as drawn (automatic alignment off). A component whose base glyph has paths, or no components, is left as it is and listed in `skipped` → {replaced: count, skipped: [index], selection}",
+            "{glyph: name, layer?: id, components?: [indices] (default every nested component of the layer)} replaces each nested component (one whose base glyph is made only of components) by components of the innermost glyphs, transforms combined, so the outline does not change. The new components take the nested one's place in the shape list, in its base glyph's order, follow nesting up to 32 levels, and keep their place as drawn (automatic alignment off). A named component whose base glyph has paths, or no components, is left as it is and listed in `skipped`. A named component that is locked is an error; without `components` a locked nested component stays as it is and is listed in `skipped`. Indices in `skipped` are those before the command → {replaced: count, skipped: [index], selection}",
             has_doc,
             flatten_components
         )
@@ -253,6 +254,8 @@ fn innermost(font: &Font, layer: &Layer, c: &Component, outer: Affine, depth: us
         } else {
             placed.transform = transform_of(m);
             placed.info.alignment = Alignment::Disabled;
+            // The lock held it in its own glyph, not in the one it is brought into.
+            placed.info.locked = false;
             out.push(placed);
         }
     }
@@ -289,6 +292,9 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
             if let Some(list) = &chosen {
                 for &i in list {
                     match layer.shapes.get(i) {
+                        Some(Shape::Component(c)) if c.info.locked => {
+                            return Err(p.bad(format!("component {i} is locked: unlock it to flatten it")));
+                        }
                         Some(Shape::Component(_)) => {}
                         Some(_) => return Err(p.bad(format!("shape {i} is not a component"))),
                         None => return Err(p.bad(format!("shape {i} does not resolve: the layer has {} shapes", layer.shapes.len()))),
@@ -307,8 +313,9 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
                 };
                 let named = chosen.as_ref().is_none_or(|set| set.contains(&i));
                 let nested = font.glyph(&c.glyph).and_then(|g| base_layer(font, g, layer, c)).is_some_and(only_components);
-                if !named || !nested {
-                    if named && chosen.is_some() {
+                if !named || !nested || c.info.locked {
+                    // Named and not nested, or nested and locked: a named one is not locked here.
+                    if named && (chosen.is_some() || nested) {
                         skipped.push(i);
                     }
                     map.push(Some(shapes.len()));
@@ -382,34 +389,35 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
         let set: BTreeSet<[usize; 2]> = findings.iter().flat_map(|f| f.location.points.iter().copied()).collect();
         set.into_iter().collect()
     };
-    let mut on_components = |command: &'static str, key: &str| {
-        let list = components();
-        if !list.is_empty() {
-            let mut params = json!({"glyph": g, "layer": l});
-            if let Some(o) = params.as_object_mut() {
-                o.insert(key.into(), json!(list));
-            }
-            out.calls.push((command, params));
-        }
-    };
     match fix {
         "clearGlyph" if !layer.shapes.is_empty() => {
             let all: Vec<usize> = (0..layer.shapes.len()).collect();
             out.calls.push(("edit.delete", json!({"glyph": g, "layer": l, "shapes": all})));
         }
         "clearGlyph" => {}
-        "flattenComponents" => on_components("component.flatten", "components"),
-        "removeDuplicateComponents" => on_components("edit.delete", "shapes"),
-        "decomposeComponents" => on_components("component.decompose", "components"),
-        "realignComponents" => {
-            // The command refuses a locked component placed by hand, and a refused call would undo the whole run.
+        "removeDuplicateComponents" => {
+            let list = components();
+            if !list.is_empty() {
+                out.calls.push(("edit.delete", json!({"glyph": g, "layer": l, "shapes": list})));
+            }
+        }
+        "flattenComponents" | "decomposeComponents" | "realignComponents" => {
+            let (command, what) = match fix {
+                "flattenComponents" => ("component.flatten", "flatten"),
+                "decomposeComponents" => ("component.decompose", "decompose"),
+                _ => ("component.enableAutomaticAlignment", "align"),
+            };
+            // The commands refuse a locked component named by its index, and a refused call would undo the whole run.
             let locked = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
             let (held, free): (Vec<usize>, Vec<usize>) = components().into_iter().partition(locked);
             for i in held {
-                out.skipped.push(("check.components.misaligned", format!("component {i} is locked: unlock it to align it")));
+                let finding = findings.iter().find(|f| f.location.components.contains(&i) || f.location.shapes.contains(&i));
+                if let Some(f) = finding {
+                    out.skipped.push((f.check, format!("component {i} is locked: unlock it to {what} it")));
+                }
             }
             if !free.is_empty() {
-                out.calls.push(("component.enableAutomaticAlignment", json!({"glyph": g, "layer": l, "components": free})));
+                out.calls.push((command, json!({"glyph": g, "layer": l, "components": free})));
             }
         }
         "eraseOpenCorners" => {

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, metric};
+use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_UNICODES, Master, Metrics, Shape, metric};
 use serde_json::{Value, json};
 
 use crate::EngineError;
@@ -88,6 +88,26 @@ pub(crate) fn skip_locked(font: &Font, names: &mut Vec<String>) -> Vec<Value> {
         !locked
     });
     skipped
+}
+
+/// Why a decompose left a component as it was.
+pub(crate) const COMPONENT_LOCKED: &str = "the component is locked";
+
+/// The entry of a locked component in a command's `skipped` list. `component` is its index on the layer once the
+/// command is done, the one `component.unlock` takes.
+pub(crate) fn locked_component(glyph: &str, layer: &str, component: usize) -> Value {
+    json!({"glyph": glyph, "layer": layer, "component": component, "reason": COMPONENT_LOCKED})
+}
+
+/// The components of `layer` by index: the free ones, then the locked ones.
+pub(crate) fn components_by_lock(layer: &Layer) -> (Vec<usize>, Vec<usize>) {
+    let (mut free, mut held) = (Vec::new(), Vec::new());
+    for (i, shape) in layer.shapes.iter().enumerate() {
+        if let Shape::Component(c) = shape {
+            if c.info.locked { held.push(i) } else { free.push(i) }
+        }
+    }
+    (free, held)
 }
 
 /// Whether a run left out glyphs, every one of them for being locked. Such a run changes nothing and succeeds, where

@@ -161,6 +161,13 @@ disabling alignment font-wide.
 | `glyph.decomposeGlyph` (Glyph › Decompose Glyph, Cmd+Shift+D) | all components of the layer | fully recursive | paths and anchors |
 | `component.decompose` (context menu Decompose) | selected components only | one level; nested components stay components | not detailed |
 
+Locked components (our rule): one named by its index, or as the selection, is refused with a message. A command given
+a whole layer or many glyphs (`glyph.decomposeGlyph`, `glyph.decomposeGlyphForAllMasters`, `component.decompose`
+without indices) leaves it as it is and lists it in `skipped`. `component.flatten` follows the same rule. The lock
+covers a component on its own layer: inside a base glyph it is decomposed like the others, and one that a one-level
+decompose brings onto the layer is unlocked there. Removing a glyph with `components: "decompose"` and exporting
+decompose locked components too.
+
 ### 3.7 Placeholders
 
 Three error states, each drawn as a placeholder in place of the component:
@@ -741,7 +748,8 @@ Composition and editing
   part of category Mark attaches to the base before it (`components.recipeBasePlusMarks`).
 - **Q-18** One-level decomposition. **Answered (ours):** no anchors added; smart components become
   their interpolated outline; attachments inside the base are applied first (`component.decompose`).
-  Decompose Glyph adds the propagated anchors the layer lacks (`glyph.decomposeGlyph`).
+  Decompose Glyph adds the propagated anchors the layer lacks, those of a locked component that stays included
+  (`glyph.decomposeGlyph`).
 - **Q-19** Where "Show all glyphs that use this glyph" shows them. **Answered (ours):** a new Edit
   View tab (`glyph.showGlyphsUsingAsComponent`).
 - **Q-20** Tab order with components and anchors. **Answered (ours):** nodes, components in shape

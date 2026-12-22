@@ -2244,6 +2244,9 @@ glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] 
 
 Engine command: `outlines.decompose`.
 
+In a source, a locked glyph or a locked component stays as it is and is listed in the result's `skipped`, a
+component with its layer and its index in the result. Neither needs `--ignore-errors`.
+
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
 | ttfdecomponentizer | INPUT | outlines decompose INPUT |  |

@@ -267,6 +267,39 @@ fn a_source_decomposes_only_nested_or_transformed_components() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// `D`'s locked component stays in both forms of the command, is listed with its index in the result and needs no
+/// `ignoreErrors`.
+#[test]
+fn a_source_keeps_its_locked_components_when_decomposing() {
+    let dir = scratch("locked-components");
+    let source = dir.join("in.glyphcraft");
+    let mut s = nested();
+    let master = s.font().unwrap().masters[0].id.clone();
+    s.edit("lock", |font| {
+        let mut pair = font.glyph_mut("D")?;
+        let Some(glyphcraft_model::Shape::Component(c)) = pair.layer_mut(&master).and_then(|l| l.shapes.first_mut()) else { panic!("a component") };
+        c.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
+    let mut session = Session::new();
+    let entry = json!([{"glyph": "D", "layer": master, "component": 0, "reason": "the component is locked"}]);
+
+    let out = dir.join("flat.glyphcraft");
+    let r = session.execute("outlines.decompose", &json!({"input": source, "nestedOnly": true, "output": out})).unwrap();
+    let r = &r["results"][0];
+    assert_eq!((&r["changed"], &r["skipped"], &r["failed"]), (&json!([]), &entry, &json!([])), "{r}");
+
+    let out = dir.join("whole.glyphcraft");
+    let r = session.execute("outlines.decompose", &json!({"input": source, "output": out})).unwrap();
+    let r = &r["results"][0];
+    assert_eq!((&r["changed"], &r["skipped"], &r["failed"]), (&json!(["C", "D"]), &entry, &json!([])), "{r}");
+    let (font, _) = crate::io::open(&out, None).unwrap();
+    assert_eq!((components(&font, "D"), paths_of(&font, "D")), (vec![("C".to_string(), 10.0, 20.0)], 1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_source_rounds_only_values_within_the_tolerance() {
     let dir = scratch("tolerance");

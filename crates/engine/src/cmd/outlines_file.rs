@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::collection::resolved;
-use super::common::skip_locked;
+use super::common::{COMPONENT_LOCKED, components_by_lock, locked_component, skip_locked};
 use super::file_io::{self, InputKind, OutputRequest};
 use super::glyph_selector::{Lists, Roster, Rules};
 use super::{CommandSpec, FileParam, always, cmd};
@@ -71,7 +71,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Decompose Components (Whole Font)",
             [],
             None,
-            "{inputs: [path] | input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, nestedOnly?: bool, transformedOnly?: bool, layer?: string (UFO sources), ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: every selected composite becomes contours without instructions; nestedOnly flattens components of components instead; transformedOnly decomposes only glyphs with a scaled, rotated or slanted component. A source: glyph.decomposeGlyphForAllMasters, with transformedOnly on the glyphs with a scaled, rotated or slanted component; nestedOnly: component.decompose on the components that are composites themselves. A folder that is not a source stands for the TrueType fonts in it → {results: [{input, output, kind, changed, skipped?, failed}]}",
+            "{inputs: [path] | input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, nestedOnly?: bool, transformedOnly?: bool, layer?: string (UFO sources), ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: every selected composite becomes contours without instructions; nestedOnly flattens components of components instead; transformedOnly decomposes only glyphs with a scaled, rotated or slanted component. A source: glyph.decomposeGlyphForAllMasters, with transformedOnly on the glyphs with a scaled, rotated or slanted component; nestedOnly: component.decompose on the components that are composites themselves. In a source a locked component stays as it is and is listed in `skipped` with its layer and its index in the result. A folder that is not a source stands for the TrueType fonts in it → {results: [{input, output, kind, changed, skipped?: [{glyph, layer?, component?: index, reason}], failed}]}",
             always,
             decompose
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -439,8 +439,8 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions) -> R
 
 /// `nestedOnly` on a source: on every master layer, a component whose own layer is made only of
 /// components is replaced by them (`component.decompose`), until every composite refers to glyphs
-/// that draw something of their own.
-fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Value>) -> Result<()> {
+/// that draw something of their own. A locked component stays and is listed in `skipped`.
+fn flatten_nested(session: &mut Session, glyphs: &[String], skipped: &mut Vec<Value>, failed: &mut Vec<Value>) -> Result<()> {
     use glyphcraft_model::{Font, Shape};
     let composite = |font: &Font, name: &str, master: &str| {
         font.glyph(name)
@@ -454,14 +454,12 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Val
             loop {
                 let font = session.font()?;
                 let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { break };
-                let nested: Vec<usize> = layer
-                    .shapes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| matches!(s, Shape::Component(c) if composite(font, &c.glyph, master)))
-                    .map(|(i, _)| i)
-                    .collect();
+                let is_nested = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if composite(font, &c.glyph, master));
+                let (mut nested, mut held) = components_by_lock(layer);
+                nested.retain(is_nested);
                 if nested.is_empty() {
+                    held.retain(is_nested);
+                    skipped.extend(held.into_iter().map(|i| locked_component(name, master, i)));
                     break;
                 }
                 depth += 1;
@@ -479,12 +477,17 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Val
     Ok(())
 }
 
+/// Whether an entry of `skipped` is a locked component left in place, which is no failure.
+fn is_locked_component(entry: &Value) -> bool {
+    entry.get("reason").and_then(Value::as_str) == Some(COMPONENT_LOCKED)
+}
+
 /// Adds a document command's `skipped` entries to `failed`, each once: two commands on the same
-/// glyphs may leave out the same one.
+/// glyphs may leave out the same one. Locked components are not among them ([`is_locked_component`]).
 fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
     let Some(skipped) = result.get("skipped").and_then(Value::as_array) else { return };
     let mut seen: std::collections::HashSet<String> = failed.iter().map(Value::to_string).collect();
-    for s in skipped {
+    for s in skipped.iter().filter(|s| !is_locked_component(s)) {
         let entry = json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)});
         if seen.insert(entry.to_string()) {
             failed.push(entry);
@@ -493,7 +496,7 @@ fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
 }
 
 /// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given. Locked glyphs are not
-/// among `failed`: they are left out before the commands run and listed under `skipped`.
+/// among `failed`: they are left out before the commands run and listed under `skipped`, as locked components are.
 fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
     if failed.is_empty() || ignore {
         return Ok(());
@@ -521,7 +524,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     let mut glyphs = chosen_in_source(p, &font)?;
-    let skipped = skip_locked(&font, &mut glyphs);
+    let mut skipped = skip_locked(&font, &mut glyphs);
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
     if o.action == OutlineAction::RemoveOverlaps && o.min_area != OutlineOptions::new(o.action).min_area {
@@ -596,13 +599,16 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         if names_empty {
             continue;
         }
-        add_skipped(&mut failed, &session.execute(id, params)?);
+        let result = session.execute(id, params)?;
+        add_skipped(&mut failed, &result);
+        let left = result.get("skipped").and_then(Value::as_array).into_iter().flatten();
+        skipped.extend(left.filter(|entry| is_locked_component(entry)).cloned());
     }
     if o.action == OutlineAction::Round && o.tolerance.is_some() {
         round_near(&mut session, &glyphs, o)?;
     }
     if o.action == OutlineAction::Decompose && o.nested_only {
-        flatten_nested(&mut session, &glyphs, &mut failed)?;
+        flatten_nested(&mut session, &glyphs, &mut skipped, &mut failed)?;
     }
     refuse_failed(p, &failed, o.ignore_errors)?;
     let mut after = session.font()?.clone();

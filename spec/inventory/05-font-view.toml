@@ -332,6 +332,7 @@ guesses = [
   "A metrics key points at a glyph when its formula starts with that glyph's name (=H, =|H, =O-4); the longest leading name that is a glyph wins, since names may contain hyphens. Settled by observation.",
   "A removed glyph's bitmaps leave every bitmap strike with it, so a new glyph with the same name starts without one. Settled by observing whether the reference app keeps a deleted glyph's bitmap for a new glyph of that name.",
   "Refused when a locked glyph uses the removed one in a way the removal rewrites, a component or a metrics key. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+  "Decompose also replaces a locked component of a removed glyph, since it would otherwise point at a glyph that is gone; deleting the base glyph of a locked component in the reference app settles it.",
 ]
 observe = [
   "Delete acutecomb from a font where Aacute uses A and acutecomb and choose Decompose: note which components of Aacute become paths and which layers change.",
@@ -4185,7 +4186,7 @@ milestone = "M6"
 summary = "The Option-key form of Decompose Components (the Font View chapter's name for Decompose Glyph): decomposes on every master layer of the targeted glyphs. An alias of glyph.decomposeGlyph over all masters; the label is ours."
 ref = "Font View › Batch-Processing"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked components stay as they are and are listed in `skipped`, as in glyph.decomposeGlyph."
 guesses = [
   "The shortcut is Cmd+Alt+Shift+D, Decompose with Option added as for the other Option variants; the Glyph menu of the reference app with Option held settles it.",
   "Only master layers are decomposed; intermediate and alternate layers keep their components. A composite with a brace layer in the reference app settles it.",
