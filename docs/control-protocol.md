@@ -211,7 +211,8 @@ every command a dialog can run when it opens. In the running app `dialog.open` o
 
 Five read-only commands return the same state through `engine.execute`: `editView.getText` (the `editText` reply),
 `editView.getFeatures` (the Features menu), `fontView.getState`, `transform.getSettings` and `view.getDisplayOptions`
-(`display` with the showing tab, zoom, centre, `palette`, `direction` and `previewFeatures`). They change nothing.
+(every edit view switch, `metricsBeamY` and `guideOpacity`, which a session without a window answers too, with the
+window's showing tab, zoom, centre, `palette`, `direction` and `previewFeatures`). They change nothing.
 
 ### Pointer and keys
 
@@ -304,8 +305,10 @@ selection with the addresses the layer has (`points: [[shape, node]]`, `shapes`,
 `annotations`); `clear: true` empties it. Naming another glyph, layer or side empties the selection and ends a
 gesture. Without parameters it reads the state.
 
-`options` sets the view switches the tools read, which a window keeps in its view state; the ones not named stay.
-`lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
+`options` sets what the tools read of the view; the ones not named stay. `lockOutline`, `tunniLines`, `boundingBox`,
+`showHints`, `showImage`, `masterCompatibility` and the four of `suggest` follow the session's view switches
+(`view.lockOutline` and the rest of `view.getDisplayOptions`) until one is given here: true or false holds for these
+tools alone, and null follows the session again. `lockOutline`, `tunniLines` and `boundingBox` are off in a new session. `reference` is the
 Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
 `horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
@@ -700,7 +703,7 @@ and a `kind`:
 | `document` | `action` (`opened`, `saved`, `closed`, `activated`), `document`, `title`, `path`, `previous?` | a document was opened, saved (also under a new path) or closed, or another document became the active one. `activated` follows the `opened` or `closed` that caused it and carries `previous`, the id of the document active before (null if none); when the last document closes, its `document`, `title` and `path` are null |
 | `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
 | `settings` | `keys`, `revision` | the user's settings changed, by a command or the host: `keys` lists the ids whose stored values were set, changed or removed, sorted, and `revision` is the settings' revision after. The recent documents are the reserved id `file.recentDocuments`, so opening and saving a file records one, and a host refreshes its Open Recent menu from it |
-| `session` | `area` (`extensions`, `glyphData`) | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`) |
+| `session` | `area` (`extensions`, `glyphData`, `view`), `switches?` | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`), or edit view switches were flipped (`view`: `switches` has each one that changed, by its key in `view.getDisplayOptions`, with its state now) |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
 | `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |
@@ -709,7 +712,7 @@ and a `kind`:
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
 `Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
 query, interactions (begun, previewed, committed, cancelled), and the documents found opened, saved, closed or made active, and the settings,
-extensions and glyph data found changed, before and after each of them and when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
+extensions, glyph data and view switches found changed, before and after each of them and when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
 kinds are a closed list; the headless tool driver (`crates/editing/src/driver.rs`) records them after each request. MCP's `list_events` tool reads it headless.
 
 `changes` says what a command changed in its document, so a host re-reads only that: `{areas, glyphs,

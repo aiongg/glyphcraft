@@ -69,126 +69,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
     ),
     window(
-        "view.showNodes",
-        "Show Nodes",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("nodes", true),
-    window(
-        "view.showNodesInForeground",
-        "In Foreground",
-        &["View", "Show Nodes"],
-        Some("Cmd+Shift+N"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("nodes", true),
-    window(
-        "view.showNodesInBackground",
-        "In Background",
-        &["View", "Show Nodes"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("nodesInBackground", false),
-    window(
-        "view.showExtraNodes",
-        "Extra Nodes",
-        &["View", "Show Nodes"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("extraNodes", false),
-    window(
-        "view.showMetrics",
-        "Show Metrics",
-        &["View"],
-        Some("Cmd+Shift+M"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("metrics", true),
-    window(
-        "view.showMetricsNames",
-        "Show Metrics Names",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("metricsNames", false),
-    window(
-        "view.showInfo",
-        "Show Info",
-        &["View"],
-        Some("Cmd+Shift+I"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("info", true),
-    window(
-        "view.showBackground",
-        "Show Background",
-        &["View"],
-        Some("Cmd+Shift+B"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("background", true),
-    window(
-        "view.showGuides",
-        "Show Guides",
-        &["View"],
-        Some("Cmd+Shift+L"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("guides", true),
-    window(
-        "view.showBoundingBox",
-        "Show Bounding Box",
-        &["View"],
-        Some("Cmd+Alt+Shift+B"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("boundingBox", false),
-    window(
-        "view.showAnnotations",
-        "Show Annotations",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("annotations", true),
-    window(
-        "view.showAnchors",
-        "Show Anchors",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("anchors", true),
-    window(
-        "view.fillPreview",
-        "Fill Preview",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("fillPreview", true),
-    window(
-        "view.showImage",
-        "Show Image",
-        &["View"],
-        None,
-        "{on?: bool} draw the images placed on glyph layers; a layer side with no paths and no components shows its image regardless (omitted: toggle)",
-    )
-    .switch("showImage", true),
-    window(
-        "view.showOutlineAtLocation",
-        "Show Outline at Location",
-        &["View"],
-        None,
-        "{on?: bool} draw the edited glyph as it interpolates at the location the previews show, behind the edited layer (omitted: toggle)",
-    )
-    .switch("outlineAtLocation", false),
-    window(
         "path.editBackground",
         "Edit Background",
         &["Path"],
@@ -936,22 +816,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{left: name|\"@group\", right: name|\"@group\"} put a kerning pair into the edit view's text in place of the pair at the current glyph (the current glyph and the one before it; with no glyph before it, at the cursor); the cursor ends between the two. A group stands for its first member on the side facing the pair in the tab's direction. While Font View shows, the tab shown last comes to the front; with none open the pair opens in a new tab",
     ),
     window(
-        "view.showGroupMembers",
-        "Show Group Members",
-        &["View"],
-        None,
-        "{on?: bool} draw, behind the edited pair, the other members of the edited glyph's facing kerning group and of the preceding glyph's (omitted: toggle)",
-    )
-    .switch("groupMembers", false),
-    window(
-        "view.showMeasurementLine",
-        "Show Measurement Line",
-        &["View"],
-        None,
-        "{on?: bool} show the measurement line in text mode (omitted: toggle): a line at an adjustable height with each glyph's sidebearings measured on it, and thin lines at the edges of every advance. It shows only while the Text tool is active, in horizontal text",
-    )
-    .switch("measurementLine", false),
-    window(
         "view.setMeasurementLineHeight",
         "Set Measurement Line Height",
         &[],
@@ -1198,141 +1062,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{fonts?: [fontRef] (positions in the open-document list, titles or paths; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
     ),
     window(
-        "view.showTunniLines",
-        "Tunni Lines",
-        &["View"],
-        None,
-        "{on?: bool} draw, for every curve segment of the edited layer, a dashed line joining the ends of its two handles and a dot where the lines through its handles meet (omitted: toggle)",
-    )
-    .switch("tunniLines", false),
-    window(
-        "view.showCurveTension",
-        "Show Curve Tension",
-        &["View", "Show"],
-        None,
-        "{on?: bool} print beside each handle of every curve segment its tension: the handle's length as a percentage of the distance from its node to the point where the lines through both handles meet (omitted: toggle)",
-    )
-    .switch("curveTension", false),
-    window(
-        "view.showIndexes",
-        "Show Indexes",
-        &["View"],
-        None,
-        "{points?: bool, segments?: bool, contours?: bool, components?: bool, anchors?: bool} label nodes and segments with their index in their path, paths and components with their shape index, and anchors with their index in the layer. The kinds given are set and the others kept; with none given, all five turn off when any is on, else all turn on",
-    )
-    .switch("indexes", false),
-    window(
-        "view.showCurveLength",
-        "Show Curve Length",
-        &["View"],
-        None,
-        "{on?: bool} print the arc length of every curve segment beside it, in font units (omitted: toggle)",
-    )
-    .switch("curveLength", false),
-    window(
-        "view.showDetailsAcrossGlyphs",
-        "Details Across Glyphs",
-        &["View"],
-        None,
-        "{on?: bool} draw nodes, handles and the display aids that are on for every glyph on the edited glyph's line, not only for the edited glyph (omitted: toggle)",
-    )
-    .switch("detailsAcrossGlyphs", false),
-    window(
-        "view.lockOutline",
-        "Lock Outline",
-        &["View", "Lock"],
-        None,
-        "{on?: bool} refuse pointer and key edits of paths, nodes and components on the canvas while guides, anchors and metrics stay editable, with a badge on the canvas; commands run by name still edit the outline (omitted: toggle)",
-    )
-    .switch("lockOutline", false),
-    window(
-        "view.showMetricsBeam",
-        "Metrics Beam",
-        &["View"],
-        None,
-        "{on?: bool, y?: number} show a horizontal line at height `y` (font units, kept per document; by default half the x-height) with the sidebearings measured where it meets the edited glyph's outline; giving `y` without `on` also shows it (omitted: toggle)",
-    )
-    .switch("metricsBeam", false),
-    window(
-        "view.suggestHandles",
-        "Suggest Handles",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while one handle is dragged, snap it flat, upright, parallel to the segment's other handle or square to it (omitted: toggle)",
-    )
-    .switch("suggestHandles", false),
-    window(
-        "view.suggestLines",
-        "Suggest Lines",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while nodes are dragged, snap to the continuations of nearby straight segments and handles, perpendiculars of diagonal guides, and centrelines between facing edges (omitted: toggle)",
-    )
-    .switch("suggestLines", false),
-    window(
-        "view.suggestDistance",
-        "Suggest Distance",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while nodes are dragged, snap to outlines parallel to the other segments at the master's suggestDistance (omitted: toggle)",
-    )
-    .switch("suggestDistance", false),
-    window(
-        "view.suggestStems",
-        "Suggest Stems",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while a straight edge is dragged, snap it one of the master's declared stems away from a facing edge (omitted: toggle)",
-    )
-    .switch("suggestStems", false),
-    window(
-        "view.showStemWidths",
-        "Show Stem Widths",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} label each stem of the edited layer from 20 to 250 units wide with its width, coloured by how it compares with the master's stem values: one of them, near one (with a dot beside the label), or neither (omitted: toggle)",
-    )
-    .switch("stemWidths", false),
-    window(
-        "view.showCounterWidths",
-        "Show Counter Widths",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} label the white space between neighbouring stems of the edited layer with its width or height (omitted: toggle)",
-    )
-    .switch("counterWidths", false),
-    window(
-        "view.showCornerAngles",
-        "Show Corner Angles",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} show the angle at each sharp node of the edited layer's paths once the view is zoomed in far enough for the labels (omitted: toggle)",
-    )
-    .switch("cornerAngles", false),
-    window(
-        "view.showQuickMeasurement",
-        "Quick Measurement",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} while on, hovering over the edited layer shows the distance from the nearest segment through the pointer to the segment opposite; Shift measures horizontally or vertically (omitted: toggle)",
-    )
-    .switch("quickMeasurement", false),
-    window(
-        "audit.toggleLiveAudit",
-        "Live Audit",
-        &["View", "Audit"],
-        None,
-        "{on?: bool} re-run the outlines profile on the edited layer after each change to the document while it is on (omitted: toggle)",
-    )
-    .switch("liveAudit", false),
-    window(
-        "audit.toggleMarkers",
-        "Show Audit Markers",
-        &[],
-        None,
-        "{on?: bool} mark the nodes, segments and paths of the current audit results of the edited layer on the canvas (omitted: toggle)",
-    ),
-    window(
         "annotation.selectAll",
         "Select All Annotations",
         &[],
@@ -1423,14 +1152,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         None,
         "{on?: bool (default: toggle), sizes?: [points, 4 to 1000] (at most 32), useOpticalSize?: bool} show the Text Preview as a waterfall: the Edit View tab's text, or Font View's selection while Font View shows, once per size. With useOpticalSize, each line draws in the master whose optical-size axis value lies nearest the line's size",
     ),
-    window(
-        "view.showHints",
-        "Show Hints",
-        &["View"],
-        None,
-        "{on?: bool} draw the edited layer's PostScript hints (bars, number badges, and the markers the Select tool drags); TrueType hints are not affected (omitted: toggle)",
-    )
-    .switch("hints", false),
     window(
         "hint.ps.selectNextHint",
         "Select Next Hint",
@@ -1734,30 +1455,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         None,
         "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers",
     ),
-    window(
-        "view.showMasterCompatibility",
-        "Show Master Compatibility",
-        &["View"],
-        Some("Cmd+Ctrl+Alt+N"),
-        "{on?: bool} draw every master, intermediate and alternate layer of the edited glyph beside it: shapes tinted by their index, lines joining start nodes, component centres, anchors and selected points across the layers, segments green (compatible), yellow (turning more than 20°) or red (incompatible) (omitted: toggle)",
-    )
-    .switch("masterCompatibility", false),
-    window(
-        "edit.keepLayerSelectionInSync",
-        "Keep Layer Selection in Sync",
-        &["Edit"],
-        None,
-        "{on?: bool} while on, editing another master or intermediate layer of a compatible glyph, or another layer of the same alternate set, keeps the selected nodes, shapes and anchors, matched by index (omitted: toggle)",
-    )
-    .switch("keepLayerSelectionInSync", false),
-    window(
-        "edit.toggleMatchWhenEditing",
-        "Match When Editing",
-        &["Edit"],
-        None,
-        "{on?: bool} while on, inserting and deleting nodes, setting a start node and reversing contours in the window also edit every compatible layer of the glyph, in the same undo step (the `matchLayers` parameter of those commands); layers that differ are left alone and named in the status line (omitted: toggle)",
-    )
-    .switch("matchWhenEditing", false),
     window(
         "editView.toggleFeature",
         "Toggle Feature",
@@ -2069,14 +1766,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{} the Transformations panel's settings → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
-    )
-    .query(),
-    window(
-        "view.getDisplayOptions",
-        "Get Display Options",
-        &[],
-        None,
-        "{} every display toggle of the View menu, the showing tab, the zoom, the canvas centre, whether the Palette shows, the writing direction, the active preview features and guideOpacity: {metricLines, zones, localGuides, globalGuides, hintBands} (0 to 100 each)",
     )
     .query(),
     window(

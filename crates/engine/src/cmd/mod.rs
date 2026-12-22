@@ -300,6 +300,7 @@ mod tt_program_text;
 mod ttvm;
 mod url;
 mod view_export;
+mod view_switches;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -346,6 +347,15 @@ pub struct CommandSpec {
     pub writes_files: bool,
 }
 
+/// An on/off switch of the session, as `commands.list` names it.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SwitchInfo {
+    /// Its name in `view.getDisplayOptions`.
+    pub key: &'static str,
+    /// Whether it is on in a new session.
+    pub default: bool,
+}
+
 /// What `commands.list` and the control channel return for a command.
 #[derive(Clone, Debug, Serialize)]
 pub struct CommandInfo {
@@ -355,6 +365,9 @@ pub struct CommandInfo {
     pub shortcut: Option<&'static str>,
     pub params: &'static str,
     pub query: bool,
+    /// The on/off switch the command flips, one of the session's view switches: its key and its state in a new session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub switch: Option<SwitchInfo>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pub targets: Vec<TargetKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -423,6 +436,8 @@ impl CommandSpec {
             shortcut: self.shortcut,
             params: self.params,
             query: !self.journal,
+            switch: crate::view_state::switch_key(self.id)
+                .and_then(|key| crate::view_state::ViewSwitches::default().get(key).map(|default| SwitchInfo { key, default })),
             targets: self.targets.to_vec(),
             when: self.when,
             context: self.context.to_vec(),
@@ -720,6 +735,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     attach_cap::specs,
     component_describe::specs,
     layer_display::specs,
+    view_switches::specs,
     glyph_artwork::specs,
     glyph_outlines::specs,
     display_aids::specs,

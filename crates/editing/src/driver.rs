@@ -25,6 +25,7 @@
 use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::shortcuts::{self, Chord, Custom, Place};
+use glyphcraft_engine::view_state::ViewSwitches;
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::handles::Handles;
@@ -184,7 +185,7 @@ impl ToolSession {
         Self {
             toolbox,
             edit: EditTarget::default(),
-            scene_options: SceneOptions { background: true, guides: true, extra_nodes: false },
+            scene_options: SceneOptions::of(&ViewSwitches::default()),
             options: Options::default(),
             kept: KeptSelection::default(),
             smart: SmartCache::default(),
@@ -236,6 +237,13 @@ impl ToolSession {
     /// Brings the selection and the gesture in line with `session`: a gesture ends when the edit target changes or
     /// the interaction it began ended elsewhere (an undo), and addresses an edit removed leave the selection.
     pub fn sync(&mut self, session: &mut Session) {
+        let hints_shown = self.options.show_hints;
+        self.options.follow(session.view_switches());
+        if hints_shown && !self.options.show_hints {
+            // Hidden hints cannot be acted on.
+            self.kept.selection.hints.clear();
+        }
+        self.scene_options = SceneOptions::of(session.view_switches());
         if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();

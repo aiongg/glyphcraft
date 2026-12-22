@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Tool Pointer",
             [],
             None,
-            "{tab?: id (default \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (default false: whether the measurement line shows), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while `measurementLine` is set, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
+            "{tab?: id (default \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (whether the measurement line shows; default: whether Show Measurement Line is on), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while the line shows, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
             has_doc,
             pointer
         ),
@@ -101,7 +101,7 @@ fn pointer(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`events` holds at most {MAX_EVENTS} events")));
     }
     let events: Vec<Event> = list.iter().enumerate().map(|(i, e)| event(&p, i, e)).collect::<Result<_>>()?;
-    let measurement_line = p.bool_or("measurementLine", false)?;
+    let measurement_line = p.bool_or("measurementLine", s.view_switches().measurement_line)?;
     let laid = lay_out_tab(s, &p, &tab)?;
     let mut session = laid.session.clone();
     let mut leave = false;

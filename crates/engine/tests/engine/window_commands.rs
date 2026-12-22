@@ -89,7 +89,7 @@ fn ids_are_unique_and_never_the_engines() {
     }
 }
 
-/// The table's switches are those `commands.availability` names; the engine holds the state of the others.
+/// The table's switches are those `commands.availability` names without a state; the session holds the others'.
 #[test]
 fn the_switches_are_the_menu_switches() {
     let mut s = Session::with_document();
@@ -115,9 +115,8 @@ fn the_menu_bar_lists_window_commands_only_when_asked() {
         assert_eq!((&r["host"], &r["enabled"], &r["path"], &r["label"]), (&json!(true), &json!(true), &json!(c.menu), &json!(c.label)));
         assert_eq!(r.get("checked").is_some(), c.switch.is_some(), "{r}");
     }
-    let own: Vec<Value> = all_rows(&bar).into_iter().filter(|r| r.get("host").is_none() && r["command"] != "path.togglePowerNudge").collect();
-    let before: Vec<Value> = all_rows(&plain).into_iter().filter(|r| r["command"] != "path.togglePowerNudge").collect();
-    assert_eq!(own, before, "the engine's rows stay as they are, in their order");
+    let own: Vec<Value> = all_rows(&bar).into_iter().filter(|r| r.get("host").is_none()).collect();
+    assert_eq!(own, all_rows(&plain), "the engine's rows stay as they are, in their order");
 
     // The window's rows follow the engine's, and the documents end the Window menu.
     let file = menu_rows(&bar, "File");
@@ -131,23 +130,30 @@ fn the_menu_bar_lists_window_commands_only_when_asked() {
     assert!(!all_rows(&bar).iter().any(|r| r["command"] == "view.reopenLastClosedTab"));
 }
 
+/// The window's own switches are as the host says; the session's rows show its state, window or not.
 #[test]
 fn switch_rows_are_checked_as_the_host_says_or_as_in_a_new_window() {
     let mut s = Session::with_document();
     let bar = query(&mut s, "menus.bar", json!({"window": true}));
-    assert_eq!((&row(&bar, "view.showNodes")["checked"], &row(&bar, "view.showBoundingBox")["checked"]), (&json!(true), &json!(false)));
-    assert_eq!(row(&bar, "path.togglePowerNudge")["checked"], false);
+    assert_eq!((&row(&bar, "window.palette")["checked"], &row(&bar, "window.previewPanel")["checked"]), (&json!(true), &json!(false)));
+    assert_eq!((&row(&bar, "view.showNodes")["checked"], &row(&bar, "path.togglePowerNudge")["checked"]), (&json!(true), &json!(false)));
 
     s.execute("path.togglePowerNudge", &json!({})).unwrap();
-    let bar = query(&mut s, "menus.bar", json!({"window": true, "switches": {"nodes": false, "boundingBox": true}}));
-    // One switch, two rows.
-    assert_eq!((&row(&bar, "view.showNodes")["checked"], &row(&bar, "view.showNodesInForeground")["checked"]), (&json!(false), &json!(false)));
-    assert_eq!((&row(&bar, "view.showBoundingBox")["checked"], &row(&bar, "view.showMetrics")["checked"]), (&json!(true), &json!(true)));
-    assert_eq!(row(&bar, "path.togglePowerNudge")["checked"], true, "a setting the engine holds");
+    s.execute("view.showNodes", &json!({})).unwrap();
+    let bar = query(&mut s, "menus.bar", json!({"window": true, "switches": {"palette": false, "previewPanel": true}}));
+    assert_eq!((&row(&bar, "window.palette")["checked"], &row(&bar, "window.previewPanel")["checked"]), (&json!(false), &json!(true)));
+    let plain = query(&mut s, "menus.bar", json!({}));
+    for bar in [&bar, &plain] {
+        // One switch, two rows.
+        assert_eq!((&row(bar, "view.showNodes")["checked"], &row(bar, "view.showNodesInForeground")["checked"]), (&json!(false), &json!(false)));
+        assert_eq!(row(bar, "path.togglePowerNudge")["checked"], true);
+    }
 
-    for bad in [json!({"nods": false}), json!({"nodes": 1}), json!(["nodes"])] {
+    for bad in [json!({"pallete": false}), json!({"palette": 1}), json!(["palette"])] {
         assert!(s.query("menus.bar", &json!({"window": true, "switches": bad})).is_err(), "{bad}");
     }
+    let held = s.query("menus.bar", &json!({"window": true, "switches": {"nodes": false}})).unwrap_err().to_string();
+    assert!(held.contains("held by the session"), "{held}");
 }
 
 #[test]
@@ -225,7 +231,9 @@ fn commands_list_gives_the_table_for_a_host() {
     let host = list(&mut s, json!({"host": true}));
     assert_eq!(host.len(), WINDOW_COMMANDS.len());
     let entry = |id: &str| host.iter().find(|c| c["id"] == id).unwrap().clone();
-    assert_eq!(entry("view.showNodes")["switch"], json!({"key": "nodes", "default": true}));
+    assert_eq!(entry("window.palette")["switch"], json!({"key": "palette", "default": true}));
+    let own = list(&mut s, json!({"pattern": "view.showBoundingBox"}));
+    assert_eq!((&own[0]["switch"], own[0].get("host")), (&json!({"key": "boundingBox", "default": false}), None));
     assert_eq!(entry("view.closeTab")["alternate"], "view.reopenLastClosedTab");
     assert_eq!(
         (&entry("hint.tt.toggleDirection")["when"], &entry("hint.tt.toggleDirection")["fixed"]),

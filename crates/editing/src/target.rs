@@ -2,6 +2,7 @@
 
 use glyphcraft_engine::model::glyphdata::GlyphData;
 use glyphcraft_engine::model::{Font, Layer, LayerSide, Master};
+use glyphcraft_engine::view_state::ViewSwitches;
 use glyphcraft_tools::Scene;
 use glyphcraft_tools::extra_nodes::{MAX_CROSSING_POINT_WORK, extra_nodes_within};
 
@@ -31,6 +32,13 @@ pub struct SceneOptions {
     pub guides: bool,
     /// Extra nodes (where paths cross) show and can be selected.
     pub extra_nodes: bool,
+}
+
+impl SceneOptions {
+    /// The scene as the session's view switches show it.
+    pub fn of(switches: &ViewSwitches) -> Self {
+        Self { background: switches.background, guides: switches.guides, extra_nodes: switches.extra_nodes }
+    }
 }
 
 /// What a selection belongs to: an [`EditTarget`] resolved against a font.
