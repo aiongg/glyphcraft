@@ -318,7 +318,7 @@ fn glyph_layers(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
             continue;
         }
         intermediate_layers(ds, g, out);
-        alternate_sets(ds, g, out);
+        alternate_sets(font, ds, g, out);
     }
 }
 
@@ -382,8 +382,9 @@ struct Set<'a> {
     layers: Vec<String>,
 }
 
-/// The alternate sets that lack a layer under a master the glyph draws.
-fn alternate_sets(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
+/// The alternate sets that lack a layer under a master the glyph draws. Masters at other values of
+/// a discrete axis than every layer of the set have no part in it.
+fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
     let mut sets: Vec<Set<'_>> = Vec::new();
     for layer in g.layers.iter().filter(|l| has_range(l) && (l.is_master_layer() || is_outline_layer(l))) {
         if is_inactive(layer) || ds.master(&layer.master).is_none() {
@@ -409,7 +410,10 @@ fn alternate_sets(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
         if out.len() >= MAX_PROBLEMS {
             return;
         }
-        let missing: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some() && !set.masters.contains(&m.id.as_str())).collect();
+        let drawn: Vec<&Location> = ds.masters().iter().filter(|m| set.masters.contains(&m.id.as_str())).map(|m| &m.location).collect();
+        let takes_part = |at: &Location| drawn.is_empty() || drawn.iter().any(|d| crate::regions::same_sub_space(font, &d.0, &at.0));
+        let missing: Vec<_> =
+            ds.masters().iter().filter(|m| g.layer(&m.id).is_some() && !set.masters.contains(&m.id.as_str()) && takes_part(&m.location)).collect();
         if missing.is_empty() {
             continue;
         }
@@ -528,6 +532,26 @@ mod tests {
         assert_eq!((found[0].masters.as_slice(), found[0].layers.as_slice()), ([1].as_slice(), ["alt0".to_string()].as_slice()));
         g.layers.push(alternate("m1", "alt1"));
         set(&mut f, &g);
+
+        // The masters at another value of a discrete axis have no part in the set.
+        let mut split = f.clone();
+        Arc::make_mut(&mut split.axes).push(glyphcraft_model::Axis {
+            name: "Italic".into(),
+            tag: "ital".into(),
+            values: vec![0.0, 1.0],
+            ..Default::default()
+        });
+        for m in Arc::make_mut(&mut split.masters) {
+            m.location.push(0.0);
+        }
+        let mut italic = split.masters[0].clone();
+        (italic.id, italic.name, italic.location) = ("it".into(), "Italic".into(), vec![100.0, 1.0]);
+        Arc::make_mut(&mut split.masters).push(italic);
+        let mut with_italic = g.clone();
+        with_italic.layers.push(Layer::new("it", 500.0));
+        with_italic.layers[5].id = "it".into();
+        set(&mut split, &with_italic);
+        assert!(!codes(&split).contains(&ALTERNATE_SET_INCOMPLETE), "{:?}", problems(&split));
 
         Arc::make_mut(&mut f.instances)[1].location = vec![400.0];
         let found = problems(&f);
