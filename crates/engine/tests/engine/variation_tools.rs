@@ -378,7 +378,7 @@ fn special_layers_of_merged_fonts_follow_the_new_axes() {
         l
     };
     let mut drawn = layer("drawn", &[None, Some(600.0)], &[]);
-    let mut part = Component::new(".notdef");
+    let mut part = Component::new(".notdef", 0.0, 0.0);
     part.set_location(&BTreeMap::from([("wdth".to_string(), 75.0), ("wght".to_string(), 600.0)]));
     drawn.shapes.push(Shape::Component(part));
     light.glyph_mut("I").unwrap().layers.extend([
