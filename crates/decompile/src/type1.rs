@@ -261,8 +261,11 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
         return Err(bad(format!("the font is {} bytes; the limit is {MAX_PS_BYTES}", bytes.len())));
     }
     let (clear, encrypted, plain) = if bytes.starts_with(&[0x80, 0x01]) {
-        let (c, e) = pfb_parts(bytes)?;
-        (c, e, false)
+        match pfb_parts(bytes)? {
+            (c, Some(e)) => (c, Some(e), false),
+            // Every segment is text: the encrypted part is hexadecimal, as in a PFA file.
+            (c, None) => pfa_parts(&c)?,
+        }
     } else {
         pfa_parts(bytes)?
     };
@@ -275,7 +278,7 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
     let (encoding, weights) = parse_clear(&clear, &mut font);
     // A font without an encrypted part keeps its private dictionary in the clear.
     let private_text: &[u8] = if private.is_empty() { &clear } else { &private };
-    let (subrs, charstrings) = parse_private(private_text, &mut font, len_iv)?;
+    let (subrs, charstrings) = parse_private(private_text, &mut font, len_iv, warnings)?;
     if charstrings.is_empty() {
         return Err(bad("the Type 1 font has no CharStrings"));
     }
@@ -367,7 +370,7 @@ type PfaParts = (Vec<u8>, Option<Vec<u8>>, bool);
 /// The clear text and the private part of a PFA file: hex after `eexec`, or binary, or (the
 /// `true` of the third value) the plain text `detype1` writes, which needs no decryption.
 fn pfa_parts(bytes: &[u8]) -> Result<PfaParts, DecompileError> {
-    let Some(at) = find(bytes, b"eexec") else {
+    let Some(at) = find_eexec(bytes) else {
         return Ok((bytes.to_vec(), None, false));
     };
     let clear = bytes.get(..at + 5).unwrap_or_default().to_vec();
@@ -407,6 +410,21 @@ fn is_plain_private(rest: &[u8]) -> bool {
     let head = rest.get(..rest.len().min(512)).unwrap_or_default();
     let text_end = head.iter().position(|&b| !(b.is_ascii_graphic() || is_space(b))).unwrap_or(head.len());
     text_end >= head.len().min(64) && find(head, b"/Private").is_some()
+}
+
+/// Where the `eexec` operator stands: after `currentfile`, or else the first `eexec`. The word can
+/// come earlier, in a comment or a notice.
+fn find_eexec(bytes: &[u8]) -> Option<usize> {
+    let word = b"eexec";
+    let mut first = None;
+    for (at, _) in bytes.windows(word.len()).enumerate().filter(|(_, w)| *w == word.as_slice()) {
+        let before = bytes.get(..at).unwrap_or_default().trim_ascii_end();
+        if before.len() < at && before.ends_with(b"currentfile") {
+            return Some(at);
+        }
+        first = first.or(Some(at));
+    }
+    first
 }
 
 fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
@@ -821,7 +839,12 @@ type Charstrings = Vec<(String, Vec<u8>)>;
 
 /// The Subrs array: one charstring per index, `None` where the font leaves a gap.
 type Subrs = Vec<Option<Vec<u8>>>;
-fn parse_private(text: &[u8], font: &mut PsFont, forced_len_iv: Option<i64>) -> Result<(Subrs, Charstrings), DecompileError> {
+fn parse_private(
+    text: &[u8],
+    font: &mut PsFont,
+    forced_len_iv: Option<i64>,
+    warnings: &mut Vec<String>,
+) -> Result<(Subrs, Charstrings), DecompileError> {
     let mut lx = Lexer::new(text);
     let mut len_iv: i64 = forced_len_iv.unwrap_or(4);
     let mut subrs = Vec::new();
@@ -847,7 +870,15 @@ fn parse_private(text: &[u8], font: &mut PsFont, forced_len_iv: Option<i64>) -> 
             b"lenIV" if forced_len_iv.is_none() => len_iv = lx.number(None).map_or(4, |v| v as i64).clamp(-1, 64),
             b"Subrs" if subrs.is_empty() => subrs = read_subrs(&mut lx, len_iv),
             b"CharStrings" => {
-                charstrings = read_charstrings(&mut lx, len_iv);
+                let (read, whole) = read_charstrings(&mut lx, len_iv);
+                // A synthetic font names /CharStrings before it defines the dictionary.
+                if read.is_empty() {
+                    continue;
+                }
+                charstrings = read;
+                if !whole {
+                    warnings.push(format!("the CharStrings dictionary breaks off after {} glyphs; the rest were not read", charstrings.len()));
+                }
                 break;
             }
             _ => {}
@@ -885,8 +916,18 @@ fn cs_body(lx: &mut Lexer, len: CsLen, len_iv: i64) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether `t` can be the procedure that reads the charstring. Fonts define it in their Private
+/// dictionary, most as `RD` or `-|`, but the name is theirs to choose.
 fn is_rd(t: &Tok) -> bool {
-    matches!(t, Tok::Word(b"RD" | b"-|"))
+    matches!(t, Tok::Word(_))
+}
+
+/// Reads past the procedure that stores the charstring just read (`NP`, `|`, `ND`, `|-` or the
+/// font's own name for it).
+fn skip_store(lx: &mut Lexer) {
+    if matches!(lx.peek(), Some(Tok::Word(w)) if !matches!(w, b"dup" | b"end")) {
+        lx.next();
+    }
 }
 
 fn is_trailer(t: &Tok) -> bool {
@@ -918,6 +959,7 @@ fn read_subrs(lx: &mut Lexer, len_iv: i64) -> Vec<Option<Vec<u8>>> {
             break;
         }
         let Some(data) = cs_body(lx, len, len_iv) else { break };
+        skip_store(lx);
         if index >= 0.0
             && let Some(slot) = subrs.get_mut(index as usize)
         {
@@ -927,7 +969,8 @@ fn read_subrs(lx: &mut Lexer, len_iv: i64) -> Vec<Option<Vec<u8>>> {
     subrs
 }
 
-fn read_charstrings(lx: &mut Lexer, len_iv: i64) -> Charstrings {
+/// The glyphs of the CharStrings dictionary, and whether it was read to its end.
+fn read_charstrings(lx: &mut Lexer, len_iv: i64) -> (Charstrings, bool) {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     while let Some(t) = lx.peek() {
@@ -940,23 +983,24 @@ fn read_charstrings(lx: &mut Lexer, len_iv: i64) -> Charstrings {
             }
             Tok::Name(name) => {
                 lx.next();
-                let Some(len) = cs_len(lx.next()) else { break };
+                let Some(len) = cs_len(lx.next()) else { return (out, false) };
                 if !lx.next().is_some_and(|t| is_rd(&t)) {
-                    break;
+                    return (out, false);
                 }
-                let Some(data) = cs_body(lx, len, len_iv) else { break };
+                let Some(data) = cs_body(lx, len, len_iv) else { return (out, false) };
+                skip_store(lx);
                 if out.len() >= MAX_GLYPHS {
-                    break;
+                    return (out, false);
                 }
                 let name = latin1(name);
                 if seen.insert(name.clone()) {
                     out.push((name, data));
                 }
             }
-            _ => break,
+            t => return (out, matches!(t, Tok::Word(_))),
         }
     }
-    out
+    (out, false)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1996,5 +2040,54 @@ mod tests {
         assert_eq!(moved("5 3 2 24 callothersubr 3 1 25 callothersubr pop 4 1 19 callothersubr 5 1 25 callothersubr pop"), to(5.0, 0.5));
         // 1 when 3 <= 4, else 2.
         assert_eq!(moved("1 2 3 4 4 27 callothersubr pop 1 2 4 3 4 27 callothersubr pop"), to(1.0, 2.0));
+    }
+
+    /// [`text_font`] with `intro` before its CharStrings.
+    fn two_glyphs(intro: &str) -> String {
+        let a = "0 600 hsbw 10 20 rmoveto 100 0 rlineto endchar";
+        text_font("", intro, &[(".notdef", "0 500 hsbw endchar"), ("A", a)])
+    }
+
+    #[test]
+    fn the_charstring_procedures_may_have_any_name() {
+        let text = two_glyphs("/Subrs 1 array\ndup 0 ## RD { return } NP\nND")
+            .replace("RD {", "get-cs {")
+            .replace("} NP", "} put-sub")
+            .replace("} ND", "} put-cs");
+        let (ps, warnings) = read_text(&text);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(ps, read_text(&two_glyphs("")).0);
+        assert_eq!(ps.glyphs.len(), 2);
+    }
+
+    #[test]
+    fn a_reference_to_charstrings_before_the_dictionary_is_passed_over() {
+        let (ps, warnings) = read_text(&two_glyphs("/Base findfont dup /CharStrings get pop"));
+        assert_eq!((ps.glyphs.len(), warnings), (2, Vec::new()));
+    }
+
+    #[test]
+    fn a_charstrings_dictionary_that_breaks_off_is_reported() {
+        let text = two_glyphs("");
+        let (ps, warnings) = read_text(text.split("100 0 rlineto").next().unwrap());
+        assert_eq!(ps.glyphs.len(), 1);
+        assert!(warnings.iter().any(|w| w.contains("breaks off after 1 glyphs")), "{warnings:?}");
+    }
+
+    #[test]
+    fn the_word_eexec_in_a_comment_does_not_end_the_clear_text() {
+        let text = two_glyphs("");
+        let commented = text.replace("/FontName", "% The private part follows eexec below.\n/FontName");
+        assert_eq!(read_text(&commented).0, read_text(&text).0);
+    }
+
+    #[test]
+    fn a_pfb_file_of_text_segments_reads() {
+        let text = two_glyphs("");
+        let (clear, rest) = text.split_at(text.find("dup\n/Private").unwrap());
+        let segment = |data: &str| [&[0x80, 1][..], &(data.len() as u32).to_le_bytes()[..], data.as_bytes()].concat();
+        let pfb = [segment(clear), segment(rest), vec![0x80, 3]].concat();
+        let ps = read_type1(&pfb, &mut Vec::new()).unwrap();
+        assert_eq!(ps, read_text(&text).0);
     }
 }
