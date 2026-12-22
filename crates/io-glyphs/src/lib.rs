@@ -404,6 +404,7 @@ fn take_font_info(d: &mut Dict) -> Result<FontInfo> {
         date: take_plain_string(d, "date"),
         user_data: info::take_user_data(d),
         style_map_stated: None,
+        location_labels: Vec::new(),
     })
 }
 

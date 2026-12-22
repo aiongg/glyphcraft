@@ -2185,6 +2185,37 @@ guesses = [
   "OK keeps all edits made while the dialog was open as one undo step and Cancel restores the font as it was; one undo step is our choice, and undoing after OK in the reference app would settle it.",
 ]
 
+[[command]]
+id = "font.statLabels.list"
+label = "List STAT Location Labels"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: the names for combinations of axis values, each with its location in user values, the elidable and older-sibling flags and its translations. Written as STAT axis value format 4 and as a designspace's labels."
+ref = "fontTools designspaceLib location labels, varLib.stat"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.statLabels.set"
+label = "Set STAT Location Label"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name, newName?, location?: {tag: value}, elidable?: bool, olderSibling?: bool, names?: {language: name}, remove?: bool}"
+area = "interpolation"
+milestone = "M9"
+summary = "Adds, changes, renames or removes a name for a combination of axis values. A location lists user values inside each axis's range; an axis left out sits at its default. Removing an axis takes the labels that sit away from its default with it, and a new tag replaces the old one in every label."
+ref = "fontTools designspaceLib location labels, varLib.stat"
+status = "inferred"
+own = true
+guesses = [
+  "The reference app has no list of names for combinations of axis values, so a .glyphs file keeps them in the org.glyphcraft.locationLabels user data key; saving a variable font in the reference app and reading its STAT settles whether it makes any.",
+]
+
 [[panel]]
 id = "dialog.generateInstances"
 label = "Generate Instances"
