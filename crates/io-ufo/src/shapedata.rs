@@ -10,9 +10,10 @@
 //! | `com.glyphcraft.component` | `orientation`, `masterId`, `attributes` (the form of [`crate::pathkeys`]), `more`, `userData`; in a background also `alignment`, `anchor`, `locked`, `smartValues` |
 //! | `com.glyphcraft.anchor` | `locked`, `orientation` |
 //!
-//! An object gets an identifier only when it has something to keep and none of its own. The
-//! identifier is derived from the glyph's name and the object's place, and is taken off again on
-//! reading while it still matches.
+//! An object gets an identifier only when it has something to keep and none of its own that the file
+//! can have: one that is not valid, or that another object of the glyph has, is not written
+//! ([`Ids`]). The identifier is derived from the glyph's name and the object's place, and is taken
+//! off again on reading while it still matches.
 //!
 //! A GLIF holds one image, behind the outline, so images placed among the shapes are in the GLIF
 //! lib key [`IMAGE_SHAPES`]: `count`, how many contours and components there are, and `images`, a
@@ -23,16 +24,17 @@
 //! On reading, data whose object is gone, or that no longer agrees with it, is dropped with a
 //! warning; an entry that does not read stays in the lib with a warning.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{Alignment, Component, Family, Font, Image, Layer, NodeKind, Orientation, Shape, ShapeAttrs, SmartValue, UserData};
-use glyphcraft_plist::{Dict, Num, Str, Value};
+use glyphcraft_plist::{Dict, Num, Value};
 
 use crate::glyphkeys::{self, Glif, Written, array, dict, int, number, string};
 use crate::libkeys::sorted_keys;
 use crate::pathkeys;
 use crate::shapekeys::{OBJECT_LIBS, alignment_number, alignment_of, derived_id, is_contour};
+use crate::valid;
 
 pub(crate) const NODE: &str = "com.glyphcraft.node";
 pub(crate) const PATH: &str = "com.glyphcraft.path";
@@ -55,16 +57,104 @@ enum At {
     Anchor(usize),
 }
 
+const PATH_NAME: &str = "\0path";
+const COMPONENT_NAME: &str = "\0component";
+
+fn node_name(node: usize) -> String {
+    format!("\0node{node}")
+}
+
 fn node_id(glyph: &str, contour: usize, node: usize) -> String {
-    derived_id(glyph, contour, &format!("\0node{node}"))
+    derived_id(glyph, contour, &node_name(node))
 }
 
 fn path_id(glyph: &str, contour: usize) -> String {
-    derived_id(glyph, contour, "\0path")
+    derived_id(glyph, contour, PATH_NAME)
 }
 
 fn component_id(glyph: &str, component: usize) -> String {
-    derived_id(glyph, component, "\0component")
+    derived_id(glyph, component, COMPONENT_NAME)
+}
+
+/// An object of a layer by its place among the shapes or the anchors.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Slot {
+    Guide,
+    /// A shape, or with the second number a node of it.
+    Shape(usize, Option<usize>),
+    Anchor(usize),
+}
+
+/// The identifiers of a layer's objects as its GLIF has them. The writer takes off one that is not
+/// valid, or that an object written before has, as copied objects may: data kept under it would be
+/// lost, or go to the other object.
+pub(crate) struct Ids {
+    owners: HashMap<String, Slot>,
+    made: BTreeMap<Slot, String>,
+}
+
+impl Ids {
+    /// `paths_first`: the contours are written before the components.
+    pub(crate) fn of(l: &Layer, paths_first: bool) -> Self {
+        let mut owners: HashMap<String, Slot> = HashMap::new();
+        let mut take = |id: Option<&String>, slot: Slot| {
+            if let Some(id) = id.filter(|i| valid::identifier(i)) {
+                owners.entry(id.clone()).or_insert(slot);
+            }
+        };
+        // In the order the writer has them.
+        l.info.guides.iter().for_each(|g| take(g.identifier.as_ref(), Slot::Guide));
+        let passes: &[Option<bool>] = if paths_first { &[Some(false), Some(true)] } else { &[None] };
+        for components in passes {
+            for (i, s) in l.shapes.iter().enumerate() {
+                if components.is_some_and(|c| c != matches!(s, Shape::Component(_))) {
+                    continue;
+                }
+                match s {
+                    Shape::Path(p) => {
+                        take(p.info.identifier.as_ref(), Slot::Shape(i, None));
+                        p.nodes.iter().enumerate().for_each(|(j, n)| take(n.info.identifier.as_ref(), Slot::Shape(i, Some(j))));
+                    }
+                    Shape::Component(c) => take(c.info.identifier.as_ref(), Slot::Shape(i, None)),
+                    _ => {}
+                }
+            }
+        }
+        l.anchors.iter().enumerate().for_each(|(k, a)| take(a.info.identifier.as_ref(), Slot::Anchor(k)));
+        Self { owners, made: BTreeMap::new() }
+    }
+
+    /// The identifier the object at `slot` is written with: its `own` when the file has it there,
+    /// else one derived from `glyph`, `index` and `name` that no object has.
+    pub(crate) fn id(&mut self, own: Option<&String>, slot: Slot, glyph: &str, index: usize, name: &str) -> String {
+        if let Some(id) = own.filter(|id| self.owners.get(*id) == Some(&slot)) {
+            return id.clone();
+        }
+        if let Some(id) = self.made.get(&slot) {
+            return id.clone();
+        }
+        let mut id = derived_id(glyph, index, name);
+        let mut n = 0usize;
+        // One derived earlier may have moved to another place with its object.
+        while self.owners.contains_key(&id) {
+            n += 1;
+            id = derived_id(glyph, index, &format!("{name}\0{n}"));
+        }
+        self.owners.insert(id.clone(), slot);
+        self.made.insert(slot, id.clone());
+        id
+    }
+
+    /// Notes the derived identifiers in `w`.
+    pub(crate) fn note(self, w: &mut Written) {
+        for (slot, id) in self.made {
+            match slot {
+                Slot::Guide => {}
+                Slot::Shape(shape, node) => w.shape_ids.push((shape, node, id)),
+                Slot::Anchor(k) => w.anchor_ids.push((k, id)),
+            }
+        }
+    }
 }
 
 fn orientation_name(o: Orientation) -> Option<&'static str> {
@@ -143,9 +233,9 @@ fn component_data(x: &Component, background: bool, glyphs_version: u32) -> Vec<(
     e
 }
 
-/// The object lib entries of a layer's shapes and anchors, as `(identifier, key, value)`, with
-/// the identifiers it gives noted in `w`.
-pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) -> Vec<(String, &'static str, Value)> {
+/// The object lib entries of a layer's shapes and anchors, as `(identifier, key, value)`, under
+/// the identifiers `ids` gives them.
+pub(crate) fn entries(c: &Glif<'_>, ids: &mut Ids) -> Vec<(String, &'static str, Value)> {
     let glyph = c.glyph.name.as_str();
     let version = c.font.source.glyphs_version.unwrap_or(3);
     let mut out = Vec::new();
@@ -170,11 +260,7 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) -> Vec<(String, &'static st
                     if e.is_empty() {
                         continue;
                     }
-                    let id = n.info.identifier.clone().unwrap_or_else(|| {
-                        let id = node_id(glyph, contour, node);
-                        w.shape_ids.push((shape, Some(node), id.clone()));
-                        id
-                    });
+                    let id = ids.id(n.info.identifier.as_ref(), Slot::Shape(shape, Some(node)), glyph, contour, &node_name(node));
                     out.push((id, NODE, dict(e)));
                 }
                 let mut e: Vec<(&str, Value)> = Vec::new();
@@ -185,22 +271,14 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) -> Vec<(String, &'static st
                     e.push(("more", v));
                 }
                 if !e.is_empty() {
-                    let id = p.info.identifier.clone().unwrap_or_else(|| {
-                        let id = path_id(glyph, contour);
-                        w.shape_ids.push((shape, None, id.clone()));
-                        id
-                    });
+                    let id = ids.id(p.info.identifier.as_ref(), Slot::Shape(shape, None), glyph, contour, PATH_NAME);
                     out.push((id, PATH, dict(e)));
                 }
             }
             Shape::Component(x) => {
                 let e = component_data(x, c.background, version);
                 if !e.is_empty() {
-                    let id = x.info.identifier.clone().unwrap_or_else(|| {
-                        let id = component_id(glyph, component);
-                        w.shape_ids.push((shape, None, id.clone()));
-                        id
-                    });
+                    let id = ids.id(x.info.identifier.as_ref(), Slot::Shape(shape, None), glyph, component, COMPONENT_NAME);
                     out.push((id, COMPONENT, dict(e)));
                 }
                 component += 1;
@@ -222,19 +300,13 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) -> Vec<(String, &'static st
         if e.is_empty() {
             continue;
         }
-        let id = a.info.identifier.clone().unwrap_or_else(|| {
-            let id = derived_id(glyph, k, &a.name);
-            if !w.anchor_ids.iter().any(|(i, _)| *i == k) {
-                w.anchor_ids.push((k, id.clone()));
-            }
-            id
-        });
+        let id = ids.id(a.info.identifier.as_ref(), Slot::Anchor(k), glyph, k, &a.name);
         out.push((id, ANCHOR, dict(e)));
     }
     out
 }
 
-/// Gives the shapes of `l` the identifiers [`entries`] made, by their place in the layer.
+/// Gives the shapes of `l` the identifiers [`Ids`] made, by their place in the layer.
 pub(crate) fn identify(l: &mut Layer, ids: &[(usize, Option<usize>, String)]) {
     for (shape, node, id) in ids {
         match (l.shapes.get_mut(*shape), node) {
@@ -498,7 +570,7 @@ fn identified(l: &Layer) -> HashMap<String, At> {
     out
 }
 
-/// Takes off the identifier of the object at `at` while it is the one [`entries`] derives.
+/// Takes off the identifier of the object at `at` while it is the one [`Ids`] derives first.
 fn unidentify(glyph: &str, l: &mut Layer, at: At, id: &str) {
     match at {
         At::Node { shape, contour, node } if id == node_id(glyph, contour, node) => {
@@ -557,7 +629,7 @@ impl Found {
 /// Moves GlyphCraft's keys of `libs` into the objects of `l`.
 fn take_objects(glyph: &str, l: &mut Layer, background: bool, libs: &mut Dict, found: &mut Found) {
     let objects = identified(l);
-    let mut emptied: Vec<Str> = Vec::new();
+    let mut emptied: HashSet<String> = HashSet::new();
     for (id, entry) in &mut libs.entries {
         let Value::Dict(entry) = entry else { continue };
         if !entry.entries.iter().any(|(k, _)| KEYS.contains(&k.as_str())) {
@@ -582,14 +654,14 @@ fn take_objects(glyph: &str, l: &mut Layer, background: bool, libs: &mut Dict, f
             taken == Taken::Unread
         });
         if entry.is_empty() {
-            emptied.push(id.clone());
+            emptied.insert(id.as_str().to_string());
             // An anchor's user data takes its identifier off with it.
             if let Some(at) = at {
                 unidentify(glyph, l, at, id.as_str());
             }
         }
     }
-    libs.entries.retain(|(id, _)| !emptied.iter().any(|x| x.as_str() == id.as_str()));
+    libs.entries.retain(|(id, _)| !emptied.contains(id.as_str()));
 }
 
 /// Takes GlyphCraft's object lib keys out of one lib dictionary.
