@@ -569,7 +569,7 @@ fn read_tables(font: &FontRef, basis: &Basis, info: &mut FontInfo) {
         }
     }
     if font.post().is_ok_and(|post| post.is_fixed_pitch() != 0) {
-        params.set("isFixedPitch", int(1));
+        params.set("postscriptIsFixedPitch", int(1));
     }
     if let Ok(head) = font.head() {
         set_int(params, "openTypeHeadLowestRecPPEM", i64::from(head.lowest_rec_ppem()), 6);

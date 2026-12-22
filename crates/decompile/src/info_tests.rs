@@ -189,7 +189,7 @@ fn table_values_come_back_as_parameters_and_write_back() {
     assert_eq!(opened.info.date.as_deref(), Some("2020-02-03 04:05:06 +0000"));
     assert!(opened.info.params.get("fsType").is_some_and(|v| v.as_array().is_some_and(|a| a.items.is_empty())));
     // The values the export would compute anyway stay unset.
-    for name in ["typoAscender", "hheaAscender", "hheaDescender", "openTypeHeadFlags", "unicodeRanges", "codePageRanges", "isFixedPitch"] {
+    for name in ["typoAscender", "hheaAscender", "hheaDescender", "openTypeHeadFlags", "unicodeRanges", "codePageRanges", "postscriptIsFixedPitch"] {
         assert!(opened.info.params.get(name).is_none(), "{name} is a default");
     }
 

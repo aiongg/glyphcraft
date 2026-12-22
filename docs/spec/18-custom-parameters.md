@@ -792,7 +792,8 @@ Behaviour left unclear
   `cmap` only? **Guess** on the row: unencoded positional and ligature forms get Unicode's
   presentation-form code points; cmap only. § 8 check 40.
 - `isFixedPitch`: are widths really forced to the space width at export, and what is the
-  `.monospace` number in the master settings? **Open for M2's row.**
+  `.monospace` number in the master settings? **Decided:** yes, the master's number value of that name,
+  else the width of `space` (guesses on the row).
 - `Preview Descender`: default given as winAscent, which reads as a misprint. GlyphCraft uses
   winDescent (as a distance below the baseline), departing from the handbook's words. **Settled
   by M5.**

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_features::evaluate::PairEvaluator;
 use glyphcraft_model::plist::{Array, Number, Value};
-use glyphcraft_model::{Component, Font, NodeKind, Param, Path, Shape, Snippet};
+use glyphcraft_model::{Component, Font, NodeKind, NumberDef, Param, Path, Shape, Snippet, SourceFormat};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -651,4 +651,44 @@ fn a_morx_prefix_is_left_out_with_a_warning_and_the_aat_parameters_warn() {
     set(&mut f, "Export AAT", Value::Number(Number::int(1)));
     let out = compile(&f);
     assert_eq!(about(&out, "`Export AAT` was not applied"), 1, "{:?}", out.warnings);
+}
+
+/// The advances of `names` in `out`.
+fn advances(out: &Compiled, names: &[&str]) -> Vec<f32> {
+    names.iter().map(|n| advance(out, n).unwrap()).collect()
+}
+
+#[test]
+fn is_fixed_pitch_gives_every_glyph_the_space_width_or_the_monospace_number() {
+    let mut f = font();
+    f.source.format = SourceFormat::Glyphs;
+    f.glyph_mut("space").unwrap().layers[0].width = 512.0;
+    let names = [".notdef", "space", "A", "a", "acutecomb", "Aacute", "B.alt"];
+    set(&mut f, "isFixedPitch", Value::Number(Number::int(1)));
+    let out = compile(&f);
+    assert_eq!(advances(&out, &names), [512.0; 7], "{:?}", out.warnings);
+    assert_eq!(x_min(&out, "A"), Some(60.0), "outlines stay");
+
+    Arc::make_mut(&mut f.numbers).push(NumberDef { name: ".monospace".into(), ..Default::default() });
+    Arc::make_mut(&mut f.masters)[0].number_values = vec![640.0];
+    assert_eq!(advances(&compile(&f), &names), [640.0; 7]);
+
+    // A number that is not above 0 does not count.
+    Arc::make_mut(&mut f.masters)[0].number_values = vec![0.0];
+    assert_eq!(advances(&compile(&f), &names), [512.0; 7]);
+}
+
+#[test]
+fn a_ufo_source_and_the_long_spelling_keep_their_advances() {
+    for (format, name) in [(SourceFormat::Ufo, "isFixedPitch"), (SourceFormat::Glyphs, "postscriptIsFixedPitch")] {
+        let mut f = font();
+        f.source.format = format;
+        f.glyph_mut("space").unwrap().layers[0].width = 512.0;
+        f.glyph_mut("A.alt").unwrap().export = true;
+        set(&mut f, name, Value::Number(Number::int(1)));
+        let out = compile(&f);
+        assert_eq!(advance(&out, "A.alt"), Some(600.0), "{name}");
+        let built = FontRef::new(&out.bytes).unwrap();
+        assert_ne!(built.post().unwrap().is_fixed_pitch(), 0, "{name}");
+    }
 }
