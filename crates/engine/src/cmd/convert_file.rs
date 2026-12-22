@@ -995,7 +995,10 @@ fn ufo(font: &SfntFont, mut steps: PrepareOptions) -> Result<Converted> {
     let bytes = glyphcraft_tables::write(&font, &WriteOptions::default())?;
     let decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
     left_behind.extend(decompiled.warnings);
-    let files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
+    let mut files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
+    let (strikes, partly) = crate::io::ufo_strikes::files(&decompiled.font);
+    files.extend(strikes);
+    left_behind.extend(partly);
     Ok(Converted { glyphs: decompiled.font.glyphs.len(), output: Output::Folder(files), left_behind, warnings: Vec::new() })
 }
 

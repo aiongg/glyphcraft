@@ -782,7 +782,7 @@ fn file_base(font: &Font) -> String {
 }
 
 /// A strike as the bitmap writers take it.
-fn to_bitmap_font(font: &Font, strike: &BitmapStrike) -> BitmapFont {
+pub(crate) fn to_bitmap_font(font: &Font, strike: &BitmapStrike) -> BitmapFont {
     let [x, y] = strike.resolution;
     let resolution = (if x == 0 { DEFAULT_DPI } else { x }, if y == 0 { DEFAULT_DPI } else { y });
     let point_size = if strike.point_size > 0.0 { strike.point_size } else { f64::from(strike.ppem) * 72.0 / f64::from(resolution.1.max(1)) };
