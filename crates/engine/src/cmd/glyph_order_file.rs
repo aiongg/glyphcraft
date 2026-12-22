@@ -260,7 +260,7 @@ fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::
     use crate::io::SaveFormat;
     let req = OutputRequest::from_params(p)?;
     let out = output_path(path, &req, ".renamed", None)?;
-    if req.no_clobber && !req.in_place && out.exists() {
+    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
     }
     let format = SaveFormat::of_path(&out)

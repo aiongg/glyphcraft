@@ -190,7 +190,7 @@ fn convert_fonts(_: &mut Session, v: &Value) -> Result<Value> {
     }
     for output in &outputs {
         file_io::check_write(output)?;
-        if request.no_clobber && !request.in_place && output.exists() {
+        if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(output) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
         }
     }

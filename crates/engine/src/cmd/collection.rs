@@ -310,7 +310,7 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
         if key == source {
             return Err(p.bad(format!("member {i} would replace the collection {}", path.display())));
         }
-        if req.no_clobber && target.exists() {
+        if req.no_clobber && glyphcraft_format::output::exists(&target) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", target.display())));
         }
         taken.insert(key);
