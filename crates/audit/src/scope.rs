@@ -133,6 +133,22 @@ pub enum Precondition {
 }
 
 impl Precondition {
+    /// What must hold for the check to run.
+    pub fn requirement(self) -> String {
+        match self {
+            Precondition::TrueTypeOutlines => "the compiled font has TrueType outlines".into(),
+            Precondition::CffOutlines => "the compiled font has CFF or CFF2 outlines".into(),
+            Precondition::Variable => "the font is variable".into(),
+            Precondition::Static => "the font is not variable".into(),
+            Precondition::Hinted => "the compiled font has hints or instructions, or CFF outlines".into(),
+            Precondition::Table(tag) => format!("the compiled font has a '{tag}' table"),
+            Precondition::ScriptCovered(script) => format!("the font covers the {script} script"),
+            Precondition::ProjectValue(name) => format!("the project sets `{name}` (audit.config.set)"),
+            Precondition::Network => "the run allows network access".into(),
+            Precondition::SourceData => "the target is a source".into(),
+        }
+    }
+
     /// The skip reason when the fact does not hold.
     pub fn describe(self) -> String {
         match self {
