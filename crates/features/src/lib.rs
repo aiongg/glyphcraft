@@ -62,6 +62,7 @@ pub mod code_edit;
 pub mod edit;
 pub mod evaluate;
 pub mod fea_variable;
+pub mod glyph_refs;
 mod gpos;
 pub mod implicit;
 mod kern;

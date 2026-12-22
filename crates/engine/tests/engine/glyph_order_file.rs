@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glyphcraft_engine::Session;
 use glyphcraft_engine::io::{SaveFormat, open, save};
-use glyphcraft_engine::model::{Component, Font, Path, Shape};
+use glyphcraft_engine::model::{Component, Features, Font, Path, Shape, Snippet};
 use serde_json::{Value, json};
 
 /// A scratch folder of its own for a test.
@@ -184,4 +184,47 @@ fn reordering_a_compiled_font_by_an_order_file_and_renaming_it_by_a_map_file() {
     assert!(names_of_ttf(&d.at("renamed.ttf")).contains(&"Alpha".to_string()));
     // A source file cannot be given to a command as a compiled font by mistake, and the input stays as it was.
     assert_eq!(std::fs::read(&input).unwrap(), before);
+}
+
+/// The `GSUB` table of the source's TrueType export.
+fn gsub(font: &Font) -> Vec<u8> {
+    let out = glyphcraft_engine::compile::compile_ttf(font, &glyphcraft_engine::compile::Options::default()).unwrap();
+    let font = skrifa::FontRef::new(&out.bytes).unwrap();
+    font.table_data(skrifa::Tag::new(b"GSUB")).unwrap().as_bytes().to_vec()
+}
+
+#[test]
+fn renaming_in_a_source_rewrites_feature_code_that_compiles_to_the_same_gsub() {
+    let d = Dir::new("feature-code");
+    let mut f = source();
+    let entry = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
+    f.features = Arc::new(Features {
+        prefixes: Vec::new(),
+        classes: vec![entry("Cl", "A-B")],
+        features: vec![
+            entry("liga", "# A and B\nsub A B by C;"),
+            entry("salt", "sub [A-B] by [B - C];"),
+            entry("ss01", "sub @Cl by C;"),
+            entry("mark", "markClass C <anchor 0 700> @TOP;\npos base [A B] <anchor 250 700> mark @TOP;"),
+        ],
+    });
+    let input = d.at("Features.glyphcraft");
+    save(&f, &input, SaveFormat::Native).unwrap();
+    let mut s = Session::new();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"A": "B", "B": "A"}, "output": d.at("out.glyphcraft")}));
+    assert_eq!(r["stillUsed"], json!([]), "a swapped name is not a left-over use: {r}");
+    let (renamed, _) = open(&d.at("out.glyphcraft"), None).unwrap();
+    assert_eq!(renamed.features.classes[0].code, "B A", "a range that no longer sorts is written out");
+    assert_eq!(renamed.features.features[0].code, "# A and B\nsub B A by C;");
+    assert_eq!(renamed.features.features[1].code, "sub [B A] by [A C];");
+    assert_eq!(renamed.features.features[3].code, "markClass C <anchor 0 700> @TOP;\npos base [B A] <anchor 250 700> mark @TOP;");
+    assert_eq!(gsub(&renamed), gsub(&f));
+
+    // What cannot be rewritten is listed with its entry.
+    let mut g = source();
+    g.features = Arc::new(Features { features: vec![entry("kern", "pos A ${glyph:B:width};")], ..Features::default() });
+    let input = d.at("Token.glyphcraft");
+    save(&g, &input, SaveFormat::Native).unwrap();
+    let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"B": "Beta"}, "output": d.at("token-out.glyphcraft")}));
+    assert_eq!(r["stillUsed"], json!([{"name": "B", "place": "feature `kern`"}]), "{r}");
 }

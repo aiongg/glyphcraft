@@ -2102,7 +2102,10 @@ milestone = "M12"
 summary = "The feature code names a glyph or class member that does not exist or does not export, so the features cannot compile."
 ref = "Editor audit convention (feature code references)"
 status = "inferred"
-notes = "Skipped with a reason until M8's feature-code parser can tell glyph names from other tokens."
+notes = "The enabled feature code is read as tokens (features/src/glyph_refs.rs): class members, range members, rules, markClass, GDEF and VertOriginY/VertAdvanceY statements. Each name is reported once per entry, with the line. Included files are not read."
+guesses = [
+  "`.notdef` is not reported when the source lacks it, since the compiler adds it. Settled by compiling a feature that names .notdef in a font without one in the reference app.",
+]
 
 # ---------------------------------------------------------------------------
 # variations: Variations and master compatibility
