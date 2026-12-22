@@ -139,6 +139,45 @@ fn nested_macros_share_one_step_budget() {
 }
 
 #[test]
+fn the_results_a_run_keeps_share_one_limit() {
+    use glyphcraft_engine::macros::MAX_RESULT_VALUES;
+    let steps = json!([{"command": "colorPalette.list", "params": {}}]);
+    let runs = [("command.batch", json!({"steps": steps})), ("script.run", json!({"macro": {"steps": steps}}))];
+    for (id, params) in runs {
+        let mut s = Session::with_document();
+        // Inside a run whose steps' results are close to the limit.
+        let e = s.one_step("Outer", |s| {
+            s.extensions_mut().results_held = MAX_RESULT_VALUES - 3;
+            s.execute(id, &params)
+        });
+        let e = e.unwrap_err().to_string();
+        assert!(e.contains("results of the steps"), "{id}: {e}");
+        // What a run held is given back: the next one has the whole limit.
+        run(&mut s, id, params);
+        assert_eq!(s.extensions().results_held, 0, "{id}");
+    }
+}
+
+#[test]
+fn a_cancelled_macro_is_a_cancel_not_a_failed_step() {
+    use glyphcraft_engine::{EngineError, log::Console, work};
+    let mut s = Session::with_document();
+    let start = s.font().unwrap().clone();
+    run(&mut s, "settings.set", json!({"id": "addons.useSystemConsoleForScriptOutput", "value": true}));
+    let token = work::Token::new();
+    let stop = token.clone();
+    // The console gets a line after each step: the first one cancels the run.
+    s.extensions_mut().console = Console::new(move |_| {
+        stop.cancel();
+    });
+    let add = |name: &str| json!({"command": "glyph.newGlyph", "params": {"name": name}});
+    let steps = json!({"steps": [add("x.one"), add("x.two")]});
+    let result = work::with(token, None, || s.execute("script.run", &json!({"macro": steps})));
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert_eq!(s.font().unwrap(), &start);
+}
+
+#[test]
 fn a_recorded_macro_replays_to_the_same_font() {
     let mut s = Session::with_document();
     run(&mut s, "script.recordMacro", json!({"action": "start"}));

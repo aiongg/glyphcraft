@@ -356,13 +356,14 @@ kind = "engine"
 params = "{module: string, commands?: [command id]}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference runs scripts with no permission model. GlyphCraft: a script module lists in its manifest the commands its steps may run, and runs only once the user has allowed every one of them. The permission is kept per module in the user settings, asked for again when a new version lists more, taken back with an empty list and dropped when the module is removed. Commands that touch files, settings, extensions or other documents, or that run other commands, cannot be allowed."
+summary = "The reference runs scripts with no permission model. GlyphCraft: a script module lists in its manifest the commands its steps may run, and runs only once the user has allowed every one of them. The permission is kept in the user settings for the installed module file: an update, or another file with the same id, asks again. An empty list takes it back, and uninstalling the module drops it. Commands that touch files, settings, extensions or other documents, or that run other commands, cannot be allowed."
 ref = "Extensions › Scripts"
 status = "inferred"
 own = true
 notes = "A macro cannot run it, a recording leaves it out, and it is refused while automation roots are in force. It needs a prompt in the window, which shows the module's list before the first run."
 guesses = [
   "Permission is given per module and command id, not per run; no source describes a permission model for scripts.",
+  "An update of a script asks for the permission again even when it lists the same commands, since its steps may do something else with them.",
 ]
 
 [[panel]]
@@ -923,7 +924,7 @@ notes = "Author documentation: docs/plugins.md (modules), docs/macros.md (macros
 id = "extensions.sandboxCapabilities"
 area = "extensions"
 milestone = "M13"
-summary = "The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. No ABI version grants capabilities; the manifest's `capabilities` list must be empty. A script module (ABI version 2) also sees the font summary and changes the document only through command steps: its manifest lists the commands, the user allows them once per module with `script.allowCommands`, and a command that touches files, settings, extensions or other documents, or runs other commands, can never be allowed."
+summary = "The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. No ABI version grants capabilities; the manifest's `capabilities` list must be empty. A script module (ABI version 2) also sees the font summary and changes the document only through command steps: its manifest lists the commands, the user allows them once per module file with `script.allowCommands`, and a command that touches files, settings, extensions or other documents, or runs other commands, can never be allowed."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 
