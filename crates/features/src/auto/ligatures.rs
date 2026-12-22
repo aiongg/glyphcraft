@@ -19,7 +19,11 @@
 
 use std::collections::HashSet;
 
+use icu_properties::CodePointMapData;
+use icu_properties::props::JoiningType;
+
 use super::fractions::FIGURES;
+use super::joining::joining_script;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -37,12 +41,6 @@ const DEFAULT_LIGA: [&str; 7] = ["f_f_i", "f_f_l", "f_f", "fi", "fl", "lu_lakkha
 
 /// The Arabic ligatures rlig takes, with or without `.fina`.
 const LAM_ALEF: [&str; 5] = ["lam_alef-ar", "lam_alefHamzaabove-ar", "lam_alefHamzabelow-ar", "lam_alefMadda-ar", "lam_alefWasla-ar"];
-
-/// Scripts whose letters take positional forms (`.init`, `.medi`, `.fina`).
-const JOINING_SCRIPTS: [&str; 6] = ["arabic", "syriac", "nko", "mongolian", "mandaic", "adlam"];
-
-/// The name suffixes of those scripts (`beh-ar`).
-const JOINING_NAME_SUFFIXES: [&str; 6] = ["ar", "syriac", "nko", "mongolian", "mandaic", "adlam"];
 
 /// Generated code that refuses to grow past [`MAX_GENERATED_BYTES`].
 #[derive(Default)]
@@ -115,17 +113,52 @@ enum Position {
 }
 
 impl Position {
-    /// The positional suffix of component `i` of `n`.
-    fn component_suffix(self, i: usize, n: usize) -> &'static str {
-        let first = i == 0;
-        let last = i.saturating_add(1) == n;
-        match self {
-            Position::Isolated if first => "init",
-            Position::Isolated | Position::Final if last => "fina",
-            Position::Initial if first => "init",
-            _ => "medi",
-        }
+    /// Whether the letter before the ligature joins it.
+    fn joined_before(self) -> bool {
+        matches!(self, Position::Medial | Position::Final)
     }
+
+    /// Whether the ligature joins the letter after it.
+    fn joined_after(self) -> bool {
+        matches!(self, Position::Initial | Position::Medial)
+    }
+}
+
+/// Whether the letter `name` joins the letter before it and the letter after it, by its code
+/// point; a glyph without one is taken to join both. An alef or a reh joins only the letter
+/// before it, so what follows it starts anew.
+fn joins(cx: &AutoContext, name: &str) -> (bool, bool) {
+    let Some(&cp) = cx.glyph(name).and_then(|g| g.codepoints.first()) else { return (true, true) };
+    let joining = CodePointMapData::<JoiningType>::new().get32(cp);
+    if joining == JoiningType::NonJoining {
+        (false, false)
+    } else if joining == JoiningType::RightJoining {
+        (true, false)
+    } else if joining == JoiningType::LeftJoining {
+        (false, true)
+    } else {
+        (true, true)
+    }
+}
+
+/// The positional form each of `parts` takes in a ligature at `position`; `None` for the
+/// isolated form, which has no suffix.
+fn positional_suffixes(cx: &AutoContext, parts: &[String], position: Position) -> Vec<Option<&'static str>> {
+    let joining: Vec<(bool, bool)> = parts.iter().map(|p| joins(cx, p)).collect();
+    let mut open = position.joined_before();
+    let mut out = Vec::with_capacity(parts.len());
+    for (i, &(before, after)) in joining.iter().enumerate() {
+        let next_joins = joining.get(i.saturating_add(1)).map_or(position.joined_after(), |&(before, _)| before);
+        let (joined, continues) = (open && before, after && next_joins);
+        out.push(match (joined, continues) {
+            (false, true) => Some("init"),
+            (true, true) => Some("medi"),
+            (true, false) => Some("fina"),
+            (false, false) => None,
+        });
+        open = continues;
+    }
+    out
 }
 
 /// One ligature rule: the feature it goes to and the glyphs it joins.
@@ -167,7 +200,7 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
         }
     });
 
-    let position = if is_joining(glyph, base) {
+    let position = if joining_script(glyph).is_some() {
         match suffixes.as_slice() {
             [] => Some(Position::Isolated),
             ["init"] => Some(Position::Initial),
@@ -178,14 +211,17 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
     } else {
         None
     };
-    let n = parts.len();
-    let mut components = Vec::with_capacity(n);
+    let forms = position.map(|p| positional_suffixes(cx, &parts, p));
+    let mut components = Vec::with_capacity(parts.len());
     for (i, part) in parts.into_iter().enumerate() {
-        let component = match position {
-            Some(position) => {
-                let positional = format!("{part}.{}", position.component_suffix(i, n));
-                if cx.has(&positional) { positional } else { part }
-            }
+        let component = match &forms {
+            Some(forms) => match forms.get(i).copied().flatten() {
+                Some(form) => {
+                    let positional = format!("{part}.{form}");
+                    if cx.has(&positional) { positional } else { part }
+                }
+                None => part,
+            },
             None if suffixes.is_empty() => part,
             None => format!("{part}.{}", suffixes.join(".")),
         };
@@ -226,13 +262,6 @@ fn name_parts(base: &str) -> Option<Vec<String>> {
             })
             .collect(),
     )
-}
-
-fn is_joining(glyph: &AutoGlyph, base: &str) -> bool {
-    match glyph.script.as_deref() {
-        Some(script) => JOINING_SCRIPTS.contains(&script),
-        None => base.rsplit_once('-').is_some_and(|(_, s)| JOINING_NAME_SUFFIXES.contains(&s)),
-    }
 }
 
 /// liga, dlig, hlig and rlig.
@@ -419,6 +448,38 @@ mod tests {
         assert_eq!(
             code_of(&entries, "rlig"),
             Some("lookupflag IgnoreMarks;\nsub lam-ar.init alef-ar.fina by lam_alef-ar;\nsub lam-ar.medi alef-ar.fina by lam_alef-ar.fina;\n")
+        );
+    }
+
+    /// The glyph database names Mongolian letters with `-mong`.
+    #[test]
+    fn a_joining_script_is_read_from_the_name_when_nothing_else_tells() {
+        let cx = names(&["a-mong", "a-mong.init", "a-mong.medi", "ba-mong", "ba-mong.fina", "a_ba-mong", "a_ba-mong.fina"]);
+        let entries = LIGATURES.generate(&cx).unwrap();
+        assert_eq!(
+            code_of(&entries, "dlig"),
+            Some("lookupflag IgnoreMarks;\nsub a-mong.init ba-mong.fina by a_ba-mong;\nsub a-mong.medi ba-mong.fina by a_ba-mong.fina;\n")
+        );
+    }
+
+    /// The first alef does not join the lam after it: alef keeps its isolated form and the lam
+    /// is initial, as a shaper has them when it reaches dlig.
+    #[test]
+    fn arabic_components_after_a_letter_that_does_not_join_start_anew() {
+        let mut glyphs = Vec::new();
+        for (name, cp) in [("alef-ar", 0x627), ("lam-ar", 0x644), ("heh-ar", 0x647)] {
+            glyphs.push(AutoGlyph { script: Some("arabic".to_string()), codepoints: vec![cp], ..glyph(name) });
+        }
+        for name in ["alef-ar.fina", "lam-ar.init", "lam-ar.medi", "heh-ar.fina", "alef_lam_lam_heh-ar", "alef_lam_lam_heh-ar.fina"] {
+            glyphs.push(AutoGlyph { script: Some("arabic".to_string()), ..glyph(name) });
+        }
+        let entries = LIGATURES.generate(&context(glyphs)).unwrap();
+        assert_eq!(
+            code_of(&entries, "dlig"),
+            Some(
+                "lookupflag IgnoreMarks;\nsub alef-ar lam-ar.init lam-ar.medi heh-ar.fina by alef_lam_lam_heh-ar;\n\
+                 sub alef-ar.fina lam-ar.init lam-ar.medi heh-ar.fina by alef_lam_lam_heh-ar.fina;\n"
+            )
         );
     }
 

@@ -349,3 +349,27 @@ fn cid_keyed_makes_a_name_keyed_source_cid_keyed_with_cid_n_for_glyph_n() {
         assert!(s.execute("font.compile", &json!({"formats": ["otf"], "cff": {"cidKeyed": bad}})).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn feature_code_of_a_cid_keyed_font_names_glyphs_by_cid() {
+    let dir = temp("feature");
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Cid Sans"}));
+    // The Identity conversion numbers `.notdef` 0, space 1, A 2 and B 3.
+    run(&mut s, "cid.convertToCid", json!({"registry": "Test", "ordering": "Identity", "supplement": 0}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub \\2 by \\3;\nsub [\\4-\\6] by \\1;"}));
+    let listed = run(&mut s, "font.features.listErrors", json!({}));
+    assert_eq!(listed["errors"], 0, "{listed}");
+    let out = dir.join("CidSans.otf");
+    run(&mut s, "font.compile", json!({"formats": ["otf"], "destination": out.to_str().unwrap(), "versionStamp": false}));
+    let bytes = std::fs::read(&out).unwrap();
+    let font = FontRef::new(&bytes).unwrap();
+    assert!(font.table_data(skrifa::raw::types::Tag::new(b"GSUB")).is_some());
+
+    // The same code for the compiled font, whose glyphs compilers call `cid00002` and so on.
+    let fea = dir.join("code.fea");
+    std::fs::write(&fea, "feature ss02 { sub \\2 by \\3; } ss02;").unwrap();
+    let relinked = dir.join("Relinked.otf");
+    let r = run(&mut s, "layout.compileFeatures", json!({"source": fea, "font": out, "output": relinked}));
+    assert_eq!(r["features"][0]["tag"], "ss02", "{r}");
+}

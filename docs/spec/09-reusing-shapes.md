@@ -40,7 +40,9 @@ Glyph roles are decided by name prefix:
 | `_brush.` | brush glyph | no |
 | `pixel` (exact name) | pixel shape used by the Pixel tool | not stated |
 
-CJK radical glyphs and Korean base glyphs are also smart glyphs, whatever their names.
+CJK radical glyphs and Korean base glyphs are also smart glyphs, whatever their names. GlyphCraft
+reads these as the glyphs of U+2E80 to U+2FDF and the Hangul Jamo (U+1100 to U+11FF and the extended
+blocks A and B), with their suffixed variants.
 
 ## 2. Building composites
 
@@ -142,7 +144,9 @@ Click the glyph name in the component Info box and choose another glyph
   next to the composite in the tab text and activate it (`component.editBaseGlyph`, 03b;
   `components.doubleClickOpensBase`).
 - Context menu "Show all glyphs that use this glyph as a component"
-  (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`.
+  (`glyph.showGlyphsUsingAsComponent`); headless query `glyph.listComposites`, which with
+  `attachments` also lists the glyphs that use the glyph as a corner, cap, segment component or
+  brush.
 
 ### 3.5 Locking (`component.lock`, `component.unlock`)
 
@@ -262,7 +266,11 @@ Shape order is the order components were added; it is the only ordering the rule
   (`components.marksBelongToPrecedingBase`)
 - **AP-8** If a base component's glyph has an anchor `#exit` and the next base component's glyph has
   an anchor `#entry`, the second component is positioned so the two anchors coincide. A glyph may
-  carry both, so the chain can continue (`_part.stem`, `_part.arch`, `_part.arch` → m).
+  carry both, so the chain can continue (`_part.stem`, `_part.arch`, `_part.arch` → m). The chain
+  is as wide as from the leftmost to the rightmost advance box of its bases. One that joins towards the
+  left, as in a right-to-left ligature, is moved right with its marks, so that it starts at 0 (or where
+  the bases before it end) plus the left offset; components that are not aligned stay where they are,
+  and so does a chain whose first base is not aligned (ours).
   (`components.exitEntryAnchorsConnectBases`) (Q-6)
 - **AP-9** Anchors named `top` and `bottom` of a component's glyph propagate to the composite: the
   composite behaves as if it had those anchors, for further composition and for mark attachment.
@@ -363,6 +371,10 @@ neither cannot be resized by its bounding box.
   (`corner.highlightAndSelection`).
 - Copy a selected corner and paste it onto other selected nodes (`corner.copyPasteOntoNodes`).
 - `cornerComponent.decompose` (context menu Decompose Corner) bakes it into the path.
+- The corner glyph is a reference: renaming it (`glyph.rename`) renames it in every layer and
+  background that uses it, and removing it (`glyph.removeGlyph`) asks whether its corners go or are
+  fitted first. An export with a corner whose glyph is missing leaves it out and warns once per
+  missing glyph. Caps, segment components and brushes work the same way.
 
 ### 7.3 Info box (`infoBox.cornerComponent`)
 
@@ -370,7 +382,7 @@ neither cannot be resized by its bounding box.
 |---|---|---|
 | name | `cornerComponent.setGlyph` | click to choose another corner glyph |
 | arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab |
-| horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`) |
+| horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`), for caps too; with Fit on a horizontal flip leaves a cap's outline as it is (ours) |
 | alignment mode | `cornerComponent.setAlignment` | see below |
 
 Alignment modes, relevant on diagonal stems:
@@ -396,12 +408,25 @@ Alignment modes, relevant on diagonal stems:
 So in a left-facing corner glyph `left` = entry and `right` = exit; in a right-facing one the names
 swap.
 
+A mirrored corner (one negative scale) keeps both anchors (ours). Its path runs the other way round, so
+the entry anchor is put on the outgoing stroke and the exit anchor replaces the end node at the incoming
+one. For a corner whose first segment is straight, the result with an exit anchor is the mirror image of
+the plain corner on the mirrored stem, left and right alignment exchanged; with an entry anchor alone it
+is so when the corner is aligned to its baseline.
+Without anchors both reference compilers, and GlyphCraft with them, fit a mirrored corner by slightly
+different rules: on a slanted stem a corner turned to the stem cuts the baseline at the node instead of
+next to its end node, and a curved first segment is not stretched to the stem. Two results of theirs look
+wrong and are kept, with anchors too, until the reference app shows what it draws: a mirrored corner without alignment is
+turned by a quarter, and one mirrored top to bottom with the middle alignment by half a turn.
+
 ### 7.5 Scaling (`corner.scaleStretchesByDefault`, `corner.scaleInterpolatesWithIntermediateLayers`)
 
 - Default: geometric stretch.
 - If the corner glyph has Intermediate layers given as Width % and Height %, scaling interpolates.
   Stated example: a layer at 150 % × 100 %; a component at 125 % horizontal gets an interpolated
   outline; vertical scaling still stretches because no layer has a height other than 100 %.
+- Ours: the origin, entry and exit anchors are interpolated with the nodes. The differences of the width
+  layers and the height layers are added, and a layer that varies both overrides the sum at its size.
 
 ## 8. Cap components
 
@@ -495,7 +520,9 @@ cap test font (`docs/plans/M13.md` § 8) settles them:
   observe steps of `capComponent.setFit` tell it apart from the width of the drawn path and the
   advance width.
 - Outline resolution fits caps first, then moves the corner hints of the layer to the nodes they
-  sat on and fits the corners. A layer whose caps cannot be fitted is drawn with its corners only.
+  sat on and fits the corners. A cap, segment component, brush or corner that cannot be fitted is
+  left out on its own and reported; its nodes stay as they were. An export leaves it out on every
+  layer that interpolates with that layer.
 - Limits: a scale (stored, or computed by Fit) beyond ±100 (10,000 %), a stem end shorter than
   10⁻⁶ units and more than 50,000,000 node moves per layer are refused with a message.
 
@@ -604,7 +631,7 @@ and brush test fonts (`docs/plans/M13.md` § 8) settles them:
 - Outline resolution fits caps, then segment components, then brushes, then corners.
 - Limits: a glyph whose start and end lie on one point, a host segment of zero length, a glyph
   path of more than 500,000 nodes and more than 50,000,000 node moves per layer are refused with a
-  message; a brush glyph with more than one closed path is refused (a guess). The arc length is
+  message; a brush draws the glyph's first closed path and ignores further shapes. The arc length is
   sampled at most 4,096 times per host segment, 64 times per curve piece.
 - Hints store `type`, `name` and `origin` (the on-curve node that ends the host segment, in file
   order).
@@ -746,7 +773,7 @@ Corners, caps, segments, brushes
 - **Q-27** Facing of a corner glyph. **Answered (handbook, oracle):** from the order of the open
   path's nodes and the end node's side of the origin (`corner.pathDirection`).
 - **Q-28** Intermediate layers for corner scaling. **Answered (ours):** percentages read from the
-  layer name, linear per axis (`corner.scaleInterpolatesWithIntermediateLayers`).
+  layer name, linear per axis, the axes added (`corner.scaleInterpolatesWithIntermediateLayers`).
 - **Q-29** Cap fitting maths. **Partly answered (written sources, § 8.4 and § 8.5):** the stored
   keys, the Fit bit, the alignment values, what Fit does to the two scales, how centre alignment
   with `node1` and `node2` turns the cap, and that the cap glyph's open path joins the stem at its

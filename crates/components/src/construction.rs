@@ -69,7 +69,7 @@ use glyphcraft_geom::{Affine, Point, Rect, Shape as _};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{
     Alignment, ColorLabel, Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, Metrics, Shape, Transform, guide_follow,
-    metric,
+    metric, shown_metrics,
 };
 
 use crate::auto_layer::reaches;
@@ -865,6 +865,9 @@ pub fn build_rule(font: &Font, data: Option<&GlyphData>, kern: KernFn<'_>, rule:
     for id in masters {
         let master = font.master(id).map_err(|e| fail(e.to_string()))?;
         let mut cx = MasterCx::new(font, data, master);
+        // The glyph built may have an `italicAngle` of its script.
+        let glyph = font.glyph(&rule.glyph).map(|g| &**g);
+        cx.italic = shown_metrics::glyph_italic_angle(font, master, glyph, data).unwrap_or(0.0);
         let layer = cx.build(rule, kern, &mut warnings).map_err(fail)?;
         layers.push(layer);
     }
@@ -1273,11 +1276,17 @@ impl<'a> MasterCx<'a> {
     /// A width or margin: a number, a glyph's own value, or a formula over glyph values. `None`
     /// when a glyph it names has no outline to measure.
     fn metric_value(&mut self, text: &str, metric: Metric) -> Result<Option<f64>, String> {
-        if let Ok(v) = text.parse::<f64>() {
-            return if v.is_finite() { Ok(Some(v)) } else { Err(format!("`{text}` is not a usable number")) };
+        let number = text.parse::<f64>().ok();
+        if let Some(v) = number.filter(|v| v.is_finite()) {
+            return Ok(Some(v));
         }
+        // Before the refusal of a number out of range: `infinity` reads as a number and is a
+        // common glyph name.
         if let Some(f) = self.facts(text) {
             return Ok(metric.of(&f));
+        }
+        if number.is_some() {
+            return Err(format!("`{text}` is not a usable number"));
         }
         let quoted = text.contains('"');
         let mut formula = String::new();

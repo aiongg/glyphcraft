@@ -14,7 +14,10 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
   package fills; a body changes settings only through `settings.set` or its own commands.
 - Preferences persist across installing a newer or older version (`settings.surviveVersionChange`).
 - Headless access is our addition: `settings.get {id?}` and `settings.set {id, value}` address any
-  `[[setting]]` row by id. Button actions have their own commands.
+  `[[setting]]` row by id. Button actions have their own commands. `settings.schema` describes the
+  whole screen: the sections above in order, then Other for preferences the reference's window has no
+  section for, and each preference's label, help line, group and order. It marks the preference that
+  takes a restart and the ones stored without effect.
 
 ## Updates
 
@@ -74,6 +77,9 @@ a setting of its own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGu
 settings file holding only the shared value gives five equal values; `null` returns it to the
 shared value. `view.getDisplayOptions` reports the five under `guideOpacity`. The canvas still
 paints by the shared value alone.
+
+`appearance.resolve {view, dark?, master?}` gives the colours, canvas, handle size and guide
+opacities a view is drawn with, by the rules below and the master's background parameters.
 
 Which appearance is in use (`crates/ui/src/app/appearance.rs`):
 
@@ -148,7 +154,8 @@ mirror the active Edit View.
 
 GlyphCraft has no companion app. While `sharing.enableExternalPreview` is on (off by default), the
 desktop app serves a page that any browser on the local network can open
-(`apps/glyphcraft/src/external_preview.rs`).
+(`crates/host/src/external_preview.rs`). `glyphcraft-cli control` serves it too, unless it was started
+with an automation root; its page shows the text session `1` in the first master.
 
 | Step | What happens |
 |---|---|
@@ -161,7 +168,7 @@ desktop app serves a page that any browser on the local network can open
 
 Limits: 64 trusted devices (the oldest go first), 8 waiting at once, 64 refused. The page is drawn
 at most 4 times a second, and only while a device is trusted. The HTTP server is the hinting
-preview's (`apps/glyphcraft/src/preview_server.rs`): `GET` and `HEAD` only, one request per
+preview's (`crates/host/src/server.rs`): `GET` and `HEAD` only, one request per
 connection, 4 connections, 64 KB of headers, 50 requests a second.
 
 While automation roots are in force, turning the preview on and trusting a device are refused, so a
@@ -204,7 +211,9 @@ Data: `shortcuts.custom`, a map from action to key combination (or none).
 - Actions are grouped in collapsible sections (`settings.toggleShortcutSection`).
 - Scripts can be given shortcuts here (stated in the Extensions chapter).
 - Ours: the list is generated from the command registry and keyed by command id
-  (`shortcuts.oneRegistry`); `settings.listShortcuts` and `settings.resetShortcut` are additions.
+  (`shortcuts.oneRegistry`); `settings.listShortcuts` and `settings.resetShortcut` are additions. An entry
+  may carry `params`, so each macro (`script.run {macro}`) and filter module (`plugin.runFilter {id}`) has a
+  shortcut of its own; one whose macro or module is gone is kept and named in `problems`.
 
 ## Open questions
 

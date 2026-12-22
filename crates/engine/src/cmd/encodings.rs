@@ -1,10 +1,11 @@
 //! Encoding files, name lists and the font comparison table (M13.46). Rows:
 //! `view.filterByEncodingFile`, `font.renameGlyphsByNamelist`, `font.compareInTable`,
-//! `file.exportEncodingFile`, `font.exportNamelist`.
+//! `file.exportEncodingFile`, `font.exportNamelist`, and the engine forms of the first and third:
+//! `fontView.addEncodingFilter`, `font.encodingSlots` and `font.compareTable`.
 //!
-//! `font.renameGlyphsByNamelist` and the two export commands are the engine commands here. The
-//! other two rows are shell commands (`kind = "ui"`): the shell reads files and builds the table
-//! with the functions below, so the logic is tested without the UI.
+//! `view.filterByEncodingFile` and `font.compareInTable` are shell commands (`kind = "ui"`):
+//! the shell reads files and builds its table with the functions below, the same ones the engine
+//! commands here use.
 //!
 //! # Encoding files
 //!
@@ -42,6 +43,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_glyphquery::{self as gq, Filter};
 use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Font, GlyphTable, Layer, MAX_GLYPHS, MAX_NAME_LEN, RenameReport, Renamed, Shape, insert_by_sort_key, rename_glyphs};
 use serde::Serialize;
@@ -63,6 +65,10 @@ pub const MAX_NAMES: usize = 200_000;
 pub const MAX_TITLE_BYTES: usize = 256;
 /// Most fonts in one comparison table.
 pub const MAX_COMPARE_FONTS: usize = 64;
+/// Rows `font.compareTable` returns when `count` is not given.
+pub const DEFAULT_COMPARE_ROWS: usize = 500;
+/// Most rows one `font.compareTable` reply holds.
+pub const MAX_COMPARE_ROWS: usize = 10_000;
 /// Most renaming problems listed in one refusal.
 const MAX_LISTED_PROBLEMS: usize = 20;
 /// Most skipped glyph names listed in the result of an export.
@@ -75,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyphs by Name List…",
             ["Font"],
             None,
-            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too; false leaves them all, and stillUsed lists them. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename_by_namelist
         ).files(const { &[FileParam::read("namelist").keywords(&["nice", "production"])] })
@@ -101,6 +107,33 @@ pub fn specs() -> Vec<CommandSpec> {
             export_namelist
         ).files(const { &[FileParam::write("path")] })
         .writes_files(),
+        cmd!(
+            "fontView.addEncodingFilter",
+            "Add Encoding Filter",
+            [],
+            None,
+            "{path?: file, builtin?: \"ascii\" | \"latin1\" | \"windows1252\" | \"macRoman\" (exactly one of the two), name?: string (the filter's name; default the encoding's title, else the file's name)} puts an encoding's glyphs, in slot order, into a list filter at the top of the Filters section. A list filter of that name there is replaced; a smart filter or folder of that name is kept and the new filter gets a number after its name. A code point slot lists the font's glyph for it, or the glyph data's name for it when the font lacks one. Empty slots are left out of the filter and a glyph in several slots is listed once. Kept in the user settings → {filter: path, slots: number of slots, empty: [slot numbers without an entry]}",
+            has_doc,
+            add_encoding_filter
+        ).files(const { &[FileParam::read("path")] }),
+        cmd!(
+            query "font.encodingSlots",
+            "List Encoding Slots",
+            [],
+            None,
+            "{path?: file, builtin?: \"ascii\" | \"latin1\" | \"windows1252\" | \"macRoman\" (exactly one of the two)} the slots of an encoding file or built-in code page as they apply to the font, empty ones kept → {title: string|null, slots: [glyph name|null] (the index is the slot number), missing: [names the font has no glyph for, each once]}",
+            has_doc,
+            encoding_slots
+        ).files(const { &[FileParam::read("path")] }),
+        cmd!(
+            query "font.compareTable",
+            "Compare Fonts Table",
+            [],
+            None,
+            "{property: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\", fonts?: [open documents: positions, titles or paths] (default every open document, at most 64), onlyDifferences?: bool (default false), master?: string (a master's name, looked up in each font; a font without it is read in its first master; default every font's first master), from?: number (default 0), count?: number (default 500, at most 10000)} one row per glyph name any of the fonts has, one value per font (null where it has none). `total` counts the rows after onlyDifferences; `masters` says which master each font was read in, with `fallback: true` where the font lacks the one asked for → {fonts: [titles], masters: [{name, fallback}], property, total, from, rows: [{glyph, values, differ}]}",
+            has_doc,
+            compare_fonts_table
+        ),
     ]
 }
 
@@ -547,15 +580,12 @@ pub fn preview_renames(
     Ok(plan_renames(font, data, source, targets, false)?.map(|(planned, _)| planned))
 }
 
+/// The renames planned and the bare names of the list, or why the list cannot be used.
+type RenamePlan = std::result::Result<(Vec<PlannedRename>, Vec<String>), String>;
+
 /// [`preview_renames`], and the list's bare names; `allow_bare` accepts a list that has no
 /// code points.
-fn plan_renames(
-    font: &Font,
-    data: &GlyphData,
-    source: NameSource<'_>,
-    targets: Option<&[String]>,
-    allow_bare: bool,
-) -> Result<std::result::Result<(Vec<PlannedRename>, Vec<String>), String>> {
+fn plan_renames(font: &Font, data: &GlyphData, source: NameSource<'_>, targets: Option<&[String]>, allow_bare: bool) -> Result<RenamePlan> {
     let names = match read_names(source, allow_bare)? {
         Ok(names) => names,
         Err(e) => return Ok(Err(e)),
@@ -571,8 +601,9 @@ fn plan_renames(
     Ok(Ok((checked_renames(font, planned_renames(font, data, &names, targets)), names.bare().to_vec())))
 }
 
-/// Renames glyphs and nothing else: references keep the old names.
+/// Renames glyphs and nothing else: references keep the old names, and the report lists them as still used.
 fn rename_names_only(font: &mut Font, pairs: &[(String, String)]) -> Result<RenameReport> {
+    let followed = rename_glyphs(&mut Font::clone(font), pairs)?;
     let map: HashMap<&str, &str> = pairs.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     let glyphs = font
         .glyphs
@@ -587,7 +618,11 @@ fn rename_names_only(font: &mut Font, pairs: &[(String, String)]) -> Result<Rena
         })
         .collect();
     font.glyphs = GlyphTable::from_glyphs(glyphs);
-    Ok(RenameReport { renamed: pairs.iter().map(|(a, b)| Renamed { from: a.clone(), to: b.clone() }).collect(), ..RenameReport::default() })
+    Ok(RenameReport {
+        renamed: pairs.iter().map(|(a, b)| Renamed { from: a.clone(), to: b.clone() }).collect(),
+        still_used: followed.updated.into_iter().chain(followed.still_used).collect(),
+        ..RenameReport::default()
+    })
 }
 
 /// The `namelist` or `text` parameter: exactly one of them.
@@ -642,7 +677,7 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     if pairs.is_empty() && missing.is_empty() {
         return Ok(json!({"renamed": [], "created": [], "updated": [], "stillUsed": []}));
     }
-    let report = s.edit("Rename Glyphs by Name List", |font| {
+    let report = s.edit_renaming("Rename Glyphs by Name List", |font, renames| {
         let report = if pairs.is_empty() {
             RenameReport::default()
         } else if update {
@@ -650,6 +685,7 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
         } else {
             rename_names_only(font, &pairs)?
         };
+        renames.extend_from_slice(&report.renamed);
         let fresh = missing.iter().map(|name| super::glyph_set::fresh_glyph(font, &data, name, &[])).collect();
         insert_by_sort_key(font, &data, fresh)?;
         Ok(report)
@@ -823,6 +859,73 @@ fn export_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     }))
 }
 
+// ── Encodings as a filter or a list ─────────────────────────────────────────────────────────────
+
+/// The encoding the `path` or `builtin` parameter names, and the file's stem.
+fn encoding_param(p: &Params) -> Result<(Encoding, Option<String>)> {
+    match (p.opt_str("path")?, p.opt_str("builtin")?) {
+        (Some(path), None) => {
+            let bytes = read_text_file(path)?;
+            let encoding = parse_encoding(&bytes).map_err(|e| p.bad(format!("{path}: {e}")))?;
+            let stem = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned());
+            Ok((encoding, stem))
+        }
+        (None, Some(name)) => {
+            let ids: Vec<&str> = BUILTIN_ENCODINGS.iter().map(|(id, _)| *id).collect();
+            let encoding = builtin_encoding(name).ok_or_else(|| p.bad(format!("`builtin` must be one of {}", ids.join(", "))))?;
+            Ok((encoding, None))
+        }
+        _ => Err(p.bad("give `path` (an encoding file) or `builtin` (a code page), one of the two")),
+    }
+}
+
+fn add_encoding_filter(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fontView.addEncodingFilter", v)?;
+    let given = p.opt_str("name")?.map(str::trim).filter(|n| !n.is_empty());
+    let (encoding, stem) = encoding_param(&p)?;
+    let data = s.glyph_data()?;
+    let names: Vec<String> = slot_names(s.font()?, &data, &encoding).into_iter().flatten().collect();
+    if names.is_empty() {
+        return Err(p.bad("the encoding has no filled slots"));
+    }
+    let glyphs = gq::list_names(names.iter().map(String::as_str)).map_err(|e| p.bad(e.to_string()))?;
+    let wanted = given.map(str::to_string).or_else(|| encoding.title.clone()).or(stem).unwrap_or_else(|| "Encoding".to_string());
+    let wanted = gq::check_filter_name(&wanted).map_err(|e| p.bad(format!("`name`: {e}")))?;
+
+    let mut items = super::font_view::stored_filters(s)?;
+    let taken = items.iter().find(|f| f.name() == wanted).map(Filter::kind);
+    let path = match taken {
+        Some("list") => {
+            let at = [wanted.clone()];
+            gq::replace_filter(&mut items, &at, Filter::List { name: wanted, glyphs })
+        }
+        _ => {
+            let name = if taken.is_some() {
+                let used: Vec<String> = items.iter().map(|f| f.name().to_string()).collect();
+                crate::dialog::unique_filter_name_among(&used, &wanted)
+            } else {
+                wanted
+            };
+            gq::add_filter(&mut items, &[], Filter::List { name, glyphs })
+        }
+    }
+    .map_err(|e| p.bad(e.to_string()))?;
+    super::font_view::store_filters(s, &p, &items)?;
+    let empty: Vec<usize> = encoding.slots.iter().enumerate().filter(|(_, slot)| slot.is_none()).map(|(i, _)| i).collect();
+    Ok(json!({ "filter": path, "slots": encoding.slots.len(), "empty": empty }))
+}
+
+fn encoding_slots(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("font.encodingSlots", v)?;
+    let (encoding, _) = encoding_param(&p)?;
+    let data = s.glyph_data()?;
+    let font = s.font()?;
+    let slots = slot_names(font, &data, &encoding);
+    let mut seen = HashSet::new();
+    let missing: Vec<&str> = slots.iter().flatten().map(String::as_str).filter(|n| font.glyph(n).is_none() && seen.insert(*n)).collect();
+    Ok(json!({ "title": encoding.title, "slots": slots, "missing": missing }))
+}
+
 // ── The comparison table ────────────────────────────────────────────────────────────────────────
 
 /// The properties a comparison table can show: id and column caption.
@@ -898,26 +1001,31 @@ fn layer_value(font: &Font, layer: &Layer, property: &str) -> Value {
     }
 }
 
-/// One value of the table: `property` of glyph `name` in the first master of `font`.
-fn cell(font: &Font, name: &str, property: &str) -> Value {
+/// One value of the table: `property` of glyph `name` in the master `master` of `font`.
+fn cell(font: &Font, master: Option<&str>, name: &str, property: &str) -> Value {
     let Some(g) = font.glyph(name) else { return Value::Null };
     if property == "unicodes" {
         return json!(g.unicodes.iter().map(|c| format!("{c:04X}")).collect::<Vec<_>>().join(" "));
     }
-    let Some(layer) = font.masters.first().and_then(|m| g.layer(&m.id)) else { return Value::Null };
+    let Some(layer) = master.and_then(|id| g.layer(id)) else { return Value::Null };
     layer_value(font, layer, property)
 }
 
-/// The comparison table of `property` across `fonts`: one row per glyph name any font has, in the
-/// first font's glyph list order, then each further font's extra glyphs in its order.
-pub fn compare_table(fonts: &[&Font], property: &str) -> std::result::Result<Vec<CompareRow>, String> {
+/// Refuses an unknown property and more than [`MAX_COMPARE_FONTS`] fonts.
+fn check_comparison(fonts: usize, property: &str) -> std::result::Result<(), String> {
     if !COMPARE_PROPERTIES.iter().any(|(id, _)| *id == property) {
         let ids: Vec<&str> = COMPARE_PROPERTIES.iter().map(|(id, _)| *id).collect();
         return Err(format!("`{property}` is not a property to compare; use one of {}", ids.join(", ")));
     }
-    if fonts.len() > MAX_COMPARE_FONTS {
+    if fonts > MAX_COMPARE_FONTS {
         return Err(format!("at most {MAX_COMPARE_FONTS} fonts are compared"));
     }
+    Ok(())
+}
+
+/// The rows' glyph names: every name any font has, in the first font's glyph list order, then
+/// each further font's extra glyphs in its order.
+fn compared_names<'a>(fonts: &[&'a Font]) -> Vec<&'a str> {
     let mut seen = HashSet::new();
     let mut names = Vec::new();
     for font in fonts {
@@ -927,14 +1035,65 @@ pub fn compare_table(fonts: &[&Font], property: &str) -> std::result::Result<Vec
             }
         }
     }
-    Ok(names
-        .into_iter()
-        .map(|name| {
-            let values: Vec<Value> = fonts.iter().map(|f| cell(f, name, property)).collect();
-            let differ = values.windows(2).any(|w| w.first() != w.get(1));
-            CompareRow { glyph: name.to_string(), values, differ }
-        })
-        .collect())
+    names
+}
+
+/// The row of `name`, each font read in its entry of `masters`.
+fn compare_row(fonts: &[&Font], masters: &[Option<&str>], name: &str, property: &str) -> CompareRow {
+    let values: Vec<Value> = fonts.iter().zip(masters).map(|(f, m)| cell(f, *m, name, property)).collect();
+    let differ = values.windows(2).any(|w| w.first() != w.get(1));
+    CompareRow { glyph: name.to_string(), values, differ }
+}
+
+/// The comparison table of `property` across `fonts`, each read in its first master: one row per
+/// glyph name any font has.
+pub fn compare_table(fonts: &[&Font], property: &str) -> std::result::Result<Vec<CompareRow>, String> {
+    check_comparison(fonts.len(), property)?;
+    let masters: Vec<Option<&str>> = fonts.iter().map(|f| f.masters.first().map(|m| m.id.as_str())).collect();
+    Ok(compared_names(fonts).into_iter().map(|name| compare_row(fonts, &masters, name, property)).collect())
+}
+
+fn compare_fonts_table(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("font.compareTable", v)?;
+    let property = p.str("property")?;
+    let only = p.bool_or("onlyDifferences", false)?;
+    let wanted = p.opt_str("master")?;
+    let from = p.opt_int("from", 0, i64::from(u32::MAX))?.and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+    let count = p.opt_int("count", 0, MAX_COMPARE_ROWS as i64)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(DEFAULT_COMPARE_ROWS);
+    let ids = resolve_documents(s, p.get("fonts")).map_err(|e| p.bad(e))?;
+    if ids.is_empty() {
+        return Err(p.bad("`fonts` names no document"));
+    }
+    let docs: Vec<&crate::DocState> = ids.iter().filter_map(|id| s.documents().iter().find(|d| d.id == *id)).collect();
+    let fonts: Vec<&Font> = docs.iter().map(|d| d.font.as_ref()).collect();
+    check_comparison(fonts.len(), property).map_err(|e| p.bad(e))?;
+
+    let mut masters = Vec::with_capacity(fonts.len());
+    let mut read_in = Vec::with_capacity(fonts.len());
+    for font in &fonts {
+        let found = wanted.and_then(|name| font.masters.iter().find(|m| m.name == name));
+        let master = found.or_else(|| font.masters.first());
+        masters.push(master.map(|m| m.id.as_str()));
+        read_in.push(json!({ "name": master.map(|m| m.name.as_str()), "fallback": wanted.is_some() && found.is_none() }));
+    }
+
+    let names = compared_names(&fonts);
+    let row = |name: &str| compare_row(&fonts, &masters, name, property);
+    let (total, rows): (usize, Vec<CompareRow>) = if only {
+        let mut total = 0usize;
+        let mut rows = Vec::new();
+        for r in names.into_iter().map(row).filter(|r| r.differ) {
+            if total >= from && rows.len() < count {
+                rows.push(r);
+            }
+            total += 1;
+        }
+        (total, rows)
+    } else {
+        (names.len(), names.into_iter().skip(from).take(count).map(row).collect())
+    };
+    let titles: Vec<&str> = docs.iter().map(|d| d.title.as_str()).collect();
+    Ok(json!({"fonts": titles, "masters": read_in, "property": property, "total": total, "from": from, "rows": rows}))
 }
 
 /// [`compare_table`] over open documents by id, as the JSON `font.compareInTable` returns:

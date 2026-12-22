@@ -408,3 +408,47 @@ fn a_session_hears_of_a_change_by_another_with_its_next_reply() {
     assert!(told.body.contains("notifications/resources/updated") && told.body.contains("glyphcraft://glyph/A"), "{}", told.body);
     assert_eq!(post(&one, ping).json()["result"], json!({}), "once");
 }
+
+fn call_tool(addr: SocketAddr, session: &str, name: &str, arguments: Value) -> Value {
+    let message = json!({"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": arguments}});
+    let r = post(addr, Some(session), &message);
+    assert_eq!(r.status, 200, "{}", r.body);
+    // With notifications waiting the reply is the last event of a stream.
+    let line = r.body.lines().filter_map(|l| l.strip_prefix("data: ")).next_back().unwrap_or(r.body.as_str());
+    serde_json::from_str::<Value>(line).unwrap_or_else(|e| panic!("{e}: {}", r.body))["result"].clone()
+}
+
+fn adds_glyph(addr: SocketAddr, session: &str, name: &str) -> bool {
+    call_tool(addr, session, "run_command", json!({"command": "glyph.newGlyph", "params": {"name": name}}))["isError"] != true
+}
+
+#[test]
+fn a_session_that_ends_cancels_the_preview_it_left_running() {
+    let addr = start(Limits { max_sessions: 2, ..Limits::default() });
+    let (a, b) = (initialize(addr), initialize(addr));
+    let begun = call_tool(addr, &a, "interaction_begin", json!({"label": "Scale"}));
+    assert_ne!(begun["isError"], true, "{begun}");
+    assert!(!adds_glyph(addr, &b, "one"), "a running preview holds up the other session's edits");
+    let end =
+        |id: &str| send(addr, format!("DELETE /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\nMcp-Session-Id: {id}\r\nConnection: close\r\n\r\n").as_bytes());
+    assert_eq!(end(&a).status, 200);
+    assert!(adds_glyph(addr, &b, "one"), "ending the session ended its preview");
+
+    // A session that did not begin the preview leaves it running.
+    let c = initialize(addr);
+    assert_ne!(call_tool(addr, &b, "interaction_begin", json!({"label": "Move"}))["isError"], true);
+    assert_eq!(end(&c).status, 200);
+    let d = initialize(addr);
+    assert!(!adds_glyph(addr, &d, "two"), "b's preview still runs");
+
+    // b, unused for longest, is replaced by a new session.
+    let e = initialize(addr);
+    assert!(adds_glyph(addr, &e, "two"), "the replaced session's preview was cancelled");
+
+    // After a commit the preview belongs to nobody, so the next one is its own session's.
+    assert_ne!(call_tool(addr, &e, "interaction_begin", json!({"label": "Scale"}))["isError"], true);
+    assert_ne!(call_tool(addr, &d, "interaction_commit", json!({}))["isError"], true);
+    assert_ne!(call_tool(addr, &d, "interaction_begin", json!({"label": "Scale"}))["isError"], true);
+    assert_eq!(end(&e).status, 200);
+    assert!(!adds_glyph(addr, &d, "three"), "d's preview still runs");
+}

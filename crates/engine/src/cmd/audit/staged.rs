@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             start
         )
-        .files(const { &[FileParam::read("glyphFile")] }),
+        .files(const { &[FileParam::read("glyphFile"), FileParam::read("configFile")] }),
         cmd!(
             query "audit.step",
             "Continue Audit",
@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cancel Audit",
             [],
             None,
-            "{runId: id} stops the run in progress and drops it. The kept run and the font do not change → {runId, cancelled: true, done, total, partial: the result document of what the run had examined, with partial: true and fixes named by checks and glyphs}",
+            "{runId: id} stops the run in progress and drops it. The kept run and the font do not change → {runId, cancelled: true, done, total, partial: the result document of what the run had examined, with partial: true, the checks it had not come to skipped, and fixes named by checks and glyphs}",
             has_doc,
             cancel
         ),
@@ -161,7 +161,7 @@ impl Staged {
                     })
                     .collect();
                 let ctx = context(&self.font, self.context_facts);
-                examine_layers(&ctx, 0, &self.run, &self.layer_checks, &chosen, &mut self.ex, &mut self.raw, &mut self.places);
+                examine_layers(&ctx, 0, &self.run, &self.layer_checks, &chosen, &mut self.ex, &mut self.raw);
                 self.examined = end;
                 if end >= self.layers {
                     self.stage = Stage::Source;
@@ -179,7 +179,8 @@ impl Staged {
             Stage::Binary => {
                 let base = self.facts(false);
                 let ids = self.target.ids();
-                examine_binaries(&self.target.bins, &ids, &self.target.settings.values, &self.run, &base, &mut self.ex, &mut self.raw);
+                let beside = self.target.beside();
+                examine_binaries(&self.target.bins, &ids, &self.target.settings.values, &self.run, &base, &mut self.ex, &mut self.raw, beside);
                 self.stage = Stage::Done;
             }
             Stage::Done => {}
@@ -195,8 +196,7 @@ impl Staged {
             tally_notes: self.ex.tally.notes.clone(),
             target_notes: self.target.notes.len(),
         });
-        let ignore = self.target.settings.ignore_index();
-        finish(self.raw.clone(), &self.run, &self.places, &ignore, true, &mut self.ex);
+        finish(self.raw.clone(), &self.run, &self.places, &self.target.settings.ignored, true, &mut self.ex);
         self.target.notes.append(&mut self.ex.tally.notes);
     }
 
@@ -222,9 +222,9 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
         Some(_) => return Err(EngineError::Unsupported("auditing a file or a family of files in steps; use audit.run".into())),
     }
     let doc = s.doc()?;
-    let target = document_target_of(doc);
+    let mut target = document_target_of(doc);
     let font = doc.font.clone();
-    let mut run = read_run(&p, s, &font, &target.settings)?;
+    let mut run = read_run(&p, s, &font, &mut target.settings)?;
     run.keeps_cache = true;
     let values: BTreeSet<String> = target.settings.values.keys().cloned().collect();
     let mut staged = Staged {
@@ -305,7 +305,19 @@ fn cancel(s: &mut Session, v: &Value) -> Result<Value> {
     let mut st = staged.lock().map_err(|_| EngineError::Internal("the audit run in progress failed earlier".into()))?;
     let (done, total) = (st.done(), st.total());
     st.finish();
-    let mut partial = document(&st.target, &st.run, &st.ex, FixParams::BySelection, false)?;
+    // A check whose turn had not come found nothing because it did not run.
+    let state = &mut *st;
+    let tally = &mut state.ex.tally;
+    let not_run: Vec<&'static str> =
+        state.run.checks.iter().map(|c| c.id).filter(|id| !tally.ran.contains_key(id) && !tally.skipped.contains_key(id)).collect();
+    for &id in &not_run {
+        tally.skip(id, "the run was cancelled before this check ran");
+    }
+    let partial = document(&state.target, &state.run, &state.ex, FixParams::BySelection, false);
+    for &id in &not_run {
+        state.ex.tally.skipped.remove(id);
+    }
+    let mut partial = partial?;
     if let Some(o) = partial.as_object_mut() {
         o.insert("runId".into(), json!(st.id));
         o.insert("partial".into(), json!(true));

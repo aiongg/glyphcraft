@@ -3,7 +3,8 @@
 //! and the names Font View shows in that order (`fontView.visibleGlyphs`, which Select All and Invert Selection act
 //! on).
 //!
-//! The columns are the ones `fontView.setColumns` and `fontView.sortByColumn` name. Sorting compares numbers as
+//! The default columns are the ones `fontView.setColumns` and `fontView.sortByColumn` name; six more, for vertical
+//! text, show only when asked for. Sorting compares numbers as
 //! numbers and text lowercased; a glyph without a value goes last in either direction, and ties keep glyph order.
 //!
 //! Rows: `fontView.listRows`, `fontView.visibleGlyphs`, `fontView.sortByColumn`, `fontView.column.*`.
@@ -15,8 +16,10 @@ use glyphcraft_fontinfo::target;
 use glyphcraft_geom::Shape as _;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{
-    ColorLabel, Font, Glyph, GlyphProps, MAX_GLYPHS, Prop, PropSource, PropsCache, Shape, glyph_order_names, glyph_props, keeps_alternates,
+    ColorLabel, Font, Glyph, GlyphProps, MAX_GLYPHS, Prop, PropSource, PropsCache, Shape, glyph_order, glyph_order_sections, glyph_props,
+    keeps_alternates,
 };
+use glyphcraft_spacing::Field;
 use serde_json::{Map, Value, json};
 
 use super::status::{self, StatusDef};
@@ -37,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Font View Rows",
             [],
             None,
-            "{glyphs?: [names] | query?: {entries?, rules?, search?} (as fontView.queryGlyphs), columns?: [column], sort?: {column, ascending?: bool (default true)}, master?: id|name|index, from?: n, count?: n} the List View rows of the glyphs named (in that order), or of those the query shows, or of every glyph in glyph order; sorted by `sort` when given: numbers as numbers, text lowercased, glyphs without a value last in either direction, ties in glyph order. `columns` default to every column in the default order: id, char, name, unicode, productionName, script, category, subCategory, case, direction, export, color, tags, sortName, note, components, lastChanged, lsb, rsb, width, leftGroup, rightGroup, status. Metrics and Components read `master` (default: the first master). Rows `from` (default 0) to `from + count` (count 1 to 5,000, default 5,000) → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text, one per column], derived: [column ids whose value comes from the glyph data], status: {code, name, color: [r, g, b, a] bytes}|null}], total: rows in the whole list, next: the `from` of the next page|null}",
+            "{glyphs?: [names] | query?: {entries?, rules?, search?} (as fontView.queryGlyphs), columns?: [column], sort?: {column, ascending?: bool (default true)}, master?: id|name|index, from?: n, count?: n} the List View rows of the glyphs named (in that order), or of those the query shows, or of every glyph in glyph order; sorted by `sort` when given: numbers as numbers, text lowercased, glyphs without a value last in either direction, ties in glyph order. `columns` default to every column in the default order: id, char, name, unicode, productionName, script, category, subCategory, case, direction, export, color, tags, sortName, note, components, lastChanged, lsb, rsb, width, leftGroup, rightGroup, status. Also, only when asked for: topGroup, bottomGroup, tsb, bsb, vertWidth, vertOrigin. Metrics and Components read `master` (default: the first master). Rows `from` (default 0) to `from + count` (count 1 to 5,000, default 5,000) → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text, one per column], derived: [column ids whose value comes from the glyph data], status: {code, name, color: [r, g, b, a] bytes}|null}], total: rows in the whole list, next: the `from` of the next page|null}",
             has_doc,
             list_rows
         ),
@@ -46,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Visible Glyphs",
             [],
             None,
-            "{query?: {entries?, rules?, search?} (as fontView.queryGlyphs), sort?: {column, ascending?: bool}, master?: id|name|index} the glyphs Font View shows for the query (every glyph without one), in the order it shows them: glyph order, or the List View sort. Select All and Invert Selection act on these → {glyphs: [names], count}",
+            "{query?: {entries?, rules?, search?} (as fontView.queryGlyphs), sort?: {column, ascending?: bool}, master?: id|name|index} the glyphs Font View shows for the query (every glyph without one), in the order it shows them: glyph order (a list filter's order while one is selected), or the List View sort. Select All and Invert Selection act on these. In glyph order, `sections` are the `**Title**` lines of the `glyphOrder` parameter, each with the position among these glyphs where its section starts (empty sections left out); no `sections` with a list filter or a sort → {glyphs: [names], count, sections?: [{title, at}]}",
             has_doc,
             visible_glyphs
         ),
@@ -81,10 +84,19 @@ pub(super) enum Column {
     LeftGroup,
     RightGroup,
     Status,
+    TopGroup,
+    BottomGroup,
+    Tsb,
+    Bsb,
+    VertWidth,
+    VertOrigin,
 }
 
 impl Column {
-    /// Every column, in the default order: the documented columns first, then the properties in the order the
+    /// The kerning groups and metrics of vertical text: shown only when asked for.
+    const VERTICAL: [Column; 6] = [Column::TopGroup, Column::BottomGroup, Column::Tsb, Column::Bsb, Column::VertWidth, Column::VertOrigin];
+
+    /// Every column shown by default, in the default order: the documented columns first, then the properties in the order the
     /// Glyph Properties section lists them, then Status.
     pub(super) const ALL: [Column; 23] = [
         Column::Id,
@@ -137,6 +149,12 @@ impl Column {
             Column::LeftGroup => "leftGroup",
             Column::RightGroup => "rightGroup",
             Column::Status => "status",
+            Column::TopGroup => "topGroup",
+            Column::BottomGroup => "bottomGroup",
+            Column::Tsb => "tsb",
+            Column::Bsb => "bsb",
+            Column::VertWidth => "vertWidth",
+            Column::VertOrigin => "vertOrigin",
         }
     }
 
@@ -166,21 +184,38 @@ impl Column {
             Column::LeftGroup => "Left Group",
             Column::RightGroup => "Right Group",
             Column::Status => "Status",
+            Column::TopGroup => "Top Group",
+            Column::BottomGroup => "Bottom Group",
+            Column::Tsb => "TSB",
+            Column::Bsb => "BSB",
+            Column::VertWidth => "Vertical Width",
+            Column::VertOrigin => "Vertical Origin",
         }
     }
 
     pub(super) fn parse(id: &str) -> Option<Column> {
-        Column::ALL.iter().copied().find(|c| c.id() == id)
+        Column::ALL.iter().chain(&Column::VERTICAL).copied().find(|c| c.id() == id)
     }
 
     /// Every id, for error messages.
     pub(super) fn ids() -> String {
-        Column::ALL.iter().map(|c| c.id()).collect::<Vec<_>>().join(", ")
+        Column::ALL.iter().chain(&Column::VERTICAL).map(|c| c.id()).collect::<Vec<_>>().join(", ")
+    }
+
+    /// The vertical metric a column shows.
+    fn vertical_field(self) -> Option<Field> {
+        Some(match self {
+            Column::Tsb => Field::Top,
+            Column::Bsb => Field::Bottom,
+            Column::VertWidth => Field::VertWidth,
+            Column::VertOrigin => Field::VertOrigin,
+            _ => return None,
+        })
     }
 
     /// Numbers are drawn flush to the end.
     pub(super) fn is_numeric(self) -> bool {
-        matches!(self, Column::Id | Column::Lsb | Column::Rsb | Column::Width)
+        matches!(self, Column::Id | Column::Lsb | Column::Rsb | Column::Width) || self.vertical_field().is_some()
     }
 }
 
@@ -222,11 +257,13 @@ pub(super) fn master_id(p: &Params, font: &Font) -> Result<String> {
 }
 
 /// The names `query` shows (`fontView.queryGlyphs`, reading layer rules in `master`); every glyph in glyph order
-/// without a query.
-fn shown(s: &mut Session, p: &Params, master: &str) -> Result<Vec<String>> {
+/// without a query. With them their sections, unless a list filter decides the order.
+fn shown(s: &mut Session, p: &Params, master: &str) -> Result<(Vec<String>, Option<Value>)> {
     let Some(query) = p.opt_object("query")? else {
         let font = s.font()?;
-        return Ok(glyph_order_names(font).into_iter().map(str::to_string).collect());
+        let names: Vec<String> = display_order(font).into_iter().map(str::to_string).collect();
+        let sections = sections(font, &names);
+        return Ok((names, Some(sections)));
     };
     let mut params: Map<String, Value> = query.clone();
     if !master.is_empty() {
@@ -234,7 +271,37 @@ fn shown(s: &mut Session, p: &Params, master: &str) -> Result<Vec<String>> {
     }
     let result = s.query("fontView.queryGlyphs", &Value::Object(params))?;
     let names = result.get("glyphs").and_then(Value::as_array).ok_or_else(|| p.bad("the query gave no glyph list"))?;
-    Ok(names.iter().filter_map(Value::as_str).take(MAX_GLYPHS).map(str::to_string).collect())
+    let names = names.iter().filter_map(Value::as_str).take(MAX_GLYPHS).map(str::to_string).collect();
+    Ok((names, result.get("sections").cloned()))
+}
+
+// ── Order and sections ──────────────────────────────────────────────────────────────────────────
+
+/// Every glyph's name in the order Font View shows them.
+pub(super) fn display_order(font: &Font) -> Vec<&str> {
+    glyph_order(font).into_iter().filter_map(|i| font.glyphs.as_arcs().get(i)).map(|g| g.name.as_str()).collect()
+}
+
+/// The `glyphOrder` section headers over `shown` (names in glyph order): each title with the position among them
+/// where its section starts. A section that shows no glyph is left out.
+pub(super) fn sections(font: &Font, shown: &[String]) -> Value {
+    let headers = glyph_order_sections(font);
+    if headers.is_empty() {
+        return json!([]);
+    }
+    let position: HashMap<&str, usize> = display_order(font).into_iter().enumerate().map(|(i, n)| (n, i)).collect();
+    let at: Vec<usize> = shown.iter().filter_map(|n| position.get(n.as_str()).copied()).collect();
+    let out: Vec<Value> = headers
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (start, title))| {
+            let end = headers.get(i.saturating_add(1)).map_or(usize::MAX, |(next, _)| *next);
+            let from = at.partition_point(|p| p < start);
+            let to = at.partition_point(|p| *p < end);
+            (from < to).then(|| json!({"title": title, "at": from}))
+        })
+        .collect();
+    Value::Array(out)
 }
 
 // ── Queries ─────────────────────────────────────────────────────────────────────────────────────
@@ -266,7 +333,7 @@ fn list_rows(s: &mut Session, v: &Value) -> Result<Value> {
             }
             names
         }
-        None => shown(s, &p, &master)?,
+        None => shown(s, &p, &master)?.0,
     };
     let props = Props::of(s, &font)?;
     let lister = Lister::new(&font, &master, &props);
@@ -284,15 +351,17 @@ fn visible_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?.clone();
     let master = master_id(&p, &font)?;
     let sort = opt_sort(&p)?;
-    let names = shown(s, &p, &master)?;
-    let names = match sort {
-        None => names,
-        Some(_) => {
-            let props = Props::of(s, &font)?;
-            Lister::new(&font, &master, &props).ordered(names, sort)
-        }
-    };
-    Ok(json!({ "count": names.len(), "glyphs": names }))
+    let (names, sections) = shown(s, &p, &master)?;
+    if sort.is_some() {
+        let props = Props::of(s, &font)?;
+        let names = Lister::new(&font, &master, &props).ordered(names, sort);
+        return Ok(json!({ "count": names.len(), "glyphs": names }));
+    }
+    let mut out = json!({ "count": names.len(), "glyphs": names });
+    if let (Some(sections), Some(out)) = (sections, out.as_object_mut()) {
+        out.insert("sections".into(), sections);
+    }
+    Ok(out)
 }
 
 // ── Rows ────────────────────────────────────────────────────────────────────────────────────────
@@ -329,7 +398,7 @@ pub(super) struct Lister<'a> {
 
 impl<'a> Lister<'a> {
     pub(super) fn new(font: &'a Font, master: &'a str, props: &'a Props) -> Lister<'a> {
-        let position = glyph_order_names(font).into_iter().enumerate().map(|(i, n)| (n, i)).collect();
+        let position = display_order(font).into_iter().enumerate().map(|(i, n)| (n, i)).collect();
         Lister { font, master, props, position, statuses: status::definitions(font) }
     }
 
@@ -448,10 +517,16 @@ impl Cell<'_> {
             Column::Note => glyph.info.note.lines().next().unwrap_or_default().to_string(),
             Column::Components => components(glyph, self.master).join(", "),
             Column::LastChanged => glyph.info.last_change.clone().unwrap_or_default(),
-            Column::Lsb | Column::Rsb | Column::Width => self.number(column).map(|n| format!("{}", n.round())).unwrap_or_default(),
+            // Adding 0.0 turns the -0 that -0.4 rounds to into 0.
+            Column::Lsb | Column::Rsb | Column::Width => self.number(column).map(|n| format!("{}", n.round() + 0.0)).unwrap_or_default(),
             Column::LeftGroup => glyph.kern_groups.left.clone().unwrap_or_default(),
             Column::RightGroup => glyph.kern_groups.right.clone().unwrap_or_default(),
             Column::Status => self.status.map(|d| d.name.clone()).unwrap_or_default(),
+            Column::TopGroup => glyph.kern_groups.top.clone().unwrap_or_default(),
+            Column::BottomGroup => glyph.kern_groups.bottom.clone().unwrap_or_default(),
+            Column::Tsb | Column::Bsb | Column::VertWidth | Column::VertOrigin => {
+                self.number(column).map(|n| format!("{}", n.round())).unwrap_or_default()
+            }
             Column::ProductionName
             | Column::Script
             | Column::Category
@@ -465,6 +540,9 @@ impl Cell<'_> {
     /// The metric columns' values in the master.
     fn number(&self, column: Column) -> Option<f64> {
         let layer = self.glyph.layer(self.master)?;
+        if let Some(field) = column.vertical_field() {
+            return glyphcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|n| n.is_finite());
+        }
         if column == Column::Width {
             return Some(layer.width).filter(|n| n.is_finite());
         }
@@ -487,7 +565,9 @@ impl Cell<'_> {
             Column::Id => SortValue::Number(self.id as f64),
             Column::Unicode => glyph.unicodes.first().map_or(SortValue::None, |u| SortValue::Number(f64::from(*u))),
             Column::Char => first_char(glyph).map_or(SortValue::None, |c| SortValue::Number(f64::from(u32::from(c)))),
-            Column::Lsb | Column::Rsb | Column::Width => self.number(column).map_or(SortValue::None, SortValue::Number),
+            Column::Lsb | Column::Rsb | Column::Width | Column::Tsb | Column::Bsb | Column::VertWidth | Column::VertOrigin => {
+                self.number(column).map_or(SortValue::None, SortValue::Number)
+            }
             Column::Color => match glyph.info.color {
                 Some(ColorLabel::Index(i)) => SortValue::Number(f64::from(i)),
                 Some(ColorLabel::Rgba(_)) => SortValue::Number(f64::from(u8::MAX)),

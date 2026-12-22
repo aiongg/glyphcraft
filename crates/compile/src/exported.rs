@@ -94,6 +94,11 @@ impl<'a> ExportedNames<'a> {
         Self { font, reduced }
     }
 
+    /// The font whose exports are described.
+    pub fn font(&self) -> &'a Font {
+        self.font
+    }
+
     /// The `name` table block the feature code of `source` writes, when its code can write one. The code is
     /// compiled against the names of the exported glyphs, with no kerning or mark positioning added. Its own
     /// name IDs start at `first_name_id` or above the source's names, whichever is higher.
@@ -200,21 +205,26 @@ impl<'a> ExportedNames<'a> {
         let font: &Font = &font;
         let designspace = var::variable_designspace(font, Some(setting))?;
         let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
-        let names = var::names::variable_names(font, Some(setting))?;
+        let mut names = var::names::variable_names(font, Some(setting))?;
+        let public = var::public_names(font, Some(setting), &origin.id, &mut names)?;
         let bare = Font { glyphs: GlyphTable::default(), ..font.clone() };
         let mut resolved = crate::drawing::resolve(&bare, &Target::Master(origin.id))?;
         resolved.family_name.clone_from(&names.family);
+        public.apply(&mut resolved);
         let axes = VarAxes::from_designspace(&designspace)?;
         let tables = var::name_tables(font, &designspace, &axes, &names, var::static_names(&resolved, &names.style))?;
         info::expand_tokens(Some(font), &mut resolved, &mut warnings);
         let mut info = info::derive(&resolved, &names.style, &mut warnings);
         info::add_names(&mut info, &tables.names);
+        info::add_localized_names(&mut info, &tables.localized);
+        warnings.extend(tables.warnings);
         let code = self.code_names(font, &resolved, &names.style, var::first_name_id_after(&tables.names), options, &mut warnings);
         crate::build::merge_code_names(&mut info.names, code.as_deref(), &tables.names, &mut warnings);
         if options.version_stamp {
             info::stamp_version(&mut info, &resolved);
         }
-        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, options, info.fs_type) {
+        let hinted = var::setting_options(font, Some(setting), options, &mut warnings);
+        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, &hinted, info.fs_type) {
             crate::tt_hints::add_version_suffix(&mut info, &suffix);
         }
         if has_color_layers(self.font) {

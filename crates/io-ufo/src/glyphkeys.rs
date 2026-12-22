@@ -16,9 +16,10 @@
 //! | the smart glyph's properties | `com.schriftgestaltung.smartComponentAxes` |
 //! | the layer's left, right and width metrics keys | `…Glyphs.layer.leftMetricsKey`… |
 //! | hints | `com.schriftgestaltung.hints`: glyphsLib's dictionaries; read as hints of the UFO family |
+//! | PostScript hints an autohinter made | `com.adobe.type.autohint.v2` or `public.postscript.hints`, see [`crate::pskeys`]; the stems then stay out of `com.schriftgestaltung.hints` unless the file had stems there |
 //! | annotations | `com.schriftgestaltung.annotations` |
 //! | the image's crop, lock and opacity | `com.schriftgestaltung.backgroundImage.crop`, `…locked`, `…alpha` |
-//! | the width of a non-spacing mark | the GLIF width 0 and `…Glyphs.originalWidth` |
+//! | the width of a non-spacing mark | the GLIF width 0 and `…Glyphs.originalWidth`; in a font read from a UFO, only where the glyph's lib had that key |
 //! | colour palette layers | the master layer's `com.github.googlei18n.ufo2ft.colorLayerMapping`: `[UFO layer, palette index]` |
 //! | a background's width (the background's user data, from a `.glyphs` file) | the background GLIF's width |
 //! | layer ids and order | `layerinfo.plist` lib `com.schriftgestaltung.layerId`, `…layerOrderInGlyph.<glyph>` |
@@ -33,8 +34,9 @@
 //! **Reading is checked by writing**, as in [`crate::libkeys`]: [`read`] types a key only when
 //! the writer gives back the same value for it; the others stay user data, written as they are.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::{
     Annotation, Family, Font, Glyph, Hint, Layer, MAX_ANNOTATIONS, MAX_COORDINATE, MAX_LAYER_HINTS, MAX_PART_PROPERTIES, Master, PaletteEntry,
     PartProperty, UserData,
@@ -49,7 +51,7 @@ const SUB_CATEGORY: &str = "com.schriftgestaltung.Glyphs.subCategory";
 const SCRIPT: &str = "com.schriftgestaltung.Glyphs.script";
 pub(crate) const EXPORT: &str = "com.schriftgestaltung.Glyphs.Export";
 const LAST_CHANGE: &str = "com.schriftgestaltung.Glyphs.lastChange";
-const ORIGINAL_WIDTH: &str = "com.schriftgestaltung.Glyphs.originalWidth";
+pub(crate) const ORIGINAL_WIDTH: &str = "com.schriftgestaltung.Glyphs.originalWidth";
 const GLYPH_METRICS: [&str; 3] = [
     "com.schriftgestaltung.Glyphs.glyph.leftMetricsKey",
     "com.schriftgestaltung.Glyphs.glyph.rightMetricsKey",
@@ -78,6 +80,9 @@ const LAYER_NAME: &str = "com.schriftgestaltung.Glyphs.layerName";
 const DEFAULT_LAYER: &str = "public.default";
 /// A background whose glyphsLib keys stay its lib's user data (one of them did not read back).
 const UNTYPED: &str = "untypedLib";
+/// What the writer gave for the keys that stayed user data when a lib was read: a dictionary of
+/// those it had a value for. It tells a later edit from what the file said ([`edited`]).
+pub(crate) const READ_AS: &str = "libReadAs";
 /// The keys of a background's GLIF lib this module and [`crate::shapekeys`] type.
 const BACKGROUND_KEYS: [&str; 3] = [CROP, LOCKED, ALPHA];
 /// glyphsLib's default image opacity, in percent.
@@ -357,9 +362,15 @@ fn annotation_from_ufo(v: &Value) -> Option<Annotation> {
     .filter(|a| a.angle.is_finite() && a.width.is_finite())
 }
 
+/// The UFO layer the writer puts each layer in, for the layers that share a name with another of
+/// their glyph and so go to one of a name of their own.
+pub(crate) type LayerNames<'a> = HashMap<*const Layer, &'a str>;
+
 /// The colour layer mapping of a master layer: each colour palette layer of its master, in the
 /// glyph's order, with the UFO layer it goes to and its palette index (65535 for the text colour).
-fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer) -> Option<Value> {
+/// `names` has the UFO layers the writer placed the layers in; without it, a layer has the name it
+/// was read with where that is a second one of its colour (`color.1 #1`).
+fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer, names: Option<&LayerNames<'_>>) -> Option<Value> {
     if !layer.is_master_layer() {
         return None;
     }
@@ -372,11 +383,23 @@ fn color_mapping(font: &Font, glyph: &Glyph, layer: &Layer) -> Option<Value> {
                 PaletteEntry::Index(i) => i,
                 PaletteEntry::Foreground => u16::MAX,
             };
-            let name = crate::ufo::ufo_layer_name(font, l)?;
+            let name = match names.and_then(|n| n.get(&std::ptr::from_ref(l))) {
+                Some(n) => (*n).to_string(),
+                None => {
+                    let name = crate::ufo::ufo_layer_name(font, l)?;
+                    let own = l.info.name.as_deref().filter(|n| n.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(" #")));
+                    own.filter(|_| names.is_none()).map_or(name, str::to_string)
+                }
+            };
             Some(Value::Array(Array { items: vec![string(&name), int(i64::from(index))], ..Default::default() }))
         })
         .collect();
     (!items.is_empty()).then(|| array(items))
+}
+
+/// Whether the font was read from UFOs, whose glyphs state their advances themselves.
+fn from_ufo(font: &Font) -> bool {
+    font.masters.iter().any(|m| m.extra.get(Family::Ufo, "metainfo.plist").is_some())
 }
 
 /// Whether the glyph says it is a non-spacing mark, whose width glyphsLib writes as 0 with the
@@ -407,6 +430,9 @@ pub(crate) struct Glif<'a> {
     pub new: bool,
     /// The GLIF format (identifiers need 2).
     pub format: u32,
+    /// The UFO layers the layers go to, where the writer has placed them; else each goes to the
+    /// one its name gives.
+    pub names: Option<&'a LayerNames<'a>>,
 }
 
 /// The lib entries glyphsLib's keys give one GLIF, and how its outline is written.
@@ -437,9 +463,15 @@ impl Glif<'_> {
         self.kept().is_some_and(|d| d.get(key).is_some())
     }
 
-    /// The layer's user data holds `key`, which then is written as it says.
+    /// The layer's user data holds `key`.
     pub(crate) fn user(&self, key: &str) -> bool {
         self.layer.info.user_data.get(key).is_some()
+    }
+
+    /// The file read had PostScript hints under [`HINTS`].
+    fn had_stems(&self) -> bool {
+        let items = self.kept().and_then(|d| d.get(HINTS)).and_then(Value::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
+        items.iter().any(|v| is_ps(&Hint { family: Family::Ufo, value: v.clone() }))
     }
 
     /// A key of the glyph goes to this file (glyphsLib writes it to every layer's).
@@ -470,7 +502,7 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
             w.put(EXPORT, Value::Bool(g.export));
         }
         if let Some(t) = i.last_change.as_deref().and_then(last_change_to_ufo)
-            && !last_change_disabled(c.font)
+            && (!last_change_disabled(c.font) || c.had(LAST_CHANGE))
             && c.glyph_level(LAST_CHANGE)
         {
             w.put(LAST_CHANGE, string(&t));
@@ -493,21 +525,30 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
                 w.put(key, string(v));
             }
         }
-        let hints: Vec<Value> = li.hints.iter().filter_map(hint_to_ufo).map(|(v, _)| v).collect();
-        if !hints.is_empty() {
-            w.put(HINTS, array(hints));
-        }
         if !li.annotations.is_empty() {
             w.put(ANNOTATIONS, array(li.annotations.iter().map(annotation_to_ufo).collect()));
         }
-        if l.width > 0.0 && !c.user(ORIGINAL_WIDTH) && (c.had(ORIGINAL_WIDTH) || c.new && is_nonspacing_mark(g)) {
+        if l.width > 0.0
+            && !c.user(ORIGINAL_WIDTH)
+            && (c.had(ORIGINAL_WIDTH) && may_be_nonspacing_mark(&g.info) || c.new && is_nonspacing_mark(g) && !from_ufo(c.font))
+        {
             w.zero_width = true;
             w.put(ORIGINAL_WIDTH, number(l.width));
         }
-        if let Some(m) = color_mapping(c.font, g, l) {
+        let recorded = crate::pskeys::glyph_to_ufo(l, if w.zero_width { 0.0 } else { l.width });
+        let stems_elsewhere = recorded.is_some() && !c.had_stems();
+        let hints: Vec<Value> = li.hints.iter().filter(|h| !(stems_elsewhere && is_ps(h))).filter_map(hint_to_ufo).map(|(v, _)| v).collect();
+        if !hints.is_empty() {
+            w.put(HINTS, array(hints));
+        }
+        if let Some((key, v)) = recorded {
+            w.put(key, v);
+        }
+        if let Some(m) = color_mapping(c.font, g, l, c.names) {
             w.put(COLOR_LAYER_MAPPING, m);
         }
-        if let Some(v) = crate::ttkeys::glyph_to_ufo(c.font, l, c.kept().and_then(|d| d.get(crate::ttkeys::INSTRUCTIONS))) {
+        let width = if w.zero_width { 0.0 } else { l.width };
+        if let Some(v) = crate::ttkeys::glyph_to_ufo(c.font, l, width, c.kept().and_then(|d| d.get(crate::ttkeys::INSTRUCTIONS))) {
             w.put(crate::ttkeys::INSTRUCTIONS, v);
         }
     }
@@ -602,10 +643,100 @@ pub(crate) struct UfoLayer<'a> {
     pub parts: &'a [(&'a Glyph, &'a Layer)],
 }
 
+/// The `layerOrderInGlyph` numbers of the `layerinfo.plist`s `infos` (by UFO layer): UFO layer →
+/// glyph → number.
+fn order_numbers(infos: &Dict) -> HashMap<&str, HashMap<&str, i64>> {
+    let mut out: HashMap<&str, HashMap<&str, i64>> = HashMap::new();
+    for (layer, info) in &infos.entries {
+        let lib = info.as_dict().and_then(|d| d.get("lib")).and_then(Value::as_dict);
+        for (k, v) in lib.into_iter().flat_map(|d| &d.entries) {
+            if let (Some(glyph), Some(Num::Int(n))) = (k.as_str().strip_prefix(LAYER_ORDER), v.as_num())
+                && n >= 0
+            {
+                out.entry(layer.as_str()).or_default().entry(glyph).or_insert(n);
+            }
+        }
+    }
+    out
+}
+
+/// The order the reader gives the glyphs' layers from the UFOs as they were read, for telling
+/// whether a glyph's own order needs `layerOrderInGlyph` keys.
+pub(crate) struct LayerOrders<'a> {
+    masters: HashMap<&'a str, MasterOrder<'a>>,
+}
+
+struct MasterOrder<'a> {
+    /// The master's place among those whose layers the reader puts together: the default first.
+    rank: usize,
+    default_layer: String,
+    /// The UFO layers' places in `layercontents.plist`.
+    places: HashMap<&'a str, usize>,
+    numbers: HashMap<&'a str, HashMap<&'a str, i64>>,
+}
+
+impl<'a> LayerOrders<'a> {
+    pub(crate) fn new(font: &'a Font, default_id: &str) -> Self {
+        let own_ufo = |m: &&Master| m.extra.get(Family::Designspace, "layer").is_none();
+        let masters = font.masters.iter().filter(own_ufo).enumerate().map(|(i, m)| {
+            let list = m.extra.get(Family::Ufo, "layercontents.plist").and_then(Value::as_array);
+            let names = list.into_iter().flat_map(|a| &a.items).filter_map(|p| p.as_array()?.items.first()?.as_str());
+            let order = MasterOrder {
+                rank: if m.id == default_id { 0 } else { i + 1 },
+                default_layer: crate::ufo::kept_default_layer(m),
+                places: names.enumerate().map(|(i, n)| (n, i)).collect(),
+                numbers: m.extra.get(Family::Ufo, "layerinfo").and_then(Value::as_dict).map(order_numbers).unwrap_or_default(),
+            };
+            (m.id.as_str(), order)
+        });
+        Self { masters: masters.collect() }
+    }
+
+    /// Whether the files as read give the glyph's layers back in the model's order. Layers no UFO
+    /// layer holds do not count, nor does the order of master layers, which is the masters', or
+    /// that of two layers whose places the files do not tell.
+    fn hold(&self, font: &Font, g: &Glyph) -> bool {
+        struct Found {
+            master: bool,
+            number: Option<i64>,
+            unnumbered: i64,
+            place: Option<(usize, usize)>,
+        }
+        let mut found: Vec<Found> = Vec::with_capacity(g.layers.len());
+        for l in &g.layers {
+            let own = self.masters.get(l.master.as_str());
+            let master = l.is_master_layer();
+            let (name, unnumbered) = if master {
+                (own.map(|o| o.default_layer.clone()).unwrap_or_default(), 0)
+            } else {
+                let Some(name) = crate::ufo::ufo_layer_name(font, l) else { continue };
+                (name, i64::MAX - 1)
+            };
+            let number = own.and_then(|o| o.numbers.get(name.as_str())).and_then(|n| n.get(g.name.as_str())).copied();
+            let place = own.and_then(|o| if master { Some((o.rank, 0)) } else { o.places.get(name.as_str()).map(|p| (o.rank, p + 1)) });
+            found.push(Found { master, number, unnumbered, place });
+        }
+        // With a number on any layer, those without come last ([`read_layer_infos`]).
+        let any = found.iter().any(|f| f.number.is_some());
+        let key = |f: &Found| f.number.unwrap_or(if any { i64::MAX } else { f.unnumbered });
+        let after = |a: &Found, b: &Found| {
+            let by_place = matches!((a.place, b.place), (Some(p), Some(q)) if p > q);
+            !(a.master && b.master) && (key(a) > key(b) || key(a) == key(b) && by_place)
+        };
+        !found.iter().enumerate().any(|(i, b)| found.iter().take(i).any(|a| after(a, b)))
+    }
+}
+
 /// What one UFO layer's `layerinfo.plist` holds, starting from the kept one: its lib gets the
-/// layer id, the glyphs' layer order and the master's user data for the layer. `new` says the
-/// UFO was not read from disk; `kept_lib_plist` is the master's `lib.plist` as read.
-pub(crate) fn layerinfo(font: &Font, master: &Master, layer: &UfoLayer<'_>, new: bool, kept_lib_plist: &Dict) -> Option<Value> {
+/// layer id, the glyphs' layer order and the master's user data for the layer. `orders` is `None`
+/// for a UFO that was not read from disk; `kept_lib_plist` is the master's `lib.plist` as read.
+pub(crate) fn layerinfo(
+    font: &Font,
+    master: &Master,
+    layer: &UfoLayer<'_>,
+    orders: Option<&LayerOrders<'_>>,
+    kept_lib_plist: &Dict,
+) -> Option<Value> {
     let UfoLayer { name, is_default, kept, parts } = *layer;
     let mut info = kept.and_then(Value::as_dict).cloned().unwrap_or_default();
     let mut lib = info.get("lib").and_then(Value::as_dict).cloned().unwrap_or_default();
@@ -619,10 +750,11 @@ pub(crate) fn layerinfo(font: &Font, master: &Master, layer: &UfoLayer<'_>, new:
         }
     }
     for (g, l) in parts {
-        let key = format!("{LAYER_ORDER}{}", g.name);
-        let needed = if new { needs_order(font, g) } else { lib.get(&key).is_some() };
+        // The kept numbers stay while they still give the model's order: they may count layers of
+        // other files, as glyphsLib numbers them.
+        let needed = orders.map_or_else(|| needs_order(font, g), |o| !o.hold(font, g));
         if needed && let Some(i) = g.layers.iter().position(|x| std::ptr::eq(x, *l)) {
-            want.insert(key, int(i64::try_from(i).unwrap_or(i64::MAX)));
+            want.insert(format!("{LAYER_ORDER}{}", g.name), int(i64::try_from(i).unwrap_or(i64::MAX)));
         }
     }
     // A layer lib read from `lib.plist` stays there, and this one stays as read.
@@ -634,18 +766,17 @@ pub(crate) fn layerinfo(font: &Font, master: &Master, layer: &UfoLayer<'_>, new:
             want.insert(k.as_str().to_string(), v.without_spellings());
         }
     }
-    let stale: Vec<String> = lib
-        .entries
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .filter(|k| (*k == LAYER_ID || k.starts_with(LAYER_ORDER) || !reserved(k) && typed_user) && !want.contains_key(*k))
-        .map(str::to_string)
-        .collect();
+    let stale: Vec<String> =
+        lib.entries.iter().map(|(k, _)| k.as_str()).filter(|k| !reserved(k) && typed_user && !want.contains_key(*k)).map(str::to_string).collect();
     for k in stale {
         crate::ufo::patch(&mut lib, &k, None);
     }
-    for (k, v) in want {
-        crate::ufo::patch(&mut lib, &k, Some(v));
+    if lib.is_empty() {
+        lib.entries.extend(want.into_iter().map(|(k, v)| (k.into(), v)));
+    } else {
+        for (k, v) in want {
+            crate::ufo::patch(&mut lib, &k, Some(v));
+        }
     }
     if !lib.is_empty() || had_lib {
         crate::ufo::patch(&mut info, "lib", Some(Value::Dict(lib)));
@@ -664,14 +795,21 @@ type At = (usize, bool, String);
 /// names the master whose master layer gives the glyph's data. Before that, the `layerinfo.plist`
 /// libs give the layers' ids, their order and the masters' layer libs, and each glyph's master
 /// layers come first, in the masters' order.
+///
+/// A glyph whose colour layer mapping has another order than its layers gets its palette layers in
+/// the mapping's order, which is the order they are painted in, unless `layerOrderInGlyph` keys
+/// state the layers' order.
 pub(crate) fn read(font: &mut Font, default_id: &str) {
     read_layer_infos(font);
+    let ordered = ordered_glyphs(font);
     for i in 0..font.glyphs.len() {
         let Some(g) = font.glyphs.as_arcs().get(i) else { continue };
         if !has_candidates(g) {
             continue;
         }
-        if let Some(typed) = type_glyph(font, g, default_id)
+        let mapped = if ordered.contains(&g.name) { None } else { in_mapping_order(g) };
+        let mapped = mapped.and_then(|m| type_glyph(font, &m, default_id)).filter(|t| !has_untyped_mapping(t));
+        if let Some(typed) = mapped.or_else(|| type_glyph(font, g, default_id))
             && let Some(mut slot) = font.glyphs.get_mut_at(i)
         {
             *slot = typed;
@@ -679,19 +817,155 @@ pub(crate) fn read(font: &mut Font, default_id: &str) {
     }
 }
 
+/// The glyphs whose layer order `layerinfo.plist` states.
+fn ordered_glyphs(font: &Font) -> HashSet<String> {
+    let infos = font.masters.iter().filter_map(|m| m.extra.get(Family::Ufo, "layerinfo").and_then(Value::as_dict));
+    let libs = infos.flat_map(|d| d.entries.iter()).filter_map(|(_, info)| info.as_dict()?.get("lib")?.as_dict());
+    libs.flat_map(|d| d.entries.iter()).filter_map(|(k, _)| k.as_str().strip_prefix(LAYER_ORDER).map(str::to_string)).collect()
+}
+
+/// `g` with the layers each master's colour layer mapping names in the mapping's order, in the
+/// places those layers have; `None` when they are in that order already, or a mapping names a
+/// layer the glyph lacks or one twice.
+fn in_mapping_order(g: &Glyph) -> Option<Glyph> {
+    let mut new: Option<Glyph> = None;
+    for m in g.layers.iter().filter(|l| l.is_master_layer()) {
+        let Some(list) = m.info.user_data.get(COLOR_LAYER_MAPPING).and_then(palette_entries) else { continue };
+        let others = g.layers.iter().enumerate().filter(|(_, l)| !l.is_master_layer() && l.master == m.master);
+        let at: HashMap<&str, usize> = others.filter_map(|(i, l)| Some((l.info.name.as_deref()?, i))).collect();
+        let Some(from) = list.iter().map(|(name, _)| at.get(name.as_str()).copied()).collect::<Option<Vec<usize>>>() else { continue };
+        let mut to = from.clone();
+        to.sort_unstable();
+        to.dedup();
+        if to.len() != from.len() || to == from {
+            continue;
+        }
+        let new = new.get_or_insert_with(|| g.clone());
+        for (to, from) in to.iter().zip(&from) {
+            if let (Some(slot), Some(l)) = (new.layers.get_mut(*to), g.layers.get(*from)) {
+                *slot = l.clone();
+            }
+        }
+    }
+    new
+}
+
+/// Whether a colour layer mapping with entries is user data of a master layer of `g`.
+fn has_untyped_mapping(g: &Glyph) -> bool {
+    g.layers.iter().any(|l| l.is_master_layer() && l.info.user_data.get(COLOR_LAYER_MAPPING).is_some_and(maps_layers))
+}
+
+/// Whether a colour layer mapping has entries, or is not a list.
+fn maps_layers(v: &Value) -> bool {
+    v.as_array().is_none_or(|a| !a.items.is_empty())
+}
+
+/// Warnings about the colour layer mappings a read left as user data.
+pub(crate) fn read_warnings(font: &Font) -> Vec<String> {
+    let mut out = Vec::new();
+    let glyphs = font.glyphs.iter().filter(|g| has_untyped_mapping(g)).count();
+    if glyphs > 0 {
+        out.push(format!(
+            "the colour layer mappings of some glyphs stay user data, so those glyphs have no colour palette layers: a mapping names a UFO layer that the glyph is not in, names one twice, names one other than `color.<index>`, or has an order that the glyph's stated layer order contradicts ({glyphs})"
+        ));
+    }
+    if font.masters.iter().any(|m| m.user_data.get(COLOR_LAYER_MAPPING).is_some_and(maps_layers)) {
+        out.push(
+            "the colour layer mapping in lib.plist, which some compilers use for every glyph without one of its own, stays user data: it gives no glyph colour palette layers"
+                .to_string(),
+        );
+    }
+    out
+}
+
+/// A key of a GLIF's lib this module or [`crate::shapekeys`] might type.
+fn typable(k: &str) -> bool {
+    k.starts_with("com.schriftgestaltung.")
+        || k == COLOR_LAYER_MAPPING
+        || k == shapekeys::OBJECT_LIBS
+        || k == crate::pathkeys::PATH_ATTRIBUTES
+        || [crate::ttkeys::INSTRUCTIONS, crate::pskeys::AUTOHINT, crate::pskeys::PUBLIC].contains(&k)
+}
+
+/// The record ([`READ_AS`]) of the keys of `user` that `known` says a lib's reader might have
+/// typed: what the writer gave for them. `None` when there is no such key.
+pub(crate) fn read_as(user: &Dict, known: impl Fn(&str) -> bool, written: &BTreeMap<String, Value>) -> Option<Value> {
+    let mut left = user.entries.iter().filter(|(k, _)| known(k.as_str())).peekable();
+    left.peek()?;
+    let entries = left.filter_map(|(k, _)| Some((Str::new(k.as_str()), written.get(k.as_str())?.without_spellings()))).collect();
+    Some(Value::Dict(Dict { entries, ..Default::default() }))
+}
+
+fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
+    a.map(Value::without_spellings) == b.map(Value::without_spellings)
+}
+
+/// Whether the writer's value `now` goes into a lib although the user data has the value `user`
+/// for the same key: the user data still says what the file said (`kept`), and the model has
+/// changed since the file was read. `record` is the lib's [`READ_AS`] entry; without one, the
+/// user data did not come from this lib, or it is not known what the model held.
+pub(crate) fn edited(key: &str, kept: Option<&Value>, user: &Value, record: Option<&Dict>, now: &Value) -> bool {
+    record.is_some_and(|r| same(kept, Some(user)) && !same(r.get(key), Some(now)))
+}
+
+/// How many lib keys the user data and the model state differently: `hidden` are written as the
+/// user data says and `replaced` as the model says.
+#[derive(Default)]
+pub(crate) struct Conflicts {
+    pub hidden: usize,
+    pub replaced: usize,
+}
+
+impl Conflicts {
+    /// Counts the keys of `written`, what the writer gives for one lib, that `user` has too. What
+    /// the model said when the file was read is no conflict.
+    pub(crate) fn count(&mut self, written: &BTreeMap<String, Value>, kept: Option<&Dict>, user: &UserData, record: Option<&Dict>) {
+        for (k, u) in &user.0.entries {
+            let k = k.as_str();
+            let Some(now) = written.get(k).filter(|now| !shapekeys::MERGED.contains(&k) && !same(Some(*now), Some(u))) else { continue };
+            if edited(k, kept.and_then(|d| d.get(k)), u, record, now) {
+                self.replaced = self.replaced.saturating_add(1);
+            } else if !record.is_some_and(|r| same(r.get(k), Some(now))) {
+                self.hidden = self.hidden.saturating_add(1);
+            }
+        }
+    }
+
+    /// The loss lines, about the lib keys of `what`.
+    pub(crate) fn lines(&self, what: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.hidden > 0 {
+            out.push(format!("data of {what} whose lib key the user data holds too, with another value, which is written ({})", self.hidden));
+        }
+        if self.replaced > 0 {
+            out.push(format!("user data of {what} read from lib keys that later edits give another value ({})", self.replaced));
+        }
+        out
+    }
+}
+
+/// The loss lines about the layers' lib keys that their user data holds too. `default_id` names
+/// the default master.
+pub(crate) fn conflict_losses(font: &Font, default_id: &str) -> Vec<String> {
+    let mut found = Conflicts::default();
+    for (g, l) in font.glyphs.iter().flat_map(|g| g.layers.iter().map(move |l| (g, l))) {
+        if !l.info.user_data.0.entries.iter().any(|(k, _)| typable(k.as_str())) {
+            continue;
+        }
+        let c =
+            Glif { font, glyph: g, layer: l, background: false, primary: is_primary(l, default_id), new: false, format: glif_format(l), names: None };
+        let record = l.extra.get(Family::Ufo, READ_AS).and_then(Value::as_dict);
+        found.count(&entries(&c).map, c.kept(), &l.info.user_data, record);
+    }
+    found.lines("layers")
+}
+
 /// A glyph with a key this module or [`crate::shapekeys`] might type.
 fn has_candidates(g: &Glyph) -> bool {
-    let key = |k: &str| {
-        k.starts_with("com.schriftgestaltung.")
-            || k == COLOR_LAYER_MAPPING
-            || k == shapekeys::OBJECT_LIBS
-            || k == crate::pathkeys::PATH_ATTRIBUTES
-            || k == crate::ttkeys::INSTRUCTIONS
-    };
     g.layers.iter().any(|l| {
-        l.info.user_data.0.entries.iter().any(|(k, _)| key(k.as_str()))
+        l.info.user_data.0.entries.iter().any(|(k, _)| typable(k.as_str()))
             || l.info.background.as_ref().is_some_and(|b| {
-                b.extra.get(Family::Ufo, "lib").and_then(Value::as_dict).is_some_and(|d| d.entries.iter().any(|(k, _)| key(k.as_str())))
+                b.extra.get(Family::Ufo, "lib").and_then(Value::as_dict).is_some_and(|d| d.entries.iter().any(|(k, _)| typable(k.as_str())))
             })
     })
 }
@@ -725,10 +999,19 @@ fn type_glyph(font: &Font, g: &Glyph, default_id: &str) -> Option<Glyph> {
             .iter()
             .map(|l| {
                 let format = glif_format(l);
-                let w = entries(&Glif { font, glyph: &t, layer: l, background: false, primary: is_primary(l, default_id), new: false, format });
+                let w = entries(&Glif {
+                    font,
+                    glyph: &t,
+                    layer: l,
+                    background: false,
+                    primary: is_primary(l, default_id),
+                    new: false,
+                    format,
+                    names: None,
+                });
                 let bw = l.info.background.as_ref().map(|b| {
                     let stand_in = crate::ufo::background_layer(b, &l.master, l.width);
-                    entries(&Glif { font, glyph: &t, layer: &stand_in, background: true, primary: false, new: false, format })
+                    entries(&Glif { font, glyph: &t, layer: &stand_in, background: true, primary: false, new: false, format, names: None })
                 });
                 (w, bw)
             })
@@ -749,9 +1032,22 @@ fn type_glyph(font: &Font, g: &Glyph, default_id: &str) -> Option<Glyph> {
         }
         if bad.is_empty() {
             // Every key the writer gives back unchanged is no longer user data.
-            for (l, (w, _)) in t.layers.iter_mut().zip(&written) {
+            for (l, (w, bw)) in t.layers.iter_mut().zip(&written) {
                 l.info.user_data.0.entries.retain(|(k, v)| w.map.get(k.as_str()).map(Value::without_spellings) != Some(v.without_spellings()));
                 l.info.tidy();
+                if let Some(record) = read_as(&l.info.user_data.0, typable, &w.map) {
+                    l.extra.insert(Family::Ufo, READ_AS, record);
+                }
+                // A background that stays as read has its keys in its lib.
+                if let Some(b) = l.info.background.as_mut()
+                    && b.extra.get(Family::Ufo, UNTYPED).is_some()
+                    && let Some(w) = bw
+                {
+                    let lib = b.extra.get(Family::Ufo, "lib").and_then(Value::as_dict);
+                    if let Some(record) = lib.and_then(|lib| read_as(lib, background_key, &w.map)) {
+                        b.extra.insert(Family::Ufo, READ_AS, record);
+                    }
+                }
             }
             return Some(t);
         }
@@ -817,6 +1113,8 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
     let mut palettes: Vec<(String, String, PaletteEntry)> = Vec::new();
     for (li, l) in g.layers.iter_mut().enumerate() {
         let data = l.info.user_data.0.clone();
+        // The advance the file says, which the ids of hint dictionaries are made with.
+        let advance = l.width;
         let mut consumed: Vec<String> = Vec::new();
         for (k, v) in &data.entries {
             let k = k.as_str();
@@ -857,6 +1155,15 @@ fn apply(g: &mut Glyph, default_id: &str, excluded: &HashSet<At>) -> Vec<At> {
             };
             if done.is_some() {
                 consumed.push(k.to_string());
+            }
+        }
+        // After the layer's own hints, which come before those of a hint dictionary.
+        for key in [crate::pskeys::AUTOHINT, crate::pskeys::PUBLIC] {
+            if !skip(li, false, key)
+                && l.info.user_data.get(crate::pskeys::RECORD_KEY).is_none()
+                && data.get(key).is_some_and(|v| crate::pskeys::glyph_to_model(l, advance, v).is_some())
+            {
+                consumed.push(key.to_string());
             }
         }
         let shapes = shapekeys::apply(&g.name, l, &|k| skip(li, false, k));
@@ -986,11 +1293,12 @@ fn read_layer_infos(font: &mut Font) {
             }
         }
     }
+    let numbers: Vec<HashMap<&str, HashMap<&str, i64>>> = masters.iter().map(|(_, infos, ..)| order_numbers(infos)).collect();
     for i in 0..font.glyphs.len() {
         let Some(g) = font.glyphs.as_arcs().get(i) else { continue };
         let mut ids: Vec<(usize, String)> = Vec::new();
         let mut order: Vec<(usize, i64)> = Vec::new();
-        for (id, infos, default, _) in &masters {
+        for ((id, infos, default, _), numbers) in masters.iter().zip(&numbers) {
             for (name, info) in &infos.entries {
                 let Some(lib) = info.as_dict().and_then(|d| d.get("lib")).and_then(Value::as_dict) else { continue };
                 let is_default = name.as_str() == default;
@@ -1007,11 +1315,8 @@ fn read_layer_infos(font: &mut Font) {
                 {
                     ids.push((at, new_id.to_string()));
                 }
-                if let Some(n) = lib.get(&format!("{LAYER_ORDER}{}", g.name)).and_then(Value::as_num).and_then(|n| match n {
-                    Num::Int(i) if i >= 0 => Some(i),
-                    _ => None,
-                }) {
-                    order.push((at, n));
+                if let Some(n) = numbers.get(name.as_str()).and_then(|n| n.get(g.name.as_str())) {
+                    order.push((at, *n));
                 }
             }
         }
@@ -1252,6 +1557,15 @@ mod tests {
     }
 
     #[test]
+    fn a_mark_that_becomes_a_letter_gets_its_width_back() {
+        let mut font = ufo::read(&ufo::write(&glyphs_font()).unwrap()).unwrap();
+        font.glyph_mut("B").unwrap().info.category = Some("Letter".into());
+        let files = ufo::write(&font).unwrap();
+        let b = text(&files, "glyphs/B_.glif");
+        assert!(b.contains("<advance width=\"600\"/>") && !b.contains("originalWidth"), "{b}");
+    }
+
+    #[test]
     fn keys_of_another_form_stay_user_data() {
         let mut font = Font::new("Odd");
         {
@@ -1273,6 +1587,103 @@ mod tests {
         assert!(a.layers[0].info.annotations.is_empty() && a.layers[0].info.hints.is_empty());
         assert_eq!(a.layers[0].info.user_data.0.len(), 7, "{:?}", a.layers[0].info.user_data);
         assert_eq!(ufo::write(&back).unwrap(), files);
+    }
+
+    /// `A`'s files with a square on the UFO layers `color.<index>` for `indices`, in that order,
+    /// without `layerinfo.plist` files unless `ordered`.
+    fn mapped_ufo(indices: [u16; 2], ordered: bool) -> crate::Files {
+        let mut font = Font::new("Mapped");
+        for i in indices {
+            let mut l = Layer::new("m01", 600.0);
+            l.id = synthetic_id("m01", &format!("color.{i}"));
+            l.info.attrs.color_palette = Some(PaletteEntry::Index(i));
+            l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0))];
+            font.glyph_mut("A").unwrap().layers.push(l);
+        }
+        let mut files = ufo::write(&font).unwrap();
+        files.retain(|k, _| ordered || !k.ends_with("layerinfo.plist"));
+        files
+    }
+
+    #[test]
+    fn a_colour_layer_mapping_orders_the_palette_layers() {
+        // The UFO layers are `color.1` and `color.0`; the mapping paints `color.0` first.
+        let mut files = mapped_ufo([1, 0], false);
+        files.insert("glyphs/A_.glif".into(), mapped_ufo([0, 1], false)["glyphs/A_.glif"].clone());
+        let (font, warnings) = ufo::read_reporting(&files).unwrap();
+        let entries: Vec<_> = font.glyph("A").unwrap().layers.iter().filter_map(|l| l.info.attrs.color_palette).collect();
+        assert_eq!(entries, [PaletteEntry::Index(0), PaletteEntry::Index(1)]);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(ufo::write(&font).unwrap(), files, "written back as read");
+    }
+
+    #[test]
+    fn a_colour_layer_mapping_that_stays_user_data_is_reported() {
+        // `layerinfo.plist` states the other order.
+        let mut files = mapped_ufo([1, 0], true);
+        files.insert("glyphs/A_.glif".into(), mapped_ufo([0, 1], true)["glyphs/A_.glif"].clone());
+        let (font, warnings) = ufo::read_reporting(&files).unwrap();
+        assert!(warnings.iter().any(|w| w.starts_with("the colour layer mappings of some glyphs") && w.ends_with("(1)")), "{warnings:?}");
+        assert!(font.glyph("A").unwrap().layers.iter().all(|l| l.info.attrs.color_palette.is_none()));
+        // The mapping for every glyph in `lib.plist`.
+        let mut font = Font::new("Mapped");
+        Arc::make_mut(&mut font.masters)[0].user_data.0.insert(COLOR_LAYER_MAPPING, array(vec![array(vec![string("color.1"), int(1)])]));
+        let files = ufo::write(&font).unwrap();
+        let (font, warnings) = ufo::read_reporting(&files).unwrap();
+        assert!(warnings.iter().any(|w| w.starts_with("the colour layer mapping in lib.plist")), "{warnings:?}");
+        assert_eq!(ufo::write(&font).unwrap(), files);
+    }
+
+    #[test]
+    fn a_later_edit_wins_over_a_key_that_stayed_user_data() {
+        const INFO: &str = "com.schriftgestaltung.Glyphs.ComponentInfo";
+        const WEIGHT: &str = "com.schriftgestaltung.weight";
+        let mut font = Font::new("Edited");
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            a.layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("B", 0.0, 0.0)));
+            // It names another component than the layer has.
+            let entry = dict(vec![("alignment", int(1)), ("index", int(0)), ("name", string("C"))]);
+            a.layers[0].info.user_data.0.insert(INFO, array(vec![entry]));
+        }
+        Arc::make_mut(&mut font.masters)[0].user_data.0.insert(WEIGHT, int(5));
+        let files = ufo::write(&font).unwrap();
+        let mut font = ufo::read(&files).unwrap();
+        assert!(font.glyph("A").unwrap().layers[0].info.user_data.get(INFO).is_some());
+        assert!(font.masters[0].user_data.get(WEIGHT).is_some());
+        assert_eq!(ufo::write(&font).unwrap(), files, "without an edit the keys stay as read");
+        let replaced = |font: &Font| ufo::info_losses(font).iter().filter(|l| l.contains("later edits")).count();
+        assert_eq!(replaced(&font), 0);
+
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            let Some(Shape::Component(c)) = a.layers[0].shapes.first_mut() else { panic!() };
+            c.info.alignment = glyphcraft_model::Alignment::Disabled;
+        }
+        Arc::make_mut(&mut font.masters)[0].name_parts.weight = Some("Bold".into());
+        assert_eq!(replaced(&font), 2, "{:?}", ufo::info_losses(&font));
+        let back = ufo::read(&ufo::write(&font).unwrap()).unwrap();
+        let a = back.glyph("A").unwrap();
+        assert!(matches!(a.layers[0].shapes.first(), Some(Shape::Component(c)) if c.info.alignment == glyphcraft_model::Alignment::Disabled));
+        assert!(a.layers[0].info.user_data.is_empty(), "{:?}", a.layers[0].info.user_data);
+        assert_eq!(back.masters[0].name_parts.weight.as_deref(), Some("Bold"));
+    }
+
+    #[test]
+    fn a_copied_mark_of_an_opened_ufo_keeps_its_advance() {
+        let mut font = ufo::read(&ufo::write(&Font::new("Marks")).unwrap()).unwrap();
+        {
+            let mut b = font.glyph_mut("B").unwrap();
+            (b.info.category, b.info.sub_category) = (Some("Mark".into()), Some("Nonspacing".into()));
+        }
+        let mut copy = Glyph::clone(font.glyph("B").unwrap());
+        copy.name = "B.alt".into();
+        font.glyphs.push(copy);
+        let files = ufo::write(&font).unwrap();
+        for path in ["glyphs/B_.glif", "glyphs/B_.alt.glif"] {
+            let b = text(&files, path);
+            assert!(b.contains("<advance width=\"600\"") && !b.contains("originalWidth"), "{path}: {b}");
+        }
     }
 
     #[test]

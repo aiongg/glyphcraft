@@ -226,8 +226,8 @@ impl Default for SubrOptions {
 pub enum SubrError {
     /// The table or a charstring is malformed.
     Invalid(String),
-    /// Valid, but uses something this module does not handle (arithmetic operators, several
-    /// fonts in one table).
+    /// Valid, but uses something this module does not handle (arithmetic operators other than
+    /// `div`, several fonts in one table).
     Unsupported(String),
     /// An input or the work it needs is beyond one of the limits.
     TooLarge { what: &'static str, limit: usize },
@@ -251,9 +251,10 @@ impl fmt::Display for SubrError {
 
 impl std::error::Error for SubrError {}
 
-/// The set with every subroutine call expanded and no subroutines left.
+/// The set with every subroutine call expanded and no subroutines left; refused when the expanded
+/// charstrings hold more bytes than a table may ([`crate::MAX_TABLE_SIZE`]).
 pub fn desubroutinize(set: &CharstringSet) -> Result<CharstringSet, SubrError> {
-    desubroutinize_within(set, usize::MAX)
+    desubroutinize_within(set, crate::MAX_TABLE_SIZE)
 }
 
 /// [`desubroutinize`], refused once the expanded charstrings hold more than `max_bytes`

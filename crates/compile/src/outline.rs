@@ -5,7 +5,8 @@
 //!
 //! 1. **Decompose** (`compile.mixedGlyphsBecomeSimple`,
 //!    `compile.overflowingComponentTransformDecompose`, `compile.otfDecomposesAllComponents`): a
-//!    glyph becomes contours when it has both contours and components, when a component's 2×2
+//!    glyph becomes contours when it has both contours and components (unless
+//!    [`crate::components_opt::ComponentOptions::split_mixed`] split it before), when a component's 2×2
 //!    transform has a value outside −2 to 2 (the F2Dot14 range of `glyf`), or, for CFF, whenever
 //!    it has components. Every other composite stays a composite. A decomposed glyph keeps its own
 //!    contours first, then the components' contours in breadth-first order, each transformed and,
@@ -28,7 +29,10 @@
 //!    converts them. A segment it cannot convert within 100 pieces (not seen in practice) is
 //!    approximated by kurbo's subdivision instead. [`CurveMode::KeepQuad`] converts nothing: the
 //!    source's curves must already be quadratic, and a glyph with a cubic segment stops the
-//!    compile, as fontmake's `keep-quad` mode refuses it.
+//!    compile, as fontmake's `keep-quad` mode refuses it. [`CurveMode::Mixed`] converts a cubic
+//!    segment only where one quadratic curve is within the tolerance, and
+//!    [`CurveMode::KeepCubic`] converts none; the cubic curves left are written into `glyf`
+//!    as cubic ([`crate::cubic`]).
 //! 4. **Direction** (TrueType only, `compile.reverseContourDirection`): contours are reversed,
 //!    from the PostScript convention sources use to the TrueType one, unless the options keep
 //!    the direction. Composites are not touched.
@@ -61,29 +65,38 @@ pub enum Flavour {
 }
 
 /// How the curves of a TrueType outline are made (`compile.ttfCurveModes`; the reference
-/// compiler's `--ttf-curves`). Its two modes that write cubic curves into `glyf` wait for that
-/// format to be final.
+/// compiler's `--ttf-curves`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CurveMode {
     /// Every cubic segment becomes a quadratic spline (`cu2qu`).
     #[default]
     Cu2Qu,
+    /// A cubic segment that one quadratic curve replaces within the tolerance becomes that curve;
+    /// the others stay cubic (`mixed`).
+    Mixed,
     /// No conversion: the outlines must be quadratic already (`keep-quad`).
     KeepQuad,
+    /// No conversion: cubic segments stay cubic (`keep-cubic`).
+    KeepCubic,
 }
 
 impl CurveMode {
+    /// Every mode.
+    pub const ALL: [CurveMode; 4] = [CurveMode::Cu2Qu, CurveMode::Mixed, CurveMode::KeepQuad, CurveMode::KeepCubic];
+
     /// The mode's name as the reference compiler spells it.
     pub fn name(self) -> &'static str {
         match self {
             CurveMode::Cu2Qu => "cu2qu",
+            CurveMode::Mixed => "mixed",
             CurveMode::KeepQuad => "keep-quad",
+            CurveMode::KeepCubic => "keep-cubic",
         }
     }
 
     /// The mode called `name`; `None` for a name that is not one of [`Self::name`]'s.
     pub fn parse(name: &str) -> Option<Self> {
-        [CurveMode::Cu2Qu, CurveMode::KeepQuad].into_iter().find(|m| m.name() == name)
+        Self::ALL.into_iter().find(|m| m.name() == name)
     }
 }
 
@@ -123,11 +136,16 @@ pub enum Prepared {
     /// Rounded quadratic points made with the other sources of a variable font, so every source
     /// keeps the same points; written as they are (TrueType only).
     Points(write_fonts::tables::glyf::SimpleGlyph),
+    /// Rounded points with at least one cubic curve among them (TrueType only, the curve modes
+    /// that keep cubic curves).
+    Cubic(crate::cubic::CubicGlyph),
 }
 
 /// Erases the invisible open corners ([`glyphcraft_pathops::erase_invisible_corners`]) of the
 /// contours of the glyphs `erased` names.
-pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&str) -> bool) -> Result<(), crate::CompileError> {
+/// With `loops`, loops of any size go ([`glyphcraft_pathops::erase_unfilled_loops_within`]).
+pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], loops: bool, erased: impl Fn(&str) -> bool) -> Result<(), crate::CompileError> {
+    let erase = if loops { glyphcraft_pathops::erase_unfilled_loops_within } else { glyphcraft_pathops::erase_invisible_corners_within };
     for g in glyphs {
         if g.contours.is_empty() || !erased(&g.name) {
             continue;
@@ -135,7 +153,7 @@ pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&
         crate::check_stop()?;
         let mut work = glyphcraft_pathops::MAX_CORNER_WORK;
         for contour in &mut g.contours {
-            if let Some(closed) = glyphcraft_pathops::erase_invisible_corners_within(contour, &mut work) {
+            if let Some(closed) = erase(contour, &mut work) {
                 *contour = closed;
             }
         }
@@ -144,7 +162,7 @@ pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], erased: impl Fn(&
 }
 
 /// Does a component's 2×2 transform hold a value that `glyf` cannot store?
-fn overflows(c: &ResolvedComponent) -> bool {
+pub(crate) fn overflows(c: &ResolvedComponent) -> bool {
     c.transform.as_coeffs().iter().take(4).any(|v| !(-2.0..=2.0).contains(v))
 }
 
@@ -487,33 +505,43 @@ fn simple(g: &ResolvedGlyph, contours: Vec<BezPath>, s: &Settings, warnings: &mu
     if has_open_contour(&path) {
         warnings.push(format!("glyph `{}` has an open path; TrueType outlines are closed, so it was closed", g.name));
     }
-    let quadratic = match s.curves {
+    let converted = match s.curves {
         CurveMode::Cu2Qu => to_quadratic(&path, s.tolerance),
+        CurveMode::Mixed => to_mixed(&path, s.tolerance),
         CurveMode::KeepQuad => {
             refuse_cubic(&g.name, [&path])?;
             path.clone()
         }
+        CurveMode::KeepCubic => path.clone(),
     };
-    let quadratic = if s.keep_direction { quadratic } else { quadratic.reverse_subpaths() };
+    let converted = if s.keep_direction { converted } else { converted.reverse_subpaths() };
+    if crate::cubic::has_cubic(&converted) {
+        let nodes = if s.drop_implied { Vec::new() } else { on_curve_nodes(&path) };
+        return match crate::cubic::cubic_glyphs(std::slice::from_ref(&converted), &nodes).and_then(|mut v| v.pop()) {
+            Some(glyph) => Ok(Prepared::Cubic(glyph)),
+            None => Err(CompileError::Glyph { glyph: g.name.clone(), message: "its outline has a segment before its first point".into() }),
+        };
+    }
     if s.drop_implied {
-        return Ok(Prepared::Simple(quadratic));
+        return Ok(Prepared::Simple(converted));
     }
     // Positions are not changed by the conversion's end points or by reversing, so the nodes of
-    // `path` find their points in `quadratic`.
+    // `path` find their points in `converted`.
     let nodes = on_curve_nodes(&path);
-    Ok(match crate::points::interpolatable_glyphs(std::slice::from_ref(&quadratic), &nodes).and_then(|mut v| v.pop()) {
+    Ok(match crate::points::interpolatable_glyphs(std::slice::from_ref(&converted), &nodes).and_then(|mut v| v.pop()) {
         Some(glyph) => Prepared::Points(glyph),
-        None => Prepared::Simple(quadratic),
+        None => Prepared::Simple(converted),
     })
 }
 
-/// An error naming `glyph` when one of `paths` has a cubic segment: [`CurveMode::KeepQuad`]
-/// writes the curves as they are, and `glyf` stores only quadratic ones.
+/// An error naming `glyph` when one of `paths` has a cubic segment, which
+/// [`CurveMode::KeepQuad`] does not take.
 pub(crate) fn refuse_cubic<'a>(glyph: &str, paths: impl IntoIterator<Item = &'a BezPath>) -> Result<(), CompileError> {
-    if paths.into_iter().any(|p| p.elements().iter().any(|el| matches!(el, PathEl::CurveTo(..)))) {
+    if paths.into_iter().any(crate::cubic::has_cubic) {
         return Err(CompileError::Glyph {
             glyph: glyph.to_string(),
-            message: "it has cubic curves, which the keep-quad curve mode writes as they are and a TrueType outline cannot hold; convert them to quadratic curves or use the cu2qu mode".into(),
+            message: "it has cubic curves, which the keep-quad curve mode does not convert; convert them to quadratic curves or use the cu2qu mode"
+                .into(),
         });
     }
     Ok(())
@@ -570,6 +598,16 @@ pub(crate) fn on_curve_nodes(path: &BezPath) -> Vec<Point> {
 /// `path` with every cubic segment replaced by a quadratic spline at most `tolerance` font units
 /// from it (cu2qu, as kurbo ports it). Lines, quadratic segments, moves and closes are kept.
 pub fn to_quadratic(path: &BezPath, tolerance: f64) -> BezPath {
+    converted(path, tolerance, false)
+}
+
+/// `path` with each cubic segment that one quadratic curve replaces within `tolerance` font units
+/// replaced by it, and the others kept cubic (cu2qu's `all_quadratic=False`).
+pub fn to_mixed(path: &BezPath, tolerance: f64) -> BezPath {
+    converted(path, tolerance, true)
+}
+
+fn converted(path: &BezPath, tolerance: f64, mixed: bool) -> BezPath {
     let tolerance = if tolerance.is_finite() && tolerance > 0.0 { tolerance } else { 1.0 };
     let mut out = BezPath::new();
     let (mut last, mut start) = (Point::ZERO, Point::ZERO);
@@ -589,7 +627,9 @@ pub fn to_quadratic(path: &BezPath, tolerance: f64) -> BezPath {
             }
             PathEl::CurveTo(c1, c2, p) => {
                 let cubic = CubicBez::new(last, c1, c2, p);
-                match cubics_to_quadratic_splines(&[cubic], tolerance).and_then(|mut v| v.pop()) {
+                let spline = cubics_to_quadratic_splines(&[cubic], tolerance).and_then(|mut v| v.pop());
+                match spline {
+                    spline if mixed && !spline.as_ref().is_some_and(|s| s.to_quads().count() == 1) => out.push(*el),
                     Some(spline) => spline.to_quads().for_each(|q| out.quad_to(q.p1, q.p2)),
                     None => cubic.to_quads(tolerance).for_each(|(_, _, q)| out.quad_to(q.p1, q.p2)),
                 }

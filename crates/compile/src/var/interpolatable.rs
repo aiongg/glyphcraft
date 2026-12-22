@@ -17,8 +17,9 @@
 //! - every master has its own kerning and mark positions, and the glyphs made of alternate layers;
 //! - a sparse font holds `.notdef`, without an outline and with the advance 65,535, which tells
 //!   fontTools' `varLib` to leave it out of the variation, the glyphs with a layer at its
-//!   location, and, as empty glyphs with that advance, the base glyphs their components need; it
-//!   has only the tables of [`SPARSE_TABLES`].
+//!   location, the composites that vary there with what is drawn into them, and, as empty glyphs
+//!   with that advance, the base glyphs their components need; it has only the tables of
+//!   [`SPARSE_TABLES`].
 //!
 //! A glyph without a layer in one master, or whose layer there is left out of interpolation, is
 //! drawn there as the variable font would draw it. No hints are written: TrueType instructions
@@ -34,7 +35,10 @@ use write_fonts::FontBuilder;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 use write_fonts::types::Tag;
 
-use super::{MAX_INTERMEDIATE_LOCATIONS, Outlines, Source, cff2, font_at, gvar};
+use super::reduce::{Reducer, places};
+use super::{Outlines, Source, cff2, font_at, gvar};
+use crate::components_opt::SplitGlyphs;
+use crate::cubic::CubicGlyph;
 use crate::outline::{self, Prepared, Settings};
 use crate::{CompileError, Compiled, Flavour, Options, i16_of};
 
@@ -66,9 +70,10 @@ fn layer_name(location: &Location) -> String {
     format!("{{{}}}", values.join(", "))
 }
 
-/// The designspace of `font`, refused when no masters can interpolate in it.
-fn designspace(font: &Font) -> Result<Designspace, CompileError> {
-    let designspace = Designspace::new(font)?;
+/// The designspace of `font` in the sub-space of `at`, refused when no masters can interpolate
+/// in it.
+fn designspace(font: &Font, at: &[f64]) -> Result<Designspace, CompileError> {
+    let designspace = Designspace::for_discrete(font, at)?;
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
         return Err(CompileError::Table { table: "glyf", message: "interpolatable masters need two masters and an axis with a range".into() });
     }
@@ -76,45 +81,41 @@ fn designspace(font: &Font) -> Result<Designspace, CompileError> {
     Ok(designspace)
 }
 
-/// The locations of the intermediate layers of `glyphs` inside the axes of `designspace`, each
-/// with the master its first layer belongs to; `outside` receives the others.
-fn intermediates<'a>(
-    designspace: &Designspace,
-    glyphs: impl Iterator<Item = &'a GlyphSources>,
-    outside: &mut Vec<Location>,
-) -> Result<Vec<(Location, String)>, CompileError> {
-    let mut out: Vec<(Location, String)> = Vec::new();
-    for s in glyphs.flat_map(|g| g.main.iter()).filter(|s| !s.is_master) {
-        if out.iter().any(|(l, _)| *l == s.location) || outside.contains(&s.location) {
-            continue;
-        }
-        if out.len().saturating_add(outside.len()) >= MAX_INTERMEDIATE_LOCATIONS {
-            return Err(
-                glyphcraft_interp::InterpError::LimitExceeded { what: "intermediate layer locations", limit: MAX_INTERMEDIATE_LOCATIONS }.into()
-            );
-        }
-        if designspace.to_normalized(&s.location)?.0.iter().any(|v| !(-1.0..=1.0).contains(v)) {
-            outside.push(s.location.clone());
-        } else {
-            out.push((s.location.clone(), s.master.clone()));
-        }
+/// The fonts [`compile_masters`] makes of `font`, in its order, without compiling them.
+pub fn master_sources(font: &Font) -> Result<Vec<MasterSource>, CompileError> {
+    let mut out = Vec::new();
+    for at in glyphcraft_interp::regions::sub_space_locations(font)? {
+        out.extend(master_sources_at(font, &at)?);
     }
-    out.sort_by(|a, b| a.0.0.partial_cmp(&b.0.0).unwrap_or(std::cmp::Ordering::Equal));
     Ok(out)
 }
 
-/// The fonts [`compile_masters`] makes of `font`, in its order, without compiling them.
-pub fn master_sources(font: &Font) -> Result<Vec<MasterSource>, CompileError> {
-    let designspace = designspace(font)?;
+fn master_sources_at(font: &Font, at: &[f64]) -> Result<Vec<MasterSource>, CompileError> {
+    let designspace = designspace(font, at)?;
     let mut sources = Vec::new();
-    for g in font.glyphs.iter().filter(|g| g.export) {
+    // A glyph that does not export adds its places to the composites it is drawn into.
+    let bases = |g: &glyphcraft_model::Glyph| -> Vec<String> {
+        let shapes = g.layers.iter().flat_map(|l| &l.shapes);
+        shapes.filter_map(|s| if let glyphcraft_model::Shape::Component(c) = s { Some(c.glyph.clone()) } else { None }).collect()
+    };
+    let mut used: HashSet<String> = font.glyphs.iter().filter(|g| g.export).map(|g| g.name.clone()).collect();
+    let mut todo: Vec<String> = used.iter().cloned().collect();
+    while let Some(name) = todo.pop() {
+        for base in font.glyph(&name).map(|g| bases(g)).unwrap_or_default() {
+            if used.insert(base.clone()) {
+                todo.push(base);
+            }
+        }
+    }
+    for g in font.glyphs.iter().filter(|g| used.contains(&g.name)) {
         sources.push(GlyphSources::of(font, &designspace, &g.name)?);
     }
     let mut out = masters(&designspace);
     out.extend(
-        intermediates(&designspace, sources.iter(), &mut Vec::new())?
+        places(&designspace, sources.iter())?
             .into_iter()
-            .map(|(location, master)| MasterSource { master, intermediate: Some(layer_name(&location)) }),
+            .filter(|p| p.inside)
+            .map(|p| MasterSource { master: p.master, intermediate: Some(layer_name(&p.location)) }),
     );
     Ok(out)
 }
@@ -130,8 +131,16 @@ fn masters(designspace: &Designspace) -> Vec<MasterSource> {
 /// do not apply.
 pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     font.check()?;
+    let mut out = Vec::new();
+    for at in glyphcraft_interp::regions::sub_space_locations(font)? {
+        out.extend(compile_masters_at(font, &at, flavour, options)?);
+    }
+    Ok(out)
+}
+
+fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     let mut notes: Vec<String> = Vec::new();
-    let designspace = designspace(font)?;
+    let designspace = designspace(font, at)?;
     notes.extend(designspace.warnings().iter().cloned());
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     // As in the variable compile: an inactive master layer is drawn as its glyph interpolates
@@ -155,7 +164,8 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
         glyph_sources.insert(g.name.clone(), GlyphSources::of(prepared, &designspace, &g.name)?);
     }
     super::keep_uneven_corners(prepared, &origin.id, &glyph_sources, &mut options, &mut notes);
-    let options = &options;
+    // Whether a mixed glyph can be split is known once every source is drawn.
+    let split_mixed = std::mem::take(&mut options.components.split_mixed) && flavour == Flavour::TrueType;
 
     // The sources besides the origin, masters first, as the variable compile lists them.
     let mut sources: Vec<Source> = Vec::new();
@@ -163,7 +173,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     let mut gather = |drawn: &Font, target: &Target, master: Option<String>, location: Location| -> Result<Resolved, CompileError> {
         let mut resolved = crate::drawing::resolve(drawn, target)?;
         let source_font = if master.is_some() { font } else { drawn };
-        let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, options, &mut Vec::new())?;
+        let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, &options, &mut Vec::new())?;
         let metrics = crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics;
         let normalized = designspace.to_normalized(&location)?.0;
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
@@ -173,15 +183,27 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
         gather(prepared, &Target::Master(m.id.clone()), Some(m.id.clone()), m.location.clone())?;
     }
-    let mut outside = Vec::new();
+    // At each intermediate location only the glyphs with a layer there, and what they are drawn with.
     let ordered = prepared.glyphs.iter().filter_map(|g| glyph_sources.get(&g.name));
-    for (location, master) in intermediates(&designspace, ordered, &mut outside)? {
-        let at = font_at(prepared, &designspace, &location, &left_out)?;
-        let source = MasterSource { master, intermediate: Some(layer_name(&location)) };
-        let resolved = gather(&at, &at.default_target()?, None, location)?;
+    let mut reducer = Reducer::new(prepared);
+    for place in places(&designspace, ordered)? {
+        crate::check_stop()?;
+        if !place.inside {
+            notes.push(format!("intermediate layers at {:?} lie outside the axes and were left out", place.location.0));
+            continue;
+        }
+        let at = font_at(&reducer.reduced(place.glyphs.iter().map(String::as_str))?, &designspace, &place.location, &left_out)?;
+        let source = MasterSource { master: place.master, intermediate: Some(layer_name(&place.location)) };
+        let resolved = gather(&at, &at.default_target()?, None, place.location)?;
         sparse.push((source, at, resolved));
     }
-    notes.extend(outside.iter().map(|l| format!("intermediate layers at {:?} lie outside the axes and were left out", l.0)));
+
+    let split = if split_mixed {
+        super::split_sources(font, prepared, &designspace, &origin.id, &glyph_sources, &mut sources, &mut options)?
+    } else {
+        SplitGlyphs::default()
+    };
+    let options = &options;
 
     // The masters are the sources a build interpolates, so no curve is sampled.
     let samples = super::hoi::Samples::default();
@@ -192,6 +214,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
         sources: &sources,
         glyph_sources: &glyph_sources,
         samples: &samples,
+        split: &split,
         flavour,
         keep_implied: true,
     };
@@ -278,18 +301,9 @@ impl Shared {
         let (outlines, points, cubic) = ctx.build(glyphs, settings, false, None, None, warnings)?;
         let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
         let mut slots = Vec::with_capacity(glyphs.len());
-        for (g, made) in glyphs.iter().zip(&points) {
-            let has = |k: &usize| ctx.sources.get(*k).is_some_and(|s| s.index.contains_key(&g.name));
-            let mut ks = ctx.own_sources(&g.name, &mut Vec::new());
-            // A CFF composite is drawn as contours, so it has its components' intermediate sources too.
-            if ctx.flavour == Flavour::Cff && !g.components.is_empty() {
-                for k in ctx.component_sources(g, glyphs, &index).into_iter().filter(has) {
-                    if !ks.contains(&k) {
-                        ks.push(k);
-                    }
-                }
-            }
-            let list: Vec<usize> = std::iter::once(0).chain(ks.into_iter().filter(has).map(|k| k.saturating_add(1))).collect();
+        let (_, own) = ctx.varying(glyphs, &index, &mut Vec::new());
+        for ((g, made), ks) in glyphs.iter().zip(&points).zip(own) {
+            let list: Vec<usize> = std::iter::once(0).chain(ks.into_iter().map(|k| k.saturating_add(1))).collect();
             if list.len() != made.points.len() {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "its sources could not be matched with the masters".into() });
             }
@@ -363,6 +377,10 @@ impl Shared {
             Prepared::Points(simple) => {
                 let values: Vec<Vec<f64>> = made.points.iter().map(|ps| ps.iter().flat_map(|p| [p.0, p.1]).collect()).collect();
                 Prepared::Points(with_points(simple, &pairs(at_slot(&values))))
+            }
+            Prepared::Cubic(c) => {
+                let values: Vec<Vec<f64>> = made.points.iter().map(|ps| ps.iter().flat_map(|p| [p.0, p.1]).collect()).collect();
+                Prepared::Cubic(CubicGlyph { glyph: with_points(&c.glyph, &pairs(at_slot(&values))), cubic: c.cubic.clone() })
             }
             Prepared::Simple(path) => Prepared::Simple(path.clone()),
         })

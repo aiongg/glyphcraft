@@ -104,6 +104,28 @@ fn a_file_changed_on_disk_is_not_overwritten_without_force() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The document's own file under another spelling is still its own file.
+#[test]
+fn a_save_under_another_spelling_of_the_file_sees_that_it_changed_on_disk() {
+    let dir = temp("stamp-spelling");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let path = dir.join("Test.glyphs");
+    std::fs::write(&path, V3).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let theirs = format!("{V3}\n");
+    std::fs::write(&path, &theirs).unwrap();
+    let spelled = dir.join("sub").join("..").join("Test.glyphs");
+    for id in ["file.save", "file.saveAs"] {
+        let err = s.execute(id, &json!({ "path": spelled })).unwrap_err().to_string();
+        assert!(err.contains("changed on disk"), "{id}: {err}");
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), theirs, "the other program's version is untouched");
+    run(&mut s, "file.save", json!({ "path": spelled, "force": true }));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), V3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_package_rewrites_only_what_changed() {
     let dir = temp("package");
@@ -506,6 +528,24 @@ fn a_designspace_saves_its_ufos_and_comes_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
+#[test]
+fn a_save_into_another_layer_counts_glyphs() {
+    let dir = temp("layer-count");
+    let single = dir.join("Duo.glyphs");
+    std::fs::write(&single, two_masters()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    let ds = dir.join("Duo.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    let glyphs = s.font().unwrap().glyphs.len();
+    let saved = run(&mut s, "file.save", json!({ "layer": "drafts" }));
+    assert_eq!(saved["layer"], json!({ "name": "drafts", "glyphs": glyphs, "skipped": 0 }), "{saved}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn masters_export_as_ufos() {
     let dir = temp("export-ufo");
@@ -519,6 +559,8 @@ fn masters_export_as_ufos() {
     assert!(std::fs::read_to_string(dir.join("ufo/TestSans-Bold.ufo/glyphs/A_.glif")).unwrap().contains("width=\"700\""));
     let one = run(&mut s, "file.exportUfo", json!({ "destination": dir.join("one"), "masters": ["m01"] }));
     assert_eq!(one["files"].as_array().unwrap().len(), 1);
+    let twice = run(&mut s, "file.exportUfo", json!({ "destination": dir.join("twice"), "masters": ["m01", "m01"] }));
+    assert_eq!(twice["files"].as_array().unwrap().len(), 1, "a master named twice is written once: {twice}");
     assert!(s.execute("file.exportUfo", &json!({ "destination": dir.join("x"), "masters": ["nope"] })).is_err());
     // The document keeps its own file and format.
     assert_eq!(s.doc().unwrap().path.as_deref(), Some(single.as_path()));
@@ -828,5 +870,89 @@ fn image_shapes_are_saved_as_the_layer_image_in_version_3_and_ufo() {
         assert_eq!(layer.info.image.as_ref().and_then(|i| i.path.as_deref()), Some("a.png"), "{path:?}");
         assert!(layer.shapes.iter().all(|s| !matches!(s, Shape::Image(_))), "{path:?}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A native file of format version 99 with a key beside `font` and one in it.
+fn newer_file(path: &Path) -> Vec<u8> {
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let text = std::fs::read_to_string(path).unwrap().replacen("\"version\": 3", "\"version\": 99", 1).replacen(
+        "\"font\": {",
+        "\"later\": 7,\n  \"font\": {\n    \"fromTheFuture\": [1],",
+        1,
+    );
+    std::fs::write(path, &text).unwrap();
+    text.into_bytes()
+}
+
+#[test]
+fn a_newer_native_file_opens_view_only_and_is_never_written_over() {
+    let dir = temp("newer");
+    let path = dir.join("Newer.glyphcraft");
+    let bytes = newer_file(&path);
+    let mut s = Session::new();
+    let reply = run(&mut s, "file.open", json!({ "path": path }));
+    assert_eq!((&reply["viewOnly"], &reply["newerVersion"], &reply["format"]), (&json!(true), &json!(99), &json!("glyphcraft")), "{reply}");
+    let warning = reply["warnings"][0].as_str().unwrap();
+    assert!(warning.contains("version 99") && warning.contains("up to 3"), "{warning}");
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 610 }));
+    for (id, p) in [("file.save", json!({})), ("file.save", json!({ "path": path, "force": true, "dropNewer": true }))] {
+        let e = s.execute(id, &p).unwrap_err().to_string();
+        assert!(e.contains("version 99"), "{e}");
+    }
+    let other = dir.join("Older.glyphcraft");
+    let e = s.execute("file.saveAs", &json!({ "path": other })).unwrap_err().to_string();
+    assert!(e.contains("dropNewer") && e.contains("2 keys"), "{e}");
+    assert!(!other.exists());
+    let e = s.execute("file.saveAs", &json!({ "path": other, "dropNewer": true, "strict": true })).unwrap_err().to_string();
+    assert!(!other.exists(), "{e}");
+    let saved = run(&mut s, "file.saveAs", json!({ "path": other, "dropNewer": true }));
+    assert_eq!(saved["losses"][0]["entries"], 2, "{saved}");
+    let text = std::fs::read_to_string(&other).unwrap();
+    assert!(text.contains("\"version\": 3") && !text.contains("later") && !text.contains("fromTheFuture"), "{text}");
+    // Accepted once: the document now saves as any other, and undo does not bring the keys into a file.
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "file.save", json!({}));
+    assert!(!std::fs::read_to_string(&other).unwrap().contains("fromTheFuture"));
+    assert!(s.execute("file.saveAs", &json!({ "path": path, "force": true })).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // Recovered work on it stays view-only.
+    let copy = dir.join("copy.glyphcraft");
+    std::fs::write(&copy, &bytes).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.openRecovered", json!({ "path": copy, "original": path }));
+    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+    // A known key of another shape keeps the refusal.
+    let changed = String::from_utf8(bytes).unwrap().replacen("\"units_per_em\": 1000", "\"units_per_em\": {\"x\": 1000}", 1);
+    std::fs::write(&path, changed).unwrap();
+    let e = Session::new().execute("file.open", &json!({ "path": path })).unwrap_err().to_string();
+    assert!(e.contains("version 99"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_new_native_file_over_the_set_size_is_compressed() {
+    let dir = temp("threshold");
+    let compressed = |p: &Path| std::fs::read(p).unwrap().starts_with(&[0x1f, 0x8b]);
+    let mut s = Session::new();
+    for (name, limit, want) in [("under", 10_000_000, false), ("over", 100, true), ("off", 0, false)] {
+        run(&mut s, "settings.set", json!({ "id": "files.compressNativeAbove", "value": limit }));
+        run(&mut s, "file.new", json!({}));
+        let path = dir.join(format!("{name}.glyphcraft"));
+        run(&mut s, "file.saveAs", json!({ "path": path }));
+        assert_eq!(compressed(&path), want, "{name}");
+    }
+    // A file keeps the state it had, whatever the setting says later.
+    run(&mut s, "settings.set", json!({ "id": "files.compressNativeAbove", "value": 100 }));
+    run(&mut s, "file.save", json!({}));
+    assert!(!compressed(&dir.join("off.glyphcraft")));
+    run(&mut s, "file.new", json!({}));
+    let path = dir.join("asked.glyphcraft");
+    run(&mut s, "file.saveAs", json!({ "path": path, "compress": false }));
+    assert!(!compressed(&path), "`compress` decides over the setting");
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -3,12 +3,15 @@
 //! Rows: `hint.tt.renderPreview`, `hint.ps.renderPreview`. Both build one instance in memory
 //! through the export path (`compile::build`), so the preview shows the font File › Export would
 //! write, then hint it with skrifa (M10 § 7, question 4). Both are queries: they change nothing.
+//! With `variable`, `hint.tt.renderPreview` builds the variable font instead and hints it at a
+//! location.
 
 use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_compile::{Flavour, HintingOptions, Options};
 use glyphcraft_geom::{BezPath, PathEl};
+use glyphcraft_interp::Designspace;
 use glyphcraft_model::{Font, Target};
 use glyphcraft_render::RenderError;
 use glyphcraft_render::hinted::{HintedBitmap, HintedOutline, HintedRenderer, Intent, MAX_PPEM, MIN_PPEM};
@@ -34,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Render Hinted Preview",
             [],
             None,
-            "{instance?: name (a static instance by name, `#n` for an unnamed one, or a master id; default: the first master), glyphs?: [names], text?: string (the glyphs of its characters, after `glyphs`; one of the two is required), ppem: number or [numbers] (whole pixel sizes 1 to 400, at most 80), intent?: 'grayscale'|'cleartype'|'directwrite' (default 'grayscale'), output?: 'outline'|'bitmap' (default 'outline'), autohint?: bool (default false)} builds the instance as TrueType in memory, runs its instructions at each size in the rendering intent and returns the grid-fitted outlines (pixels, y up) or the pixels; a glyph whose program fails is drawn unhinted with a message → {instance, format: 'ttf', intent, sizes: [{ppem, glyphs: [{glyph, gid, instructed, hinted, message?, advance, contours?: [[[x, y, onCurve]]], bitmap?: {width, height, left, top, png (base64; black ink, alpha = coverage)}}]}], warnings}",
+            "{instance?: name (a static instance by name, `#n` for an unnamed one, or a master id; default: the first master), variable?: bool (default false; true builds the TrueType variable font of the first variable font setting and hints it at `location`, else at the place of `instance`, else at the origin master), location?: {axis tag: design coordinate} (with `variable`, not with `instance`; an axis left out stands where the origin master does), glyphs?: [names], text?: string (the glyphs of its characters, after `glyphs`; one of the two is required), ppem: number or [numbers] (whole pixel sizes 1 to 400, at most 80), intent?: 'grayscale'|'cleartype'|'directwrite' (default 'grayscale'), output?: 'outline'|'bitmap' (default 'outline'), autohint?: bool (default false)} builds the instance as TrueType in memory, runs its instructions at each size in the rendering intent and returns the grid-fitted outlines (pixels, y up) or the pixels; a glyph whose program fails is drawn unhinted with a message → {instance (with `variable`, the variable font setting's name, else 'variable'), variable?: true, location?: {tag: design coordinate}, format: 'ttf', intent, sizes: [{ppem, glyphs: [{glyph, gid, instructed, hinted, message?, advance, contours?: [[[x, y, onCurve]]], bitmap?: {width, height, left, top, png (base64; black ink, alpha = coverage)}}]}], warnings}",
             has_doc,
             tt_render_preview
         ),
@@ -103,6 +106,74 @@ pub(super) fn build(s: &Session, p: &Params, flavour: Flavour) -> Result<Built> 
     let bytes =
         out.files.into_iter().next().and_then(|f| f.data).ok_or_else(|| EngineError::Internal("the preview font was not kept in memory".into()))?;
     Ok(Built { bytes: bytes.into(), glyph_order: out.glyph_order, label: job.label, warnings })
+}
+
+/// Where a variable preview stands.
+struct At {
+    /// Design coordinates by axis tag, as the result reports them.
+    design: Map<String, Value>,
+    /// The same as user values, which the compiled font's axes are in.
+    user: Vec<(String, f32)>,
+}
+
+/// The design coordinates `location` or `instance` asks for, one per axis of `font`; an axis
+/// `location` does not name, and every axis without either, stands where the origin master does.
+fn design_location(p: &Params, font: &Font) -> Result<Vec<f64>> {
+    let origin = glyphcraft_model::axes::origin(font).or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))?;
+    let given = match p.get("location") {
+        None => None,
+        Some(Value::Object(map)) => Some(map),
+        Some(_) => return Err(p.bad("`location` must be an object of axis tags and values")),
+    };
+    let place: &[f64] = if p.opt_str("instance")?.is_some() {
+        if given.is_some() {
+            return Err(p.bad("give `location` or `instance`, not both"));
+        }
+        match job(font, p)?.target {
+            Target::Instance(i) => &font.instances.get(i).ok_or_else(|| p.bad("the instance is gone"))?.location,
+            Target::Master(id) => &font.master(&id)?.location,
+        }
+    } else {
+        &origin.location
+    };
+    if let Some(tag) = given.and_then(|m| m.keys().find(|t| !font.axes.iter().any(|a| a.tag == **t))) {
+        return Err(p.bad(format!("`location`: the font has no axis `{}`", tag.chars().take(16).collect::<String>())));
+    }
+    let at = |(i, axis): (usize, &glyphcraft_model::Axis)| match given.and_then(|m| m.get(&axis.tag)) {
+        None => Ok(glyphcraft_model::axes::design_value(place, i)),
+        Some(v) => v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("`location`: `{}` must be a number", axis.tag))),
+    };
+    font.axes.iter().enumerate().map(at).collect()
+}
+
+/// The variable font built in memory and the place to draw it at.
+fn build_variable(s: &Session, p: &Params) -> Result<(Built, At)> {
+    let font = s.font()?;
+    if font.axes.is_empty() {
+        return Err(p.bad("the font has no axes, so there is no variable font to preview"));
+    }
+    let place = design_location(p, font)?;
+    let (setting, compiled, mut warnings) = compile::variable_preview(s, p.bool_or("autohint", false)?)?;
+    let space = match setting {
+        Some(i) => Designspace::for_setting(font, i),
+        None => Designspace::new(font),
+    }
+    .map_err(|e| p.bad(format!("the font's axes and masters cannot interpolate: {e}")))?;
+    let mut at = At { design: Map::new(), user: Vec::new() };
+    for (axis, value) in font.axes.iter().zip(place) {
+        let Some(built) = space.axes().iter().find(|a| a.tag == axis.tag) else {
+            warnings.push(format!("the variable font has no axis `{}`, so its value does not apply", axis.tag));
+            continue;
+        };
+        let user = built.map.to_user(value);
+        if user < built.external.minimum - 1e-6 || user > built.external.maximum + 1e-6 {
+            warnings.push(format!("{value} is outside the range of axis `{}`; the preview stands at the nearest end", axis.tag));
+        }
+        at.design.insert(axis.tag.clone(), json!(value));
+        at.user.push((axis.tag.clone(), user as f32));
+    }
+    let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "variable".to_string(), |i| i.name.clone());
+    Ok((Built { bytes: compiled.bytes.into(), glyph_order: compiled.glyph_order, label, warnings }, at))
 }
 
 /// `ppem`: one whole number or a list of them, each in range, repeats dropped.
@@ -244,11 +315,24 @@ fn tt_render_preview(s: &mut Session, p: &Value) -> Result<Value> {
         Some("bitmap") => true,
         Some(other) => return Err(p.bad(format!("`output` must be 'outline' or 'bitmap', got '{other}'"))),
     };
-    let built = build(s, &p, Flavour::TrueType)?;
+    let variable = p.bool_or("variable", false)?;
+    let (built, at) = if variable {
+        let (built, at) = build_variable(s, &p)?;
+        (built, Some(at))
+    } else {
+        if p.get("location").is_some() {
+            return Err(p.bad("`location` needs `variable`"));
+        }
+        (build(s, &p, Flavour::TrueType)?, None)
+    };
     let glyphs = glyph_ids(&p, s.font()?, &built, false)?;
     check_renderings(&p, glyphs.len(), sizes.len())?;
     let renderer =
         HintedRenderer::new(built.bytes.clone(), intent).map_err(|e| EngineError::Internal(format!("the preview font cannot be read: {e}")))?;
+    let renderer = match &at {
+        Some(at) => renderer.at(&at.user).map_err(|e| render_err(&p, e))?,
+        None => renderer,
+    };
     let mut out = Vec::with_capacity(sizes.len());
     for &ppem in &sizes {
         let mut rows = Vec::with_capacity(glyphs.len());
@@ -269,7 +353,12 @@ fn tt_render_preview(s: &mut Session, p: &Value) -> Result<Value> {
         }
         out.push(json!({"ppem": ppem, "glyphs": rows}));
     }
-    Ok(json!({"instance": built.label, "format": "ttf", "intent": intent_name(intent), "sizes": out, "warnings": built.warnings}))
+    let mut result = json!({"instance": built.label, "format": "ttf", "intent": intent_name(intent), "sizes": out, "warnings": built.warnings});
+    if let (Some(at), Some(o)) = (at, result.as_object_mut()) {
+        o.insert("variable".into(), json!(true));
+        o.insert("location".into(), Value::Object(at.design));
+    }
+    Ok(result)
 }
 
 fn ps_render_preview(s: &mut Session, p: &Value) -> Result<Value> {

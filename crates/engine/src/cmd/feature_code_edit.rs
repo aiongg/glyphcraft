@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Bracket Pair",
             [],
             None,
-            "{text: string (at most 4 MB), caret: number (Unicode scalar index)} the bracket beside the caret (the one before it first) and its partner, among ( ), [ ] and { }, looked for within 100,000 characters → {pair: {open?, close?, brackets: [at the caret, its partner] (scalar indexes), utf16: [..]} | null}",
+            "{text: string (at most 4 MB), caret: number (Unicode scalar index)} the bracket beside the caret (the one before it first) and its partner, among ( ), [ ] and { }, looked for within 100,000 characters → {pair: {brackets: [at the caret, its partner] (scalar indexes), utf16: [..]} | null}",
             always,
             bracket_pair
         ),

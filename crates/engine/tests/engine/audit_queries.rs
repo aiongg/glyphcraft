@@ -80,3 +80,23 @@ fn quick_outline_errors_compares_with_the_italic_angle() {
     assert_eq!(r["nearSegments"][0]["kind"], "italic");
     assert_eq!(r["nearSegments"][0]["segment"], json!([0, 2]));
 }
+
+/// A glyph check runs too, and glyphs whose results are all on the ignore list are left out.
+#[test]
+fn glyphs_with_issue_runs_glyph_checks_and_reads_the_ignore_list() {
+    const CHECK: &str = "check.metrics.negativeAdvance";
+    let mut s = Session::with_document();
+    s.edit("widths", |font| {
+        for name in ["C", "A"] {
+            let mut g = font.glyph_mut(name)?;
+            if let Some(l) = g.layers.first_mut() {
+                l.width = -10.0;
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(run(&mut s, "audit.glyphsWithIssue", json!({"check": CHECK}))["glyphs"], json!(["A", "C"]));
+    run(&mut s, "audit.ignoreIssue", json!({"check": CHECK, "glyph": "A"}));
+    assert_eq!(run(&mut s, "audit.glyphsWithIssue", json!({"check": CHECK})), json!({"check": CHECK, "glyphs": ["C"], "count": 1}));
+}

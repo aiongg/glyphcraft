@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Convert Font Format",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\"|\"ufo\"|\"ufoz\"|\"svg-font\", output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool, face?: int|name, container?: \"plain\"|\"woff\"|\"woff2\", nameBy?: \"filename\"|\"postscript-name\", curves?: {maxError?: em fraction (default one font unit), conversion?: \"optimized\"|\"exact\", keepDirection?: bool}, postFormat?: 2|3, cff?: {subroutinize?: bool, maxSubrs?: int, charstringOptimize?: \"specialize\"|\"none\", optimizeWidths?: bool, keepGlyphOrder?: bool, flattenSeac?: bool, embedMinimal?: bool, dedupeFamilyBlues?: bool (default true), standardEncoding?: bool, allowMissingNotdef?: bool, t1Leniv?: int (-1 to 64), keepUniqueId?: bool (default true), warnHints?: bool (default true)}, hints?: bool, cid?: {keyed?: bool|\"REGISTRY-ORDERING-SUPPLEMENT\", decid?: bool, fd?: int}, cidInfo?: path, glyphs?: selector, excludeGlyphs?: selector, fdSelect?: [int], excludeFd?: [int], goadb?: path, goadbRename?: bool (default true), goadbSubset?: bool, goadbOrder?: bool, location?: {axis: number}, clamp?: bool (default true), removeOverlaps?: bool, ignoreOverlapErrors?: bool, timestamp?: \"keep\"|\"now\"|int (seconds since 1970), recalcBounds?: bool (default true), rebuildTables?: [tag]|\"all\", optimizeFor?: \"size\"|\"speed\", ufo?: {structure?: \"package\"|\"zip\", skipExportKey?: \"public\"|\"glyphs\"}, svg?: {glyphNames?: \"none\"|\"non-ascii\"|\"all\", absolute?: bool, standalone?: bool}, newline?: \"lf\"|\"cr\"|\"crlf\"}. Inputs: compiled fonts, TTX text (compiled first), Type 1 fonts (PFA, PFB) and bare CFF tables (wrapped in an OpenType CFF font first; bare tables are written without subroutines unless cff.subroutinize says otherwise). CFF or static CFF2 to TrueType (cubic to quadratic within maxError, contours reversed), TrueType to CFF or CFF2 (components decomposed, instructions dropped), CFF to CFF2 and back with hints kept, the bare outline table (cff, cff2), a UFO of the font as file.open reads it (a folder, or with ufo.structure zip or to ufoz a UFOZ archive; ufo.skipExportKey names where non-exporting glyphs would be listed, and a compiled font has none), or an SVG font of it (svg-font: the font element alone unless svg.standalone; svg.glyphNames chooses which glyphs carry glyph-name, default none; path data relative unless svg.absolute; glyphs without a character get private-use ones from U+E000 in glyph order; newline sets the line ending). curves, postFormat, cff, hints, timestamp, rebuildTables and optimizeFor shape compiled output only and are refused with ufo and svg-font. recalcBounds false keeps the bounding boxes, maxp maxima and hhea extremes a TTX input states and those of rebuilt tables. rebuildTables compiles the named tables of the result (all: every table) again from their parsed form instead of copying their bytes. optimizeFor speed writes CFF and CFF2 charstrings without subroutines and every gvar delta (cff.subroutinize and cff.maxSubrs are refused with it). A variable font converted to UFO or to another outline flavour is snapshotted at its default location unless location is given. cid.keyed makes a name-keyed CFF result CID-keyed, CID n for glyph n (true: the Identity ordering, supplement 0; or a REGISTRY-ORDERING-SUPPLEMENT string). cid.decid makes a CID-keyed CFF result name-keyed, glyphs named cid and their CID, with the Private DICT of the one Font DICT the glyphs come from, or of cid.fd for all. The cff keys shape a CFF or CFF2 result: charstringOptimize rewrites every charstring in the short operator forms or with rmoveto, rlineto and rrcurveto only; optimizeWidths chooses defaultWidthX and nominalWidthX again (false leaves both 0 in a table built from TrueType); flattenSeac draws accented seac glyphs out and drops dotsection; embedMinimal drops the descriptive Top DICT strings; dedupeFamilyBlues drops FamilyBlues and FamilyOtherBlues equal to BlueValues and OtherBlues; standardEncoding drops a custom Encoding; keepUniqueId false drops UniqueID and XUID; warnHints reports glyphs drawn without stem hints and repeated hint masks; keepGlyphOrder keeps a Type 1 font's glyph order (.notdef first) instead of the standard-string order; allowMissingNotdef lets the first glyph of a Type 1 font without .notdef take glyph 0; t1Leniv reads the charstrings of a Type 1 font with this padding length (4 is usual, -1 for charstrings that are not encrypted) in place of the font's own lenIV. cidInfo is a cidfontinfo file (as font.merge reads it): the result is CID-keyed with its Registry, Ordering and Supplement; the Top DICT strings stay the font's own. nameBy postscript-name names each output after the font's PostScript name. Before converting: location snapshots a variable font (axes not named at their default; clamped to the axis ranges unless clamp is false), glyphs and excludeGlyphs keep a subset (names, glyph ids, ranges such as 3-9, U+0041, and in a CID-keyed font /CID or /CID-CID; .notdef always stays), fdSelect and excludeFd keep the glyphs of some Font DICTs of a CID-keyed CFF or a CFF2 font (indexes from 0), goadb renames glyphs from its second column to its first (goadbRename), keeps only the glyphs it lists (goadbSubset) and orders them as it does (goadbOrder); removeOverlaps merges overlapping contours (TrueType outlines before converting a TrueType font or after converting to TrueType; CFF and CFF2 outlines before converting, a merged glyph losing its stem hints), and ignoreOverlapErrors keeps a glyph that cannot be merged. Without output the result goes beside the input with the new extension → {results: [{input, output, bytes, glyphs, leftBehind: [text], warnings: [text]}]}",
+            "{inputs: [path] | input: path, to: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\"|\"ufo\"|\"ufoz\"|\"svg-font\", output?: path (one input), outputDir?: path, inPlace?: bool (not on a collection of several fonts), noClobber?: bool, face?: int|name, container?: \"plain\"|\"woff\"|\"woff2\", nameBy?: \"filename\"|\"postscript-name\", curves?: {maxError?: em fraction (default one font unit), conversion?: \"optimized\"|\"exact\", keepDirection?: bool}, postFormat?: 2|3, cff?: {subroutinize?: bool, maxSubrs?: int, charstringOptimize?: \"specialize\"|\"none\", optimizeWidths?: bool, keepGlyphOrder?: bool, flattenSeac?: bool, embedMinimal?: bool, dedupeFamilyBlues?: bool (default true), standardEncoding?: bool, allowMissingNotdef?: bool, t1Leniv?: int (-1 to 64), keepUniqueId?: bool (default true), warnHints?: bool (default true)}, hints?: bool, cid?: {keyed?: bool|\"REGISTRY-ORDERING-SUPPLEMENT\", decid?: bool, fd?: int}, cidInfo?: path, glyphs?: selector, excludeGlyphs?: selector, fdSelect?: [int], excludeFd?: [int], goadb?: path, goadbRename?: bool (default true), goadbSubset?: bool, goadbOrder?: bool, location?: {axis: number}, clamp?: bool (default true), removeOverlaps?: bool, ignoreOverlapErrors?: bool, timestamp?: \"keep\"|\"now\"|int (seconds since 1970), recalcBounds?: bool (default true), rebuildTables?: [tag]|\"all\", optimizeFor?: \"size\"|\"speed\", ufo?: {structure?: \"package\"|\"zip\", skipExportKey?: \"public\"|\"glyphs\"}, svg?: {glyphNames?: \"none\"|\"non-ascii\"|\"all\", absolute?: bool, standalone?: bool}, newline?: \"lf\"|\"cr\"|\"crlf\"}. Inputs: compiled fonts, TTX text (compiled first), Type 1 fonts (PFA, PFB) and bare CFF tables (wrapped in an OpenType CFF font first; bare tables are written without subroutines unless cff.subroutinize says otherwise). CFF or static CFF2 to TrueType (cubic to quadratic within maxError, contours reversed), TrueType to CFF or CFF2 (components decomposed, instructions dropped), CFF to CFF2 and back with hints kept, the bare outline table (cff, cff2), a UFO of the font as file.open reads it (a folder, or with ufo.structure zip or to ufoz a UFOZ archive; ufo.skipExportKey names where non-exporting glyphs would be listed, and a compiled font has none), or an SVG font of it (svg-font: the font element alone unless svg.standalone; svg.glyphNames chooses which glyphs carry glyph-name, default none; path data relative unless svg.absolute; glyphs without a character get private-use ones from U+E000 in glyph order; newline sets the line ending). curves, postFormat, cff, hints, timestamp, rebuildTables and optimizeFor shape compiled output only and are refused with ufo and svg-font. recalcBounds false keeps the bounding boxes, maxp maxima and hhea extremes a TTX input states and those of rebuilt tables. rebuildTables compiles the named tables of the result (all: every table) again from their parsed form instead of copying their bytes. optimizeFor speed writes CFF and CFF2 charstrings without subroutines and every gvar delta (cff.subroutinize and cff.maxSubrs are refused with it). A variable font converted to UFO or to another outline flavour is snapshotted at its default location unless location is given. cid.keyed makes a name-keyed CFF result CID-keyed, CID n for glyph n (true: the Identity ordering, supplement 0; or a REGISTRY-ORDERING-SUPPLEMENT string). cid.decid makes a CID-keyed CFF result name-keyed, glyphs named cid and their CID, with the Private DICT of the one Font DICT the glyphs come from, or of cid.fd for all. The cff keys shape a CFF or CFF2 result: charstringOptimize rewrites every charstring in the short operator forms or with rmoveto, rlineto and rrcurveto only; optimizeWidths chooses defaultWidthX and nominalWidthX again (false leaves both 0 in a table built from TrueType); flattenSeac draws accented seac glyphs out and drops dotsection; embedMinimal drops the descriptive Top DICT strings; dedupeFamilyBlues drops FamilyBlues and FamilyOtherBlues equal to BlueValues and OtherBlues; standardEncoding drops a custom Encoding; keepUniqueId false drops UniqueID and XUID; warnHints reports glyphs drawn without stem hints and repeated hint masks; keepGlyphOrder keeps a Type 1 font's glyph order (.notdef first) instead of the standard-string order; allowMissingNotdef lets the first glyph of a Type 1 font without .notdef take glyph 0; t1Leniv reads the charstrings of a Type 1 font with this padding length (4 is usual, -1 for charstrings that are not encrypted) in place of the font's own lenIV. cidInfo is a cidfontinfo file (as font.merge reads it): the result is CID-keyed with its Registry, Ordering and Supplement; the Top DICT strings stay the font's own. nameBy postscript-name names each output after the font's PostScript name. Before converting: location snapshots a variable font (axes not named at their default; clamped to the axis ranges unless clamp is false), glyphs and excludeGlyphs keep a subset (names, glyph ids, ranges such as 3-9, U+0041, and in a CID-keyed font /CID or /CID-CID; .notdef always stays), fdSelect and excludeFd keep the glyphs of some Font DICTs of a CID-keyed CFF or a CFF2 font (indexes from 0), goadb renames glyphs from its second column to its first (goadbRename), keeps only the glyphs it lists (goadbSubset) and orders them as it does (goadbOrder); removeOverlaps merges overlapping contours (TrueType outlines before converting a TrueType font or after converting to TrueType; CFF and CFF2 outlines before converting, a merged glyph losing its stem hints), and ignoreOverlapErrors keeps a glyph that cannot be merged. Without output the result goes beside the input with the new extension → {results: [{input, output, bytes, glyphs, leftBehind: [text], warnings: [text]}]}",
             always,
             convert_fonts
         )
@@ -175,22 +175,24 @@ fn convert_fonts(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Two inputs written to one file, or an output that replaces another input, would lose a
     // result: refused before anything is written.
-    let resolved = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let sources: Vec<PathBuf> = inputs.iter().map(|i| resolved(Path::new(i))).collect();
-    let mut targets: Vec<PathBuf> = Vec::with_capacity(outputs.len());
-    for (input, output) in inputs.iter().zip(&outputs) {
-        let target = resolved(output);
-        if targets.contains(&target) {
-            return Err(p.bad(format!("two inputs would both be written to {}", output.display())));
+    let sources: Vec<PathBuf> = inputs.iter().map(|i| file_io::resolved(Path::new(i))).collect();
+    let known: HashSet<&PathBuf> = sources.iter().collect();
+    let mut targets: HashSet<PathBuf> = HashSet::with_capacity(outputs.len());
+    for (source, output) in sources.iter().zip(&outputs) {
+        let target = file_io::resolved(output);
+        if target == *source && !request.in_place {
+            return Err(EngineError::Io(format!("the output {} is the input: give another output or inPlace", output.display())));
         }
-        if sources.contains(&target) && resolved(Path::new(input)) != target {
+        if target != *source && known.contains(&target) {
             return Err(p.bad(format!("the output {} would replace another input", output.display())));
         }
-        targets.push(target);
+        if !targets.insert(target) {
+            return Err(p.bad(format!("two inputs would both be written to {}", output.display())));
+        }
     }
     for output in &outputs {
         file_io::check_write(output)?;
-        if request.no_clobber && !request.in_place && output.exists() {
+        if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(output) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
         }
     }
@@ -928,6 +930,11 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
     };
     let converted = match file.kind {
         k if k.is_font() => {
+            if p.bool_or("inPlace", false)? && glyphcraft_tables::sfnt::face_count(&file.bytes)? > 1 {
+                return Err(
+                    p.bad(format!("{} is a collection: inPlace would replace all its fonts with one; give output or outputDir", input.display()))
+                );
+            }
             let face = super::dehint::face_index(p, &file.bytes)?;
             let font = glyphcraft_tables::read(&file.bytes, face)?;
             settings.run(p, &font)?
@@ -1192,7 +1199,7 @@ fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<(PathBuf, PathBuf)> {
     use std::io::Write as _;
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = resolved_target(out)?;
-    if target.is_dir() {
+    if crate::io::is_folder(&target) {
         return Err(EngineError::Io(format!("cannot write {}: it is a folder", target.display())));
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "font".into());
@@ -1218,14 +1225,14 @@ fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<(PathBuf, PathBuf)> {
 fn stage_folder(out: &Path, files: &glyphcraft_io_ufo::Files, n: usize) -> Result<(PathBuf, PathBuf)> {
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = resolved_target(out)?;
-    if target.exists() && !(target.is_dir() && target.join("metainfo.plist").is_file()) {
+    if output::exists(&target) && !crate::io::is_file(&target.join("metainfo.plist")) {
         return Err(EngineError::Io(format!("cannot write {}: something that is not a UFO has that name", target.display())));
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "font.ufo".into());
     let temp = target.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
     file_io::check_write(&temp)?;
     if output::diverted(&target) {
-        output::plan_whole(&target, Some(files.values().map(Vec::len).sum()))?;
+        output::plan_folder(&target, files)?;
         return Ok((temp, target));
     }
     std::fs::create_dir(&temp).map_err(|e| io(&temp, e))?;

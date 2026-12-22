@@ -49,9 +49,12 @@ mod mask;
 pub mod matcher;
 mod open_corners;
 mod quadratic;
+#[cfg(test)]
+mod reference_tests;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
+mod stroke_compatible;
 mod stroker;
 pub mod tension;
 pub mod thickness;
@@ -78,13 +81,15 @@ pub use inflections::{MIN_INFLECTION_DISTANCE, add_inflections};
 pub use limit::{TIME_LIMIT, Unfinished, catch_panic, run_with_time_limit};
 pub use mask::{LayerShape, MAX_MASKS, MaskMode, composite};
 pub use open_corners::{
-    MAX_CORNER_WORK, OpenCorner, erase_invisible_corners, erase_invisible_corners_in, erase_invisible_corners_within, find_open_corners,
+    MAX_CORNER_WORK, OpenCorner, erase_invisible_corners, erase_invisible_corners_in, erase_invisible_corners_within, erase_unfilled_loops_within,
+    find_open_corners,
 };
 pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,
 };
+pub use stroke_compatible::{MAX_SPLITS, MAX_STROKE_SOURCE_SEGMENTS, MAX_STROKE_SOURCES, StrokeSource, stroke_outlines_compatible};
 pub use tidy::{MAX_STRAIGHTEN, TIDY_TOLERANCE, tidy_up, tidy_up_straightening};
 
 /// Largest coordinate magnitude, in font units, an operation accepts. Equal to the model's limit.
@@ -647,7 +652,7 @@ mod tests {
         let _ = boolean(ca, cb, BoolOp::Intersection, 1.0);
         let _ = correct_direction(&contours);
         for c in &contours {
-            let _ = add_extremes(c, None, ExtremesOptions { force: seed.is_multiple_of(2), grid: 1.0 });
+            let _ = add_extremes(c, None, ExtremesOptions { force: seed.is_multiple_of(2), grid: 1.0, min_segment: None });
             let _ = tidy_up(c, None);
             let all: Vec<usize> = (0..c.nodes.len()).collect();
             let _ = open_corners(c, &all, glyphcraft_geom::Vec2::new(10.0, 20.0), 1.0);

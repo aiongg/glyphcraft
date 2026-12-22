@@ -199,7 +199,7 @@ fn decompose_built(font: &Font, glyph: &mut Glyph, built: &Built) -> std::result
         let Some(layer) = glyph.layer_mut(&b.master) else { continue };
         let kept: Vec<Shape> = layer.shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if font.glyph(&c.glyph).is_none())).cloned().collect();
         let before = layer.clone();
-        layer.shapes = super::decompose::decompose_where(font, &before, &kept, |_| true)?;
+        layer.shapes = super::decompose::decompose_where(font, &before, &kept, |_| true)?.0;
     }
     Ok(())
 }

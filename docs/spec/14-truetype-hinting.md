@@ -19,7 +19,8 @@ program, run as a black box. Row ids are given in `code`.
 
 Rows: `hinting.tt.export.autohintIgnoresManual`, `hinting.tt.export.manualWhenAutohintOff`,
 `hinting.tt.param.ttfAutohintOptions`, `hinting.tt.param.ttfAutohintControlInstructions`,
-`autohint.tt.run`, `autohint.tt.option.*`, `autohint.tt.controlInstructions.syntax`.
+`autohint.tt.run`, `autohint.tt.runFont`, `autohint.tt.option.*`,
+`autohint.tt.controlInstructions.syntax`.
 
 | Export "Autohint" | Result |
 |---|---|
@@ -50,6 +51,23 @@ are from ttfautohint 1.8's help text (M10 planning pass):
 
 Control instructions address points by index; Show Point Indexes (`hint.tt.showPointIndexes`,
 headless `hint.tt.getPointIndexes`) displays them on on-curve nodes.
+
+### A compiled font
+
+`autohint.tt.runFont` (CLI `autohint FONT.ttf`) runs the same autohinter on the `glyf` outlines of a
+finished static TrueType font:
+
+- Hinted on: the font's own points. None is moved, added or renumbered, so control instructions take
+  the point numbers of the file.
+- Replaced: glyph programs, `cvt `, `fpgm`, `prep`, `gasp`, the hinting limits of `maxp`, `head` flags bits
+  2 and 3. Removed: `hdmx`, `LTSH`, `VDMX`. `name` changes only for Detailed Info and the family suffix, and
+  `TTFA` is written when asked for. Every other table keeps its bytes.
+- Zones: measured on the Latin letters (baseline, x-height, cap height, ascender, descender), as those of
+  other scripts are; the `zones` and `stems` parameters replace the measured values.
+- Composites keep their components unless Hint Composites is on, which turns them into contours.
+- A selection of glyphs leaves the others as they are, except programs that need the replaced `fpgm`,
+  `prep` or `cvt `: those are removed, with a warning.
+- Refused: variable fonts, and fonts with `fsType` bit 1 set without Ignore Restrictions.
 
 ## 3. TT zones
 
@@ -255,6 +273,8 @@ panel `dialog.ttPreviewAddress`, `hint.tt.renderPreview` (inferred).
   context menu. Also available in the Preview Panel window.
 - "Show Preview Address…" starts a local web server with an equivalent page and shows its address
   with a Copy button, for viewing on Windows.
+- `hint.tt.renderPreview {variable: true, location}` hints the variable font at a location (design
+  coordinates), its control values moved by `cvar`.
 
 ## 9. Export rules
 
@@ -264,7 +284,8 @@ Rows: `hinting.tt.export.*`, `hinting.tt.variable.*`, `hinting.tt.import.glyphPr
 - Static export with Remove Overlaps: an instruction on a point that disappears moves to the closest
   intersection point that the removal creates.
 - Variable export: overlaps stay; instructions on extra (intersection) nodes are dropped; Delta
-  instructions are dropped.
+  instructions are dropped, and so are the instructions of an intermediate layer that differ from
+  the main master's. `hint.tt.listInstructions` and `hint.displayItems` mark each dropped one.
 - Instance values: zones, stems and master-level TTFBlueFuzz interpolate; instance parameters
   override font parameters.
 - Imported fonts: `cvt`, `prep`, `fpgm` are kept as master parameters and written back.

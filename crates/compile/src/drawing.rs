@@ -137,8 +137,45 @@ pub fn resolve(font: &Font, target: &Target) -> Result<Resolved, ModelError> {
         }
     })?;
     resolved.notes.extend(notes);
+    if let Target::Instance(index) = *target {
+        public_instance_info(font, index, &mut resolved);
+    }
     link_metrics(font, &mut resolved);
     Ok(resolved)
+}
+
+/// The `public.fontInfo` overrides of the static instance at `index` (ufo2ft's
+/// `_generate_instance_info`): the designspace's, under the names the instance states itself, then
+/// the instance's own over everything.
+fn public_instance_info(font: &Font, index: usize, resolved: &mut Resolved) {
+    use glyphcraft_model::ufo_instance::{PUBLIC_FONT_INFO, apply_public_font_info};
+    let Some(inst) = font.instances.get(index).filter(|i| i.kind.is_none()) else { return };
+    let mut skipped = Vec::new();
+    if let Some(info) = font.info.user_data.get(PUBLIC_FONT_INFO) {
+        let states = |property: &str, param: &str| inst.properties.get(property).is_some() || inst.params.get(param).is_some();
+        let mut keep = Vec::new();
+        for (key, property, param) in [
+            ("familyName", "familyNames", "familyName"),
+            ("postscriptFontName", "postscriptFontName", "postscriptFontName"),
+            ("styleMapFamilyName", "styleMapFamilyNames", "styleMapFamilyName"),
+            ("styleMapStyleName", "styleMapStyleNames", "styleMapStyleName"),
+        ] {
+            if states(property, param) {
+                keep.push(key);
+            }
+        }
+        if !inst.name.is_empty() || inst.properties.get("styleNames").is_some() {
+            keep.push("styleName");
+        }
+        skipped.extend(apply_public_font_info(info, resolved, &keep));
+    }
+    if let Some(info) = inst.user_data.get(PUBLIC_FONT_INFO) {
+        skipped.extend(apply_public_font_info(info, resolved, &[]));
+    }
+    if !skipped.is_empty() {
+        skipped.truncate(20);
+        resolved.notes.push(format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")));
+    }
 }
 
 /// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a

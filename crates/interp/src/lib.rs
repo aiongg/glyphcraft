@@ -9,12 +9,15 @@
 //! |---|---|---|
 //! | [`designspace`] | M9.2 | axes, masters, virtual masters, the origin, coordinate conversion, settings |
 //! | [`mapping`] | M9.2 | axis mapping edits and checks, converting a value between spaces |
+//! | [`regions`] | P12.compile.3 | discrete axes' sub-spaces, variable fonts' axis subsets |
 //! | [`params`] | M9.2 | reading and writing Axis Location, Axis Mappings, Virtual Master, Disable Masters |
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
+//! | [`repair`] | P12.cli.9 | lines made curves where the other sources of a glyph have curves |
 //! | [`compat_view`] | H3.q.2 | the Master Compatibility view as data: placed layers, segment states, joining lines |
 //! | [`rules`] | M9.3, M9.4 | alternate range sets, inclusive bounds |
 //! | [`instance`] | M9.4 | interpolated layers, static instance fonts, master weights, a model cache |
+//! | [`kern_groups`] | P12.tests.3 | the kerning groups of a UFO master that differ from the glyphs' |
 //! | [`hoi`] | M9.29 | higher-order interpolation curves: positions, timing, the handles of a Point curve |
 //! | [`overlay`] | M9.8 | non-overlapping feature-variation records from alternate boxes |
 //! | [`labels`] | M9.16 | the brace and bracket labels of special layers |
@@ -35,13 +38,17 @@ pub mod doc_rules;
 pub mod error;
 pub mod hoi;
 pub mod instance;
+pub mod kern_groups;
 pub mod labels;
 pub mod mapping;
 pub mod overlay;
 pub mod params;
 pub mod problems;
+pub mod regions;
+pub mod repair;
 pub mod rules;
 pub mod sources;
+mod stroke;
 
 pub use compat::{AngleWarning, Compat, MasterPairs, Mismatch, MismatchKind};
 pub use designspace::{AxisInfo, Designspace, Location, MasterInfo, NormLocation, Placement, Space, UserLocation, VirtualMasterInfo};

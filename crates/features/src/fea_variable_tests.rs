@@ -317,3 +317,85 @@ fn standard_locations_beside_the_reference_syntax_are_kept() {
         assert!(lowered.contains(&record) && !lowered.contains(&format!("({tag}:900)")), "{lowered}");
     }
 }
+
+#[test]
+fn an_axis_is_found_where_feature_code_names_axes() {
+    for code in [
+        "condition 90 < wdth < 100;\nsub a by b;",
+        "sub b by a;\ncondition 600 < wght, wdth < 90;",
+        "pos a b 5 (wdth:75) 6;",
+        "pos a b (wdth=75:10 wdth=100:20);",
+        "pos a b (wght=400,wdth = 75:10 wght=400,wdth=100:20);",
+        "conditionset narrow {\n    wght 600 900;\n    wdth 75 90;\n} narrow;",
+        "table STAT {\n    DesignAxis wdth 0 { name \"Width\"; };\n} STAT;",
+        "table STAT {\n    AxisValue { location wdth 75; name \"Narrow\"; };\n} STAT;",
+    ] {
+        assert!(names_axis(code, "wdth"), "{code}");
+        assert!(!names_axis(code, "opsz"), "{code}");
+    }
+    for code in [
+        "# condition 90 < wdth;\nsub a by b;",
+        "sub wdth by a;",
+        "pos wdth 20;",
+        "pos wdth b -10;",
+        "@wdth = [a b];",
+        "sub wdth.alt by wdth;",
+        "feature wdth {\nsub a by b;\n} wdth;",
+        "name \"wdth=75\";",
+        "condition 90 < wdthx;",
+        "",
+    ] {
+        assert!(!names_axis(code, "wdth"), "{code}");
+    }
+    assert!(!names_axis("pos a 5 (wght:400) 6;", ""));
+    assert!(names_axis("pos a 5 (abc:400) 6;", "abc "), "a short tag is written without its padding");
+}
+
+#[test]
+fn a_static_value_on_an_axis_whose_internal_values_fall() {
+    // Axis Mappings 300 -> 100, 700 -> 50.
+    let axis = FeatureAxis {
+        tag: "wght".into(),
+        name: "Weight".into(),
+        internal: AxisRange { minimum: 100.0, default: 100.0, maximum: 50.0 },
+        external: AxisRange { minimum: 300.0, default: 300.0, maximum: 700.0 },
+        map: vec![(300.0, 100.0), (700.0, 50.0)],
+    };
+    let axes = FeatureAxes { axes: vec![axis], masters: Vec::new() };
+    let code = "feature kern { pos a b 10 (wght:50) 20; } kern;";
+    for (place, value) in [(100.0, "10"), (75.0, "15"), (50.0, "20"), (40.0, "20")] {
+        let text = at(code, &axes, &[place]);
+        assert!(text.contains(&format!("pos a b {value};")), "at {place}: {text}");
+    }
+}
+
+#[test]
+fn a_lookup_in_rules_of_several_regions_is_defined_once() {
+    // The two conditions overlap, so the rules of each go into two variation blocks.
+    let code = "feature rvrn {\ncondition 100 < wght;\nlookup bold {\nsub a by a.bold;\n} bold;\nsub b by b.bold;\ncondition 60 < wdth < 80;\nsub c by c.narrow;\n} rvrn;";
+    let text = variable(code, &axes("mapped")).unwrap();
+    assert_eq!(text.matches("lookup bold {").count(), 1, "{text}");
+    assert_eq!(text.matches("lookup bold;").count(), 1, "{text}");
+    assert!(text.find("lookup bold {").unwrap() < text.find("lookup bold;").unwrap(), "{text}");
+    assert_eq!(text.matches("sub b by b.bold;").count(), 2, "{text}");
+}
+
+#[test]
+fn a_condition_past_the_axis_ends_is_cut_to_the_axis() {
+    // `plain` runs from 100 to 900.
+    let plain = axes("plain");
+    let of = |range: &str| {
+        lower_variable_syntax(&format!("feature rvrn {{\ncondition {range};\nsub a by b;\n}} rvrn;"), &plain, &LowerTarget::Variable).unwrap()
+    };
+    assert!(of("600 < wght < 1000").text.contains("wght 600 900;"), "{}", of("600 < wght < 1000").text);
+    assert!(of("0 < wght < 600").text.contains("wght 100 600;"), "{}", of("0 < wght < 600").text);
+    // Nothing is left of the axis: the rules never apply.
+    let never = of("1000 < wght");
+    assert!(!never.text.contains("sub a by b") && never.warnings.len() == 1, "{}", never.text);
+}
+
+#[test]
+fn a_carriage_return_ends_a_comment() {
+    let plain = axes("plain");
+    assert_eq!(at("# note\rpos a a 8 (wght:700) 14;", &plain, &[700.0]), "# note\rpos a a 14;");
+}

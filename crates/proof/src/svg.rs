@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use crate::font::El;
 use crate::page::{Anchor, Document, GlyphStyle, Item, LINE_WIDTH, OUTLINED_FILL, POINT_RADIUS, Page};
-use crate::text::{base64, escape, num, push};
+use crate::text::{base64, escape, factor, num, push};
 
 /// The font family name the embedded font gets inside the page.
 const FACE_NAME: &str = "Proof Face";
@@ -75,8 +75,14 @@ fn page_svg(doc: &Document, page: &Page, number: usize, total: usize, font_face:
     out.push_str("</style>\n");
     // The outlines this page uses, each once.
     let used: BTreeSet<usize> = page.items.iter().filter_map(|it| if let Item::Glyph { glyph, .. } = it { Some(*glyph) } else { None }).collect();
-    if !used.is_empty() {
+    let art: BTreeSet<usize> = page.items.iter().filter_map(|it| if let Item::Art { art, .. } = it { Some(*art) } else { None }).collect();
+    if !used.is_empty() || !art.is_empty() {
         out.push_str("<defs>\n");
+        for index in art {
+            if let Some(a) = doc.art.get(index) {
+                push(&mut out, format_args!("<g id=\"a{index}\">{}</g>\n", a.svg));
+            }
+        }
         for index in used {
             if let Some(g) = doc.glyphs.get(index) {
                 push(&mut out, format_args!("<path id=\"g{index}\" d=\"{}\"/>\n", path_data(&g.outline.els)));
@@ -106,8 +112,8 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
             };
             let use_el = format!(
                 "<use xlink:href=\"#g{glyph}\" href=\"#g{glyph}\" transform=\"matrix({s} 0 0 {ns} {x} {y})\" {paint}/>",
-                s = num(*scale),
-                ns = num(-scale),
+                s = factor(*scale),
+                ns = factor(-scale),
                 x = num(*x),
                 y = num(*y),
             );
@@ -115,6 +121,20 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
                 push(out, format_args!("<g class=\"glyph\" data-glyph=\"{}\" data-gid=\"{}\">{use_el}</g>\n", escape(&g.name), g.gid));
             } else {
                 push(out, format_args!("{use_el}\n"));
+            }
+        }
+        Item::Art { art, x, y, scale } => {
+            let Some(a) = doc.art.get(*art) else { return };
+            let use_el = format!(
+                "<use xlink:href=\"#a{art}\" href=\"#a{art}\" transform=\"matrix({s} 0 0 {ns} {x} {y})\"/>",
+                s = factor(*scale),
+                ns = factor(-scale),
+                x = num(*x),
+                y = num(*y),
+            );
+            match &a.name {
+                Some(name) => push(out, format_args!("<g class=\"glyph\" data-glyph=\"{}\">{use_el}</g>\n", escape(name))),
+                None => push(out, format_args!("{use_el}\n")),
             }
         }
         Item::Line { from, to, ink } => push(

@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 
 pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
-pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents};
+pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, segments_of_handles};
 use super::common::grid;
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
@@ -123,7 +123,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete and Break",
             [],
             Some("Shift+Delete"),
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} removes each named node with the segments on both sides of it, leaving the path open there. Two neighbouring named nodes, or a named segment, remove only the segment between them. What is left becomes open paths → {selection}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} removes each named node with the segments on both sides of it, leaving the path open there. Two neighbouring named nodes, a named segment, or a named handle of a segment remove only that segment. What is left becomes open paths → {selection}",
             has_doc,
             delete_and_break
         )
@@ -862,7 +862,9 @@ fn hint_list(p: &Params) -> Result<BTreeSet<usize>> {
         .collect()
 }
 
-/// `path.deleteAndBreak` on one side of a layer. Returns whether anything changed.
+/// `path.deleteAndBreak` on one side of a layer. A segment goes when it is named, when both its end nodes are, or
+/// when one of its handles is; a named node at neither end of such a segment goes with the segments on both sides. Returns
+/// whether anything changed.
 fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
     let points = group(&t.points);
     let named = group(&t.segments);
@@ -870,10 +872,12 @@ fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
     let mut replaced: BTreeMap<usize, Vec<Path>> = BTreeMap::new();
     for s in shapes {
         let Some(Shape::Path(path)) = parts.shapes.get(s) else { continue };
-        let selected: BTreeSet<usize> = points.get(&s).map(|set| set.iter().copied().filter(|&i| ops::on(path, i)).collect()).unwrap_or_default();
+        let given = points.get(&s).cloned().unwrap_or_default();
+        let selected: BTreeSet<usize> = given.iter().copied().filter(|&i| ops::on(path, i)).collect();
         let mut ends: BTreeSet<usize> = named.get(&s).cloned().unwrap_or_default();
         let segs = path.segments();
         ends.extend(segs.iter().filter(|g| selected.contains(&g.start) && selected.contains(&g.end)).map(|g| g.end));
+        ends.extend(ops::segments_of_handles(&segs, &given).map(|g| g.end));
         let in_segment: BTreeSet<usize> = segs.iter().filter(|g| ends.contains(&g.end)).flat_map(|g| [g.start, g.end]).collect();
         let nodes: BTreeSet<usize> = selected.difference(&in_segment).copied().collect();
         if let Some(pieces) = ops::break_path(path, &nodes, &ends) {
@@ -893,11 +897,19 @@ fn break_in(parts: &mut LayerPartsMut, t: &Targets) -> bool {
     true
 }
 
-/// Checks that `t` names something `path.deleteAndBreak` acts on: an on-curve node or a segment.
+/// Checks that `t` names something `path.deleteAndBreak` acts on: an on-curve node, a segment or a handle of one. A
+/// contour of off-curve points only has no segments.
 fn check_breakable(s: &Session, p: &Params, t: &Targets) -> Result<()> {
     let r = t.resolve(s.font()?)?;
-    if t.segments.is_empty() && !t.points.iter().any(|&(sh, n)| r.parts.node(sh, n).is_some_and(Node::on_curve)) {
-        return Err(p.bad("give on-curve nodes in `points`, or `segments`"));
+    let node = t.points.iter().any(|&(sh, n)| r.parts.node(sh, n).is_some_and(Node::on_curve));
+    let segment = t.segments.iter().any(|&(sh, n)| r.parts.node(sh, n).is_some_and(Node::on_curve));
+    let handle = || {
+        group(&t.points)
+            .iter()
+            .any(|(&sh, set)| r.parts.path(sh).is_some_and(|path| ops::segments_of_handles(&path.segments(), set).next().is_some()))
+    };
+    if !(node || segment || handle()) {
+        return Err(p.bad("give on-curve nodes or handles of a segment in `points`, or `segments`"));
     }
     Ok(())
 }

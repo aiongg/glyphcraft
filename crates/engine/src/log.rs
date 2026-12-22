@@ -8,6 +8,7 @@
 
 use std::collections::VecDeque;
 use std::io::Write;
+use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -156,6 +157,56 @@ fn kept(v: &Value) -> Value {
     Value::String(text)
 }
 
+/// The setting that copies module lines and macro step results to the console.
+pub const CONSOLE_SETTING: &str = "addons.useSystemConsoleForScriptOutput";
+
+/// Where those lines go: standard error, unless a host gives its own writer. Standard output is never used, so a
+/// server that speaks its protocol there stays clean.
+#[derive(Clone)]
+pub struct Console(Arc<dyn Fn(&str) + Send + Sync>);
+
+impl Console {
+    pub fn new(write: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Console(Arc::new(write))
+    }
+
+    /// Writes `line` as one line starting `glyphcraft: `. Control characters become spaces, so a module's text
+    /// cannot send a terminal escape.
+    pub fn write(&self, line: &str) {
+        let clean: String = line.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+        (self.0)(&format!("glyphcraft: {clean}"));
+    }
+}
+
+impl Default for Console {
+    fn default() -> Self {
+        // A closed standard error is no reason to fail the command.
+        Console::new(|line| {
+            let _ = writeln!(std::io::stderr(), "{line}");
+        })
+    }
+}
+
+impl std::fmt::Debug for Console {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Console")
+    }
+}
+
+/// A command and its outcome as the log keeps them.
+fn command_kind(command: &str, params: &Value, outcome: Result<&Value, String>) -> LogKind {
+    let (result, error) = match outcome {
+        Ok(v) => (Some(kept(v)), None),
+        Err(e) => (None, Some(cut_str(&e, MAX_LOG_RESULT_BYTES))),
+    };
+    LogKind::Command { command: cut_str(command, MAX_LOG_NAME_BYTES), params: kept(params), result, error }
+}
+
+/// The line of a command that gets no entry of its own, such as a macro's step.
+pub fn command_line(command: &str, params: &Value, outcome: Result<&Value, String>) -> String {
+    LogEntry { seq: 0, kind: command_kind(command, params, outcome) }.to_line()
+}
+
 /// The ring buffer of log entries.
 #[derive(Clone, Debug, Default)]
 pub struct CommandLog {
@@ -170,11 +221,7 @@ impl CommandLog {
 
     /// Logs a command and its outcome.
     pub fn push_command(&mut self, command: &str, params: &Value, outcome: Result<&Value, String>) {
-        let (result, error) = match outcome {
-            Ok(v) => (Some(kept(v)), None),
-            Err(e) => (None, Some(cut_str(&e, MAX_LOG_RESULT_BYTES))),
-        };
-        self.push(LogKind::Command { command: cut_str(command, MAX_LOG_NAME_BYTES), params: kept(params), result, error });
+        self.push(command_kind(command, params, outcome));
     }
 
     /// Logs a line from module `module`.

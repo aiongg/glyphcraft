@@ -285,7 +285,9 @@ impl Tool for AnnotateTool {
             PointerKind::Down => {
                 let mut grab = Self::grab(cx, ev.pos);
                 let mut selection = cx.selection.clone();
-                let mut out = Output::handled();
+                // A gesture whose release was lost ends first.
+                let mut out = self.cancel();
+                out.handled = true;
                 if let Grab::Body { index, on_click } = &mut grab {
                     let item = Item::Annotation(*index);
                     if selection.contains(&item) {
@@ -315,9 +317,11 @@ impl Tool for AnnotateTool {
                 None => Output::default(),
             },
             PointerKind::Up => {
-                let Some(press) = self.press.take() else { return Output::default() };
+                let Some(mut press) = self.press.take() else { return Output::default() };
                 if press.began {
-                    return Output::with(Action::Commit);
+                    let mut out = if press.last_pos == ev.pos { Output::handled() } else { press.drag(cx, ev.pos, ev.mods) };
+                    out.push(Action::Commit);
+                    return out;
                 }
                 match press.grab {
                     Grab::Body { on_click: Some(selection), .. } => Output::with(Action::Select { selection }),

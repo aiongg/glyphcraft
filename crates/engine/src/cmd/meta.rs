@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::window_commands::WINDOW_COMMANDS;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -12,7 +13,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Commands",
             [],
             None,
-            "{pattern?: string, detail?: bool (default false)} every command (or those whose id or label contains `pattern`, ignoring case). With detail, each entry also has the keys its params doc lists, the keys of its result and a JSON Schema for its parameters → {commands: [{id, label, menu, shortcut, params, query, targets?: [\"glyphs\"|\"layer\"|\"points\"|\"segments\"|\"shapes\"|\"anchors\"|\"guides\"|\"annotations\"], when?, context?: [menus], file_params?: [{name, access: \"read\"|\"write\", form: \"path\"|\"tables\"|\"document\", keywords?: [string]}] (the parameters that name files), writes_files?: true (writes to disk, even as a query), enabled, disabled_reason?, paramKeys?: [{name, optional, type, choices?: [string], default?: string}], resultKeys?: [{name, optional}], inputSchema?: object}]}",
+            "{pattern?: string, detail?: bool (default false), host?: bool (default false)} every command (or those whose id or label contains `pattern`, ignoring case). With host, the window's own commands instead (view and window state: zoom, tabs, the View menu's switches, panels), which the window runs and the engine refuses: each has `host: true`, `alternate` (the command its menu row runs while Option is held), `switch` (an on/off switch's name in menus.bar's `switches`, and its state in a new window) and `fixed` (its key cannot be changed), and none of targets, context and the file keys. With detail, each entry also has its help text for a person, the keys its params doc lists, the keys of its result and a JSON Schema for its parameters → {commands: [{id, label, menu, shortcut, params, query, targets?: [\"glyphs\"|\"layer\"|\"points\"|\"segments\"|\"shapes\"|\"anchors\"|\"guides\"|\"annotations\"], when?, context?: [menus], file_params?: [{name, access: \"read\"|\"write\", form: \"path\"|\"tables\"|\"document\", keywords?: [string]}] (the parameters that name files), writes_files?: true (writes to disk, even as a query), enabled, disabled_reason?, host?: true, alternate?: id, switch?: {key, default}, fixed?: true, help?: string, paramKeys?: [{name, optional, type, alternative?: true (a call gives one of the keys the doc joins), choices?: [string], default?: string}], resultKeys?: [{name, optional}], inputSchema?: object}]}",
             always,
             list
         ),
@@ -32,9 +33,14 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("commands.list", p)?;
     let pattern = p.opt_str("pattern")?.map(str::to_lowercase);
     let detail = p.bool_or("detail", false)?;
+    let matches = |id: &str, label: &str| pattern.as_deref().is_none_or(|pat| id.to_lowercase().contains(pat) || label.to_lowercase().contains(pat));
+    if p.bool_or("host", false)? {
+        let commands: Vec<Value> = WINDOW_COMMANDS.iter().filter(|c| matches(c.id, c.label)).map(|c| c.info(detail)).collect();
+        return Ok(json!({ "commands": commands }));
+    }
     let commands: Vec<CommandInfo> = super::registry::command_specs()
         .iter()
-        .filter(|c| pattern.as_deref().is_none_or(|pat| c.id.to_lowercase().contains(pat) || c.label.to_lowercase().contains(pat)))
+        .filter(|c| matches(c.id, c.label))
         .map(|c| if detail { c.info_detailed(s) } else { c.info(s) })
         .collect();
     Ok(json!({ "commands": commands }))

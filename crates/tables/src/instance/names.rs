@@ -336,6 +336,9 @@ pub(super) fn update_name_table(font: &mut SfntFont, defaults: &[(Tag, f64)]) ->
     let non_ribbi: Vec<u16> = ids.iter().copied().filter(|n| !ribbi.contains(n)).collect();
     let elided_ribbi = names.is_ribbi(stat.elided);
     let platforms: BTreeSet<Platform> = names.records.iter().map(|r| (r.platform, r.encoding, r.language)).collect();
+    // Read before any platform changes: names 16 and 17 may go on every platform at once.
+    let families: HashMap<Platform, String> =
+        platforms.iter().filter_map(|p| names.get(16, *p).or_else(|| names.get(1, *p)).map(|f| (*p, f))).collect();
     let revision = font.get(*b"head").and_then(|h| fixed_at(h, 4)).unwrap_or(0.0);
     let vendor = vendor(font);
     for p in platforms {
@@ -353,10 +356,17 @@ pub(super) fn update_name_table(font: &mut SfntFont, defaults: &[(Tag, f64)]) ->
                 typo = Some(elided);
             }
         }
+        let Some(family) = families.get(&p) else { continue };
         let suffix = join(&non_ribbi);
         let version = font_version(revision, &names, p);
-        let style =
-            Style { suffix: &suffix, subfamily: &subfamily, typo: typo.as_deref().filter(|t| !t.is_empty()), version: &version, vendor: &vendor };
+        let style = Style {
+            family,
+            suffix: &suffix,
+            subfamily: &subfamily,
+            typo: typo.as_deref().filter(|t| !t.is_empty()),
+            version: &version,
+            vendor: &vendor,
+        };
         style_records(&mut names, p, &style)?;
     }
     font.insert(*b"name", names.write()?);
@@ -392,6 +402,8 @@ fn sort_axis_values<'a>(values: &[&'a AxisValue]) -> Vec<&'a AxisValue> {
 
 /// What one platform's style records are made from.
 struct Style<'a> {
+    /// The font's typographic family name before the update.
+    family: &'a str,
     suffix: &'a str,
     subfamily: &'a str,
     typo: Option<&'a str>,
@@ -400,19 +412,14 @@ struct Style<'a> {
 }
 
 fn style_records(names: &mut Names, p: Platform, s: &Style<'_>) -> Result<()> {
-    let (suffix, subfamily, typo, version, vendor) = (s.suffix, s.subfamily, s.typo, s.version, s.vendor);
-    let family = names.get(16, p).or_else(|| names.get(1, p));
-    let style = names.get(17, p).or_else(|| names.get(2, p));
-    let (Some(family), Some(_)) = (family, style) else {
-        return Err(refuse(format!("names 1 and 2 are missing for platform {}, encoding {}, language {}", p.0, p.1, p.2)));
-    };
-    let mut set: Vec<(u16, String)> = vec![(1, family.clone()), (2, if subfamily.is_empty() { "Regular".into() } else { subfamily.to_string() })];
+    let (family, suffix, subfamily, typo, version, vendor) = (s.family, s.suffix, s.subfamily, s.typo, s.version, s.vendor);
+    let mut set: Vec<(u16, String)> = vec![(1, family.to_string()), (2, if subfamily.is_empty() { "Regular".into() } else { subfamily.to_string() })];
     match typo {
         Some(t) => {
             if let Some(slot) = set.iter_mut().find(|(id, _)| *id == 1) {
                 slot.1 = format!("{family} {suffix}").trim().to_string();
             }
-            set.push((16, family.clone()));
+            set.push((16, family.to_string()));
             set.push((17, t.to_string()));
         }
         None => names.records.retain(|r| r.id != 16 && r.id != 17),
@@ -480,26 +487,27 @@ fn vendor(font: &SfntFont) -> String {
 }
 
 /// fontTools' `setRibbiBits`: `head.macStyle` and `OS/2.fsSelection` from the Windows English
-/// subfamily name when it is Regular, Bold, Italic or Bold Italic.
+/// subfamily name when it is Regular, Bold, Italic or Bold Italic. fontTools leaves `macStyle` as
+/// it is for Regular, so a font whose default is bold stays bold there, and clears its other
+/// bits for the rest; here only the two bits follow the name.
 pub(super) fn set_ribbi_bits(font: &mut SfntFont) -> Result<()> {
     let Some(data) = font.get(*b"name") else { return Ok(()) };
     let names = Names::read(data)?;
     let Some(style) = names.get(2, (3, 1, 0x409)) else { return Ok(()) };
     let style = style.to_lowercase();
-    let (mac, sel): (Option<u16>, u16) = match style.as_str() {
-        "regular" => (None, 1 << 6),
-        "bold" => (Some(0b01), 1 << 5),
-        "italic" => (Some(0b10), 1),
-        "bold italic" => (Some(0b11), 1 | (1 << 5)),
+    let (mac, sel): (u16, u16) = match style.as_str() {
+        "regular" => (0b00, 1 << 6),
+        "bold" => (0b01, 1 << 5),
+        "italic" => (0b10, 1),
+        "bold italic" => (0b11, 1 | (1 << 5)),
         _ => return Ok(()),
     };
-    if let Some(m) = mac
-        && let Some(head) = font.get(*b"head")
-        && head.len() >= 46
+    if let Some(head) = font.get(*b"head")
+        && let Some(old) = u16_at(head, 44)
     {
         let mut h = head.to_vec();
         if let Some(slot) = h.get_mut(44..46) {
-            slot.copy_from_slice(&m.to_be_bytes());
+            slot.copy_from_slice(&((old & !0b11) | mac).to_be_bytes());
         }
         font.insert(*b"head", h);
     }

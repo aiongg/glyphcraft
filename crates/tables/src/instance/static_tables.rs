@@ -18,7 +18,7 @@ fn bad(what: impl Into<String>) -> TablesError {
     TablesError::invalid(what)
 }
 
-pub(super) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
+pub(crate) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     let s = b.get(at..at.checked_add(2)?)?;
     Some(u16::from_be_bytes([*s.first()?, *s.get(1)?]))
 }
@@ -32,7 +32,7 @@ fn u32_at(b: &[u8], at: usize) -> Option<u32> {
 }
 
 /// Writes a 16-bit value into `table` at `at` when the table is long enough.
-pub(super) fn put_u16(font: &mut SfntFont, tag: Tag, at: usize, v: u16) {
+pub(crate) fn put_u16(font: &mut SfntFont, tag: Tag, at: usize, v: u16) {
     if let Some(t) = font.tables.get_mut(&tag)
         && let Some(s) = t.get_mut(at..at + 2)
     {
@@ -196,7 +196,7 @@ const WIDTH_CLASSES: [(f64, f64); 9] =
 
 /// `usWeightClass`, `usWidthClass` and `italicAngle` from the pinned `wght`, `wdth` and `slnt`
 /// values, as fontTools' `set_default_weight_width_slant` sets them.
-pub(super) fn set_weight_width_slant(font: &mut SfntFont, user: &[(Tag, f64)]) {
+pub(crate) fn set_weight_width_slant(font: &mut SfntFont, user: &[(Tag, f64)]) {
     let value = |tag: &[u8; 4]| user.iter().find(|(t, _)| t == tag).map(|(_, v)| *v);
     if let Some(w) = value(b"wght") {
         put_u16(font, *b"OS/2", 4, ot_round(w.clamp(1.0, 1000.0)) as u16);
@@ -404,9 +404,19 @@ pub(super) fn reduce_stat_ranges(font: &mut SfntFont, ranges: &[(Tag, f64, f64)]
     Ok(())
 }
 
+/// Removes the names in `before` (the ones `fvar` and `STAT` used in the original) that no table
+/// of `font` uses any more. A stylistic set or a palette can share a name with an axis or a named
+/// instance; such a name stays.
+pub(super) fn prune_variation_names(font: &mut SfntFont, before: Vec<u16>) -> Result<()> {
+    let mut used = crate::subset::var::name_ids_in_use(font);
+    used.extend(variation_name_ids(font));
+    let unused: Vec<u16> = before.into_iter().filter(|id| !used.contains(id)).collect();
+    prune_names(font, &unused)
+}
+
 /// Removes the `name` records with an ID in `drop`, laying the string storage out again; drops
 /// `ltag` when no language-tagged Unicode record is left.
-pub(super) fn prune_names(font: &mut SfntFont, drop: &[u16]) -> Result<()> {
+fn prune_names(font: &mut SfntFont, drop: &[u16]) -> Result<()> {
     if drop.is_empty() {
         return Ok(());
     }

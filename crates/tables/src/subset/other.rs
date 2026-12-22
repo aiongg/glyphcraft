@@ -16,7 +16,7 @@
 
 pub(crate) mod colr;
 pub(crate) mod math;
-mod svg;
+pub(crate) mod svg;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
@@ -61,7 +61,9 @@ pub fn apply(plan: &Plan, input: &SfntFont, output: &mut SfntFont) -> Result<()>
     }
     for (loc, data) in [(*b"CBLC", *b"CBDT"), (*b"EBLC", *b"EBDT")] {
         if let (Some(l), Some(d)) = (input.get(loc), input.get(data)) {
-            let (l, d) = subset_bitmaps(plan, loc, l, data, d)?;
+            let kept = |g: u32| if retained(plan, g) { new_id(plan, g).map(Some) } else { Ok(None) };
+            let component = |g: u32| plan.glyph_map.get(&g).map(|new| to_u16(*new as usize, "a glyph id")).transpose();
+            let (l, d) = rewrite_bitmaps(&BitmapIds { kept: &kept, component: &component }, loc, l, data, d)?;
             output.insert(loc, l);
             output.insert(data, d);
         }
@@ -92,7 +94,7 @@ pub fn apply(plan: &Plan, input: &SfntFont, output: &mut SfntFont) -> Result<()>
 }
 
 /// The output id of input glyph `old`.
-fn new_id(plan: &Plan, old: u32) -> Result<u16> {
+pub(super) fn new_id(plan: &Plan, old: u32) -> Result<u16> {
     let new = plan.glyph_map.get(&old).copied().ok_or_else(|| TablesError::invalid(format!("glyph {old} is not in the subset")))?;
     to_u16(new as usize, "a glyph id")
 }
@@ -318,6 +320,14 @@ fn subset_sbix(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
 
 // ── CBLC and CBDT ──
 
+/// The new ids of the glyphs of the bitmap tables; `None` for a glyph that goes.
+pub(crate) struct BitmapIds<'a> {
+    /// For a glyph with a bitmap.
+    pub kept: &'a dyn Fn(u32) -> Result<Option<u16>>,
+    /// For a component of a composite bitmap.
+    pub component: &'a dyn Fn(u32) -> Result<Option<u16>>,
+}
+
 /// One index subtable: its formats, the constant image size and metrics of formats 2 and 5,
 /// its glyphs (output id, image data), and whether an image changed length.
 struct IndexSubtable<'a> {
@@ -328,10 +338,18 @@ struct IndexSubtable<'a> {
     resized: bool,
 }
 
+impl IndexSubtable<'_> {
+    /// Images of `other` can follow those of this subtable.
+    fn joins(&self, other: &IndexSubtable<'_>) -> bool {
+        matches!(self.index_format, 1 | 2 | 5)
+            && (self.index_format, self.image_format, self.fixed) == (other.index_format, other.image_format, other.fixed)
+    }
+}
+
 /// Composite bitmap `image` (image format 8 or 9) with its component glyph ids in the output
 /// numbering; components whose glyph is not in the output are removed. Bytes after the
 /// components are kept.
-fn renumber_components<'a>(plan: &Plan, image_format: u16, image: &'a [u8]) -> Result<Cow<'a, [u8]>> {
+fn renumber_components<'a>(ids: &BitmapIds<'_>, image_format: u16, image: &'a [u8]) -> Result<Cow<'a, [u8]>> {
     let cut = || TablesError::invalid("a composite bitmap is cut short");
     // Small metrics and a pad byte (format 8), or big metrics (format 9), then the count.
     let head = if image_format == 8 { 6 } else { 8 };
@@ -341,8 +359,8 @@ fn renumber_components<'a>(plan: &Plan, image_format: u16, image: &'a [u8]) -> R
     let components = image.get(head + 2..end).ok_or_else(cut)?;
     let mut kept: Vec<[u8; 4]> = Vec::with_capacity(count);
     for &[g0, g1, dx, dy] in components.as_chunks::<4>().0 {
-        let Some(new) = plan.glyph_map.get(&u32::from(u16::from_be_bytes([g0, g1]))) else { continue };
-        let [n0, n1] = to_u16(*new as usize, "a glyph id")?.to_be_bytes();
+        let Some(new) = (ids.component)(u32::from(u16::from_be_bytes([g0, g1])))? else { continue };
+        let [n0, n1] = new.to_be_bytes();
         kept.push([n0, n1, dx, dy]);
     }
     if kept.len() == count && kept.iter().zip(components.as_chunks::<4>().0).all(|(k, c)| k == c) {
@@ -358,8 +376,9 @@ fn renumber_components<'a>(plan: &Plan, image_format: u16, image: &'a [u8]) -> R
 }
 
 /// The location and data tables keeping the bitmaps of the output glyphs, as pyftsubset's
-/// `EBLC` and `EBDT` methods do: index subtables and strikes left empty go.
-fn subset_bitmaps(plan: &Plan, loc_tag: Tag, loc: &[u8], data_tag: Tag, data: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+/// `EBLC` and `EBDT` methods do: index subtables and strikes left empty go. The index subtables
+/// of a strike come out in glyph order, split where a new glyph order interleaves them.
+pub(crate) fn rewrite_bitmaps(ids: &BitmapIds<'_>, loc_tag: Tag, loc: &[u8], data_tag: Tag, data: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
     let l = Data::new(loc_tag, loc);
     let bd = Data::new(data_tag, data);
     let count = l.u32_usize(4)?;
@@ -436,14 +455,15 @@ fn subset_bitmaps(plan: &Plan, loc_tag: Tag, loc: &[u8], data_tag: Tag, data: &[
             let mut resized = false;
             for (g, start, end) in entries {
                 // Glyphs without data are not listed, as fontTools reads them.
-                if end <= start || !retained(plan, g) {
+                if end <= start {
                     continue;
                 }
+                let Some(new) = (ids.kept)(g)? else { continue };
                 charge_bitmap_bytes(&mut bytes_left, end - start)?;
                 let source = bd.slice(image_at.saturating_add(start), end - start)?;
-                let image = if matches!(image_format, 8 | 9) { renumber_components(plan, image_format, source)? } else { Cow::Borrowed(source) };
+                let image = if matches!(image_format, 8 | 9) { renumber_components(ids, image_format, source)? } else { Cow::Borrowed(source) };
                 resized |= image.len() != source.len();
-                glyphs.push((new_id(plan, g)?, image));
+                glyphs.push((new, image));
             }
             glyphs.sort_by_key(|(g, _)| *g);
             glyphs.dedup_by_key(|(g, _)| *g);
@@ -452,7 +472,7 @@ fn subset_bitmaps(plan: &Plan, loc_tag: Tag, loc: &[u8], data_tag: Tag, data: &[
             }
         }
         if !kept.is_empty() {
-            strikes.push((l.slice(rec, 48)?, kept));
+            strikes.push((l.slice(rec, 48)?, in_glyph_order(kept)));
         }
     }
 
@@ -503,6 +523,42 @@ fn subset_bitmaps(plan: &Plan, loc_tag: Tag, loc: &[u8], data_tag: Tag, data: &[
         out.extend(a);
     }
     Ok((out, out_data))
+}
+
+/// The index subtables of a strike sorted by their glyphs. Renderers take the first subtable
+/// whose range holds a glyph, so subtables whose ranges overlap are split into runs of glyphs
+/// that no other subtable interrupts. Neighbouring runs with the same formats and metrics are
+/// joined unless their format has 16-bit image offsets, which the joined images could overflow.
+/// A glyph two subtables list keeps the bitmap of the first.
+fn in_glyph_order(mut subtables: Vec<IndexSubtable<'_>>) -> Vec<IndexSubtable<'_>> {
+    let mut ranges: Vec<(u16, u16)> = subtables.iter().filter_map(|st| Some((st.glyphs.first()?.0, st.glyphs.last()?.0))).collect();
+    ranges.sort_unstable();
+    if ranges.windows(2).all(|w| matches!(w, [a, b] if a.1 < b.0)) {
+        subtables.sort_by_key(|st| st.glyphs.first().map(|g| g.0));
+        return subtables;
+    }
+    let mut glyphs = Vec::new();
+    let mut sources = Vec::with_capacity(subtables.len());
+    for (i, st) in subtables.into_iter().enumerate() {
+        glyphs.extend(st.glyphs.into_iter().map(|(g, image)| (g, i, image)));
+        sources.push(IndexSubtable { glyphs: Vec::new(), ..st });
+    }
+    glyphs.sort_by_key(|(g, i, _)| (*g, *i));
+    glyphs.dedup_by_key(|(g, _, _)| *g);
+    let mut out: Vec<IndexSubtable<'_>> = Vec::new();
+    let mut last = None;
+    for (g, i, image) in glyphs {
+        let Some(source) = sources.get(i) else { continue };
+        match out.last_mut() {
+            Some(st) if last == Some(i) || st.joins(source) => {
+                st.resized |= source.resized;
+                st.glyphs.push((g, image));
+            }
+            _ => out.push(IndexSubtable { glyphs: vec![(g, image)], ..*source }),
+        }
+        last = Some(i);
+    }
+    out
 }
 
 /// The index subtable `st` (from its header on), its images appended to `data` at `image_at`.

@@ -43,18 +43,64 @@ use glyphcraft_hinting::{
 };
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{Font, Layer, Param, Resolved, ResolvedGlyph};
-use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse, uses_font_programs};
+pub use glyphcraft_ttasm::uses_font_programs;
+use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse};
 use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
-use crate::components_opt::ComponentOptions;
+use crate::components_opt::{ComponentOptions, SplitGlyphs};
 use crate::outline::{Flavour, Prepared};
 use crate::points::exported;
 use crate::{CompileError, Options};
 
-/// Whether an instruction names an extra node (the intersection of two segments).
-fn on_extra_node(t: &glyphcraft_hinting::TtInstruction) -> bool {
-    t.points().iter().any(|p| matches!(p, glyphcraft_hinting::TtPoint::Intersection { .. }))
+/// Why a variable export leaves a TrueType Instructor instruction out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariableDrop {
+    /// It names an extra node, which a font that keeps its overlaps has no point for.
+    ExtraNode,
+    /// A Delta instruction.
+    Delta,
+    /// It is on an intermediate layer whose instructions differ from the main master's.
+    IntermediateLayer,
+}
+
+impl VariableDrop {
+    /// The name the engine's queries report.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ExtraNode => "extraNode",
+            Self::Delta => "delta",
+            Self::IntermediateLayer => "intermediateLayer",
+        }
+    }
+}
+
+/// Why a variable export leaves out `t`, an instruction of the main master's layer. An
+/// instruction on an extra node counts as that, also when it is a Delta.
+pub fn variable_drop(t: &glyphcraft_hinting::TtInstruction) -> Option<VariableDrop> {
+    if t.points().iter().any(|p| matches!(p, glyphcraft_hinting::TtPoint::Intersection { .. })) {
+        Some(VariableDrop::ExtraNode)
+    } else if matches!(t.kind, glyphcraft_hinting::TtKind::Delta { .. }) {
+        Some(VariableDrop::Delta)
+    } else {
+        None
+    }
+}
+
+/// Whether `layer` is an intermediate layer with instructions other than those of `main`, the
+/// main master's layer: a variable export has only the main master's. Unreadable instructions
+/// count as differing.
+pub fn intermediate_instructions_differ(layer: &Layer, main: Option<&Layer>) -> bool {
+    if layer.is_master_layer() || layer.info.attrs.coordinates.is_empty() {
+        return false;
+    }
+    let typed = |l: &Layer| {
+        tt_instructions(l).map(|list| list.into_iter().map(|(_, t)| glyphcraft_hinting::TtInstruction { source: None, ..t }).collect::<Vec<_>>())
+    };
+    match typed(layer) {
+        Ok(own) => !own.is_empty() && main.and_then(|m| typed(m).ok()).as_ref() != Some(&own),
+        Err(_) => true,
+    }
 }
 
 /// `maxStackElements` written when the analysis could not follow an imported program, so the
@@ -108,10 +154,7 @@ fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], main: &str
         .iter()
         .filter(|g| {
             let Some(glyph) = source.glyph(&g.name) else { return false };
-            let main_hints = glyph.layer(main).map(|l| &l.info.hints);
-            glyph.layers.iter().any(|l| {
-                !l.is_master_layer() && !l.info.attrs.coordinates.is_empty() && !l.info.hints.is_empty() && Some(&l.info.hints) != main_hints
-            })
+            glyph.layers.iter().any(|l| intermediate_instructions_differ(l, glyph.layer(main)))
         })
         .map(|g| g.name.clone())
         .collect();
@@ -135,9 +178,21 @@ pub(crate) fn autohinted(settings: &HintSettings, options: &Options) -> bool {
     settings.autohint.unwrap_or(options.hinting.autohint)
 }
 
+/// How the note the autohinter's Detailed info adds to the version string starts; the options
+/// follow, then a closing parenthesis.
+const VERSION_NOTE: &str = "; GlyphCraft TrueType autohinter (";
+
 /// What the autohinter's Detailed info appends to the version string (name ID 5).
 fn suffix_of(options: &TtAutohintOptions) -> Option<String> {
-    options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", options.to_text()))
+    options.detailed_info.then(|| format!("{VERSION_NOTE}{})", options.to_text()))
+}
+
+/// The version string `text` without the note an earlier run of the autohinter left at its end.
+pub fn without_version_note(text: &str) -> &str {
+    match text.rfind(VERSION_NOTE) {
+        Some(at) if text.ends_with(')') => text.get(..at).unwrap_or(text),
+        _ => text,
+    }
 }
 
 /// The text a TrueType build of `resolved` appends to the version string, as [`tt_hinting`]
@@ -247,7 +302,7 @@ pub(crate) fn imported(settings: &HintSettings) -> bool {
 
 /// Is autohinting a font whose `OS/2` `fsType` is `fs_type` refused? Bit 1 set is refused unless
 /// the Ignore Restrictions option is on.
-fn restricted(fs_type: u16, options: &TtAutohintOptions) -> bool {
+pub fn restricted(fs_type: u16, options: &TtAutohintOptions) -> bool {
     fs_type & (1 << 1) != 0 && !options.ignore_restrictions
 }
 
@@ -297,16 +352,61 @@ pub fn tt_hinting(
     if options.hinting.strip {
         return Ok(None);
     }
-    let Some(mut settings) = settings_for(source, resolved, warnings) else { return Ok(None) };
+    let Some(settings) = settings_for(source, resolved, warnings) else { return Ok(None) };
     if !settings.export_tt_hints {
         return Ok(None);
     }
+    hinting_with(source, settings, order, outlines, options, win_metrics, fs_type, variable, warnings)
+}
+
+/// The autohinter's TrueType hinting of a compiled font's own outlines (row
+/// `autohint.tt.runFont`), as an autohinted export hints a source; `None`, with the reason in
+/// `warnings`, when none can be made. `font` is the compiled font read as a source of one master,
+/// its glyphs in glyph-id order and the nodes of their paths the points of the font.
+/// `outlines` holds each glyph's `glyf` points ([`Prepared::Points`]), and [`Prepared::Empty`] for a glyph
+/// that gets no program: a composite, or one not to be hinted. `settings` are the master's, with
+/// the TT zones and stems, options and control instructions of the run; `win_metrics` are the
+/// Windows ascent and descent, not finite when the font has none.
+pub fn autohint_outlines(
+    font: &Font,
+    settings: HintSettings,
+    outlines: &[Prepared],
+    win_metrics: (f64, f64),
+    fs_type: u16,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TtHinting>, CompileError> {
+    let settings = HintSettings { autohint: Some(true), ..settings };
+    let width = |g: &glyphcraft_model::Glyph| g.layer(&settings.master).map_or(0.0, |l| l.width);
+    let order: Vec<ResolvedGlyph> = font.glyphs.iter().map(|g| ResolvedGlyph::new(g.name.as_str(), width(g))).collect();
+    let options = Options { remove_overlap: false, ..Options::default() };
+    hinting_with(font, settings, &order, outlines, &options, win_metrics, fs_type, false, warnings)
+}
+
+/// [`tt_hinting`] with the hint settings of the build given.
+#[allow(clippy::too_many_arguments)]
+fn hinting_with(
+    source: &Font,
+    mut settings: HintSettings,
+    order: &[ResolvedGlyph],
+    outlines: &[Prepared],
+    options: &Options,
+    win_metrics: (f64, f64),
+    fs_type: u16,
+    variable: bool,
+    warnings: &mut Vec<String>,
+) -> Result<Option<TtHinting>, CompileError> {
+    // The contours of a split mixed glyph are a glyph of their own, which gets its instructions.
+    let split = SplitGlyphs::of(source, order);
+    let split_from: HashSet<&str> = order.iter().filter(|g| split.contains(&g.name)).map(|g| split.source(&g.name)).collect();
 
     // The glyphs whose main-master layer has instructions, with them.
     let mut instructed: Vec<(usize, Vec<glyphcraft_hinting::TtInstruction>)> = Vec::new();
     let mut unreadable = Vec::new();
     for (gid, g) in order.iter().enumerate() {
-        let Some(layer) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.main_master)) else { continue };
+        if split_from.contains(g.name.as_str()) {
+            continue;
+        }
+        let Some(layer) = source.glyph(split.source(&g.name)).and_then(|sg| sg.layer(&settings.main_master)) else { continue };
         match tt_instructions(layer) {
             Ok(list) if !list.is_empty() => instructed.push((gid, list.into_iter().map(|(_, t)| t).collect::<Vec<_>>())),
             Ok(_) => {}
@@ -352,7 +452,7 @@ pub fn tt_hinting(
         if imported(&settings) {
             let mut tables = imported_tables(source, &settings, &instructed, order, outlines, variable, warnings);
             if let Some(t) = tables.as_mut() {
-                stated_maxp(source, &resolved.master, &mut t.limits);
+                stated_maxp(source, &settings.master, &mut t.limits);
             }
             return Ok(tables);
         }
@@ -361,7 +461,7 @@ pub fn tt_hinting(
         let dependent = raw.drop_dependent(order);
         if !dependent.is_empty() {
             warnings.push(format!(
-                "the TrueType programs of {} call functions or use the control values or storage of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
+                "the TrueType programs of {} call functions or use the control values, storage or twilight points of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
                 names(&dependent)
             ));
         }
@@ -445,34 +545,44 @@ pub fn tt_hinting(
     let location = instance.map(|i| i.location.clone()).or_else(|| source.master(&settings.master).ok().map(|m| m.location.clone()));
     let delta_column = if variable { None } else { location.map(|l| delta_column_key(&l)) };
 
-    let per_glyph = auto.as_ref().map(|a| a.control.by_glyph()).unwrap_or_default();
+    let per_glyph = auto.as_ref().map(|a| a.control.by_glyph(source, warnings)).unwrap_or_default();
     let no_control = ControlInstructions::default();
     let mut limits = programs.limits;
     let mut glyphs = Vec::new();
     let mut deltas_dropped = false;
+    let mut cubic = Vec::new();
     for (gid, instructions) in &instructed {
         crate::check_stop()?;
         let (Some(g), Some(prepared)) = (order.get(*gid), outlines.get(*gid)) else { continue };
         if matches!(prepared, Prepared::Empty | Prepared::Composite(_)) {
             continue;
         }
-        let Some(mut built) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.master)) else { continue };
+        if matches!(prepared, Prepared::Cubic(_)) {
+            cubic.push(g.name.clone());
+            continue;
+        }
+        let source_name = split.source(&g.name);
+        let Some(mut built) = source.glyph(source_name).and_then(|sg| sg.layer(&settings.master)) else { continue };
         let decomposed;
-        if auto.is_some() && built.shapes.iter().any(|s| !matches!(s, glyphcraft_model::Shape::Path(_))) {
+        if auto.is_some() && split.contains(&g.name) {
+            decomposed =
+                Layer { shapes: built.shapes.iter().filter(|s| matches!(s, glyphcraft_model::Shape::Path(_))).cloned().collect(), ..built.clone() };
+            built = &decomposed;
+        } else if auto.is_some() && built.shapes.iter().any(|s| !matches!(s, glyphcraft_model::Shape::Path(_))) {
             // A layer with components is hinted as the outline the export writes.
             let Some(glyph) = source.glyph(&g.name) else { continue };
             let Ok(outline) = source.outline_of(glyph, &settings.master) else { continue };
             decomposed = outline_layer(built, &outline);
             built = &decomposed;
         }
-        let mut zones = settings.tt_zones_for(source, &g.name);
+        let mut zones = settings.tt_zones_for(source, source_name);
         let mut group = 0;
         if let Some(auto) = &auto {
-            let glyphcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, &g.name, &auto.options) else { continue };
+            let glyphcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, source_name, &auto.options) else { continue };
             group = own;
             zones = measured.styles.zones_of(group, &zones);
         }
-        let mut stems = settings.tt_stems_for(source, &g.name);
+        let mut stems = settings.tt_stems_for(source, source_name);
         if auto.is_some() {
             stems = measured.styles.stems_of(group, &settings, stems);
         }
@@ -513,8 +623,9 @@ pub fn tt_hinting(
         };
         // A variable font keeps its overlaps, so extra nodes have no point in it.
         let on_regular_nodes;
-        let instructions = if variable && instructions.iter().any(on_extra_node) {
-            on_regular_nodes = instructions.iter().filter(|t| !on_extra_node(t)).cloned().collect::<Vec<_>>();
+        let extra = |t: &glyphcraft_hinting::TtInstruction| variable_drop(t) == Some(VariableDrop::ExtraNode);
+        let instructions = if variable && instructions.iter().any(extra) {
+            on_regular_nodes = instructions.iter().filter(|t| !extra(t)).cloned().collect::<Vec<_>>();
             warnings.push(format!(
                 "glyph `{}`: {} TrueType instructions on extra nodes were left out, since a variable font keeps its overlaps",
                 g.name,
@@ -528,7 +639,7 @@ pub fn tt_hinting(
             warnings.push(format!("glyph `{}`: its exported points cannot be numbered, so it was exported without TrueType instructions", g.name));
             continue;
         };
-        deltas_dropped |= variable && instructions.iter().any(|t| matches!(t.kind, glyphcraft_hinting::TtKind::Delta { .. }));
+        deltas_dropped |= variable && instructions.iter().any(|t| variable_drop(t) == Some(VariableDrop::Delta));
         let cx = GlyphContext {
             glyph: &g.name,
             instructions,
@@ -575,6 +686,10 @@ pub fn tt_hinting(
             Err(err) => warnings
                 .push(format!("glyph `{}`: there was a problem compiling its TrueType instructions ({err}); it was exported without them", g.name)),
         }
+    }
+    if !cubic.is_empty() {
+        warnings
+            .push(format!("a program numbers quadratic points, so these glyphs with cubic curves have no TrueType instructions: {}", names(&cubic)));
     }
     if deltas_dropped {
         warnings.push("Delta instructions are not written into a variable font".to_string());
@@ -719,7 +834,7 @@ fn imported_tables(
 /// and language, else the ID 16 text. A full name that does not start with it gets the suffix at
 /// its end; a PostScript name, before its first hyphen, else at its end. A name that would grow
 /// past [`crate::info::MAX_NAME_CHARS`] stays as it is.
-pub(crate) fn add_family_suffix(names: &mut [crate::info::NameRecord], suffix: &str) {
+pub fn add_family_suffix(names: &mut [crate::info::NameRecord], suffix: &str) {
     if suffix.is_empty() {
         return;
     }
@@ -900,10 +1015,14 @@ fn imported_glyph_programs(
             continue;
         }
         match outlines.get(gid) {
+            // The program of a mixed glyph numbers points of contours the composite does not hold.
+            Some(Prepared::Composite(_)) if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) => {
+                unwritable.push(format!("{} (its contours are a glyph of their own)", g.name));
+            }
             Some(Prepared::Composite(_)) => out.composites.push((gid, bytes)),
             // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has
             // one), so an empty outline is written from the layer's points too.
-            Some(prepared @ (Prepared::Simple(_) | Prepared::Points(_) | Prepared::Empty)) => match layer_points(layer) {
+            Some(prepared @ (Prepared::Simple(_) | Prepared::Points(_) | Prepared::Cubic(_) | Prepared::Empty)) => match layer_points(layer) {
                 Some(mut glyph) => {
                     glyph.instructions = bytes;
                     out.glyphs.push((gid, glyph));

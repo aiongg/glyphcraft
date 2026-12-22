@@ -347,7 +347,7 @@ fn search_range(n: usize, item_size: usize) -> [usize; 3] {
 /// `AATLookup.write` of 16-bit values: `entries` are (glyph id, the value as fontTools compares
 /// it, the value's bytes), sorted here; formats 0, 2, 6 and 8 are sized and the smallest is
 /// written (the lowest format on a tie).
-fn lookup_bytes<K: Ord>(mut entries: Vec<(u32, K, u16)>, glyphs: usize) -> Result<Vec<u8>> {
+pub(crate) fn lookup_bytes<K: Ord>(mut entries: Vec<(u32, K, u16)>, glyphs: usize) -> Result<Vec<u8>> {
     entries.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     let (Some(first), Some(last)) = (entries.first(), entries.last()) else {
         return Err(bad("an AAT lookup with no entry"));
@@ -555,6 +555,10 @@ fn extended_entry(t: &Transition, kind: Kind, actions: &Actions) -> Result<Vec<u
             o.u16(index, "a ligature action index")?;
         }
         Kind::Insertion => {
+            // Five bits each; fontTools lets a longer run spill into the flags above them.
+            if t.current_insertion.len() > 31 || t.marked_insertion.len() > 31 {
+                return Err(bad("an insertion transition inserts more than 31 glyphs"));
+            }
             let counts = (len_i64(t.current_insertion.len()) << 5) | len_i64(t.marked_insertion.len());
             o.u16(t.reserved | named | counts, "the flags of a transition")?;
             for glyphs in [&t.current_insertion, &t.marked_insertion] {
@@ -686,19 +690,24 @@ fn per_glyph_lookups(t: &StateTable, ctx: &ReadContext, budget: &mut Budget) -> 
         return Err(bad(format!("the actions refer to {count} per-glyph lookups, but the table has {}", t.per_glyph.len())));
     }
     let mut unique: Vec<Vec<u8>> = Vec::new();
+    let mut known: HashMap<Vec<u8>, usize> = HashMap::new();
     let mut ids = Vec::with_capacity(t.per_glyph.len());
     for lookup in &t.per_glyph {
         let bytes = glyph_lookup_bytes(lookup, ctx, budget)?;
-        let id = match unique.iter().position(|u| *u == bytes) {
-            Some(id) => id,
-            None => {
-                unique.push(bytes);
-                unique.len() - 1
-            }
-        };
+        let next = unique.len();
+        let id = *known.entry(bytes.clone()).or_insert(next);
+        if id == next {
+            unique.push(bytes);
+        }
         ids.push(id);
     }
-    let mut last_use: Vec<(usize, usize)> = (0..unique.len()).map(|u| (ids.iter().rposition(|i| *i == u).unwrap_or(0), u)).collect();
+    // Where each lookup is last used, and the lookup.
+    let mut last_use: Vec<(usize, usize)> = (0..unique.len()).map(|u| (0, u)).collect();
+    for (i, id) in ids.iter().enumerate() {
+        if let Some(slot) = last_use.get_mut(*id) {
+            slot.0 = i;
+        }
+    }
     last_use.sort_unstable();
     let mut position = vec![0usize; unique.len()];
     let mut at = ids.len() * 4;

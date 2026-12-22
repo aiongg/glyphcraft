@@ -233,6 +233,7 @@ pub fn freeze_features(font: &SfntFont, options: &FreezeOptions) -> Result<Freez
         match lookup.subtables().map_err(|e| bad("lookup", e))? {
             SubstitutionSubtables::Single(subs) => {
                 for st in subs.iter() {
+                    budget.charge(1)?;
                     let st = st.map_err(|e| bad("subtable", e))?;
                     match &st {
                         SingleSubst::Format1(f) => {
@@ -256,6 +257,7 @@ pub fn freeze_features(font: &SfntFont, options: &FreezeOptions) -> Result<Freez
             }
             SubstitutionSubtables::Alternate(subs) => {
                 for st in subs.iter() {
+                    budget.charge(1)?;
                     let st = st.map_err(|e| bad("subtable", e))?;
                     let coverage = st.coverage().map_err(|e| bad("coverage", e))?;
                     for (g, set) in coverage.iter().zip(st.alternate_sets().iter()) {
@@ -403,7 +405,7 @@ fn unicode_mappings(font: &SfntFont) -> Result<(UnicodeMap, bool)> {
         if matches!(sub, CmapSubtable::Format14(_)) {
             continue;
         }
-        for (cp, gid) in sub.iter() {
+        for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode) {
             budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CMAP_MAPPINGS })?;
             let Ok(g) = u16::try_from(gid.to_u32()) else { continue };
             if g != 0 {

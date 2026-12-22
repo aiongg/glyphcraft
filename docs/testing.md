@@ -113,7 +113,7 @@ Each table comes out as one of:
 | coverage-equal | `glyf` or `CFF ` against fontmake: some glyphs have different points but cover the same pixels (below) |
 | allowed | every difference is on `crates/oracle/allow.toml`, which gives the reason |
 | different | the first differences are listed, keyed by field, record or glyph |
-| skipped | not compared, and the report says why: variation tables (compared by `--variable`), tables GlyphCraft does not write yet |
+| skipped | not compared, and the report says why: variation tables against a variable reference (compared by `--variable`), signatures. A table only one font has, or that cannot be read, is different |
 
 What normalisation removes or canonicalises:
 
@@ -122,11 +122,14 @@ What normalisation removes or canonicalises:
 | head | `checksumAdjustment`, `created` and `modified` removed; `indexToLocFormat` (an offset size) not compared |
 | hhea, vhea | `numberOfHMetrics` and `numberOfLongVerMetrics` not compared (`hmtx` and `vmtx` compare the values); the rest field by field |
 | hmtx, vmtx | advance and side bearing per glyph, by glyph name |
-| name | a set of records; the reference compiler's stamp at the end of name ID 5 (`;fontc 1.0.0`) removed; IDs 256 and up left out (feature and variation names) |
-| cmap | code point → glyph name over every Unicode subtable, the list of subtables, the variation sequences |
-| glyf, CFF | outlines drawn by skrifa without hinting, components resolved, compared within half a unit with any start point; reversed contours are named as such. For `glyf` also each glyph's kind (empty, simple, composite with its components and flags), bounds and instruction length; against a variable reference the `USE_MY_METRICS` flag is left out (fontc never sets it in a variable font, and GlyphCraft's static build does) |
+| name | a set of records; the reference compiler's stamp at the end of name ID 5 (`;fontc 1.0.0`) removed; IDs 256 and up left out here (features' names are compared with `GSUB` and `GPOS`, axis and instance names by `--variable`) |
+| cmap | code point → glyph name over all Unicode subtables together, then each subtable both fonts have, the list of subtables, the variation sequences |
+| glyf, CFF | outlines drawn by skrifa without hinting, components resolved, compared within half a unit with any start point; reversed contours are named as such. For `glyf` also each glyph's kind (empty, simple, composite with its components and flags), bounds and instructions, and between static fonts the overlap flag; against a variable reference the `USE_MY_METRICS` flag is left out (fontc never sets it in a variable font, and GlyphCraft's static build does) |
 | loca | offsets: compared through `glyf` |
 | maxp, OS/2 | field by field |
+| GSUB, GPOS, GDEF, BASE | decompiled to feature code and compared lookup by lookup; the same rules may be split into other subtables, and stand in another order where no two that can match the same glyphs change places. Each feature's lookups are compared per script and language, and the names of stylistic sets and character variants with their text. Kerning pairs in other subtables are compared by what each pair gets |
+| kern, JSTF, MATH | the lines of their XML dumps |
+| meta | the header's reserved field left out |
 | post | field by field; each glyph the two fonts name differently, as `post glyphName <ours>` (both build with production names) |
 
 Overlaps. fontc never removes overlaps, so against fontc GlyphCraft builds with overlaps kept
@@ -136,7 +139,8 @@ different points, so a glyph whose points differ is then compared by rendered co
 (`glyphcraft_pathops::coverage_difference`): both outlines filled with the nonzero rule at one
 pixel per unit, coverage exact across each row and sampled on 16 sub-rows per pixel. The glyph
 is coverage-equal when no pixel differs by more than 0.5 and the differences add up to at most
-0.5% of the reference glyph's ink. A coverage-equal simple glyph is not compared by contour
+0.5% of the reference glyph's ink. The fill does not show which way a contour runs, so a glyph
+with the same coverage whose contours run the other way is different. A coverage-equal simple glyph is not compared by contour
 count or bounds. The summary counts the glyphs of each outline table: compared, the same,
 coverage-equal, different.
 
@@ -152,7 +156,9 @@ both fonts have. Exit status 1 means a table differs or a build failed.
 To accept a difference, add an entry to `crates/oracle/allow.toml` with the table, the difference
 key as the report prints it (`key`, more in `keys`; a `*` matches any run of characters, as in
 `hmtx * advance`), optionally the oracle, parts of the source path (`source`, `sources`) and the
-two values as the report prints them (`ours`, `theirs`, with `*` as in keys), and the reason. An
+two values as the report prints them (`ours`, `theirs`, with `*` as in keys), the largest
+distance between two numbers (`within`), `masters_only = true` when it is not about static
+instances, and the reason. An
 entry with values accepts a cause wherever it shows (a source without a version: `ours = "0"`,
 `theirs = "1"`) without listing every source. A difference GlyphCraft is meant to fix does not go
 there.
@@ -182,7 +188,7 @@ per location (`MAX_LOCATIONS`, `MAX_GLYPHS` in `crates/oracle/src/variable.rs`).
 one row per check: `fvar`, `avar` and `STAT` as structures (records keyed by axis tag, instance
 name or axis value, names resolved), then `outlines` (drawn by skrifa at the location, as for
 `glyf`), `advances` (`HVAR`, or the phantom points without it), `phantom` (the scaler's advance
-from the phantom points), `MVAR` (each tag's delta), `GSUB variations` (the single substitutions
+from the phantom points), `vertical advances` (`vmtx` with `VVAR`), `MVAR` (each tag's delta), `GSUB variations` (the single substitutions
 the matching feature variation record puts in place), `GPOS kerning` (pair values with device
 deltas, keyed by glyph pair) and `GPOS marks` (anchor offsets per base and mark). Difference keys
 end in `at <location>`, such as `A outline at midpoint (wght=550)`; an allow-list entry names
@@ -191,7 +197,7 @@ the check as its table.
 `--instances` takes the sources with an exported static instance and builds every one with
 fontmake `-i` (fontc builds none between masters). Each instance is compared with GlyphCraft's
 build of it by the static comparison above, labelled `<source> › <instance>`, so allow-list
-entries for the source also apply to its instances.
+entries for the source also apply to its instances, except those with `masters_only`.
 
 Both runs end with the measure line: equal, different, not built by GlyphCraft, failed. A font
 GlyphCraft does not build yet (the variable compile, or an instance between masters) counts as
@@ -276,17 +282,29 @@ by commit in `xtask/corpus.toml` and fetched into the git-ignored `corpus/`:
 
 ```sh
 cargo xtask corpus            # what is pinned, what is present
-cargo xtask corpus --fetch    # download at the pinned commits (about 300 MB)
+cargo xtask corpus --fetch    # download at the pinned commits (about 400 MB)
 ```
 
 | Corpus | Use |
 |---|---|
-| `fontc` (`resources/testdata`) | 353 small sources (`.glyphs`, packages, designspace, UFO), each isolating one compiler behaviour: with Oswald, the oracle harness's comparison set |
-| `fonttools` (`Tests/`) | feature files with expected output, designspace and variation-model cases, subset and merge fixtures |
+| `fontc` (`resources/testdata`) | 353 small sources (`.glyphs`, packages, designspace, UFO), each isolating one compiler behaviour: with Oswald, the oracle harness's comparison set. `fea-rs/test-data`: valid and invalid feature files with their expected tables and errors (`crates/engine/tests/engine/fea_expected.rs`) |
+| `fonttools` (`Tests/`) | feature files with expected output (compared by the same test), designspace and variation-model cases, subset and merge fixtures |
 | `oswald` | one real variable family in `.glyphs`: the first whole-family comparison |
 | `inter` | a large real family in package form: performance budgets and round-trip stress |
 | `glyphssdk` | the format documents' own sample files for versions 2 and 3, single file and package |
 | `markow`, `glyphspack`, `glyphs-mcp`, `openplotfont` | the only version 4 files: one real family, one font as file and package, small documents and packages (16 files in all) |
+| `ufo2ft` (`tests/`) | ported tests of static instances, kerning, mark, cursive and `GDEF` writers, filters |
+| `glyphslib` (`tests/`) | ported tests of `.glyphs` reading, smart and corner components |
+| `fontmake` (`tests/`) | ported tests of designspace 5 builds |
+| `afdko` (`tests/`, the folders of the tools we have) | ported tests of feature files, `makeotf`, `tx`, and the outline, instance and font tools |
+| `skia-pathops`, `booleanoperations` (`tests/`) | ported tests of the boolean operations |
+
+The last five rows are other projects' test suites. Many of their files are damaged or edited by
+hand on purpose, so the tests of the gate that read every font or source under `corpus/` leave
+them out (`xtask/src/suites.rs` has the names; a new suite is added there too). A ported test names
+the files it reads. The ignored measures, `cargo xtask roundtrip` and the cross-check scripts take
+every folder, the suites included, unless the measure names its sources: expect new differences and refusals from the suites
+there, above all from `afdko`.
 
 A test that needs a corpus skips with a message when it is absent. To add a corpus, check its
 licence, add a pin with the licence and what it holds, and say here which tests use it.

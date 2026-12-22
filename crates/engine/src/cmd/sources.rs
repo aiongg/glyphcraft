@@ -206,8 +206,10 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         .check()
         .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
     let applied: Vec<String> = chosen.iter().map(|c| c.id.clone()).collect();
-    s.edit("Merge Changes from File", |font| {
+    let renamed = apply::renamed(base, &other, &chosen);
+    s.edit_renaming("Merge Changes from File", |font, renames| {
         *font = merged;
+        *renames = renamed;
         Ok(())
     })?;
     Ok(json!({ "applied": applied }))
@@ -253,7 +255,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     )?;
     let merged = apply::apply(&base, &other, &d, &chosen)?;
     merged.check().map_err(|e| EngineError::Interaction(format!("the merged source would not be a consistent font ({e}): nothing was written")))?;
-    if req.no_clobber && !req.in_place && out_path.exists() {
+    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&out_path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out_path.display())));
     }
     let saved = crate::io::save(&merged, &out_path, format)?;

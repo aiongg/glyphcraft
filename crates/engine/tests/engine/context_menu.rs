@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Image, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Font, Glyph, Image, Layer, LayerSide, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn lines(closed: bool, points: &[(f64, f64)]) -> Shape {
@@ -61,6 +61,29 @@ fn open_corner_is_offered_for_a_closed_corner_node_only() {
     // An open path's end is no corner to open.
     let end = menu(&mut s, json!({"selection": {"points": [[1, 0]]}}));
     assert!(item(&end, "path.openCorner").is_none(), "{end}");
+}
+
+#[test]
+fn open_corner_is_offered_for_a_handle_whose_segment_ends_at_a_corner() {
+    let mut s = session();
+    let arch = json!([
+        {"x": 500, "y": 0},
+        {"x": 500, "y": 80, "type": "offcurve"}, {"x": 600, "y": 80, "type": "offcurve"}, {"x": 600, "y": 0, "type": "curve"},
+    ]);
+    for closed in [true, false] {
+        s.execute("path.addPath", &json!({"glyph": "T", "nodes": arch, "closed": closed})).unwrap();
+    }
+    let on_handle = |s: &mut Session, shape: usize| {
+        menu(s, json!({"object": {"kind": "handle", "shape": shape, "node": 1}, "at": [500, 80], "selection": {"points": [[shape, 1]]}}))
+    };
+    let out = on_handle(&mut s, 2);
+    let params = item(&out, "path.openCorner").unwrap_or_else(|| panic!("{out}"))["params"].clone();
+    // Both corners of the open path are its ends.
+    let open = on_handle(&mut s, 3);
+    assert!(item(&open, "path.openCorner").is_none(), "{open}");
+    s.execute("path.openCorner", &params).unwrap();
+    let Shape::Path(p) = &s.font().unwrap().glyph("T").unwrap().layers[0].shapes[2] else { panic!("no path") };
+    assert_eq!(p.nodes.len(), 6, "both ends of the handle's segment opened");
 }
 
 #[test]
@@ -132,6 +155,7 @@ fn bad_addresses_are_refused_with_a_message() {
         (json!({"glyph": "nope"}), "no glyph"),
         (json!({"glyph": "T", "object": {"kind": "wand"}}), "unknown `object.kind`"),
         (json!({"glyph": "T", "object": {"kind": "segment", "shape": 0, "node": 99}}), "no segment"),
+        (json!({"glyph": "T", "object": {"kind": "component", "shape": 99}}), "does not have"),
         (json!({"glyph": "T", "at": [null, 1]}), "two finite numbers"),
         (json!({"glyph": "T", "side": "middle"}), "foreground"),
     ] {
@@ -407,4 +431,89 @@ fn delete_instructions_clears_the_instruction_selection_after_it_and_is_destruct
     let steps = delete["steps"].as_array().unwrap();
     assert_eq!(steps[0]["command"], "hint.tt.deleteInstructions");
     assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}, "shell": true}));
+}
+
+#[test]
+fn a_locked_glyph_greys_out_what_would_change_it_with_the_commands_own_refusal() {
+    let mut s = session();
+    s.execute("glyph.toggleLocked", &json!({"glyphs": ["T"]})).unwrap();
+    let out = menu(&mut s, json!({"selection": {"points": [[0, 0]]}}));
+    let toggle = item(&out, "path.toggleNodeType").unwrap();
+    let refusal = s.execute("path.toggleNodeType", &toggle["params"]).unwrap_err().to_string();
+    assert_eq!((&toggle["enabled"], &toggle["reason"]), (&json!(false), &json!(refusal)));
+    assert_eq!(item(&out, "glyph.addComponent").unwrap()["enabled"], false);
+    for id in ["glyph.toggleLocked", "glyph.setExport", "guide.addGlobal"] {
+        assert_eq!(item(&out, id).unwrap()["enabled"], true, "{id} changes no drawing: {out}");
+    }
+}
+
+/// Shape indices of the background mean other shapes on the foreground, which these commands edit.
+#[test]
+fn on_the_background_items_that_edit_the_foreground_are_greyed_out() {
+    let mut s = session();
+    s.edit("background", |f| {
+        let mut g = f.glyph_mut("T")?;
+        let l = g.layer_mut("m01").unwrap();
+        l.parts_mut(LayerSide::Background).shapes.push(lines(true, &[(10.0, 10.0), (90.0, 10.0), (50.0, 80.0)]));
+        Ok(())
+    })
+    .unwrap();
+    let out = menu(&mut s, json!({"side": "background", "selection": {"points": [[0, 1]]}}));
+    let corner = item(&out, "cornerComponent.add").unwrap();
+    assert_eq!(corner["enabled"], false, "{corner}");
+    assert!(corner["reason"].as_str().unwrap().contains("foreground"), "{corner}");
+    let toggle = item(&out, "path.toggleNodeType").unwrap();
+    assert_eq!((&toggle["enabled"], &toggle["params"]["side"]), (&json!(true), &json!("background")));
+}
+
+#[test]
+fn guide_items_name_only_the_guides_their_command_takes() {
+    let mut s = session();
+    s.execute("guide.add", &json!({"glyph": "T", "x": 10, "y": 20})).unwrap();
+    s.execute("guide.addGlobal", &json!({"x": 100, "y": 200})).unwrap();
+    let both = json!({"selection": {"guides": [{"scope": "local", "index": 0}, {"scope": "global", "index": 0}]}});
+    let out = menu(&mut s, both.clone());
+    let global = item(&out, "guide.makeGlobal").unwrap();
+    assert_eq!(global["params"]["guides"], json!([{"scope": "local", "index": 0}]));
+    assert_eq!(item(&out, "guide.makeLocal").unwrap()["params"]["guides"], json!([{"scope": "global", "index": 0}]));
+    // These need a number or colour, which the menu cannot give.
+    assert!(item(&out, "guide.setThickness").is_none() && item(&out, "guide.setAppearance").is_none(), "{out}");
+    // One locked guide among those selected refuses their removal.
+    s.execute("guide.lock", &json!({"glyph": "T", "guides": [{"scope": "global", "index": 0}]})).unwrap();
+    let out = menu(&mut s, both);
+    let remove = item(&out, "guide.remove").unwrap();
+    assert_eq!(remove["enabled"], false, "{remove}");
+    assert!(remove["reason"].as_str().unwrap().contains("global guide 0 is locked"), "{remove}");
+    assert_eq!(item(&out, "guide.makeGlobal").unwrap()["enabled"], true, "the local guide is free: {out}");
+}
+
+#[test]
+fn a_locked_component_is_not_offered_automatic_alignment() {
+    let mut s = session();
+    s.edit("component", |f| {
+        let mut g = f.glyph_mut("T")?;
+        g.layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new("A", 10.0, 20.0)));
+        Ok(())
+    })
+    .unwrap();
+    let selected = json!({"selection": {"components": [2]}});
+    let out = menu(&mut s, selected.clone());
+    assert!(item(&out, "component.enableAutomaticAlignment").is_some(), "{out}");
+    s.execute("component.lock", &json!({"glyph": "T", "components": [2]})).unwrap();
+    let out = menu(&mut s, selected);
+    assert!(item(&out, "component.enableAutomaticAlignment").is_none(), "{out}");
+}
+
+/// A selection kept past an edit may name shapes that are gone, and in text mode it names shapes of one glyph: neither
+/// reaches an item's parameters.
+#[test]
+fn stale_entries_and_the_selection_in_text_mode_reach_no_item() {
+    let mut s = session();
+    let stale = menu(&mut s, json!({"selection": {"shapes": [0, 99]}}));
+    assert_eq!(stale["selection"]["shapes"], json!([0]));
+    assert_eq!(item(&stale, "path.reverseContours").unwrap()["params"]["shapes"], json!([0]));
+    let text = menu(&mut s, json!({"selection": {"shapes": [0]}, "textGlyphs": ["T", "A"]}));
+    let reverse = item(&text, "path.reverseContours").unwrap();
+    assert_eq!((&reverse["params"]["glyphs"], reverse["params"].get("shapes")), (&json!(["T", "A"]), None));
+    s.execute("path.reverseContours", &reverse["params"]).unwrap();
 }

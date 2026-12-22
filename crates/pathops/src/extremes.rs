@@ -6,7 +6,9 @@ use std::collections::HashSet;
 use glyphcraft_geom::{CubicBez, ParamCurve, Point, Vec2};
 
 use crate::PathOpError;
-use crate::contour::{Contour, Node, NodeKind, Piece, RNode, Ring, dist_to_segment, round_to_grid, split_segment, unit_roots};
+use crate::contour::{
+    Contour, Node, NodeKind, PIECE_END, Piece, RNode, Ring, SplitSegment, dist_to_segment, round_to_grid, split_segment, unit_roots,
+};
 
 /// Add Extremes skips an extreme that would leave a segment shorter than this many units (the
 /// `shortSegments` threshold)…
@@ -39,6 +41,9 @@ pub struct ExtremesOptions {
     pub force: bool,
     /// New points are rounded to multiples of this many units; 0 leaves them unrounded.
     pub grid: f64,
+    /// A threshold of its own: an extreme closer than this many units to a point is skipped, in
+    /// place of the rule `force` chooses.
+    pub min_segment: Option<f64>,
 }
 
 /// Which coordinate has its extreme: the tangent there is perpendicular to that axis.
@@ -119,7 +124,7 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
         let ends_chosen = chosen(original) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(chosen);
         let found = if ends_chosen { extremes(&ring, j, options) } else { Vec::new() };
         let cuts: Vec<(usize, f64)> = found.iter().map(|e| (e.piece, e.t)).collect();
-        let Some(mut nodes) = split_segment(&ring, j, &cuts).filter(|_| !found.is_empty()) else {
+        let Some(SplitSegment { mut nodes, at }) = split_segment(&ring, j, &cuts).filter(|_| !found.is_empty()) else {
             out.push(original.clone());
             axes.push(None);
             continue;
@@ -133,8 +138,13 @@ pub fn add_extremes(contour: &Contour, selected: Option<&[usize]>, options: Extr
                 r.node.point = round_to_grid(r.node.point, options.grid);
             }
         }
-        let mut marks: Vec<Option<Axis>> = found.iter().map(|e| Some(e.axis)).collect();
-        marks.push(None);
+        // The implied points of a spline are among `nodes` too, and have no extreme.
+        let mut marks: Vec<Option<Axis>> = vec![None; nodes.len()];
+        for (e, i) in found.iter().zip(at) {
+            if let Some(m) = i.and_then(|i| marks.get_mut(i)) {
+                *m = Some(e.axis);
+            }
+        }
         if j == 0 && ring.closed {
             // The start stays first; the closing segment's new nodes go at the end.
             let end = nodes.pop();
@@ -173,28 +183,45 @@ fn extremes(ring: &Ring, j: usize, options: ExtremesOptions) -> Vec<Extreme> {
     if !seg.is_curve() {
         return Vec::new();
     }
+    let pieces = seg.pieces();
     let mut found = Vec::new();
-    for (i, piece) in seg.pieces().iter().enumerate() {
+    for (i, piece) in pieces.iter().enumerate() {
         if matches!(piece, Piece::Line(..)) {
             continue;
         }
         let (a, b, c) = piece.deriv_coeffs();
         for axis in [Axis::X, Axis::Y] {
             for t in unit_roots(axis.of(a), axis.of(b), axis.of(c)) {
+                // An implied on-curve point of a spline at an extreme is a point there already.
+                if (i > 0 && t <= PIECE_END) || (i + 1 < pieces.len() && t >= 1.0 - PIECE_END) {
+                    continue;
+                }
                 found.push(Extreme { piece: i, t, axis, point: piece.eval(t) });
             }
         }
     }
     found.sort_by(|x, y| x.piece.cmp(&y.piece).then(x.t.total_cmp(&y.t)));
     let short = SHORT_EXTREME_SEGMENT.min(SHORT_EXTREME_SHARE * seg.from.distance(seg.to));
-    let min = if options.force { SAME_POINT } else { MIN_EXTREME_SEGMENT.max(short) };
+    let min = match options.min_segment {
+        Some(n) => n.max(SAME_POINT),
+        None if options.force => SAME_POINT,
+        None => MIN_EXTREME_SEGMENT.max(short),
+    };
     let end = round_to_grid(seg.to, options.grid);
     let mut last = round_to_grid(seg.from, options.grid);
     let mut kept = Vec::with_capacity(found.len());
-    for e in found {
+    for mut e in found {
         let p = round_to_grid(e.point, options.grid);
         if p.distance(last) < min || p.distance(end) < min {
             continue;
+        }
+        // The spline's implied points become nodes when it is cut. An extreme that rounds to the
+        // place of one is that node.
+        let meets = |q: Option<Point>| q.is_some_and(|q| p.distance(round_to_grid(q, options.grid)) < SAME_POINT);
+        if e.piece > 0 && meets(pieces.get(e.piece).map(Piece::start)) {
+            e.t = 0.0;
+        } else if e.piece + 1 < pieces.len() && meets(pieces.get(e.piece).map(Piece::end)) {
+            e.t = 1.0;
         }
         last = p;
         kept.push(e);
@@ -427,7 +454,7 @@ mod tests {
     #[test]
     fn a_circle_without_extremes_gets_four() {
         let circle = rotated_circle();
-        let out = add_extremes(&circle, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&circle, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         let on: Vec<&Node> = out.nodes.iter().filter(|n| n.on_curve()).collect();
         assert_eq!(on.len(), 8);
         for p in [Point::new(100.0, 0.0), Point::new(0.0, 100.0), Point::new(-100.0, 0.0), Point::new(0.0, -100.0)] {
@@ -452,7 +479,36 @@ mod tests {
         let d = coverage_difference(&[circle.to_bez().unwrap()], &[bez]).unwrap();
         assert!(d.within(0.5, 0.005), "{d:?}");
         // A second run adds nothing.
-        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), out);
+        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap(), out);
+    }
+
+    #[test]
+    fn extremes_of_a_quadratic_spline_keep_every_node() {
+        // A round shape as one spline of eight off-curve nodes at 22.5°, 67.5° and so on, with its
+        // on-curve node at 0° and its implied points at 45°, 90° and so on, moved round by 10° so
+        // that no extreme is at an implied point.
+        let at = |deg: f64, r: f64| Point::new(r * deg.to_radians().cos(), r * deg.to_radians().sin());
+        let handle = 200.0 / 22.5f64.to_radians().cos();
+        let mut nodes = vec![Node { smooth: true, ..Node::new(at(10.0, 200.0), NodeKind::QCurve) }];
+        nodes.extend((0..8).map(|i| Node::off(at(32.5 + 45.0 * f64::from(i), handle))));
+        let c = Contour::new(true, nodes);
+        let out = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        // The start, seven implied points and four extremes, each with one off-curve node before it.
+        let on: Vec<Point> = out.nodes.iter().filter(|n| n.on_curve()).map(|n| n.point).collect();
+        assert_eq!((on.len(), out.nodes.len()), (12, 24), "{:?}", out.nodes);
+        let d = coverage_difference(&[c.to_bez().unwrap()], &[out.to_bez().unwrap()]).unwrap();
+        assert!(d.within(0.6, 0.01), "{d:?}");
+        // The handles beside each extreme, and only those, are in line with it.
+        let n = out.nodes.len();
+        for p in [Point::new(200.0, 0.0), Point::new(0.0, 200.0), Point::new(-200.0, 0.0), Point::new(0.0, -200.0)] {
+            let i = out.nodes.iter().position(|q| q.on_curve() && q.point.distance(p) <= 3.0).unwrap_or_else(|| panic!("none near {p:?}: {on:?}"));
+            let (q, before, after) = (out.nodes[i].point, out.nodes[(i + n - 1) % n].point, out.nodes[(i + 1) % n].point);
+            if p.y == 0.0 {
+                assert!(before.x == q.x && after.x == q.x, "{before:?} {q:?} {after:?}");
+            } else {
+                assert!(before.y == q.y && after.y == q.y, "{before:?} {q:?} {after:?}");
+            }
+        }
     }
 
     #[test]
@@ -460,20 +516,24 @@ mod tests {
         // The curve's top lies within 3 units of its end node: Add Extremes leaves it, Force adds it.
         let path = BezPath::from_svg("M0,0 C0,60 97,102 99,100 L99,0 Z").unwrap();
         let c = contours_from_bez(&path).remove(0);
-        let added = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let added = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         assert_eq!(added.nodes.iter().filter(|n| n.on_curve()).count(), 3);
-        let forced = add_extremes(&c, None, ExtremesOptions { force: true, grid: 0.0 }).unwrap();
+        let forced = add_extremes(&c, None, ExtremesOptions { force: true, grid: 0.0, min_segment: None }).unwrap();
         assert_eq!(forced.nodes.iter().filter(|n| n.on_curve()).count(), 4);
         // Less than five units from the end of a 344-unit curve is short; a circle of radius 9 cut at its
         // diagonals gets its extremes, seven units from their neighbours.
         let long = BezPath::from_svg("M0,0 C0,150 270,208 280,200 L280,0 Z").unwrap();
         let c = contours_from_bez(&long).remove(0);
-        assert_eq!(add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), c);
+        assert_eq!(add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap(), c);
+        // A threshold of its own replaces the rule.
+        let near = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: Some(1.0) }).unwrap();
+        assert!(near.nodes.len() > c.nodes.len());
+        assert_eq!(add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: Some(500.0) }).unwrap(), c);
         let mut small = rotated_circle();
         for n in &mut small.nodes {
             n.point = (n.point.to_vec2() * 0.09).to_point();
         }
-        let added = add_extremes(&small, None, ExtremesOptions { force: false, grid: 0.0 }).unwrap();
+        let added = add_extremes(&small, None, ExtremesOptions { force: false, grid: 0.0, min_segment: None }).unwrap();
         assert_eq!(added.nodes.iter().filter(|n| n.on_curve()).count(), 8);
     }
 
@@ -501,7 +561,7 @@ mod tests {
         let arch = arch_cut_at(0.01);
         let off = arch.nodes.iter().find(|n| n.on_curve() && n.point.x > 50.0 && n.point.x < 150.0).unwrap().point;
         assert!(off.x > 101.0 && off.x < 103.0, "{off:?}");
-        let out = add_extremes(&arch, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&arch, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         assert_eq!(out.nodes.len(), arch.nodes.len(), "{out:?}");
         let at = out.nodes.iter().position(|n| n.on_curve() && n.point == Point::new(100.0, 100.0)).unwrap_or_else(|| panic!("{out:?}"));
         assert!(out.nodes[at].smooth);
@@ -509,10 +569,10 @@ mod tests {
         let d = coverage_difference(&[arch.to_bez().unwrap()], &[out.to_bez().unwrap()]).unwrap();
         assert!(d.within(0.6, 0.005), "{d:?}");
         // A second run changes nothing.
-        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), out);
+        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap(), out);
         // A node further off than 2 units stays, and the extreme gets a node of its own.
         let far = arch_cut_at(0.1);
-        let out = add_extremes(&far, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&far, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         assert_eq!(out.nodes.len(), far.nodes.len() + 3, "{out:?}");
     }
 
@@ -525,7 +585,7 @@ mod tests {
         let mut c = contours_from_bez(&path).remove(0);
         // Nodes: (0,0) (100,0) handle handle (100,100) (0,100).
         c.nodes[3].point.y = 100.0 + 1f64.to_radians().tan() * 50.0;
-        let out = add_extremes(&c, None, ExtremesOptions { force: true, grid: 1.0 }).unwrap();
+        let out = add_extremes(&c, None, ExtremesOptions { force: true, grid: 1.0, min_segment: None }).unwrap();
         let top = out.nodes.iter().position(|n| n.on_curve() && n.point == Point::new(100.0, 100.0)).unwrap();
         assert_eq!(out.nodes[top - 1].point.y, 100.0);
         assert_eq!(out.nodes.iter().filter(|n| n.on_curve()).count(), 5);

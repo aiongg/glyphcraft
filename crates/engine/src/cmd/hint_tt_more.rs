@@ -15,6 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use glyphcraft_compile::tt_hints::{VariableDrop, intermediate_instructions_differ, variable_drop};
 use glyphcraft_hinting::settings::main_master;
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
@@ -121,7 +122,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List TrueType Instructions",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer)} the layer's instructions in execution order → {glyph, layer, mainMaster: bool, instructions: [{index, type: \"snap\" | \"stem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: point, origin?: point, references?: [point, point], rounding?, zone?, stem?, triple?: group, deltas?: [{column, names: [name], ppm, shift: \"up\" | \"down\"}]}], unmet: [{instruction: index, reason}]}; zones and stems by name, or \"auto\" / \"none\"; `names` lists the instances and masters at a column's location",
+            "{glyph: name, layer?: id (default: the main master's layer)} the layer's instructions in execution order → {glyph, layer, mainMaster: bool, instructions: [{index, type: \"snap\" | \"stem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: point, origin?: point, references?: [point, point], rounding?, variableDrop?: \"extraNode\" | \"delta\" | \"intermediateLayer\", zone?, stem?, triple?: group, deltas?: [{column, names: [name], ppm, shift: \"up\" | \"down\"}]}], unmet: [{instruction: index, reason}]}; zones and stems by name, or \"auto\" / \"none\"; `names` lists the instances and masters at a column's location; `variableDrop` says why a variable export leaves the instruction out (it names an extra node, it is a Delta, or its intermediate layer's instructions differ from the main master's)",
             has_doc,
             list_instructions
         )
@@ -538,6 +539,16 @@ fn column_names(font: &Font) -> BTreeMap<String, Vec<String>> {
     out
 }
 
+/// Per instruction of `list`, the instructions of `layer` of `glyph`: why a variable export
+/// leaves it out, if it does.
+pub(super) fn variable_drops(font: &Font, glyph: &str, layer: &Layer, list: &[TtInstruction]) -> Vec<Option<VariableDrop>> {
+    let main = font.glyph(glyph).and_then(|g| g.layer(&main_master(font)));
+    if intermediate_instructions_differ(layer, main) {
+        return vec![Some(VariableDrop::IntermediateLayer); list.len()];
+    }
+    list.iter().map(variable_drop).collect()
+}
+
 fn list_instructions(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.listInstructions", v)?;
     let font = s.font()?;
@@ -547,6 +558,7 @@ fn list_instructions(s: &mut Session, v: &Value) -> Result<Value> {
     let zones: Vec<String> = hs.tt_zones.iter().map(|z| z.name.clone()).collect();
     let stems: Vec<String> = hs.tt_stems.iter().map(|z| z.name.clone()).collect();
     let names = column_names(font);
+    let drops = variable_drops(font, p.str("glyph")?, layer, &r.list);
     let items: Vec<Value> = r
         .list
         .iter()
@@ -585,6 +597,9 @@ fn list_instructions(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             };
             m.insert("type".into(), json!(kind));
+            if let Some(Some(drop)) = drops.get(i) {
+                m.insert("variableDrop".into(), json!(drop.name()));
+            }
             m.insert("direction".into(), json!(if t.direction == Direction::Vertical { "vertical" } else { "horizontal" }));
             m.insert("target".into(), point_json(&t.target));
             match (&t.kind, t.origin, t.other) {

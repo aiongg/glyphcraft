@@ -16,8 +16,11 @@
 //! After each request the session's event log gets a `tool` event when the chosen tool changed and a `selection`
 //! event when the selection did ([`Session::record_host_event`]).
 //!
+//! The selection and path focus commands ([`commands::IDS`](crate::commands::IDS)) are the window's, not the engine's:
+//! the session answers them itself, whether a tool key, a menu shortcut or `edit.command` asks.
+//!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
-//! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
+//! `edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection` and `edit.command` (`docs/control-protocol.md`).
 
 use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
@@ -33,6 +36,7 @@ use glyphcraft_tools::{
 };
 use serde_json::{Value, json};
 
+use crate::commands::{self, Change};
 use crate::lock::{LOCKED, without_outline_edits};
 use crate::marks::{ImageSizes, compat_ends, hoi_marks, ps_marks, scene_image, tt_badges};
 use crate::options::Options;
@@ -50,6 +54,8 @@ const SELECT_TOOL: &str = "tool.select";
 /// The Rotate and Scale tools' click: the window keeps the reference point in its Palette state, a headless session
 /// in [`Options::reference`].
 const SET_ORIGIN: &str = "transform.setOrigin";
+/// The tool that puts the edit view in text mode.
+const TEXT_TOOL: &str = "text";
 /// The tools' dialog on a Primitives click; a headless session has no dialog.
 const PRIMITIVE_DIALOG: &str = "dialog.primitiveMeasurements";
 /// Largest view width or height a request may give, in screen points.
@@ -73,6 +79,8 @@ pub struct Report {
     /// What is edited: the glyph, layer and side the selection belongs to.
     pub target: Option<Target>,
     pub selection: Selection,
+    /// Path focus: the only shapes whose nodes can be hit and selected, when set.
+    pub focus: Option<Vec<usize>>,
     /// What the active tool asks to draw, in font units.
     pub overlays: Vec<Overlay>,
     /// The view switches the tools read.
@@ -102,6 +110,7 @@ impl Report {
             "interaction": self.interaction,
             "target": self.target.as_ref().map(|t| json!({"glyph": t.glyph, "layer": t.layer, "side": t.side.as_str()})),
             "selection": serde_json::to_value(&self.selection).unwrap_or(Value::Null),
+            "focus": self.focus,
             "overlays": serde_json::to_value(&self.overlays).unwrap_or(Value::Null),
             "options": self.options.to_json(),
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
@@ -139,6 +148,10 @@ pub struct ToolSession {
     /// The placed image and the gradient knobs, which take presses before the tool.
     handles: Handles,
     image_sizes: ImageSizes,
+    /// A request of [`ToolSession::call`] is running: it records the changes of all its steps at its end.
+    in_call: bool,
+    /// The time of the pointer event being handled, when its request gave one.
+    event_time: Option<f64>,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -173,6 +186,8 @@ impl ToolSession {
             dialog: None,
             handles: Handles::default(),
             image_sizes: ImageSizes::default(),
+            in_call: false,
+            event_time: None,
         }
     }
 
@@ -235,10 +250,11 @@ impl ToolSession {
         self.sync(session);
         Report {
             tool: self.toolbox.active_id(),
-            busy: self.toolbox.busy(),
+            busy: self.toolbox.busy() || self.handles.busy(),
             interaction: session.interaction().map(str::to_string),
             target: self.kept.target().cloned(),
             selection: self.kept.selection.clone(),
+            focus: self.edit.focus.clone(),
             overlays: self.toolbox.overlays(),
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
@@ -260,8 +276,8 @@ impl ToolSession {
     /// Makes `id` the active tool; a gesture in progress is cancelled. The report names the tool before in
     /// `previous` by [`ToolSession::call`].
     pub fn select_tool(&mut self, session: &mut Session, id: &str) -> Result<Report, String> {
-        self.sync(session);
         let before = self.seen();
+        self.sync(session);
         let switch = self.toolbox.select(id)?;
         // A drag on the image or a gradient knob ends with the tool.
         let stale = self.handles.cancel();
@@ -274,16 +290,23 @@ impl ToolSession {
 
     /// Hands pointer events to the active tool, in order. Each sees what the one before it did.
     pub fn pointer(&mut self, session: &mut Session, events: &[PointerEvent]) -> Result<Report, String> {
+        self.pointer_at(session, events, &[])
+    }
+
+    /// [`ToolSession::pointer`] with the time of each event in milliseconds, where known
+    /// (`snapping.suggestActivation` measures with them).
+    pub fn pointer_at(&mut self, session: &mut Session, events: &[PointerEvent], times: &[Option<f64>]) -> Result<Report, String> {
         if events.len() > MAX_POINTER_EVENTS {
             return Err(format!("at most {MAX_POINTER_EVENTS} events"));
         }
+        let before = self.seen();
         self.sync(session);
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
-        let before = self.seen();
         let mut errors = Vec::new();
-        for ev in events {
+        for (i, ev) in events.iter().enumerate() {
+            self.event_time = times.get(i).copied().flatten();
             let open = session.interaction().is_some();
             let out = self.run_tool(session, |toolbox, handles, cx| {
                 handles.sync(cx);
@@ -303,6 +326,7 @@ impl ToolSession {
                 Err(e) => errors.push(e),
             }
         }
+        self.event_time = None;
         let report = self.report(session, errors);
         self.record_changes(session, before);
         Ok(report)
@@ -310,11 +334,11 @@ impl ToolSession {
 
     /// Hands a key to the active tool, then the Edit View keys. `handled` is false for a key no tool takes.
     pub fn key(&mut self, session: &mut Session, ev: KeyEvent) -> Result<(Report, bool), String> {
+        let before = self.seen();
         self.sync(session);
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
-        let before = self.seen();
         let out = self.run_tool(session, |toolbox, handles, cx| {
             handles.sync(cx);
             if handles.busy() && ev.pressed && ev.key == Key::Escape {
@@ -331,8 +355,8 @@ impl ToolSession {
 
     /// Replaces the selection by `selection`, keeping only the addresses the edited layer has.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
-        self.sync(session);
         let before = self.seen();
+        self.sync(session);
         if let Ok(font) = session.font()
             && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
         {
@@ -356,6 +380,9 @@ impl ToolSession {
     /// does, in the session's event log. The chosen tool is the base tool: a tool held for the length of a key (the
     /// hand on Space) is not a change.
     fn record_changes(&self, session: &mut Session, before: Seen) {
+        if self.in_call {
+            return;
+        }
         let tool = self.toolbox.base_id();
         if tool != before.tool {
             session.record_host_event(HostEvent::Tool, json!({"tool": tool, "previous": before.tool}));
@@ -415,6 +442,7 @@ impl ToolSession {
         .with_font(font)
         .with_drag_aids(|id| session.settings().get(id).ok());
         self.options.apply_to(&mut settings);
+        settings.event_time = self.event_time;
         settings
     }
 
@@ -516,6 +544,31 @@ impl ToolSession {
         Ok(())
     }
 
+    /// Runs command `id` of [`commands::IDS`](crate::commands::IDS) on the selection or the path focus. Nothing
+    /// changes when it fails. The caller has called [`ToolSession::sync`].
+    fn selection_command(&mut self, session: &mut Session, id: &str, params: &Value) -> Result<(), String> {
+        if id == "path.clearFocusOnPaths" {
+            self.edit.focus = None;
+            return Ok(());
+        }
+        let no_glyph = "no glyph is being edited (open a glyph first)";
+        let font = session.font().map_err(|e| e.to_string())?;
+        let data = session.glyph_data().ok();
+        let scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or(no_glyph)?;
+        if id == "edit.recallSelection" {
+            let query = commands::recall_query(params, &scene)?;
+            drop(scene);
+            let found = session.query("edit.getStoredSelections", &query).map_err(|e| e.to_string())?;
+            self.kept.selection = commands::recalled(params, &found)?;
+            return Ok(());
+        }
+        match commands::change(id, params, &scene, &self.kept.selection)? {
+            Change::Select(selection) => self.kept.selection = selection,
+            Change::Focus(shapes) => self.edit.focus = Some(shapes),
+        }
+        Ok(())
+    }
+
     /// A command a tool runs on its own: `tool.select` switches the tool, others run with the selection's targets
     /// when they were given no parameters.
     fn run(&mut self, session: &mut Session, invocation: Invocation) -> Result<(), String> {
@@ -539,6 +592,9 @@ impl ToolSession {
                 Some(e) => Err(e),
                 None => Ok(()),
             };
+        }
+        if commands::IDS.contains(&invocation.id.as_str()) {
+            return self.selection_command(session, &invocation.id, &invocation.params).map_err(|e| format!("{}: {e}", invocation.id));
         }
         let params = self.with_targets(session, &invocation.id, invocation.params);
         let reply = session.execute(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
@@ -614,17 +670,31 @@ impl ToolSession {
 }
 
 /// The names of the methods [`ToolSession::call`] answers.
-pub const METHODS: &[&str] = &["edit.tool.select", "edit.tool.list", "edit.pointer", "edit.key", "edit.selection"];
+pub const METHODS: &[&str] = &["edit.tool.select", "edit.tool.list", "edit.pointer", "edit.key", "edit.selection", "edit.command"];
 
 impl ToolSession {
     /// Answers one of [`METHODS`] with JSON params and a JSON reply; `None` when `method` is not one of them.
     pub fn call(&mut self, session: &mut Session, method: &str, params: &Value) -> Option<Result<Value, String>> {
+        if !METHODS.contains(&method) {
+            return None;
+        }
+        // One request records its changes once, at its end, however many steps it takes.
+        let before = self.seen();
+        self.in_call = true;
+        let reply = self.answer(session, method, params);
+        self.in_call = false;
+        self.record_changes(session, before);
+        reply
+    }
+
+    fn answer(&mut self, session: &mut Session, method: &str, params: &Value) -> Option<Result<Value, String>> {
         Some(match method {
             "edit.tool.select" => self.call_select(session, params),
             "edit.tool.list" => Ok(self.list()),
             "edit.pointer" => self.call_pointer(session, params),
             "edit.key" => self.call_key(session, params),
             "edit.selection" => self.call_selection(session, params),
+            "edit.command" => self.call_command(session, params),
             _ => return None,
         })
     }
@@ -645,8 +715,28 @@ impl ToolSession {
         Ok(reply)
     }
 
-    /// `{events: [{kind: down | drag | up | move | doubleclick, x, y, mods?}]}`: positions are font units of the
-    /// edited glyph.
+    /// `{id, params?}`: runs a selection or path focus command ([`commands::IDS`](crate::commands::IDS)) → the report.
+    fn call_command(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
+        const M: &str = "edit.command";
+        let id = params.get("id").and_then(Value::as_str).ok_or_else(|| format!("{M}: `id` (a command id) is required"))?;
+        if !commands::IDS.contains(&id) {
+            return Err(format!("{M}: `{id}` is not one of its commands: {}", commands::IDS.join(", ")));
+        }
+        let inner = match params.get("params") {
+            None | Some(Value::Null) => json!({}),
+            Some(value @ Value::Object(_)) => value.clone(),
+            Some(_) => return Err(format!("{M}: `params` must be an object")),
+        };
+        self.sync(session);
+        let before = self.seen();
+        self.selection_command(session, id, &inner).map_err(|e| format!("{M}: {id}: {e}"))?;
+        let report = self.report(session, Vec::new());
+        self.record_changes(session, before);
+        Ok(report.to_json())
+    }
+
+    /// `{events: [{kind: down | drag | up | move | doubleclick, x, y, mods?, time?}]}`: positions are font units of the
+    /// edited glyph, `time` milliseconds from any fixed start.
     fn call_pointer(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
         const M: &str = "edit.pointer";
         let events = params.get("events").and_then(Value::as_array).ok_or_else(|| format!("{M}: `events` (a list of pointer events) is required"))?;
@@ -654,6 +744,7 @@ impl ToolSession {
             return Err(format!("{M}: at most {MAX_POINTER_EVENTS} events"));
         }
         let mut parsed = Vec::with_capacity(events.len());
+        let mut times = Vec::with_capacity(events.len());
         for (i, e) in events.iter().enumerate() {
             let kind: PointerKind = e
                 .get("kind")
@@ -663,9 +754,13 @@ impl ToolSession {
                 e.get(key).and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| format!("{M}: event {i}: `{key}` must be a number"))
             };
             parsed.push(PointerEvent { kind, pos: Point::new(coord("x")?, coord("y")?), mods: modifiers(M, e.get("mods"))? });
+            times.push(match e.get("time") {
+                None | Some(Value::Null) => None,
+                Some(_) => Some(coord("time")?),
+            });
         }
         self.take_view(M, params.get("view"))?;
-        self.pointer(session, &parsed).map(|r| r.to_json()).map_err(|e| format!("{M}: {e}"))
+        self.pointer_at(session, &parsed, &times).map(|r| r.to_json()).map_err(|e| format!("{M}: {e}"))
     }
 
     /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release, menuShortcuts?: bool}` → the report,
@@ -710,10 +805,13 @@ impl ToolSession {
                 status = status.or(report.status);
                 dialog = dialog.or(report.dialog);
                 if pressed && !taken && menu_shortcuts {
+                    let before = self.seen();
                     match self.menu_shortcut(session, name, mods) {
                         Ok(id) => ran = id,
                         Err(e) => errors.push(e),
                     }
+                    self.sync(session);
+                    self.record_changes(session, before);
                 }
             }
         }
@@ -728,9 +826,10 @@ impl ToolSession {
         Ok(reply)
     }
 
-    /// Runs the engine command whose shortcut (the user's own, else the built-in one) is `key` with `mods` in the edit
-    /// view with the current tool, with the selection's targets when it takes some. Returns its id; `None` when no
-    /// command has that shortcut.
+    /// Runs the command whose shortcut (the user's own, else the built-in one) is `key` with `mods` in the edit view
+    /// with the current tool: an engine command, with the selection's targets when it takes some, or a selection
+    /// command ([`commands::IDS`](crate::commands::IDS)). A user's own shortcut wins over a built-in one. Returns its
+    /// id; `None` when no command has that shortcut.
     fn menu_shortcut(&mut self, session: &mut Session, key: &str, mods: Modifiers) -> Result<Option<String>, String> {
         let mut text = String::new();
         for (held, name) in [(mods.cmd, "Cmd+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")] {
@@ -742,9 +841,19 @@ impl ToolSession {
         // A key the shortcuts cannot name runs nothing.
         let Ok(chord) = Chord::parse(&text) else { return Ok(None) };
         let custom = Custom::of(session.settings());
-        let Some(found) = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id()) else { return Ok(None) };
-        self.run(session, Invocation::new(found.command, Value::Null))?;
-        Ok(Some(found.command.to_string()))
+        let tool = self.toolbox.base_id();
+        let text_mode = tool == TEXT_TOOL;
+        let place = if text_mode { Place::TextMode } else { Place::EditView };
+        let engine = shortcuts::resolve(&chord, &custom, place, tool);
+        let editing = if text_mode { None } else { commands::shortcut(&chord, &custom) };
+        let (id, params) = match (engine, editing) {
+            (Some(found), Some((id, true))) if !found.custom => (id, None),
+            (Some(found), _) => (found.command, found.params),
+            (None, Some((id, _))) => (id, None),
+            (None, None) => return Ok(None),
+        };
+        self.run(session, Invocation::new(id, params.unwrap_or(Value::Null)))?;
+        Ok(Some(id.to_string()))
     }
 
     /// `{glyph?, layer?, master?, side?, selection?, clear?, options?}`: names what is edited and what is selected, and
@@ -783,7 +892,7 @@ impl ToolSession {
         }
         let view = parse_view(M, params.get("view"), &mut options, self.view)?;
         self.sync(session);
-        let before = self.seen();
+        edit.focus.clone_from(&self.edit.focus);
         self.options = options;
         if let Some((view, size)) = view {
             self.set_view(view, size);
@@ -792,7 +901,6 @@ impl ToolSession {
             self.edit = edit;
             self.sync(session);
         }
-        self.record_changes(session, before);
         let clear = params.get("clear").and_then(Value::as_bool).unwrap_or(false);
         if let Some(selection) = selection {
             self.set_selection(session, selection);
@@ -816,11 +924,14 @@ impl ToolSession {
     }
 }
 
+/// The camera and, when given, the canvas size of a request's `view`.
+type GivenView = (View, Option<(f64, f64)>);
+
 /// A request's `view: {scale?, origin?: [x, y], size?: [width, height], display?: {…options}}`: the canvas camera
 /// (screen points per font unit, where the font origin sits on screen; the parts not given stay as `current`), the
 /// canvas size, and the display switches, which are the same as `edit.selection`'s `options` and go into `options`.
 /// `None` when no view was given; `options` changes only when everything is valid.
-fn parse_view(method: &str, value: Option<&Value>, options: &mut Options, current: View) -> Result<Option<(View, Option<(f64, f64)>)>, String> {
+fn parse_view(method: &str, value: Option<&Value>, options: &mut Options, current: View) -> Result<Option<GivenView>, String> {
     let object = match value {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Object(object)) => object,

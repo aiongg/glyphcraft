@@ -15,7 +15,7 @@
 //! - a lookup subtable must have its lookup's type, and feature parameters must match their
 //!   feature's tag.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::limits::{MAX_LAYOUT_ITEMS, MAX_TTX_DEPTH};
@@ -202,18 +202,26 @@ pub(crate) struct Compiler<'a> {
     /// The count slot of the `StructLength` field of the table being written, filled with the
     /// table's length once it is written (fontTools' `StructWithLength`).
     struct_length: Option<usize>,
+    /// The glyph names read from comma-separated lists so far ([`Compiler::name_list`]).
+    listed: usize,
 }
 
 /// Compiles table element `element` whose layout in the schema is named `class` (`GSUB`,
 /// `HVAR`…).
 pub(crate) fn compile_layout(class: &str, element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Vec<u8>> {
-    let mut c = Compiler::new(ctx, font);
-    let root = c.graph.node();
-    if class == "GSUB" || class == "GPOS" {
-        c.graph.get_mut(root)?.dont_share = true;
-    }
-    c.table(class, element, root, &mut State::default(), true, 0)?;
-    c.graph.assemble(root)
+    let compile = || {
+        let mut c = Compiler::new(ctx, font);
+        let root = c.graph.node();
+        if class == "GSUB" || class == "GPOS" {
+            c.graph.get_mut(root)?.dont_share = true;
+        }
+        c.table(class, element, root, &mut State::default(), true, 0)?;
+        c.graph.assemble(root)
+    };
+    compile().map_err(|e| match e {
+        TablesError::Overflow(_) => TablesError::Overflow(format!("an offset in the '{class}' table does not fit its field")),
+        other => other,
+    })
 }
 
 /// Whether lookup subtable `class` compiled from `e` on its own needs an offset its field cannot
@@ -236,13 +244,13 @@ pub(crate) fn subtable_overflows(class: &str, e: &Element, ctx: &ReadContext, fo
 impl<'a> Compiler<'a> {
     pub(crate) fn new(ctx: &'a ReadContext, font: &SfntFont) -> Self {
         let fvar_axes = font.get(*b"fvar").and_then(|d| Some(i64::from(u16::from_be_bytes([*d.get(8)?, *d.get(9)?]))));
-        Self { ctx, fvar_axes, graph: Graph::default(), struct_length: None }
+        Self { ctx, fvar_axes, graph: Graph::default(), struct_length: None, listed: 0 }
     }
 
     /// Table `class` compiled from `e` on its own, as bytes: the values of AAT lookups, which
     /// fontTools compares before it writes them.
     fn detached(&self, class: &str, e: &Element, state: &State, depth: usize) -> Result<Vec<u8>> {
-        let mut c = Compiler { ctx: self.ctx, fvar_axes: self.fvar_axes, graph: Graph::default(), struct_length: None };
+        let mut c = Compiler { ctx: self.ctx, fvar_axes: self.fvar_axes, graph: Graph::default(), struct_length: None, listed: 0 };
         let root = c.graph.node();
         c.table(class, e, root, &mut state.clone(), false, depth + 1)?;
         c.graph.assemble(root)
@@ -479,6 +487,9 @@ impl<'a> Compiler<'a> {
             }
             return self.graph.data(node, o.0);
         }
+        if matches!(f.ty, Ty::VarDataValue) {
+            return self.var_data(items, e, node, counts);
+        }
         for item in items {
             self.single(class, f, Some(item), e, node, state, counts, depth)?;
         }
@@ -574,28 +585,7 @@ impl<'a> Compiler<'a> {
                 }
                 Ok(())
             }
-            Ty::VarDataValue => {
-                let values = int_list(value_of(child.ok_or_else(missing)?)?)?;
-                let regions = counts
-                    .iter()
-                    .rev()
-                    .find(|(n, _)| *n == "VarRegionCount")
-                    .and_then(|(_, s)| self.graph.slot_value(*s))
-                    .ok_or_else(|| bad("variation data without a region count"))?;
-                let words = Self::xml_number(e, "NumShorts")?;
-                let long = words & 0x8000 != 0;
-                let words = words & 0x7FFF;
-                let (n1, n2) = (regions.min(words), regions.max(words));
-                if n2 > regions {
-                    return Err(bad("variation data with more word deltas than regions"));
-                }
-                let n1 = usize::try_from(n1).unwrap_or(0);
-                let regions = usize::try_from(regions).unwrap_or(0);
-                let big: Vec<i64> = values.iter().take(n1).copied().collect();
-                let small: Vec<i64> = values.iter().take(regions).skip(n1).copied().collect();
-                self.put(node, |o| big.iter().try_for_each(|v| if long { o.i32(*v, "a delta") } else { o.i16(*v, "a delta") }))?;
-                self.put(node, |o| small.iter().try_for_each(|v| if long { o.i16(*v, "a delta") } else { o.i8(*v, "a delta") }))
-            }
+            Ty::VarDataValue => self.var_data(&[child.ok_or_else(missing)?], e, node, counts),
             Ty::VarIdxMapValue => {
                 let mapping = int_list(value_of(child.ok_or_else(missing)?)?)?;
                 let n = i64::try_from(mapping.len()).unwrap_or(i64::MAX);
@@ -630,6 +620,42 @@ impl<'a> Compiler<'a> {
                 self.number(f, text, node, state)
             }
         }
+    }
+
+    /// The rows of variation data table `e`, one delta per region each: the first `NumShorts` in the wider size. A row
+    /// of another length is an error (fontTools writes it as it is, and every row after it reads wrong).
+    fn var_data(&mut self, items: &[&Element], e: &Element, node: usize, counts: &[(&'static str, usize)]) -> Result<()> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let regions = counts
+            .iter()
+            .rev()
+            .find(|(n, _)| *n == "VarRegionCount")
+            .and_then(|(_, s)| self.graph.slot_value(*s))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| bad("variation data without a region count"))?;
+        // Read once: looking it up scans the table's elements, which are its rows.
+        let shorts = Self::xml_number(e, "NumShorts")?;
+        let long = shorts & 0x8000 != 0;
+        let words = usize::try_from(shorts & 0x7FFF).unwrap_or(0);
+        if words > regions {
+            return Err(bad("variation data with more word deltas than regions"));
+        }
+        for item in items {
+            let values = int_list(value_of(item)?)?;
+            if values.len() != regions {
+                return Err(bad(format!("a variation data item has {} deltas for {regions} regions", values.len())));
+            }
+            self.put(node, |o| {
+                values.iter().enumerate().try_for_each(|(k, v)| match (k < words, long) {
+                    (true, true) => o.i32(*v, "a delta"),
+                    (true, false) | (false, true) => o.i16(*v, "a delta"),
+                    (false, false) => o.i8(*v, "a delta"),
+                })
+            })?;
+        }
+        Ok(())
     }
 
     /// Writes a number field from its text.
@@ -848,6 +874,19 @@ impl<'a> Compiler<'a> {
         self.table("ClassDef", &raw, node, state, true, depth)
     }
 
+    /// The glyph names of a comma-separated list. Two bytes of text become a string and then an element, so the names of
+    /// one table are capped.
+    fn name_list(&mut self, text: &str) -> Result<Vec<String>> {
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.listed = self.listed.saturating_add(text.split(',').count());
+        if self.listed > MAX_LAYOUT_ITEMS {
+            return Err(TablesError::TooLarge { what: "the glyphs listed by the substitutions of a table", limit: MAX_LAYOUT_ITEMS });
+        }
+        Ok(text.split(',').map(str::to_string).collect())
+    }
+
     fn glyph_list(name: &str, glyphs: &[String]) -> Vec<Element> {
         glyphs.iter().map(|g| val(name, g.clone())).collect()
     }
@@ -913,7 +952,7 @@ impl<'a> Compiler<'a> {
                         }
                         _ => {
                             let out = c.attribute("out").ok_or_else(|| bad("a substitution without 'out'"))?;
-                            let out: Vec<String> = if out.is_empty() { Vec::new() } else { out.split(',').map(|g| g.trim().to_string()).collect() };
+                            let out: Vec<String> = self.name_list(out)?.iter().map(|g| g.trim().to_string()).collect();
                             mapping.insert(c.attribute("in").ok_or_else(|| bad("a substitution without 'in'"))?, out);
                         }
                     }
@@ -957,7 +996,7 @@ impl<'a> Compiler<'a> {
                     for l in &c.children {
                         let lig = l.attribute("glyph").ok_or_else(|| bad("a ligature without a glyph"))?.to_string();
                         let comps = l.attribute("components").ok_or_else(|| bad("a ligature without components"))?;
-                        let comps: Vec<String> = if comps.is_empty() { Vec::new() } else { comps.split(',').map(str::to_string).collect() };
+                        let comps = self.name_list(comps)?;
                         ligs.push((lig, comps));
                     }
                     sets.insert(glyph, ligs);
@@ -1076,32 +1115,51 @@ impl<'a> Compiler<'a> {
     /// `ClipList.fromXML` and `preWrite`: the glyphs that share a clip box, as ranges of
     /// consecutive glyph indices, each range a record pointing at the box.
     fn clip_list(&mut self, e: &Element, node: usize, state: &mut State, depth: usize) -> Result<()> {
+        // Each box once, with only the fields that are read (the last element of each name): its glyphs and its ranges
+        // refer to it many times.
+        let mut boxes: Vec<(Element, Option<Vec<u8>>)> = Vec::new();
         // Glyph name to clip box, in the order the names first appear.
-        let mut clips: Ordered<Element> = Ordered::new();
+        let mut clips: Ordered<usize> = Ordered::new();
         for clip in e.children.iter().filter(|c| c.name == "Clip") {
             let Some(clip_box) = clip.children.iter().rev().find(|c| c.name == "ClipBox") else { continue };
+            let mut fields: Vec<Element> = Vec::new();
+            let mut named: HashSet<&str> = HashSet::new();
+            for c in clip_box.children.iter().rev() {
+                if named.insert(c.name.as_str()) {
+                    fields.push(Element { children: Vec::new(), ..c.clone() });
+                }
+            }
+            boxes.push((
+                Element { name: clip_box.name.clone(), attributes: clip_box.attributes.clone(), children: fields, text: String::new() },
+                None,
+            ));
             for g in clip.children.iter().filter(|c| c.name == "Glyph") {
                 if clips.items.len() >= MAX_LAYOUT_ITEMS {
                     return Err(TablesError::TooLarge { what: "the glyphs of a clip list", limit: MAX_LAYOUT_ITEMS });
                 }
-                clips.insert(value_of(g)?, clip_box.clone());
+                clips.insert(value_of(g)?, boxes.len() - 1);
             }
         }
         // `groups`: glyphs by the content of their box, the first box of each kind kept.
-        let mut groups: Vec<(Vec<u8>, Element, Vec<String>)> = Vec::new();
+        let mut groups: Vec<(usize, Vec<&str>)> = Vec::new();
         let mut by_key: HashMap<Vec<u8>, usize> = HashMap::new();
-        for (glyph, clip_box) in &clips.items {
-            let key = self.detached("ClipBox", clip_box, state, depth)?;
-            match by_key.get(&key).and_then(|&i| groups.get_mut(i)) {
-                Some(group) => group.2.push(glyph.clone()),
+        for (glyph, at) in &clips.items {
+            let Some((clip_box, compiled)) = boxes.get_mut(*at) else { continue };
+            if compiled.is_none() {
+                *compiled = Some(self.detached("ClipBox", clip_box, state, depth)?);
+            }
+            let Some(key) = compiled.as_ref() else { continue };
+            match by_key.get(key).and_then(|&i| groups.get_mut(i)) {
+                Some(group) => group.1.push(glyph.as_str()),
                 None => {
                     by_key.insert(key.clone(), groups.len());
-                    groups.push((key, clip_box.clone(), vec![glyph.clone()]));
+                    groups.push((*at, vec![glyph.as_str()]));
                 }
             }
         }
         let mut ranges: Vec<(u32, u32, Element)> = Vec::new();
-        for (_, clip_box, glyphs) in &groups {
+        for (at, glyphs) in &groups {
+            let Some((clip_box, _)) = boxes.get(*at) else { continue };
             // Names that are not in the glyph order are left out, as the reverse glyph map does.
             let mut ids: Vec<u32> = glyphs.iter().filter_map(|g| self.ctx.known_glyph(g)).collect();
             ids.sort_unstable();

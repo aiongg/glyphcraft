@@ -87,6 +87,16 @@ fn keys_type_delete_and_move_the_cursor_by_writing_direction() {
 }
 
 #[test]
+fn shift_types_the_upper_case_of_any_letter() {
+    let mut s = av();
+    for (key, typed) in [("\u{e9}", "\u{c9}"), ("\u{436}", "\u{416}"), ("\u{df}", "\u{df}")] {
+        run(&mut s, "editView.setText", json!({"chars": ""}));
+        run(&mut s, "editView.key", json!({"key": key, "mods": ["shift"]}));
+        assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!([{"missing": typed}]), "{key}");
+    }
+}
+
+#[test]
 fn a_kerning_shortcut_kerns_the_pair_at_the_cursor() {
     let mut s = av();
     run(&mut s, "editView.setCursor", json!({"index": 1}));
@@ -107,4 +117,19 @@ fn a_kerning_shortcut_kerns_the_pair_at_the_cursor() {
     assert_eq!(s.doc().unwrap().revision, revision);
     assert!(s.execute("editView.key", &json!({"key": "NoSuchKey"})).is_err());
     assert!(s.execute("editView.pointer", &json!({"events": [{"kind": "hover", "x": 0, "y": 0}]})).is_err());
+}
+
+#[test]
+fn a_spacing_shortcut_acts_in_the_layer_the_call_shows_the_item_in() {
+    let mut s = av();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "x": 50, "y": 0, "width": 100, "height": 700}));
+    let other = run(&mut s, "font.master.duplicate", json!({"masters": ["m01"]}))["masters"][0]["id"].as_str().unwrap().to_string();
+    run(&mut s, "editView.setCursor", json!({"index": 0}));
+    // Ctrl+Left is Increase Left Sidebearing.
+    let r = run(&mut s, "editView.key", json!({"key": "Left", "mods": ["ctrl"], "layers": [{"item": 0, "layer": other}]}));
+    assert_eq!(
+        (r["command"]["id"].as_str(), r["command"]["params"]["layer"].clone()),
+        (Some("spacing.increaseLeftSidebearing"), json!(other)),
+        "{r}"
+    );
 }

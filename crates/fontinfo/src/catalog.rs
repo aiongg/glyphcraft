@@ -218,6 +218,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_compiler_reads_every_spelling_the_catalogue_lists() {
+        use glyphcraft_model::param_names::VALUE_PARAM_ALIASES;
+        // The name properties and the style-map names are read by rules of their own.
+        let listed: Vec<(&str, &[&str])> = PARAMS
+            .iter()
+            .filter(|p| !p.aliases.is_empty() && property(p).is_none() && !p.name.starts_with("styleMap") && p.name != "postscriptFullNames")
+            .map(|p| (p.name, p.aliases))
+            .collect();
+        assert_eq!(listed.len(), VALUE_PARAM_ALIASES.len(), "{listed:?}");
+        for (name, others) in listed {
+            let read = VALUE_PARAM_ALIASES.iter().find(|(n, _)| *n == name).map(|(_, o)| *o);
+            assert!(read.is_some_and(|r| r.len() == others.len() && others.iter().all(|o| r.contains(o))), "{name}: {others:?} and {read:?}");
+        }
+    }
+
+    #[test]
     fn spellings_scopes_and_search() {
         // Filled by `cargo xtask paramcatalog`; an empty table has nothing to check.
         if PARAMS.is_empty() {

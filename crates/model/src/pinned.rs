@@ -79,10 +79,9 @@ pub fn is_redirected(font: &Font, c: &Component, layer: &Layer) -> bool {
 }
 
 /// The shapes of `layer` with its caps, other attachments and corners fitted; `None` when it has
-/// none. A layer whose attachments cannot be fitted has its corners only, and one whose corners
-/// cannot be fitted is as it was.
+/// none. One that cannot be fitted is left out; a layer past a work or node limit is as it was.
 pub(crate) fn fitted(font: &Font, layer: &Layer) -> Option<Vec<Shape>> {
-    crate::attach::insert_attachments(font, layer).ok().flatten().or_else(|| crate::corner::insert_corners(font, layer).ok().flatten())
+    crate::attach::fit_layer(font, layer).ok().flatten().map(|f| f.shapes)
 }
 
 /// `font` with the pinned components of its layers (not the backgrounds) written as paths, and

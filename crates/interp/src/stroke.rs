@@ -1,0 +1,312 @@
+//! Stroke values between masters: the second half of [`crate::instance`]'s layer combination
+//! (row `stroke.interpolates`, `docs/spec/03a-edit-view-drawing.md` § 17).
+//!
+//! The width, height and position of matching paths and their nodes' own widths interpolate.
+//! Joins, caps, fill and masks are choices, not numbers, and stay the heaviest master's.
+
+use glyphcraft_model::node_width::{self, MAX_NODE_WIDTH};
+use glyphcraft_model::{Dimension, Family, Layer, Path, Shape, ShapeAttrs};
+
+/// The largest factor between a stroke's width and height the outline builder accepts
+/// (`glyphcraft_pathops::MAX_PEN_RATIO`, a layer above this crate).
+const MAX_PEN_RATIO: f64 = 100.0;
+
+/// What an instance's report says about one glyph's strokes.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Issues {
+    /// The masters disagree on having a stroke, or on a join, cap, fill or mask.
+    pub differ: bool,
+    /// A width, height or position is an expression that is not a number.
+    pub expression: bool,
+    /// Extrapolation took a stroke's width to nothing.
+    pub vanished: bool,
+}
+
+/// One master's path with the master's horizontal and vertical weight.
+type Source<'l> = (&'l Path, f64, f64);
+
+/// A stored size or position: `Ok(None)` when absent, `Err` for an expression that is not a
+/// finite number. Numbers beyond the widest stroke are cut to it, so that no sum overflows.
+fn value(d: &Option<Dimension>) -> Result<Option<f64>, ()> {
+    let n = match d {
+        None => return Ok(None),
+        Some(Dimension::Number(n)) => *n,
+        Some(Dimension::Expression(e)) => e.trim().parse::<f64>().map_err(|_| ())?,
+    };
+    if n.is_finite() { Ok(Some(n.clamp(-MAX_NODE_WIDTH, MAX_NODE_WIDTH))) } else { Err(()) }
+}
+
+/// Rounds away the noise of a weighted sum (20 · 0.7 + 80 · 0.3 is not exactly 38).
+fn snap(v: f64) -> f64 {
+    (v * 1e6).round() / 1e6
+}
+
+/// Joins, caps, the forced cap axis and fill: what a stroke looks like apart from its numbers.
+fn style(a: &ShapeAttrs) -> (u8, u8, u8, Option<&str>, bool) {
+    let axis = a.extra.get(Family::Native, "lineCapAxis").and_then(|v| v.as_str());
+    (a.line_join.unwrap_or(0), a.line_cap_start.unwrap_or(0), a.line_cap_end.unwrap_or(0), axis, a.fill)
+}
+
+fn mask(shape: &Shape) -> (Option<u8>, Option<&str>) {
+    let attrs = match shape {
+        Shape::Path(p) => &p.info.attrs,
+        Shape::Component(c) => &c.info.attrs,
+        Shape::Image(_) | Shape::Raw(_) => return (None, None),
+    };
+    (attrs.mask, attrs.extra.get(Family::Native, "maskMode").and_then(|v| v.as_str()))
+}
+
+/// Writes the interpolated stroke values into `out`, a copy of the heaviest of `layers`, whose
+/// shapes correspond. `wx` and `wy` are the layers' weights: x for widths, positions and node
+/// widths, y for heights.
+///
+/// A master without a stroke on a path counts as width 0 there, and takes the position of the
+/// heaviest stroked master. A height a master leaves out is its width. A node without its own
+/// widths has its path's. A value that is an expression keeps what `out` has.
+pub(crate) fn blend(layers: &[&Layer], wx: &[f64], wy: &[f64], out: &mut Layer, issues: &mut Issues) {
+    let active: Vec<(&Layer, f64, f64)> =
+        layers.iter().zip(wx).zip(wy).map(|((l, &x), &y)| (*l, x, y)).filter(|(_, x, y)| *x != 0.0 || *y != 0.0).collect();
+    for (i, shape) in out.shapes.iter_mut().enumerate() {
+        let mut masks = active.iter().filter_map(|(l, ..)| l.shapes.get(i).map(mask));
+        if let Some(first) = masks.next() {
+            issues.differ |= masks.any(|m| m != first);
+        }
+        let Shape::Path(path) = shape else { continue };
+        let sources: Vec<Source<'_>> = active
+            .iter()
+            .filter_map(|&(l, x, y)| match l.shapes.get(i) {
+                Some(Shape::Path(p)) => Some((p, x, y)),
+                _ => None,
+            })
+            .collect();
+        blend_path(&sources, path, issues);
+    }
+}
+
+fn blend_path(sources: &[Source<'_>], out: &mut Path, issues: &mut Issues) {
+    let widths: Vec<Result<Option<f64>, ()>> = sources.iter().map(|(p, ..)| value(&p.info.attrs.stroke_width)).collect();
+    // An expression counts as a stroke: it may well be one.
+    let stroked: Vec<bool> = widths.iter().map(|w| !matches!(w, Ok(n) if n.is_none_or(|n| n <= 0.0))).collect();
+    // The heaviest stroked master: without one the path has no stroke to interpolate.
+    let Some((lead, ..)) = sources.iter().zip(&stroked).filter(|(_, s)| **s).map(|(s, _)| *s).max_by(|a, b| a.1.total_cmp(&b.1)) else { return };
+    issues.differ |= stroked.iter().any(|s| !s);
+    let lead_style = style(&lead.info.attrs);
+    issues.differ |= sources.iter().zip(&stroked).any(|((p, ..), s)| *s && style(&p.info.attrs) != lead_style);
+
+    // Position: unstroked masters take the lead's, so they do not pull it towards the centre.
+    let lead_position = value(&lead.info.attrs.stroke_pos).map(|p| p.unwrap_or(0.0));
+    let positions: Result<Vec<f64>, ()> = sources
+        .iter()
+        .zip(&stroked)
+        .map(|((p, ..), s)| if *s { value(&p.info.attrs.stroke_pos).map(|p| p.unwrap_or(0.0)) } else { lead_position })
+        .collect();
+    let stated = |of: fn(&ShapeAttrs) -> &Option<Dimension>| sources.iter().zip(&stroked).any(|((p, ..), s)| *s && of(&p.info.attrs).is_some());
+    match &positions {
+        Ok(positions) => {
+            let sum: f64 = sources.iter().zip(positions).map(|((_, x, _), p)| x * p).sum();
+            out.info.attrs.stroke_pos = stated(|a| &a.stroke_pos).then(|| Dimension::Number(snap(sum).clamp(-1.0, 1.0)));
+        }
+        Err(()) => issues.expression = true,
+    }
+
+    let Ok(widths) = widths.into_iter().collect::<Result<Vec<_>, ()>>() else {
+        issues.expression = true;
+        return;
+    };
+    let widths: Vec<f64> = widths.into_iter().zip(&stroked).map(|(w, s)| if *s { w.unwrap_or(0.0) } else { 0.0 }).collect();
+    let sum: f64 = sources.iter().zip(&widths).map(|((_, x, _), w)| x * w).sum();
+    let width = snap(sum).clamp(0.0, MAX_NODE_WIDTH);
+    issues.vanished |= width == 0.0;
+    out.info.attrs.stroke_width = Some(Dimension::Number(width));
+
+    let heights: Result<Vec<f64>, ()> = sources
+        .iter()
+        .zip(&widths)
+        .zip(&stroked)
+        .map(|(((p, ..), w), s)| if *s { value(&p.info.attrs.stroke_height).map(|h| h.unwrap_or(*w)) } else { Ok(0.0) })
+        .collect();
+    match heights {
+        Ok(heights) => {
+            let sum: f64 = sources.iter().zip(&heights).map(|((_, _, y), h)| y * h).sum();
+            // Within what the outline builder accepts; only extrapolation can leave it.
+            let height = snap(sum).clamp(width / MAX_PEN_RATIO, (width * MAX_PEN_RATIO).min(MAX_NODE_WIDTH));
+            // Written when a master states one, or when the two directions' weights differ.
+            let written = width > 0.0 && (stated(|a| &a.stroke_height) || height != width);
+            out.info.attrs.stroke_height = written.then_some(Dimension::Number(height));
+        }
+        Err(()) => issues.expression = true,
+    }
+
+    let Ok(positions) = positions else { return };
+    for (j, node) in out.nodes.iter_mut().enumerate() {
+        if !node.on_curve() {
+            continue;
+        }
+        let own = sources.iter().zip(&stroked).any(|((p, ..), s)| *s && p.nodes.get(j).and_then(node_width::get).is_some());
+        let sides = own.then(|| {
+            let mut sum = [0.0; 2];
+            for (((p, x, _), (w, position)), s) in sources.iter().zip(widths.iter().zip(&positions)).zip(&stroked) {
+                let Some(n) = p.nodes.get(j).filter(|_| *s) else { continue };
+                let [l, r] = node_width::resolved(n, *w, *position);
+                sum = [sum[0] + x * l, sum[1] + x * r];
+            }
+            sum.map(|v| snap(v).clamp(0.0, MAX_NODE_WIDTH))
+        });
+        // Clamped finite sides are always accepted.
+        if node_width::set(node, sides).is_err() {
+            issues.expression = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
+
+    use glyphcraft_model::node_width;
+    use glyphcraft_model::{Dimension, Font, Instance, Path, Shape, ShapeAttrs};
+
+    use crate::instance::{InterpOptions, instance_font_with_notes, interpolate_layer};
+    use crate::sources::GlyphSources;
+    use crate::sources::tests::{font_with, glyph, layer, master};
+    use crate::{Designspace, Location};
+
+    /// The path `n` has in the instance at `at`, and the report, of Thin (100) and Black (900)
+    /// masters whose line is styled by `thin` and `black`.
+    fn at(at: f64, thin: impl FnOnce(&mut Path), black: impl FnOnce(&mut Path)) -> (Path, Vec<String>) {
+        let font = font(at, line(thin), line(black));
+        let (out, notes) = instance_font_with_notes(&font, 0, &InterpOptions::default()).unwrap();
+        let Some(Shape::Path(p)) = out.glyph("n").unwrap().layers[0].shapes.first() else { panic!("no path") };
+        (p.clone(), notes.into_iter().filter(|n| !n.contains("extrapolated")).collect())
+    }
+
+    fn font(at: f64, thin: Vec<Shape>, black: Vec<Shape>) -> Font {
+        font_with(
+            &[("Weight", "wght")],
+            vec![master("thin", "Thin", &[100.0]), master("black", "Black", &[900.0])],
+            vec![Instance { name: "I".into(), location: vec![at], ..Instance::default() }],
+            vec![glyph("n", vec![layer("thin", "thin", thin), layer("black", "black", black)])],
+        )
+    }
+
+    fn line(style: impl FnOnce(&mut Path)) -> Vec<Shape> {
+        let mut p = Path::rect(0.0, 0.0, 100.0, 700.0);
+        style(&mut p);
+        vec![Shape::Path(p)]
+    }
+
+    fn text(t: &'static str) -> impl FnOnce(&mut Path) {
+        move |p| p.info.attrs.stroke_width = Some(Dimension::Expression(t.into()))
+    }
+
+    fn width(w: f64) -> impl FnOnce(&mut Path) {
+        move |p| p.info.attrs.stroke_width = Some(Dimension::Number(w))
+    }
+
+    fn number(d: &Option<Dimension>) -> Option<f64> {
+        match d {
+            Some(Dimension::Number(n)) => Some(*n),
+            _ => None,
+        }
+    }
+
+    fn sizes(a: &ShapeAttrs) -> (Option<f64>, Option<f64>, Option<f64>) {
+        (number(&a.stroke_width), number(&a.stroke_height), number(&a.stroke_pos))
+    }
+
+    #[test]
+    fn a_width_interpolates_and_writes_nothing_else() {
+        let (p, notes) = at(500.0, width(20.0), width(80.0));
+        assert_eq!(sizes(&p.info.attrs), (Some(50.0), None, None));
+        assert!(notes.is_empty(), "{notes:?}");
+        // Re-interpolating a layer goes the same way.
+        let font = font(500.0, line(width(20.0)), line(width(80.0)));
+        let designspace = Designspace::new(&font).unwrap();
+        let sources = GlyphSources::of(&font, &designspace, "n").unwrap();
+        let location: Location = designspace.instance_location(&font, 0).unwrap();
+        let layer = interpolate_layer(&font, &sources, &location, &InterpOptions::default()).unwrap();
+        let Some(Shape::Path(p)) = layer.shapes.first() else { panic!("no path") };
+        assert_eq!(number(&p.info.attrs.stroke_width), Some(50.0));
+    }
+
+    #[test]
+    fn a_height_a_master_leaves_out_is_its_width() {
+        let black = |p: &mut Path| {
+            p.info.attrs.stroke_width = Some(Dimension::Number(80.0));
+            p.info.attrs.stroke_height = Some(Dimension::Number(40.0));
+        };
+        let (p, notes) = at(500.0, width(20.0), black);
+        assert_eq!(sizes(&p.info.attrs), (Some(50.0), Some(30.0), None));
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+
+    #[test]
+    fn positions_interpolate_and_the_join_is_the_heaviest_masters() {
+        let thin = |p: &mut Path| {
+            width(20.0)(p);
+            p.info.attrs.stroke_pos = Some(Dimension::Number(-1.0));
+            p.info.attrs.line_join = Some(1);
+        };
+        let black = |p: &mut Path| {
+            width(80.0)(p);
+            p.info.attrs.stroke_pos = Some(Dimension::Number(1.0));
+            p.info.attrs.line_join = Some(2);
+        };
+        let (p, notes) = at(300.0, thin, black);
+        assert_eq!(sizes(&p.info.attrs), (Some(35.0), None, Some(-0.5)));
+        assert_eq!(p.info.attrs.line_join, Some(1));
+        assert!(notes.len() == 1 && notes[0].contains("disagree") && notes[0].contains("`n`"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_master_without_a_stroke_counts_as_width_zero_and_is_reported() {
+        let black = |p: &mut Path| {
+            width(80.0)(p);
+            p.info.attrs.stroke_pos = Some(Dimension::Number(1.0));
+        };
+        let (p, notes) = at(500.0, |_| {}, black);
+        assert_eq!(sizes(&p.info.attrs), (Some(40.0), None, Some(1.0)), "the position is the stroked master's");
+        assert!(notes.len() == 1 && notes[0].contains("disagree"), "{notes:?}");
+    }
+
+    #[test]
+    fn a_node_without_its_own_widths_has_its_paths() {
+        let thin = |p: &mut Path| {
+            width(20.0)(p);
+            node_width::set(&mut p.nodes[1], Some([0.0, 30.0])).unwrap();
+        };
+        let (p, _) = at(500.0, thin, width(80.0));
+        assert_eq!(node_width::get(&p.nodes[1]), Some([20.0, 35.0]));
+        assert_eq!(node_width::get(&p.nodes[0]), None, "no master gives this node widths");
+    }
+
+    #[test]
+    fn a_number_as_text_counts_and_an_expression_keeps_the_heaviest_masters_value() {
+        let (p, notes) = at(500.0, text(" 20 "), width(80.0));
+        assert_eq!(number(&p.info.attrs.stroke_width), Some(50.0));
+        assert!(notes.is_empty(), "{notes:?}");
+        let (p, notes) = at(300.0, text("w * 2"), width(80.0));
+        assert_eq!(p.info.attrs.stroke_width, Some(Dimension::Expression("w * 2".into())));
+        assert!(notes.len() == 1 && notes[0].contains("expression"), "{notes:?}");
+    }
+
+    #[test]
+    fn extrapolation_stops_at_width_zero() {
+        let (p, notes) = at(-300.0, width(20.0), width(80.0));
+        assert_eq!(number(&p.info.attrs.stroke_width), Some(0.0));
+        assert!(notes.len() == 1 && notes[0].contains("comes out as 0"), "{notes:?}");
+    }
+
+    #[test]
+    fn huge_widths_stay_within_the_widest_stroke() {
+        let (p, _) = at(1700.0, width(1e308), width(1e308));
+        assert_eq!(number(&p.info.attrs.stroke_width), Some(10_000.0));
+    }
+
+    #[test]
+    fn a_path_no_master_strokes_is_untouched() {
+        let (p, notes) = at(500.0, |_| {}, |_| {});
+        assert_eq!(p.info.attrs, ShapeAttrs::default());
+        assert!(notes.is_empty(), "{notes:?}");
+    }
+}

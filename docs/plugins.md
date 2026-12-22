@@ -102,6 +102,9 @@ The Rust templates implement the ABI in `src/abi.rs`; copy that file unchanged.
 | `description` | no | at most 1,024 bytes; shown as the menu tooltip and in the module list |
 | `params` | no | the parameters, in the order the form shows them (below) |
 | `capabilities` | no | must be empty: ABI version 1 grants none |
+| `scope` | no | check modules only: `layer` (default), `source`, `binary` or `family` ([Checks](#checks)) |
+| `checks` | for `source`, `binary` and `family` | check modules only: `[{"name", "description"?}]`, at most 256. A finding with another name fails the module. A layer module may leave it out and report any name |
+| `tables` | no | `binary` and `family` only: up to 64 table tags whose bytes the module receives |
 
 ### Parameters
 
@@ -228,6 +231,23 @@ changes; between those it draws the stored result. A reporter's time budget is 5
 
 ### Checks
 
+The manifest's `scope` says what a check module reads:
+
+| `scope` | Runs | Input |
+|---|---|---|
+| `layer` | once per examined layer | the layer input filters get |
+| `source` | once per source | `{"familyName", "unitsPerEm", "versionMajor", "versionMinor", "info", "masters": [{"id", "name"}], "glyphs": [{"name", "unicodes", "export"}]}` |
+| `binary` | once per compiled font (a source is compiled in memory) | `{"font", "tables": {tag: length}, "data": {tag: base64}, "names": [{"nameId", "platformId", "encodingId", "languageId", "value"}], "os2": {…} or null, "cmap": [[codePoint, glyphId]]}` |
+| `family` | once, with two or more compiled fonts | `{"fonts": [binary input, …]}` |
+
+`data` holds the tables named in the manifest's `tables` that the font has; a module cannot ask
+for more while it runs. `names` holds the Unicode, Windows Unicode and Macintosh Roman records.
+`os2` has `version`, `xAvgCharWidth`, `weightClass`, `widthClass`, `fsType`, `fsSelection`,
+`vendorId`, `typoAscender`, `typoDescender`, `typoLineGap`, `winAscent`, `winDescent`, `xHeight`,
+`capHeight`, `unicodeRanges` and `codePageRanges`. One call takes at most 32 MiB of table data,
+16,384 name records with 4 MiB of name text, and 1,114,112 `cmap` entries, and the whole input
+must fit in half of the module's memory; past a limit the module fails.
+
 ```json
 { "findings": [ { "name": "openPath", "severity": "warning", "message": "path 0 is open", "position": [100, 0] } ] }
 ```
@@ -238,10 +258,16 @@ changes; between those it draws the stored result. A reporter's time budget is 5
 | `severity` | `info`, `warning` or `error` |
 | `message` | 1 to 1,000 characters |
 | `position` | optional `[x, y]` in font units; the canvas marks it |
+| `table`, `nameId` | optional: the table, and the name ID, a `binary` or `family` finding is about |
+| `font` | optional, `family` only: the index in `fonts` of the font at fault |
+| `glyph` | optional, `source` only: the glyph at fault |
 
-A check returns at most 10,000 findings per layer. Turned-on check modules run in `audit.run`
-on the same layers as the built-in layer checks, under any profile that has layer checks; their
-results are in the group `plugin` and have no automatic fix. A check module that fails is listed
+A check returns at most 10,000 findings per call. Turned-on check modules run in `audit.run`
+next to the built-in checks of their scope, under any profile that has checks of that scope
+(layer checks for `layer`). An audit profile can leave a module check out (`exclude`), run it
+whatever its other checks are (`checks`) and change its severity (`overrides`), by its id or a
+`check.plugin.…*` pattern (`overrides` takes ids only). Their results are in the group `plugin`
+and have no automatic fix. A check module that fails is listed
 once among the checks with status `error` and its message.
 
 ## Limits
@@ -308,11 +334,12 @@ glyphcraft-cli run --in MyFont.glyphs \
 |---|---|
 | `plugin.installFromFile` | install or replace a module (or a macro) from a path or base64 |
 | `pluginManager.list` | the installed modules, the macros and what the extension indexes offer |
+| `pluginManager.downloads` | the files a host has to download: indexes, updates, an entry's file or screenshot |
 | `plugin.info` | one module's manifest, parameters, defaults, size, SHA-256, switch and last error |
 | `plugin.setEnabled` | turn a module on or off |
 | `pluginManager.remove` | uninstall a module |
 | `plugin.runFilter` | run a filter on glyphs and layers, with parameters and an optional node selection |
-| `view.showReporter` | show or hide a reporter (`{"id", "on": true}`), desktop app only |
+| `view.showReporter` | show or hide a reporter (`{"id", "on": true}`) |
 | `audit.run` | run the checks, check modules included |
 | `app.info` | the installed modules, the ones that failed to load, the folders, safe mode and the limits |
 | `app.loadExtensions` | leave safe mode for the session |

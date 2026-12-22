@@ -389,16 +389,15 @@ fn lowest_codes(codes: &[(u32, u32)], count: usize) -> Vec<Option<u32>> {
 /// Glyph names from `post`, else the CFF charset, else the code points; each made unique, as
 /// fontTools does, with `#1`, `#2`… Also the CID of each glyph of a CID-keyed font.
 fn glyph_names(p: &Provider<'_>, cff: Option<&CffFontRef<'_>>, count: usize, lowest: &[Option<u32>]) -> (Vec<String>, Vec<Option<u32>>) {
-    let post = p.post().ok();
+    let post = p.post().ok().map(crate::normalize::PostNames::new);
     let charset = cff.and_then(|c| c.charset());
     let cid_keyed = cff.is_some_and(|c| c.is_cid());
     let mut names = Vec::with_capacity(count);
     let mut cids = Vec::with_capacity(count);
-    let mut seen: HashMap<String, u32> = HashMap::new();
     for gid in 0..count {
         let sid = charset.as_ref().and_then(|cs| cs.string_id(GlyphId::new(gid as u32)));
         cids.push(if cid_keyed { sid.map(|s| u32::from(s.to_u16())) } else { None });
-        let from_post = u16::try_from(gid).ok().and_then(|g| post.as_ref().and_then(|t| t.glyph_name(GlyphId16::new(g)))).map(str::to_string);
+        let from_post = u16::try_from(gid).ok().and_then(|g| post.as_ref().and_then(|t| t.name(GlyphId16::new(g)))).map(str::to_string);
         let from_cff = || match (cff, sid) {
             (Some(_), Some(s)) if cid_keyed => Some(format!("cid{:05}", s.to_u16())),
             (Some(c), Some(s)) => c.string(s).map(|b| String::from_utf8_lossy(b).into_owned()),
@@ -415,20 +414,9 @@ fn glyph_names(p: &Provider<'_>, cff: Option<&CffFontRef<'_>>, count: usize, low
                 .or_else(from_code)
                 .unwrap_or_else(|| format!("glyph{gid:05}"))
         };
-        let base: String = base.chars().filter(|c| !c.is_control() && !c.is_whitespace()).take(255).collect();
-        let name = match seen.get_mut(&base) {
-            Some(n) => {
-                *n += 1;
-                format!("{base}#{n}")
-            }
-            None => {
-                seen.insert(base.clone(), 0);
-                base
-            }
-        };
-        names.push(name);
+        names.push(base.chars().filter(|c| !c.is_control() && !c.is_whitespace()).take(255).collect());
     }
-    (names, cids)
+    (crate::reorder::names::unique(names), cids)
 }
 
 fn font_info(p: &Provider<'_>, revision: f64, cff: Option<&CffFontRef<'_>>) -> FontInfo {
@@ -596,12 +584,17 @@ pub fn name_pattern(pattern: &str) -> Result<regex::Regex> {
     if pattern.len() > MAX_PATTERN_BYTES {
         return Err(TablesError::TooLarge { what: "the pattern of a re: item", limit: MAX_PATTERN_BYTES });
     }
-    regex::RegexBuilder::new(&format!("^(?:{pattern})$"))
-        .size_limit(PATTERN_SIZE_LIMIT)
-        .dfa_size_limit(PATTERN_SIZE_LIMIT)
-        .nest_limit(64)
-        .build()
-        .map_err(|e| TablesError::BadOptions(format!("`re:{pattern}` is not a usable regular expression: {e}")))
+    let build = |text: &str| {
+        regex::RegexBuilder::new(text)
+            .size_limit(PATTERN_SIZE_LIMIT)
+            .dfa_size_limit(PATTERN_SIZE_LIMIT)
+            .nest_limit(64)
+            .build()
+            .map_err(|e| TablesError::BadOptions(format!("`re:{pattern}` is not a usable regular expression: {e}")))
+    };
+    // `a)|(b` would close the group it is wrapped in: it has to be an expression by itself.
+    build(pattern)?;
+    build(&format!("^(?:{pattern})$"))
 }
 
 fn parse_hex(s: &str) -> Option<u32> {

@@ -9,6 +9,7 @@
 //! [`HintMask`] value, and [`GlyphHinter::distribute_masks`] keeps track of which element (or
 //! the start of the charstring) owns the mask it is building, writing it back when it moves on.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::BezPath;
@@ -149,6 +150,23 @@ fn is_permutation(new_order: &[usize], len: usize) -> bool {
     true
 }
 
+/// The stems of one dimension that hold for the whole glyph when hints are not substituted: by
+/// falling weight, each stem that overlaps none taken before it. The original has the option but
+/// its hinter does not read it.
+fn one_set(hs: &GlyphHintState) -> Vec<bool> {
+    let mut order: Vec<usize> = hs.good_mask.iter().enumerate().filter(|(_, good)| **good).map(|(i, _)| i).collect();
+    let weight = |i: usize| hs.weights.get(i).copied().unwrap_or(0.0);
+    order.sort_by(|&a, &b| weight(b).total_cmp(&weight(a)));
+    let mut set = vec![false; hs.good_mask.len()];
+    for i in order {
+        let free = hs.stem_overlaps.get(i).is_none_or(|row| !row.iter().zip(&set).any(|(overlaps, on)| *overlaps && *on));
+        if let Some(on) = set.get_mut(i) {
+            *on = free;
+        }
+    }
+    set
+}
+
 impl GlyphHinter {
     /// Hints the glyphs in [`GlyphHinter::glyphs`] (one per master) against their dictionaries
     /// (`_hint`). Returns false when the glyph keeps its own hints in both dimensions or the
@@ -191,15 +209,16 @@ impl GlyphHinter {
             return Ok(false);
         }
 
+        // With changes allowed the original reorders the subpaths (`links.shuffle`) and writes the
+        // outline in that order. A mask holds in drawing order, so for a caller that keeps its
+        // outline the masks are made for the order it has.
         if self.options.allow_changes
+            && self.options.reorder_contours
+            && self.glyphs.len() == 1
             && let Some(new_order) = lnks.shuffle()
             && is_permutation(&new_order, self.glyphs.main.subpaths.len())
         {
-            for gi in 0..self.glyphs.len() {
-                if let Some(g) = self.glyphs.get_mut(gi) {
-                    g.reorder(&new_order);
-                }
-            }
+            self.glyphs.main.reorder(&new_order);
             self.remap_subpaths(&new_order);
         }
 
@@ -255,6 +274,8 @@ impl GlyphHinter {
             for seg in &mut st.hs.segments {
                 seg.pe = seg.pe.map(map);
             }
+            // Made for the old order; the path is walked without it.
+            st.arcs = None;
         }
     }
 
@@ -335,6 +356,12 @@ impl GlyphHinter {
             self.glyphs.main.start_masks = None;
             self.glyphs.main.is_hm = Some(false);
             return None;
+        }
+
+        if self.options.no_hint_sub && !self.h.keep_hints && !self.v.keep_hints {
+            self.glyphs.main.start_masks = None;
+            self.glyphs.main.is_hm = Some(false);
+            return Some(HintMask { h: one_set(&self.h.hs), v: one_set(&self.v.hs) });
         }
 
         let mut used = cur.clone();
@@ -593,11 +620,13 @@ impl GlyphHinter {
     /// within it, want different stems, the weaker segment is suppressed.
     pub fn rem_flares(&mut self) {
         let elements: Vec<PeRef> = self.glyphs.main.elements().collect();
+        // The segments of every element, looked up once: the walks below meet each one many times.
+        let segments: HashMap<PeRef, Vec<SegId>> =
+            elements.iter().map(|&pe| (pe, self.get_segments(pe, false))).filter(|(_, list)| !list.is_empty()).collect();
+        let crossing: HashSet<PeRef> = elements.iter().copied().filter(|&pe| !self.get_segments(pe, true).is_empty()).collect();
         for c in elements {
-            let csl = self.get_segments(c, false);
-            if csl.is_empty() {
-                continue;
-            }
+            let Some(csl) = segments.get(&c) else { continue };
+            let Some(mut path) = self.end_across(c).map(|v| (v, v)) else { continue };
             let cap = self.glyphs.main.subpaths.get(c.subpath).map_or(0, Vec::len) + 1;
             let Some(mut n) = self.glyphs.main.next_in_subpath(c, false, true, false) else { continue };
             let mut c_done = false;
@@ -607,9 +636,12 @@ impl GlyphHinter {
                 if steps > cap {
                     break;
                 }
-                let nsl = self.get_segments(n, false);
-                if nsl.is_empty() {
-                    if self.get_segments(n, true).is_empty() {
+                // The ends of the elements from `c` up to `n`, then those up to the next one.
+                let (low, high) = path;
+                let Some(end) = self.end_across(n) else { break };
+                path = (low.min(end), high.max(end));
+                let Some(nsl) = segments.get(&n) else {
+                    if !crossing.contains(&n) {
                         break;
                     }
                     match self.glyphs.main.next_in_subpath(n, false, true, false) {
@@ -617,33 +649,32 @@ impl GlyphHinter {
                         None => break,
                     }
                     continue;
-                }
-                for &cs in &csl {
-                    let Some(cseg) = self.current().hs.seg(cs).cloned() else { continue };
-                    if cseg.deleted {
+                };
+                for &cs in csl {
+                    let Some((cloc, cdeleted, chint)) = self.current().hs.seg(cs).map(|s| (s.loc, s.deleted, s.hint_val)) else { continue };
+                    if cdeleted {
                         continue;
                     }
-                    for &nsid in &nsl {
-                        let Some(nseg) = self.current().hs.seg(nsid).cloned() else { continue };
-                        if nseg.deleted {
+                    for &nsid in nsl {
+                        let Some((nloc, ndeleted, nhint)) = self.current().hs.seg(nsid).map(|s| (s.loc, s.deleted, s.hint_val)) else { continue };
+                        if ndeleted {
                             continue;
                         }
-                        let diff = (cseg.loc - nseg.loc).abs();
+                        let diff = (cloc - nloc).abs();
                         if diff > MAX_FLARE {
                             c_done = true;
                             continue;
                         }
-                        if !self.is_flare(cseg.loc, c, n) {
+                        // `isFlare`: every element from `c` up to `n` ends near the segment.
+                        if cloc - low > MAX_FLARE || high - cloc > MAX_FLARE {
                             c_done = true;
                             continue;
                         }
                         let hs = &self.current().hs;
-                        let (Some(chv), Some(nhv)) =
-                            (cseg.hint_val.and_then(|v| hs.value(v)).cloned(), nseg.hint_val.and_then(|v| hs.value(v)).cloned())
-                        else {
+                        let (Some(chv), Some(nhv)) = (chint.and_then(|v| hs.value(v)).cloned(), nhint.and_then(|v| hs.value(v)).cloned()) else {
                             continue;
                         };
-                        if diff != 0.0 && is_u_seg(cseg.loc, chv.uloc, chv.lloc) == is_u_seg(nseg.loc, nhv.uloc, nhv.lloc) {
+                        if diff != 0.0 && is_u_seg(cloc, chv.uloc, chv.lloc) == is_u_seg(nloc, nhv.uloc, nhv.lloc) {
                             if chv.comp_val(SPC_BONUS, 1.0) > nhv.comp_val(SPC_BONUS, 1.0) {
                                 if nhv.spc == 0.0
                                     && nhv.val < FLARE_VALUE_LIMIT
@@ -668,27 +699,9 @@ impl GlyphHinter {
         }
     }
 
-    /// Every element from `c` up to `n` ends within `MAX_FLARE` of `loc` (`isFlare`).
-    fn is_flare(&self, loc: f64, mut c: PeRef, n: PeRef) -> bool {
-        let glyph = &self.glyphs.main;
-        let cap = glyph.subpaths.get(c.subpath).map_or(0, Vec::len) + 1;
-        let mut steps = 0;
-        while c != n {
-            steps += 1;
-            if steps > cap {
-                return false;
-            }
-            let Some(pe) = glyph.element(c) else { return false };
-            let v = if self.do_v { pe.e.x } else { pe.e.y };
-            if (v - loc).abs() > MAX_FLARE {
-                return false;
-            }
-            match glyph.next_in_subpath(c, false, true, false) {
-                Some(x) => c = x,
-                None => return false,
-            }
-        }
-        true
+    /// Where element `pe` ends, across the current dimension.
+    fn end_across(&self, pe: PeRef) -> Option<f64> {
+        self.glyphs.main.element(pe).map(|e| if self.do_v { e.e.x } else { e.e.y })
     }
 
     /// The result for master `glidx`.
@@ -856,6 +869,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn without_hint_substitution_one_set_of_stems_that_do_not_overlap_is_left() {
+        let contours = [rect(100.0, 0.0, 180.0, 300.0), rect(140.0, 400.0, 220.0, 700.0)];
+        let dict = test_dict();
+        let options = Options { no_hint_sub: true, ..Options::default() };
+        let input = HintInput { name: "staggered", contours: &contours, without_overlap: None, dict: &dict, options: &options };
+        let hints = hint_glyph(&input).unwrap();
+        assert_eq!(hints.h, vec![Stem::new(21.0, 0.0), Stem::new(700.0, 680.0)]);
+        assert_eq!(hints.v.len(), 1, "{:?}", hints.v);
+        assert!(hints.start_mask.is_none() && hints.masks.is_empty(), "{hints:?}");
+    }
+
+    #[test]
     fn reordering_subpaths_moves_the_hint_state_with_them() {
         let mut gh = GlyphHinter::new(Arc::new(Options::default()));
         let seg = HintSegment {
@@ -880,5 +905,62 @@ pub(crate) mod tests {
         assert_eq!(gh.h.hs.segments[0].pe, Some(PeRef::new(0, 1)));
         assert_eq!(gh.h.hs.pe_states.keys().copied().collect::<Vec<_>>(), vec![PeRef::new(0, 1)]);
         assert!(!is_permutation(&[0, 0, 1], 3));
+    }
+
+    #[test]
+    fn allowed_changes_leave_the_contours_in_their_order_unless_the_caller_writes_another() {
+        // otfautohint draws these as contours 0, 2, 1, 3, 4; without `reorder_contours` the masks
+        // must fit the order given.
+        let boxes = [(80, 560, 170, 610), (20, 80, 130, 150), (160, 430, 260, 570), (190, 260, 310, 360), (360, 220, 480, 350)];
+        let contours = boxes.map(|(x0, y0, x1, y1)| rect(f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1)));
+        let dict = test_dict();
+        let hint = |allow_changes: bool, reorder_contours: bool| {
+            let options = Options { allow_changes, reorder_contours, ..Options::default() };
+            hint_glyph(&HintInput { name: "boxes", contours: &contours, without_overlap: None, dict: &dict, options: &options }).unwrap()
+        };
+        let plain = hint(false, false);
+        assert!(!plain.masks.is_empty() && plain.order.is_empty());
+        assert_eq!(hint(true, false), plain);
+        assert_eq!(hint(false, true), plain);
+        assert_eq!(hint(true, true).order, [0, 2, 1, 3, 4]);
+    }
+
+    #[test]
+    fn a_glyph_of_many_abutting_squares_is_hinted() {
+        // otfautohint 5.0.1: 1,728 segments per direction, 47 once compacted, 22 stems.
+        let contours: Vec<BezPath> = (0..24 * 24)
+            .map(|i| {
+                let (x, y) = (f64::from(i % 24) * 40.0, f64::from(i / 24) * 40.0);
+                rect(x, y, x + 40.0, y + 40.0)
+            })
+            .collect();
+        let dict = test_dict();
+        let options = Options::default();
+        let input = HintInput { name: "grid", contours: &contours, without_overlap: None, dict: &dict, options: &options };
+        let hints = hint_glyph(&input).unwrap();
+        assert_eq!((hints.h.len(), hints.v.len()), (22, 22), "{:?}", hints.warnings);
+        assert_eq!(hints.h.first(), Some(&Stem::new(0.0, 40.0)));
+        assert_eq!(hints.v.last(), Some(&Stem::new(880.0, 960.0)));
+    }
+
+    #[test]
+    fn a_line_drawn_back_and_forth_thousands_of_times_is_hinted_soon() {
+        // The elements share a segment, so the segment limit does not see them. otfautohint 5.0.1's
+        // stems for 41 lines; its flare test takes the cube of their number.
+        let mut p = BezPath::new();
+        p.move_to((0.0, 0.0));
+        for i in 0..2_001 {
+            p.line_to((if i % 2 == 0 { 200.0 } else { 0.0 }, 0.0));
+        }
+        p.line_to((200.0, 50.0));
+        p.line_to((0.0, 50.0));
+        p.close_path();
+        let dict = test_dict();
+        let options = Options::default();
+        let started = std::time::Instant::now();
+        let input = HintInput { name: "zigzag", contours: &[p], without_overlap: None, dict: &dict, options: &options };
+        let hints = hint_glyph(&input).unwrap();
+        assert_eq!((hints.h, hints.v), (vec![Stem::new(0.0, 50.0)], vec![Stem::new(0.0, 200.0)]));
+        assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
     }
 }

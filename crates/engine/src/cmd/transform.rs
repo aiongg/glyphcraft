@@ -24,6 +24,7 @@ use glyphcraft_pathops as po;
 use glyphcraft_spacing::{SIDEBEARING_RANGE, WIDTH_RANGE};
 use serde_json::{Map, Value, json};
 
+use super::attachment_match::{Attached, edit_matched};
 use super::common::{grid, in_range, master_metrics};
 use super::node::{Plan, undo_label, with_matched};
 use super::transform_metrics::{self as tm, Shift};
@@ -64,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Horizontally",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. With `corners: [hint indices]` (and `glyph`, `layer?`; no other target or origin) it flips those corner components in place instead, as cornerComponent.setScale with `flip` does, and returns what that returns → {glyphs: [names], layers: count, origin?: [x, y] (with one layer)}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?} → {glyphs: [names], layers: count, origin?: [x, y] (with one layer)}",
             has_doc,
             mirror_horizontal
         )
@@ -74,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Vertically",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin} flips top to bottom across the horizontal line through the origin; targets, `image`, origin and `corners` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin} flips top to bottom across the horizontal line through the origin; targets, `image`, origin, `corners` and `caps` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
             has_doc,
             mirror_vertical
         )
@@ -1091,7 +1092,7 @@ fn slant_factor(p: &Params, key: &str, degrees: f64) -> Result<f64> {
 fn mirror_horizontal(s: &mut Session, v: &Value) -> Result<Value> {
     const ID: &str = "transform.mirrorHorizontal";
     const LABEL: &str = "Mirror Horizontally";
-    if let Some(out) = mirror_corners(s, v, "horizontal", ID, LABEL)? {
+    if let Some(out) = mirror_attachments(s, v, true, ID, LABEL)? {
         return Ok(out);
     }
     palette(s, v, ID, LABEL, |_| Ok(Affine::new([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0])))
@@ -1100,34 +1101,65 @@ fn mirror_horizontal(s: &mut Session, v: &Value) -> Result<Value> {
 fn mirror_vertical(s: &mut Session, v: &Value) -> Result<Value> {
     const ID: &str = "transform.mirrorVertical";
     const LABEL: &str = "Mirror Vertically";
-    if let Some(out) = mirror_corners(s, v, "vertical", ID, LABEL)? {
+    if let Some(out) = mirror_attachments(s, v, false, ID, LABEL)? {
         return Ok(out);
     }
     palette(s, v, ID, LABEL, |_| Ok(Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, 0.0])))
 }
 
-/// The keys mirroring with `corners` does not take: the corners flip in place, on the foreground
-/// of one glyph's layer.
-const NOT_WITH_CORNERS: [&str; 10] = ["glyphs", "side", "points", "segments", "shapes", "anchors", "guides", "annotations", "image", "origin"];
+/// The keys mirroring with `corners` or `caps` does not take: the attachments flip in place, on
+/// the foreground of one glyph's layer.
+const NOT_WITH_ATTACHMENTS: [&str; 10] = ["glyphs", "side", "points", "segments", "shapes", "anchors", "guides", "annotations", "image", "origin"];
 
-/// Mirroring with `corners` flips those corner components in place, as their scale does
-/// (cornerComponent.setScale with `flip`), as one undo step named after the mirror; `None`
-/// without `corners`.
-fn mirror_corners(s: &mut Session, v: &Value, flip: &str, id: &'static str, label: &str) -> Result<Option<Value>> {
-    let Some(corners) = v.get("corners") else { return Ok(None) };
-    if let Some(key) = NOT_WITH_CORNERS.iter().find(|k| v.get(**k).is_some()) {
-        return Err(EngineError::BadParams {
-            command: id.into(),
-            message: format!("`corners` flips corner components in place: `{key}` is not taken with it"),
-        });
+/// Mirroring with `corners` or `caps` flips those components in place, as their scale does
+/// (`setScale` with `flip`), as one undo step named after the mirror; `None` without either.
+fn mirror_attachments(s: &mut Session, v: &Value, horizontal: bool, id: &'static str, label: &str) -> Result<Option<Value>> {
+    let (with_corners, with_caps) = (v.get("corners").is_some(), v.get("caps").is_some());
+    if !with_corners && !with_caps {
+        return Ok(None);
     }
-    let mut p = json!({"corners": corners, "flip": flip});
-    for key in ["glyph", "layer"] {
-        if let (Some(value), Some(o)) = (v.get(key), p.as_object_mut()) {
-            o.insert(key.into(), value.clone());
+    let p = Params::new(id, v)?;
+    if let Some(key) = NOT_WITH_ATTACHMENTS.iter().find(|k| v.get(**k).is_some()) {
+        return Err(p.bad(format!("`corners` and `caps` flip components in place: `{key}` is not taken with them")));
+    }
+    let mut t = Targets::parse(&p)?;
+    let mut lists = Vec::new();
+    if with_corners {
+        lists.push((Attached::Corner, super::corner::corner_list(&p)?));
+    }
+    if with_caps {
+        lists.push((Attached::Cap, super::attach_cap::cap_list(&p)?));
+    }
+    let layer = t.layer_id(s.font()?)?;
+    t.layer = Some(layer.clone());
+    let plan = edit_matched(s, &p, &t, label, &lists, |l, lists| {
+        lists.iter().try_for_each(|(kind, list)| match kind {
+            Attached::Corner => super::corner::flip_corners(&p, l, list, horizontal),
+            _ => super::attach_cap::flip_caps(&p, l, list, horizontal),
+        })
+    })?;
+    let mut selection = Targets::new(id, t.glyph.clone(), Some(layer.clone())).to_json();
+    let mut out = json!({ "glyph": t.glyph, "layer": layer });
+    for (kind, list) in &lists {
+        let key = if *kind == Attached::Corner { "corners" } else { "caps" };
+        for object in [&mut selection, &mut out] {
+            if let Some(o) = object.as_object_mut() {
+                o.insert(key.into(), json!(list));
+            }
         }
     }
-    super::corner::scale_corners(s, &p, id, label).map(Some)
+    let font = s.font()?;
+    let warning = with_corners
+        .then(|| super::corner::fit_warning(font, &t.glyph, &layer))
+        .flatten()
+        .or_else(|| with_caps.then(|| super::attach_cap::fit_warning(font, &t.glyph, &layer)).flatten());
+    if let Some(o) = out.as_object_mut() {
+        o.insert("selection".into(), selection);
+        if let Some(w) = warning {
+            o.insert("warning".into(), json!(w));
+        }
+    }
+    Ok(Some(with_matched(out, plan)))
 }
 
 fn scale(s: &mut Session, v: &Value) -> Result<Value> {

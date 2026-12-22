@@ -5,16 +5,19 @@
 //! A context rule is shown as its glyph sequence with the input between two bars, the glyphs it
 //! needs before and after it outside them, then what it does: the substituted glyph for a reverse
 //! chain, the lookups it applies (`lookup 3 @1`) otherwise. A class or coverage position is
-//! shown by its first glyph (for class 0, the first glyph in no class). An attachment is shown
+//! shown by its first glyph (for class 0, the first glyph in no class); the first input position
+//! of a class rule by the first glyph of the class the subtable covers. An attachment is shown
 //! as the base set with the mark placed so that the two anchors meet, the anchor marked.
 //!
 //! Input is untrusted: every glyph, rule and record read takes from the sheet's work budget, and
 //! at most [`MAX_ATTACHMENTS`] mark and base pairs are listed for one lookup.
 
+use std::collections::HashMap;
+
 use skrifa::raw::tables::gpos::{AnchorTable, CursivePosFormat1, MarkBasePosFormat1, MarkLigPosFormat1, MarkMarkPosFormat1};
 use skrifa::raw::tables::gsub::ReverseChainSingleSubstFormat1;
 use skrifa::raw::tables::layout::{ChainedSequenceContext, ClassDef, CoverageTable, SequenceContext, SequenceLookupRecord};
-use skrifa::raw::types::GlyphId16;
+use skrifa::raw::types::{BigEndian, GlyphId16};
 
 use super::features::{MAX_RULES, Rule, Work};
 
@@ -31,14 +34,42 @@ fn first_glyph(coverage: &CoverageTable<'_>) -> u32 {
     coverage.iter().next().map_or(0, |g| g.to_u32())
 }
 
-/// The glyph standing for class `class`: its first glyph; for class 0 the first glyph of the
-/// font that is in no class.
-fn class_glyph(def: &ClassDef<'_>, class: u16, glyph_count: u32) -> u32 {
-    if class == 0 {
-        (0..glyph_count.min(65_536)).find(|g| u16::try_from(*g).is_ok_and(|g| def.get(GlyphId16::new(g)) == 0)).unwrap_or(0)
-    } else {
-        def.iter().find(|(_, c)| *c == class).map_or(0, |(g, _)| g.to_u32())
+/// Most glyphs read from one class definition or coverage table: a sound one lists each once.
+const MAX_LISTED: usize = 65_536;
+
+/// The glyph standing for each class of a class definition: its first glyph; for class 0 the
+/// first glyph of the font that is in no class. Read once per table, as every rule asks for them.
+struct Classes {
+    first: HashMap<u16, u32>,
+    none: u32,
+}
+
+impl Classes {
+    fn new(def: &ClassDef<'_>, glyph_count: u32) -> Self {
+        let mut first = HashMap::new();
+        for (g, class) in def.iter().take(MAX_LISTED) {
+            first.entry(class).or_insert(g.to_u32());
+        }
+        let none = (0..glyph_count.min(65_536)).find(|g| u16::try_from(*g).is_ok_and(|g| def.get(GlyphId16::new(g)) == 0)).unwrap_or(0);
+        Classes { first, none }
     }
+
+    fn glyph(&self, class: u16) -> u32 {
+        if class == 0 { self.none } else { self.first.get(&class).copied().unwrap_or(0) }
+    }
+
+    fn glyphs(&self, classes: &[BigEndian<u16>]) -> Vec<u32> {
+        classes.iter().map(|c| self.glyph(c.get())).collect()
+    }
+}
+
+/// The first covered glyph of each class: what a class rule can start with.
+fn covered(coverage: &CoverageTable<'_>, def: &ClassDef<'_>) -> HashMap<u16, u32> {
+    let mut out = HashMap::new();
+    for g in coverage.iter().take(MAX_LISTED) {
+        out.entry(def.get(g)).or_insert(g.to_u32());
+    }
+    out
 }
 
 fn firsts<'a>(list: skrifa::raw::ArrayOfOffsets<'a, CoverageTable<'a>, skrifa::raw::types::Offset16>) -> Vec<u32> {
@@ -61,7 +92,7 @@ struct Sink<'a> {
 
 impl Sink<'_> {
     fn full(&mut self) -> bool {
-        !self.work.take() || self.rules.len() >= MAX_RULES
+        !self.work.take() || !self.work.room(self.rules.len(), MAX_RULES)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -92,16 +123,19 @@ pub(crate) fn sequence_context(subtable: &SequenceContext<'_>, glyph_count: u32,
             }
         }
         SequenceContext::Format2(t) => {
-            let Ok(def) = t.class_def() else { return };
+            let (Ok(def), Ok(coverage)) = (t.class_def(), t.coverage()) else { return };
+            let (classes, starts) = (Classes::new(&def, glyph_count), covered(&coverage, &def));
             let sets = t.class_seq_rule_sets();
             for class in 0..t.class_seq_rule_set_count() {
                 let Some(Ok(set)) = sets.get(usize::from(class)) else { continue };
+                // Rules for a class no covered glyph is in never apply.
+                let Some(&start) = starts.get(&class) else { continue };
                 for rule in set.class_seq_rules().iter().filter_map(Result::ok) {
                     if sink.full() {
                         return;
                     }
-                    let mut input = vec![class_glyph(&def, class, glyph_count)];
-                    input.extend(rule.input_sequence().iter().map(|c| class_glyph(&def, c.get(), glyph_count)));
+                    let mut input = vec![start];
+                    input.extend(classes.glyphs(rule.input_sequence()));
                     sink.context(Vec::new(), input, Vec::new(), Vec::new(), actions(rule.seq_lookup_records()));
                 }
             }
@@ -143,23 +177,26 @@ pub(crate) fn chained_context(subtable: &ChainedSequenceContext<'_>, glyph_count
             }
         }
         ChainedSequenceContext::Format2(t) => {
-            let (Ok(back), Ok(inp), Ok(ahead)) = (t.backtrack_class_def(), t.input_class_def(), t.lookahead_class_def()) else { return };
+            let (Ok(back), Ok(inp), Ok(ahead), Ok(coverage)) = (t.backtrack_class_def(), t.input_class_def(), t.lookahead_class_def(), t.coverage())
+            else {
+                return;
+            };
+            let starts = covered(&coverage, &inp);
+            let [back, inp, ahead] = [back, inp, ahead].map(|def| Classes::new(&def, glyph_count));
             let sets = t.chained_class_seq_rule_sets();
             for class in 0..t.chained_class_seq_rule_set_count() {
                 let Some(Ok(set)) = sets.get(usize::from(class)) else { continue };
+                let Some(&start) = starts.get(&class) else { continue };
                 for rule in set.chained_class_seq_rules().iter().filter_map(Result::ok) {
                     if sink.full() {
                         return;
                     }
-                    let reps = |def: &ClassDef<'_>, list: &[skrifa::raw::types::BigEndian<u16>]| -> Vec<u32> {
-                        list.iter().map(|c| class_glyph(def, c.get(), glyph_count)).collect()
-                    };
-                    let mut input = vec![class_glyph(&inp, class, glyph_count)];
-                    input.extend(reps(&inp, rule.input_sequence()));
+                    let mut input = vec![start];
+                    input.extend(inp.glyphs(rule.input_sequence()));
                     sink.context(
-                        reps(&back, rule.backtrack_sequence()),
+                        back.glyphs(rule.backtrack_sequence()),
                         input,
-                        reps(&ahead, rule.lookahead_sequence()),
+                        ahead.glyphs(rule.lookahead_sequence()),
                         Vec::new(),
                         actions(rule.seq_lookup_records()),
                     );
@@ -210,7 +247,7 @@ pub(crate) fn cursive(t: &CursivePosFormat1<'_>, work: &mut Work, rules: &mut Ve
 }
 
 fn attach(sink: &mut Sink<'_>, base: GlyphId16, mark: GlyphId16, base_anchor: [f64; 2], mark_anchor: [f64; 2], note: String) -> bool {
-    if sink.full() || sink.rules.len() >= MAX_ATTACHMENTS {
+    if sink.full() || !sink.work.room(sink.rules.len(), MAX_ATTACHMENTS) {
         return false;
     }
     sink.rules.push(Rule::Attach { base: base.to_u32(), mark: mark.to_u32(), base_anchor, mark_anchor, note });

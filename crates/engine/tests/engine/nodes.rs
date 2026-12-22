@@ -385,6 +385,42 @@ fn delete_and_break_opens_paths() {
     assert!(s.execute("path.deleteAndBreak", &json!({"glyph": "A"})).is_err());
 }
 
+/// A selected handle stands for its segment, whatever else of the segment is named with it.
+#[test]
+fn delete_and_break_takes_the_segment_of_a_handle() {
+    // The oval's nodes 0, 3, 6 and 9 are on the curve; the first segment has the handles 1 and 2.
+    for points in [json!([[0, 1]]), json!([[0, 2], [0, 1]]), json!([[0, 1], [0, 3]]), json!([[0, 0], [0, 2], [0, 3]])] {
+        let mut s = Session::with_document();
+        add(&mut s, "O", oval(350.0, 350.0, 300.0, 360.0), true);
+        let before = xy(&nodes(&mut s, "O", 0));
+        let r = run(&mut s, "path.deleteAndBreak", json!({"glyph": "O", "points": points}));
+        assert_eq!(r["selection"], json!({"glyph": "O"}));
+        assert_eq!((shape_count(&mut s, "O"), closed(&mut s, "O", 0)), (1, false), "{points}");
+        let rest: Vec<(f64, f64)> = before[3..].iter().chain(&before[..1]).copied().collect();
+        assert_eq!(xy(&nodes(&mut s, "O", 0)), rest, "{points}: only the first segment goes");
+    }
+
+    // A node away from the handle's segment still goes with both its own.
+    let mut s = Session::with_document();
+    add(&mut s, "O", oval(350.0, 350.0, 300.0, 360.0), true);
+    let before = xy(&nodes(&mut s, "O", 0));
+    run(&mut s, "path.deleteAndBreak", json!({"glyph": "O", "points": [[0, 1], [0, 9]]}));
+    assert_eq!(xy(&nodes(&mut s, "O", 0)), before[3..7]);
+
+    // A contour of handles only has no segments: nothing to remove, by either list.
+    s.edit("ring", |font| {
+        let ring = [(0.0, 0.0), (90.0, 0.0), (90.0, 80.0), (0.0, 80.0)].map(|(x, y)| Node::new(x, y, NodeKind::OffCurve));
+        font.glyph_mut("A")?.layers.first_mut().unwrap().shapes.push(Shape::Path(Path::new(true, ring.to_vec())));
+        Ok(())
+    })
+    .unwrap();
+    let before = snapshot(&s);
+    for list in ["points", "segments"] {
+        assert!(s.execute("path.deleteAndBreak", &json!({"glyph": "A", list: [[0, 1]]})).is_err(), "{list}");
+        assert_eq!(snapshot(&s), before, "{list}");
+    }
+}
+
 /// `A` and `B` with a rectangle in both masters; `B`'s second master has a triangle.
 fn two_masters() -> Session {
     let mut s = Session::with_document();

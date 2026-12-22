@@ -799,6 +799,7 @@ fn decomposition_follows_the_reference_rules() {
         Prepared::Simple(_) => "simple",
         Prepared::Composite(_) => "composite",
         Prepared::Points(_) => "points",
+        Prepared::Cubic(_) => "cubic",
     };
     assert_eq!(out.iter().map(kind).collect::<Vec<_>>(), ["simple", "composite", "composite", "simple", "simple", "composite"]);
     let cff = outline::prepare(&glyphs, &Settings { flavour: Flavour::Cff, ..settings() }, &mut Vec::new()).unwrap();
@@ -2011,13 +2012,45 @@ fn cap_components_are_fitted_into_both_outline_flavours() {
     let ttf = compile_ttf(&f, &Options::default()).unwrap();
     let otf = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &Options::default()).unwrap();
     for out in [&ttf, &otf] {
-        assert!(!out.warnings.iter().any(|w| w.contains("brushes were not fitted")), "{:?}", out.warnings);
+        assert!(!out.warnings.iter().any(|w| w.contains("was not fitted")), "{:?}", out.warnings);
         let font = FontRef::new(&out.bytes).unwrap();
         let mut points: Vec<(f32, f32)> = drawn(&font, gid_of(out, "I")).concat();
         points.sort_by(|a, b| a.partial_cmp(b).unwrap());
         points.dedup();
         assert_eq!(points, [(100.0, 0.0), (100.0, 680.0), (100.0, 730.0), (180.0, 0.0), (180.0, 680.0), (212.0, 730.0)]);
     }
+}
+
+/// A corner or cap whose glyph is gone exports without it and says so, once per missing glyph,
+/// counting the glyphs whose exported layers use it.
+#[test]
+fn a_missing_corner_or_cap_glyph_is_warned_about_once() {
+    use glyphcraft_model::attach::CapHint;
+    use glyphcraft_model::corner::CornerHint;
+    let mut f = Font::new("Gone Sans");
+    for name in ["I", "H"] {
+        let mut g = f.glyph_mut(name).unwrap();
+        g.layers[0].shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0))];
+        g.layers[0].info.hints = vec![CornerHint::new("_corner.gone", 0, 3).to_hint(), CornerHint::new("_corner.gone", 0, 2).to_hint()];
+    }
+    f.glyph_mut("I").unwrap().layers[0].info.hints.push(CapHint::new("_cap.gone", 0, 1).to_hint());
+    let mut backup = Layer::new("m01", 600.0);
+    backup.id = "backup".into();
+    backup.info.hints = vec![CornerHint::new("_corner.gone", 0, 0).to_hint(), CornerHint::new("_corner.old", 0, 0).to_hint()];
+    f.glyph_mut("E").unwrap().layers.push(backup);
+
+    let expected = [
+        "there is no cap glyph `_cap.gone`: 1 glyph that uses it was written without it",
+        "there is no corner glyph `_corner.gone`: 2 glyphs that use it were written without it",
+    ];
+    let missing = |w: &[String]| w.iter().filter(|w| w.starts_with("there is no")).cloned().collect::<Vec<_>>();
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert_eq!(missing(&out.warnings), expected);
+    // An export prepares the source again for each instance it changes.
+    let mut warnings = Vec::new();
+    prepare_source(&f, &mut warnings);
+    prepare_source(&f, &mut warnings);
+    assert_eq!(missing(&warnings), expected);
 }
 
 // --- PostScript hints at export -------------------------------------------------------------
@@ -2298,4 +2331,151 @@ fn variable_pos_values_are_resolved_at_a_static_instance() {
         assert_eq!(eval.value(dflt, gid("A"), gid("V")), av, "{target:?}");
         assert_eq!(eval.value(dflt, gid("A"), gid("T")), at, "{target:?}");
     }
+}
+
+/// The bytes of one table of a compiled font.
+fn table_bytes(out: &Compiled, tag: &[u8; 4]) -> Option<Vec<u8>> {
+    let font = FontRef::new(&out.bytes).unwrap();
+    font.table_data(skrifa::raw::types::Tag::new(tag)).map(|d| d.as_bytes().to_vec())
+}
+
+#[test]
+fn every_other_spelling_compiles_as_the_catalogue_name_does() {
+    use glyphcraft_model::param_names::VALUE_PARAM_ALIASES;
+    let value = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    // A font in which each parameter shows: blue values for the hinting numbers, and the other
+    // two vertical metrics for the third.
+    let base = |tested: &str| {
+        let mut f = sample();
+        param(&mut f, "postscriptBlueValues", value("(-10, 0, 700, 710)"));
+        if tested.starts_with("vheaVert") {
+            for other in ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().filter(|n| **n != tested) {
+                param(&mut f, other, value("431"));
+            }
+        }
+        f
+    };
+    for (name, others) in VALUE_PARAM_ALIASES {
+        let stated = match *name {
+            "blueScale" => "0.05",
+            "blueShift" => "3",
+            "blueFuzz" => "0",
+            "fsType" => "(2)",
+            "panose" => "(2, 11, 5, 3, 4, 5, 6, 7, 8, 9)",
+            "unicodeRanges" => "(2, 9)",
+            "codePageRanges" => "(1251)",
+            "isFixedPitch" => "1",
+            _ => "913",
+        };
+        let with = |spelling: &str| {
+            let mut f = base(name);
+            param(&mut f, spelling, value(stated));
+            compile_otf(&f).bytes
+        };
+        let short = with(name);
+        assert_ne!(short, compile_otf(&base(name)).bytes, "{name} shows in the font");
+        for other in *others {
+            assert_eq!(with(other), short, "{other} reads as {name}");
+        }
+    }
+}
+
+#[test]
+fn a_more_specific_level_wins_in_any_spelling() {
+    let mut f = sample();
+    int_param(&mut f, "typoAscender", 900);
+    int_param(&mut f, "openTypeOS2TypoDescender", -100);
+    int_param(&mut f, "typoDescender", -300);
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Display".into(), ..Default::default() });
+    let number = |v: i64| glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(v));
+    Arc::make_mut(&mut f.instances)[0].params.0.push(glyphcraft_model::Param::new("openTypeOS2TypoAscender", number(950)));
+    master_param(&mut f, 0, "openTypeHheaAscender", number(870));
+    int_param(&mut f, "hheaAscender", 820);
+    let out = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    let os2 = font.os2().unwrap();
+    assert_eq!(os2.s_typo_ascender(), 950, "the instance's long name over the font's short one");
+    assert_eq!(os2.s_typo_descender(), -300, "within one list the short name wins");
+    assert_eq!(font.hhea().unwrap().ascender().to_i16(), 870, "the master's long name over the font's short one");
+}
+
+#[test]
+fn units_per_em_changes_the_declared_value_only() {
+    let plain = sample();
+    let mut declared = sample();
+    int_param(&mut declared, "unitsPerEm", 2048);
+    let (before, after) = (compile_sample(&plain), compile_sample(&declared));
+    assert_eq!(FontRef::new(&after.bytes).unwrap().head().unwrap().units_per_em(), 2048);
+    for tag in [b"hmtx", b"hhea", b"glyf", b"OS/2", b"post"] {
+        assert_eq!(table_bytes(&after, tag), table_bytes(&before, tag), "{}", String::from_utf8_lossy(tag));
+    }
+    // The CFF FontMatrix states it too.
+    assert_ne!(table_bytes(&compile_otf(&declared), b"CFF "), table_bytes(&compile_otf(&plain), b"CFF "));
+
+    let mut bad = sample();
+    int_param(&mut bad, "unitsPerEm", 8);
+    let out = compile_sample(&bad);
+    assert_eq!(FontRef::new(&out.bytes).unwrap().head().unwrap().units_per_em(), 1000);
+    assert!(out.warnings.iter().any(|w| w.contains("unitsPerEm")), "{:?}", out.warnings);
+}
+
+#[test]
+fn the_italic_angle_parameter_replaces_the_angle_the_tables_state() {
+    let text = |s: &str| glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(s));
+    let mut f = sample();
+    param(&mut f, "italicAngle", text("9"));
+    let out = compile_sample(&f);
+    let font = FontRef::new(&out.bytes).unwrap();
+    assert_eq!(font.post().unwrap().italic_angle().to_f64(), -9.0);
+    assert_eq!(font.hhea().unwrap().caret_slope_run(), 158);
+    let os2 = font.os2().unwrap();
+    assert_eq!((os2.y_subscript_x_offset(), os2.y_superscript_x_offset()), (-12, 55));
+    assert_eq!(table_bytes(&out, b"glyf"), table_bytes(&compile_sample(&sample()), b"glyf"), "outlines are not slanted");
+    assert_ne!(table_bytes(&compile_otf(&f), b"CFF "), table_bytes(&compile_otf(&sample()), b"CFF "));
+
+    // An entry for one script does not reach the tables, nor take the place of the plain one.
+    let mut scripted = sample();
+    param(&mut scripted, "italicAngle", text("5"));
+    master_param(&mut scripted, 0, "italicAngle", text("cyrillic: 9"));
+    let out = compile_sample(&scripted);
+    assert_eq!(FontRef::new(&out.bytes).unwrap().post().unwrap().italic_angle().to_f64(), -5.0);
+
+    let mut bad = sample();
+    param(&mut bad, "italicAngle", text("95"));
+    let out = compile_sample(&bad);
+    assert_eq!(FontRef::new(&out.bytes).unwrap().post().unwrap().italic_angle().to_f64(), 0.0);
+    assert!(out.warnings.iter().any(|w| w.contains("italicAngle")), "{:?}", out.warnings);
+}
+
+/// A corner that cannot be fitted is named in the export's warnings, and the cap beside it is
+/// still in the outline.
+#[test]
+fn one_bad_corner_leaves_the_cap_in_the_export() {
+    use glyphcraft_model::Anchor;
+    use glyphcraft_model::attach::CapHint;
+    use glyphcraft_model::corner::CornerHint;
+    let mut f = Font::new("Half Sans");
+    let n = |x, y| Node::new(x, y, NodeKind::Line);
+    for (name, anchors, nodes) in [
+        ("_cap.flag", vec![Anchor::new("origin", 0.0, 0.0)], vec![n(0.0, 20.0), n(-40.0, -30.0), n(100.0, -30.0), n(100.0, 20.0)]),
+        ("_corner.dot", vec![], vec![n(0.0, 50.0)]),
+    ] {
+        let mut g = Glyph::new(name);
+        let mut l = Layer::new("m01", 100.0);
+        l.shapes.push(path(false, nodes));
+        l.anchors = anchors;
+        g.layers.push(l);
+        f.glyphs.push(g);
+    }
+    {
+        let mut i = f.glyph_mut("I").unwrap();
+        i.layers[0].shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 180.0, 700.0))];
+        i.layers[0].info.hints =
+            vec![CornerHint::new("_corner.dot", 0, 3).to_hint(), CapHint { fit: true, ..CapHint::new("_cap.flag", 0, 1) }.to_hint()];
+    }
+    let out = compile_ttf(&f, &Options::default()).unwrap();
+    assert!(out.warnings.iter().any(|w| w.contains("was not fitted") && w.contains("_corner.dot")), "{:?}", out.warnings);
+    let font = FontRef::new(&out.bytes).unwrap();
+    let points: Vec<(f32, f32)> = drawn(&font, gid_of(&out, "I")).concat();
+    assert!(points.contains(&(212.0, 730.0)) && points.contains(&(100.0, 0.0)), "{points:?}");
 }

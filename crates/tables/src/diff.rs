@@ -281,14 +281,19 @@ fn compare(a: &SfntFont, b: &SfntFont, tag: Tag, options: &DiffOptions, ctx: Opt
 }
 
 /// The layout normaliser's pseudo-table for `tag` (`GPOS` or `GDEF`); `None` for a `GDEF` whose
-/// normalised text is empty on both sides.
+/// normalised text is empty on both sides. A table the normaliser cannot read differs unless its
+/// bytes are equal.
 fn compare_normalized(a: &SfntFont, b: &SfntFont, tag: Tag, options: &DiffOptions) -> Result<Option<TableDiff>> {
-    let text = |font: &SfntFont| -> String {
+    let mut failed = false;
+    let mut text = |font: &SfntFont| -> String {
         if font.get(tag).is_none() {
             return String::new();
         }
         let options = crate::normalize::NormalizeOptions { tables: vec![tag], location: Vec::new() };
-        crate::normalize::normalize(font, &options).unwrap_or_else(|e| format!("the layout normaliser failed: {e}\n"))
+        crate::normalize::normalize(font, &options).unwrap_or_else(|e| {
+            failed = true;
+            format!("the layout normaliser failed: {e}\n")
+        })
     };
     let (ta, tb) = (text(a), text(b));
     if tag == *b"GDEF" && ta.is_empty() && tb.is_empty() {
@@ -302,6 +307,13 @@ fn compare_normalized(a: &SfntFont, b: &SfntFont, tag: Tag, options: &DiffOption
     let mut entry = TableDiff::new(tag, pseudo_name(tag), status);
     if status == DiffStatus::Same {
         text_diff(&mut entry, ta, tb, options);
+        // Two equal failures compare nothing, and the table's own entry leaves the lookups the
+        // normaliser reads to this one: only equal bytes make them the same.
+        if failed && entry.status == DiffStatus::Same && a.get(tag) != b.get(tag) {
+            entry.status = DiffStatus::Different;
+            entry.similarity = None;
+            entry.lines = vec!["# the layout normaliser failed on both fonts, whose bytes differ".into()];
+        }
     }
     Ok(Some(entry))
 }

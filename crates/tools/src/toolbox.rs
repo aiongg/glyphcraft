@@ -157,6 +157,8 @@ impl Toolbox {
         if previous != tool.id() {
             output.extend(self.active.cancel());
             self.active = tool;
+        } else if self.active.busy() {
+            output.extend(self.active.cancel());
         }
         let now = self.active.id();
         remember(&mut self.recent, now);

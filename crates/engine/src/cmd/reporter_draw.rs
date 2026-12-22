@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 use super::preview_line;
 use super::*;
+use crate::extensions::shown_reporters;
 use crate::params::Params;
 
 /// Most characters of text primitives one drawing turns into outlines.
@@ -93,28 +94,41 @@ pub(super) fn drawing(s: &Session, id: &str, subject: &Subject<'_>, scale: f64, 
 /// Most reporters one `preview.render` draws.
 const MAX_REPORTERS: usize = 8;
 
-/// The marks behind the outlines and in front of them that the `reporters` of `p` draw for the glyphs of `line` at
-/// `scale` pixels per font unit. An unknown or turned-off reporter refuses the render; a reporter that fails on a
-/// glyph is left out with a warning.
+/// The reporters a render draws: the `reporters` of `p`, else the ones switched on that may run now.
+pub(super) fn requested(s: &Session, p: &Params, warnings: &mut Vec<String>) -> Result<Vec<String>> {
+    if let Some(mut ids) = p.opt_strings("reporters")? {
+        let mut seen = std::collections::HashSet::new();
+        ids.retain(|id| seen.insert(*id));
+        if ids.len() > MAX_REPORTERS {
+            return Err(p.bad(format!("`reporters` names at most {MAX_REPORTERS} modules")));
+        }
+        for id in &ids {
+            s.extensions().runnable(id, Kind::Reporter).map_err(|e| p.bad(e))?;
+        }
+        return Ok(ids.into_iter().map(str::to_string).collect());
+    }
+    let mut ids = shown_reporters(s.settings());
+    ids.retain(|id| s.extensions().runnable(id, Kind::Reporter).is_ok());
+    if ids.len() > MAX_REPORTERS {
+        warnings.push(format!("only the first {MAX_REPORTERS} shown reporters are drawn"));
+        ids.truncate(MAX_REPORTERS);
+    }
+    Ok(ids)
+}
+
+/// The marks behind the outlines and in front of them that the reporters `ids` draw for the glyphs of `line` at
+/// `scale` pixels per font unit. A reporter that fails on a glyph is left out with a warning.
 pub(super) fn line_marks(
     s: &mut Session,
     p: &Params,
+    ids: &[String],
     line: &preview_line::Line,
     scale: f64,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<Mark>, Vec<Mark>)> {
-    let mut ids = p.opt_strings("reporters")?.unwrap_or_default();
-    let mut seen = std::collections::HashSet::new();
-    ids.retain(|id| seen.insert(*id));
-    if ids.len() > MAX_REPORTERS {
-        return Err(p.bad(format!("`reporters` names at most {MAX_REPORTERS} modules")));
-    }
-    for id in &ids {
-        s.extensions().runnable(id, Kind::Reporter).map_err(|e| p.bad(e))?;
-    }
     let scale = scale.clamp(1e-6, MAX_VIEW_SCALE);
     let (mut back, mut front) = (Vec::new(), Vec::new());
-    for id in ids {
+    for id in ids.iter().map(String::as_str) {
         for placed in &line.placed {
             match drawing(s, id, &Subject { font: &line.view, glyph: &placed.glyph, layer: &placed.layer, label: &placed.label }, scale, &Value::Null)
             {

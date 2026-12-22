@@ -51,6 +51,7 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
     features.features.push(entry("liga", "sub f i by f_i;"));
     let mut ss01 = entry("ss01", "lookup ALTS;");
     ss01.labels.push(Localized { language: "dflt".into(), value: "Small a and b".into(), extra: Default::default() });
+    ss01.labels.push(Localized { language: "DEU".into(), value: "Kleine a und b".into(), extra: Default::default() });
     features.features.push(ss01);
     features.features.push(entry("salt", "lookup ALTS;"));
     features.features.push(entry("calt", "sub a' lookup SWASH b;"));
@@ -77,7 +78,10 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
     assert!(code(&fea.features, "calt").contains("sub a' lookup "), "{fea:#?}");
     assert!(code(&fea.features, "mark").contains("pos base [a b] <anchor 250 500> mark @MC_"), "{fea:#?}");
     let ss01 = fea.features.iter().find(|s| s.name == "ss01").unwrap();
-    assert_eq!(ss01.labels.iter().map(|l| (l.language.as_str(), l.value.as_str())).collect::<Vec<_>>(), [("dflt", "Small a and b")]);
+    assert_eq!(
+        ss01.labels.iter().map(|l| (l.language.as_str(), l.value.as_str())).collect::<Vec<_>>(),
+        [("dflt", "Small a and b"), ("DEU", "Kleine a und b")]
+    );
     assert!(!d.warnings.iter().any(|w| w.contains("GSUB") || w.contains("GDEF") || w.contains("feature code")), "{:?}", d.warnings);
 
     // Compiled again: the same lookups, at the same indices, in the same features.
@@ -353,8 +357,22 @@ fn variable_source() -> Font {
          table GDEF { GlyphClassDef [a b], [a_b], [acutecomb], ; LigatureCaretByPos a_b (300 wght=900:340); } GDEF;",
     ));
     features.features.push(entry("cpsp", "pos a <0 0 (50 wght=900:80) 0>;\npos a b <0 0 (10 wght=900:40) 0>;"));
-    features.features.push(entry("mark", "pos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
+    // A lookup flag the mark writer never uses keeps the attachment feature code.
+    features.features.push(entry("mark", "lookupflag IgnoreLigatures;\npos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
     f
+}
+
+/// Wght 500 is normalized 0.5 and no master; the value there is not halfway between the masters'.
+#[test]
+fn a_value_that_peaks_between_the_masters_keeps_its_value_there() {
+    let mut f = variable_source();
+    Arc::make_mut(&mut f.features).features.push(entry("ss01", "pos a <0 0 (50 wght=500:75 wght=900:80) 0>;"));
+    let bytes = compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+    let ss01 = code(&d.font.features.features, "ss01");
+    assert!(ss01.contains("<0 0 (50 wght=1n:80 wght=0.5n:75) 0>"), "{ss01}");
+    // The values that change at the masters only are written without it.
+    assert!(code(&d.font.features.features, "cpsp").contains("(50 wght=1n:80)"));
 }
 
 #[test]
@@ -369,6 +387,9 @@ fn variable_values_in_feature_code_open_as_variable_values_at_the_masters() {
     assert!(code(&fea.features, "mark").contains("<anchor (250 wght=1n:300) 500>"), "{fea:#?}");
     assert!(code(&fea.prefixes, PREFIX).contains("LigatureCaretByPos a_b (300 wght=1n:340)"), "{fea:#?}");
     assert!(!d.warnings.iter().any(|w| w.contains("variation index") || w.contains("device table")), "{:?}", d.warnings);
+    // The caret's anchor varies with it.
+    let carets: Vec<f64> = d.font.glyph("a_b").unwrap().layers.iter().flat_map(|l| &l.anchors).filter(|a| a.name == "caret_1").map(|a| a.x).collect();
+    assert_eq!(carets, [300.0, 340.0]);
 
     // Compiled again, the code gives the same variable values.
     let again = compile_variable(&d.font, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;

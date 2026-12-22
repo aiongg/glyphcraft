@@ -15,7 +15,8 @@ const USAGE: &str = "\
   glyphcraft-cli transform FONT [--rotate DEG] [--translate X,Y] [--scale SX[,SY]] [--slant DEG] [--matrix A,B,C,D,E,F] [--upem N] [--glyph-table FILE] [--widths auto|keep|transform|em] [--glyphs NAMES] [--exclude-glyphs NAMES] [--fd N,...] [--exclude-fd N,...] [--to ttf|otf|otf-cff2] [-o OUT]
       Apply one transformation to the glyphs of a compiled font (scale, slant, rotate
       clockwise and translate, in that order, or a matrix), or set a new units per em and
-      scale the whole font to it. A source takes --upem only. --glyphs, --exclude-glyphs,
+      scale the whole font to it. A source takes the same on every master and layer, except
+      --fd, --exclude-fd and --to. --glyphs, --exclude-glyphs,
       --fd and --exclude-fd choose the glyphs the transformation changes (--fd: the glyphs of
       these Font DICTs of a CID-keyed CFF or a CFF2 font); the others stay as they are. The
       output is FONT.transformed.EXT unless -o, --output-dir or --in-place says otherwise.

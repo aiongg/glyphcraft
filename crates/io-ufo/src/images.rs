@@ -38,6 +38,19 @@ fn prefix(font: &Font, files: FilesFrom, master: &str) -> Option<String> {
     crate::ufo::files_prefix(font, files, master)
 }
 
+/// Where [`Font::files`] keeps the files of the UFO of master `master`, as a prefix, for the
+/// writer `files` names; `None` when it keeps none. Also for a font not read from a UFO.
+pub fn folder(font: &Font, files: FilesFrom, master: &str) -> Option<String> {
+    crate::ufo::files_prefix(font, files, master)
+}
+
+/// The path in [`Font::files`] of the file of a UFO's `images/` folder that an image path of a
+/// layer of master `master` names, when there is one; `None` for a font not read from a UFO.
+pub fn stored_key(font: &Font, files: FilesFrom, master: &str, path: &str) -> Option<String> {
+    let key = format!("{}images/{path}", prefix(font, files, master)?);
+    font.files.0.contains_key(&key).then_some(key)
+}
+
 /// The images of a layer: its own and its background's.
 fn images(l: &glyphcraft_model::Layer) -> impl Iterator<Item = &Image> {
     l.info.image.iter().chain(l.info.background.iter().flat_map(|b| b.image.iter()))
@@ -61,17 +74,18 @@ pub fn to_png(font: &Font, files: FilesFrom, convert: &dyn Fn(&[u8]) -> Option<V
         }
     }
     let mut made: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut taken: HashSet<String> = HashSet::new();
+    let mut taken: HashSet<String> = font.files.0.keys().map(|k| k.to_lowercase()).collect();
     for (key, (p, path, new)) in &mut plan {
         let Some(bytes) = font.files.0.get(key.as_str()) else { continue };
         let Some(png) = convert(bytes) else { continue };
         let stem = std::path::Path::new(path.as_str()).with_extension("");
         let stem = stem.to_string_lossy();
-        let free = |name: &str| !font.files.0.contains_key(&format!("{p}images/{name}")) && !taken.contains(&format!("{p}images/{name}"));
+        // Compared without case, as file systems that ignore it need.
+        let free = |name: &str| !taken.contains(&format!("{p}images/{name}").to_lowercase());
         let Some(name) = std::iter::once(format!("{stem}.png")).chain((1..=MAX_SUFFIX).map(|n| format!("{stem}_{n}.png"))).find(|n| free(n)) else {
             continue;
         };
-        taken.insert(format!("{p}images/{name}"));
+        taken.insert(format!("{p}images/{name}").to_lowercase());
         made.insert(format!("{p}images/{name}"), png);
         *new = Some(name);
     }

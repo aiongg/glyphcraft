@@ -44,6 +44,9 @@
 //!
 //! - Statements fea-rs does not read are taken out of the code before it runs and applied to what
 //!   it builds (`lift.rs`, `base.rs`).
+//! - fea-rs includes files at the top level and in feature blocks only, and knows a glyph by one
+//!   name: the code of other includes is put in place and CIDs are written as names before it runs
+//!   (`splice.rs`), and production names are replaced by source names (`alias.rs`).
 //!
 //! - A variable font: [`FeaVariations`] gives fea-rs the axes, masters and number values, and
 //!   resolves the code's variable values (`glyphcraft_features::var_info`, M9.12);
@@ -59,6 +62,8 @@
 //!   conditions hold (`feature_variations.rs`). Without an instance or axes both are errors.
 #![forbid(unsafe_code)]
 
+mod advice;
+mod alias;
 mod base;
 mod check;
 mod debug;
@@ -75,6 +80,7 @@ mod resolve;
 #[cfg(test)]
 mod rows_tests;
 mod run;
+mod splice;
 mod split;
 #[cfg(test)]
 mod static_tests;
@@ -89,7 +95,7 @@ pub use generated::{
     LookupFlags, Metric, Region, RegionAxis, Value,
 };
 pub use glyphs::GlyphOrder;
-pub use lift::{AnonymousSpan, anonymous_block};
+pub use lift::{AnonymousSpan, anonymous_block, glyph_range};
 pub use limits::{
     Limits, MAX_AXES, MAX_DELTAS, MAX_DIAGNOSTICS, MAX_FEATURE_VARIATIONS, MAX_GENERATED_LOOKUPS, MAX_GENERATED_RULES, MAX_GLYPHS, MAX_INCLUDE_DEPTH,
     MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_PATH_BYTES, STACK_SIZE,
@@ -162,6 +168,17 @@ thread_local! {
 /// must compile the code once per edit. [`first_pass`] and [`validate`] are not counted.
 pub fn compiles_on_this_thread() -> u64 {
     COMPILES.with(std::cell::Cell::get)
+}
+
+/// The rules of the code that can never match because an earlier rule of their lookup matches
+/// wherever they would, as warnings (`glyphcraft-cli features lint --warnings all`). Contextual
+/// and `ignore` rules are compared. Empty for code that does not parse, which [`compile`] and
+/// [`validate`] report.
+pub fn unreachable_rules(req: &CompileRequest) -> Vec<Diagnostic> {
+    match run::run(req, run::Mode::Unreachable) {
+        Ok(run::Output::Compiled(compiled)) => compiled.warnings,
+        _ => Vec::new(),
+    }
 }
 
 /// Parses and validates the request's files and compiles `GSUB` alone, without the generated

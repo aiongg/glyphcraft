@@ -28,9 +28,11 @@ type P = (f64, f64);
 const ON: u8 = 0x01;
 const CUBIC: u8 = 0x80;
 
-/// Most steps the search for components may take on one glyph, and on one font.
+/// Most steps the search for components may take on one glyph, and on one font. Comparing a
+/// contour counts one more step for every [`POINTS_PER_STEP`] points.
 pub(crate) const MAX_DETECT_STEPS_PER_GLYPH: usize = 100_000;
 pub(crate) const MAX_DETECT_STEPS: usize = 50_000_000;
+const POINTS_PER_STEP: usize = 64;
 /// Glyphs with more contours are not searched for components (the search recurses per contour).
 pub(crate) const MAX_DETECT_CONTOURS: usize = 256;
 
@@ -444,8 +446,8 @@ fn encode_points(g: &Points) -> std::result::Result<Vec<u8>, String> {
     let (mut px, mut py) = (0i32, 0i32);
     for (&(x, y), &f) in xy.iter().zip(&g.flags) {
         let mut flag = f & (ON | CUBIC);
-        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs);
-        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys);
+        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs)?;
+        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys)?;
         (px, py) = (i32::from(x), i32::from(y));
         flags.push(flag);
     }
@@ -497,12 +499,13 @@ fn convert_glyph(bytes: &[u8], target: CurveTarget, all_cubic: bool, mixed: bool
 }
 
 impl Work {
-    /// Replaces a glyph's bytes with a simple glyph already encoded.
-    fn set_encoded(&mut self, gid: usize, bytes: Vec<u8>) -> std::result::Result<(), String> {
-        let parsed = parse(&bytes);
-        if let Parsed::Bad(why) = parsed {
-            return Err(why);
+    /// Replaces a glyph's bytes with a simple glyph already encoded, keeping the mark that its
+    /// contours may overlap.
+    fn set_encoded(&mut self, gid: usize, mut bytes: Vec<u8>) -> std::result::Result<(), String> {
+        if self.may_overlap(gid) {
+            mark_overlap(&mut bytes);
         }
+        let parsed = self.parse_written(&bytes)?;
         if let Some(g) = self.glyphs.get_mut(gid) {
             *g = Glyph { bytes, parsed, moved: true };
             self.bytes_changed = true;
@@ -584,10 +587,33 @@ type CKey = Vec<(i64, i64, bool)>;
 /// The contour from the start point that gives the smallest key: the same for a contour however
 /// it starts, and for the contour moved by whole units.
 fn canonical(c: &[Pt]) -> CKey {
-    let k = key(c);
-    let Some(min) = k.iter().min().copied() else { return k };
+    let mut k = key(c);
+    let start = least_rotation(&k);
+    k.rotate_left(start);
+    k
+}
+
+/// Where the lexicographically smallest rotation of `k` starts, in time linear in its length
+/// however often its smallest point repeats.
+fn least_rotation(k: &[(i64, i64, bool)]) -> usize {
     let n = k.len();
-    (0..n).filter(|&i| k.get(i) == Some(&min)).map(|i| k.iter().skip(i).chain(k.iter().take(i)).copied().collect::<CKey>()).min().unwrap_or(k)
+    let (mut i, mut j, mut same) = (0usize, 1usize, 0usize);
+    while i < n && j < n && same < n {
+        match k.get((i + same) % n).cmp(&k.get((j + same) % n)) {
+            std::cmp::Ordering::Equal => {
+                same += 1;
+                continue;
+            }
+            // No rotation starting inside the larger run can be the smallest.
+            std::cmp::Ordering::Greater => i += same + 1,
+            std::cmp::Ordering::Less => j += same + 1,
+        }
+        if i == j {
+            j += 1;
+        }
+        same = 0;
+    }
+    if n == 0 { 0 } else { i.min(j) }
 }
 
 fn moved(c: &CKey, dx: i64, dy: i64) -> CKey {
@@ -609,8 +635,13 @@ fn same_contours(a: &[Vec<Pt>], b: &[Vec<Pt>]) -> bool {
 
 impl Work {
     /// Replaces `gid` with `comps` when they draw its contours; the reason otherwise.
-    fn try_componentize(&mut self, gid: usize, comps: Vec<Comp>) -> std::result::Result<(), String> {
+    fn try_componentize(&mut self, gid: usize, mut comps: Vec<Comp>) -> std::result::Result<(), String> {
         let current = self.draw(gid)?;
+        if self.may_overlap(gid)
+            && let Some(first) = comps.first_mut()
+        {
+            first.flags |= OVERLAP_COMPOUND;
+        }
         let mut visits = 0usize;
         let drawn: Outline = self.parts_at(&comps, 0, &mut visits)?.into_iter().flatten().collect();
         if !same_contours(&current, &drawn) {
@@ -639,6 +670,8 @@ impl Work {
 pub(crate) fn componentize(font: &SfntFont, o: &ComponentizeOptions) -> Result<ComponentizeReport> {
     refuse_variable_and_cff(font, "componentizing")?;
     let mut work = Work::read(font)?;
+    // Components are placed whole, so a cubic glyph can be drawn from them.
+    work.refuse_cubic = false;
     let options = selection_options(&o.glyphs, &o.exclude_glyphs, true);
     let selected = work.selection(&options)?;
     let mut report = Report::default();
@@ -829,6 +862,7 @@ fn search(
         // Every contour of the base, moved, must be an untaken contour of the target.
         let mut claimed: Vec<usize> = Vec::with_capacity(b.contours.len());
         let fits = b.contours.iter().all(|bc| {
+            *steps = steps.saturating_add(bc.len() / POINTS_PER_STEP);
             let want = moved(bc, dx, dy);
             match target
                 .contours

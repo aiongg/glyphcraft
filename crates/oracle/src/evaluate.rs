@@ -11,8 +11,9 @@
 //!   lookup the first subtable that covers a pair decides it; lookups add up. Class 0 of a
 //!   second class definition is not enumerated (both oracles write it with zero values).
 //! - [`attachments`]: the offset from each mark's anchor to its base's (mark-to-base,
-//!   mark-to-ligature per component, mark-to-mark), device deltas applied; the first lookup that
-//!   attaches a pair decides it.
+//!   mark-to-ligature per component, mark-to-mark), device deltas applied. A shaper applies every
+//!   lookup in turn and a later attachment replaces an earlier one, so the last lookup that
+//!   attaches a pair decides it, and within a lookup the first subtable.
 //!
 //! The fonts are untrusted: every walk is capped (`MAX_*`, and [`MAX_WORK`] steps in all) and a
 //! malformed table yields fewer entries, never a panic.
@@ -321,11 +322,18 @@ pub fn attachments(font: &FontRef, coords: &[F2Dot14], names: &Names) -> (BTreeM
     let store = var_store(font);
     let store = store.as_ref();
     let mut budget = Budget::new();
-    let put = |out: &mut BTreeMap<String, [f64; 2]>, key: String, base: [f64; 2], mark: [f64; 2]| -> bool {
-        out.entry(key).or_insert([base[0] - mark[0], base[1] - mark[1]]);
+    // The number of the lookup being read, and the lookup that last attached each pair.
+    let mut current = 0usize;
+    let mut set_by: HashMap<String, usize> = HashMap::new();
+    let mut put = |out: &mut BTreeMap<String, [f64; 2]>, lookup: usize, key: String, base: [f64; 2], mark: [f64; 2]| -> bool {
+        if set_by.get(&key) != Some(&lookup) {
+            set_by.insert(key.clone(), lookup);
+            out.insert(key, [base[0] - mark[0], base[1] - mark[1]]);
+        }
         out.len() >= MAX_ENTRIES
     };
     for lookup in lookups.lookups().iter().take(MAX_LOOKUPS).flatten() {
+        current += 1;
         match lookup.subtables() {
             Ok(PositionSubtables::MarkToBase(subtables)) => {
                 for sub in subtables.iter().take(MAX_SUBTABLES).flatten() {
@@ -348,7 +356,7 @@ pub fn attachments(font: &FontRef, coords: &[F2Dot14], names: &Names) -> (BTreeM
                                 return (out, true);
                             }
                             let Some(Ok(ba)) = anchors.get(usize::from(*class)) else { continue };
-                            if put(&mut out, format!("base {} {}", name(names, b), name(names, *m)), anchor(&ba, store, coords), *ma) {
+                            if put(&mut out, current, format!("base {} {}", name(names, b), name(names, *m)), anchor(&ba, store, coords), *ma) {
                                 return (out, true);
                             }
                         }
@@ -379,7 +387,13 @@ pub fn attachments(font: &FontRef, coords: &[F2Dot14], names: &Names) -> (BTreeM
                                     return (out, true);
                                 }
                                 let Some(Ok(la)) = anchors.get(usize::from(*class)) else { continue };
-                                if put(&mut out, format!("ligature {}#{k} {}", name(names, l), name(names, *m)), anchor(&la, store, coords), *ma) {
+                                if put(
+                                    &mut out,
+                                    current,
+                                    format!("ligature {}#{k} {}", name(names, l), name(names, *m)),
+                                    anchor(&la, store, coords),
+                                    *ma,
+                                ) {
                                     return (out, true);
                                 }
                             }
@@ -409,7 +423,7 @@ pub fn attachments(font: &FontRef, coords: &[F2Dot14], names: &Names) -> (BTreeM
                                 return (out, true);
                             }
                             let Some(Ok(ba)) = anchors.get(usize::from(*class)) else { continue };
-                            if put(&mut out, format!("mark {} {}", name(names, b), name(names, *m)), anchor(&ba, store, coords), *ma) {
+                            if put(&mut out, current, format!("mark {} {}", name(names, b), name(names, *m)), anchor(&ba, store, coords), *ma) {
                                 return (out, true);
                             }
                         }

@@ -220,6 +220,15 @@ fn glyph_set(names: &[String]) -> String {
     }
 }
 
+/// The glyphs of each class of a class definition, in the order listed.
+fn by_class(def: &[(String, u16)]) -> HashMap<u16, Vec<String>> {
+    let mut out: HashMap<u16, Vec<String>> = HashMap::new();
+    for (glyph, class) in def {
+        out.entry(*class).or_default().push(glyph.clone());
+    }
+    out
+}
+
 struct Writer<'a> {
     order: &'a [String],
     out: String,
@@ -520,9 +529,10 @@ impl<'a> Writer<'a> {
                 let mut first_names: HashMap<u16, Option<String>> = HashMap::new();
                 let mut second_names: HashMap<u16, Option<String>> = HashMap::new();
                 let mut skipped_zero = false;
+                let (mut first_glyphs, mut second_glyphs) = (by_class(first), by_class(second));
                 for (c1, c2, v1, v2) in records {
                     if !first_names.contains_key(c1) {
-                        let glyphs: Vec<String> = first.iter().filter(|(_, c)| c == c1).map(|(g, _)| g.clone()).collect();
+                        let glyphs = first_glyphs.remove(c1).unwrap_or_default();
                         let name = if glyphs.is_empty() { None } else { Some(self.define(defs, &format!("{base}_first{c1}"), &glyphs)?) };
                         first_names.insert(*c1, name);
                     }
@@ -531,7 +541,7 @@ impl<'a> Writer<'a> {
                             let assigned: HashSet<&str> = second.iter().filter(|(_, c)| *c != 0).map(|(g, _)| g.as_str()).collect();
                             self.complement(&assigned)?
                         } else {
-                            Some(second.iter().filter(|(_, c)| c == c2).map(|(g, _)| g.clone()).collect())
+                            Some(second_glyphs.remove(c2).unwrap_or_default())
                         };
                         let name = match glyphs {
                             Some(g) if !g.is_empty() => Some(self.define(defs, &format!("{base}_second{c2}"), &g)?),
@@ -580,6 +590,9 @@ impl<'a> Writer<'a> {
                 } else {
                     pairs.iter().map(|(a, b)| (vec![a.clone()], vec![b.clone()])).collect()
                 };
+                // The context is written out again for every rule.
+                let context = backtrack.iter().chain(lookahead.iter()).map(Vec::len).sum::<usize>();
+                self.spend(groups.len().saturating_mul(context.saturating_add(1)))?;
                 for (src, dst) in groups {
                     let mut s = "rsub ".to_string();
                     if prefix.is_empty() && suffix.is_empty() {
@@ -778,6 +791,8 @@ impl<'a> Writer<'a> {
                 }
                 // Named classes by (slot, class, first input position).
                 let mut named: HashMap<(usize, u16, bool), Option<String>> = HashMap::new();
+                let glyphs_of: Vec<HashMap<u16, Vec<String>>> = class_defs.iter().map(|d| d.as_deref().map(by_class).unwrap_or_default()).collect();
+                let listed = |slot: usize, class: u16| glyphs_of.get(slot).and_then(|m| m.get(&class)).cloned().unwrap_or_default();
                 let mut needs_order = false;
                 const SLOT_NAMES: [&str; 3] = ["backtrack", "input", "lookahead"];
                 for (seqs, records, no) in rules {
@@ -791,15 +806,13 @@ impl<'a> Writer<'a> {
                             if let std::collections::hash_map::Entry::Vacant(e) = named.entry(key) {
                                 let def = class_defs.get(slot).and_then(Option::as_ref);
                                 let glyphs = match (def, *class) {
-                                    (Some(d), 0) if first_input => {
-                                        Some(d.iter().filter(|(_, c)| *c == 0).map(|(g, _)| g.clone()).collect::<Vec<_>>())
-                                    }
+                                    (Some(_), 0) if first_input => Some(listed(slot, 0)),
                                     (Some(d), 0) => {
                                         let assigned: HashSet<&str> = d.iter().filter(|(_, c)| *c != 0).map(|(g, _)| g.as_str()).collect();
                                         self.complement(&assigned)?
                                     }
                                     (None, 0) => self.complement(&HashSet::new())?,
-                                    (Some(d), c) => Some(d.iter().filter(|(_, k)| *k == c).map(|(g, _)| g.clone()).collect()),
+                                    (Some(_), c) => Some(listed(slot, c)),
                                     (None, _) => Some(Vec::new()),
                                 };
                                 let name = match glyphs {

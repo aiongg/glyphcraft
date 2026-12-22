@@ -13,12 +13,16 @@
 //! when it is the first glyph of a pair and by its right group when it is the second; every other
 //! glyph the other way round.
 //!
+//! A UFO master whose own groups differ from the glyphs' is read with its groups, and the
+//! masters' groups are reconciled into the classes written ([`refine`]).
+//!
 //! Joining the tables as fontc does has two effects on left-to-right kerning, which the writer
 //! reports with counts: a right-to-left pair replaces a left-to-right pair of the same sides, and
 //! a glyph with right-to-left kerning has its groups swapped in left-to-right pairs too.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use glyphcraft_interp::kern_groups::{KernGroups, own_kern_groups};
 use glyphcraft_model::side_group;
 use glyphcraft_spacing::kerning::{Direction, GroupSide};
 use read_fonts::collections::IntSet;
@@ -26,6 +30,9 @@ use write_fonts::tables::gpos::builders::ValueRecordBuilder;
 use write_fonts::types::GlyphId16;
 
 use crate::{Budget, FeatureError, KernRequest};
+
+#[path = "kern_refine.rs"]
+mod refine;
 
 /// A kerning group by the pair side it serves: `Side1` for the first glyph of a pair, `Side2`
 /// for the second.
@@ -215,6 +222,17 @@ fn glyphs_with_rtl_kerning(req: &KernRequest, budget: &mut Budget) -> Result<Has
     if groups.is_empty() {
         return Ok(glyphs);
     }
+    for master in &req.font.kerning.rtl.0 {
+        let Some(own) = own_kern_groups(req.font, &master.master) else { continue };
+        for g in req.glyphs {
+            budget.spend(1)?;
+            let right = own.first.get(g.name).map(|n| KernGroup::Side1(n.clone()));
+            let left = own.second.get(g.name).map(|n| KernGroup::Side2(n.clone()));
+            if right.is_some_and(|r| groups.contains(&r)) || left.is_some_and(|l| groups.contains(&l)) {
+                glyphs.insert(g.name.to_string());
+            }
+        }
+    }
     for g in req.glyphs {
         let right = req.index.group(g.name, GroupSide::Right).map(|n| KernGroup::Side1(n.to_string()));
         let left = req.index.group(g.name, GroupSide::Left).map(|n| KernGroup::Side2(n.to_string()));
@@ -242,12 +260,16 @@ fn flipped_ltr_glyphs(req: &KernRequest, rtl_glyphs: &HashSet<String>, ltr_group
         .count()
 }
 
-/// The kerning groups by pair side, with their members.
-fn derive_kern_groups(req: &KernRequest, rtl_glyphs: &HashSet<String>) -> BTreeMap<KernGroup, BTreeSet<String>> {
+/// The kerning groups by pair side, with their members: the glyphs', or a master's `own`.
+fn derive_kern_groups(req: &KernRequest, own: Option<&KernGroups>, rtl_glyphs: &HashSet<String>) -> BTreeMap<KernGroup, BTreeSet<String>> {
     let mut groups: BTreeMap<KernGroup, BTreeSet<String>> = BTreeMap::new();
     for g in req.glyphs {
-        let right = req.index.group(g.name, GroupSide::Right).map(|n| KernGroup::Side1(n.to_string()));
-        let left = req.index.group(g.name, GroupSide::Left).map(|n| KernGroup::Side2(n.to_string()));
+        let (right, left) = match own {
+            Some(own) => (own.first.get(g.name).map(String::as_str), own.second.get(g.name).map(String::as_str)),
+            None => (req.index.group(g.name, GroupSide::Right), req.index.group(g.name, GroupSide::Left)),
+        };
+        let right = right.map(|n| KernGroup::Side1(n.to_string()));
+        let left = left.map(|n| KernGroup::Side2(n.to_string()));
         let (side1, side2) = if rtl_glyphs.contains(g.name) { (right.map(KernGroup::flip), left.map(KernGroup::flip)) } else { (right, left) };
         for group in [side1, side2].into_iter().flatten() {
             groups.entry(group).or_default().insert(g.name.to_string());
@@ -314,7 +336,8 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
 
     type Side = fn(&str) -> Option<KernGroup>;
     let rtl_glyphs = if vertical { HashSet::new() } else { glyphs_with_rtl_kerning(req, budget)? };
-    let groups = if vertical { vertical_groups(req) } else { derive_kern_groups(req, &rtl_glyphs) };
+    // The glyphs' groups first, then those of each master that has its own.
+    let mut groupings = vec![if vertical { vertical_groups(req) } else { derive_kern_groups(req, None, &rtl_glyphs) }];
     let (first_side, second_side): (Side, Side) = if vertical { (upper_side, lower_side) } else { (first_side, second_side) };
     let directions: &[(Direction, bool)] =
         if vertical { &[(Direction::Vertical, false)] } else { &[(Direction::Ltr, false), (Direction::Rtl, true)] };
@@ -327,22 +350,46 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
     };
     let mut per_master: Vec<BTreeMap<IrPair, f64>> = Vec::with_capacity(masters.len());
     let mut has_pairs: Vec<bool> = Vec::with_capacity(masters.len());
+    let mut grouping_of: Vec<usize> = Vec::with_capacity(masters.len());
     let mut ltr_groups: HashSet<KernGroup> = HashSet::new();
     let mut replaced = 0usize;
     for master in &masters {
         let mut kerns: BTreeMap<IrPair, f64> = BTreeMap::new();
         let mut any = false;
+        let mut grouping = 0;
         for &(direction, flip) in directions {
             let table = req.index.table(direction, master).map_err(|e| FeatureError::Kerning(e.to_string()))?;
-            for (first, second, value) in table.pairs() {
+            let own = if vertical { None } else { own_kern_groups(req.font, table.master()) };
+            let pairs: Vec<(&str, &str, f64)> = match &own {
+                None => table.pairs().collect(),
+                // The index holds no pair of a group that the glyphs do not have, so a master
+                // with groups of its own is read from its stored table.
+                Some(_) => direction
+                    .table(&req.font.kerning)
+                    .0
+                    .iter()
+                    .filter(|m| m.master == table.master())
+                    .flat_map(|m| &m.firsts)
+                    .flat_map(|f| f.seconds.iter().map(move |(second, value)| (f.first.as_str(), second.as_str(), *value)))
+                    .filter(|(_, _, value)| value.is_finite())
+                    .collect(),
+            };
+            if let Some(own) = &own
+                && grouping == 0
+            {
+                grouping = groupings.len();
+                groupings.push(derive_kern_groups(req, Some(own), &rtl_glyphs));
+            }
+            let groups = groupings.get(grouping).ok_or_else(|| FeatureError::Kerning("a master has no kerning groups".into()))?;
+            for (first, second, value) in pairs {
                 budget.spend(1)?;
                 any = true;
                 if !flip {
                     ltr_groups.extend([first, second].into_iter().filter_map(parse_kern_group));
                 }
                 let (first, second) = if flip { (flip_class_side(first), flip_class_side(second)) } else { (first.to_string(), second.to_string()) };
-                let side1 = kern_participant(&first, first_side, &groups, &gids);
-                let side2 = kern_participant(&second, second_side, &groups, &gids);
+                let side1 = kern_participant(&first, first_side, groups, &gids);
+                let side2 = kern_participant(&second, second_side, groups, &gids);
                 if let (Some(side1), Some(side2)) = (side1, side2)
                     && let Some(old) = kerns.insert((side1, side2), value)
                     && flip
@@ -354,6 +401,7 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
         }
         per_master.push(kerns);
         has_pairs.push(any);
+        grouping_of.push(grouping);
     }
     // A master without any kerning has no kerning value, as both reference compilers read it:
     // the others' values interpolate there. The origin always has one.
@@ -363,6 +411,7 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
         Some(v) if kept.len() < per_master.len() => {
             subset = v.subset(&kept)?;
             per_master = per_master.into_iter().enumerate().filter(|(m, _)| kept.contains(m)).map(|(_, k)| k).collect();
+            grouping_of = grouping_of.into_iter().enumerate().filter(|(m, _)| kept.contains(m)).map(|(_, g)| g).collect();
             Some(&subset)
         }
         other => other,
@@ -387,19 +436,22 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
         return Ok(Vec::new());
     }
 
-    let mut side1_of: HashMap<&str, &KernGroup> = HashMap::new();
-    let mut side2_of: HashMap<&str, &KernGroup> = HashMap::new();
-    for (group, members) in &groups {
-        let map = match group {
-            KernGroup::Side1(_) => &mut side1_of,
-            KernGroup::Side2(_) => &mut side2_of,
-        };
-        for member in members {
-            map.insert(member.as_str(), group);
+    let looked_up: Vec<refine::Source> = groupings.iter().map(refine::Source::new).collect();
+    let sources: Vec<&refine::Source> = grouping_of.iter().filter_map(|&g| looked_up.get(g)).collect();
+    let kerned: Vec<HashSet<KernGroup>> = per_master
+        .iter()
+        .map(|m| {
+            let sides = m.keys().flat_map(|(first, second)| [first, second]);
+            sides.filter_map(|s| if let IrSide::Group(group) = s { Some(group.clone()) } else { None }).collect()
+        })
+        .collect();
+    let refined = refine::refine(&sources, &kerned, budget)?;
+    let value_at = |master: usize, pair: &IrPair| -> f64 {
+        match (per_master.get(master), sources.get(master)) {
+            (Some(kerns), Some(source)) => lookup_kerning_value(pair, kerns, &source.side1, &source.side2),
+            _ => 0.0,
         }
-    }
-
-    let values_of = |pair: &IrPair| -> Vec<f64> { per_master.iter().map(|k| lookup_kerning_value(pair, k, &side1_of, &side2_of)).collect() };
+    };
     // ufo2ft's `quantize`: a multiple of the option's number, nearest, halves up. A value is
     // quantized after the test for the zero group pairs, as ufo2ft orders it.
     let step = f64::from(req.tags.quantization);
@@ -408,19 +460,31 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
     let mut adjustments: BTreeMap<IrPair, Vec<f64>> = BTreeMap::new();
     for key in kerns {
         if let (IrSide::Glyph(first), IrSide::Group(second_group)) = key {
-            for member in groups.get(second_group).into_iter().flatten() {
+            for member in refined.members.get(second_group).into_iter().flatten() {
                 budget.spend(masters_len)?;
                 let pair = (IrSide::Glyph(first.clone()), IrSide::Glyph(member.clone()));
-                let values = values_of(&pair).into_iter().map(quantize).collect();
+                let values = (0..masters_len).map(|m| quantize(value_at(m, &pair))).collect();
                 adjustments.insert(pair, values);
             }
         } else {
-            budget.spend(masters_len)?;
-            let values = values_of(key);
-            if matches!(key, (IrSide::Group(_), IrSide::Group(_))) && values.iter().all(|v| *v == 0.0) {
-                continue;
+            let seconds = refined.units(&key.1);
+            for a in refined.units(&key.0) {
+                for b in &seconds {
+                    budget.spend(masters_len)?;
+                    // A part that is in no kerned group of a master has no value there.
+                    let values: Vec<f64> = (0..masters_len)
+                        .map(|m| match (a.at(m), b.at(m)) {
+                            (Some(first), Some(second)) => value_at(m, &(first, second)),
+                            _ => 0.0,
+                        })
+                        .collect();
+                    let pair = (a.emit(), b.emit());
+                    if matches!(pair, (IrSide::Group(_), IrSide::Group(_))) && values.iter().all(|v| *v == 0.0) {
+                        continue;
+                    }
+                    adjustments.insert(pair, values.into_iter().map(quantize).collect());
+                }
             }
-            adjustments.insert(key.clone(), values.into_iter().map(quantize).collect());
         }
         if adjustments.len() > req.limits.rules {
             return Err(FeatureError::TooMany { what: "kerning rules", limit: req.limits.rules });
@@ -429,7 +493,7 @@ pub(crate) fn kern_pairs(req: &KernRequest, vertical: bool, budget: &mut Budget,
 
     // Groups as glyph sets; a group whose members are all left out is left out with its pairs.
     let mut sets: BTreeMap<&KernGroup, IntSet<GlyphId16>> = BTreeMap::new();
-    for (group, members) in &groups {
+    for (group, members) in &refined.classes {
         let set: IntSet<GlyphId16> = members.iter().filter_map(|m| gids.get(m.as_str()).copied()).collect();
         if !set.is_empty() {
             sets.insert(group, set);

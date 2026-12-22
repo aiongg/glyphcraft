@@ -12,10 +12,10 @@
 //! - a **brush** (`_brush.<name>`, one closed path, anchors `start` and `end`) is drawn along one
 //!   segment: the outline between the anchors stretches and bends, the rest keeps its shape.
 //!
-//! Outline resolution calls [`insert_attachments`]: the caps are fitted first, the other
+//! Outline resolution calls [`fit_layer`]: the caps are fitted first, the other
 //! attachment and corner hints of the layer are moved to the nodes they sat on, and the corners
-//! are fitted into the result. Inserted nodes are rounded to whole units, as corner components
-//! are.
+//! are fitted into the result. One that cannot be fitted is left out on its own. Inserted nodes are
+//! rounded to whole units, as corner components are.
 //!
 //! ## How a cap is fitted
 //! The cap glyph's first path is open. It is placed in the cap glyph's own frame, with its
@@ -52,10 +52,12 @@
 //! the brush outline before `start` and after `end` does not stretch: it moves rigidly with the
 //! host's direction at that end. Fitting order: caps, then segment components, then brushes.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use glyphcraft_geom::{Affine, CubicBez, ParamCurve, ParamCurveNearest, Point, QuadBez, Shape as _, Vec2};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
-use crate::corner::{CORNER_HINT, CornerAlignment};
+use crate::corner::{ADDED_NODE_COST, CORNER_HINT, CornerAlignment, reading_cost};
 use crate::{Family, Font, Glyph, Hint, Layer, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};
 
 /// The hint type of a cap component.
@@ -77,7 +79,8 @@ const SAMPLES_PER_PIECE: usize = 64;
 /// Largest cap scale, in either direction, as a factor (100 is 10,000 %), stored or computed by
 /// Fit.
 pub const MAX_CAP_SCALE: f64 = 100.0;
-/// Most node moves fitting the attachments of one layer may cost: each fit rebuilds its host path.
+/// Most node moves fitting the attachments of one layer may cost: each fit rebuilds its host path, and
+/// an added node counts as many moves (as for [`crate::corner::MAX_CORNER_WORK`]).
 pub const MAX_ATTACH_WORK: usize = 50_000_000;
 /// The `options` bit that turns Fit on; the low bits hold the alignment.
 pub const CAP_FIT_BIT: i64 = 8;
@@ -243,6 +246,21 @@ pub fn is_attachment(hint: &Hint) -> bool {
     matches!(hint.kind(), Some(CAP_HINT | SEGMENT_HINT | BRUSH_HINT))
 }
 
+/// What a corner, cap, segment component or brush hint uses: its kind in messages and replies
+/// (`corner`, `cap`, `segment` or `brush`) and the glyph it names. `None` for a hint of another kind
+/// and for one that names no glyph; the hint's other keys are not read.
+pub fn used_glyph(hint: &Hint) -> Option<(&'static str, &str)> {
+    let kind = match hint.kind()? {
+        CORNER_HINT => "corner",
+        CAP_HINT => "cap",
+        SEGMENT_HINT => "segment",
+        BRUSH_HINT => "brush",
+        _ => return None,
+    };
+    let name = hint.value.as_dict()?.get("name")?.as_str().filter(|n| !n.is_empty())?;
+    Some((kind, name))
+}
+
 /// Whether `name` is a cap glyph's name: `_cap.` and at least one more character.
 pub fn is_cap_name(name: &str) -> bool {
     name.len() > CAP_PREFIX.len() && name.starts_with(CAP_PREFIX)
@@ -348,30 +366,82 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
 // ── Layers ──────────────────────────────────────────────────────────────────────────────────────
 
 /// The shapes of `layer` with every attachment fitted in, then its corner components;
-/// `Ok(None)` when the layer has no attachment whose glyph exists. A cap whose glyph does not
-/// exist is left out, as a corner's is. Outline resolution calls this and, on an error, draws
-/// the layer with its corners only.
+/// `Ok(None)` when the layer has no attachment whose glyph exists, `Err` naming the first that
+/// cannot be fitted ([`fit_layer`] fits the others all the same). A cap whose glyph does not
+/// exist is left out, as a corner's is.
 pub fn insert_attachments(font: &Font, layer: &Layer) -> Result<Option<Vec<Shape>>, AttachError> {
-    if !layer.info.hints.iter().any(is_attachment) {
+    let used = |h: &Hint| is_attachment(h) && !matches!(attachment(h), Ok(Some(a)) if font.glyph(a.name()).is_none());
+    if !layer.info.hints.iter().any(used) {
         return Ok(None);
     }
+    let Some(fit) = fit_layer(font, layer)? else { return Ok(None) };
+    match fit.failed.into_iter().next() {
+        Some(f) => Err(AttachError { glyph: f.glyph, message: f.message }),
+        None => Ok(Some(fit.shapes)),
+    }
+}
+
+/// An attachment or corner component that was left out of a fitting.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Unfitted {
+    /// Its position in the layer's hints.
+    pub hint: usize,
+    /// `corner`, `cap`, `segment` or `brush`.
+    pub kind: &'static str,
+    /// The glyph the hint names; empty when it names none.
+    pub glyph: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for Unfitted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} `{}` (hint {}): {}", self.kind, self.glyph, self.hint, self.message)
+    }
+}
+
+/// What [`fit_layer`] made of a layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LayerFit {
+    /// The layer's shapes with everything that could be fitted.
+    pub shapes: Vec<Shape>,
+    /// What was left out, in the order of the hints.
+    pub failed: Vec<Unfitted>,
+}
+
+/// The attachments, then the corner components, of `layer` fitted into its paths, each on its
+/// own: one that cannot be fitted is left out and listed, and the nodes under it stay as they
+/// were. `Ok(None)` when the layer has neither a corner hint nor an attachment to fit or list,
+/// `Err` when the layer as a whole passes a work or node limit, so that nothing is fitted.
+pub fn fit_layer(font: &Font, layer: &Layer) -> Result<Option<LayerFit>, AttachError> {
     let mut indices = Vec::new();
+    let mut failed = Vec::new();
     for (i, h) in layer.info.hints.iter().enumerate() {
         match attachment(h) {
             Ok(Some(a)) if font.glyph(a.name()).is_some() => indices.push(i),
             Ok(_) => {}
-            Err(message) => return Err(AttachError { glyph: hint_name(h), message }),
+            Err(message) => {
+                let kind = used_glyph(h).map_or("attachment", |(kind, _)| kind);
+                failed.push(Unfitted { hint: i, kind, glyph: hint_name(h), message });
+            }
         }
     }
-    if indices.is_empty() {
-        return Ok(None);
-    }
-    let fitted = decompose_attachments(font, layer, &indices)?;
-    match crate::corner::insert_corners(font, &fitted) {
-        Ok(Some(shapes)) => Ok(Some(shapes)),
-        Ok(None) => Ok(Some(fitted.shapes)),
-        Err(e) => Err(AttachError { glyph: e.corner, message: e.message }),
-    }
+    let attached = !indices.is_empty();
+    let (fitted, unfitted) = fit_attachments(font, layer, &indices)?;
+    // The positions in `layer` of the hints `fitted` still holds.
+    let gone: Vec<usize> = indices.iter().copied().filter(|i| !unfitted.iter().any(|f| f.hint == *i)).collect();
+    let kept: Vec<usize> = (0..layer.info.hints.len()).filter(|i| !gone.contains(i)).collect();
+    failed.extend(unfitted);
+    let shapes = match crate::corner::fit_corners(font, &fitted) {
+        Ok(Some((shapes, corners))) => {
+            failed.extend(corners.into_iter().map(|f| Unfitted { hint: kept.get(f.hint).copied().unwrap_or(f.hint), ..f }));
+            shapes
+        }
+        Ok(None) if attached || !failed.is_empty() => fitted.shapes,
+        Ok(None) => return Ok(None),
+        Err(e) => return Err(AttachError { glyph: e.corner, message: e.message }),
+    };
+    failed.sort_by_key(|f| f.hint);
+    Ok(Some(LayerFit { shapes, failed }))
 }
 
 /// `layer` with the attachments at `indices` (positions in the layer's hints) fitted into its
@@ -379,6 +449,17 @@ pub fn insert_attachments(font: &Font, layer: &Layer) -> Result<Option<Vec<Shape
 /// The other corner and attachment hints keep pointing at the nodes they sat on; a hint on a
 /// cap's first node moves to the cap's start node, one on its second node to the cap's end node.
 pub fn decompose_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> Result<Layer, AttachError> {
+    let (out, failed) = fit_attachments(font, layer, indices)?;
+    match failed.into_iter().next() {
+        Some(f) => Err(AttachError { glyph: f.glyph, message: f.message }),
+        None => Ok(out),
+    }
+}
+
+/// [`decompose_attachments`], each attachment fitted on its own: one that cannot be fitted keeps
+/// its hint, leaves its path as it was and is listed. `Err` for an index that holds no readable
+/// attachment, and when the layer passes a work or node limit.
+fn fit_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> Result<(Layer, Vec<Unfitted>), AttachError> {
     let bad = |glyph: &str, message: String| AttachError { glyph: glyph.to_string(), message };
     let mut items: Vec<(usize, Attachment)> = Vec::new();
     for &i in indices {
@@ -397,32 +478,56 @@ pub fn decompose_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> R
     let old: Vec<(bool, usize)> = shapes.iter().map(|s| if let Shape::Path(p) = s { (p.closed, p.nodes.len()) } else { (false, 0) }).collect();
     let mut extra = Vec::new();
     let mut work = 0usize;
-    for (_, item) in &items {
-        let err = |message: String| bad(item.name(), message);
-        let glyph = font.glyph(item.name()).ok_or_else(|| err(format!("there is no such {} glyph", item.noun())))?;
+    let mut failed = Vec::new();
+    for (i, item) in &items {
         let (shape, node) = item.origin();
-        let Some(&(closed, len)) = old.get(shape) else { return Err(err(format!("there is no path at shape index {shape}"))) };
-        let (Some(Shape::Path(path)), Some(path_ids)) = (shapes.get_mut(shape), ids.get_mut(shape)) else {
-            return Err(err(format!("shape {shape} is not a path")));
+        // A fit changes its path as it goes: a copy puts it back when the attachment is left out.
+        let before = match (shapes.get(shape), ids.get(shape)) {
+            (Some(Shape::Path(p)), Some(path_ids)) => {
+                charge(&mut work, p.nodes.len()).map_err(|m| bad(item.name(), m))?;
+                Some((p.clone(), path_ids.clone()))
+            }
+            _ => None,
         };
-        if node >= len {
-            return Err(err(format!("path {shape} has {len} nodes; the {} sits on node {node}", item.noun())));
-        }
-        let target = to_model(closed, len, node);
-        match item {
-            Attachment::Cap(cap) => {
-                let geometry = CapGlyph::new(glyph, &layer.master).map_err(err)?;
-                let second = if closed { (target + 1) % len } else { target + 1 };
-                let placed = fit_cap_into(path, path_ids, &geometry, cap, (target, second), &mut work).map_err(err)?;
-                extra.extend(placed.into_iter().map(Shape::Path));
+        let added = extra.len();
+        let result = (|| -> Result<(), Stop> {
+            let glyph = font.glyph(item.name()).ok_or_else(|| format!("there is no such {} glyph", item.noun()))?;
+            charge(&mut work, reading_cost(glyph)).map_err(Stop::Layer)?;
+            let Some(&(closed, len)) = old.get(shape) else { return Err(format!("there is no path at shape index {shape}").into()) };
+            let (Some(Shape::Path(path)), Some(path_ids)) = (shapes.get_mut(shape), ids.get_mut(shape)) else {
+                return Err(format!("shape {shape} is not a path").into());
+            };
+            if node >= len {
+                return Err(format!("path {shape} has {len} nodes; the {} sits on node {node}", item.noun()).into());
             }
-            Attachment::Segment(_) => {
-                let geometry = StrokeGlyph::new(glyph, &layer.master, false).map_err(err)?;
-                fit_segment_into(path, path_ids, &geometry, target, &mut work).map_err(err)?;
+            let target = to_model(closed, len, node);
+            match item {
+                Attachment::Cap(cap) => {
+                    let geometry = CapGlyph::new(glyph, &layer.master)?;
+                    let second = if closed { (target + 1) % len } else { target + 1 };
+                    let placed = fit_cap_into(path, path_ids, &geometry, cap, (target, second), &mut work)?;
+                    extra.extend(placed.into_iter().map(Shape::Path));
+                }
+                Attachment::Segment(_) => {
+                    let geometry = StrokeGlyph::new(glyph, &layer.master, false)?;
+                    fit_segment_into(path, path_ids, &geometry, target, &mut work)?;
+                }
+                Attachment::Brush(_) => {
+                    let geometry = StrokeGlyph::new(glyph, &layer.master, true)?;
+                    extra.push(Shape::Path(brush_path(path, path_ids, &geometry, target, &mut work)?));
+                }
             }
-            Attachment::Brush(_) => {
-                let geometry = StrokeGlyph::new(glyph, &layer.master, true).map_err(err)?;
-                extra.push(Shape::Path(brush_path(path, path_ids, &geometry, target, &mut work).map_err(err)?));
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {}
+            Err(Stop::Layer(message)) => return Err(bad(item.name(), message)),
+            Err(Stop::One(message)) => {
+                extra.truncate(added);
+                if let (Some((path, path_ids)), Some(Shape::Path(p)), Some(slot)) = (before, shapes.get_mut(shape), ids.get_mut(shape)) {
+                    (*p, *slot) = (path, path_ids);
+                }
+                failed.push(Unfitted { hint: *i, kind: item.noun(), glyph: item.name().to_string(), message });
             }
         }
     }
@@ -446,10 +551,10 @@ pub fn decompose_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> R
             Some(PathMap { closed: *closed, old_len: *len, new_len: p.nodes.len(), new_of_old })
         })
         .collect();
-    let removed: Vec<usize> = items.iter().map(|(i, _)| *i).collect();
+    let removed: Vec<usize> = items.iter().map(|(i, _)| *i).filter(|i| !failed.iter().any(|f| f.hint == *i)).collect();
     out.info.hints = layer.info.hints.iter().enumerate().filter(|(i, _)| !removed.contains(i)).map(|(_, h)| remap_hint(h, &maps)).collect();
     out.shapes = shapes;
-    Ok(out)
+    Ok((out, failed))
 }
 
 /// `shapes` (a layer's shapes in master `master`) with `cap` fitted onto its two nodes.
@@ -477,29 +582,55 @@ fn fit_one(font: &Font, master: &str, shapes: &[Shape], hint: Hint) -> Result<Ve
     Ok(decompose_attachments(font, &layer, &[0])?.shapes)
 }
 
-/// What [`insert_all_attachments`] did.
+/// What [`insert_all`] did.
 #[derive(Debug, Default)]
 pub struct AttachOutlines {
-    /// Layers whose attachments were fitted.
+    /// Layers whose attachments or corners were fitted.
     pub layers: usize,
-    /// Layers left as they were, each with the reason.
+    /// The hints fitted into those layers, by kind ([`used_glyph`]).
+    pub fitted: BTreeMap<&'static str, usize>,
+    /// Hints taken off those layers, and not drawn, because their glyph does not exist.
+    pub missing: usize,
+    /// What was left out, and why.
     pub failed: Vec<String>,
+    /// Brush glyphs that hold more than the one closed path drawn.
+    pub notes: Vec<String>,
 }
 
-/// `font` with the attachments and corner components of every layer that has attachments
-/// fitted into its paths and those hints removed, as the compile reads a source. A layer that
-/// cannot be fitted is left as it was and listed in [`AttachOutlines::failed`]; its corners are
-/// then fitted by [`crate::corner::insert_all_corner_components`].
-pub fn insert_all_attachments(font: &Font) -> (Font, AttachOutlines) {
+/// An attachment as the layers of one glyph share it: kind, glyph and `origin`.
+type Shared = (&'static str, String, String);
+
+/// Most times the layers of a glyph are fitted again because leaving one attachment out made
+/// another fail.
+const MAX_MASTER_ROUNDS: usize = 4;
+
+/// `font` with the attachments and corner components of every layer (not the backgrounds)
+/// fitted into its paths and those hints removed, as the compile reads a source. One that cannot
+/// be fitted on one layer is left out on every layer that interpolates with it (the master and
+/// intermediate layers, and the alternate layers of the same axis rules), so the masters stay
+/// compatible; its nodes stay as they were. A layer that passes a work or node limit is left as
+/// it was with its hints, and so are the layers that interpolate with it.
+pub fn insert_all(font: &Font) -> (Font, AttachOutlines) {
     let mut report = AttachOutlines::default();
+    let mut brushes: BTreeSet<String> = BTreeSet::new();
     let mut changes: Vec<(usize, usize, Vec<Shape>)> = Vec::new();
     for (gi, glyph) in font.glyphs.iter().enumerate() {
-        for (li, layer) in glyph.layers.iter().enumerate() {
-            match insert_attachments(font, layer) {
-                Ok(Some(shapes)) => changes.push((gi, li, shapes)),
-                Ok(None) => {}
-                Err(e) => report.failed.push(format!("glyph `{}` layer `{}`: {e}", glyph.name, layer.info.name.as_deref().unwrap_or(&layer.id))),
+        if !has_fitted_hints(glyph) {
+            continue;
+        }
+        for layer in &glyph.layers {
+            for (kind, name) in layer.info.hints.iter().filter_map(used_glyph) {
+                if kind == "brush" {
+                    brushes.insert(name.to_string());
+                }
             }
+        }
+        fit_glyph(font, glyph, gi, &mut changes, &mut report);
+    }
+    for name in brushes {
+        let extra = font.glyph(&name).is_some_and(|g| g.layers.iter().any(|l| l.is_master_layer() && l.shapes.len() > 1));
+        if extra {
+            report.notes.push(format!("the brush glyph `{name}` holds more than one shape: its first closed path is drawn, the rest is ignored"));
         }
     }
     if changes.is_empty() {
@@ -516,6 +647,140 @@ pub fn insert_all_attachments(font: &Font) -> (Font, AttachOutlines) {
         }
     }
     (out, report)
+}
+
+fn has_fitted_hints(glyph: &Glyph) -> bool {
+    glyph.layers.iter().any(|l| l.info.hints.iter().any(|h| is_attachment(h) || h.kind() == Some(CORNER_HINT)))
+}
+
+/// The layers of `glyph` whose outlines [`insert_all`] changes, each as its index in the glyph's
+/// layers with the shapes it gets.
+pub fn fitted_glyph(font: &Font, glyph: &Glyph) -> Vec<(usize, Vec<Shape>)> {
+    let mut changes = Vec::new();
+    if has_fitted_hints(glyph) {
+        fit_glyph(font, glyph, 0, &mut changes, &mut AttachOutlines::default());
+    }
+    changes.into_iter().map(|(_, layer, shapes)| (layer, shapes)).collect()
+}
+
+/// [`insert_all`] for `glyph` (number `gi`), one group of interpolating layers at a time.
+fn fit_glyph(font: &Font, glyph: &Glyph, gi: usize, changes: &mut Vec<(usize, usize, Vec<Shape>)>, report: &mut AttachOutlines) {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (li, layer) in glyph.layers.iter().enumerate() {
+        // Backups, colour layers and the like interpolate with nothing.
+        let interpolates = |l: &Layer| (l.is_master_layer() || !l.info.attrs.is_empty()) && crate::pinned::is_outline_layer(l);
+        let found = groups.iter().position(|g| {
+            let first = g.first().and_then(|&i| glyph.layers.get(i));
+            interpolates(layer) && first.is_some_and(|l| interpolates(l) && l.info.attrs.axis_rules == layer.info.attrs.axis_rules)
+        });
+        match found.and_then(|i| groups.get_mut(i)) {
+            Some(g) => g.push(li),
+            None => groups.push(vec![li]),
+        }
+    }
+    for group in groups {
+        fit_group(font, glyph, gi, &group, changes, report);
+    }
+}
+
+/// The corner or attachment `hint` places: its kind, its glyph and `origin` as stored (the index of
+/// the host shape in the layer's shapes, and the node in file order, a closed path's start node last).
+pub fn hint_origin(hint: &Hint) -> Option<(&'static str, &str, usize, usize)> {
+    let (kind, name) = used_glyph(hint)?;
+    let origin = hint.value.as_dict()?.get("origin").and_then(numbers)?;
+    let index = |v: &f64| (v.is_finite() && *v >= 0.0 && v.fract() == 0.0 && *v <= f64::from(u32::MAX)).then_some(*v as usize);
+    Some((kind, name, index(origin.first()?)?, index(origin.get(1)?)?))
+}
+
+/// [`insert_all`] for the layers of `glyph` (number `gi`) that interpolate with one another.
+fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &mut Vec<(usize, usize, Vec<Shape>)>, report: &mut AttachOutlines) {
+    let label = |l: &Layer| l.info.name.clone().unwrap_or_else(|| l.id.clone());
+    let shared = |h: &Hint| {
+        let (kind, name) = used_glyph(h)?;
+        let origin = h.value.as_dict()?.get("origin").and_then(numbers)?;
+        Some((kind, name.to_string(), format!("{origin:?}")))
+    };
+    let mut left_out: BTreeSet<Shared> = BTreeSet::new();
+    for _ in 0..MAX_MASTER_ROUNDS {
+        let mut fitted = Vec::new();
+        let mut found: Vec<String> = Vec::new();
+        let mut kinds: Vec<&'static str> = Vec::new();
+        let mut missing = 0;
+        let before = left_out.len();
+        for &li in group {
+            let Some(layer) = glyph.layers.get(li) else { continue };
+            // The layer without what is left out, and where each of its hints sits in the layer.
+            let (positions, hints): (Vec<usize>, Vec<&Hint>) =
+                layer.info.hints.iter().enumerate().filter(|(_, h)| shared(h).is_none_or(|key| !left_out.contains(&key))).unzip();
+            let mut trimmed = layer.clone();
+            trimmed.info.hints = hints.into_iter().cloned().collect();
+            match fit_layer(font, &trimmed) {
+                Ok(Some(fit)) => {
+                    for (i, (kind, name)) in trimmed.info.hints.iter().enumerate().filter_map(|(i, h)| Some((i, used_glyph(h)?))) {
+                        if font.glyph(name).is_none() {
+                            missing += 1;
+                        } else if !fit.failed.iter().any(|f| f.hint == i) {
+                            kinds.push(kind);
+                        }
+                    }
+                    for f in fit.failed {
+                        left_out.extend(trimmed.info.hints.get(f.hint).and_then(shared));
+                        let f = Unfitted { hint: positions.get(f.hint).copied().unwrap_or(f.hint), ..f };
+                        found.push(format!(
+                            "glyph `{}` layer `{}`: {f}; it is left out of every layer that interpolates with this one",
+                            glyph.name,
+                            label(layer)
+                        ));
+                    }
+                    fitted.push((gi, li, fit.shapes));
+                }
+                // Everything it had is left out: its hints go all the same.
+                Ok(None) if trimmed.info.hints.len() < layer.info.hints.len() => {
+                    missing += trimmed.info.hints.iter().filter_map(used_glyph).filter(|(_, name)| font.glyph(name).is_none()).count();
+                    fitted.push((gi, li, trimmed.shapes));
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    report.failed.push(format!(
+                        "glyph `{}` layer `{}`: nothing was fitted on the glyph's masters, so their paths were written without attachments: {e}",
+                        glyph.name,
+                        label(layer)
+                    ));
+                    return;
+                }
+            }
+        }
+        found.retain(|m| !report.failed.contains(m));
+        report.failed.append(&mut found);
+        // Every failure is now left out of every layer, unless this round found a new one.
+        if left_out.len() == before {
+            changes.append(&mut fitted);
+            for kind in kinds {
+                *report.fitted.entry(kind).or_default() += 1;
+            }
+            report.missing += missing;
+            return;
+        }
+    }
+    report.failed.push(format!("glyph `{}`: leaving attachments out keeps making others fail, so none was fitted", glyph.name));
+}
+
+/// Why one fit stopped: this attachment cannot be fitted, or the layer passes a limit.
+enum Stop {
+    One(String),
+    Layer(String),
+}
+
+impl From<String> for Stop {
+    fn from(message: String) -> Self {
+        Stop::One(message)
+    }
+}
+
+impl From<&str> for Stop {
+    fn from(message: &str) -> Self {
+        Stop::One(message.to_string())
+    }
 }
 
 /// The name a hint gives, for messages.
@@ -774,7 +1039,7 @@ fn fit_cap_into(
     hint: &CapHint,
     pair: (usize, usize),
     work: &mut usize,
-) -> Result<Vec<Path>, String> {
+) -> Result<Vec<Path>, Stop> {
     let len = path.nodes.len();
     let a = ids.iter().position(|i| *i == Some(pair.0)).ok_or("the cap's first node is no longer on the path")?;
     let b = if path.closed { (a + 1) % len } else { a + 1 };
@@ -798,12 +1063,10 @@ fn fit_cap_into(
     let (Some(start), Some(end)) = (placed.first().cloned(), placed.last().cloned()) else { return Err("the cap glyph's path is empty".into()) };
     let middle = placed.get(1..placed.len() - 1).unwrap_or_default();
     let added = placed.len();
-    *work = work.saturating_add(len).saturating_add(added);
-    if *work > MAX_ATTACH_WORK {
-        return Err("the layer's caps would take too much work to fit".into());
-    }
+    let others: usize = cap.others.iter().map(|p| p.nodes.len()).sum();
+    charge(work, len.saturating_add(added.saturating_add(others).saturating_mul(ADDED_NODE_COST))).map_err(Stop::Layer)?;
     if len.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
-        return Err(format!("the path with its caps has more than {MAX_OUTLINE_ELEMENTS} nodes"));
+        return Err(Stop::Layer(format!("the path with its caps has more than {MAX_OUTLINE_ELEMENTS} nodes")));
     }
     let (s, e) = (start.point(), end.point());
     let first_kind = n1.kind;
@@ -865,11 +1128,7 @@ fn fit_cap_into(
         if !placed.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
             return Err("a path of the cap glyph lies beyond the coordinate limit".into());
         }
-        *work = work.saturating_add(placed.nodes.len());
         others.push(placed);
-    }
-    if *work > MAX_ATTACH_WORK {
-        return Err("the layer's caps would take too much work to fit".into());
     }
     Ok(others)
 }
@@ -892,7 +1151,9 @@ impl StrokeGlyph {
         let layer = glyph.layer(master).ok_or_else(|| format!("the {noun} glyph has no layer for master `{master}`"))?;
         let anchor = |name: &str| layer.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y));
         let paths: Vec<&Path> = layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect();
-        let path = *paths.first().ok_or_else(|| format!("the {noun} glyph has no paths"))?;
+        // A brush is its first closed path; a segment component its first path.
+        let drawn = if brush { paths.iter().find(|p| p.closed).or_else(|| paths.first()) } else { paths.first() };
+        let path = *drawn.ok_or_else(|| format!("the {noun} glyph has no paths"))?;
         if path.nodes.len() > MAX_OUTLINE_ELEMENTS {
             return Err(format!("the {noun} glyph's path has {} nodes, more than {MAX_OUTLINE_ELEMENTS}", path.nodes.len()));
         }
@@ -901,11 +1162,7 @@ impl StrokeGlyph {
         }
         let (start, end) = if brush {
             if !path.closed {
-                return Err("the brush glyph's first path is open; a brush is drawn with one closed path".into());
-            }
-            let closed = paths.iter().filter(|p| p.closed).count();
-            if closed > 1 {
-                return Err(format!("the brush glyph has {closed} closed paths; a brush is drawn with one, so merge them with Remove Overlap"));
+                return Err("the brush glyph has no closed path; a brush is drawn with one".into());
             }
             (anchor("start").unwrap_or(Point::ZERO), anchor("end").unwrap_or(Point::new(layer.width, 0.0)))
         } else {
@@ -1104,7 +1361,7 @@ fn host_segment(path: &Path, ids: &[Option<usize>], end: usize, noun: &str) -> R
     Ok((a, b, HostCurve::new(&pts, end_node.kind == NodeKind::Curve)?))
 }
 
-/// Adds the cost of moving `nodes` nodes to `work`; refuses past [`MAX_ATTACH_WORK`].
+/// Adds the cost of `nodes` node moves to `work`; refuses past [`MAX_ATTACH_WORK`].
 fn charge(work: &mut usize, nodes: usize) -> Result<(), String> {
     *work = work.saturating_add(nodes);
     if *work > MAX_ATTACH_WORK {
@@ -1127,14 +1384,14 @@ fn moved(node: &Node, p: Point) -> Result<Node, String> {
 /// which follow the nodes) with the segment glyph's path, bent along it. The glyph's end nodes
 /// take the places of the segment's end nodes, which keep their kind on the start side and
 /// take the glyph's on the end side.
-fn fit_segment_into(path: &mut Path, ids: &mut Vec<Option<usize>>, glyph: &StrokeGlyph, end: usize, work: &mut usize) -> Result<(), String> {
+fn fit_segment_into(path: &mut Path, ids: &mut Vec<Option<usize>>, glyph: &StrokeGlyph, end: usize, work: &mut usize) -> Result<(), Stop> {
     let (a, b, host) = host_segment(path, ids, end, "segment component")?;
     let len = path.nodes.len();
     let added = glyph.path.nodes.len();
-    charge(work, len.saturating_add(added))?;
+    charge(work, len.saturating_add(added.saturating_mul(ADDED_NODE_COST))).map_err(Stop::Layer)?;
     let removed = if b > a { b - a + 1 } else { len - a + b + 1 };
     if (len - removed).saturating_add(added) > MAX_OUTLINE_ELEMENTS {
-        return Err(format!("the path with its segment components has more than {MAX_OUTLINE_ELEMENTS} nodes"));
+        return Err(Stop::Layer(format!("the path with its segment components has more than {MAX_OUTLINE_ELEMENTS} nodes")));
     }
     let mut bent = Vec::with_capacity(added);
     for n in &glyph.path.nodes {
@@ -1172,9 +1429,9 @@ fn fit_segment_into(path: &mut Path, ids: &mut Vec<Option<usize>>, glyph: &Strok
 
 /// The brush's closed outline drawn along the segment of `path` that ends at original model node
 /// `end`; the path itself does not change.
-fn brush_path(path: &Path, ids: &[Option<usize>], glyph: &StrokeGlyph, end: usize, work: &mut usize) -> Result<Path, String> {
+fn brush_path(path: &Path, ids: &[Option<usize>], glyph: &StrokeGlyph, end: usize, work: &mut usize) -> Result<Path, Stop> {
     let (_, _, host) = host_segment(path, ids, end, "brush")?;
-    charge(work, glyph.path.nodes.len())?;
+    charge(work, glyph.path.nodes.len().saturating_mul(ADDED_NODE_COST)).map_err(Stop::Layer)?;
     let mut out = glyph.path.clone();
     let mut nodes = Vec::with_capacity(glyph.path.nodes.len());
     for n in &glyph.path.nodes {

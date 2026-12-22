@@ -12,7 +12,7 @@ use glyphcraft_textlayout::{Charmap, KerningMode, Layout, Text, kerning_master};
 use glyphcraft_tools::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use super::edit_view_layout::{chosen_master, item_layer, lay_out_tab};
+use super::edit_view_layout::{apply_layers, chosen_master, item_layer, lay_out_tab};
 use super::text::tab;
 use super::*;
 use crate::params::Params;
@@ -175,7 +175,7 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Key::Char(_) | Key::Space if m.cmd || m.ctrl => handled = false,
         // Key names come in lower case, with Shift in the modifiers.
-        Key::Char(c) => type_char(&font, &mut session, if m.shift { c.to_ascii_uppercase() } else { c }).map_err(|e| p.bad(e))?,
+        Key::Char(c) => type_char(&font, &mut session, if m.shift { shifted(c) } else { c }).map_err(|e| p.bad(e))?,
         Key::Space => type_char(&font, &mut session, ' ').map_err(|e| p.bad(e))?,
         Key::Return if plain => type_char(&font, &mut session, '\n').map_err(|e| p.bad(e))?,
         Key::Backspace | Key::Delete if plain && !m.shift => session.delete(key == Key::Delete).map_err(|e| p.bad(e))?,
@@ -199,7 +199,10 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
             match shortcut_key(direction, key).and_then(|k| text_mode_command(&custom, k, m)) {
                 Some(id) => {
                     let master = chosen_master(&p, &font)?.id.clone();
-                    let params = shortcut_params(&font, &master, &session, id).map_err(|e| p.bad(e))?;
+                    // The items as the call shows them: `layers` picks the layer a key spaces or kerns in.
+                    let mut shown = session.clone();
+                    apply_layers(&p, &font, &mut shown.text)?;
+                    let params = shortcut_params(&font, &master, &shown, id).map_err(|e| p.bad(e))?;
                     let result = s.execute(id, &params)?;
                     command = Some(json!({"id": id, "params": params, "result": result}));
                 }
@@ -246,6 +249,15 @@ fn reply(session: &TextSession, handled: bool, leave: bool, command: Option<Valu
         "measurementHeight": session.measurement_height,
         "command": command,
     })
+}
+
+/// `c` as Shift types it: its upper-case letter, or `c` itself when that takes more than one character (`ß`).
+fn shifted(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(one), None) => one,
+        _ => c,
+    }
 }
 
 /// Types `c` at the cursor, in place of the selection.

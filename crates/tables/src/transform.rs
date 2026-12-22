@@ -18,12 +18,14 @@
 //! | `gvar` | every delta |
 //! | `GPOS` | value record placements and advances, anchors |
 //! | `GDEF`, `BASE` | caret and baseline coordinates |
+//! | `VARC` | translations, centres and their deltas; the variation store is built again |
+//! | `MATH` | every value record, minimum height, connector length and variant advance ([`math`]) |
 //! | item variation stores (`GDEF`, `BASE`, `HVAR`, `VVAR`, `MVAR`) | every delta |
 //! | `cvt `, `cvar` | every value and delta (not in the oracle; see the row's notes) |
 //!
 //! Instructions are kept. Values round as fontTools' `otRound` rounds (halves up). Tables in
-//! font units this port does not handle yet (`MATH`, `COLR`, the Apple layout tables) are kept
-//! as they are with a warning.
+//! font units this port does not handle yet (a `COLR` that varies, `SVG `, the Apple and Graphite tables)
+//! are kept as they are with a warning.
 //!
 //! A matrix transform follows rotatefont: the named parts are applied in the order scale,
 //! slant, rotate (clockwise), translate; a matrix `[a, b, c, d, e, f]` maps (x, y) to
@@ -53,13 +55,15 @@
 
 mod cff;
 mod cff_matrix;
+mod colr;
 mod fixed;
 mod glyf;
 mod glyph_table;
 mod gvar_matrix;
 mod layout;
+mod math;
 pub(crate) mod post;
-mod tuples;
+pub(crate) mod tuples;
 
 #[cfg(test)]
 #[path = "transform/gvar_matrix_tests.rs"]
@@ -331,6 +335,12 @@ fn inverse(p: Linear) -> Option<Linear> {
 
 pub(crate) const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
+/// Tables with values in font units that new units per em leave as they are. An `SVG ` document
+/// draws on the em of `head`; `JSTF` holds GPOS lookups of its own; `COLR` is left only when it
+/// varies ([`colr`]).
+const UNSCALED: [Tag; 13] =
+    [*b"COLR", *b"SVG ", *b"JSTF", *b"PCLT", *b"kerx", *b"trak", *b"ankr", *b"opbd", *b"lcar", *b"bsln", *b"just", *b"Silf", *b"Glat"];
+
 /// Each glyph's exact CFF bounds once scaled.
 type CffBounds = Option<Vec<Option<[f64; 4]>>>;
 
@@ -409,7 +419,7 @@ impl Work {
                 Shape::Composite(c) => {
                     for comp in c.components.iter_mut() {
                         let child = matrix_of(usize::from(comp.glyph));
-                        if own == IDENTITY && child == IDENTITY {
+                        if !rewrites_component(own, child) {
                             continue;
                         }
                         let child_inverse = inverse(linear(child)).ok_or_else(|| TablesError::BadOptions("the matrix cannot be inverted".into()))?;
@@ -483,7 +493,7 @@ impl Work {
                 *t = gvar_matrix::transform_gvar(t, &deltas)?;
                 Ok(())
             })?;
-            let factors: Vec<Option<f64>> = deltas.iter().filter(|d| d.linear.is_some()).map(|d| d.advance_factor).collect();
+            let factors: Vec<Option<f64>> = deltas.iter().filter(|d| d.selected).map(|d| d.advance_factor).collect();
             let every = factors.len() == deltas.len();
             self.follow_hvar(m, &factors, every, "HVAR is dropped: the advance width variations follow the gvar phantom points", report)?;
         }
@@ -496,6 +506,7 @@ impl Work {
         for (gid, glyph) in self.glyphs.iter().enumerate() {
             let own = glyph_matrix(o, m, gid);
             let lin = own.map(linear);
+            let mut follows = own.is_some();
             let (mut coords, ends, maps, simple) = match &glyph.shape {
                 Shape::Empty => (Vec::new(), Vec::new(), Vec::new(), false),
                 Shape::Simple(s) => {
@@ -517,7 +528,15 @@ impl Work {
                         .iter()
                         .map(|comp| {
                             let l = lin.unwrap_or([1.0, 0.0, 0.0, 1.0]);
-                            if comp.flags & SCALED_COMPONENT_OFFSET != 0 { mul(l, comp.matrix) } else { l }
+                            // The offset of a rewritten component is written unscaled, and its
+                            // deltas with it, even when only the component's glyph changes.
+                            let child = glyph_matrix(o, m, usize::from(comp.glyph)).unwrap_or(IDENTITY);
+                            if comp.flags & SCALED_COMPONENT_OFFSET != 0 && rewrites_component(own.unwrap_or(IDENTITY), child) {
+                                follows = true;
+                                mul(l, comp.matrix)
+                            } else {
+                                l
+                            }
                         })
                         .collect();
                     (coords, (0..c.components.len()).collect(), maps, false)
@@ -533,7 +552,8 @@ impl Work {
                 coords,
                 ends,
                 densify: simple && own.is_some_and(|own| own[1] != 0.0 || own[2] != 0.0),
-                linear: own.map(|_| maps),
+                linear: follows.then_some(maps),
+                selected: own.is_some(),
                 advance_factor,
             });
         }
@@ -586,8 +606,9 @@ impl Work {
             };
             widths.push(width);
         }
-        let em_factor = o.scale_em.then(|| ot_round(f64::from(self.upem) * m[0].abs()) / f64::from(self.upem));
-        let job = cff_matrix::MatrixJob { matrix: m, glyphs: &matrices, widths: &widths, em_factor };
+        let em = o.scale_em.then(|| ot_round(f64::from(self.upem) * m[0].abs()));
+        let em = em.map(|target| (target / f64::from(self.upem), target.clamp(0.0, f64::from(u16::MAX)) as u16));
+        let job = cff_matrix::MatrixJob { matrix: m, glyphs: &matrices, widths: &widths, em };
         let out = cff_matrix::apply_matrix(&data, cff2, &job)?;
         self.font.insert(tag, out.table);
         for (gid, (own, width)) in matrices.iter().zip(&widths).enumerate() {
@@ -716,6 +737,10 @@ impl Work {
             *t = layout::scale_base(t, s)?;
             Ok(())
         })?;
+        patch(font, *b"MATH", &mut |t| {
+            *t = math::scale_math(t, s)?;
+            Ok(())
+        })?;
         patch(font, *b"HVAR", &mut |t| {
             *t = layout::scale_hvar(t, s)?;
             Ok(())
@@ -728,9 +753,18 @@ impl Work {
             *t = layout::scale_mvar(t, s)?;
             Ok(())
         })?;
-        let unscaled: Vec<String> = [*b"MATH", *b"COLR", *b"VARC", *b"kerx", *b"trak", *b"ankr", *b"opbd", *b"lcar", *b"Silf", *b"Glat"]
+        patch(font, *b"VARC", &mut |t| {
+            *t = crate::subset::varc::scale_upem(t, &|v| s.i32(v))?;
+            Ok(())
+        })?;
+        let mut colours_vary = false;
+        patch(font, *b"COLR", &mut |t| {
+            colours_vary = !colr::scale_colr(t, s)?;
+            Ok(())
+        })?;
+        let unscaled: Vec<String> = UNSCALED
             .into_iter()
-            .filter(|t| font.get(*t).is_some())
+            .filter(|t| font.get(*t).is_some() && (*t != *b"COLR" || colours_vary))
             .map(|t| crate::sfnt::tag_str(t).trim_end().to_string())
             .collect();
         if !unscaled.is_empty() {
@@ -739,7 +773,7 @@ impl Work {
         if let Some((cff2, bounds)) = &mut self.cff {
             let tag = if *cff2 { *b"CFF2" } else { *b"CFF " };
             let data = font.get(tag).ok_or_else(|| TablesError::MissingTable(crate::sfnt::tag_str(tag).trim_end().to_string()))?;
-            let scaled = cff::scale_upem(data, *cff2, s.factor)?;
+            let scaled = cff::scale_upem(data, *cff2, s.factor, target)?;
             font.insert(tag, scaled.table);
             *bounds = Some(scaled.bounds);
             report.warnings.extend(scaled.warnings);
@@ -847,6 +881,12 @@ fn glyph_matrix(o: &TransformOptions, m: [f64; 6], gid: usize) -> Option<[f64; 6
         None => Some(m),
         Some(table) => table.get(&g).map(|s| [m[0], m[1], m[2], m[3], s.offset.0, s.offset.1]),
     }
+}
+
+/// Whether the matrix `own` of a composite and `child` of a component's glyph give the component
+/// another transform or offset.
+fn rewrites_component(own: [f64; 6], child: [f64; 6]) -> bool {
+    own != IDENTITY || child != IDENTITY
 }
 
 /// The advance width the glyph table gives glyph `gid`.

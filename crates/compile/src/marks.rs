@@ -12,70 +12,125 @@
 //! - Classes: worked out from the categories and anchors for the reference's format; for a UFO,
 //!   the stated `public.openTypeCategories` (`glyphcraft_model::ufo_classes::stated`), those the
 //!   reader left off the glyphs included.
+//! - A variable font: each glyph's anchors on every master it has a layer for, and at the
+//!   locations of intermediate layers ([`crate::marks_located`]).
 //! - Which features: the feature-writer setting (as for the kerning), less the features the code
 //!   declares without an `# Automatic Code` marker (`implicit.markerMissing`).
 
 use std::collections::HashMap;
 
 use glyphcraft_components::propagate::{EffectiveAnchor, effective_anchors_for_master_with};
-use glyphcraft_features::FEATURE_WRITERS_KEY;
 use glyphcraft_features::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkTags, MasterAnchors, mark_tags};
+use glyphcraft_features::{AnchorSource, FEATURE_WRITERS_KEY, FeatureError, MasterValues};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, ORIGIN_ANCHOR, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
+use glyphcraft_model::{Font, ORIGIN_ANCHOR, Params, Resolved, ResolvedGlyph, is_ufo_family, ufo_classes};
 
 use crate::components_opt::{Scope, listed_filter, reaches};
-use crate::layout::OtherMaster;
+use crate::layout::{OtherMaster, VariableLayout};
+use crate::marks_located::{Located, located};
 
 /// The ufo2ft filter that propagates anchors, as [`listed_filter`] spells it.
 const PROPAGATE_FILTER: &str = "propagateAnchors";
 /// Anchors passed on from components, by glyph.
 type Propagated = HashMap<String, Vec<EffectiveAnchor>>;
 
-/// The mark writer's input for `resolved`'s master and each of `others` (a variable font's other
-/// masters), whose anchors each glyph carries beside the first master's.
+/// The token and predicate values of `master`, with the anchors the mark writer reads: those
+/// passed on from components, unless the source's settings say not to ([`anchor_scopes`], by the
+/// font's own parameters).
+pub fn token_values<'a>(font: &'a Font, data: &'a GlyphData, master: &str) -> Result<MasterValues<'a>, FeatureError> {
+    Ok(MasterValues::new(font, data, master)?.with_anchors(token_anchors(font, data, &font.info.params)))
+}
+
+/// The propagated anchors tokens read, by master, for an export with the parameters `params`.
+pub(crate) fn token_anchors<'a>(font: &'a Font, data: &'a GlyphData, params: &Params) -> AnchorSource<'a> {
+    let ufo = is_ufo_family(font.source.format);
+    let disabled = crate::export_params::automatic_disabled(params);
+    Box::new(move |master: &str| {
+        let scopes = anchor_scopes(Some(font), ufo, master, disabled);
+        let passed = propagated(Some(font), Some(data), master, &scopes, &mut Vec::new()).unwrap_or_default();
+        passed
+            .into_iter()
+            .filter(|(glyph, _)| reaches(&scopes, glyph))
+            .map(|(glyph, list)| (glyph, list.into_iter().map(|a| (a.name, a.x, a.y)).collect()))
+            .collect()
+    })
+}
+
+/// The glyphs anchors are passed on to: for a UFO source those the `propagateAnchors` entries of
+/// its filter list reach, else every glyph unless automatic behaviour is off.
+fn anchor_scopes(font: Option<&Font>, ufo: bool, master: &str, automatic_disabled: bool) -> Vec<Scope> {
+    match font {
+        Some(font) if ufo => listed_filter(font, master, PROPAGATE_FILTER),
+        _ if automatic_disabled => Vec::new(),
+        _ => vec![Scope::All],
+    }
+}
+
+/// The mark writer's input for `resolved`'s master and, in a `variable` font, the other masters
+/// and the locations of intermediate layers, whose anchors each glyph carries beside the first
+/// master's. `sources` gives the source name of each renamed glyph of `order`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn input(
     font: Option<&Font>,
     data: Option<&GlyphData>,
     resolved: &Resolved,
     order: &[ResolvedGlyph],
+    sources: &HashMap<&str, &str>,
     language_systems: Vec<(String, String)>,
-    others: &[OtherMaster],
+    variable: Option<&VariableLayout>,
     warnings: &mut Vec<String>,
 ) -> MarkInput {
     let ufo = is_ufo_family(resolved.format);
-    let scopes = match font {
-        Some(font) if ufo => listed_filter(font, &resolved.master, PROPAGATE_FILTER),
-        _ if crate::export_params::automatic_disabled(&resolved.params) => Vec::new(),
-        _ => vec![Scope::All],
-    };
+    let scopes = anchor_scopes(font, ufo, &resolved.master, crate::export_params::automatic_disabled(&resolved.params));
     let first = propagated(font, data, &resolved.master, &scopes, warnings);
     // The other masters' warnings repeat the first master's.
     let others: Vec<(&OtherMaster, Option<Propagated>)> =
-        others.iter().map(|o| (o, propagated(font, data, o.id, &scopes, &mut Vec::new()))).collect();
+        variable.iter().flat_map(|v| &v.masters).map(|o| (o, propagated(font, data, o.id, &scopes, &mut Vec::new()))).collect();
+    let source_name = |g: &ResolvedGlyph| -> String { sources.get(g.name.as_str()).map_or_else(|| g.name.clone(), |n| (*n).to_string()) };
+    let names: Vec<String> = order.iter().map(source_name).collect();
+    let passes = |name: &str| reaches(&scopes, name) && first.as_ref().is_some_and(|map| map.contains_key(name));
+    let at_layers: Located = match (font, variable) {
+        (Some(font), Some(v)) => {
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            located(font, data, v, &names, passes, warnings)
+        }
+        _ => Located::new(),
+    };
     let stated = match font {
         Some(font) if ufo => GlyphData::new()
             .map(|data| ufo_classes::stated(font, &resolved.master, &ufo_classes::rule_classes(font, &resolved.master, &data)))
             .unwrap_or_default(),
         _ => HashMap::new(),
     };
-    let anchors_of = |g: &ResolvedGlyph, map: Option<&Propagated>| -> Vec<MarkAnchor> {
-        match map.filter(|_| reaches(&scopes, &g.name)).and_then(|map| map.get(&g.name)) {
-            Some(list) => {
-                let anchors = list.iter().map(|a| MarkAnchor { name: a.name.clone(), x: a.x, y: a.y }).collect();
-                if ufo { anchors } else { origin_adjusted(anchors) }
-            }
+    let placed = |list: &[EffectiveAnchor], passed: bool| -> Vec<MarkAnchor> {
+        let anchors = list.iter().map(|a| MarkAnchor { name: a.name.clone(), x: a.x, y: a.y }).collect();
+        if passed && !ufo { origin_adjusted(anchors) } else { anchors }
+    };
+    let anchors_of = |g: &ResolvedGlyph, name: &str, map: Option<&Propagated>| -> Vec<MarkAnchor> {
+        match map.filter(|_| reaches(&scopes, name)).and_then(|map| map.get(name)) {
+            Some(list) => placed(list, true),
             None => g.anchors.iter().map(|(name, p)| MarkAnchor { name: name.clone(), x: p.x, y: p.y }).collect(),
         }
     };
     let glyphs = order
         .iter()
-        .map(|g| {
-            let mut anchors = vec![MasterAnchors { master: resolved.master.clone(), anchors: anchors_of(g, first.as_ref()) }];
+        .zip(&names)
+        .map(|(g, name)| {
+            let mut anchors = vec![MasterAnchors { master: resolved.master.clone(), anchors: anchors_of(g, name, first.as_ref()) }];
             for (other, map) in &others {
-                let own = other.glyphs.get(g.name.as_str()).copied().unwrap_or(g);
-                anchors.push(MasterAnchors { master: other.id.to_string(), anchors: anchors_of(own, map.as_ref()) });
+                // Only the masters the glyph varies with, as for its outline.
+                if let Some(own) = other.glyphs.get(g.name.as_str())
+                    && variable.is_none_or(|v| is_source(v, name, &resolved.master, other.id))
+                {
+                    anchors.push(MasterAnchors { master: other.id.to_string(), anchors: anchors_of(own, name, map.as_ref()) });
+                }
             }
-            let opentype_category = if ufo { stated.get(&g.name).cloned() } else { None };
+            for (k, list) in at_layers.get(name).into_iter().flatten() {
+                if let Some(place) = variable.and_then(|v| v.layout.intermediate().get(*k)) {
+                    anchors.push(MasterAnchors { master: place.id.clone(), anchors: placed(list, passes(name)) });
+                }
+            }
+            let opentype_category = if ufo { stated.get(name).cloned() } else { None };
             MarkGlyph {
                 name: g.name.clone(),
                 codepoints: g.unicodes.clone(),
@@ -87,6 +142,14 @@ pub(crate) fn input(
         })
         .collect();
     MarkInput { glyphs, explicit_classes: ufo, language_systems }
+}
+
+/// Whether the glyph `name` varies with `master`: it has a layer there that takes part in the
+/// interpolation, and one for `origin`. A glyph the source does not have (the drawn `.notdef`)
+/// varies with every master.
+fn is_source(variable: &VariableLayout, name: &str, origin: &str, master: &str) -> bool {
+    let Some(sources) = variable.glyph_sources.get(name) else { return true };
+    !sources.missing_masters.iter().any(|m| m == origin) && sources.main.iter().any(|s| s.is_master && s.master == master)
 }
 
 /// The anchors of `master`'s glyphs passed on from their components, or `None` when they are not

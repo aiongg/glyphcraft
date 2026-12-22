@@ -4,7 +4,8 @@
 //! The pattern is a list of paths, given as nodes or as the paths of a glyph's layer with the same
 //! id as the layer searched, so each master can have its own pattern. It is matched point for
 //! point against the unlocked paths of every layer searched, up to translation and, with
-//! `allowFlipped`, mirroring and half turns. Closed pattern paths match whole contours; an open
+//! `allowFlipped`, mirroring and half turns, with `allowRotated`, any angle, and with
+//! `allowScaled`, a uniform scale from 0.1 to 10. Closed pattern paths match whole contours; an open
 //! pattern path matches a run of consecutive nodes inside any contour, its end nodes by position
 //! and on-curve status only. With `endpointsLoose`, the end nodes of a one-path open pattern give
 //! only the direction of the segment that leads to them and its least length.
@@ -16,6 +17,10 @@
 //! the kind of the segment that arrives there, and an end node of the replacement that lands
 //! within the tolerance of the run's end node (always, with `endpointsLoose`) takes its position,
 //! so the contour stays joined.
+//!
+//! Every match has an `id` made of its glyph, layer and matched nodes, so it stays the same while
+//! other matches are replaced. Replace with `matches` changes only those, and refuses the whole
+//! call when an id is no longer found.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -57,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Find Outline…",
             ["Edit"],
             None,
-            "{pattern: [{closed?: bool (default true), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]}] (at most 256 paths and 1,024 nodes) | patternGlyph: name (its paths on each layer searched, from its layer with the same id; empty is none), glyph?: name | glyphs?: [names] (default: every glyph but the pattern's and the replacement's), layer?: id | layers?: [ids] (default: every master layer), allowFlipped?: bool (default false: translation only; true also finds mirrored and half-turned copies), endpointsLoose?: bool (default false; for a pattern of one open path of at least three nodes: its end nodes give only the direction and least length of the segments that lead to them), tolerance?: number (font units, 0 to 10, default 0.5), allowRotated?: false, allowScaled?: false} every place in the unlocked paths of those layers where the pattern occurs point for point: closed pattern paths match whole contours, an open pattern path a run of consecutive nodes inside a contour, its end nodes by position and on-curve status only. Matches do not overlap; at most 100,000 are listed. Replacement parameters are ignored, so a Replace request can be tried here first. A layer the pattern glyph lacks is listed in `skipped`. Past the work limit the search stops and says so in `stopped` → {matches: [{glyph, layer, paths: [{shape, start, nodes}], transform: [xx, yx, xy, yy, dx, dy], flipped: bool, error}], count, glyphs: [names], skipped: [{glyph?, layer?, reason}], stopped: string | null, text: one line per match}",
+            "{pattern: [{closed?: bool (default true), nodes: [{x, y, type?: \"line\" | \"curve\" | \"qcurve\" | \"offcurve\" (default line), smooth?: bool}]}] (at most 256 paths and 1,024 nodes) | patternGlyph: name (its paths on each layer searched, from its layer with the same id; empty is none), glyph?: name | glyphs?: [names] (default every glyph; the pattern's and the replacement's own glyphs are never searched), layer?: id | layers?: [ids] (default: every master layer), allowFlipped?: bool (default false: translation only; true also finds mirrored and half-turned copies), endpointsLoose?: bool (default false; for a pattern of one open path of at least three nodes, four with `allowRotated` or `allowScaled`: its end nodes give only the direction and least length of the segments that lead to them), tolerance?: number (font units, 0 to 10, default 0.5), allowRotated?: bool (default false: also turned by any angle), allowScaled?: bool (default false: also scaled evenly, 0.1 to 10)} every place in the unlocked paths of those layers where the pattern occurs point for point: closed pattern paths match whole contours, an open pattern path a run of consecutive nodes inside a contour, its end nodes by position and on-curve status only. Matches do not overlap; at most 100,000 are listed. Replacement parameters are ignored, so a Replace request can be tried here first. A layer the pattern glyph lacks is listed in `skipped`. Past the work limit the search stops and says so in `stopped` → {matches: [{id, glyph, layer, paths: [{shape, start, nodes}], transform: [xx, yx, xy, yy, dx, dy], flipped: bool, error}], count, glyphs: [names], skipped: [{glyph?, layer?, reason}], stopped: string | null, text: one line per match}",
             has_doc,
             find_pattern
         )
@@ -67,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace Outline…",
             ["Edit"],
             None,
-            "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`)} replace every match of path.findOutlinePattern with the replacement moved by the match's transform (and reversed when the transform mirrors). Closed patterns: the matched contours go and the replacement paths take the place of the first of them, with its attributes; an empty replacement removes the matches. A pattern of one open path: the replacement must be one open path whose end nodes are on-curve where the pattern's are; it replaces the matched run inside its contour, its first node where the run's first was, keeping the kind of the segment that arrives there; an end node that lands within the tolerance and a grid step of the run's end node (always, with endpointsLoose) takes its position. Other patterns are refused. New nodes are rounded to the grid; hints on changed paths go. Locked glyphs are skipped and listed. Nothing changes when a result would be an invalid path or too large → {glyphs: [names], replaced: count, skipped: [{glyph?, layer?, reason}], stopped: string | null}",
+            "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`), matches?: [ids from path.findOutlinePattern] (default: all)} replace the matches of path.findOutlinePattern, or only those named in `matches`, with the replacement moved, turned and scaled by the match's transform (and reversed when the transform mirrors). Closed patterns: the matched contours go and the replacement paths take the place of the first of them, with its attributes; an empty replacement removes the matches. A pattern of one open path: the replacement must be one open path whose end nodes are on-curve where the pattern's are; it replaces the matched run inside its contour, its first node where the run's first was, keeping the kind of the segment that arrives there; an end node that lands within the tolerance and a grid step of the run's end node (always, with endpointsLoose) takes its position. Other patterns are refused. New nodes are rounded to the grid; hints on changed paths go. Locked glyphs are skipped and listed. An id in `matches` that the search no longer finds refuses the call. Nothing changes when a result would be an invalid path or too large → {glyphs: [names], replaced: count, skipped: [{glyph?, layer?, reason}], stopped: string | null}",
             has_doc,
             replace_pattern
         )
@@ -221,6 +226,8 @@ struct Request {
     loose: bool,
     glyphs: Vec<String>,
     layers: Vec<String>,
+    /// The ids Replace is limited to.
+    only: Option<HashSet<String>>,
 }
 
 fn request(p: &Params, font: &Font, replacing: bool) -> Result<Request> {
@@ -231,18 +238,17 @@ fn request(p: &Params, font: &Font, replacing: bool) -> Result<Request> {
     } else {
         None
     };
-    for key in ["allowRotated", "allowScaled"] {
-        if p.bool_or(key, false)? {
-            return Err(p.bad(format!(
-                "`{key}` is not supported: matches are found up to translation, and with `allowFlipped` up to mirroring and half turns"
-            )));
-        }
-    }
     let tolerance = p.opt_f64("tolerance")?.unwrap_or(0.5);
     if !(0.0..=MAX_FIND_TOLERANCE).contains(&tolerance) {
         return Err(p.bad(format!("`tolerance` must be from 0 to {MAX_FIND_TOLERANCE}, got {tolerance}")));
     }
-    let opts = MatchOptions { tolerance, flips: p.bool_or("allowFlipped", false)?, ..MatchOptions::default() };
+    let opts = MatchOptions {
+        tolerance,
+        flips: p.bool_or("allowFlipped", false)?,
+        rotated: p.bool_or("allowRotated", false)?,
+        scaled: p.bool_or("allowScaled", false)?,
+        ..MatchOptions::default()
+    };
     let loose = p.bool_or("endpointsLoose", false)?;
     let named = match (p.opt_glyphs("glyph", font)?, p.opt_glyphs("glyphs", font)?) {
         (Some(_), Some(_)) => return Err(p.bad("give `glyph` or `glyphs`, not both")),
@@ -252,7 +258,20 @@ fn request(p: &Params, font: &Font, replacing: bool) -> Result<Request> {
     let glyphs: Vec<String> =
         named.unwrap_or_else(|| font.glyphs.iter().map(|g| g.name.clone()).collect()).into_iter().filter(|n| !own.contains(&n.as_str())).collect();
     let layers = layer_ids(p, font)?;
-    Ok(Request { pattern, replacement, opts, loose, glyphs, layers })
+    let only = if replacing { chosen(p)? } else { None };
+    Ok(Request { pattern, replacement, opts, loose, glyphs, layers, only })
+}
+
+/// The ids under `matches`.
+fn chosen(p: &Params) -> Result<Option<HashSet<String>>> {
+    let Some(ids) = p.opt_strings("matches")? else { return Ok(None) };
+    if ids.is_empty() {
+        return Err(p.bad("`matches` is empty; leave it out to replace every match"));
+    }
+    if ids.len() > MAX_MATCHES {
+        return Err(p.bad(format!("`matches` holds {} ids; at most {MAX_MATCHES} are allowed", ids.len())));
+    }
+    Ok(Some(ids.into_iter().map(str::to_string).collect()))
 }
 
 /// `layers`, or `layer`, or every master's id.
@@ -311,6 +330,10 @@ fn prepare(font: &Font, req: &Request, id: &str) -> std::result::Result<Prepared
     let loose = req.loose && !closed;
     if loose && !matches!(pattern.as_slice(), [p] if !p.closed && p.nodes.len() >= 3) {
         return Err("`endpointsLoose` needs a pattern of one open path of at least three nodes".into());
+    }
+    // Only the inner nodes are matched, and one node gives no angle or size.
+    if loose && (req.opts.rotated || req.opts.scaled) && pattern.iter().any(|p| p.nodes.len() < 4) {
+        return Err("`endpointsLoose` with `allowRotated` or `allowScaled` needs a pattern of at least four nodes".into());
     }
     let replacement = match &req.replacement {
         None => None,
@@ -483,6 +506,43 @@ struct Hit<'f> {
     found: Vec<Found>,
 }
 
+/// The id of every match of `hit`, in order: a hash of the glyph, the layer and the matched
+/// nodes, and a number that tells apart matches on identical nodes. Path and node indices are
+/// left out, so replacing one match leaves the ids of the others.
+fn match_ids(hit: &Hit) -> Vec<String> {
+    let mut seen: HashMap<u64, usize> = HashMap::new();
+    hit.found
+        .iter()
+        .map(|f| {
+            // 64-bit FNV-1a.
+            let mut hash = 0xcbf2_9ce4_8422_2325u64;
+            let mut add = |bytes: &[u8]| {
+                for &b in bytes {
+                    hash = (hash ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
+                }
+            };
+            add(hit.glyph.name.as_bytes());
+            add(&[0]);
+            add(hit.layer.id.as_bytes());
+            for run in &f.runs {
+                add(&[0]);
+                let Some(contour) = hit.outline.contours.get(run.contour) else { continue };
+                for i in 0..run.len {
+                    if let Some(node) = node_at(contour.closed, contour.nodes.len(), run.start, i).and_then(|at| contour.nodes.get(at)) {
+                        add(&node.point.x.to_bits().to_le_bytes());
+                        add(&node.point.y.to_bits().to_le_bytes());
+                        add(&[u8::from(node.kind == PKind::OffCurve)]);
+                    }
+                }
+            }
+            let nth = seen.entry(hash).or_insert(0);
+            let id = format!("{hash:016x}-{nth}");
+            *nth += 1;
+            id
+        })
+        .collect()
+}
+
 /// Searches every requested layer of every requested glyph, calling `each` for every layer with
 /// matches. Locked glyphs are skipped and listed when `skip_locked`. Returns why the search
 /// stopped early, if it did.
@@ -541,7 +601,7 @@ fn find_pattern(s: &mut Session, value: &Value) -> Result<Value> {
         if glyphs.last() != Some(name) {
             glyphs.push(name.clone());
         }
-        for f in &hit.found {
+        for (f, id) in hit.found.iter().zip(match_ids(&hit)) {
             let paths: Vec<Value> = f
                 .runs
                 .iter()
@@ -553,16 +613,23 @@ fn find_pattern(s: &mut Session, value: &Value) -> Result<Value> {
                 .iter()
                 .filter_map(|r| hit.outline.slots.get(r.contour).map(|shape| format!("path {shape} from node {} ({} nodes)", r.start, r.len)))
                 .collect();
-            let [.., dx, dy] = f.transform.as_coeffs();
-            lines.push(format!(
-                "{name} ({}): {}; offset {}, {}{}",
-                hit.layer.id,
-                where_.join(", "),
-                round2(dx),
-                round2(dy),
-                if flipped { ", flipped" } else { "" }
-            ));
+            let [a, b, c, d, dx, dy] = f.transform.as_coeffs();
+            let scale = round2((a * d - b * c).abs().sqrt());
+            // A mirrored match has no single angle to name.
+            let turn = if flipped { 0.0 } else { round2(b.atan2(a).to_degrees()) };
+            let mut line = format!("{name} ({}): {}; offset {}, {}", hit.layer.id, where_.join(", "), round2(dx), round2(dy));
+            if flipped {
+                line.push_str(", flipped");
+            }
+            if turn != 0.0 {
+                line.push_str(&format!(", turned {turn}°"));
+            }
+            if scale != 1.0 {
+                line.push_str(&format!(", scaled {scale}"));
+            }
+            lines.push(line);
             matches.push(json!({
+                "id": id,
                 "glyph": name,
                 "layer": hit.layer.id,
                 "paths": paths,
@@ -674,6 +741,8 @@ fn splice(nodes: &[Node], closed: bool, runs: &[(MatchedRun, Vec<Node>)]) -> Vec
 /// hint upkeep leaves it alone. An open pattern edits nodes inside paths that keep their indices;
 /// the session's hint upkeep finds the referenced nodes again, as after any node edit.
 fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::Result<(Layer, usize), String> {
+    // Checked before the nodes are made: many matches of a small pattern can ask for more than fit in memory.
+    let too_large = || format!("the layer would hold more than {MAX_OUTLINE_ELEMENTS} nodes");
     let layer = hit.layer;
     let replacement = hit.prep.replacement.as_deref().unwrap_or(&[]);
     let mut out = layer.clone();
@@ -698,8 +767,11 @@ fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::
                     _ => None,
                 };
                 for r in replacement {
+                    written = written.saturating_add(r.nodes.len());
+                    if written > MAX_OUTLINE_ELEMENTS {
+                        return Err(too_large());
+                    }
                     let path = placed(r, f.transform, step, like)?;
-                    written = written.saturating_add(path.nodes.len());
                     shapes.push(Shape::Path(path));
                 }
             }
@@ -714,6 +786,9 @@ fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::
         Some(moved)
     } else {
         let Some(rep) = replacement.first() else { return Err("the replacement has no path".into()) };
+        if hit.found.len().saturating_mul(rep.nodes.len()) > MAX_OUTLINE_ELEMENTS {
+            return Err(too_large());
+        }
         let mut by_contour: BTreeMap<usize, Vec<(MatchedRun, Vec<Node>)>> = BTreeMap::new();
         for f in &hit.found {
             let Some(run) = f.runs.first().copied() else { continue };
@@ -735,7 +810,7 @@ fn apply(hit: &Hit, tol: f64, step: f64, done: &mut Renumbered) -> std::result::
         _ => n,
     });
     if total > MAX_OUTLINE_ELEMENTS {
-        return Err(format!("the layer would hold more than {MAX_OUTLINE_ELEMENTS} nodes"));
+        return Err(too_large());
     }
     if let Some(map) = map
         && !layer.info.hints.is_empty()
@@ -761,7 +836,15 @@ fn replace_pattern(s: &mut Session, value: &Value) -> Result<Value> {
         let step = grid(font);
         let tol = req.opts.tolerance;
         let mut written = 0usize;
-        scan(font, &req, &preps, true, &mut out, |hit| {
+        let mut wanted = req.only.clone();
+        let stopped = scan(font, &req, &preps, true, &mut out, |mut hit| {
+            if let Some(wanted) = &mut wanted {
+                let mut ids = match_ids(&hit).into_iter();
+                hit.found.retain(|_| ids.next().is_some_and(|id| wanted.remove(&id)));
+                if hit.found.is_empty() {
+                    return Ok(());
+                }
+            }
             let name = &hit.glyph.name;
             let (layer, nodes) =
                 apply(&hit, tol, step, &mut done).map_err(|why| p.bad(format!("glyph `{name}`, layer `{}`: {why}", hit.layer.id)))?;
@@ -775,7 +858,15 @@ fn replace_pattern(s: &mut Session, value: &Value) -> Result<Value> {
             }
             changes.push((name.clone(), layer));
             Ok(())
-        })?
+        })?;
+        // The smallest, so the message does not depend on the set's order.
+        if let Some(missing) = wanted.as_ref().and_then(|w| w.iter().min()) {
+            let why = stopped.as_deref().map(|s| format!(" ({s})")).unwrap_or_default();
+            return Err(
+                p.bad(format!("`matches`: \"{}\" is not a match in an unlocked glyph searched{why}; find the matches again", quoted(missing)))
+            );
+        }
+        stopped
     };
     if !changes.is_empty() {
         s.edit("Replace Outline", |font| {

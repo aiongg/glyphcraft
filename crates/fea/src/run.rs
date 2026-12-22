@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use fea_rs::compile::Compilation;
 use fea_rs::parse::{SourceLoadError, SourceResolver};
@@ -51,6 +51,8 @@ struct Job<'a> {
     debug_lookups: bool,
     limits: Limits,
     mode: Mode,
+    /// [`crate::advice`]'s warnings, placed in the parsed tree's files.
+    advice: OnceLock<Vec<Diagnostic>>,
 }
 
 /// How far a run goes.
@@ -62,6 +64,8 @@ pub(crate) enum Mode {
     FirstPass,
     /// Everything ([`crate::compile`]).
     Build,
+    /// Parse, then look for rules that can never match ([`crate::unreachable_rules`]).
+    Unreachable,
 }
 
 /// What a run gives back.
@@ -99,10 +103,16 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let instance = req.instance.filter(|_| is_static && info.is_some());
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
-    let mut lifted = crate::lift::lift(&files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
+    let mut lifted = crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
+    if req.glyph_order.has_aliases() {
+        let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, req.glyph_order, &limits)))?;
+        lifted.replace_names(rewritten, &limits)?;
+    }
+    resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
     // refusal of its variable values to the compile.
-    let unresolved = mode == Mode::FirstPass || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
+    let unresolved =
+        matches!(mode, Mode::FirstPass | Mode::Unreachable) || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
     let resolved = if unresolved {
         Resolved::default()
     } else {
@@ -127,13 +137,24 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         debug_lookups: req.debug_lookups,
         limits,
         mode,
+        advice: OnceLock::new(),
     };
     let result = on_big_stack(|| job.run());
-    let Job { lifted, .. } = job;
+    let Job { lifted, advice, .. } = job;
+    let advice = advice.into_inner().unwrap_or_default();
     let max = limits.diagnostics.max(1);
     let placed = |found: Vec<Diagnostic>| -> Vec<Diagnostic> {
+        // Last, so that the limit drops advice before it drops an error. A file included twice
+        // is read twice and says everything once.
+        let mut advised: Vec<Diagnostic> = Vec::new();
+        for d in advice.into_iter().map(|d| lifted.place(d)) {
+            if !advised.contains(&d) {
+                advised.push(d);
+            }
+        }
         let mut found: Vec<Diagnostic> = found.into_iter().map(|d| lifted.place(d)).collect();
-        if mode != Mode::FirstPass {
+        found.append(&mut advised);
+        if matches!(mode, Mode::Validate | Mode::Build) {
             found.extend(lifted.warnings.iter().cloned());
         }
         if build {
@@ -184,6 +205,16 @@ impl Job<'_> {
         let glyph_map = GlyphMap::new(self.names.iter().map(String::as_str))
             .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
         let (tree, mut messages) = self.parse(&self.files, &glyph_map, max)?;
+        if self.mode == Mode::Unreachable {
+            let warnings = self.advise(&tree, crate::advice::unreachable(tree.root(), max));
+            return Ok(Output::Compiled(Box::new(Compiled { warnings, ..Compiled::default() })));
+        }
+        // Before validation, so that code with errors (or checked without its font) is advised too.
+        if self.mode != Mode::FirstPass {
+            let found = self.advise(&tree, crate::advice::warnings(tree.root(), max));
+            // Set once: a job runs once.
+            let _ = self.advice.set(found);
+        }
         let generated_axes = self.generated.map_or(&[][..], |g| g.axes.as_slice());
         let info = Info::new(self.variations.or(self.design), generated_axes).map_err(|d| vec![d])?;
         if let Some(info) = &info
@@ -224,6 +255,18 @@ impl Job<'_> {
         let remap = Remap::new(&tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
         let positions = Positions { rewritten: None, locate: &|pos: usize| remap.place(pos), source: &source };
         self.finish(&tree, &glyph_map, info.as_ref(), max, messages, &|set: &DiagnosticSet| convert(&tree, set, max), &positions)
+    }
+
+    /// What [`crate::advice`] found in `tree`, at its places in the files.
+    fn advise(&self, tree: &ParseTree, found: Vec<crate::advice::Found>) -> Vec<Diagnostic> {
+        let remap = Remap::new(tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
+        found
+            .into_iter()
+            .map(|(range, message)| match remap.place(range.start) {
+                Some((file, start)) => Diagnostic::at(file, start..start.saturating_add(range.len()), Severity::Warning, message),
+                None => Diagnostic::request(Severity::Warning, message),
+            })
+            .collect()
     }
 
     /// `files` parsed from the root file and checked against the limits.
@@ -273,7 +316,7 @@ impl Job<'_> {
         positions: &Positions<'_>,
     ) -> Result<Output, Vec<Diagnostic>> {
         match self.mode {
-            Mode::Validate => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
+            Mode::Validate | Mode::Unreachable => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
             Mode::FirstPass => {
                 return first_pass(tree, glyph_map, info, max, messages, convert, self.fixed.as_deref()).map(|f| Output::FirstPass(Box::new(f)));
             }
@@ -363,20 +406,24 @@ impl Job<'_> {
         if let Some(t) = &c.gpos {
             summarize(&mut features, LayoutTable::Gpos, &t.script_list, &t.feature_list);
         }
-        let set = table_keywords(tree.root());
-        let hhea = c.hhea.as_ref().map_or_else(MetricsValues::default, |h| MetricsValues {
-            caret_offset: set.contains("CaretOffset").then_some(h.caret_offset),
-            ascender: set.contains("Ascender").then_some(h.ascender.to_i16()),
-            descender: set.contains("Descender").then_some(h.descender.to_i16()),
-            line_gap: set.contains("LineGap").then_some(h.line_gap.to_i16()),
+        // fea-rs keeps the last block of each table only; the statements of all of them count.
+        let hhea = table_metrics(tree.root(), Kind::HheaTableNode);
+        let hhea = |keyword: &str| hhea.get(keyword).copied();
+        let hhea = MetricsValues {
+            caret_offset: hhea("CaretOffset"),
+            ascender: hhea("Ascender"),
+            descender: hhea("Descender"),
+            line_gap: hhea("LineGap"),
             ..MetricsValues::default()
-        });
-        let vhea = c.vhea.as_ref().map_or_else(MetricsValues::default, |v| MetricsValues {
-            ascender: set.contains("VertTypoAscender").then_some(v.ascender.to_i16()),
-            descender: set.contains("VertTypoDescender").then_some(v.descender.to_i16()),
-            line_gap: set.contains("VertTypoLineGap").then_some(v.line_gap.to_i16()),
+        };
+        let vhea = table_metrics(tree.root(), Kind::VheaTableNode);
+        let vhea = |keyword: &str| vhea.get(keyword).copied();
+        let vhea = MetricsValues {
+            ascender: vhea("VertTypoAscender"),
+            descender: vhea("VertTypoDescender"),
+            line_gap: vhea("VertTypoLineGap"),
             ..MetricsValues::default()
-        });
+        };
         let os2 = c.os2_builder.as_ref().map_or_else(Os2Values::default, |o| Os2Values {
             weight_class: o.us_weight_class,
             width_class: o.us_width_class,
@@ -507,14 +554,18 @@ fn code_page_range(o: &fea_rs::compile::Os2Builder) -> [u32; 2] {
     [t.ul_code_page_range_1.unwrap_or_default(), t.ul_code_page_range_2.unwrap_or_default()]
 }
 
-/// The statement keywords used in the code's `hhea` and `vhea` blocks.
-fn table_keywords(root: &Node) -> std::collections::HashSet<String> {
-    let mut out = std::collections::HashSet::new();
-    for table in root.iter_children().filter_map(|c| c.as_node()) {
-        if matches!(table.kind(), Kind::HheaTableNode | Kind::VheaTableNode) {
-            for token in table.iter_tokens() {
-                out.insert(token.text.to_string());
-            }
+/// The values the statements of the code's `table` blocks (`hhea` or `vhea`) give, by keyword; a
+/// later statement counts.
+fn table_metrics(root: &Node, table: Kind) -> HashMap<String, i16> {
+    let blocks = root.iter_children().filter_map(NodeOrToken::as_node).filter(|n| n.kind() == table);
+    let statements = blocks.flat_map(|b| b.iter_children().filter_map(NodeOrToken::as_node)).filter(|n| n.kind() == Kind::MetricValueNode);
+    let mut out = HashMap::new();
+    for statement in statements {
+        let mut tokens = statement.iter_children().filter_map(NodeOrToken::as_token);
+        let keyword = tokens.find(|t| !matches!(t.kind, Kind::Whitespace | Kind::Comment));
+        let value = tokens.find(|t| t.kind == Kind::Number).and_then(|t| t.text.parse::<i16>().ok());
+        if let (Some(keyword), Some(value)) = (keyword, value) {
+            out.insert(keyword.text.to_string(), value);
         }
     }
     out
@@ -571,12 +622,13 @@ fn worded(text: &str) -> String {
 
 /// Puts fea-rs's messages about the code [`crate::split`] wrote out back at the place in the
 /// files the code came from.
-struct Remap<'a> {
+pub(crate) struct Remap<'a> {
     tree: &'a ParseTree,
     root: &'a str,
     files: &'a Loaded,
-    /// [`crate::split::Split::inserts`].
-    inserts: Vec<(usize, usize)>,
+    /// [`crate::split::Split::inserts`], each with the offset of its text in the written-out code
+    /// in front.
+    inserts: Vec<(usize, usize, usize)>,
     /// The most stretches and include statements [`origins`] follows.
     max_steps: usize,
     /// Worked out on the first message; `None` when it cannot be.
@@ -599,8 +651,14 @@ enum Origin {
 }
 
 impl<'a> Remap<'a> {
-    fn new(tree: &'a ParseTree, root: &'a str, files: &'a Loaded, inserts: Vec<(usize, usize)>, max_steps: usize) -> Self {
-        Self { tree, root, files, inserts, max_steps, chunks: OnceCell::new() }
+    pub(crate) fn new(tree: &'a ParseTree, root: &'a str, files: &'a Loaded, inserts: Vec<(usize, usize)>, max_steps: usize) -> Self {
+        let mut shift = 0usize;
+        let inserts = inserts.into_iter().map(|(at, len)| {
+            let start = at.saturating_add(shift);
+            shift = shift.saturating_add(len);
+            (start, at, len)
+        });
+        Self { tree, root, files, inserts: inserts.collect(), max_steps, chunks: OnceCell::new() }
     }
 
     /// The messages in `set` at their places in the files. A message about an inserted lookup
@@ -625,22 +683,18 @@ impl<'a> Remap<'a> {
     /// The offset in the original code of `pos` in the written-out code; for a start (not
     /// `end`) inside inserted text, `None`.
     fn original(&self, pos: usize, end: bool) -> Option<usize> {
-        let mut shift = 0usize;
-        for &(at, len) in &self.inserts {
-            let start = at.saturating_add(shift);
-            if pos < start || (end && pos == start) {
-                break;
-            }
-            if pos < start.saturating_add(len) {
-                return end.then_some(at);
-            }
-            shift = shift.saturating_add(len);
+        // The inserts before `pos`; its offset among the written code is behind the last of them.
+        let before = self.inserts.partition_point(|&(start, _, _)| if end { start < pos } else { start <= pos });
+        let Some(&(start, at, len)) = before.checked_sub(1).and_then(|i| self.inserts.get(i)) else { return Some(pos) };
+        let behind = pos.checked_sub(start)?;
+        match behind.checked_sub(len) {
+            Some(past) => at.checked_add(past),
+            None => end.then_some(at),
         }
-        pos.checked_sub(shift)
     }
 
     /// The file, and the byte offset in it, of `pos` in the written-out code.
-    fn place(&self, pos: usize) -> Option<(String, usize)> {
+    pub(crate) fn place(&self, pos: usize) -> Option<(String, usize)> {
         let start = self.original(pos, false)?;
         self.locate(start, start).map(|(file, range)| (file, range.start))
     }

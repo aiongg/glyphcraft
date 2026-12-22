@@ -116,8 +116,9 @@ AND/OR without parentheses, and refuses NOT and parentheses altogether.
 - Variable font: a token that reads only number values and gives different values at the
   masters stays in the code as written; fea-rs asks for the number values at every master
   location and builds a variable value (`token.numberValue.variable`, as fontc). A token with the
-  same value at every master is expanded to that number. Glyph property tokens read the origin
-  master. fontmake cannot build such a source: glyphsLib expands the token per master, so the
+  same value at every master is expanded to that number. Glyph property tokens vary the same
+  way. A token that is a whole value of a table field that can vary is written as a variable
+  value too. fontmake cannot build such a source: glyphsLib expands the token per master, so the
   masters' feature texts differ, and ufo2ft then compiles each master's features on its own,
   which fails on any variable syntax.
 - Unknown name: compile error at the token (`token.numberValue.unknownName`, inferred).
@@ -130,7 +131,9 @@ AND/OR without parentheses, and refuses NOT and parentheses altogether.
 - Arithmetic as above: `${comma:RSB*3}`.
 - Read from the glyph's layer for the target master or the interpolated instance
   (`token.glyphProperty.layerChoice`, inferred). For the variable font GlyphCraft emits a variable
-  value built from the master layers.
+  value built from the master layers, in metric statements and table fields that can vary.
+- Anchors are read after propagation from components, with the mark writer's switch
+  (`token.glyphProperty.anchors`); predicates read them too.
 - Missing glyph, missing anchor or unknown property: compile error at the token (inferred).
 
 ### Glyph predicate tokens
@@ -174,7 +177,7 @@ The reference accepts these additions to the AFDKO language. "Lowering" is what 
 |---|---|---|---|---|
 | `delete g;` / `del g;` | Remove every `g` | `sub g by NULL;` | no | `featureCode.delete`, `.deleteLowering` |
 | `delete g' ctx;` | Remove `g` in context | `sub g' ctx by NULL;` | no | `featureCode.deleteContextual` |
-| `standalone lookup n { } n;` inside a feature | Define a lookup at this position in lookup order without registering it in the feature | close the feature block, define the lookup at top level, reopen the feature with its script, language and lookupflag statements repeated | no | `featureCode.standaloneLookup`, `.standaloneRedundant`, `.standaloneLowering` |
+| `standalone lookup n { } n;` inside a feature | Define a lookup at this position in lookup order without registering it in the feature | close the feature block, define the lookup at top level, reopen the feature with its script, language and lookupflag statements repeated; with a `condition` in the feature, or a later `language` that inherits earlier rules, move the lookup before the feature block | no | `featureCode.standaloneLookup`, `.standaloneRedundant`, `.standaloneLowering` |
 | `lookup n { ... };` | Closing name omitted | add the name | no | `featureCode.optionalLookupEndName` |
 | `language A B C;` | Rules that follow apply to each language | repeat statement and rules per language, or pass through | yes | `featureCode.multipleLanguages`, `.multipleLanguagesCompiler` |
 | `sub @A by @B @C;` (also contextual) | One-to-many with classes paired by position; equal sizes, singletons repeat | expand to one rule per member, or pass through | yes (classes on both sides) | `featureCode.multipleSubstitutionClasses`, `.multipleSubstitutionSingletons` |
@@ -219,7 +222,7 @@ sub yen by yen.heavynarrow;
   (`featureCode.conditionScope`): a condition covers the rules after it up to the next
   `condition`, a bare `condition;` or the end of the feature block; it must stand in a feature
   block, outside any lookup block; its limits are internal coordinates, mapped to external ones,
-  and a missing limit is the axis's end. A static target keeps the rules of a condition that
+  and a missing limit, or one past the axis's end, is the axis's end. A static target keeps the rules of a condition that
   holds at its location and drops the others.
 
 ### Variable GPOS
@@ -327,7 +330,7 @@ against the reference's output.
 | `subs` | Subscript | Names with `inferior` appended, or ending in `.sinf` or `.subs`. A single `.subs` set is enough: it feeds both subs and sinf. | Single substitutions from the default glyph to the inferior form †. | yes |
 | `sinf` | Scientific Inferiors | Same glyphs as subs: `inferior` names, `.sinf` or `.subs`. | Single substitutions from the default glyph to the inferior form †. | yes |
 | `afrc` | Alternative Fractions | The font has figures, slash and at least one nut-fraction glyph, named as numerator word, `over`, denominator word, from the fixed list (oneovertwo, zerooverthree, oneoverthree ... tenovereleven, elevenovertwelve, oneoveronehundred). | One ligature-style rule per nut fraction, replacing the figure-slash-figure sequence with the fraction glyph †. | yes |
-| `frac` | Fractions | `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. | With numerators and denominators: contextual rules that turn figures before the fraction slash into numerators and figures after it into denominators, and slash into fraction; in the fallback case: ligature rules onto the precomposed fractions †. | yes |
+| `frac` | Fractions | `.numr` and `.dnom` figures plus the fraction glyph. Without them, the feature falls back to whatever precomposed fractions exist. | With numerators and denominators: contextual rules that turn slash between figures into fraction, the figures after it into denominators and the figures before it into numerators (at most 10); other figures stay, so `2024 1/2` keeps its year. In the fallback case: ligature rules onto the precomposed fractions †. | yes |
 | `dnom` | Denominators | Glyphs ending in `.dnom`. | Single substitutions from the default glyph to the `.dnom` form †. | yes |
 | `numr` | Numerators | Glyphs ending in `.numr`. | Single substitutions from the default glyph to the `.numr` form †. | yes |
 | `onum` | Oldstyle Figures | Glyphs ending in `.osf` (proportional oldstyle) or `.tosf` (tabular oldstyle); works for non-figures such as currency signs too. | Single substitutions from lining forms to the matching oldstyle forms, keeping the current width class †. | yes |
@@ -399,6 +402,14 @@ with glyphs of an Indic script the Indic generators serve also gets that script'
 none of the Indic features apply. The tag order is that of fontTools' `ot_tags_from_script`; the
 reference's own output for Indic fonts is unconfirmed (a guess in the row).
 
+A joining script needs its tag for the same reason: under `DFLT` alone a shaper gives only Arabic
+its positional forms. So a font with an `.init`, `.medi`, `.med2`, `.fina`, `.fin2` or `.fin3` form
+of a letter gets the group of the letter's script, with its `locl` languages: `syrc`, `nko`,
+`mong`, `mand`, `adlm`, `chrs`, `mani`, `ougr`, `phag`, `phlp`, `rohg` or `sogd`. The script is that
+of the letter's code point, else the glyph's effective script, else the one its name spells. These
+groups and the Indic ones stand in the order of the first glyph that calls for each. Arabic gets no
+line. This too is a guess in the row.
+
 Update's merge rules: manual entries stay as they are; an automatic entry takes its regenerated
 code, or is removed when its glyphs are gone; a missing entry is added in the reference's feature
 order, unless it is optional (cpsp, the classes); aalt and the Languagesystems prefix are computed
@@ -415,7 +426,7 @@ last, from the merged list. The measure against the reference's stored code is
 | `versionString` | any | application version |
 | `buildNumber` | any | application build number |
 | key path, e.g. `fullName` | font or instance | property of the font or instance |
-| number value name | master | that master's number value |
+| number value name | master or instance | the number value on that master, interpolated for an instance |
 | `glyph:path`, e.g. `space:width` | font, master or instance | layer property of the glyph, as in section 3 |
 
 The reference resolves key paths through its scripting API. GlyphCraft defines its own list of
@@ -511,7 +522,7 @@ specification v1.27.
 
 ### Compliance checklist
 
-177 constructs. fea-rs status from its sources and tests: 155 yes, 6 partial, 5 no,
+177 constructs. fea-rs status from its sources and tests: 153 yes, 8 partial, 5 no,
 11 unknown. Tick a box when GlyphCraft has a passing test for the construct.
 
 **Lexical structure**
@@ -538,7 +549,7 @@ specification v1.27.
 
 - [ ] `fea.glyphClass` — Bracketed glyph class · fea-rs: yes
 - [ ] `fea.glyphRange.letter` — Letter ranges · fea-rs: yes
-- [ ] `fea.glyphRange.numeric` — Numeric ranges · fea-rs: yes
+- [ ] `fea.glyphRange.numeric` — Numeric ranges · fea-rs: partial
 - [ ] `fea.glyphRange.cid` — CID ranges · fea-rs: yes
 - [ ] `fea.glyphRange.missingMembers` — Ranges skip missing glyphs · fea-rs: unknown
 - [ ] `fea.namedGlyphClass` — Named glyph class definition · fea-rs: yes
@@ -718,7 +729,7 @@ specification v1.27.
 - [ ] `fea.var.valueRecordDef` — Variable named value records · fea-rs: yes
 - [ ] `fea.var.anchorPerMetric` — Anchor with variable coordinates · fea-rs: yes
 - [ ] `fea.var.anchorPerLocation` — Anchor pairs per location · fea-rs: no
-- [ ] `fea.var.anchorDef` — Variable named anchors · fea-rs: yes
+- [ ] `fea.var.anchorDef` — Variable named anchors · fea-rs: partial
 - [ ] `fea.var.tableValues` — Variable table fields · fea-rs: partial
 - [ ] `fea.var.conditionset` — conditionset block · fea-rs: yes
 - [ ] `fea.var.variation` — variation block · fea-rs: yes
@@ -742,6 +753,8 @@ specification v1.27.
 | `fea.var.locationDef` | no | keyword not present |
 | `fea.var.locationNudge` | no | a parse error |
 | `fea.var.valueRecordPerLocation`, `fea.var.anchorPerLocation` | no | a parse error |
+| `fea.glyphRange.numeric` | partial | the last member of the range is left out; GlyphCraft writes the members out |
+| `fea.var.anchorDef` | partial | parsed; a variable coordinate panics where the anchor is used; GlyphCraft writes the anchor out there |
 | `fea.var.tableValues` | partial | parsed; the validator rejects variable metrics in several table blocks as not yet supported |
 
 GlyphCraft compiles what the table lists from `fea.table.*` down to `fea.legacy.except`:
@@ -754,6 +767,15 @@ into one input class) or the marked cursive glyph. Its `GPOS` is byte-identical 
 written by hand that way, which feaLib compiles to the same tables. A mark class or glyph class
 defined inside the enclosing block, after its start, is not visible to that lookup. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
+
+What fea-rs cannot be given as written is rewritten first. It follows `include` only outside every
+block and directly in a feature block, so `splice.rs` puts the code of any other include (in a
+lookup, table, `featureNames`, `cvParameters` or `AxisValue` block, or a name group) in the
+statement's place; messages still name the included file and the place in it, and the include
+limits hold. It knows a glyph by one name, so `splice.rs` writes the CIDs of a CID-keyed font as
+glyph names and `alias.rs` replaces a production name by its glyph's own name, which wins when it
+is also another glyph's production name. `lift.rs` writes `fsType` and octal or hexadecimal
+`FSType` numbers as fea-rs reads them.
 
 `fea.var.locationDef` and `fea.var.tableValues` are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
 names and writes each `@name:` as its location, and takes the variable values of the table blocks
@@ -779,6 +801,12 @@ Glyphs extensions fea-rs lacks, to be handled by GlyphCraft's lowering step or c
 upstream: `delete`, `standalone`, optional lookup end name, empty `lookupflag;`, `#ifdef`,
 `condition`, the `(axis:coord) value` positioning form, glyph property tokens, and predicates
 beyond `name`.
+
+**Warnings** (§4.b, §6.b.iii and the table blocks). Beyond the compiler library's messages,
+GlyphCraft warns of a `languagesystem` statement after a feature block, of `excludeDFLT` and
+`includeDFLT`, of a `FontRevision` with fewer than three decimals and of a class pair an earlier
+subtable of its lookup shadows. `features lint --warnings all` also notes contextual and `ignore`
+rules that can never match. None of these changes a table.
 
 ## Open questions
 
@@ -833,7 +861,8 @@ Tokens
 10. How do number and glyph property tokens behave in a variable export: variable values, or the
     value of the default master?
    **M9.** fea-rs resolves `$name` to a variable value through its variation-info interface;
-    glyph property tokens need the same, built by M9 (`token.numberValue.variable`).
+    GlyphCraft writes glyph property tokens as variable values itself
+    (`token.numberValue.variable`).
 
 Extensions
 11. Scope of a `condition`: until the next condition, the end of the feature, or `#endif`? Is

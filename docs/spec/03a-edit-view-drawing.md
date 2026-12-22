@@ -38,6 +38,8 @@ Appears at launch when no document is open, and on demand from Window › Start 
 - File › New from Glyph Sets… opens the same chooser at any time and restores the previous
   selection of scripts and sets.
 - Headless: `file.newFromGlyphSets {scripts: [{script, glyphSets?}]}` skips the chooser.
+- A chooser starts from the `picks` of `glyphData.glyphSets`: the last picks, without scripts and
+  sets that no longer exist, else Latin with its default sets.
 
 ### New, Save, Save As
 
@@ -272,6 +274,11 @@ Commands:
 | `selection.selectNext` / `selection.selectPrevious` | `Tab` / `Shift+Tab` | Needs exactly one node or handle selected; also steps through anchors and through guides |
 | `selection.set`, `selection.selectInRegion` | – | Inferred headless forms of click / marquee / lasso |
 
+These commands, `edit.recallSelection`, `annotation.selectAll` and the path focus commands (§ 16) act on editor
+state, which the engine does not hold. The window runs them as shell commands; a headless tool session
+(`crates/editing/src/commands.rs`) takes the same ids, parameters and messages from tool keys, menu shortcuts and
+`edit.command`.
+
 ### Canvas context menu
 
 The handbook says only that a right-click or `Ctrl`+click opens the context menu for the item
@@ -465,13 +472,14 @@ carries a message. The anchor and component cases are M6.
   neighbouring handles to approximate the old segment. Also removes anchors and free pen points.
 - `edit.deleteInAllMasters` (`Alt+Delete`): the same in every master ("In all masters" below).
 - `path.deleteAndBreak` (`Shift+Delete`): removes the node **and** both adjoining segments,
-  opening the path. With whole segments selected, only those segments go.
+  opening the path. With whole segments selected, only those segments go; a selected handle
+  selects its segment.
 - `path.deleteAndBreakInAllMasters` (`Alt+Shift+Delete`).
 
 Construction details (our design): `edit.delete` removes a path left with fewer than two on-curve
 nodes. `path.deleteAndBreak` removes only the segment between two neighbouring selected nodes (or
-a segment named in `segments`); a selected node with no selected neighbour goes with both its
-segments. What is left becomes open paths, in the place of the original.
+a segment named in `segments`, or one with a selected handle); a selected node at neither end of
+such a segment goes with both its segments. What is left becomes open paths, in the place of the original.
 
 ### In all masters
 
@@ -507,13 +515,20 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
   rewired with one another. Headless: `path.cutWithLine` (inferred).
-- **Erase** (`erase`) shares the button; undocumented in this chapter.
+- **Erase** (`erase`, `E` / `Shift+E`) shares the button. A click on a node deletes it as `Delete`
+  does (`edit.delete`): the path stays closed. `Alt`+click on a segment removes that segment only
+  (`path.deleteAndBreak` with `segments`). The source is the PDF edition of the handbook (August
+  2026), § 3.2.10; the web chapter leaves the tool out. Each click is one undo step, made on
+  release. Locked glyphs, paths and points, and paths outside the path focus, are left alone.
+  Our choices: a click on a handle makes its segment a line, `Alt`+click on a handle removes its
+  segment, and any other click, or a drag, does nothing.
 
 ## 13. Open corners and reconnecting
 
 - `path.openCorner` (context menu): a selected **corner** node becomes two nodes with a small
   crossing overlap, making the two segments independently editable and easing interpolation.
-  No effect on smooth nodes. With a segment selected, both of its end nodes are opened.
+  No effect on smooth nodes. With a segment selected, or one of its handles, both of its end nodes
+  are opened.
 - `path.reconnectNodes` (context menu): on the two nodes of an open corner, restores the single
   corner. On any even number of selected nodes, pairs each with its nearest selected neighbour
   and rewires through the pairs.
@@ -566,6 +581,8 @@ Definitions in `extremes.definitions`.
 | Path lock | `path.lockPath`, `path.unlockPath` | Stored on the path: its points cannot be selected or edited in Edit View. Scripts and filters can still change it. |
 | Glyph lock | `glyph.toggleLocked` ("Locked" in the glyph context menu) | Stored on the glyph: **nothing** may modify it, including filters, plug-ins and scripts. Lock icon top-right in Edit View and Font View. |
 
+Path focus ends when the edited glyph, layer or side changes. A headless session reports it as `focus`.
+
 Engine consequence: every engine command must check the glyph lock and refuse; the path lock is
 enforced only by the interactive tools. The engine checks the lock on every edit, whichever
 command makes it, so a command that forgets the check still cannot change a locked glyph.
@@ -605,9 +622,29 @@ How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_ou
 | Fill | A closed path's own area is added to the ring |
 
 The pieces (one per segment, join and cap) are united with the nonzero rule, so the outline has no
-overlaps. The result does not interpolate yet (M9). Expand Outline on a layer drawn with quadratic
+overlaps. A curve that turns tighter than the band reaches is cut into stretches that turn by about
+a quarter turn at most, and each stretch's band is united on its own first, so no part of the stroke
+cancels another. Expand Outline on a layer drawn with quadratic
 curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves)
 rewrites the outline's cubics, caps and joins included, as quadratic splines within 0.25 units.
+
+**Between masters** (`stroke.interpolates`, `crates/interp/src/stroke.rs`): a static instance and
+an interpolated layer blend the strokes of matching paths before the outline is built.
+
+| Value | Rule |
+|---|---|
+| Width, position | Weighted as horizontal coordinates |
+| Height | Weighted as vertical coordinates. A master without a height counts its width. Written when a master states one, or when the two directions' weights give a height other than the width |
+| Node widths | Weighted as horizontal coordinates, when some master gives the node its own. A master that does not counts the path's |
+| Master without a stroke on the path | Width 0; its position is that of the heaviest stroked master |
+| Join, caps, fill, mask | The heaviest master's |
+| Expression that is not a number | The heaviest master's value |
+| Limits | Widths from 0 to 10,000; height within a factor of 100 of the width; position from −100 % to 100 % |
+
+The export report of an instance names the glyphs whose masters disagree on having a stroke or on
+a join, cap, fill or mask, those with such an expression, and those whose width comes out as 0.
+Values are not rounded. Variable fonts do not interpolate strokes: each master is expanded on its
+own.
 
 The offsets, the mitre, the arcs, the cap edges and the axis-aligned cut are the ones Offset
 Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke with equal width and
@@ -634,6 +671,26 @@ left, 0 centred, 1 right); a document not read from a `.glyphs` file is saved as
 that form. No stored position is a centred stroke. Cap code 4 and the forced cap axis (the native
 key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files; UFO keeps none of
 these attributes.
+
+### Compatible strokes
+
+`glyphcraft_pathops::stroke_outlines_compatible` strokes one path as several masters draw it, so
+that every master gets the same points:
+
+- Each segment is split at equal parameters into the number of parts (a power of two, at most 32)
+  that the master needing the most takes to stay within 0.05 units.
+- Each band, corner, cap and fill is its own path with a fixed number of points; round arcs are two
+  cubics. A piece that covers nothing stays.
+- A corner that turns left in one master and right in another has a piece for each direction.
+- The paths overlap and are not united. All of them run counter-clockwise.
+- A line in one master may be a curve in another. Joins, caps and fill must agree. With node widths
+  on only some masters, the others may not use a different height, the round full join, or the
+  round inset or axis-aligned cap.
+
+`path.expandOutline` with `keepCompatible` writes these paths. On a quadratic layer each curve
+becomes the same number of quadratic curves in every master. `path.expandOutlineForAllMasters`
+writes them only where the united outlines of the masters would differ in points. Mask paths are
+not expanded this way.
 
 ### Pen points
 
@@ -741,6 +798,18 @@ Purpose and naming conventions: `anchors.purpose`.
   and of components; component nodes fade in as small markers when the pointer is near.
 - `Ctrl` held during the drag turns both off.
 
+How GlyphCraft does this while the Select tool drags (our decisions where the handbook is silent):
+
+- The grabbed point snaps first. An axis it leaves free takes the nearest match of the dragged
+  on-curve nodes (2,000 at most) and of the corners and centre of the selection box, against the
+  on-curve nodes that stay, those of components, the metric lines and the sidebearings.
+- Every match at the final place draws a line (64 at most). A drag `Shift` holds to an axis fills
+  that axis only. A drag of handles alone lines nothing else up.
+- A drag that starts on a segment or inside a shape grabs no point, so the pointer lining up with
+  a node does not count.
+- While the background shows, its nodes, handles and anchors, those of its components too, are
+  snap targets.
+
 ### Local and global guides
 
 | | Local | Global |
@@ -826,6 +895,10 @@ How GlyphCraft draws guides and snaps to them (our decisions where the handbook 
   handbook does not explain. These three parameters without a script prefix are drawn only in
   glyphs of the han, hangul, kana or bopomofo script (as stored, else as the glyph data gives it);
   a prefixed one is drawn in glyphs of its script.
+- `shoulderHeight` takes the place of the x-height line, its zone and its snapping in glyphs of
+  Middle Eastern, South Asian and Southeast Asian scripts; an entry with a script prefix does so in
+  glyphs of that script. `smallCapHeight` does the same in small caps. Script and case are the
+  stored ones, else those the glyph data gives.
 
 How GlyphCraft edits guides on the canvas (Select tool; documented, not yet observed):
 
@@ -892,9 +965,10 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
    lower-left corner; the ellipse has four nodes at its extremes; the values are remembered for the
    session. A tutorial video showing it would confirm or correct this.
 6. **Erase tool**: purpose and gestures. Also confirm the toolbar grouping of Rotate and Scale.
-   **Answered for M3 (our decision, 2026-10-09):** Erase is deferred to the interaction-fidelity
-   pass until a source shows what it does. Rotate and Scale are separate tools with `R` and `S`, as
-   their rows say.
+   **Answered:** the PDF edition of the handbook (August 2026), § 3.2.10, describes Erase: a click
+   deletes a node, an Option-click a segment (§ 12). Open: what a click on a handle or a drag does.
+   Rotate and Scale are separate tools with `R` and `S`, as their rows say (our decision,
+   2026-10-09).
 7. **Marquee and segments**: does a marquee select handles whose nodes are outside it; what
    exactly does clicking a segment select (both nodes, the handles)?
    **Answered for M3 (our decision, 2026-10-09):** a marquee selects the handles inside it whatever
@@ -983,8 +1057,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     **Answered for M3 (our decision, 2026-10-09):** joins: miter, round, bevel, round full. Caps:
     butt, round, square, round inset, axis-aligned. A positive position is to the right of the path
     direction. Every join and cap is our construction on kurbo's offset curves (§ 17). Export
-    expands strokes; their interpolation is M9. A tutorial video showing it would confirm or
-    correct this.
+    expands strokes; static instances interpolate them first (§ 17). A tutorial video showing it
+    would confirm or correct this.
 22. **Pen points**: units and zero direction of the angle; interpolation law behind the
     progression values; default progression.
     **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`.

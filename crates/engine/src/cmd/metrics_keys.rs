@@ -42,7 +42,14 @@ pub(crate) struct KeyInterp {
 
 impl LayerAt for KeyInterp {
     fn layer_at(&self, font: &Font, glyph: &Glyph, location: &[f64]) -> std::result::Result<Layer, String> {
-        let ds = self.designspace.get_or_init(|| Designspace::new(font).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
+        // A discrete axis gives each location its own sub-space.
+        let own = glyphcraft_interp::regions::has_discrete_axes(font)
+            .then(|| Designspace::for_discrete(font, location).map_err(|e| e.to_string()))
+            .transpose()?;
+        let ds = match &own {
+            Some(ds) => ds,
+            None => self.designspace.get_or_init(|| Designspace::new(font).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?,
+        };
         let at: Option<Vec<f64>> = ds.axes().iter().map(|a| location.get(a.font_axis).copied()).collect();
         let at = Location(at.ok_or("the location has no value on an axis that interpolates")?);
         let sources = GlyphSources::of(font, ds, &glyph.name).map_err(|e| e.to_string())?;
@@ -88,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Metrics",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer)} the layer's width and sidebearings (null for a sidebearing of an empty layer), and for each field the metrics key that applies, where it is stored, its value and whether the metric matches it → {glyph, layer, master, linkedTo: master id | null, width, left, right, top, bottom, vertWidth, vertOrigin (the stored values, else the ascender to descender and 0), keys: {left|right|width|top|bottom|vertWidth|vertOrigin: {key (as a field shows it, `==` for a layer's own key), scope: \"glyph\" | \"local\", value: number | null, inSync: bool | null, error: string | null} | null}, derived: [fields that automatic alignment sets on this layer, shown greyed: width, left, right]}",
+            "{glyph: name, layer?: id (default: the first master's layer)} the layer's width and sidebearings (null for a sidebearing of an empty layer), and for each field the metrics key that applies, where it is stored, its value (the metric itself where automatic alignment sets it) and whether the metric matches it, within the tolerance spacing.listOutOfSyncMetrics uses → {glyph, layer, master, linkedTo: master id | null, width, left, right, top, bottom, vertWidth, vertOrigin (the stored values, else the ascender to descender and 0), keys: {left|right|width|top|bottom|vertWidth|vertOrigin: {key (as a field shows it, `==` for a layer's own key), scope: \"glyph\" | \"local\", value: number | null, inSync: bool | null, error: string | null} | null}, derived: [fields that automatic alignment sets on this layer, shown greyed: width, left, right]}",
             has_doc,
             get_metrics
         )
@@ -390,22 +397,34 @@ fn run_update(s: &mut Session, p: &Params, label: &str, which: Layers) -> Result
             }
         }
     }
-    let order = glyphcraft_spacing::update_order_with(font, &slots, Some(&KeyInterp::default()));
+    let batches = glyphcraft_spacing::update_batches_with(font, &slots, Some(&KeyInterp::default()));
     let (updated, changed, failed) = s.edit(label, |font| {
         let mut updated = Vec::new();
         let mut changed: Vec<String> = Vec::new();
         let mut seen = HashSet::new();
         let mut failed = Vec::new();
-        for slot in &order {
-            match update_slot(font, slot) {
-                Ok(None) => {}
-                Ok(Some((from, to))) => {
-                    updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
-                    if seen.insert(slot.glyph.clone()) {
-                        changed.push(slot.glyph.clone());
+        let mut aligned = font.clone();
+        for (n, batch) in batches.iter().enumerate() {
+            // The keys of a later batch read composites that follow what the batches before it changed.
+            if n > 0 {
+                *font = glyphcraft_components::expressions::follow_changes(&aligned, font.clone()).map_err(|e| {
+                    EngineError::Disabled(label.to_string(), format!("the composites that follow this change cannot be aligned: {e}"))
+                })?;
+                aligned = font.clone();
+            }
+            for slot in batch {
+                match update_slot(font, slot) {
+                    Ok(None) => {}
+                    Ok(Some((from, to))) => {
+                        updated.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "from": from, "to": to}));
+                        if seen.insert(slot.glyph.clone()) {
+                            changed.push(slot.glyph.clone());
+                        }
+                    }
+                    Err(reason) => {
+                        failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason}));
                     }
                 }
-                Err(reason) => failed.push(json!({"glyph": slot.glyph, "layer": slot.layer, "field": slot.field.name(), "reason": reason})),
             }
         }
         Ok((updated, changed, failed))
@@ -432,13 +451,17 @@ pub(super) fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         let actual = measured(f)?;
         out.insert(f.name().into(), json!(actual));
         let entry = shown_key(font, g, l, f).map(|(scope, parsed, shown)| {
+            // Alignment sets a derived field, an offset key's amount included.
+            if glyphcraft_spacing::derived_field(font, l, f) {
+                return json!({"key": shown, "scope": scope_name(scope), "value": actual, "inSync": true, "error": null});
+            }
             let value =
                 parsed.map_err(EvalError::from).and_then(|k| glyphcraft_spacing::evaluate_key_with(font, Some(&interp), &g.name, &l.id, f, &k));
             let (value, error) = match value {
                 Ok(v) => (Some(v), None),
                 Err(e) => (None, Some(e.to_string())),
             };
-            let in_sync = value.zip(actual).map(|(v, a)| glyphcraft_spacing::round_half_up(a) == v);
+            let in_sync = glyphcraft_spacing::in_sync_with(font, Some(&interp), g, l, f);
             json!({"key": shown, "scope": scope_name(scope), "value": value, "inSync": in_sync, "error": error})
         });
         keys.insert(f.name().into(), entry.unwrap_or(Value::Null));

@@ -503,6 +503,8 @@ fn decode_name(raw: &[u8]) -> Vec<u8> {
 #[derive(Clone)]
 struct GState {
     ctm: Matrix,
+    /// Whether `sc` and `SC` give amounts of ink (a `Separation` or `DeviceN` space): fill, stroke.
+    tints: [bool; 2],
     line_width: f64,
     fill_rgb: [f64; 3],
     stroke_rgb: [f64; 3],
@@ -516,6 +518,9 @@ pub(crate) struct Interp<'d> {
     budget: Budget,
     gs: GState,
     saved: Vec<GState>,
+    /// How many of `saved` belong to the streams around the one being run, which its own `Q`s
+    /// leave alone.
+    floor: usize,
     path: Vec<Seg>,
     current: Option<Pt>,
     start: Option<Pt>,
@@ -551,8 +556,9 @@ impl<'d> Interp<'d> {
         Interp {
             doc,
             budget,
-            gs: GState { ctm, line_width: 1.0, fill_rgb: [0.0; 3], stroke_rgb: [0.0; 3], clip: None },
+            gs: GState { ctm, tints: [false; 2], line_width: 1.0, fill_rgb: [0.0; 3], stroke_rgb: [0.0; 3], clip: None },
             saved: Vec::new(),
+            floor: 0,
             path: Vec::new(),
             current: None,
             start: None,
@@ -687,7 +693,9 @@ impl<'d> Interp<'d> {
                 self.saved.push(self.gs.clone());
             }
             b"Q" => {
-                if let Some(gs) = self.saved.pop() {
+                if self.saved.len() > self.floor
+                    && let Some(gs) = self.saved.pop()
+                {
                     self.gs = gs;
                 }
             }
@@ -714,19 +722,28 @@ impl<'d> Interp<'d> {
             }
             b"d" | b"j" | b"J" | b"M" => self.dropped.attribute("line style"),
             // ── Colour: kept for drawing, left out of outlines ──
-            b"g" | b"rg" | b"k" | b"sc" | b"scn" => {
+            b"g" | b"rg" | b"k" => {
+                self.gs.tints[0] = false;
+                self.set_colour(false);
+            }
+            b"G" | b"RG" | b"K" => {
+                self.gs.tints[1] = false;
+                self.set_colour(true);
+            }
+            b"sc" | b"scn" => self.set_colour(false),
+            b"SC" | b"SCN" => self.set_colour(true),
+            b"cs" | b"CS" => {
                 self.dropped.attribute("colour");
-                if let Some(rgb) = colour(&self.trailing_nums()) {
-                    self.gs.fill_rgb = rgb;
+                let tints = self.last_name().is_some_and(|name| self.gives_tints(name, resources));
+                // A new space starts at its first colour: black, or full ink.
+                if op == b"cs" {
+                    self.gs.tints[0] = tints;
+                    self.gs.fill_rgb = [0.0; 3];
+                } else {
+                    self.gs.tints[1] = tints;
+                    self.gs.stroke_rgb = [0.0; 3];
                 }
             }
-            b"G" | b"RG" | b"K" | b"SC" | b"SCN" => {
-                self.dropped.attribute("colour");
-                if let Some(rgb) = colour(&self.trailing_nums()) {
-                    self.gs.stroke_rgb = rgb;
-                }
-            }
-            b"cs" | b"CS" => self.dropped.attribute("colour"),
             // ── Path construction ──
             b"m" => {
                 if let Some([x, y]) = self.nums::<2>() {
@@ -899,6 +916,30 @@ impl<'d> Interp<'d> {
         Ok(())
     }
 
+    /// The colour the operands give, for strokes or for fills.
+    fn set_colour(&mut self, stroke: bool) {
+        self.dropped.attribute("colour");
+        let [fill_tints, stroke_tints] = self.gs.tints;
+        let tints = if stroke { stroke_tints } else { fill_tints };
+        let numbers = self.trailing_nums();
+        let rgb = if tints { ink(&numbers) } else { colour(&numbers) };
+        let slot = if stroke { &mut self.gs.stroke_rgb } else { &mut self.gs.fill_rgb };
+        if let Some(rgb) = rgb {
+            *slot = rgb;
+        }
+    }
+
+    /// Is `name` a colour space of the resources whose components are amounts of ink?
+    fn gives_tints(&self, name: &[u8], resources: Option<&'d Dictionary>) -> bool {
+        let space = resources
+            .and_then(|r| r.get(b"ColorSpace").ok())
+            .and_then(|s| dict(self.doc, s))
+            .and_then(|s| s.get(name).ok())
+            .and_then(|s| deref(self.doc, s).ok());
+        let Some(Object::Array(items)) = space else { return false };
+        items.first().and_then(|kind| deref(self.doc, kind).ok()).is_some_and(|kind| matches!(kind.as_name(), Ok(b"Separation" | b"DeviceN")))
+    }
+
     fn set_ctm(&mut self, m: Matrix) -> Result<(), PdfError> {
         if m.iter().all(|v| usable(*v)) {
             self.gs.ctm = m;
@@ -988,12 +1029,26 @@ impl<'d> Interp<'d> {
         let form_resources = stream.dict.get(b"Resources").ok().and_then(|r| dict(doc, r)).or(resources);
         let outer_path = (std::mem::take(&mut self.path), self.current.take(), self.start.take(), std::mem::take(&mut self.clipping));
         self.saved.push(self.gs.clone());
+        let outer_floor = std::mem::replace(&mut self.floor, self.saved.len());
         let ran = self.set_ctm(concat(&matrix, &self.gs.ctm)).and_then(|()| self.run(&content, form_resources));
+        // States the form saved and did not restore end with it.
+        self.saved.truncate(self.floor);
+        self.floor = outer_floor;
         if let Some(gs) = self.saved.pop() {
             self.gs = gs;
         }
         (self.path, self.current, self.start, self.clipping) = outer_path;
         ran
+    }
+}
+
+/// Amounts of ink as a colour: four as CMYK, any other number as grey, no ink being white. The ink's
+/// own colour, which the space gives through a function, is not worked out.
+fn ink(c: &[f64]) -> Option<[f64; 3]> {
+    match c {
+        [] => None,
+        [_, _, _, _] => colour(c),
+        _ => colour(&[1.0 - c.iter().copied().fold(0.0, f64::max).clamp(0.0, 1.0)]),
     }
 }
 

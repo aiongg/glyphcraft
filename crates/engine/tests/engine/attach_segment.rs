@@ -247,3 +247,14 @@ fn segment_components_and_brushes_follow_their_nodes_through_node_edits() {
     assert!(r["hintUpkeep"]["removed"].to_string().contains("brush"), "{r}");
     assert!(attachments(&s, "zig").is_empty());
 }
+
+#[test]
+fn decompose_cap_refuses_a_segment_component_and_a_brush() {
+    let mut s = session();
+    run(&mut s, "segmentComponent.add", json!({"glyph": "box", "segments": [[0, 1]], "segmentGlyph": "_segment.wave"}));
+    run(&mut s, "brush.add", json!({"glyph": "box", "segments": [[0, 2]], "brush": "_brush.bar"}));
+    for i in [0, 1] {
+        let e = run_err(&mut s, "capComponent.decompose", json!({"glyph": "box", "caps": [i]}));
+        assert!(e.contains("not a cap component"), "{e}");
+    }
+}

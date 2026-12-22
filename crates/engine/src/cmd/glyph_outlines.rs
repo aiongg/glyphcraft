@@ -110,7 +110,7 @@ fn glyph_outlines(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// The internal coordinates of `map` ({axis tag: value}) in axis order; axes it leaves out take `base`'s value.
-fn location_of(p: &Params, font: &Font, base: &[f64], map: &Map<String, Value>) -> Result<Vec<f64>> {
+pub(super) fn location_of(p: &Params, font: &Font, base: &[f64], map: &Map<String, Value>) -> Result<Vec<f64>> {
     if map.len() > MAX_LOCATION {
         return Err(p.bad(format!("`location` holds {} axes; at most {MAX_LOCATION}", map.len())));
     }
@@ -126,7 +126,7 @@ fn location_of(p: &Params, font: &Font, base: &[f64], map: &Map<String, Value>) 
 }
 
 /// The document's font at `revision`: the current one, or one kept in its undo or redo history.
-fn font_at(doc: &DocState, revision: u64) -> Option<Arc<Font>> {
+pub(super) fn font_at(doc: &DocState, revision: u64) -> Option<Arc<Font>> {
     if doc.revision == revision {
         return Some(Arc::clone(&doc.font));
     }
@@ -134,7 +134,7 @@ fn font_at(doc: &DocState, revision: u64) -> Option<Arc<Font>> {
 }
 
 /// Whether what every outline depends on beyond the glyphs themselves is the same in both fonts.
-fn same_frame(now: &Font, then: &Font) -> bool {
+pub(super) fn same_frame(now: &Font, then: &Font) -> bool {
     (Arc::ptr_eq(&now.masters, &then.masters) || now.masters == then.masters)
         && (Arc::ptr_eq(&now.axes, &then.axes) || now.axes == then.axes)
         && format_version(now) == format_version(then)
@@ -146,7 +146,7 @@ fn same_glyph(a: &Arc<Glyph>, b: &Arc<Glyph>) -> bool {
 
 /// Whether glyph `name` and every glyph its components reach are the same in both fonts. Past the
 /// depth or visit limits the glyph counts as changed.
-fn unchanged(now: &Font, then: &Font, name: &str) -> bool {
+pub(super) fn unchanged(now: &Font, then: &Font, name: &str) -> bool {
     let mut stack = vec![(name.to_string(), 0usize)];
     let mut seen = HashSet::new();
     while let Some((n, depth)) = stack.pop() {

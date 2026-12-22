@@ -289,10 +289,12 @@ fn keep_quad_writes_quadratic_outlines_unconverted_and_refuses_cubic_ones() {
 
 #[test]
 fn curve_modes_have_the_reference_compilers_names() {
-    for mode in [CurveMode::Cu2Qu, CurveMode::KeepQuad] {
-        assert_eq!(CurveMode::parse(mode.name()), Some(mode));
+    for (name, mode) in
+        [("cu2qu", CurveMode::Cu2Qu), ("mixed", CurveMode::Mixed), ("keep-quad", CurveMode::KeepQuad), ("keep-cubic", CurveMode::KeepCubic)]
+    {
+        assert_eq!((CurveMode::parse(name), mode.name()), (Some(mode), name));
     }
-    assert_eq!(CurveMode::parse("mixed"), None);
+    assert_eq!(CurveMode::parse("quad"), None);
     assert_eq!(CurveMode::default(), CurveMode::Cu2Qu);
 }
 

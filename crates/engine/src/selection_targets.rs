@@ -156,10 +156,12 @@ pub fn selected_extra_nodes(scene: &Scene, selection: &Selection) -> Vec<[f64; 2
 
 /// The selected attachments as the commands that act on them take them: `edit.delete` as `hints`, beside the other
 /// lists; Copy and Cut as `corners`, `caps`, `segmentComponents` or `brushes` (one kind, corners first), alone; the two
-/// mirrors as `corners`, alone. Copy takes attachments without their nodes, Cut refuses them rather than cutting the
-/// whole layer, and the mirrors flip corners in place.
+/// mirrors as `corners` and `caps`, alone. Copy takes attachments without their nodes, Cut refuses them rather than
+/// cutting the whole layer, and the mirrors flip corners and caps in place. With every node selected (Select All),
+/// Copy, Cut and the mirrors act on the outlines, not on the attachments alone.
 fn corner_targets(scene: &Scene, selection: &Selection, id: &str, m: &mut Map<String, Value>) {
-    let hints: Vec<usize> = glyphcraft_tools::attachment::items(scene, selection)
+    use glyphcraft_tools::attachment::{self, AttachmentKind};
+    let hints: Vec<usize> = attachment::items(scene, selection)
         .into_iter()
         .filter_map(|item| match item {
             glyphcraft_tools::Item::Hint(i) => Some(i),
@@ -169,25 +171,35 @@ fn corner_targets(scene: &Scene, selection: &Selection, id: &str, m: &mut Map<St
     if hints.is_empty() {
         return;
     }
-    match id {
+    let picked: Vec<(AttachmentKind, Vec<usize>)> = match id {
         "edit.delete" => {
             m.insert("hints".into(), json!(hints));
+            return;
         }
-        "edit.copy" | "edit.cut" | "transform.mirrorHorizontal" | "transform.mirrorVertical" => {
-            let picked = if id.starts_with("edit.") {
-                glyphcraft_tools::attachment::copied_kind(scene, selection)
-            } else {
-                let corners = glyphcraft_tools::attachment::selected_corners(scene, selection);
-                (!corners.is_empty()).then_some((glyphcraft_tools::attachment::AttachmentKind::Corner, corners))
-            };
-            let Some((kind, list)) = picked else { return };
-            for key in ["points", "segments", "shapes", "anchors", "guides", "annotations", "side"] {
-                m.remove(key);
-            }
-            m.insert(kind.list_key().into(), json!(list));
-        }
-        _ => {}
+        _ if holds_every_node(scene, selection) => return,
+        "edit.copy" | "edit.cut" => attachment::copied_kind(scene, selection).into_iter().collect(),
+        "transform.mirrorHorizontal" | "transform.mirrorVertical" => [AttachmentKind::Corner, AttachmentKind::Cap]
+            .into_iter()
+            .map(|kind| (kind, attachment::selected(scene, selection, kind)))
+            .filter(|(_, list)| !list.is_empty())
+            .collect(),
+        _ => return,
+    };
+    if picked.is_empty() {
+        return;
     }
+    for key in ["points", "segments", "shapes", "anchors", "guides", "annotations", "side"] {
+        m.remove(key);
+    }
+    for (kind, list) in picked {
+        m.insert(kind.list_key().into(), json!(list));
+    }
+}
+
+/// Whether the layer has paths and every node of each is selected.
+fn holds_every_node(scene: &Scene, selection: &Selection) -> bool {
+    let mut paths = scene.paths().peekable();
+    paths.peek().is_some() && paths.all(|(s, path)| (0..path.nodes.len()).all(|n| selection.points.contains(&(s, n))))
 }
 
 /// The paths of `scene` whose on-curve nodes are all in `selection`.

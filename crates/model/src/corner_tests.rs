@@ -412,8 +412,7 @@ fn decomposing_a_corner_keeps_an_extra_node_on_its_segments() {
     assert!(decompose_corners(&font, layer, &[1]).is_err());
 }
 
-/// Hostile corners fail with a message and never panic: a scale of 10^9, a corner next to a
-/// zero-length segment, a path index past the shapes, a corner glyph whose path has one node.
+/// Hostile corners fail with a message and never panic: a scale of 10^9, a path index past the shapes, a corner glyph whose path has one node.
 /// The outline is then drawn without the corners, and composites using the glyph still resolve.
 #[test]
 fn bad_corners_fail_with_a_message() {
@@ -426,7 +425,7 @@ fn bad_corners_fail_with_a_message() {
     let plain = font.outline("I", "m01").unwrap();
     let mut huge = CornerHint::new("_corner.one", 0, 2);
     huge.scale = Vec2::new(1e9, 1.0);
-    for hint in [huge, CornerHint::new("_corner.one", 0, 1), CornerHint::new("_corner.one", 7, 0), CornerHint::new("_corner.dot", 0, 3)] {
+    for hint in [huge, CornerHint::new("_corner.one", 7, 0), CornerHint::new("_corner.dot", 0, 3)] {
         set_hints(&mut font, "I", vec![hint.to_hint()]);
         let layer = font.glyph("I").unwrap().layer("m01").unwrap();
         assert!(insert_corners(&font, layer).is_err(), "{hint:?}");
@@ -442,6 +441,24 @@ fn bad_corners_fail_with_a_message() {
     // A corner glyph that does not exist is skipped, as the reference compilers skip it.
     set_hints(&mut font, "I", vec![CornerHint::new("_corner.none", 0, 3).to_hint()]);
     assert!(font.outline("I", "m01").is_ok());
+}
+
+/// Many corners whose glyph brings a large second path: each would add a copy of it to the layer.
+#[test]
+fn corners_that_add_more_than_an_outline_holds_are_refused() {
+    let mut font = Font::new("Bomb");
+    add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+    add_glyph(&mut font, "I", &[], &["c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)"]);
+    let plain = font.outline("I", "m01").unwrap();
+    let big = Path::new(true, (0..200_000).map(|i| Node::new(f64::from(i % 1000), f64::from(i / 1000), NodeKind::Line)).collect());
+    font.glyph_mut("_corner.one").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(big));
+    let hints = |n: usize| (0..n).map(|k| CornerHint::new("_corner.one", 0, k).to_hint()).collect::<Vec<_>>();
+    set_hints(&mut font, "I", hints(2));
+    assert_eq!(fitted(&font, "I").len(), 3, "two copies fit");
+    set_hints(&mut font, "I", hints(4));
+    let error = insert_corners(&font, font.glyph("I").unwrap().layer("m01").unwrap()).unwrap_err();
+    assert!(error.message.contains("too much work"), "{error}");
+    assert_eq!(font.outline("I", "m01").unwrap(), plain);
 }
 
 /// The hint keys of both format versions read back to the same corner.
@@ -529,4 +546,268 @@ fn intermediate_width_layers_are_interpolated() {
         set_hints(&mut plain, "I", vec![b.to_hint()]);
         assert_eq!(points(&fitted(&layered, "I")), points(&fitted(&plain, "I")), "height {sy}");
     }
+}
+
+/// `shapes` mirrored by the factors of `scale`, each path turned round so it keeps its direction.
+fn mirrored(shapes: &[Shape], scale: Vec2) -> Vec<Shape> {
+    let mut shapes = shapes.to_vec();
+    for s in &mut shapes {
+        if let Shape::Path(p) = s {
+            p.nodes.iter_mut().for_each(|n| (n.x, n.y) = (n.x * scale.x, n.y * scale.y));
+            p.nodes.reverse();
+        }
+    }
+    shapes
+}
+
+/// A mirrored corner on the mirrored stem draws the mirror image of the plain corner, on upright
+/// and slanted stems, with an entry anchor above or below the origin and an exit anchor below a
+/// cupped end node. Left and right alignment change places with the strokes. Left out is what the
+/// port draws differently without anchors: on a slanted stem, a corner turned to the stem cuts the
+/// baseline at the node when mirrored and next to its end node when not, and the middle alignment
+/// of a corner mirrored top to bottom is half a turn off.
+#[test]
+fn a_mirrored_corner_is_the_mirror_image_with_its_anchors() {
+    use CornerAlignment::{Both, Left, Right};
+    let mut font = Font::new("Mirror");
+    let mut fit_on = |anchors: &[(&str, f64, f64)], end: f64, host: &[(f64, f64)], node: usize, scale: Vec2, alignment: CornerAlignment| {
+        add_glyph(&mut font, "_corner.s", anchors, &[&format!("o:(0,53,l),(-47,53,l),(-47,0,l),(23,{end},l)")]);
+        let nodes: Vec<String> = host.iter().map(|(x, y)| format!("({x},{y},l)")).collect();
+        add_glyph(&mut font, "I", &[], &[&format!("c:{}", nodes.join(","))]);
+        let hint = CornerHint { scale, alignment, ..CornerHint::new("_corner.s", 0, node) };
+        set_hints(&mut font, "I", vec![hint.to_hint()]);
+        fitted(&font, "I")
+    };
+    for slant in [0.0, 60.0, -90.0] {
+        let host = [(100.0, 0.0), (400.0, 0.0), (400.0 + slant, 500.0), (100.0 + slant, 500.0)];
+        for entry in [None, Some(90.0), Some(-40.0)] {
+            for exit in [false, true] {
+                let mut anchors: Vec<(&str, f64, f64)> = entry.iter().map(|&y| ("left", 0.0, y)).collect();
+                if exit {
+                    anchors.push(("right", 23.0, 0.0));
+                }
+                let end = if exit { 6.0 } else { 0.0 };
+                for (plain, opposite) in [(Left, Right), (Right, Left), (Both, Both)] {
+                    if slant != 0.0 && !exit && plain != Left {
+                        continue;
+                    }
+                    let want = fit_on(&anchors, end, &host, 0, Vec2::new(1.0, 1.0), plain);
+                    for scale in [Vec2::new(-1.0, 1.0), Vec2::new(1.0, -1.0)] {
+                        if plain == Both && scale.y < 0.0 {
+                            continue;
+                        }
+                        let turned_host: Vec<(f64, f64)> = host.iter().rev().map(|(x, y)| (x * scale.x, y * scale.y)).collect();
+                        let got = fit_on(&anchors, end, &turned_host, 3, scale, opposite);
+                        assert_eq!(turned(&got), turned(&mirrored(&want, scale)), "slant {slant}, {anchors:?}, {plain:?}, {scale:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The anchors of a mirrored corner at their default places, the entry at the origin and the exit
+/// at the end node, change nothing.
+#[test]
+fn a_mirrored_corner_with_anchors_at_their_defaults_is_unchanged() {
+    let draw = |anchors: &[(&str, f64, f64)], alignment: CornerAlignment| {
+        let mut font = Font::new("Default");
+        add_glyph(&mut font, "_corner.s", anchors, &["o:(0,53,l),(-47,53,l),(-47,0,l),(23,0,l)"]);
+        add_glyph(&mut font, "I", &[], &["c:(-400,0,l),(-100,0,l),(-160,500,l),(-460,500,l)"]);
+        let hint = CornerHint { scale: Vec2::new(-1.0, 1.0), alignment, ..CornerHint::new("_corner.s", 0, 1) };
+        set_hints(&mut font, "I", vec![hint.to_hint()]);
+        points(&fitted(&font, "I"))
+    };
+    for alignment in [CornerAlignment::Left, CornerAlignment::Right, CornerAlignment::Both] {
+        assert_eq!(draw(&[("left", 0.0, 0.0)], alignment), draw(&[], alignment), "{alignment:?}");
+    }
+    assert_eq!(draw(&[("right", 23.0, 0.0)], CornerAlignment::Right), draw(&[], CornerAlignment::Right));
+}
+
+/// An intermediate layer of a corner glyph.
+fn sized_layer(name: &str, anchors: &[(&str, f64, f64)], outline: &str) -> Layer {
+    let mut l = Layer::new("m01", 600.0);
+    l.id = name.into();
+    l.info = LayerInfoBox::new(LayerInfo { name: Some(name.into()), ..Default::default() });
+    l.shapes.push(Shape::Path(path(outline)));
+    l.anchors = anchors.iter().map(|&(n, x, y)| Anchor::new(n, x, y)).collect();
+    l
+}
+
+/// The stem `host` with the corner `outline`, drawn with `anchors` and the intermediate `layers`,
+/// on its first node at `scale`.
+fn stem_with(host: &str, anchors: &[(&str, f64, f64)], outline: &str, layers: &[Layer], scale: (f64, f64)) -> Vec<Vec<(f64, f64)>> {
+    let mut font = Font::new("Sized");
+    add_glyph(&mut font, "_corner.sized", anchors, &[outline]);
+    font.glyph_mut("_corner.sized").unwrap().layers.extend(layers.iter().cloned());
+    add_glyph(&mut font, "I", &[], &[host]);
+    let hint = CornerHint { scale: Vec2::new(scale.0, scale.1), ..CornerHint::new("_corner.sized", 0, 0) };
+    set_hints(&mut font, "I", vec![hint.to_hint()]);
+    points(&fitted(&font, "I"))
+}
+
+/// The origin, entry and exit anchors of a corner glyph are interpolated with its nodes: at every
+/// width the corner is fitted as one drawn at that size, plain and mirrored. An anchor missing on
+/// an intermediate layer is where the master layer has it.
+#[test]
+fn the_anchors_of_a_corner_are_interpolated_with_its_nodes() {
+    let slanted = "c:(100,0,l),(400,0,l),(460,500,l),(160,500,l)";
+    let anchors = [("origin", 5.0, 3.0), ("left", 5.0, 83.0), ("right", 30.0, 3.0)];
+    let outline = "o:(5,53,l),(-45,53,l),(-45,3,l),(30,7,l)";
+    let layers = [
+        sized_layer(
+            "Width 150 Height 100",
+            &[("origin", 7.0, 3.0), ("left", 7.0, 91.0), ("right", 48.0, 3.0)],
+            "o:(7,53,l),(-83,53,l),(-83,3,l),(52,7,l)",
+        ),
+        sized_layer(
+            "Width 200 Height 100",
+            &[("origin", 5.0, 3.0), ("left", 5.0, 103.0), ("right", 66.0, 3.0)],
+            "o:(5,53,l),(-145,53,l),(-145,3,l),(66,11,l)",
+        ),
+        sized_layer(
+            "Width 100 Height 150",
+            &[("origin", 5.0, 3.0), ("left", 5.0, 123.0), ("right", 30.0, 3.0)],
+            "o:(5,73,l),(-45,73,l),(-45,3,l),(30,13,l)",
+        ),
+    ];
+    // Width, height, then the size as drawn from the origin: the entry's height, the exit, the path.
+    let cases = [
+        (1.0, 1.0, 80.0, 25.0, "o:(0,50,l),(-50,50,l),(-50,0,l),(25,4,l)"),
+        (1.25, 1.0, 84.0, 33.0, "o:(0,50,l),(-70,50,l),(-70,0,l),(35,4,l)"),
+        (1.5, 1.0, 88.0, 41.0, "o:(0,50,l),(-90,50,l),(-90,0,l),(45,4,l)"),
+        (1.75, 1.0, 94.0, 51.0, "o:(0,50,l),(-120,50,l),(-120,0,l),(53,6,l)"),
+        (2.0, 1.0, 100.0, 61.0, "o:(0,50,l),(-150,50,l),(-150,0,l),(61,8,l)"),
+        // Beyond the layers, on either side.
+        (0.75, 1.0, 76.0, 17.0, "o:(0,50,l),(-30,50,l),(-30,0,l),(15,4,l)"),
+        (2.5, 1.0, 112.0, 81.0, "o:(0,50,l),(-210,50,l),(-210,0,l),(77,12,l)"),
+        // The differences of both axes together.
+        (1.25, 1.25, 104.0, 33.0, "o:(0,60,l),(-70,60,l),(-70,0,l),(35,7,l)"),
+    ];
+    for (w, h, entry, exit, drawn) in cases {
+        let at = [("left", 0.0, entry), ("right", exit, 0.0)];
+        for sign in [1.0, -1.0] {
+            let got = stem_with(slanted, &anchors, outline, &layers, (sign * w, h));
+            assert_eq!(got, stem_with(slanted, &at, drawn, &[], (sign, 1.0)), "{w} by {h}, sign {sign}");
+        }
+    }
+    // Without anchors of its own, the wide layer has the master layer's origin and offsets.
+    let bare = [sized_layer("Width 150 Height 100", &[], "o:(5,53,l),(-85,53,l),(-85,3,l),(50,7,l)")];
+    let at = [("left", 0.0, 80.0), ("right", 25.0, 0.0)];
+    let want = stem_with(slanted, &at, "o:(0,50,l),(-90,50,l),(-90,0,l),(45,4,l)", &[], (1.0, 1.0));
+    assert_eq!(stem_with(slanted, &anchors, outline, &bare, (1.5, 1.0)), want);
+}
+
+/// A layer that varies width and height is drawn at its size, replaces the sum of the two axes'
+/// differences there, and leaves scales on one axis alone.
+#[test]
+fn layers_that_vary_both_sizes_of_a_corner_override_the_sum() {
+    let upright = "c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)";
+    let outline = "o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)";
+    let corner = |height: f64, width: f64, end: f64| format!("o:(0,{height},l),(-{width},{height},l),(-{width},0,l),({end},0,l)");
+    let layer = |name: &str, height, width, end| sized_layer(name, &[], &corner(height, width, end));
+    let alone = vec![layer("Width 150 Height 150", 60.0, 60.0, 30.0)];
+    let two = vec![alone[0].clone(), layer("Width 200 Height 200", 90.0, 70.0, 44.0)];
+    let all = vec![
+        layer("Width 150 Height 100", 50.0, 90.0, 45.0),
+        layer("Width 100 Height 150", 70.0, 50.0, 25.0),
+        layer("Width 150 Height 150", 64.0, 84.0, 41.0),
+    ];
+    // Layers, width, height, then the height, width and end of the corner drawn at that size.
+    let cases = [
+        (&alone, 1.5, 1.5, corner(60.0, 60.0, 30.0)),
+        (&alone, 1.25, 1.25, corner(55.0, 55.0, 27.5)),
+        (&alone, 1.5, 1.25, corner(55.0, 67.5, 33.75)),
+        (&alone, 2.0, 2.0, corner(70.0, 70.0, 35.0)),
+        // One axis alone, and a size on the other side of 100 %, are stretched.
+        (&alone, 1.5, 1.0, corner(50.0, 75.0, 37.5)),
+        (&alone, 0.5, 1.5, corner(75.0, 25.0, 12.5)),
+        (&two, 1.5, 1.5, corner(60.0, 60.0, 30.0)),
+        (&two, 1.75, 1.75, corner(75.0, 65.0, 37.0)),
+        (&two, 2.0, 2.0, corner(90.0, 70.0, 44.0)),
+        (&all, 1.5, 1.5, corner(64.0, 84.0, 41.0)),
+        (&all, 1.25, 1.25, corner(57.0, 67.0, 33.0)),
+        (&all, 1.5, 1.0, corner(50.0, 90.0, 45.0)),
+        (&all, 1.0, 1.5, corner(70.0, 50.0, 25.0)),
+    ];
+    for (layers, w, h, drawn) in cases {
+        let got = stem_with(upright, &[], outline, layers, (w, h));
+        assert_eq!(got, stem_with(upright, &[], &drawn, &[], (1.0, 1.0)), "{} layers, {w} by {h}", layers.len());
+    }
+}
+
+/// Two corners, one of which cannot be fitted: the other is fitted as if it were alone, on a later
+/// node of the same path too, and the bad one is named with its place in the hints.
+#[test]
+fn one_bad_corner_leaves_the_others_fitted() {
+    let mut font = Font::new("Half");
+    add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+    add_glyph(&mut font, "_corner.dot", &[], &["o:(0,50,l)"]);
+    add_glyph(&mut font, "I", &[], &["c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)"]);
+    set_hints(&mut font, "I", vec![CornerHint::new("_corner.one", 0, 2).to_hint()]);
+    let alone = fitted(&font, "I");
+    for bad in [CornerHint::new("_corner.dot", 0, 0), CornerHint::new("_corner.one", 7, 0)] {
+        set_hints(&mut font, "I", vec![bad.to_hint(), CornerHint::new("_corner.one", 0, 2).to_hint()]);
+        let layer = font.glyph("I").unwrap().layer("m01").unwrap();
+        let (shapes, failed) = fit_corners(&font, layer).unwrap().unwrap();
+        assert_eq!(shapes, alone, "{bad:?}");
+        assert_eq!(failed.iter().map(|f| f.hint).collect::<Vec<_>>(), [0], "{bad:?}");
+        assert!(insert_corners(&font, layer).is_err());
+    }
+}
+
+/// The model's on-curve nodes of the first path, from the node at (100, 100).
+fn on_curves_from_origin(shapes: &[Shape]) -> Vec<(f64, f64)> {
+    let Some(Shape::Path(p)) = shapes.first() else { panic!("no path") };
+    let mut out: Vec<(f64, f64)> = p.nodes.iter().filter(|n| n.on_curve()).map(|n| (n.x, n.y)).collect();
+    let start = out.iter().position(|&p| p == (100.0, 100.0)).unwrap();
+    out.rotate_left(start);
+    out
+}
+
+/// A corner on either of two nodes in the same place keeps the other node and reads the stroke
+/// between them as running straight up (the reference's outline for this case).
+#[test]
+fn a_corner_next_to_a_node_in_the_same_place() {
+    let cases: [(usize, [(f64, f64); 5]); 2] = [
+        (1, [(500.0, 100.0), (440.0, 100.0), (440.0, 30.0), (500.0, 30.0), (500.0, 130.0)]),
+        (0, [(440.0, 100.0), (440.0, 30.0), (500.0, 30.0), (500.0, 130.0), (500.0, 100.0)]),
+    ];
+    for (node, expected) in cases {
+        let mut font = Font::new("Twice");
+        add_glyph(&mut font, "_corner.test", &[], &["o:(0,60,l),(-70,60,l),(-70,0,l),(30,0,l)"]);
+        add_glyph(&mut font, "I", &[], &["c:(500,100,l),(500,100,l),(500,500,l),(100,500,l),(100,100,l)"]);
+        set_hints(&mut font, "I", vec![CornerHint::new("_corner.test", 0, node).to_hint()]);
+        let points = on_curves_from_origin(&fitted(&font, "I"));
+        assert_eq!(points.get(1..6), Some(&expected[..]), "node {node}: {points:?}");
+    }
+}
+
+#[test]
+fn a_corner_on_an_off_curve_node_is_refused() {
+    let mut font = Font::new("Off");
+    add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+    add_glyph(&mut font, "I", &[], &["c:(450,550,l),(150,550,l),(150,400,o),(150,250,o),(150,120,c),(450,120,l)"]);
+    set_hints(&mut font, "I", vec![CornerHint::new("_corner.one", 0, 2).to_hint()]);
+    let layer = font.glyph("I").unwrap().layer("m01").unwrap();
+    let error = insert_corners(&font, layer).unwrap_err();
+    assert!(error.message.contains("off-curve"), "{}", error.message);
+}
+
+/// A stray handle on either side of the node does not bend the stroke the corner is fitted on.
+#[test]
+fn a_corner_reads_past_stray_handles() {
+    let outline = |host: &str| {
+        let mut font = Font::new("Stray");
+        add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+        add_glyph(&mut font, "I", &[], &[host]);
+        let node = if host.contains(",o)") { 2 } else { 1 };
+        set_hints(&mut font, "I", vec![CornerHint::new("_corner.one", 0, node).to_hint()]);
+        fitted(&font, "I");
+        font.outline("I", "m01").unwrap()
+    };
+    let clean = outline("c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)");
+    // One handle before the corner's node and one after it, far off the strokes.
+    let stray = outline("c:(100,0,l),(250,90,o),(400,0,l),(480,250,o),(400,500,l),(100,500,l)");
+    assert_eq!(stray, clean);
 }

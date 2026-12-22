@@ -327,25 +327,28 @@ pub(super) fn set_field(
                 None => PropertyValue::Single(text),
             }
         }
-        Value::Array(entries) if localizable => {
-            if entries.len() > glyphcraft_fontinfo::MAX_LANGUAGES {
-                return Err(format!("`{key}` has more than {} languages", glyphcraft_fontinfo::MAX_LANGUAGES));
-            }
-            let mut dict = Dict::new();
-            for e in entries {
-                let (Some(language), Some(text)) = (e.get("language").and_then(Value::as_str), e.get("value").and_then(Value::as_str)) else {
-                    return Err(format!("`{key}`: each entry is {{language, value}}"));
-                };
-                dict.entries.push((Str::new(language), PlistValue::String(Str::new(text))));
-            }
-            rows::property_from_value(&stored, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())?
-        }
+        Value::Array(entries) if localizable => localized_value(&stored, entries)?,
         other => {
             let expected = if localizable { "a string or a list of {language, value}" } else { "a string" };
             return Err(format!("`{key}` must be {expected}, got {}", kind(other)));
         }
     };
     write_property(font, scope, i, &stored, new_value)
+}
+
+/// The value of the localizable field `key` that `entries` (`[{language, value}]`) give, or why it is refused.
+pub(super) fn localized_value(key: &str, entries: &[Value]) -> std::result::Result<PropertyValue, String> {
+    if entries.len() > glyphcraft_fontinfo::MAX_LANGUAGES {
+        return Err(format!("`{key}` has more than {} languages", glyphcraft_fontinfo::MAX_LANGUAGES));
+    }
+    let mut dict = Dict::new();
+    for e in entries {
+        let (Some(language), Some(text)) = (e.get("language").and_then(Value::as_str), e.get("value").and_then(Value::as_str)) else {
+            return Err(format!("`{key}`: each entry is {{language, value}}"));
+        };
+        dict.entries.push((Str::new(language), PlistValue::String(Str::new(text))));
+    }
+    rows::property_from_value(key, &PlistValue::Dict(dict), true).map_err(|e| e.to_string())
 }
 
 /// Replaces the property `key` of one target in place, or appends it.
@@ -386,7 +389,10 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
             let date = fields::date_seconds(text).and_then(fields::date_text).ok_or_else(|| format!("`{key}` is not a date"))?;
             Arc::make_mut(&mut font.info).date = Some(date);
         }
-        (Scope::Master, "name") => Arc::make_mut(&mut font.masters).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string(),
+        (Scope::Master, "name") => {
+            font.masters.get(i).ok_or_else(missing)?;
+            warnings.extend(super::master_refs::rename(font, i, text.trim()));
+        }
         (Scope::Instance, "name") => {
             Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string();
             let font: &Font = font;

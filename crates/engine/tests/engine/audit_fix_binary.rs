@@ -272,7 +272,7 @@ fn audit_fix_on_a_file_builds_a_missing_hvar_table() {
     let fix = &found["results"][0]["fix"];
     assert_eq!(fix["available"], true, "{fix}");
     assert_eq!(fix["command"], "audit.fix");
-    assert_eq!(fix["params"], json!({"target": ttf, "checks": checks}));
+    assert_eq!(fix["params"], json!({"target": ttf, "profile": "strict", "checks": checks}));
     assert_eq!(fix["via"], "variations.buildHvar");
 
     let r = run(&mut s, "audit.fix", json!({"target": ttf, "profile": "strict", "checks": checks}));
@@ -545,4 +545,127 @@ fn tables_regenerate_kern_refuses_a_font_without_gpos_kerning() {
     assert!(err.contains("no GPOS pair kerning"), "{err}");
     assert!(!dir.join("Font.edited.ttf").exists(), "nothing is written");
     assert_eq!(std::fs::read(&ttf).unwrap(), before);
+}
+
+/// `font` with the boxes of A and B stored too small.
+fn with_small_boxes(path: &Path) -> SfntFont {
+    let font = read(path);
+    let bytes = std::fs::read(path).unwrap();
+    let map = skrifa::FontRef::new(&bytes).unwrap();
+    let boxes: Vec<(u16, [i16; 4])> =
+        ['A', 'B'].iter().map(|c| (skrifa::MetadataProvider::charmap(&map).map(*c).unwrap().to_u32() as u16, [100, 100, 200, 200])).collect();
+    set_glyph_bounds(&font, &boxes).unwrap()
+}
+
+#[test]
+fn audit_fix_on_a_file_lists_what_remains_under_the_callers_result_cap() {
+    let dir = scratch("cap");
+    let (mut s, ttf) = exported(&dir);
+    save(&ttf, &with_small_boxes(&ttf));
+    let call = |cap: u32| json!({"target": ttf, "profile": "strict", "checks": ["check.outlines.pointsOutsideBBox"], "maxResults": cap});
+    let codes = |r: &Value| -> Vec<String> { r["results"].as_array().unwrap().iter().map(|x| x["code"].as_str().unwrap().to_string()).collect() };
+    let all = codes(&run(&mut s, "audit.run", call(10)));
+    assert!(all.len() >= 2, "one result per glyph: {all:?}");
+    let few = codes(&run(&mut s, "audit.run", call(1)));
+    assert_eq!(few, ["too-many-results"]);
+
+    let mut dry = call(1);
+    dry["dryRun"] = json!(true);
+    let dry = run(&mut s, "audit.fix", dry);
+    assert_eq!(codes(&dry["remaining"]), few, "the cap applies to the report");
+    assert_eq!(dry["planned"][0]["command"], "tables.recalculate", "and not to what is fixed: {dry}");
+    assert!(s.execute("audit.fix", &json!({"target": ttf, "maxResults": -1})).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn audit_fix_on_files_creates_the_output_folder_and_never_writes_over_an_input() {
+    let dir = scratch("places");
+    let (mut s, ttf) = exported(&dir);
+    save(&ttf, &patch(&read(&ttf), b"hhea", &[("advanceWidthMax", 1.0)]));
+    let checks = json!(["check.metrics.maxAdvanceWidth"]);
+    let one = run(&mut s, "audit.fix", json!({"target": ttf, "profile": "strict", "checks": checks, "outputDir": dir.join("one/deep")}));
+    assert_eq!(one["output"], json!(dir.join("one/deep/Font.fixed.ttf")));
+    assert!(dir.join("one/deep/Font.fixed.ttf").exists());
+    let family = run(&mut s, "audit.fix", json!({"target": [ttf], "profile": "strict", "checks": checks, "outputDir": dir.join("family")}));
+    assert_eq!(family["outputs"], json!([dir.join("family/Font.fixed.ttf")]), "{family}");
+    assert!(dir.join("family/Font.fixed.ttf").exists());
+
+    // The input under another spelling is still the input.
+    let original = std::fs::read(&ttf).unwrap();
+    let spelled = dir.join("one").join("..").join("Font.ttf");
+    assert!(s.execute("audit.fix", &json!({"target": ttf, "profile": "strict", "checks": checks, "output": spelled})).is_err());
+    assert!(s.execute("tables.recalculate", &json!({"font": ttf, "output": spelled})).is_err());
+    assert!(s.execute("audit.fix", &json!({"target": [ttf, spelled], "profile": "strict", "checks": checks, "inPlace": true})).is_err());
+    assert_eq!(std::fs::read(&ttf).unwrap(), original);
+
+    // The output of one file of a family is another of its files.
+    let other = dir.join("Font.fixed.ttf");
+    std::fs::write(&other, &original).unwrap();
+    assert!(s.execute("audit.fix", &json!({"target": [ttf, other], "profile": "strict", "checks": checks})).is_err());
+    assert_eq!(std::fs::read(&other).unwrap(), original, "an input is never replaced without inPlace");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn audit_fix_on_a_family_makes_only_the_fixes_that_fixes_lists() {
+    let dir = scratch("family-chosen");
+    let (mut s, regular) = exported(&dir);
+    let bold = dir.join("Bold.ttf");
+    save(&bold, &patch(&read(&regular), b"post", &[("underlinePosition", -333.0)]));
+    let call = |fixes: Value| json!({"target": [regular, bold], "checks": ["check.family.underlineConsistency"], "safeOnly": false, "inPlace": true, "fixes": fixes});
+    let before = std::fs::read(&bold).unwrap();
+    let r = run(&mut s, "audit.fix", call(json!(["cleanNameRecords"])));
+    assert_eq!((r["outputs"].clone(), r["applied"].clone()), (json!([]), json!([])), "{r}");
+    assert_eq!(r["skipped"][0]["fix"], "syncFamilyValues", "{r}");
+    assert_eq!(std::fs::read(&bold).unwrap(), before);
+    let r = run(&mut s, "audit.fix", call(json!(["syncFamilyValues"])));
+    assert_eq!(r["applied"][0]["fix"], "syncFamilyValues", "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn tables_recalculate_leaves_out_the_defaults_a_font_has_no_data_for() {
+    let dir = scratch("recalc-partial");
+    let (mut s, ttf) = exported(&dir);
+    let original = read(&ttf);
+    // Without an OS/2 table the other defaults are still recomputed.
+    let mut font = patch(&original, b"hhea", &[("advanceWidthMax", 1.0)]);
+    font.remove(*b"OS/2");
+    let bare = dir.join("Bare.ttf");
+    save(&bare, &font);
+    let r = run(&mut s, "tables.recalculate", json!({"font": bare}));
+    let fields: Vec<&str> = r["changed"].as_array().unwrap().iter().map(|c| c["field"].as_str().unwrap()).collect();
+    assert_eq!(fields, ["hhea.advanceWidthMax"], "{r}");
+    assert!(s.execute("tables.recalculate", &json!({"font": bare, "fields": ["OS/2.charIndex"]})).is_err(), "named, it is refused");
+
+    // Without outlines (a bitmap font) the head box and the hhea extents say what they said.
+    let mut font = original;
+    font.remove(*b"glyf");
+    font.remove(*b"loca");
+    let bitmap = dir.join("Bitmap.ttf");
+    save(&bitmap, &font);
+    let r = run(&mut s, "tables.recalculate", json!({"font": bitmap}));
+    let fields: Vec<&str> = r["changed"].as_array().unwrap().iter().map(|c| c["field"].as_str().unwrap()).collect();
+    assert!(!fields.iter().any(|f| f.starts_with("head.") || *f == "hhea.xMaxExtent"), "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn tables_rebuild_cmap_refuses_a_symbol_font_and_name_changes_count_records() {
+    let dir = scratch("symbol");
+    let (mut s, ttf) = exported(&dir);
+    let mut font = read(&ttf);
+    // One Windows symbol subtable (3, 0) of format 6, mapping U+F041 to glyph 1.
+    let words = |list: &[u16]| list.iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+    font.insert(*b"cmap", [words(&[0, 1, 3, 0, 0, 12]), words(&[6, 12, 0, 0xF041, 1, 1])].concat());
+    // Two PostScript names: the Unicode one is trimmed and then replaced by the Windows one.
+    font.insert(*b"name", name_table(&[(0, 6, " Old-Name "), (3, 1, "Sym"), (3, 6, "Sym-Regular")]));
+    save(&ttf, &font);
+    assert!(s.execute("tables.rebuildCmap", &json!({"font": ttf})).is_err(), "the rebuilt cmap would map nothing");
+    assert!(!dir.join("Font.fixed.ttf").exists());
+
+    let r = run(&mut s, "tables.cleanNameRecords", json!({"font": ttf}));
+    assert_eq!((r["removed"].clone(), r["changed"].clone()), (json!(0), json!(1)), "one record changed, twice: {r}");
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -218,7 +218,9 @@ glyph in Edit View, or the Text-tool selection. Sequence:
 1. Confirmation (`dialog.removeGlyph`): *Remove* or *Cancel*.
 2. If a doomed glyph is used as a component elsewhere, the same dialog adds *Decompose*, which
    becomes the default button. *Remove* deletes the glyph and every component that points at it.
-   *Decompose* first converts those components to outlines, then deletes.
+   *Decompose* first converts those components to outlines, then deletes. GlyphCraft gives the same
+   choice for a glyph used as a corner, cap, segment component or brush: *Remove* drops those,
+   *Decompose* fits them into their paths.
 3. If metrics keys in surviving glyphs point at a doomed glyph (`dialog.removeGlyphMetricsKeys`):
    *Remove* dissolves those keys; *Cancel* keeps them dangling. A dangling key is shown in
    turquoise and is repaired by re-pointing it, replacing it with a number, or recreating the glyph.
@@ -487,7 +489,9 @@ nice name can be exported as is, and the AGL mapping for the category fallback i
 
 `window.glyphInfo` (Window → Glyph Info): table of all records, searchable and sortable by column,
 with *Add to Font* (`glyphInfo.addToFont`). It is also the documented place to look up script
-suffixes. `glyphData.search` is the headless equivalent. The tutorial "Adding glyphs to your font"
+suffixes. `glyphData.search` is the headless equivalent; its records carry the composition, anchors
+and marks, and `glyphData.characterInfo` describes one character (name, block, category, script,
+decompositions, the font's glyphs). The tutorial "Adding glyphs to your font"
 gives the columns (name, Unicode value, category, subcategory, script, composition) and says the
 search matches names, Unicode values and characters, so typing `-deva` lists Devanagari.
 
@@ -661,8 +665,15 @@ Everything here goes through the bottom-left actions menu, or by direct manipula
 included, are available in all files; "Custom sidebar entries in Font View" says the reference
 keeps them in one `CustomFilter.plist` in its application support folder, and that a file named
 `CustomFilter <title>.plist` beside a source adds a per-file section. GlyphCraft keeps filters in the
-user settings (`settings.get`, `settings.set`; M4). Per-file filter files are not read in M4: their
-smart filters are predicates over the reference's scripting properties, which no source lists.
+user settings (`settings.get`, `settings.set`).
+
+**Filter files beside a source.** `file.open` reads every `CustomFilter*.plist` in the source's
+folder. The tutorial shows a list of entries, each a `name` with a `predicate` text or a `list` of
+glyph names. Each file is a section of its own, `fileFilters/<title>`, for that document only; the
+title is what follows `CustomFilter` in the file name. The entries are read only and combine as the
+Filters section's do. An entry whose predicate we cannot read (a scripting property we lack) stays
+listed with the problem and matches nothing. A file that cannot be read is reported in the
+`warnings` of `file.open`. Folders are not documented for these files and are not read.
 
 **Custom Categories and Languages.** The tutorial "Custom sidebar entries in Font View" documents
 `Groups*.plist` files (old-style property lists) in the application's `Info` folder: a
@@ -670,6 +681,12 @@ smart filters are predicates over the reference's scripting properties, which no
 or `predicate`, and either a `subGroup` list of entries or a `list` of glyph names (a character in
 place of a name means its code-point name). GlyphCraft reads the same files from its own settings
 folder.
+
+**System-wide Info folder.** `GlyphData*.xml` and `Groups*.plist` are also read from a folder all
+users share, before the user's: a user's record or entry replaces the shared one of the same name.
+The folder is `/Library/Application Support/GlyphCraft/Info` on macOS,
+`%ProgramData%\GlyphCraft\Info` on Windows and `/usr/local/share/glyphcraft/Info` elsewhere. It is
+not read when the settings are kept in memory.
 
 ## 7. Glyph order
 
@@ -685,7 +702,8 @@ The ID column of List View shows the resulting index. Sidebar filters and search
 The tutorials "Alter the glyph order in Font view" and "Roll your own glyph data" add: the default
 orders glyphs alphabetically within their category; glyph data can set a `sortName` (and a
 `sortNameKeep` for *Keep Alternates Next to Base Glyph*); and a `glyphOrder` line written `**Title**`
-shows as a section header in Font View. From version 4 the reference sorts by script first, with the
+shows as a section header in Font View. `fontView.queryGlyphs` and `fontView.visibleGlyphs` give
+the headers as `sections` while glyph order decides what is shown. From version 4 the reference sorts by script first, with the
 numbers and the punctuation of each script in a group of their own (question 23). The published
 data has no sort names, so GlyphCraft's key is its own (`glyphOrder.default` guesses). An opened file keeps its stored order, which is also the
 order the oracles compile; a glyph added, renamed or given a sort name later takes the place the key
@@ -809,17 +827,17 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     stays open, and so does the order of numbers, whose sort names are not published
     (`glyphOrder.default`).
 24. **The user's glyph data files.** **Answered (tutorial, release notes):** the user's Info folder
-    and, from build 3837, a system-wide one are read. The window reads `GlyphData*.xml` and
-    `Groups*.plist` in the `Info` folder of its settings folder at launch
-    (`Session::load_user_info`, `glyphData.customFile`). GlyphCraft has no system-wide folder.
+    and, from build 3837, a system-wide one are read. The hosts read `GlyphData*.xml` and
+    `Groups*.plist` in both at launch (`Session::load_info`, `glyphData.customFile`).
 25. **Features of the release notes without a row.** *Built headless:* the rules Metrics Keys Invalid and
     Has Background Image (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`),
     the seventh Copy Glyph Names format (`productionNames`) and `glyph.rename {dryRun}` for the
-    dialog about uses of a renamed glyph; the rest below is still open. The detail view between grid and list
-    (build 3831), the note as a tooltip (3835), the Unicode information popover (3841), the option
-    that hides sidebar counts (3852), CJK blocks in the sidebar (3845), the smart filter rules
-    Metrics Keys Invalid (3315) and Has Background Image (3328), single characters in a list filter
-    (3177), production names as a seventh format of Copy Glyph Names (3330; code change:
+    dialog about uses of a renamed glyph, single characters in a list filter
+    (`listFilter.contents`) and the CJK blocks (`fontView.sidebar`); the rest below is still open. The detail view between grid and list
+    (build 3831), the note as a tooltip (3835), the window for the Unicode information popover (3841;
+    its data is `glyphData.characterInfo`), the option
+    that hides sidebar counts (3852), the smart filter rules
+    Metrics Keys Invalid (3315) and Has Background Image (3328), production names as a seventh format of Copy Glyph Names (3330; code change:
     `COPY_FORMATS` in `crates/engine/src/cmd/glyph_info.rs` and the menu in
     `crates/ui/src/app/context_menu/glyph_menu.rs`), newly added glyphs shown whatever the filter
     (3826), the dialog about uses of a renamed glyph (3854; `rename` in

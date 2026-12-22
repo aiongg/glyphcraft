@@ -9,9 +9,11 @@
 //!    ([`super::pin_location`]); axes left out sit at their default.
 //! 2. `glyf`, `hmtx` and `vmtx` from `gvar` (see `glyf.rs`), `cvt ` from `cvar`, the metrics
 //!    `MVAR` names, then `HVAR` and `VVAR` dropped (the phantom points already moved the
-//!    advances), then `GDEF`/`GPOS` deltas and feature variations (see `otl.rs`).
+//!    advances; without `glyf` they move the advances and the `VORG` origins first), then
+//!    `GDEF`/`GPOS` deltas and feature variations (see `otl.rs`).
 //! 3. `STAT` keeps the axis values of the location; `fvar`, `avar` and the variation tables go;
-//!    `name` records only they used go.
+//!    `name` records that nothing uses any more go. (fontTools also removes a name that a
+//!    feature or a colour palette shares with them.)
 //! 4. `OS/2.xAvgCharWidth` from the new advances; `usWeightClass`, `usWidthClass` and
 //!    `post.italicAngle` from the `wght`, `wdth` and `slnt` values.
 //! 5. The overlap flags on every glyph, when asked; `head`, `hhea` and `vhea` bounds and
@@ -131,9 +133,7 @@ pub fn full_instance_with(font: &SfntFont, location: &[(Tag, f64)], options: &In
     for tag in VARIATION_TABLES {
         out.remove(*tag);
     }
-    let names_after = st::variation_name_ids(&out);
-    let unused: Vec<u16> = names_before.into_iter().filter(|id| !names_after.contains(id)).collect();
-    st::prune_names(&mut out, &unused)?;
+    st::prune_variation_names(&mut out, names_before)?;
 
     if out.get(*b"OS/2").is_some() {
         let h = match hmtx {

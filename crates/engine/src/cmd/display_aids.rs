@@ -4,7 +4,9 @@
 
 use glyphcraft_geom::Point;
 use glyphcraft_model::LayerSide;
-use glyphcraft_tools::aids::{Aid, AidSet, Indexes, layer_aids};
+use glyphcraft_tools::aids::{Aid, AidSet, Indexes, MAX_LABELS, layer_aids};
+use glyphcraft_tools::drag_aids::{Axis, NodeRole, NudgeRole, node_roles};
+use glyphcraft_tools::{Item, Scene, Selection};
 use serde_json::{Value, json};
 
 use super::layer_display::display;
@@ -13,6 +15,8 @@ use crate::params::{Params, TargetKind, Targets};
 
 /// Most aid names in one request.
 const MAX_AID_NAMES: usize = 32;
+/// Most points `nudgeRoles` takes.
+const MAX_ROLE_POINTS: usize = 20_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -21,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Display Aids",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [\"tunni\" | \"tension\" | \"length\" | \"indexes\" | \"indexes.contours\" | \"indexes.segments\" | \"indexes.points\" | \"indexes.components\" | \"indexes.anchors\" | \"curvature\" | \"beam\"], combScale?: tooth length per unit of curvature (default 10000), beamY?: beam height (default 0)} → {glyph, layer, master, side, width, aids: [{kind: \"tunni\", shape, segment, from: [x, y], to: [x, y], point: null | [x, y]} | {kind: \"tension\", shape, segment, at, percent} | {kind: \"length\", shape, segment, at, value} | {kind: \"index\", what: \"contour\" | \"segment\" | \"point\" | \"component\" | \"anchor\", at, text} | {kind: \"comb\", shape, teeth: [{segment, on, tip, curvature}], steps: [{segment, at, before, after}]} | {kind: \"beam\", y, left: null | number, right: null | number}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [\"tunni\" | \"tension\" | \"length\" | \"indexes\" | \"indexes.contours\" | \"indexes.segments\" | \"indexes.points\" | \"indexes.components\" | \"indexes.anchors\" | \"curvature\" | \"beam\"], combScale?: tooth length per unit of curvature (default 10000), beamY?: beam height (default 0), nudgeRoles?: {points: [[shape, node]]} (also reports each on-curve node's status when these points move: from the walk the drag uses, with the Power Nudge setting and the declared servants)} → {glyph, layer, master, side, width, aids: [{kind: \"tunni\", shape, segment, from: [x, y], to: [x, y], point: null | [x, y]} | {kind: \"tension\", shape, segment, at, percent} | {kind: \"length\", shape, segment, at, value} | {kind: \"index\", what: \"contour\" | \"segment\" | \"point\" | \"component\" | \"anchor\", at, text} | {kind: \"comb\", shape, teeth: [{segment, on, tip, curvature}], steps: [{segment, at, before, after}]} | {kind: \"beam\", y, left: null | number, right: null | number} | {kind: \"nudgeRole\", shape, node, at, role: \"moved\" | \"xServant\" | \"yServant\" | \"both\" | \"static\", declared: null | \"x\" | \"y\" | \"both\"}]}",
             has_doc,
             layer_display_aids
         )
@@ -65,6 +69,8 @@ fn layer_display_aids(s: &mut Session, v: &Value) -> Result<Value> {
             other => return Err(p.bad(format!("`aids` names `{other}`, which is not an aid"))),
         }
     }
+    let moved = role_points(&p)?;
+    let power = s.settings().get_bool(super::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false);
     let data = s.glyph_data().ok();
     let font = s.font()?;
     let r = t.resolve(font)?;
@@ -84,14 +90,69 @@ fn layer_display_aids(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     let aids = layer_aids(&layer, &centers, &d.outline, layer.width, &set);
+    let mut list: Vec<Value> = aids.iter().map(aid_json).collect();
+    if let Some(points) = moved {
+        for &(shape, node) in &points {
+            let on_path = matches!(layer.shapes.get(shape), Some(glyphcraft_model::Shape::Path(path)) if node < path.nodes.len());
+            if !on_path {
+                return Err(p.bad(format!("`nudgeRoles.points`: the layer has no point [{shape}, {node}]")));
+            }
+        }
+        let mut scene = Scene::new(&r.glyph.name, &r.master.id, &layer);
+        scene.locked = r.glyph.info.locked;
+        let selection = Selection::from_items(points.into_iter().map(|(shape, node)| Item::Point(shape, node)));
+        list.extend(node_roles(&scene, &selection, power, MAX_LABELS).iter().map(role_json));
+    }
     Ok(json!({
         "glyph": r.glyph.name,
         "layer": r.layer.id,
         "master": r.master.id,
         "side": if t.side == LayerSide::Background { "background" } else { "foreground" },
         "width": layer.width,
-        "aids": aids.iter().map(aid_json).collect::<Vec<_>>(),
+        "aids": list,
     }))
+}
+
+/// The `[shape, node]` pairs of `nudgeRoles.points`, when `nudgeRoles` is given.
+fn role_points(p: &Params) -> Result<Option<Vec<(usize, usize)>>> {
+    let Some(value) = p.get("nudgeRoles").filter(|v| !v.is_null()) else { return Ok(None) };
+    let bad = || p.bad("`nudgeRoles` must be {points: [[shape, node]]}");
+    let object = value.as_object().ok_or_else(bad)?;
+    if object.keys().any(|k| k != "points") {
+        return Err(bad());
+    }
+    let points = object.get("points").and_then(Value::as_array).ok_or_else(bad)?;
+    if points.len() > MAX_ROLE_POINTS {
+        return Err(p.bad(format!("`nudgeRoles.points` names {} points; at most {MAX_ROLE_POINTS}", points.len())));
+    }
+    let index = |v: &Value| v.as_u64().and_then(|n| usize::try_from(n).ok());
+    points
+        .iter()
+        .map(|pair| match pair.as_array().map(Vec::as_slice) {
+            Some([shape, node]) => Ok((index(shape).ok_or_else(bad)?, index(node).ok_or_else(bad)?)),
+            _ => Err(bad()),
+        })
+        .collect::<Result<_>>()
+        .map(Some)
+}
+
+fn axis_name(a: Axis) -> &'static str {
+    match a {
+        Axis::X => "x",
+        Axis::Y => "y",
+        Axis::Both => "both",
+    }
+}
+
+fn role_json(r: &NodeRole) -> Value {
+    let role = match r.role {
+        NudgeRole::Moved => "moved",
+        NudgeRole::Servant(Axis::X) => "xServant",
+        NudgeRole::Servant(Axis::Y) => "yServant",
+        NudgeRole::Servant(Axis::Both) => "both",
+        NudgeRole::Static => "static",
+    };
+    json!({"kind": "nudgeRole", "shape": r.shape, "node": r.node, "at": pt(r.at), "role": role, "declared": r.declared.map(axis_name)})
 }
 
 fn aid_json(a: &Aid) -> Value {

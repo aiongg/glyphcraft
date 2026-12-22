@@ -156,7 +156,7 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
         return Ok(input.to_path_buf());
     }
     if let Some(out) = &req.output {
-        if out == input {
+        if resolved(out) == resolved(input) {
             return Err(EngineError::Io(format!("the output {} is the input: pass inPlace to replace it", out.display())));
         }
         return Ok(out.clone());
@@ -169,10 +169,20 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
     };
     let dir = req.output_dir.clone().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = dir.join(name);
-    if path == input {
+    if resolved(&path) == resolved(input) {
         return Err(EngineError::Io(format!("the output {} would replace the input: give output, outputDir or inPlace", path.display())));
     }
     Ok(path)
+}
+
+/// Refuses `inPlace` on a collection of several fonts, for the commands that read one of them and
+/// write a single font: the file would lose its other fonts.
+pub fn check_in_place(input: &Input, req: &OutputRequest) -> Result<()> {
+    if req.in_place && glyphcraft_tables::sfnt::face_count(&input.bytes)? > 1 {
+        let shown = input.path.display();
+        return Err(EngineError::Io(format!("{shown} is a collection: inPlace would replace all its fonts with one; give output or outputDir")));
+    }
+    Ok(())
 }
 
 /// Writes `bytes` to `path` atomically, creating `outputDir` when it is missing. With
@@ -182,7 +192,7 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
 /// parameter the command checks before it runs.
 pub fn write_output(path: &Path, bytes: &[u8], req: &OutputRequest) -> Result<()> {
     check_write(path)?;
-    if req.no_clobber && !req.in_place && path.exists() {
+    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
     }
     let created = create_output_dir(req)?;
@@ -202,7 +212,7 @@ pub fn create_output_dir(req: &OutputRequest) -> Result<Vec<PathBuf>> {
         return Ok(Vec::new());
     }
     check_write(dir)?;
-    let missing: Vec<PathBuf> = dir.ancestors().take_while(|a| !a.as_os_str().is_empty() && !a.exists()).map(Path::to_path_buf).collect();
+    let missing: Vec<PathBuf> = dir.ancestors().take_while(|a| !a.as_os_str().is_empty() && !output::exists(a)).map(Path::to_path_buf).collect();
     if let Err(e) = output::create_dir_all(dir) {
         remove_created(&missing);
         return Err(EngineError::Io(format!("cannot create {}: {e}", dir.display())));
@@ -275,7 +285,7 @@ pub fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<Staged> {
     use std::io::Write as _;
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = if out.is_symlink() { std::fs::canonicalize(out).map_err(|e| io(out, e))? } else { out.to_path_buf() };
-    if target.is_dir() {
+    if crate::io::is_folder(&target) {
         return Err(EngineError::Io(format!("cannot write {}: it is a folder", target.display())));
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "instance".into());
@@ -315,7 +325,7 @@ pub fn stage_folder(
 ) -> Result<Staged> {
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = if out.is_symlink() { std::fs::canonicalize(out).map_err(|e| io(out, e))? } else { out.to_path_buf() };
-    if target.exists() && !(target.is_dir() && is_replaceable(&target)) {
+    if output::exists(&target) && !(crate::io::is_folder(&target) && is_replaceable(&target)) {
         return Err(EngineError::Io(format!("cannot write {}: something that is not a UFO has that name", target.display())));
     }
     if files.len() > MAX_FOLDER_FILES {
@@ -326,7 +336,7 @@ pub fn stage_folder(
     check_write(&target)?;
     check_write(&temp)?;
     if output::diverted(&target) {
-        output::plan_whole(&target, Some(files.values().map(Vec::len).sum()))?;
+        output::plan_folder(&target, files)?;
         return Ok(Staged { temp, target, folder: true });
     }
     std::fs::create_dir(&temp).map_err(|e| io(&temp, e))?;

@@ -1,7 +1,8 @@
 //! The item variation store of a CFF2 Top DICT, read and written as fontTools' `VarStore`,
 //! `VarRegionList` and `VarData` (`ttLib.tables.otData`, `otConverters.VarDataValue`; MIT).
 
-use crate::Result;
+use crate::limits::MAX_LAYOUT_ITEMS;
+use crate::{Result, TablesError};
 
 use super::super::core::Rd;
 use super::super::{XmlWriter, fixed_to_str};
@@ -43,8 +44,9 @@ pub(super) fn read(table: &[u8], at: usize) -> Result<VarStore> {
     }
     let regions = if region_offset == 0 { None } else { Some(read_regions(data, region_offset)?) };
     let mut var_data = Vec::with_capacity(count);
+    let mut values = 0usize;
     for offset in offsets {
-        var_data.push(if offset == 0 { None } else { Some(read_var_data(data, offset)?) });
+        var_data.push(if offset == 0 { None } else { Some(read_var_data(data, offset, &mut values)?) });
     }
     Ok(VarStore { format, regions, data: var_data })
 }
@@ -68,7 +70,9 @@ fn read_regions(data: &[u8], at: usize) -> Result<RegionList> {
     Ok(RegionList { axis_count, regions })
 }
 
-fn read_var_data(data: &[u8], at: usize) -> Result<VarData> {
+/// `total` counts the rows and deltas of every VarData read: many offsets can point at one, and a
+/// row of no regions takes no data.
+fn read_var_data(data: &[u8], at: usize, total: &mut usize) -> Result<VarData> {
     let mut r = Rd::at(data, at);
     let item_count = r.u16()?;
     let num_shorts = r.u16()?;
@@ -86,6 +90,10 @@ fn read_var_data(data: &[u8], at: usize) -> Result<VarData> {
     let needed = u64::try_from(row).unwrap_or(u64::MAX).saturating_mul(u64::from(item_count));
     if u64::try_from(r.rest().len()).unwrap_or(u64::MAX) < needed {
         return Err(bad("a VarData is cut short"));
+    }
+    *total = total.saturating_add(usize::from(item_count).saturating_mul(small.saturating_add(1)));
+    if *total > MAX_LAYOUT_ITEMS {
+        return Err(TablesError::TooLarge { what: "the deltas of a CFF2 variation store", limit: MAX_LAYOUT_ITEMS });
     }
     let mut items = Vec::with_capacity(usize::from(item_count));
     for _ in 0..item_count {
@@ -162,9 +170,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn many_offsets_to_rows_without_regions_are_refused() {
+        // A store to the end of the table: format, no regions, 1,000 offsets to one VarData that says
+        // 65,535 items of no region, which take no data.
+        let count = 1000u16;
+        let mut table = [0xFFFFu16, 1, 0, 0, count].map(u16::to_be_bytes).concat();
+        for _ in 0..count {
+            table.extend((8 + 4 * u32::from(count)).to_be_bytes());
+        }
+        table.extend([0xFF, 0xFF, 0, 0, 0, 0]);
+        assert!(matches!(read(&table, 0), Err(TablesError::TooLarge { .. })));
+    }
+
+    #[test]
     fn a_var_data_whose_size_overflows_32_bits_is_refused() {
         // 65,535 items of 32,767 long words: more bytes than a 32-bit usize counts.
         let header = [0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00];
-        assert!(read_var_data(&header, 0).is_err());
+        assert!(read_var_data(&header, 0, &mut 0).is_err());
     }
 }

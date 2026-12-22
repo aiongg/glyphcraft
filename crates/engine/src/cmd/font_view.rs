@@ -7,12 +7,12 @@
 //! exemplar characters grouped by script, [`crate::glyph_data::language_sets`]) and the entries of
 //! the user's `Groups*.plist` files ([`crate::Session::user_groups`]).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_components::describe::any_smart;
 
-use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
+use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, FilterFile, Groups, LanguageIndex, Matcher, RuleTree, Search, Selection};
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Query Glyphs",
             [],
             None,
-            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name, or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sidebar?, compatibilityPending?}. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first",
+            "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?}, master?: id, sidebar?: bool, knownCompatibility?: bool} the glyphs that sidebar entries, ad-hoc smart-filter rules and a search term show together. A path is text such as categories/Letter/Uppercase, languages/latin or filters/Folder/Name, or a list of names. Categories add up, scripts add up, filters narrow each other; sections, rules and search narrow each other. A rule tree is {all|any|none: [rule or group]} with rule {property, op, value}; the Custom rule takes predicate text. `search` may also be plain text; fields are name, unicode and note. Layer rules read `master` (default: the first master); the count rules always read the first master. sidebar: true adds every entry with its count and its present/expected badge → {glyphs: [names] in glyph order (list order while a list filter is selected), count, total, sections?: [{title, at}], sidebar?, compatibilityPending?}. `sections` are the `**Title**` lines of the `glyphOrder` parameter with the position among `glyphs` where each starts; empty sections are left out, and there is no `sections` while a list filter is selected. knownCompatibility: true answers the Master Compatible rule from the glyphs already checked (the others count as compatible, and `compatibilityPending` says how many they are) instead of checking every glyph first",
             has_doc,
             query_glyphs
         ),
@@ -49,7 +49,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add List Filter",
             [],
             None,
-            "{name: string, glyphs?: [names], folder?: path} add a list filter: glyph names in the order the filter shows them (each string may hold several names separated by spaces or line breaks; names the font lacks are allowed). Kept in the user settings → {filter: path}",
+            "{name: string, glyphs?: [names], folder?: path} add a list filter: glyph names in the order the filter shows them (each string may hold several names separated by spaces or line breaks; names the font lacks are allowed; a single character other than an ASCII letter that names no glyph of the font becomes the glyph data's name for it, é → eacute). Kept in the user settings → {filter: path}",
             always,
             add_list_filter
         ),
@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Filter",
             [],
             None,
-            "{filter: path, name?: string, rules?: ruleTree, glyphs?: [names]} change a filter: its name, a smart filter's rules or a list filter's names → {filter: path}",
+            "{filter: path, name?: string, rules?: ruleTree, glyphs?: [names]} change a filter: its name, a smart filter's rules or a list filter's names (single characters as in fontView.addListFilter) → {filter: path}",
             always,
             edit_filter
         ),
@@ -113,7 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Missing Glyphs",
             [],
             None,
-            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts and languages with language data) → {entry: path, missing: [names], present, expected}",
+            "{entry: path} the glyphs a sidebar entry expects that the font lacks, for entries that know their full set (list filters, scripts and languages with language data, and the CJK blocks under languages/han) → {entry: path, missing: [names], present, expected}",
             has_doc,
             list_missing_glyphs
         ),
@@ -131,7 +131,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set List View Cell",
             [],
             None,
-            "{glyphs: [names], column, text, master?: id|name|index} sets the cell of `column` to `text` on every glyph named, with the command the List View cell runs: Unicode → glyph.setUnicodes (values split on spaces and commas), Production Name, Script, Category, Subcategory, Case, Direction, Sort Name → their glyph.set* command (empty text or Automatic returns to the glyph data's value; Case and Direction take values or labels such as Uppercase), Note → glyph.setNote, Tags → glyph.setTags (split on commas), Components → glyph.setComponents on each glyph's layer in `master` (names split on commas and spaces), LSB, RSB, Width → spacing.set* in `master` (a number, else a metrics key; empty text sets nothing), groups → kerning.setLeftGroup/RightGroup, Color → glyph.setColorLabel (index, label name or empty), Exports → glyph.setExport (yes/no), Status → glyph.setStatus (code, name or empty), Name → glyph.rename (one glyph). One undo step → {column, command: id|null (null when the text sets nothing), changed: bool, result}",
+            "{glyphs: [names], column, text, master?: id|name|index} sets the cell of `column` to `text` on every glyph named, with the command the List View cell runs: Unicode → glyph.setUnicodes (values split on spaces and commas), Production Name, Script, Category, Subcategory, Case, Direction, Sort Name → their glyph.set* command (empty text or Automatic returns to the glyph data's value; Case and Direction take values or labels such as Uppercase), Note → glyph.setNote, Tags → glyph.setTags (split on commas), Components → glyph.setComponents on each glyph's layer in `master` (names split on commas and spaces), LSB, RSB, Width, TSB, BSB, Vertical Width, Vertical Origin → spacing.set* in `master` (a number, else a metrics key; empty text sets nothing), groups → kerning.setLeftGroup/RightGroup/TopGroup/BottomGroup, Color → glyph.setColorLabel (index, label name or empty), Exports → glyph.setExport (yes/no), Status → glyph.setStatus (code, name or empty), Name → glyph.rename (one glyph). One undo step → {column, command: id|null (null when the text sets nothing), changed: bool, result}",
             has_doc,
             set_cell
         ),
@@ -158,9 +158,18 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Info for Selection",
             [],
             None,
-            "{front?: \"fontView\" (default) | \"editView\" | \"text\", glyph?, layer?: id (default the first master's), side?: \"foreground\"|\"background\", guides?: [{scope: \"global\"|\"local\", index}], shapes?: [index], nodes?: n} what Edit › Info for Selection does for this selection: in Edit View's edit mode (`editView`, which needs `glyph`), one global guide selected alone opens its scope rules (`guideScope`: guide.setProperties with the guide's address and stored filter), a selected smart component opens smartComponent.showSettings, nothing selected in a smart glyph (one with properties, or named `_smart.` or `_part.`) opens smartGlyph.showSettings; otherwise the Selection Info panel shows. `nodes` counts the selected nodes, anchors and other items besides guides and shapes → {action: \"guideScope\"|\"command\"|\"panel\", command?: id, params?: {glyph, layer, side?, guide, filter}, panel?: \"selectionInfo\"}",
+            "{front?: \"fontView\" (default) | \"editView\" | \"text\", glyph?, layer?: id (default the first master's), side?: \"foreground\"|\"background\", guides?: [{scope: \"global\"|\"local\", index}], shapes?: [index], nodes?: n} what Edit › Info for Selection does for this selection: in Edit View's edit mode (`editView`, which needs `glyph`), one global guide selected alone opens its scope rules (`guideScope`: guide.setProperties with the guide's address and stored filter), a selected smart component opens smartComponent.showSettings, nothing selected in a smart glyph (one with properties, one named `_smart.` or `_part.`, a CJK radical or a Hangul Jamo) opens smartGlyph.showSettings; otherwise the Selection Info panel shows. `nodes` counts the selected nodes, anchors and other items besides guides and shapes → {action: \"guideScope\"|\"command\"|\"panel\", command?: id, params?: {glyph, layer, side?, guide, filter}, panel?: \"selectionInfo\"}",
             has_doc,
             info_command
+        ),
+        cmd!(
+            query "selection.morePanels",
+            "List More Info Panels",
+            [],
+            None,
+            "{front?: \"fontView\" (default) | \"editView\" | \"text\", selection?: {points?: [any], segments?: [any], shapes?: [any] (paths), components?: [any], anchors?: [any], guides?: [any]} (only whether each list is empty counts; read in `editView` alone), tool?: string (a tool id, such as select or trueTypeInstructor)} the panels Edit › More Info walks, the most relevant first: pressing it again shows the next. From Font View: the Font Info font tab, the inspector, Selection Info. In Edit View: the tool's own panel (TrueType hinting, Dimensions for measurement), then the panels of what is selected, nodes before guides before anchors before components, then the info box and Selection Info. In text mode: the info box and Selection Info. The ids are those of spec/panels.toml → {panels: [id]}",
+            has_doc,
+            more_panels
         ),
         cmd!(
             "fontView.generateMissingGlyphs",
@@ -193,6 +202,11 @@ fn path(p: &Params, key: &str) -> Result<Vec<String>> {
 
 /// The section's name at the head of a sidebar path (`filters/Folder/Name`).
 const FILTERS_SECTION: &str = "filters";
+
+/// Whether a sidebar path that starts with `section` needs what filters ask about the font.
+fn is_filter_section(section: &str) -> bool {
+    section == FILTERS_SECTION || section == "fileFilters"
+}
 
 /// A path inside the Filters section. The sidebar's form, which names the section first, is
 /// taken too, so the paths `fontView.state` lists work here unchanged.
@@ -229,22 +243,24 @@ fn filter_name(p: &Params) -> Result<String> {
     gq::check_filter_name(p.str("name")?).map_err(|e| bad(p, "name", e))
 }
 
-fn opt_list_names(p: &Params) -> Result<Option<Vec<String>>> {
-    match p.opt_strings("glyphs")? {
-        None => Ok(None),
-        Some(texts) => gq::list_names(texts).map(Some).map_err(|e| bad(p, "glyphs", e)),
-    }
+/// The names of `glyphs`, a single character typed for a glyph replaced by its name.
+fn opt_list_names(s: &mut Session, p: &Params) -> Result<Option<Vec<String>>> {
+    let Some(texts) = p.opt_strings("glyphs")? else { return Ok(None) };
+    let names = gq::list_names(texts).map_err(|e| bad(p, "glyphs", e))?;
+    let data = s.glyph_data()?;
+    let font = s.font().ok();
+    Ok(Some(gq::name_list_characters(names, &data, |n| font.is_some_and(|f| f.glyph(n).is_some()))))
 }
 
 // ── The stored filters and scripts ──────────────────────────────────────────────────────────────
 
 /// The Filters section; until the user changes it, the built-in filters.
-fn stored_filters(s: &Session) -> Result<Vec<Filter>> {
+pub(super) fn stored_filters(s: &Session) -> Result<Vec<Filter>> {
     Ok(s.settings().reserved::<Vec<Filter>>(Reserved::Filters)?.unwrap_or_else(gq::default_filters))
 }
 
 /// Checks the whole tree and stores it; a refused tree changes nothing.
-fn store_filters(s: &mut Session, p: &Params, items: &[Filter]) -> Result<()> {
+pub(super) fn store_filters(s: &mut Session, p: &Params, items: &[Filter]) -> Result<()> {
     gq::validate_filters(items).map_err(|e| p.bad(e.to_string()))?;
     s.settings_mut().set_reserved(Reserved::Filters, items)?;
     Ok(())
@@ -263,6 +279,8 @@ struct Sources {
     scripts: Vec<String>,
     languages: Arc<LanguageIndex>,
     groups: Option<Arc<Groups>>,
+    /// The filter files beside the active document's source.
+    filter_files: Arc<Vec<FilterFile>>,
 }
 
 impl Sources {
@@ -272,11 +290,16 @@ impl Sources {
             scripts: visible_scripts(s)?,
             languages: s.language_index()?,
             groups: s.user_groups(),
+            filter_files: s.doc().map(|d| d.filter_files.clone()).unwrap_or_default(),
         })
     }
 
     fn catalog<'a>(&'a self, env: Env<'a>) -> Result<Catalog<'a>> {
-        let catalog = Catalog::new(env).with_filters(&self.filters).with_visible_scripts(&self.scripts).with_language_index(&self.languages);
+        let catalog = Catalog::new(env)
+            .with_filters(&self.filters)
+            .with_filter_files(&self.filter_files)
+            .with_visible_scripts(&self.scripts)
+            .with_language_index(&self.languages);
         Ok(match self.groups.as_deref() {
             Some(g) => catalog.with_groups(g),
             None => catalog,
@@ -285,6 +308,28 @@ impl Sources {
 }
 
 // ── Queries ─────────────────────────────────────────────────────────────────────────────────────
+
+/// The glyphs each filter of `names` shows (a path such as `Folder/Name`, without `filters/`); `None` for a name no
+/// filter has. The catalog and the scans of the font behind it are made once for all the names.
+pub(crate) fn filters_glyphs(s: &mut Session, names: &[&str]) -> Result<Vec<Option<Vec<String>>>> {
+    let sources = Sources::read(s, true)?;
+    let (stale, invalid) = key_problems(s)?;
+    let incompatible = s.incompatible_glyphs();
+    let props = s.effective_props()?;
+    let data = s.glyph_data()?;
+    let env = Env::new(s.font()?, &data, None)
+        .map_err(|e| EngineError::Interaction(e.to_string()))?
+        .with_props(&props)
+        .with_out_of_sync(&stale)
+        .with_invalid_keys(&invalid)
+        .with_incompatible(&incompatible);
+    let catalog = sources.catalog(env)?;
+    let shown = |name: &&str| {
+        let path = gq::parse_path(&json!(format!("filters/{name}"))).ok()?;
+        catalog.select(&Selection { entries: vec![path], rules: None, search: None }).ok()
+    };
+    Ok(names.iter().map(shown).collect())
+}
 
 fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.queryGlyphs", v)?;
@@ -302,7 +347,7 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let search = opt_search(&p)?;
     let master = p.opt_str("master")?;
     let with_sidebar = p.bool_or("sidebar", false)?;
-    let wants_filters = with_sidebar || entries.iter().any(|e| e.first().is_some_and(|s| s == "filters"));
+    let wants_filters = with_sidebar || entries.iter().any(|e| e.first().is_some_and(|s| is_filter_section(s)));
     let sources = Sources::read(s, wants_filters)?;
     // Rules, ours or a smart filter's, may ask for out-of-sync metrics keys.
     let (stale, invalid) = if rules.is_some() || wants_filters { key_problems(s)? } else { (HashSet::new(), HashSet::new()) };
@@ -322,9 +367,13 @@ fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
         .with_invalid_keys(&invalid)
         .with_incompatible(&incompatible);
     let catalog = sources.catalog(env)?;
+    let list_order = catalog.keeps_list_order(&entries);
     let glyphs = catalog.select(&Selection { entries, rules, search }).map_err(|e| p.bad(e.to_string()))?;
     let mut out = Map::new();
     out.insert("count".into(), json!(glyphs.len()));
+    if !list_order {
+        out.insert("sections".into(), rows::sections(font, &glyphs));
+    }
     out.insert("glyphs".into(), json!(glyphs));
     out.insert("total".into(), json!(font.glyphs.len()));
     if known_only {
@@ -355,14 +404,14 @@ fn key_problems(s: &mut Session) -> Result<(HashSet<String>, HashSet<String>)> {
 
 /// The glyphs an entry expects that the font lacks, and how many it expects in all.
 fn missing_of(s: &mut Session, p: &Params, entry: &[String]) -> Result<(Vec<Expected>, usize)> {
-    let sources = Sources::read(s, entry.first().is_some_and(|s| s == "filters"))?;
+    let sources = Sources::read(s, entry.first().is_some_and(|s| is_filter_section(s)))?;
     let props = s.effective_props()?;
     let data = s.glyph_data()?;
     let font = s.font()?;
     let env = Env::new(font, &data, None).map_err(|e| p.bad(e.to_string()))?.with_props(&props);
     let catalog = sources.catalog(env)?;
     let resolved = catalog.resolve(entry).map_err(|e| bad(p, "entry", e))?;
-    let expected = resolved.expected().map_or(0, <[Expected]>::len);
+    let expected = catalog.expected_count(&resolved);
     match catalog.missing(&resolved) {
         Some(missing) => Ok((missing, expected)),
         None => Err(p.bad(format!("`{}` does not know its full glyph set", entry.join("/")))),
@@ -384,12 +433,15 @@ fn generate_missing_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let chosen: Vec<Expected> = match p.opt_strings("glyphs")? {
         None => missing,
         Some(names) => {
+            // A CJK block misses tens of thousands of glyphs: look names up, don't search for them.
+            let by_name: HashMap<&str, &Expected> = missing.iter().map(|e| (e.name.as_str(), e)).collect();
+            let mut seen = HashSet::new();
             let mut out: Vec<Expected> = Vec::new();
             for name in names {
-                let Some(e) = missing.iter().find(|e| e.name == name) else {
+                let Some(&e) = by_name.get(name) else {
                     return Err(p.bad(format!("`glyphs`: `{name}` is not missing from `{}`", entry.join("/"))));
                 };
-                if !out.iter().any(|o| o.name == name) {
+                if seen.insert(name) {
                     out.push(e.clone());
                 }
             }
@@ -449,7 +501,7 @@ fn add_smart_filter(s: &mut Session, v: &Value) -> Result<Value> {
 fn add_list_filter(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.addListFilter", v)?;
     let name = filter_name(&p)?;
-    let glyphs = opt_list_names(&p)?.unwrap_or_default();
+    let glyphs = opt_list_names(s, &p)?.unwrap_or_default();
     add(s, &p, "folder", Filter::List { name, glyphs })
 }
 
@@ -467,7 +519,7 @@ fn edit_filter(s: &mut Session, v: &Value) -> Result<Value> {
         None => None,
     };
     let rules = opt_rules(&p)?;
-    let glyphs = opt_list_names(&p)?;
+    let glyphs = opt_list_names(s, &p)?;
     if name.is_none() && rules.is_none() && glyphs.is_none() {
         return Err(p.bad("give `name`, `rules` or `glyphs`"));
     }
@@ -538,8 +590,9 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("give `show` or `hide`"));
     }
     let mut scripts = visible_scripts(s)?;
+    let data = s.glyph_data()?;
     for id in show.unwrap_or_default() {
-        let id = gq::check_script_id(id).map_err(|e| bad(&p, "show", e))?;
+        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "show", e))?;
         if !scripts.contains(&id) {
             if scripts.len() >= gq::MAX_VISIBLE_SCRIPTS {
                 return Err(p.bad(format!("the Languages section lists at most {} scripts by choice", gq::MAX_VISIBLE_SCRIPTS)));
@@ -548,7 +601,7 @@ fn set_visible_scripts(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     for id in hide.unwrap_or_default() {
-        let id = gq::check_script_id(id).map_err(|e| bad(&p, "hide", e))?;
+        let id = gq::check_script_id(id, &data).map_err(|e| bad(&p, "hide", e))?;
         scripts.retain(|s| *s != id);
     }
     s.settings_mut().set_reserved(Reserved::VisibleScripts, &scripts)?;
@@ -611,7 +664,13 @@ fn editor_kind(font: &Font, column: Column, glyphs: &[String]) -> EditorKind {
         | Column::Rsb
         | Column::Width
         | Column::LeftGroup
-        | Column::RightGroup => EditorKind::Text,
+        | Column::RightGroup
+        | Column::TopGroup
+        | Column::BottomGroup
+        | Column::Tsb
+        | Column::Bsb
+        | Column::VertWidth
+        | Column::VertOrigin => EditorKind::Text,
         Column::Category | Column::Case | Column::Direction | Column::Color | Column::Status => EditorKind::Choice,
         Column::Export => EditorKind::Toggle,
         Column::Id | Column::Char | Column::LastChanged => EditorKind::None,
@@ -765,6 +824,12 @@ fn cell_commands(p: &Params, column: Column, glyphs: &[String], master: &str, te
         Column::LeftGroup => one("kerning.setLeftGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
         Column::RightGroup => one("kerning.setRightGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
         Column::Color => one("glyph.setColorLabel", json!({"glyphs": glyphs, "color": color_param(text)})),
+        Column::TopGroup => one("kerning.setTopGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
+        Column::BottomGroup => one("kerning.setBottomGroup", json!({"glyphs": glyphs, "group": or_null(text)})),
+        Column::Tsb => metric("spacing.setTopSidebearing"),
+        Column::Bsb => metric("spacing.setBottomSidebearing"),
+        Column::VertWidth => metric("spacing.setVerticalWidth"),
+        Column::VertOrigin => metric("spacing.setVerticalOrigin"),
         Column::Lsb => metric("spacing.setLeftSidebearing"),
         Column::Rsb => metric("spacing.setRightSidebearing"),
         Column::Width => metric("spacing.setWidth"),
@@ -818,10 +883,14 @@ fn set_cell(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({"column": column.id(), "command": null, "changed": false, "result": null}));
     };
     let before = s.doc()?.font.clone();
-    let mut results: Vec<Value> = Vec::with_capacity(calls.len());
-    for (id, params) in &calls {
-        results.push(s.execute(id, params)?);
-    }
+    let run = |s: &mut Session| calls.iter().map(|(id, params)| s.execute(id, params)).collect::<Result<Vec<Value>>>();
+    // Components takes one command per glyph: together they are one undo step.
+    let mut results = if calls.len() > 1 {
+        let label = registry::find(command).map_or("Set List View Cell", |c| c.label);
+        s.one_step(label, run)?
+    } else {
+        run(s)?
+    };
     let changed = !Arc::ptr_eq(&before, &s.doc()?.font);
     let result = match results.len() {
         1 => results.pop().unwrap_or(Value::Null),
@@ -850,7 +919,7 @@ fn next_cell(s: &mut Session, v: &Value) -> Result<Value> {
             }
             let order: Vec<String> = match p.opt_strings("order")? {
                 Some(names) => names.into_iter().map(str::to_string).collect(),
-                None => glyphcraft_model::glyph_order_names(&font).into_iter().map(str::to_string).collect(),
+                None => rows::display_order(&font).into_iter().map(str::to_string).collect(),
             };
             let next = order.iter().skip_while(|n| n.as_str() != glyph).nth(1);
             return Ok(next.map_or(Value::Null, |n| json!({"glyph": n, "column": column.id()})));
@@ -993,6 +1062,55 @@ fn select_entries(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "entries": entries, "glyphs": glyphs, "count": shown.len() }))
 }
 
+/// The keys of `selection.morePanels`' `selection`, in the order their panels come, with those panels.
+const MORE_INFO: [(&[&str], &[&str]); 4] = [
+    (&["points", "segments", "shapes"], &["infoBox", "palette.fitCurve"]),
+    (&["guides"], &["infoBox"]),
+    (&["anchors"], &["palette.anchorContext", "infoBox"]),
+    (&["components"], &["infoBox", "palette.smartComponent"]),
+];
+
+fn more_panels(_: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("selection.morePanels", v)?;
+    let tool = p.opt_str("tool")?;
+    if let Some(id) = tool
+        && !glyphcraft_tools::TOOLS.iter().any(|t| t.id == id)
+    {
+        return Err(p.bad(format!("`tool`: there is no tool `{id}`")));
+    }
+    let selection = p.opt_object("selection")?;
+    for (key, list) in selection.into_iter().flatten() {
+        if !MORE_INFO.iter().any(|(keys, _)| keys.contains(&key.as_str())) {
+            return Err(p.bad(format!("`selection.{key}` is not a kind of selection")));
+        }
+        if !list.is_array() {
+            return Err(p.bad(format!("`selection.{key}` must be a list")));
+        }
+    }
+    let selected = |key: &&str| selection.and_then(|m| m.get(*key)).and_then(Value::as_array).is_some_and(|l| !l.is_empty());
+    let mut panels: Vec<&str> = Vec::new();
+    match p.opt_str("front")?.unwrap_or("fontView") {
+        "fontView" => panels.extend(["fontInfo.font", "fontView.inspector"]),
+        "text" => panels.push("infoBox"),
+        "editView" => {
+            match tool {
+                Some("trueTypeInstructor") => panels.push("hinting.tt"),
+                Some("measurement") => panels.push("palette.dimensions"),
+                _ => {}
+            }
+            for (_, related) in MORE_INFO.iter().filter(|(keys, _)| keys.iter().any(selected)) {
+                panels.extend_from_slice(related);
+            }
+            panels.push("infoBox");
+        }
+        other => return Err(p.bad(format!("`front` must be \"fontView\", \"editView\" or \"text\", got \"{other}\""))),
+    }
+    panels.push("selectionInfo");
+    let mut seen = HashSet::new();
+    panels.retain(|id| seen.insert(*id));
+    Ok(json!({ "panels": panels }))
+}
+
 fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("selection.infoCommand", v)?;
     let panel = json!({"action": "panel", "panel": "selectionInfo"});
@@ -1044,8 +1162,8 @@ fn info_command(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     if guides.is_empty() && nodes == 0 && shapes.is_empty() {
-        let named = ["_smart.", "_part."].iter().any(|prefix| glyph.name.starts_with(prefix));
-        if named || !glyph.info.parts.is_empty() {
+        let data = s.glyph_data()?;
+        if glyphcraft_model::smart::is_smart_glyph(glyph, &data) {
             return Ok(json!({"action": "command", "command": "smartGlyph.showSettings"}));
         }
     } else if any_smart(&font, layer.parts(side).shapes, &shapes) {

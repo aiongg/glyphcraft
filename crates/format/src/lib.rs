@@ -5,12 +5,17 @@
 //! { "format": "glyphcraft", "version": 1, "generator": "GlyphCraft 0.0.1",
 //!   "font": { …glyphcraft_model::Font… } }
 //! ```
-//! It is lossless for everything in the model: keys this version does not know are kept in each
-//! struct's `extra` map and written back. Readers reject a `version` newer than they support and
-//! files larger than [`MAX_BYTES`]. Keys are written in a stable order with two-space indentation,
-//! so files diff well under version control (`docs/spec/30-source-formats.md` › round-trip rules).
+//! It is lossless for everything in the model, the `extra` maps of keys from other formats
+//! included. A key this build does not know is kept and written back (the `unknown` module), so a
+//! build that adds a key an older one can ignore leaves [`VERSION`] as it is; one that changes what
+//! the known keys mean raises it. [`load`] rejects a `version` newer than this build supports
+//! ([`load_any_version`] reads what it can of one) and files larger than [`MAX_BYTES`];
+//! [`save`] refuses to write a file that large. Keys are written in a stable order with
+//! two-space indentation, so files diff well under version control
+//! (`docs/spec/30-source-formats.md` › round-trip rules).
+//! A file may be gzip-compressed (`roundtrip.nativeGzip`).
 //!
-//! Planned (see ROADMAP.md, M1): optional gzip, an embedded preview, package (directory) form.
+//! Planned (see ROADMAP.md, M1): an embedded preview, package (directory) form.
 #![forbid(unsafe_code)]
 
 mod atomic;
@@ -19,11 +24,16 @@ mod layout;
 pub mod output;
 pub mod project;
 pub mod rollback;
+mod unknown;
 mod v1;
 pub mod written;
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use glyphcraft_model::Font;
-use serde::Deserialize;
+use serde_json::value::RawValue;
 
 pub use atomic::write_atomic;
 
@@ -50,63 +60,115 @@ pub enum FormatError {
     Io(String),
 }
 
-/// The file as read: the header, and the font's JSON left unparsed until the version says which
-/// shape it has. The file is tokenised once and the font built once.
-#[derive(Deserialize)]
-struct FileIn<'a> {
-    #[serde(default)]
-    format: String,
-    #[serde(default)]
-    version: u32,
-    #[serde(borrow)]
-    font: Option<&'a serde_json::value::RawValue>,
-}
+/// The top of a file. The font's JSON is left unparsed until the version says which shape it has: the
+/// file is tokenised once and the font built once.
+type FileIn<'a> = BTreeMap<String, &'a RawValue>;
 
-/// The bytes of a `.glyphcraft` file holding `font`.
+/// The keys this build writes at the top of a file.
+const HEADER: [&str; 4] = ["format", "version", "generator", "font"];
+
+/// The bytes of a `.glyphcraft` file holding `font`; an error when they are more than [`load`] takes
+/// ([`MAX_BYTES`] before compression). `font` is assumed valid ([`Font::check`]).
 pub fn save(font: &Font) -> Result<Vec<u8>, FormatError> {
-    let value = serde_json::to_value(font).map_err(|e| FormatError::Encode(e.to_string()))?;
+    let mut value = unknown::to_value(font).map_err(|e| FormatError::Encode(e.to_string()))?;
+    let header = unknown::take_header(&mut value);
     let generator = serde_json::Value::String(format!("GlyphCraft {}", env!("CARGO_PKG_VERSION")));
     // The header first, by hand, so a reader sees the format and version at the top.
-    let mut out = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"generator\": {generator},\n  \"font\": ");
+    let mut out = format!("{{\n  \"format\": \"{FORMAT}\",\n  \"version\": {VERSION},\n  \"generator\": {generator},\n");
+    for (key, v) in header.iter().filter(|(k, _)| !HEADER.contains(&k.as_str())) {
+        out.push_str(&format!("  {}: ", serde_json::Value::String(key.clone())));
+        layout::write(&mut out, v, 1);
+        out.push_str(",\n");
+    }
+    out.push_str("  \"font\": ");
     layout::write(&mut out, &value, 1);
     out.push_str("\n}\n");
+    if out.len() > MAX_BYTES {
+        return Err(FormatError::TooLarge(out.len()));
+    }
     // A file read compressed is written compressed (`roundtrip.nativeGzip`).
     Ok(if font.source.compressed { gzip::compress(out.as_bytes()) } else { out.into_bytes() })
 }
 
 /// Reads a `.glyphcraft` file and checks the font it holds.
 pub fn load(bytes: &[u8]) -> Result<Font, FormatError> {
+    load_reporting(bytes).map(|(font, _)| font)
+}
+
+/// [`load`], with a warning for each kind of key that this build neither knows nor can keep.
+pub fn load_reporting(bytes: &[u8]) -> Result<(Font, Vec<String>), FormatError> {
+    read(bytes, false).map(|(font, lost, _)| (font, lost))
+}
+
+/// [`load_reporting`], which also reads a file of a newer `version` as far as this build
+/// understands it, and then gives that version. Such a font must not be written over its file.
+/// A newer file this build cannot read is [`FormatError::TooNew`].
+pub fn load_any_version(bytes: &[u8]) -> Result<(Font, Vec<String>, Option<u32>), FormatError> {
+    read(bytes, true)
+}
+
+/// The version of a native file that is newer than [`VERSION`]; `None` for anything else.
+pub fn newer_version(bytes: &[u8]) -> Option<u32> {
+    let bytes = inflate(bytes).ok()?;
+    let (_, version) = header(&bytes).ok()?;
+    (version > VERSION).then_some(version)
+}
+
+/// `font` without the keys of a newer build it holds (the `unknown` module), and their number.
+pub fn without_unknown_keys(font: &Font) -> Result<(Font, usize), FormatError> {
+    unknown::without(font).map_err(|e| FormatError::Encode(e.to_string()))
+}
+
+/// The bytes of a file, decompressed when it is a gzip stream.
+fn inflate(bytes: &[u8]) -> Result<Cow<'_, [u8]>, FormatError> {
     if bytes.len() > MAX_BYTES {
         return Err(FormatError::TooLarge(bytes.len()));
     }
-    let inflated;
-    let compressed = gzip::is_gzip(bytes);
-    let bytes = if compressed {
-        inflated = gzip::decompress(bytes)?;
-        inflated.as_slice()
-    } else {
-        bytes
-    };
-    let file: FileIn = serde_json::from_slice(bytes).map_err(|e| FormatError::NotGlyphcraft(e.to_string()))?;
-    if file.format != FORMAT {
-        return Err(FormatError::NotGlyphcraft(format!("the `format` key is `{}`, expected `{FORMAT}`", file.format)));
-    }
-    if file.version > VERSION {
-        return Err(FormatError::TooNew { found: file.version, supported: VERSION });
-    }
-    let raw = file.font.ok_or_else(|| FormatError::NotGlyphcraft("the file has no `font`".into()))?.get();
+    Ok(if gzip::is_gzip(bytes) { Cow::Owned(gzip::decompress(bytes)?) } else { Cow::Borrowed(bytes) })
+}
+
+/// The top of a native file and its version.
+fn header(bytes: &[u8]) -> Result<(FileIn<'_>, u32), FormatError> {
     let bad = |e: serde_json::Error| FormatError::NotGlyphcraft(e.to_string());
-    let font = match file.version {
-        0 | 1 => serde_json::from_str::<v1::Font>(raw).map_err(bad)?.upgrade(),
-        _ => serde_json::from_str::<Font>(raw).map_err(bad)?,
+    let file: FileIn = serde_json::from_slice(bytes).map_err(bad)?;
+    let format = file.get("format").map(|v| serde_json::from_str::<String>(v.get())).transpose().map_err(bad)?.unwrap_or_default();
+    if format != FORMAT {
+        return Err(FormatError::NotGlyphcraft(format!("the `format` key is `{format}`, expected `{FORMAT}`")));
+    }
+    let version = file.get("version").map(|v| serde_json::from_str::<u32>(v.get())).transpose().map_err(bad)?.unwrap_or_default();
+    Ok((file, version))
+}
+
+fn read(bytes: &[u8], newer: bool) -> Result<(Font, Vec<String>, Option<u32>), FormatError> {
+    let compressed = gzip::is_gzip(bytes);
+    let bytes = inflate(bytes)?;
+    let (file, version) = header(&bytes)?;
+    let too_new = || FormatError::TooNew { found: version, supported: VERSION };
+    if version > VERSION && !newer {
+        return Err(too_new());
+    }
+    let (mut font, lost) = read_font(file, version).map_err(|e| if version > VERSION { too_new() } else { e })?;
+    font.source.compressed = compressed;
+    Ok((font, lost, (version > VERSION).then_some(version)))
+}
+
+/// The font of a file of `version`, upgraded and checked.
+fn read_font(mut file: FileIn<'_>, version: u32) -> Result<(Font, Vec<String>), FormatError> {
+    let bad = |e: serde_json::Error| FormatError::NotGlyphcraft(e.to_string());
+    let raw = file.remove("font").ok_or_else(|| FormatError::NotGlyphcraft("the file has no `font`".into()))?.get();
+    let (mut font, lost) = match version {
+        0 | 1 => (serde_json::from_str::<v1::Font>(raw).map_err(bad)?.upgrade(), Vec::new()),
+        _ => unknown::parse(raw).map_err(bad)?,
     };
-    let mut font = font;
-    if file.version <= 2 && font.source.glyphs_version != Some(4) {
+    for (key, v) in file.iter().filter(|(k, _)| !HEADER.contains(&k.as_str())) {
+        let value = serde_json::from_str(v.get()).map_err(bad)?;
+        unknown::keep_header(Arc::make_mut(&mut font.extra), key, value).map_err(bad)?;
+    }
+    if version <= 2 && font.source.glyphs_version != Some(4) {
         upgrade_stroke_positions(&mut font);
     }
-    font.source.compressed = compressed;
     font.check()?;
-    Ok(font)
+    Ok((font, lost))
 }
 
 /// Version 3 stores every stroke position from −1 (inside) to 1 (outside). Earlier versions stored
@@ -403,12 +465,67 @@ mod tests {
     }
 
     #[test]
+    fn text_values_and_mixed_user_data_come_back_as_saved() {
+        use glyphcraft_model::UserData;
+        use glyphcraft_model::plist::{Value, openstep};
+        let mut font = Font::new("Values");
+        let info = std::sync::Arc::make_mut(&mut font.info);
+        info.params.set("license", Value::String("one\r\ntwo".into()));
+        // User data as a `.glyphs` file spells it, with a switch a command added.
+        let Value::Dict(mut d) = openstep::parse_value("{\n\"a.b\" = 1.50;\n}").unwrap() else { panic!() };
+        d.insert("on", Value::Bool(true));
+        info.user_data = UserData(d);
+        let bytes = save(&font).unwrap();
+        assert_eq!(load(&bytes).unwrap(), font);
+        assert_eq!(save(&load(&bytes).unwrap()).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_file_with_many_masters_and_layers_loads_without_multiplying_them() {
+        use glyphcraft_model::Layer;
+        let mut font = Font::new("Many");
+        let masters = std::sync::Arc::make_mut(&mut font.masters);
+        let first = masters.first().cloned().unwrap();
+        masters.extend((0..60_000).map(|i| glyphcraft_model::Master { id: format!("master-{i:06}"), ..first.clone() }));
+        font.glyph_mut("A").unwrap().layers.extend((0..60_000).map(|i| Layer { id: format!("l{i}"), ..Layer::new("master-059999", 1.0) }));
+        let bytes = save(&font).unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(load(&bytes).unwrap().masters.len(), 60_001);
+        assert!(start.elapsed().as_secs() < 20, "the checks must not be a product of masters and layers");
+    }
+
+    #[test]
     fn newer_and_foreign_files_are_rejected_with_a_reason() {
         assert!(matches!(load(br#"{"format":"glyphcraft","version":99,"font":{}}"#), Err(FormatError::TooNew { found: 99, .. })));
         assert!(matches!(load(br#"{"format":"other","version":1}"#), Err(FormatError::NotGlyphcraft(_))));
         assert!(matches!(load(b"\x00\x01\x00\x00"), Err(FormatError::NotGlyphcraft(_))));
         assert!(matches!(load(b"[1,2,3]"), Err(FormatError::NotGlyphcraft(_))));
         assert!(matches!(load(br#"{"format":"glyphcraft","version":1}"#), Err(FormatError::NotGlyphcraft(_))));
+    }
+
+    #[test]
+    fn a_newer_version_is_read_only_on_request_and_only_when_it_parses() {
+        let mut font = Font::new("Newer");
+        font.units_per_em = 2048;
+        let text = String::from_utf8(save(&font).unwrap()).unwrap();
+        let newer = text.replacen("\"version\": 3", "\"version\": 99", 1).replacen(
+            "\"font\": {",
+            "\"later\": 7,\n  \"font\": {\n    \"fromTheFuture\": [1],",
+            1,
+        );
+        assert!(matches!(load(newer.as_bytes()), Err(FormatError::TooNew { found: 99, supported: VERSION })));
+        assert_eq!(newer_version(newer.as_bytes()), Some(99));
+        assert_eq!(newer_version(&gzip::compress(newer.as_bytes())), Some(99));
+        assert_eq!(newer_version(text.as_bytes()), None);
+        let (read, lost, version) = load_any_version(newer.as_bytes()).unwrap();
+        assert_eq!((read.units_per_em, lost, version), (2048, Vec::new(), Some(99)));
+        let (bare, dropped) = without_unknown_keys(&read).unwrap();
+        assert_eq!(dropped, 2);
+        assert_eq!(bare, font);
+        // A known key of another shape keeps the refusal.
+        let changed = newer.replacen("\"units_per_em\": 2048", "\"units_per_em\": {\"x\": 2048}", 1);
+        assert_ne!(changed, newer);
+        assert!(matches!(load_any_version(changed.as_bytes()), Err(FormatError::TooNew { found: 99, .. })));
     }
 
     #[test]

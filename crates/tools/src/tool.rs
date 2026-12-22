@@ -33,6 +33,8 @@ pub struct ToolSettings {
     pub lever_ratio: f64,
     /// Power Nudge is on (`path.togglePowerNudge`).
     pub power_nudge: bool,
+    /// Sliding is on: an arrow key slides the one selected node along its outline.
+    pub slide: bool,
     /// Tunni lines are showing (`view.showTunniLines`), so their lines and points can be dragged.
     pub tunni_lines: bool,
     /// The active master's `curveTension` parameter, in percent: the tension the Rapid tool
@@ -40,6 +42,11 @@ pub struct ToolSettings {
     pub curve_tension: f64,
     /// The TrueType Instructor's hinting direction (`hint.tt.toggleDirection`).
     pub tt_direction: crate::tt_instructor::TtDirection,
+    /// When snapping suggestions start during a drag (`snapping.suggestActivation`).
+    pub suggest_activation: crate::suggestions::SuggestActivation,
+    /// The time of the pointer event being handled, in milliseconds from any fixed start, when
+    /// the caller knows it.
+    pub event_time: Option<f64>,
 }
 
 impl Default for ToolSettings {
@@ -53,9 +60,12 @@ impl Default for ToolSettings {
             reference: None,
             lever_ratio: crate::drag_aids::DEFAULT_LEVER_RATIO,
             power_nudge: false,
+            slide: false,
             tunni_lines: false,
             curve_tension: crate::rapid::DEFAULT_TENSION,
             tt_direction: Default::default(),
+            suggest_activation: Default::default(),
+            event_time: None,
         }
     }
 }
@@ -147,6 +157,7 @@ pub const TOOLS: &[ToolInfo] = &[
     ToolInfo { id: "text", label: "Text", shortcut: "T", group: "" },
     ToolInfo { id: "hand", label: "Hand", shortcut: "H", group: "" },
     ToolInfo { id: "zoom", label: "Zoom", shortcut: "Z", group: "" },
+    ToolInfo { id: "erase", label: "Erase", shortcut: "E", group: "erase" },
     ToolInfo { id: "knife", label: "Knife", shortcut: "E", group: "erase" },
     ToolInfo { id: "rotate", label: "Rotate", shortcut: "R", group: "" },
     ToolInfo { id: "scale", label: "Scale", shortcut: "S", group: "" },
@@ -178,6 +189,7 @@ pub fn make_tool(id: &str) -> Option<Box<dyn Tool>> {
         "pixel" => Box::new(crate::pixel::PixelTool::default()),
         "rectangle" => Box::new(PrimitiveTool::rectangle()),
         "ellipse" => Box::new(PrimitiveTool::ellipse()),
+        "erase" => Box::new(crate::erase::EraseTool::default()),
         "knife" => Box::new(crate::knife::KnifeTool::default()),
         "rotate" => Box::new(RotateTool::default()),
         "scale" => Box::new(ScaleTool::default()),

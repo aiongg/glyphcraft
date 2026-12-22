@@ -16,8 +16,13 @@ use read_fonts::{FontRef, TableProvider};
 use super::components::{Names, binary_glyph_name};
 use crate::{BinaryCtx, GlyphCtx, Hit, LayerInput, Location, Params, Sink, SourceCtx};
 
-/// Most ligature records read from one font's `liga` lookups.
+/// Most subtables, ligature sets and ligature records read from one font's `liga` lookups, counted
+/// together: many offsets can point at one of them.
 pub(crate) const MAX_LIGATURE_RECORDS: usize = 1_000_000;
+
+/// Most glyphs read from a coverage table. A sound one lists each glyph id once; the ranges of a
+/// damaged one can repeat the whole font thousands of times.
+const MAX_COVERED_GLYPHS: usize = 65_536;
 
 /// A layer has two anchors of one name; every one after the first is reported.
 pub(crate) fn duplicate_name(input: &LayerInput<'_>, _: &Params<'_>, sink: &mut Sink) {
@@ -215,8 +220,18 @@ pub(crate) fn liga_glyphs(font: &FontRef<'_>) -> Vec<u32> {
     for index in indices {
         let Ok(lookup) = lookups.lookups().get(usize::from(index)) else { continue };
         let Ok(SubstitutionSubtables::Ligature(subtables)) = lookup.subtables() else { continue };
-        for subtable in subtables.iter().flatten() {
-            for set in subtable.ligature_sets().iter().flatten() {
+        for subtable in subtables.iter() {
+            records += 1;
+            if records > MAX_LIGATURE_RECORDS {
+                return out.into_iter().collect();
+            }
+            let Ok(subtable) = subtable else { continue };
+            for set in subtable.ligature_sets().iter() {
+                records += 1;
+                if records > MAX_LIGATURE_RECORDS {
+                    return out.into_iter().collect();
+                }
+                let Ok(set) = set else { continue };
                 for ligature in set.ligatures().iter().flatten() {
                     records += 1;
                     if records > MAX_LIGATURE_RECORDS {
@@ -254,7 +269,9 @@ pub(crate) fn ligature_carets_missing(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink:
         return;
     }
     let covered: HashSet<u32> = match font.gdef().ok().and_then(|g| g.lig_caret_list()).and_then(Result::ok) {
-        Some(list) if list.lig_glyph_count() > 0 => list.coverage().map(|c| c.iter().map(|g| g.to_u32()).collect()).unwrap_or_default(),
+        Some(list) if list.lig_glyph_count() > 0 => {
+            list.coverage().map(|c| c.iter().take(MAX_COVERED_GLYPHS).map(|g| g.to_u32()).collect()).unwrap_or_default()
+        }
         _ => {
             sink.push(font_wide("no-carets", format!("The font has {} ligatures but no caret positions in GDEF.", ligatures.len())));
             return;

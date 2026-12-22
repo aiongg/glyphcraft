@@ -4,9 +4,6 @@ What a user interface needs from the engine, and where each piece lives. The UI 
 `glyphcraft_engine::Session`, reads engine state through queries, and changes fonts only by running commands.
 The control channel and MCP offer the same surface to a process on the other end of a wire.
 
-Entries marked **pending** are written on a branch of the current push but not merged yet; the package id in
-brackets names the branch's work (`H8.menu.1`). Check `git log` before relying on one.
-
 ## The session
 
 `Session` (`crates/engine/src/lib.rs`) holds the open documents (`DocState`: `id`, `font: Arc<Font>`, `history`,
@@ -20,11 +17,11 @@ modules, macros), the event log and the running interaction.
 | `query(id, &params) -> Result<Value>` | runs a read-only command without journal or event; refuses a command that changes the document. For views that read state every frame |
 | `begin(label)`, `preview(id, &params)`, `commit() -> Result<bool>`, `cancel()` | one interaction: a drag or a dialog with a live preview (see below) |
 | `interaction()`, `interaction_start()` | the running interaction's label, and the font it began from |
-| `events(since) -> EventPage`, `clear_events()`, `record_error(text)` | the event log (see below) |
-| `inspect() -> Value` | the open documents: index, active, title, path, modified, revision, family name, glyph count, masters, undo and redo labels. `document.inspect` on the wire |
+| `events(since) -> EventPage`, `clear_events()`, `record_error(text)`, `record_host_event(kind, data)` | the event log (see below) |
+| `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction and the open projects. `document.inspect` on the wire |
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
 | `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
-| `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start |
+| `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |
 
 `Session::edit` and `Session::one_step` exist for commands and tests. A UI never calls them: every change the
 user can make is a command, so the CLI, a macro, an agent and the UI make it the same way.
@@ -40,11 +37,16 @@ rule, the kinds of target it takes, the context menus it appears in, and the par
 `commands.list {pattern?}` returns the same as JSON. Commands take explicit targets (glyph names, a layer id,
 point addresses `[shape, node]`); none reads UI state.
 
-- **pending [H8.ref.1]**: `glyphcraft_engine::params_doc::parse(doc)` splits a params line into parameter keys
-  (type, choices, default) and result keys.
-- **pending [H8.ref.2]**: `commands.list {detail: true}` adds `paramKeys`, `resultKeys` and a JSON Schema
-  `inputSchema` per command, for generating forms.
-- **pending [H8.ref.3]**: `cargo xtask commands-doc` writes the whole catalogue to `docs/commands.md`.
+The commands only a window can run (zoom, tabs, the View menu's switches, its panels and dialogs) are rows of
+`glyphcraft_engine::window_commands::WINDOW_COMMANDS`, with the same label, menu, shortcut, `when` and params line,
+the command that takes a row's place while Option is held, and each on/off switch's key and first state.
+`commands.list {host: true}` returns them. In replies such a command has `host: true`: the host runs it, and
+`Session::execute` refuses its id.
+
+`glyphcraft_engine::params_doc::parse(doc)` splits a params line into parameter keys (type, choices, default) and
+result keys. `commands.list {detail: true}` adds them as `paramKeys` and `resultKeys`, with a JSON Schema
+`inputSchema` per command, for generating forms. `commands.search {text}` ranks commands for a palette.
+`cargo xtask commands-doc` writes the whole catalogue to `docs/commands.md`.
 
 ### Interactions: drags and previews
 
@@ -66,8 +68,9 @@ The interaction's document must stay the active one; closing it ends the interac
 ### Revisions
 
 Every change gives the document a new `revision` from one process-wide counter that only grows. A command that
-fails puts the old font back with its old revision, so a revision always names one font. Undo steps record the
-revision they return to. A view that caches anything keys it on `(document id, revision)`.
+fails puts the old font back with its old revision, so a document's revision always names one font. Undo steps record
+the revision their font had; `edit.history` lists the steps with what each changed, and `document.changesSince
+{revision}` compares the font at an earlier revision with the current one. A view that caches anything keys it on `(document id, revision)`.
 
 ### Cheap comparison by field
 
@@ -78,26 +81,26 @@ revision they return to. A view that caches anything keys it on `(document id, r
 finds the changed glyphs. The plain fields (`family_name`, `units_per_em`, the version, `note`, `source`) compare
 by value. The interpolation cache does this (`crates/engine/src/interp_cache.rs`, `changed_glyphs`).
 
-- **pending [H8.ev.1]**: `glyphcraft_engine::changes::between(old, new)` does this comparison once for every
-  command and puts the result in its event: `changes: {areas, glyphs, glyphsTruncated?, glyphOrder?}`.
+`glyphcraft_engine::changes::between(old, new)` does this comparison once for every command and puts the result in
+its event: `changes: {areas, glyphs, glyphsTruncated?, glyphOrder?}`.
 
 ### Events
 
 The session keeps the last 1,000 events in a ring (`crates/engine/src/events.rs`). Each has a sequence number
-`seq`, counted from 1 and never reused, and a `kind`: `command` (`command`, `ok`, `revision`, `error?`),
-`document` (`opened`, `saved`, `closed`) and `error`. `events(since)` returns the entries after `since` and a
-`dropped` flag when some have already left the ring; pass the page's `last` next time. Read-only queries are not
-logged. The window adds `dialog` events of its own. Field lists: `docs/control-protocol.md` § Events.
+`seq`, counted from 1 and never reused, and a `kind`:
 
-Pending additions:
+- `command`: a command ran (`command`, `label`, `ok`, `revision`, `error?`, `document`, and what it changed).
+- `document`: a document was `opened`, `saved` or `closed`, or became the active one (`activated`).
+- `interaction`: `begun`, `previewed` (with `changes`; the previews of one drag replace each other in the ring),
+  `committed` or `cancelled`.
+- `settings` (the keys changed) and `session` (extensions or glyph data changed).
+- `tool` and `selection`: recorded by a host with `Session::record_host_event`, as the headless tool driver does.
+- `error`: a failure that was not a command run.
 
-- **[H8.ev.1]** `command` events carry `label`, `document` and `changes`.
-- **[H8.ev.2]** kind `interaction`: `begun`, `previewed` (with `changes`; consecutive previews of one drag replace
-  each other in the ring), `committed`, `cancelled`.
-- **[H8.ev.3]** `document` events with action `activated` when the active document changes.
-- **[H8.ev.5]** `events.list` filters by `kinds`, `document` and `limit`, with `more` for paging.
-- **[H8.ev.6]** `tool` and `selection` events from the headless tool driver (`Session::record_host_event`).
-- **[H8.ev.7]** `settings` events (the keys changed) and `session` events (extensions or glyph data changed).
+`events(since)` returns the entries after `since` and a `dropped` flag when some have already left the ring; pass the
+page's `last` next time. On the wire `events.list` also filters by `kinds`, `document` and `limit`, with `more` for
+paging. Read-only queries are not logged. The window adds `dialog` events of its own. Field lists:
+`docs/control-protocol.md` § Events.
 
 ## Threads, progress and cancelling
 
@@ -129,25 +132,26 @@ access.
 Each panel of the window has a query that answers what it shows, so a new UI can draw it without the window's
 code. The ones a menu or the canvas needs:
 
-| Need | Query | State |
-|---|---|---|
-| Is a command available now, and why not | `commands.availability {ids?, view?, targets?, textMode?, dialogs?}` | merged |
-| The canvas context menu for a click | `contextMenu.items {glyph, layer?, side?, selection?, object?, ...}` | merged |
-| The Info box | `selection.describe`, `selection.getInfo`, `hint.describeSelection` | merged |
-| The Layers palette | `layers.rows`, `layers.list` | merged |
-| Font View cells and lists | `glyphs.cellMarks`, `fontView.queryGlyphs` | merged |
-| Edit View text and kerning | `editView.getText`, `editView.kerningContext` | merged |
-| The menu bar with shortcuts, Undo and Redo labels, recent files, document rows | `menus.bar` | **pending [H8.menu.1]** |
-| The Script and Filter menus' rows | `menus.dynamicRows` | **pending [H4.q.8]** |
-| A glyph cell's context menu | `fontView.glyphMenu` | **pending [H4.q.2]** |
-| Show All Masters | `editView.allMastersItems {glyph}` | **pending [H8.q.1]** |
-| Which command a key runs | `shortcuts.resolve {key, cmd?, ctrl?, alt?, shift?, place?, tool?}` | **pending [H8.key.1]** |
+| Need | Query |
+|---|---|
+| Is a command available now, and why not | `commands.availability {ids?, view?, targets?, textMode?, dialogs?}` |
+| The canvas context menu for a click | `contextMenu.items {glyph, layer?, side?, selection?, object?, ...}` |
+| The Info box | `selection.describe`, `selection.getInfo`, `hint.describeSelection` |
+| The Layers palette | `layers.rows`, `layers.list` |
+| Font View cells and lists | `glyphs.cellMarks`, `fontView.queryGlyphs` |
+| Edit View text and kerning | `editView.getText`, `editView.kerningContext` |
+| The menu bar with shortcuts, Undo and Redo labels, recent files, document rows; with `window` the host's own rows and their check marks | `menus.bar {window?, switches?, platform?, ...}` |
+| The Script and Filter menus' rows | `menus.dynamicRows` |
+| A glyph cell's context menu | `fontView.glyphMenu` |
+| Show All Masters | `editView.allMastersItems {glyph}` |
+| Every shortcut with where it works, the tools' letters and the numbered keys | `settings.listShortcuts {platform?}` | merged |
+| Which engine command a key runs | `shortcuts.resolve {key, cmd?, ctrl?, alt?, shift?, place?, tool?}` |
 
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
-hinting, Bitmap editor and more) are in the catalogue under their area's prefix. **Pending [H8.ref.4a, H8.ref.4b]**:
-`spec/panels.toml` lists every panel with the queries it reads, the commands it runs and the events that should
-make it re-read; `cargo xtask panels` turns it into `docs/panels.md`. **Pending [H8.ref.5]**: a test that runs the
-panel queries and compares their replies with their params docs.
+hinting, Bitmap editor and more) are in the catalogue under their area's prefix. `spec/panels.toml` lists every panel
+with the queries it reads, the commands it runs and the events that should make it re-read; `cargo xtask panels`
+checks it against the registry and writes `docs/panels.md`. A test (`crates/engine/tests/engine/query_shapes.rs`)
+runs the panel queries and compares their replies with their params docs.
 
 Window and view state (Font View selection, open tabs, zoom, the selection in Edit View) stays in the host. The
 headless tool driver keeps its own copy for the `edit.*` methods (`crates/editing/src/driver.rs`).
@@ -165,21 +169,19 @@ UI in another process, or an agent, can drive a session the same way:
 | `events`, `clear_events` | `events.list`, `events.clear` | `list_events` |
 | cancel token | `control.cancel {key}` with the request's `cancelKey` | `notifications/cancelled {requestId}` |
 | progress report | `progress: true` on the request | `_meta: {progressToken}`, then `notifications/progress` |
-| several `query` calls at one revision | `engine.queries` **pending [H8.ctl.1]** | `run_queries` **pending [H8.ctl.1]** |
-| `begin`, `preview`, `commit`, `cancel` | `interaction.begin`, `.preview`, `.commit`, `.cancel`, `.state` **pending [H8.ctl.2]** | `interaction_begin`, `_preview`, `_commit`, `_cancel` **pending [H8.ctl.2]** |
-| event push | `events.subscribe {since?, kinds?}`, `events.unsubscribe` **pending [H8.ev.4]** | `resources/subscribe` on the document or a glyph, then `notifications/resources/updated` |
+| several `query` calls at one revision | `engine.queries` | `run_queries` |
+| `begin`, `preview`, `commit`, `cancel` | `interaction.begin`, `.preview`, `.commit`, `.cancel`, `.state` | `interaction_begin`, `_preview`, `_commit`, `_cancel` |
+| event push | `events.subscribe {since?, kinds?}`, `events.unsubscribe` | `resources/subscribe` on the document or a glyph, then `notifications/resources/updated` |
 
-`glyphcraft-cli control` serves the control protocol over a session in the CLI process, without a window.
-**Pending [H8.ref.6]**: `control.methods` describes each method's parameters and result.
+`glyphcraft-cli control` serves the control protocol over a session in the CLI process, without a window. Only it has
+`engine.queries`, `interaction.*` and `events.subscribe`; the window's control server does not answer them yet.
+`control.methods` describes each method's parameters and result.
 
 ## In the browser
 
 Every crate below the UI builds for `wasm32-unknown-unknown` (`cargo xtask wasm`), and the command catalogue is the
-same there. On master, commands that read or write a path refuse in the browser (`not supported yet: opening a file
-by path in the browser…`); a host reads the bytes itself and opens the font with `Session::add_document`.
-
-- **pending [H8.wasm.1]**: a file store in memory (`files.put`, `files.get`, `files.list`, `files.remove`) that
-  `file.open`, `file.save`, `file.saveAs` and `file.exportUfo` read and write in the browser.
-- **pending [H8.wasm.2]**: the remaining path readers and writers use the store.
-- **pending [H8.wasm.3]**: the file-version commands exist in the browser too (`file.listVersions` answers an empty
-  list); `font.convert` takes its timestamp from the session clock there.
+same there. Files live in a store in memory: `files.put` keeps a file's bytes under an absolute path, `files.get`
+gives them back, `files.list` and `files.remove` manage them (`crates/engine/src/cmd/files_store.rs`). `file.open`
+reads a file the host put there, and what `file.save`, `file.saveAs` and `file.exportUfo` write is taken back with
+`files.get`; the compiling exports give their fonts in the reply when `destination` is left out. A command that still needs a real file system refuses with `not supported yet:` and what it was doing.
+A host may also read the bytes itself and open the font with `Session::add_document`.

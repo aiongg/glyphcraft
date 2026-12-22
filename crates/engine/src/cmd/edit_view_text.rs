@@ -3,7 +3,8 @@
 //! `editView.copyText` and `editView.pasteText` move the selection to and from clipboard text with `/name` escapes;
 //! `editView.setFeature`, `editView.clearTabFeatures` and `editView.setTabLocalizedForms` choose the OpenType features
 //! the tab's text is shaped with, and `editView.featureList` lists what the last feature compile offers;
-//! `editView.showPairInTab` puts a kerning pair in place of the pair at the current glyph. The window keeps its own
+//! `editView.showPairInTab` puts a kerning pair in place of the pair at the current glyph; `editView.setSampleText` and
+//! `editView.stepSampleText` put a sample string in place of the text (row `editView.sampleStrings`). The window keeps its own
 //! commands for its tabs (`editView.toggleFeature`, `kerning.showPairInEditView`, Edit › Copy in text mode); these
 //! work on the engine's text session of the tab their `tab` parameter names.
 
@@ -17,7 +18,8 @@ use super::*;
 use crate::feature_state::FeatureState;
 use crate::params::Params;
 use crate::prelude::*;
-use crate::text_session::{MAX_ACTIVE_FEATURES, SessionTextExt, WritingDirection, glyph_item};
+use crate::sample_strings::{MAX_STRING_BYTES, as_text, groups};
+use crate::text_session::{MAX_ACTIVE_FEATURES, SampleChoice, SessionTextExt, WritingDirection, glyph_item};
 
 /// Longest text a paste takes, in bytes.
 pub const MAX_PASTE_BYTES: usize = 1 << 20;
@@ -90,6 +92,24 @@ pub fn specs() -> Vec<CommandSpec> {
             "{tab?: id (default \"1\"), left: glyph name or @group, right: glyph name or @group, direction?: \"ltr\" | \"rtl\" | \"ttb\" (default: the tab's)} put the pair in the tab's text in place of the current glyph and the glyph before it (with no glyph before it, at the cursor), the cursor between the two; a group side shows its first member on the side facing the pair, and `direction` also becomes the tab's writing direction → the text as editView.getText reports it",
             has_doc,
             show_pair
+        ),
+        cmd!(
+            "editView.setSampleText",
+            "Set Sample Text",
+            [],
+            None,
+            "{tab?: id (default \"1\"), index?: integer, text?: string} replace the tab's whole text with a sample string: `index` counts the strings of all groups in order from 0 (settings.listSampleStrings), `text` gives a string itself (at most 4,096 bytes), stored or not; exactly one of them. `/name`, `/Placeholder` and the two characters `\\n`, a line break, are read as in the settings; the cursor ends after the text. The tab remembers the string for editView.stepSampleText → the text as editView.getText reports it, with `sample`: {index, group, string} | null (null for a `text` that is not stored)",
+            has_doc,
+            set_sample
+        ),
+        cmd!(
+            "editView.stepSampleText",
+            "Step Sample Text",
+            [],
+            None,
+            "{tab?: id (default \"1\"), forward?: bool (default true)} replace the tab's whole text with the sample string after the one the tab took last (`forward: false`: before it), through the strings of all groups in order; after the last comes the first, before the first the last. A tab that took none yet, or one the settings no longer hold, takes the first (`forward: false`: the last). Refused when the settings hold no strings → the text as editView.getText reports it, with `sample`: {index, group, string}",
+            has_doc,
+            step_sample
         ),
     ]
 }
@@ -303,6 +323,67 @@ fn side_glyph(font: &Font, direction: Direction, position: Position, side: &str)
                 .ok_or_else(|| format!("no glyph has the {} kerning group `{}`", side.name(), quoted(group)))
         }
     }
+}
+
+/// Every sample string of the settings with its group's name, over all groups in order.
+fn samples(s: &Session) -> Vec<(String, String)> {
+    groups(s.settings()).into_iter().flat_map(|g| g.strings.into_iter().map(move |string| (g.name.clone(), string))).collect()
+}
+
+/// Puts the sample string `string`, stored at `at`, in place of the tab's text.
+fn put_sample(s: &mut Session, v: &Value, id: &'static str, samples: &[(String, String)], at: Option<usize>, string: &str) -> Result<Value> {
+    let mut reply = edit(s, v, id, |p, font, session| {
+        let items = parse(font, &as_text(string), MAX_ITEMS).map_err(|e| p.bad(e.to_string()))?;
+        session.set_text(items).map_err(|e| p.bad(e))?;
+        session.sample = at.map(|index| SampleChoice { index, string: string.to_string() });
+        Ok(())
+    })?;
+    if let Some(m) = reply.as_object_mut() {
+        let sample = at.and_then(|i| samples.get(i).map(|(group, string)| json!({"index": i, "group": group, "string": string})));
+        m.insert("sample".into(), json!(sample));
+    }
+    Ok(reply)
+}
+
+fn set_sample(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("editView.setSampleText", v)?;
+    let samples = samples(s);
+    let (at, string) = match (p.opt_int("index", 0, i64::MAX)?, p.opt_str("text")?) {
+        (Some(index), None) => usize::try_from(index)
+            .ok()
+            .and_then(|i| samples.get(i).map(|(_, string)| (Some(i), string.clone())))
+            .ok_or_else(|| p.bad(format!("`index` must be below {}, the number of sample strings", samples.len())))?,
+        (None, Some(text)) => {
+            if text.len() > MAX_STRING_BYTES {
+                return Err(p.bad(format!("`text` holds at most {MAX_STRING_BYTES} bytes")));
+            }
+            (samples.iter().position(|(_, string)| string == text), text.to_string())
+        }
+        _ => return Err(p.bad("give `index` or `text`, one of them")),
+    };
+    put_sample(s, v, "editView.setSampleText", &samples, at, &string)
+}
+
+fn step_sample(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("editView.stepSampleText", v)?;
+    let tab = tab(&p)?;
+    let forward = p.bool_or("forward", true)?;
+    let samples = samples(s);
+    let Some(end) = samples.len().checked_sub(1) else { return Err(p.bad("the settings hold no sample strings")) };
+    let is = |i: usize, string: &str| samples.get(i).is_some_and(|(_, stored)| stored == string);
+    // The settings may have changed since: the string counts, and its old place only tells equal strings apart.
+    let last = s
+        .text_session(&tab)
+        .and_then(|t| t.sample.as_ref())
+        .and_then(|c| if is(c.index, &c.string) { Some(c.index) } else { samples.iter().position(|(_, stored)| *stored == c.string) });
+    let at = match (last, forward) {
+        (Some(i), true) if i < end => i + 1,
+        (_, true) => 0,
+        (Some(i), false) => i.checked_sub(1).unwrap_or(end),
+        (None, false) => end,
+    };
+    let string = samples.get(at).map(|(_, string)| string.clone()).unwrap_or_default();
+    put_sample(s, v, "editView.stepSampleText", &samples, Some(at), &string)
 }
 
 fn show_pair(s: &mut Session, v: &Value) -> Result<Value> {

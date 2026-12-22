@@ -216,7 +216,11 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
     let name = target::instance_name(inst).to_string();
-    let designspace = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
+    // The new master takes every axis's value; what it replaces is looked for in its own
+    // sub-space of the discrete axes.
+    let whole = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
+    let full = whole.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
+    let designspace = Designspace::for_discrete(font, &inst.location).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
         return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.name)));
@@ -239,7 +243,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut master = interpolated.clone();
     master.id = id.clone();
     master.name = name.clone();
-    master.location = location.0.clone();
+    master.location = full.0.clone();
     master.icon = None;
     crate::linked::unmark(&mut master.user_data);
     let origin_id = interpolated.id.clone();
@@ -468,7 +472,7 @@ fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
 pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>)> {
     let inst = font.instances.get(index).ok_or_else(|| p.bad(format!("there is no instance #{index}")))?;
     let options = options_for(font, index).map_err(|e| interp_error(p, e))?;
-    let (mut out, notes) = instance_font_with_notes(font, index, &options).map_err(|e| interp_error(p, e))?;
+    let (mut out, mut notes) = instance_font_with_notes(font, index, &options).map_err(|e| interp_error(p, e))?;
     let name = target::instance_name(inst).to_string();
     let location = out.masters.first().map(|m| m.location.clone()).unwrap_or_default();
     for m in Arc::make_mut(&mut out.masters).iter_mut() {
@@ -481,6 +485,7 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(F
     if !family.is_empty() {
         out.family_name = family;
     }
+    glyphcraft_io_ufo::public_info::apply(font, index, &mut out, None, &mut notes);
     let mut kept = inst.clone();
     kept.location = location;
     kept.manual_interpolation = false;
@@ -616,7 +621,7 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
 /// Writes every generated document into `dir` ([`generated_format`]).
 #[cfg(not(target_arch = "wasm32"))]
 fn save_all(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
-    if dir.exists() && !dir.is_dir() {
+    if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }
     let format = generated_format(source);

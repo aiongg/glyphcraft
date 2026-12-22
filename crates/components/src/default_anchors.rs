@@ -32,7 +32,7 @@
 
 use glyphcraft_geom::{BezPath, Rect, Shape as _};
 use glyphcraft_glyphdata::{Case, Category, Direction, GlyphData, SubCategory};
-use glyphcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric};
+use glyphcraft_model::{Anchor, Font, Glyph, Layer, Shape, metric, shown_metrics};
 
 use crate::compose::{case_of, category_of};
 use crate::{ComponentsError, MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
@@ -246,7 +246,7 @@ impl Placer {
             let v = font.metric_pos(master, kind, default);
             if v.is_finite() { v } else { default }
         };
-        let angle = metric(metric::ITALIC_ANGLE, 0.0);
+        let angle = shown_metrics::glyph_italic_angle(font, master, Some(glyph), Some(data)).filter(|a| a.is_finite()).unwrap_or(0.0);
         let slope = if angle.abs() <= MAX_ITALIC_ANGLE { angle.to_radians().tan() } else { 0.0 };
         let outline = layer_outline(font, glyph, layer)?;
         let bounds = if outline.elements().is_empty() {

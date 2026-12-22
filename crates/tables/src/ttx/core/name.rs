@@ -8,16 +8,40 @@ use super::Rd;
 
 /// The legacy Macintosh Roman characters for bytes 0x80 to 0xFF, as Python's `mac_roman` codec
 /// maps them.
-pub(crate) const MAC_ROMAN_HIGH: &str =
+const MAC_ROMAN_HIGH: &str =
     "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{a0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›ﬁﬂ‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+
+// The other single-byte Macintosh encodings, as Python's codecs of those names map bytes 0x80 to 0xFF.
+
+/// Macintosh Central European (`mac_latin2`).
+const MAC_LATIN2_HIGH: &str =
+    "ÄĀāÉĄÖÜáąČäčĆćéŹźĎíďĒēĖóėôöõúĚěü†°Ę£§•¶ß®©™ę¨≠ģĮįĪ≤≥īĶ∂∑łĻļĽľĹĺŅņŃ¬√ńŇ∆«»…\u{a0}ňŐÕőŌ–—“”‘’÷◊ōŔŕŘ‹›řŖŗŠ‚„šŚśÁŤťÍŽžŪÓÔūŮÚůŰűŲųÝýķŻŁżĢˇ";
+/// Macintosh Icelandic (`mac_iceland`).
+const MAC_ICELAND_HIGH: &str =
+    "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûüÝ°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{a0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€ÐðÞþý·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+/// Macintosh Turkish (`mac_turkish`).
+const MAC_TURKISH_HIGH: &str = "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ÆØ∞±≤≥¥µ∂∑∏π∫ªºΩæø¿¡¬√ƒ≈∆«»…\u{a0}ÀÃÕŒœ–—“”‘’÷◊ÿŸĞğİıŞş‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙ\u{f8a0}ˆ˜¯˘˙˚¸˝˛ˇ";
+/// Macintosh Croatian (`mac_croatian`).
+const MAC_CROATIAN_HIGH: &str =
+    "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®Š™´¨≠ŽØ∞±≤≥∆µ∂∑∏š∫ªºΩžø¿¡¬√ƒ≈Ć«Č…\u{a0}ÀÃÕŒœĐ—“”‘’÷◊\u{f8ff}©⁄€‹›Æ»–·‚„‰ÂćÁčÈÍÎÏÌÓÔđÒÚÛÙıˆ˜¯πË˚¸Êæˇ";
+/// Macintosh Romanian (`mac_romanian`).
+const MAC_ROMANIAN_HIGH: &str =
+    "ÄÅÇÉÑÖÜáàâäãåçéèêëíìîïñóòôöõúùûü†°¢£§•¶ß®©™´¨≠ĂȘ∞±≤≥¥µ∂∑∏π∫ªºΩăș¿¡¬√ƒ≈∆«»…\u{a0}ÀÃÕŒœ–—“”‘’÷◊ÿŸ⁄€‹›Țț‡·‚„‰ÂÊÁËÈÍÎÏÌÓÔ\u{f8ff}ÒÚÛÙıˆ˜¯˘˙˚¸˝˛ˇ";
+/// Macintosh Greek (`mac_greek`).
+const MAC_GREEK_HIGH: &str =
+    "Ä¹²É³ÖÜ΅àâä΄¨çéèêë£™îï•½‰ôö¦€ùûü†ΓΔΘΛΞΠß®©ΣΪ§≠°·Α±≤≥¥ΒΕΖΗΙΚΜΦΫΨΩάΝ¬ΟΡ≈Τ«»…\u{a0}ΥΧΆΈœ–―“”‘’÷ΉΊΌΎέήίόΏύαβψδεφγηιξκλμνοπώρστθωςχυζϊϋΐΰ\u{ad}";
+/// Macintosh Cyrillic (`mac_cyrillic`).
+const MAC_CYRILLIC_HIGH: &str =
+    "АБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ†°Ґ£§•¶І®©™Ђђ≠Ѓѓ∞±≤≥іµґЈЄєЇїЉљЊњјЅ¬√ƒ≈∆«»…\u{a0}ЋћЌќѕ–—“”‘’÷„ЎўЏџ№Ёёяабвгдежзийклмнопрстуфхцчшщъыьэю€";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Encoding {
     Utf16,
     Ascii,
     Latin1,
-    MacRoman,
-    /// A legacy encoding decoded here only when every byte is ASCII.
+    /// A single-byte Macintosh encoding: ASCII, then these 128 characters.
+    Mac(&'static str),
+    /// A legacy East Asian encoding, decoded here only when every byte is ASCII.
     AsciiCompatible,
 }
 
@@ -26,11 +50,20 @@ pub(crate) fn encoding(platform: u16, encoding: u16, language: u16) -> Option<En
     use Encoding::*;
     match (platform, encoding) {
         (0, 0..=6) => Some(Utf16),
-        (1, 0) => Some(match language {
-            15 | 17 | 18 | 24..=28 | 36..=40 => AsciiCompatible,
-            _ => MacRoman,
-        }),
-        (1, 1 | 2 | 3 | 6 | 7 | 25 | 29 | 35 | 37) => Some(AsciiCompatible),
+        (1, 0) => Some(Mac(match language {
+            15 => MAC_ICELAND_HIGH,
+            17 => MAC_TURKISH_HIGH,
+            18 => MAC_CROATIAN_HIGH,
+            24..=28 | 36 | 38..=40 => MAC_LATIN2_HIGH,
+            37 => MAC_ROMANIAN_HIGH,
+            _ => MAC_ROMAN_HIGH,
+        })),
+        (1, 6) => Some(Mac(MAC_GREEK_HIGH)),
+        (1, 7) => Some(Mac(MAC_CYRILLIC_HIGH)),
+        (1, 29) => Some(Mac(MAC_LATIN2_HIGH)),
+        (1, 35) => Some(Mac(MAC_TURKISH_HIGH)),
+        (1, 37) => Some(Mac(MAC_ICELAND_HIGH)),
+        (1, 1 | 2 | 3 | 25) => Some(AsciiCompatible),
         (2, 0) => Some(Ascii),
         (2, 1) => Some(Utf16),
         (2, 2) => Some(Latin1),
@@ -45,7 +78,7 @@ fn is_ascii_text(b: u32) -> bool {
 }
 
 /// fontTools' `toUnicode`; `None` when the bytes do not decode.
-fn decode(bytes: &[u8], enc: Option<Encoding>) -> Option<String> {
+pub(crate) fn decode(bytes: &[u8], enc: Option<Encoding>) -> Option<String> {
     let enc = enc.unwrap_or(Encoding::Ascii);
     let mut bytes = bytes.to_vec();
     if enc == Encoding::Utf16 && bytes.len() % 2 == 1 {
@@ -66,10 +99,9 @@ fn decode(bytes: &[u8], enc: Option<Encoding>) -> Option<String> {
             char::decode_utf16(units).collect::<std::result::Result<String, _>>().ok()?
         }
         Encoding::Latin1 => bytes.iter().map(|&b| b as char).collect(),
-        Encoding::MacRoman => bytes
-            .iter()
-            .map(|&b| if b < 0x80 { Some(b as char) } else { MAC_ROMAN_HIGH.chars().nth(usize::from(b - 0x80)) })
-            .collect::<Option<String>>()?,
+        Encoding::Mac(high) => {
+            bytes.iter().map(|&b| if b < 0x80 { Some(b as char) } else { high.chars().nth(usize::from(b - 0x80)) }).collect::<Option<String>>()?
+        }
         Encoding::Ascii | Encoding::AsciiCompatible => {
             if !bytes.is_ascii() {
                 return None;

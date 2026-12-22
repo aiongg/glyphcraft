@@ -17,12 +17,15 @@
 //!
 //! Glyph patterns are matched by a small engine of our own that covers what the format's
 //! documentation lists (`^`, `$`, `.`, `[…]` classes with ranges and negation, `*`, `+`, `?`,
-//! `{m,n}`, `\` escapes including `\d`, `\w`, `\s`, `\S`, `\xHH`, `\uHHHH`); groups and
-//! alternation are refused with a message.
+//! `{m,n}`, `(…)` and `(?:…)` groups, `|`, `\` escapes including `\d`, `\w`, `\s`, `\S`, `\xHH`,
+//! `\uHHHH`); other `(?…` forms and back-references are refused with a message.
 //!
-//! Two departures from the original, both where it would fail later or lose data: a set without
-//! DominantH or DominantV is refused (the original warns, then fails when it hints), and
-//! [`merge`] keeps the vertical stems of sets without OtherBlues (the original drops them).
+//! Departures from the original, where it would fail later or lose data: a set without
+//! DominantH or DominantV is refused (the original warns, then fails when it hints); a list
+//! without its closing bracket is refused (the original drops it and what follows); [`merge`]
+//! keeps the vertical stems of sets without OtherBlues (the original drops them); and the
+//! glyphs no set takes lose the font's OtherBlues with its BlueValues (the original clears only
+//! the latter, although none of the font's zones should act on them).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,10 +35,14 @@ use crate::{AutohintError, BlueValue, FdDict, MAX_COUNTER_GLYPHS, MAX_FONTINFO_B
 /// Longest glyph pattern, in characters.
 pub const MAX_PATTERN_LEN: usize = 1024;
 /// Most steps spent matching glyph patterns against glyph names in one text: each test of a
-/// pattern against a name costs the name's length times the pattern's states.
+/// pattern against a name costs the name's length times what the pattern's states compare.
 pub const MAX_MATCH_WORK: usize = 200_000_000;
-/// Most states one pattern expands to (a `{m,n}` repeat copies its atom).
+/// Most states one pattern expands to (a `{m,n}` repeat copies its atom or group).
 const MAX_PATTERN_STATES: usize = 4096;
+/// Most comparisons the states of one pattern hold together ([`Atom::weight`]).
+const MAX_PATTERN_WEIGHT: usize = 65_536;
+/// Deepest nesting of groups in one pattern.
+const MAX_GROUP_DEPTH: usize = 32;
 
 /// The FDDict name that gives the final font's zones and stems (`kFinalDictName`).
 pub const FINAL_DICT_NAME: &str = "FinalFont";
@@ -89,6 +96,15 @@ impl FontInfo {
     /// The dictionary glyph `name` is hinted with.
     pub fn dict_for(&self, name: &str) -> Option<&FdDict> {
         self.dicts.get(self.glyph_dict.get(name).copied().unwrap_or(0))
+    }
+
+    /// Adds the VCounterChars and HCounterChars of every set to the counter glyphs of `options`: as in
+    /// otfautohint, a name in any set's list counts whichever set the glyph is hinted with.
+    pub fn add_counter_glyphs(&self, options: &mut crate::Options) {
+        for d in self.dicts.iter().chain(&self.final_dict) {
+            options.v_counter_glyphs.extend(d.v_counter_chars.iter().cloned());
+            options.h_counter_glyphs.extend(d.h_counter_chars.iter().cloned());
+        }
     }
 }
 
@@ -251,7 +267,9 @@ impl RawDict {
 /// The words of `text` with their line numbers (from 1), comments removed.
 fn tokens(text: &str) -> Vec<(&str, usize)> {
     let mut out = Vec::new();
-    for (i, line) in text.lines().enumerate() {
+    // A line ends at a line feed, a carriage return or the two together.
+    let lines = text.split('\n').flat_map(|l| l.strip_suffix('\r').unwrap_or(l).split('\r'));
+    for (i, line) in lines.enumerate() {
         let line_text = line.split('#').next().unwrap_or("");
         out.extend(line_text.split_whitespace().map(|w| (w, i + 1)));
     }
@@ -418,6 +436,11 @@ pub fn parse(text: &str, base: &FdDict, glyph_names: &[String], max_y: f64, min_
             }
         };
     }
+    match state {
+        State::InDictValue { key, line, .. } => return Err(err(line, format!("the list of `{key}` has no closing bracket"))),
+        State::InValue => return Err(err(toks.last().map_or(0, |t| t.1), "a list outside the FDDicts has no closing bracket")),
+        State::Base | State::Dict { .. } | State::GlyphSet { .. } => {}
+    }
     finish(sets, final_raw, glyph_dict, base, max_y, min_y)
 }
 
@@ -526,6 +549,10 @@ fn write_zones(out: &mut String, pairs: &[BlueValue], keys: &[(&str, &str)], pre
 
 fn write_list(out: &mut String, key: &str, items: impl IntoIterator<Item = String>) {
     let items: Vec<String> = items.into_iter().collect();
+    // The format has no empty list.
+    if items.is_empty() {
+        return;
+    }
     out.push_str(&format!("    {key} [{}]\n", items.join(" ")));
 }
 
@@ -552,9 +579,7 @@ fn write_dict(out: &mut String, d: &FdDict, name: &str) {
     let names =
         |l: &[String]| l.iter().filter(|n| !n.is_empty() && !n.contains(char::is_whitespace) && !n.contains('#')).cloned().collect::<Vec<_>>();
     for (key, list) in [("VCounterChars", &d.v_counter_chars), ("HCounterChars", &d.h_counter_chars)] {
-        if !list.is_empty() {
-            write_list(out, key, names(list));
-        }
+        write_list(out, key, names(list));
     }
     out.push_str(&format!("end FDDict {name}\n\n"));
 }
@@ -703,6 +728,14 @@ impl Shorthand {
 }
 
 impl Atom {
+    /// How many comparisons a test of this atom takes: a class has one for each range.
+    fn weight(&self) -> usize {
+        match self {
+            Atom::Class { ranges, shorthands, .. } => 1 + ranges.len() + shorthands.len(),
+            Atom::Any | Atom::Char(_) | Atom::Short(_) => 1,
+        }
+    }
+
     fn matches(&self, c: char) -> bool {
         match self {
             Atom::Any => c != '\n',
@@ -716,21 +749,38 @@ impl Atom {
     }
 }
 
-/// How often a state's atom may match: once, at most once, or any number of times.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Rep {
-    One,
-    Opt,
-    Star,
+/// One state of a compiled pattern. Jumps count from the state itself, so a run of states can
+/// be copied for a repeat.
+#[derive(Clone, Debug, PartialEq)]
+enum Inst {
+    /// Reads one character and goes on to the next state.
+    Read(Atom),
+    /// `^`: goes on only before the first character.
+    Start,
+    /// `$`: goes on only after the last character.
+    End,
+    /// Goes to both.
+    Split(isize, isize),
+    Jump(isize),
 }
 
-/// A compiled glyph pattern: a list of states run as a set (no backtracking), so a test costs
-/// the name's length times the number of states.
-#[derive(Clone, Debug, PartialEq)]
+impl Inst {
+    /// How many comparisons a visit of this state takes.
+    fn weight(&self) -> usize {
+        match self {
+            Inst::Read(atom) => atom.weight(),
+            Inst::Start | Inst::End | Inst::Split(..) | Inst::Jump(_) => 1,
+        }
+    }
+}
+
+/// A compiled glyph pattern: states run as a set (no backtracking), so a test costs the name's
+/// length times what the states compare. A match is reached at the index one past the last state.
+#[derive(Clone, Debug, Default, PartialEq)]
 struct Pattern {
-    states: Vec<(Atom, Rep)>,
-    start: bool,
-    end: bool,
+    states: Vec<Inst>,
+    /// The comparisons of all states together.
+    weight: usize,
 }
 
 /// The escape after a `\`: an atom (shorthand or literal).
@@ -763,73 +813,53 @@ impl Pattern {
             return Err(format!("longer than {MAX_PATTERN_LEN} characters"));
         }
         let mut chars = src.chars().peekable();
-        let start = chars.next_if_eq(&'^').is_some();
-        let mut states: Vec<(Atom, Rep)> = Vec::new();
-        let mut end = false;
-        while let Some(c) = chars.next() {
-            if end {
-                return Err("`$` is only supported at the end".into());
-            }
-            let atom = match c {
-                '$' if chars.peek().is_none() => {
-                    end = true;
-                    continue;
-                }
-                '.' => Atom::Any,
-                '\\' => escape(&mut chars)?,
-                '[' => class(&mut chars)?,
-                '(' | ')' | '|' => return Err(format!("`{c}` (groups and alternatives) is not supported")),
-                '^' | '$' => return Err(format!("`{c}` is only supported at the start or end")),
-                '*' | '+' | '?' | '{' => return Err(format!("`{c}` follows nothing")),
-                c => Atom::Char(c),
-            };
-            let (min, max) = match chars.peek() {
-                Some('*') => (0, None),
-                Some('+') => (1, None),
-                Some('?') => (0, Some(1)),
-                Some('{') => {
-                    chars.next();
-                    let body: String = chars.by_ref().take_while(|c| *c != '}').collect();
-                    let (lo, hi) = match body.split_once(',') {
-                        Some((lo, hi)) => (
-                            lo.trim().parse::<usize>().ok(),
-                            if hi.trim().is_empty() { Some(None) } else { hi.trim().parse::<usize>().ok().map(Some) },
-                        ),
-                        None => (body.trim().parse::<usize>().ok(), body.trim().parse::<usize>().ok().map(Some)),
-                    };
-                    let (Some(lo), Some(hi)) = (lo, hi) else { return Err(format!("a bad repeat `{{{body}}}`")) };
-                    if hi.is_some_and(|h| h < lo) {
-                        return Err(format!("a bad repeat `{{{body}}}`"));
-                    }
-                    push_repeat(&mut states, atom, lo, hi)?;
-                    chars.next_if_eq(&'?');
-                    continue;
-                }
-                _ => (1, Some(1)),
-            };
-            if (min, max) != (1, Some(1)) {
-                chars.next();
-                // A lazy quantifier finds the same names.
-                chars.next_if_eq(&'?');
-            }
-            push_repeat(&mut states, atom, min, max)?;
+        let pattern = alternatives(&mut chars, 0)?;
+        // Only a `)` with no `(` stops the outermost level early.
+        if chars.next().is_some() {
+            return Err("a `)` without its `(`".into());
         }
-        Ok(Self { states, start, end })
+        Ok(pattern)
+    }
+
+    /// Appends `tail`, within [`MAX_PATTERN_STATES`] and [`MAX_PATTERN_WEIGHT`].
+    fn extend(&mut self, tail: &[Inst]) -> Result<(), String> {
+        let weight = tail.iter().fold(self.weight, |sum, inst| sum.saturating_add(inst.weight()));
+        if self.states.len().saturating_add(tail.len()) > MAX_PATTERN_STATES || weight > MAX_PATTERN_WEIGHT {
+            return Err("too many states: shorten the pattern or its repeats".into());
+        }
+        self.weight = weight;
+        self.states.extend_from_slice(tail);
+        Ok(())
     }
 
     /// What one test against `name` costs in [`MAX_MATCH_WORK`] units.
     fn cost(&self, name: &str) -> usize {
-        (name.chars().count() + 1).saturating_mul(self.states.len() + 1)
+        (name.chars().count() + 1).saturating_mul(self.weight + 1)
     }
 
-    /// The states reachable from `set` without reading a character.
-    fn close(&self, set: &mut [bool]) {
-        for i in 0..self.states.len() {
-            if set.get(i).copied().unwrap_or(false)
-                && self.states.get(i).is_some_and(|(_, r)| *r != Rep::One)
-                && let Some(next) = set.get_mut(i + 1)
-            {
-                *next = true;
+    /// Adds `from` and the states reachable from it without reading a character to `set`, at a
+    /// place in the name that is its start (`first`), its end (`last`), both or neither.
+    fn reach(&self, set: &mut [bool], todo: &mut Vec<usize>, from: usize, first: bool, last: bool) {
+        todo.push(from);
+        while let Some(i) = todo.pop() {
+            match set.get_mut(i) {
+                Some(seen) if !*seen => *seen = true,
+                _ => continue,
+            }
+            let mut go = |by: isize| {
+                if let Some(to) = i.checked_add_signed(by) {
+                    todo.push(to);
+                }
+            };
+            match self.states.get(i) {
+                Some(Inst::Start) if first => go(1),
+                Some(Inst::End) if last => go(1),
+                Some(Inst::Split(a, b)) => {
+                    go(*a);
+                    go(*b);
+                }
+                Some(Inst::Jump(by)) => go(*by),
+                _ => {}
             }
         }
     }
@@ -838,52 +868,140 @@ impl Pattern {
     fn search(&self, name: &str) -> bool {
         let n = self.states.len();
         let mut set = vec![false; n + 1];
-        if let Some(s) = set.get_mut(0) {
-            *s = true;
-        }
-        self.close(&mut set);
-        let accepted = |set: &[bool]| set.get(n).copied().unwrap_or(false);
-        if accepted(&set) && !self.end {
-            return true;
-        }
-        for c in name.chars() {
-            let mut next = vec![false; n + 1];
-            for (i, (atom, rep)) in self.states.iter().enumerate() {
-                if set.get(i).copied().unwrap_or(false) && atom.matches(c) {
-                    let to = if *rep == Rep::Star { i } else { i + 1 };
-                    if let Some(t) = next.get_mut(to) {
-                        *t = true;
-                    }
-                }
-            }
-            if !self.start
-                && let Some(s) = next.get_mut(0)
-            {
-                *s = true;
-            }
-            self.close(&mut next);
-            set = next;
-            if accepted(&set) && !self.end {
+        let mut todo = Vec::new();
+        let mut chars = name.chars().peekable();
+        self.reach(&mut set, &mut todo, 0, true, chars.peek().is_none());
+        while let Some(c) = chars.next() {
+            if set.get(n).copied().unwrap_or(false) {
                 return true;
             }
+            let last = chars.peek().is_none();
+            let mut next = vec![false; n + 1];
+            for (i, inst) in self.states.iter().enumerate() {
+                if let Inst::Read(atom) = inst
+                    && set.get(i).copied().unwrap_or(false)
+                    && atom.matches(c)
+                {
+                    self.reach(&mut next, &mut todo, i + 1, false, last);
+                }
+            }
+            // A match may also start after this character.
+            self.reach(&mut next, &mut todo, 0, false, last);
+            set = next;
         }
-        accepted(&set)
+        set.get(n).copied().unwrap_or(false)
     }
 }
 
-fn push_repeat(states: &mut Vec<(Atom, Rep)>, atom: Atom, min: usize, max: Option<usize>) -> Result<(), String> {
-    let copies = min.saturating_add(max.map_or(1, |m| m.saturating_sub(min)));
-    if states.len().saturating_add(copies) > MAX_PATTERN_STATES {
+/// `a|b|…` up to the end of the text or the `)` that closes a group (left unread).
+fn alternatives(chars: &mut std::iter::Peekable<std::str::Chars>, depth: usize) -> Result<Pattern, String> {
+    let mut branches = vec![sequence(chars, depth)?];
+    while chars.next_if_eq(&'|').is_some() {
+        branches.push(sequence(chars, depth)?);
+    }
+    // Each branch but the last splits to itself and to the rest, and jumps over the rest.
+    let mut rest = branches.iter().fold(0usize, |n, b| n.saturating_add(b.states.len()).saturating_add(2)).saturating_sub(2);
+    let last = branches.pop().unwrap_or_default();
+    let mut out = Pattern::default();
+    for branch in &branches {
+        let len = branch.states.len();
+        rest = rest.saturating_sub(len.saturating_add(2));
+        let past = isize::try_from(len).ok().and_then(|n| n.checked_add(2)).ok_or("too many states")?;
+        let over = isize::try_from(rest).ok().and_then(|n| n.checked_add(1)).ok_or("too many states")?;
+        out.extend(&[Inst::Split(1, past)])?;
+        out.extend(&branch.states)?;
+        out.extend(&[Inst::Jump(over)])?;
+    }
+    out.extend(&last.states)?;
+    Ok(out)
+}
+
+/// Atoms, groups and anchors, each with its repeat, up to `|`, `)` or the end of the text.
+fn sequence(chars: &mut std::iter::Peekable<std::str::Chars>, depth: usize) -> Result<Pattern, String> {
+    let mut out = Pattern::default();
+    while let Some(c) = chars.next_if(|c| !matches!(c, '|' | ')')) {
+        let piece = match c {
+            '^' => {
+                out.extend(&[Inst::Start])?;
+                continue;
+            }
+            '$' => {
+                out.extend(&[Inst::End])?;
+                continue;
+            }
+            '.' => vec![Inst::Read(Atom::Any)],
+            '\\' => vec![Inst::Read(escape(chars)?)],
+            '[' => vec![Inst::Read(class(chars)?)],
+            '(' => {
+                if depth >= MAX_GROUP_DEPTH {
+                    return Err(format!("groups nested more than {MAX_GROUP_DEPTH} deep"));
+                }
+                if chars.next_if_eq(&'?').is_some() && chars.next_if_eq(&':').is_none() {
+                    return Err("of the `(?…)` groups only `(?:…)` is supported".into());
+                }
+                let inner = alternatives(chars, depth + 1)?;
+                if chars.next_if_eq(&')').is_none() {
+                    return Err("a `(` without its `)`".into());
+                }
+                inner.states
+            }
+            '*' | '+' | '?' | '{' => return Err(format!("`{c}` follows nothing")),
+            c => vec![Inst::Read(Atom::Char(c))],
+        };
+        let (min, max) = repeat(chars)?;
+        push_repeat(&mut out, &piece, min, max)?;
+    }
+    Ok(out)
+}
+
+/// The repeat after an atom or group, `(1, Some(1))` without one; `max` `None` is unbounded.
+fn repeat(chars: &mut std::iter::Peekable<std::str::Chars>) -> Result<(usize, Option<usize>), String> {
+    let bounds = match chars.next_if(|c| matches!(c, '*' | '+' | '?' | '{')) {
+        Some('*') => (0, None),
+        Some('+') => (1, None),
+        Some('?') => (0, Some(1)),
+        Some(_) => {
+            let body: String = chars.by_ref().take_while(|c| *c != '}').collect();
+            let bad = || format!("a bad repeat `{{{body}}}`");
+            let (lo, hi) = match body.split_once(',') {
+                Some((lo, hi)) => {
+                    (lo.trim().parse::<usize>().ok(), if hi.trim().is_empty() { Some(None) } else { hi.trim().parse::<usize>().ok().map(Some) })
+                }
+                None => (body.trim().parse::<usize>().ok(), body.trim().parse::<usize>().ok().map(Some)),
+            };
+            let (Some(lo), Some(hi)) = (lo, hi) else { return Err(bad()) };
+            if hi.is_some_and(|h| h < lo) {
+                return Err(bad());
+            }
+            (lo, hi)
+        }
+        None => return Ok((1, Some(1))),
+    };
+    // A lazy quantifier finds the same names.
+    chars.next_if_eq(&'?');
+    Ok(bounds)
+}
+
+/// Appends `piece` repeated `min` to `max` times (`None`: any number of times).
+fn push_repeat(out: &mut Pattern, piece: &[Inst], min: usize, max: Option<usize>) -> Result<(), String> {
+    // A repeat of an empty group adds no states, so the count alone is capped too.
+    if min > MAX_PATTERN_STATES || max.is_some_and(|m| m > MAX_PATTERN_STATES) {
         return Err("too many repeats".into());
     }
     for _ in 0..min {
-        states.push((atom.clone(), Rep::One));
+        out.extend(piece)?;
     }
+    let len = isize::try_from(piece.len()).map_err(|_| "too many states")?;
     match max {
-        None => states.push((atom, Rep::Star)),
+        None => {
+            out.extend(&[Inst::Split(1, len + 2)])?;
+            out.extend(piece)?;
+            out.extend(&[Inst::Jump(-(len + 1))])?;
+        }
         Some(m) => {
             for _ in min..m {
-                states.push((atom.clone(), Rep::Opt));
+                out.extend(&[Inst::Split(1, len + 1)])?;
+                out.extend(piece)?;
             }
         }
     }
@@ -1047,6 +1165,27 @@ end GlyphSet ST_Smallcaps
     }
 
     #[test]
+    fn counter_glyphs_of_any_set_count_for_every_glyph() {
+        // `m.sc` is hinted with LM and `n.sc` with no set; ST_Smallcaps lists both.
+        let info = parse(TEXT, &base(), &names(), 800.0, -200.0).unwrap();
+        let mut options = crate::Options::default();
+        info.add_counter_glyphs(&mut options);
+        assert!(["m", "m.sc", "n.sc"].iter().all(|n| options.v_counter_glyphs.contains(*n)), "{:?}", options.v_counter_glyphs);
+        assert!(!options.h_counter_glyphs.contains("m.sc"));
+    }
+
+    #[test]
+    fn a_final_font_without_stems_and_lines_ended_by_carriage_returns_read_back() {
+        let text =
+            format!("# note\r{}begin FDDict FinalFont\r BaselineYCoord 0\r BaselineOvershoot -10\rend FDDict FinalFont\r", TEXT.replace('\n', "\r"));
+        let info = parse(&text, &base(), &names(), 800.0, -200.0).unwrap();
+        assert_eq!((info.dicts.len(), info.final_dict.is_some()), (3, true));
+        let written = write(&info);
+        assert_eq!(parse(&written, &base(), &names(), 800.0, -200.0).unwrap(), info, "{written}");
+        assert_eq!(parse(&TEXT.replace('\n', "\r\n"), &base(), &names(), 800.0, -200.0), parse(TEXT, &base(), &names(), 800.0, -200.0));
+    }
+
+    #[test]
     fn fontinfo_errors_name_the_line() {
         let line_of = |text: &str| match parse(text, &base(), &names(), 800.0, -200.0) {
             Err(AutohintError::FontInfo { line, .. }) => line,
@@ -1060,14 +1199,54 @@ end GlyphSet ST_Smallcaps
         assert_eq!(line_of(&set(" CapHeight 7.5")), 6, "values are whole numbers");
         assert_eq!(line_of("begin GlyphSet S\nend GlyphSet S\n"), 1, "a glyph set needs its FDDict first");
         assert_eq!(line_of(&format!("{}begin GlyphSet S\n a\nend GlyphSet S\nbegin GlyphSet S\n", set(""))), 11, "a glyph set given twice");
-        assert_eq!(line_of(&format!("{}begin GlyphSet S\n (a|b)\nend GlyphSet S\n", set(""))), 9, "groups are not supported");
+        assert_eq!(line_of(&format!("{}begin GlyphSet S\n (a|b\nend GlyphSet S\n", set(""))), 9, "a group left open");
         assert_eq!(line_of("begin FDDict S\n BaselineYCoord 0\n BaselineOvershoot -10\n DominantV [60]\nend FDDict S\n"), 1, "DominantH is required");
         assert_eq!(line_of("begin FDDict S\nend FDDict T\n"), 2);
         assert_eq!(line_of("Junk"), 1);
+        assert_eq!(line_of("begin FDDict S\r\n VCounterChars [m.sc\r\n n.sc\r\nend FDDict S\r\n"), 2, "a list without its bracket");
+        assert_eq!(line_of("\rFontName [a b"), 2);
         let big = " ".repeat(MAX_FONTINFO_BYTES + 1);
         assert!(matches!(parse(&big, &base(), &names(), 0.0, 0.0), Err(AutohintError::LimitExceeded { .. })));
         let counters = format!("begin FDDict S\n VCounterChars [{}]\nend FDDict S\n", vec!["a"; MAX_COUNTER_GLYPHS + 1].join(" "));
         assert!(matches!(parse(&counters, &base(), &names(), 0.0, 0.0), Err(AutohintError::LimitExceeded { .. })));
+    }
+
+    #[test]
+    fn glyph_patterns_take_groups_and_alternatives() {
+        let found = |p: &str, name: &str| Pattern::compile(p).unwrap().search(name);
+        // Expected values: Python's `re.search`.
+        let cases: [(&str, &[&str], &[&str]); 9] = [
+            (r"^(a|b)\.sc$", &["a.sc", "b.sc"], &["c.sc", "ab.sc", "a.scx", "xa.sc"]),
+            ("^a|b$", &["ax", "xb"], &["xa", "bx"]),
+            (r"^(?:one|two|three)(\.alt)?$", &["one", "two.alt", "three"], &["four", "one.al", "one.alt.alt"]),
+            ("^(ab){2,3}$", &["abab", "ababab"], &["ab", "abababab", "aba"]),
+            ("^(a|bc)*d$", &["d", "abcad"], &["abd", "cd"]),
+            ("^x(a*)*y$", &["xy", "xaay"], &["xby"]),
+            ("^(|a)b$", &["b", "ab"], &["aab"]),
+            ("(^|\\.)sc($|\\.)", &["sc", "a.sc", "sc.alt"], &["asc", "scx"]),
+            ("^$", &[""], &["a"]),
+        ];
+        for (pattern, hits, misses) in cases {
+            for name in hits {
+                assert!(found(pattern, name), "{pattern} finds {name}");
+            }
+            for name in misses {
+                assert!(!found(pattern, name), "{pattern} leaves {name}");
+            }
+        }
+        let deep = format!("{}a{}", "(".repeat(MAX_GROUP_DEPTH + 1), ")".repeat(MAX_GROUP_DEPTH + 1));
+        for bad in ["(a", "a)", "(?=a)", "(?P<x>a)", "a|*", "(a)\\1", "((a{100}){100}){100}", "(){100000}", deep.as_str()] {
+            assert!(Pattern::compile(bad).is_err(), "{bad}");
+        }
+        let nested = format!("{}a{}", "(".repeat(MAX_GROUP_DEPTH), ")".repeat(MAX_GROUP_DEPTH));
+        assert!(found(&nested, "a"), "the deepest nesting allowed");
+
+        // In a GlyphSet.
+        let text = "begin FDDict S\n BaselineYCoord 0\n BaselineOvershoot -10\n DominantH [50]\n DominantV [60]\nend FDDict S\n\
+                    begin GlyphSet S\n ^(a|b)\\.sc$\nend GlyphSet S\n";
+        let names: Vec<String> = ["a.sc", "b.sc", "c.sc", "a"].iter().map(|s| s.to_string()).collect();
+        let info = parse(text, &base(), &names, 800.0, -200.0).unwrap();
+        assert_eq!(info.glyph_dict.keys().collect::<Vec<_>>(), ["a.sc", "b.sc"]);
     }
 
     #[test]
@@ -1083,8 +1262,11 @@ end GlyphSet ST_Smallcaps
         assert!(found("^a{2,3}$", "aaa") && !found("^a{2,3}$", "aaaa") && !found("^a{2,3}$", "a"));
         assert!(found("^[^a-c]x?$", "d") && !found("^[^a-c]x?$", "b"));
         assert!(found("^\\x23\\u0041$", "#A") && found("", "anything"));
-        assert!(Pattern::compile("(a)").is_err() && Pattern::compile("a|b").is_err() && Pattern::compile("[a").is_err());
+        assert!(Pattern::compile("[a").is_err());
         assert!(Pattern::compile("a{0,100000}").is_err(), "repeats are capped");
+        let wide: String = ('\u{4e00}'..'\u{5100}').collect();
+        assert!(Pattern::compile(&format!("[{wide}]")).is_ok());
+        assert!(Pattern::compile(&format!("[{wide}]{{0,4000}}")).is_err(), "a repeated class counts all its ranges");
         let odd = "x y#z.[1]";
         assert!(found(&exact_pattern(odd), odd) && !found(&exact_pattern(odd), "x y#z.[1]a"));
     }

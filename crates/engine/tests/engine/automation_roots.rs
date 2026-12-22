@@ -274,6 +274,10 @@ fn file_access_audit_folder_link_out_of_the_read_root_is_skipped_with_a_note() {
         assert_eq!(r["target"]["fonts"].as_array().unwrap().len(), 1, "{r}");
         let warnings = r["warnings"].to_string();
         assert!(warnings.contains("outside the read root") && warnings.contains("Secret.ttf"), "{warnings}");
+        let r = run(&mut s, "audit.report.menuNames", json!({"directory": fonts}));
+        assert_eq!(r["families"][0]["fonts"].as_array().unwrap().len(), 1, "{r}");
+        let skipped = r["skipped"].to_string();
+        assert!(skipped.contains("outside the read root") && skipped.contains("Secret.ttf"), "{skipped}");
     });
     let _ = std::fs::remove_dir_all(&base);
 }

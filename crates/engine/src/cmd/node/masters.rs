@@ -70,7 +70,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Open Corner in All Masters",
             [],
             None,
-            "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, points?: [[shape, node]] (corner nodes), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default from each layer's master, as path.openCorner)} path.openCorner in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. The corners that open on that layer open on every layer → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id (whose addresses are given; default the first master's), side?, points?: [[shape, node]] (corner nodes; a handle stands for its segment), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default from each layer's master, as path.openCorner)} path.openCorner in that layer and, by the same addresses, in every master, intermediate and alternate layer of the glyph with the same shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take, or that would leave one incompatible, is refused. The corners that open on that layer open on every layer → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}",
             has_doc,
             |s, v| pathops::open_corner_as(s, v, "path.openCornerInAllMasters")
         )

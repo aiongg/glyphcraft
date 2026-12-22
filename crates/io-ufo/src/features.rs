@@ -29,34 +29,17 @@
 //! The text is scanned once, without recursion; braces only count a depth (capped at
 //! [`MAX_DEPTH`]). An `anon` block, whose content is not feature syntax, keeps the text as written.
 
+use glyphcraft_model::feature_text::KERN_MARKER;
+pub use glyphcraft_model::feature_text::{ANONYMOUS, is_kept_text, label_record, write};
 use glyphcraft_model::{Features, Localized, Snippet};
 
-/// glyphsLib's name for a prefix the text gives no name.
-pub const ANONYMOUS: &str = "<anonymous>";
 /// The deepest nesting of braces the reader follows; a deeper text is kept as written.
 pub const MAX_DEPTH: usize = 64;
 /// The most prefixes, classes and features a text may split into; a text with more is kept as
 /// written.
 pub const MAX_SNIPPETS: usize = 100_000;
-/// The line glyphsLib adds to a manual `kern` feature, where the automatic code goes.
-const KERN_MARKER: &str = "# Automatic Code";
 
-// ── writing ────────────────────────────────────────────────────────────────────────────────────
-
-/// Whether the features are a text kept as written: one unnamed prefix and nothing else.
-pub fn is_kept_text(f: &Features) -> bool {
-    match (f.prefixes.as_slice(), f.classes.is_empty(), f.features.is_empty()) {
-        ([p], true, true) => p.name.is_empty() && !p.automatic && !p.disabled && p.notes.is_empty() && p.labels.is_empty(),
-        _ => false,
-    }
-}
-
-/// Code behind `# disabled`, each line commented out, as glyphsLib writes a disabled feature's.
-fn commented_out(code: &str) -> String {
-    let mut out = String::from("# disabled\n");
-    out.push_str(&code.lines().map(|l| format!("#{l}")).collect::<Vec<_>>().join("\n"));
-    out
-}
+// ── the kept lines ─────────────────────────────────────────────────────────────────────────────
 
 /// The lines after `# disabled` with their comment signs taken off, or `None` when one is not
 /// commented out.
@@ -65,85 +48,6 @@ fn uncommented(lines: &str) -> Option<String> {
         return Some(String::new());
     }
     Some(lines.split('\n').map(|l| l.strip_prefix('#')).collect::<Option<Vec<_>>>()?.join("\n"))
-}
-
-fn automatic(on: bool) -> &'static str {
-    if on { "# automatic\n" } else { "" }
-}
-
-/// A label's text as a `name` record's string: `\` and `"` escaped.
-fn escape(s: &str) -> String {
-    s.replace('\\', "\\005c").replace('"', "\\0022")
-}
-
-/// The `name` record glyphsLib writes for a label, or `None` for a label it leaves out (no text,
-/// or a language without a Windows language id).
-pub fn label_record(l: &Localized) -> Option<String> {
-    if l.value.is_empty() {
-        return None;
-    }
-    if l.language == glyphcraft_model::DEFAULT_LANGUAGE {
-        return Some(format!("  name \"{}\";", escape(&l.value)));
-    }
-    let id = crate::fontinfo::language_id(&l.language)?;
-    Some(format!("  name 3 1 0x{id:X} \"{}\";", escape(&l.value)))
-}
-
-fn write_feature(f: &Snippet) -> String {
-    let mut lines = vec![format!("feature {} {{", f.name)];
-    if !f.notes.is_empty() {
-        lines.push("# notes:".into());
-        lines.extend(f.notes.lines().map(|l| format!("# {l}")));
-    }
-    let names: Vec<String> = f.labels.iter().filter_map(label_record).collect();
-    if !names.is_empty() {
-        lines.push("featureNames {".into());
-        lines.extend(names);
-        lines.push("};".into());
-    }
-    if f.automatic {
-        lines.push("# automatic".into());
-    }
-    if f.disabled {
-        lines.push("# disabled".into());
-        lines.extend(f.code.lines().map(|l| format!("#{l}")));
-    } else {
-        lines.push(f.code.clone());
-    }
-    if f.name == "kern" && !f.automatic && !f.code.contains(KERN_MARKER) {
-        lines.push(format!("{KERN_MARKER}\n"));
-    }
-    lines.push(format!("}} {};", f.name));
-    lines.join("\n")
-}
-
-/// The features as one `features.fea` text.
-pub fn write(f: &Features) -> String {
-    if is_kept_text(f) {
-        return f.prefixes.first().map(|p| p.code.clone()).unwrap_or_default();
-    }
-    let classes: Vec<String> = f
-        .classes
-        .iter()
-        .map(|c| {
-            let at = if c.name.starts_with('@') { "" } else { "@" };
-            let definition = format!("{at}{} = [ {}\n];", c.name, c.code);
-            format!("{}{}", automatic(c.automatic), if c.disabled { commented_out(&definition) } else { definition })
-        })
-        .collect();
-    let prefixes: Vec<String> = f
-        .prefixes
-        .iter()
-        .map(|p| {
-            // A disabled prefix always names itself, so that it reads back as one.
-            let name = if p.name == ANONYMOUS && !p.disabled { String::new() } else { format!("# Prefix: {}\n", p.name) };
-            format!("{name}{}{}", automatic(p.automatic), if p.disabled { commented_out(&p.code) } else { p.code.clone() })
-        })
-        .collect();
-    let features: Vec<String> = f.features.iter().map(write_feature).collect();
-    let parts: Vec<String> = [classes, prefixes, features].into_iter().map(|p| p.join("\n\n")).filter(|p| !p.is_empty()).collect();
-    let text = parts.join("\n\n") + "\n";
-    if text.trim().is_empty() { String::new() } else { text }
 }
 
 /// The kinds of feature data [`losses`] reports, as its lines begin.
@@ -385,7 +289,7 @@ fn take_line<'a>(s: &'a str, marker: &str) -> Option<&'a str> {
     (first == marker).then_some(rest)
 }
 
-/// A feature block in the form [`write_feature`] writes, read back.
+/// A feature block in the form [`write`] writes, read back.
 fn read_feature(text: &str) -> Option<Snippet> {
     let header_end = text.find('\n')?;
     let tag = text.get(..header_end)?.strip_prefix("feature ")?.strip_suffix(" {")?;
@@ -400,7 +304,8 @@ fn read_feature(text: &str) -> Option<Snippet> {
         loop {
             let (l, after) = line(rest);
             match l.strip_prefix("# ") {
-                Some(n) if l != "# automatic" && l != "# disabled" => {
+                // The marker is code: it says where generated rules go.
+                Some(n) if l != "# automatic" && l != "# disabled" && l != KERN_MARKER => {
                     notes.push(n);
                     rest = after;
                 }
@@ -462,15 +367,17 @@ fn is_comment(text: &str, st: Option<&Stmt>, wanted: &str) -> bool {
 }
 
 /// A disabled class at statement `i` (`# automatic`, if it is automatic, then `# disabled` and the
-/// definition commented out, line by line): how many statements it takes, and the class.
-fn disabled_class(text: &str, stmts: &[Stmt], i: usize) -> Option<(usize, Snippet)> {
+/// definition commented out, line by line): how many statements it takes, and the class. `ends` is
+/// [`class_ends`].
+fn disabled_class(text: &str, stmts: &[Stmt], ends: &[bool], i: usize) -> Option<(usize, Snippet)> {
     let automatic = is_comment(text, stmts.get(i), "# automatic");
     let at = if automatic { i + 1 } else { i };
     if !is_comment(text, stmts.get(at), "# disabled") {
         return None;
     }
     let comment = |j: usize| stmts.get(j).filter(|s| s.kind == Kind::Comment).and_then(|s| text.get(s.start..s.end));
-    if !comment(at + 1)?.starts_with("#@") {
+    let first = comment(at + 1)?;
+    if !first.starts_with("#@") || !first.contains(" = [ ") || !ends.get(at + 1).copied().unwrap_or(false) {
         return None;
     }
     let mut lines = Vec::new();
@@ -488,6 +395,21 @@ fn disabled_class(text: &str, stmts: &[Stmt], i: usize) -> Option<(usize, Snippe
     Some((j - i, class))
 }
 
+/// For each statement, whether it is in a run of comments that goes on to a class's commented-out
+/// end. Known beforehand, so that text full of starts without an end is not gone through for each.
+fn class_ends(text: &str, stmts: &[Stmt]) -> Vec<bool> {
+    let mut out: Vec<bool> = stmts
+        .iter()
+        .rev()
+        .scan(false, |ends, s| {
+            *ends = s.kind == Kind::Comment && (*ends || text.get(s.start..s.end) == Some("#];"));
+            Some(*ends)
+        })
+        .collect();
+    out.reverse();
+    out
+}
+
 fn prefix_name<'a>(text: &'a str, st: &Stmt) -> Option<&'a str> {
     if st.kind != Kind::Comment {
         return None;
@@ -498,6 +420,7 @@ fn prefix_name<'a>(text: &'a str, st: &Stmt) -> Option<&'a str> {
 /// The text split as glyphsLib splits it, or `None` where the reader cannot follow it.
 fn split(text: &str) -> Option<Features> {
     let stmts = statements(text)?;
+    let ends = class_ends(text, &stmts);
     let mut out = Features::default();
     let starts = |j: usize| stmts.get(j).map_or(text.len(), |s| s.start);
     let mut unhandled: Option<usize> = None;
@@ -517,7 +440,7 @@ fn split(text: &str) -> Option<Features> {
             return None;
         }
         let auto_class = is_comment(text, Some(st), "# automatic") && stmts.get(i + 1).is_some_and(|s| s.kind == Kind::Class);
-        if let Some((n, class)) = disabled_class(text, &stmts, i) {
+        if let Some((n, class)) = disabled_class(text, &stmts, &ends, i) {
             flush(&mut out, &mut unhandled, st.start)?;
             out.classes.push(class);
             i += n;
@@ -528,7 +451,7 @@ fn split(text: &str) -> Option<Features> {
                 let stop = matches!(s.kind, Kind::Class | Kind::Feature | Kind::Table)
                     || prefix_name(text, s).is_some()
                     || is_comment(text, Some(s), "# automatic") && stmts.get(j + 1).is_some_and(|n| n.kind == Kind::Class)
-                    || disabled_class(text, &stmts, j).is_some();
+                    || disabled_class(text, &stmts, &ends, j).is_some();
                 if stop {
                     break;
                 }
@@ -692,6 +615,21 @@ mod tests {
         let text = write(&f);
         assert!(text.contains("feature kern {\npos a b -20;\n# Automatic Code\n\n} kern;") && text.starts_with("@Fooo = [ a b\n];"), "{text}");
         assert_eq!(read(&text), f);
+    }
+
+    #[test]
+    fn the_marker_after_a_features_notes_stays_its_code() {
+        let text = "feature mark {\n# notes:\n# by hand\n# Automatic Code\n} mark;\n";
+        let f = read(text);
+        assert_eq!((f.features[0].notes.as_str(), f.features[0].code.trim()), ("by hand", "# Automatic Code"));
+        assert_eq!(write(&f), text);
+    }
+
+    #[test]
+    fn many_starts_of_disabled_classes_without_an_end_are_read() {
+        // Going to the end of the text for each would take minutes.
+        let text = "# disabled\n#@a = [ b\n".repeat(150_000);
+        assert_eq!(write(&read(&text)), text);
     }
 
     #[test]

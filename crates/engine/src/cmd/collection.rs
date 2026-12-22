@@ -189,6 +189,7 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("`container` must be \"plain\" or \"woff2\", got \"{container}\"")));
     }
     let mut forced: Vec<(Tag, usize)> = Vec::new();
+    let mut forced_tags: HashSet<Tag> = HashSet::new();
     for item in p.opt_array("shareTables")?.map(Vec::as_slice).unwrap_or_default() {
         let tag = item.get("tag").and_then(Value::as_str).ok_or_else(|| p.bad("each `shareTables` item needs a `tag` string"))?;
         let index = item
@@ -196,7 +197,11 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
             .and_then(Value::as_u64)
             .and_then(|i| usize::try_from(i).ok())
             .ok_or_else(|| p.bad("each `shareTables` item needs a whole `index`"))?;
-        forced.push((sfnt::parse_tag(tag)?, index));
+        let tag = sfnt::parse_tag(tag)?;
+        if !forced_tags.insert(tag) {
+            return Err(p.bad(format!("`shareTables` names the table '{}' twice", tag_text(tag))));
+        }
+        forced.push((tag, index));
     }
     let mut fonts: Vec<SfntFont> = Vec::new();
     let mut total = 0usize;
@@ -216,6 +221,11 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
         let source =
             fonts.get(*index).ok_or_else(|| p.bad(format!("`shareTables` names font {index}, but the inputs hold {} fonts", fonts.len())))?;
         let data = source.get(*tag).map(<[u8]>::to_vec).ok_or_else(|| p.bad(format!("font {index} has no '{}' table to share", tag_text(*tag))))?;
+        // Every member gets its own copy of the table before the packer stores it once.
+        total = fonts.iter().filter_map(|f| f.get(*tag)).fold(total, |sum, old| sum.saturating_add(data.len()).saturating_sub(old.len()));
+        if total > MAX_UNPACKED {
+            return Err(p.bad(format!("with '{}' shared the members' tables add up to more than {MAX_UNPACKED} bytes", tag_text(*tag))));
+        }
         for font in &mut fonts {
             if font.tables.contains_key(tag) {
                 font.insert(*tag, data.clone());
@@ -239,7 +249,8 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
     saved.retain(|_, v| *v > 0);
     let bytes = if container == "woff2" { woff2::encode(&ttc, &woff2::Options::default()).map_err(container_error)? } else { ttc };
     let req = OutputRequest { output: Some(output.clone()), no_clobber: p.bool_or("noClobber", false)?, ..OutputRequest::default() };
-    if paths.iter().any(|path| Path::new(path) == output) {
+    let target = resolved(&output);
+    if paths.iter().any(|path| resolved(Path::new(path)) == target) {
         return Err(p.bad(format!("the output {} is one of the inputs", output.display())));
     }
     file_io::write_output(&output, &bytes, &req)?;
@@ -310,7 +321,7 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
         if key == source {
             return Err(p.bad(format!("member {i} would replace the collection {}", path.display())));
         }
-        if req.no_clobber && target.exists() {
+        if req.no_clobber && glyphcraft_format::output::exists(&target) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", target.display())));
         }
         taken.insert(key);
@@ -348,7 +359,8 @@ pub(super) fn write_all(files: &[(&Path, &[u8])], req: &OutputRequest) -> Result
     let created = file_io::create_output_dir(req)?;
     let mut written: Vec<(&Path, bool)> = Vec::with_capacity(files.len());
     for &(target, bytes) in files {
-        let existed = target.exists();
+        // A file held in memory is replaced like one on disk, so a failure must not remove it.
+        let existed = glyphcraft_format::output::exists(target) || glyphcraft_format::output::held(target).is_some();
         if let Err(e) = file_io::write_output(target, bytes, req) {
             let mut message = e.to_string();
             let mut removed = 0usize;
@@ -486,7 +498,7 @@ fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
     }
     if req.no_clobber {
         for target in std::iter::once(&out).chain(blocks.iter().map(|b| &b.1)) {
-            if target.exists() {
+            if glyphcraft_format::output::exists(target) {
                 return Err(EngineError::Io(format!("{} exists and noClobber is set", target.display())));
             }
         }
@@ -571,6 +583,12 @@ mod tests {
             s.execute("collection.pack", &json!({"fonts": [a], "output": dir.join("x.ttc"), "shareTables": [{"tag": "name", "index": 5}]})).is_err()
         );
         assert!(!dir.join("x.ttc").exists(), "a refused pack writes nothing");
+        // One table comes from one font, and no spelling of an input's path is an output.
+        let twice = json!([{"tag": "name", "index": 0}, {"tag": "name", "index": 1}]);
+        assert!(s.execute("collection.pack", &json!({"fonts": [a, b], "output": dir.join("x.ttc"), "shareTables": twice})).is_err());
+        let before = std::fs::read(&a).unwrap();
+        assert!(s.execute("collection.pack", &json!({"fonts": [a, b], "output": dir.join("out").join("..").join("A.ttf")})).is_err());
+        assert_eq!(std::fs::read(&a).unwrap(), before, "the input is untouched");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -649,6 +667,22 @@ mod tests {
         std::fs::create_dir_all(again.join("Demo-Bold.ttf")).unwrap();
         assert!(s.execute("collection.unpack", &json!({"file": ttc, "outputDir": again})).is_err());
         assert!(!again.join("Demo-font2.ttf").exists(), "the first member's file is removed again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file held in memory that the call replaced is not deleted when a later write fails.
+    #[test]
+    fn a_failed_write_keeps_a_replaced_file_held_in_memory() {
+        let dir = scratch("held");
+        let mem = dir.join("mem");
+        glyphcraft_format::output::hold(&mem);
+        let (first, second) = (mem.join("A.ttf"), dir.join("taken"));
+        glyphcraft_format::write_atomic(&first, b"old").unwrap();
+        std::fs::create_dir_all(second.join("full")).unwrap();
+        let files: [(&Path, &[u8]); 2] = [(first.as_path(), b"new".as_slice()), (second.as_path(), b"bytes".as_slice())];
+        assert!(write_all(&files, &OutputRequest::default()).is_err());
+        assert!(glyphcraft_format::output::held(&first).is_some());
+        glyphcraft_format::output::release(&mem);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

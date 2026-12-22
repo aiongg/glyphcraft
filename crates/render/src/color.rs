@@ -22,7 +22,8 @@
 //! - What a glyph draws is read once, whatever the scale: its `SVG ` document inflated, parsed
 //!   and its images decoded, or the decoded image of one strike. These sources are kept in a
 //!   second bounded cache ([`MAX_CACHE_GLYPHS`], [`MAX_SOURCE_BYTES`]).
-//! - Work is counted in pixel operations. One glyph may take [`MIN_GLYPH_WORK`], or
+//! - Work is counted in pixel operations, an outline's path elements among them each time it is
+//!   measured or filled. One glyph may take [`MIN_GLYPH_WORK`], or
 //!   [`WORK_PER_PIXEL`] per pixel of its sprite when that is more; a glyph past its budget, a
 //!   sprite larger than [`MAX_GLYPH_SIDE`] or [`MAX_GLYPH_PIXELS`], or data that cannot be read
 //!   is [`Painted::Refused`], and the caller draws its outline. A [`FrameBudget`] spreads the
@@ -36,7 +37,8 @@
 //!   `SVG ` table defines.
 //! - A compressed document inflates to at most `glyphcraft_color::MAX_SVG_FILE_BYTES`; the images
 //!   of one document decode to at most [`MAX_BITMAP_PIXELS`] pixels together, and an image that
-//!   cannot be decoded or would pass that budget is left out. An image used twice is decoded once.
+//!   cannot be decoded or would pass that budget is left out, with a warning. An image used
+//!   twice is decoded once.
 //! - In an `SVG ` document, a group with a clip path or a mask is drawn on a layer of its own,
 //!   which each clip path's coverage and each mask's luminance (or alpha) multiplies before it
 //!   is laid over what is below; a group whose clips are plain outlines and that has no mask is
@@ -107,6 +109,11 @@ pub const MAX_LAYER_DEPTH: usize = 8;
 pub const MAX_BITMAP_PIXELS: u64 = 1 << 22;
 /// Most outlines kept while one glyph is drawn.
 const MAX_OUTLINES: usize = 4_096;
+/// Most path elements of the outlines kept while one glyph is drawn; past them an outline used
+/// again is read again.
+const MAX_OUTLINE_ELEMENTS: usize = 1 << 20;
+/// Pixel operations each path element of an outline counts as when it is measured or filled.
+const WORK_PER_ELEMENT: u64 = 4;
 /// Most bytes of read colour sources kept: parsed SVG documents and decoded images.
 pub const MAX_SOURCE_BYTES: usize = 64 << 20;
 /// Most attributes read from an SVG document's root element.
@@ -267,6 +274,15 @@ impl ColorRenderer {
         let kind = FontRef::new(&font).ok().and_then(|f| kind_of(&f, gid));
         self.kinds.insert(gid, kind);
         kind
+    }
+
+    /// The outline the font holds for glyph `gid`, in font units, unhinted and at a variable font's default
+    /// location; empty for a glyph without one and for one that cannot be read.
+    pub fn outline(&self, gid: u16) -> BezPath {
+        let Ok(font) = FontRef::new(&self.font) else { return BezPath::new() };
+        let mut outlines = Outlines::new(&font);
+        let path = outlines.get(GlyphId::new(u32::from(gid)));
+        BezPath::clone(&path)
     }
 
     /// Sprites kept, and their bytes.
@@ -715,15 +731,22 @@ struct Outlines<'a> {
     /// `None` for an SVG file drawn outside a font, which has no glyphs.
     glyphs: Option<OutlineGlyphCollection<'a>>,
     kept: HashMap<u32, Arc<BezPath>>,
+    /// The path elements of `kept`.
+    elements: usize,
+}
+
+/// The work of measuring or filling `path`, besides its pixels.
+fn outline_work(path: &BezPath) -> u64 {
+    u64::try_from(path.elements().len()).unwrap_or(u64::MAX).saturating_mul(WORK_PER_ELEMENT)
 }
 
 impl<'a> Outlines<'a> {
     fn new(font: &FontRef<'a>) -> Self {
-        Self { glyphs: Some(font.outline_glyphs()), kept: HashMap::new() }
+        Self { glyphs: Some(font.outline_glyphs()), kept: HashMap::new(), elements: 0 }
     }
 
     fn none() -> Self {
-        Self { glyphs: None, kept: HashMap::new() }
+        Self { glyphs: None, kept: HashMap::new(), elements: 0 }
     }
 
     fn get(&mut self, gid: GlyphId) -> Arc<BezPath> {
@@ -738,7 +761,9 @@ impl<'a> Outlines<'a> {
         }
         pen.close();
         let path = Arc::new(pen.path);
-        if self.kept.len() < MAX_OUTLINES {
+        let elements = self.elements.saturating_add(path.elements().len());
+        if self.kept.len() < MAX_OUTLINES && elements <= MAX_OUTLINE_ELEMENTS {
+            self.elements = elements;
             self.kept.insert(gid.to_u32(), path.clone());
         }
         path
@@ -863,11 +888,13 @@ impl Leaf {
             }
             Leaf::Sweep { center, start, end, stops } => {
                 let span = end - start;
-                if span.abs() < 1e-9 {
-                    return stops.at.last().map(|(_, c)| *c);
-                }
                 let ccw = (p.y - center.y).atan2(p.x - center.x).to_degrees().rem_euclid(360.0);
                 let clockwise = (360.0 - ccw).rem_euclid(360.0);
+                if span.abs() < 1e-9 {
+                    // A hard edge at the one angle, or nothing when the colours would repeat there.
+                    let stop = if clockwise <= *start { stops.at.first() } else { stops.at.last() };
+                    return stop.filter(|_| stops.extend == ModelExtend::Pad).map(|(_, c)| *c);
+                }
                 Some(sample(stops, (clockwise - start) / span))
             }
         }
@@ -1199,6 +1226,10 @@ impl<'a, 'f> Raster<'a, 'f> {
         }
         let paths: Vec<&BezPath> = paths.iter().copied().filter(|p| !p.elements().is_empty()).collect();
         if self.refused.is_some() || paths.is_empty() {
+            self.clips.push(Clip::empty());
+            return;
+        }
+        if !self.spend(paths.iter().fold(0u64, |n, p| n.saturating_add(outline_work(p)))) {
             self.clips.push(Clip::empty());
             return;
         }
@@ -1613,6 +1644,10 @@ impl ColorPainter for Raster<'_, '_> {
     }
 
     fn push_clip_glyph(&mut self, glyph_id: GlyphId) {
+        if self.refused.is_some() {
+            self.clips.push(Clip::empty());
+            return;
+        }
         let path = self.outlines.get(glyph_id);
         self.push_clip_path(&path);
     }
@@ -1667,11 +1702,13 @@ struct Bounds<'a, 'f> {
     clips: Vec<Rect>,
     total: Option<Rect>,
     unbounded: bool,
+    /// The work of the outlines measured; past [`MIN_GLYPH_WORK`] no more are read.
+    work: u64,
 }
 
 impl<'a, 'f> Bounds<'a, 'f> {
     fn new(outlines: &'a mut Outlines<'f>) -> Self {
-        Self { outlines, transforms: Vec::new(), clips: Vec::new(), total: None, unbounded: false }
+        Self { outlines, transforms: Vec::new(), clips: Vec::new(), total: None, unbounded: false, work: 0 }
     }
 
     fn ctm(&self) -> Affine {
@@ -1698,7 +1735,12 @@ impl ColorPainter for Bounds<'_, '_> {
     }
 
     fn push_clip_glyph(&mut self, glyph_id: GlyphId) {
+        if self.work > MIN_GLYPH_WORK {
+            self.push_rect(Rect::ZERO);
+            return;
+        }
         let path = self.outlines.get(glyph_id);
+        self.work = self.work.saturating_add(outline_work(&path));
         let r = if path.elements().is_empty() { Rect::ZERO } else { self.ctm().transform_rect_bbox(path.bounding_box()) };
         self.push_rect(r);
     }
@@ -1747,7 +1789,11 @@ fn draw_colr(font: &FontRef, gid: u16, options: &ColorOptions) -> Result<Done, R
     let mut outlines = Outlines::new(font);
     let mut bounds = Bounds::new(&mut outlines);
     glyph.paint(LocationRef::default(), &mut bounds).map_err(|e| Refusal::new(format!("the COLR glyph cannot be drawn: {e}"), 0))?;
-    let rect = match (bounds.total, bounds.unbounded) {
+    let Bounds { total, unbounded, work: measured, .. } = bounds;
+    if measured > MIN_GLYPH_WORK {
+        return Err(Refusal::new(format!("the outlines of the colour glyph take more than {MIN_GLYPH_WORK} pixel operations to measure"), measured));
+    }
+    let rect = match (total, unbounded) {
         (Some(t), true) => t.union(em_box(font, gid)),
         (None, true) => em_box(font, gid),
         (Some(t), false) => t,
@@ -1762,7 +1808,7 @@ fn draw_colr(font: &FontRef, gid: u16, options: &ColorOptions) -> Result<Done, R
     if let Err(e) = glyph.paint(LocationRef::default(), &mut raster) {
         raster.refuse(format!("the COLR glyph cannot be drawn: {e}"));
     }
-    raster.finish(sprite.left, sprite.top, ColorKind::Colr)
+    raster.finish(sprite.left, sprite.top, ColorKind::Colr).map(|(raster, work)| (raster, work.saturating_add(measured)))
 }
 
 /// A colour glyph that paints nothing.
@@ -2161,7 +2207,7 @@ fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
     if unplaced {
         return (Err("the SVG document's width, height or viewBox is empty".into()), work);
     }
-    let mut images = Images { decoded: HashMap::new(), pixels_left: MAX_BITMAP_PIXELS, work };
+    let mut images = Images::new(work);
     let mut items = images.drawables(drawing.items);
     if fit.is_some_and(|f| f.slice) && root_clips(&doc) {
         // The em square, font units: the viewport the sliced document overflows.
@@ -2182,7 +2228,9 @@ fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
             fe_images: Vec::new(),
         }))];
     }
-    (Ok(Source { items, warnings: drawing.warnings }), images.work)
+    let mut warnings = drawing.warnings;
+    warnings.append(&mut images.warnings);
+    (Ok(Source { items, warnings }), images.work)
 }
 
 /// The embedded images of one document, decoded once each within [`MAX_BITMAP_PIXELS`].
@@ -2190,9 +2238,15 @@ struct Images {
     decoded: HashMap<*const Vec<u8>, Option<Arc<Bitmap>>>,
     pixels_left: u64,
     work: u64,
+    /// Why images are left out, each reason once.
+    warnings: Vec<String>,
 }
 
 impl Images {
+    fn new(work: u64) -> Self {
+        Self { decoded: HashMap::new(), pixels_left: MAX_BITMAP_PIXELS, work, warnings: Vec::new() }
+    }
+
     fn drawables(&mut self, items: Vec<SvgItem>) -> Vec<Drawable> {
         let mut out = Vec::with_capacity(items.len());
         for item in items {
@@ -2205,7 +2259,16 @@ impl Images {
                         .decoded
                         .entry(Arc::as_ptr(&data))
                         .or_insert_with(|| {
-                            let b = Bitmap::decode(&data, self.pixels_left).ok()?;
+                            let b = match Bitmap::decode(&data, self.pixels_left) {
+                                Ok(b) => b,
+                                Err(why) => {
+                                    let warning = format!("an embedded image is left out: {why}");
+                                    if !self.warnings.contains(&warning) {
+                                        self.warnings.push(warning);
+                                    }
+                                    return None;
+                                }
+                            };
                             self.pixels_left = self.pixels_left.saturating_sub(b.pixel_count());
                             self.work = self.work.saturating_add(b.pixel_count());
                             Some(Arc::new(b))
@@ -2321,8 +2384,11 @@ impl SvgFile {
             return Err("the SVG file cannot be placed".into());
         }
         let drawing = svg_draw::drawing(svg, |_, _| place).map_err(|e| format!("the SVG file cannot be drawn: {e}"))?;
-        let mut images = Images { decoded: HashMap::new(), pixels_left: MAX_BITMAP_PIXELS, work: 0 };
-        Ok(SvgFile { source: Source { items: images.drawables(drawing.items), warnings: drawing.warnings } })
+        let mut images = Images::new(0);
+        let items = images.drawables(drawing.items);
+        let mut warnings = drawing.warnings;
+        warnings.append(&mut images.warnings);
+        Ok(SvgFile { source: Source { items, warnings } })
     }
 
     /// Whether a group of the file has filters.
@@ -2631,6 +2697,17 @@ mod tests {
         // A quarter turn clockwise in y-up space lies below the centre.
         let below = leaf.eval(Point::new(0.0, -1.0)).unwrap();
         assert!((below[0] - 0.25).abs() < 1e-3, "{below:?}");
+    }
+
+    #[test]
+    fn a_sweep_from_an_angle_to_itself_is_a_hard_edge_there() {
+        let (red, blue) = ([1.0, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        let sweep =
+            |extend| Leaf::Sweep { center: Point::ORIGIN, start: 270.0, end: 270.0, stops: Stops { at: vec![(0.0, red), (1.0, blue)], extend } };
+        // 135° and 315° clockwise from the x axis.
+        assert_eq!(sweep(ModelExtend::Pad).eval(Point::new(-1.0, -1.0)), Some(red));
+        assert_eq!(sweep(ModelExtend::Pad).eval(Point::new(1.0, 1.0)), Some(blue));
+        assert_eq!(sweep(ModelExtend::Repeat).eval(Point::new(1.0, 1.0)), None);
     }
 
     // ── fonts built in code ──
@@ -3080,6 +3157,7 @@ mod tests {
         let big = format!(r#"<feImage x="100" y="-400" width="100" height="100" xlink:href="data:image/png;base64,{data}"/>"#);
         let r = filtered_srgb(&big, square);
         assert_eq!(alpha_at(&r, 15, 35), 0);
+        assert!(r.warnings.iter().any(|w| w.starts_with("an embedded image is left out")), "{:?}", r.warnings);
     }
 
     #[test]
@@ -3185,5 +3263,37 @@ mod tests {
         assert_eq!(colour_at(&raster, 10, 25), [255, 0, 0, 255]);
         // 200 pixels per em: the only strike, twice as large.
         assert_eq!(ink(&glyph1(font, 0.2)), (10, 50, 40, 60));
+    }
+
+    /// Layers that repeat one glyph of many points cover few pixels but still count.
+    #[test]
+    fn outlines_of_many_points_count_against_a_glyphs_work() {
+        let mut path = BezPath::new();
+        path.move_to((0.0, 0.0));
+        for i in 0..50_000 {
+            path.line_to((f64::from(i % 100), f64::from(i % 97)));
+        }
+        path.close_path();
+        let mut outlines = Outlines::none();
+        outlines.kept.insert(5, Arc::new(path));
+        let ink = || Brush::Solid { palette_index: u16::MAX, alpha: 1.0 };
+
+        let mut bounds = Bounds::new(&mut outlines);
+        for _ in 0..1_000 {
+            bounds.push_clip_glyph(GlyphId::new(5));
+            bounds.fill(ink());
+            bounds.pop_clip();
+        }
+        assert!(bounds.work > MIN_GLYPH_WORK && bounds.work < 2 * MIN_GLYPH_WORK, "{}", bounds.work);
+
+        let Ok(small) = sprite(Rect::new(0.0, 0.0, 100.0, 100.0), 0.01) else { panic!("a sprite of a few pixels") };
+        let mut raster = Raster::new(&small, &mut outlines, &[], [0, 0, 0, 255]);
+        raster.budget = 1_000_000;
+        for _ in 0..10 {
+            raster.push_clip_glyph(GlyphId::new(5));
+            raster.fill(ink());
+            raster.pop_clip();
+        }
+        assert!(raster.refused.is_some(), "{}", raster.work);
     }
 }

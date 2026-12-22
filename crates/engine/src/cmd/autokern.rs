@@ -98,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Kern to Distance",
             ["Font", "Kerning"],
             None,
-            "{distance: units between the outlines at their closest, pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool (default true; false only proposes)} set each pair so the smallest horizontal distance between the two outlines, at any height both reach, equals the distance: the value is the distance minus that gap without kerning, rounded to a whole unit. A group side is measured on the member named like the group, else its first member. A value of 0 is stored only where another pair would otherwise apply. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, previous, changed: bool}], skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
+            "{distance: units between the outlines at their closest, pairs?: [[left, right]] (glyph names or \"@group\", logical order), glyphsLeft?: [names], glyphsRight?: [names] (every pair of the two lists; default without pairs or lists: every pair stored in the master), masters?: [master ids] (default: every master), direction?: \"ltr\" | \"rtl\" (default ltr), skip?: [{left, right, master: id}] (pairs that stay as they are), apply?: bool (default true; false only proposes)} set each pair so the smallest horizontal distance between the two outlines, at any height both reach, equals the distance: the value is the distance minus that gap without kerning, rounded to a whole unit. A group side is measured on the member named like the group, else its first member. A value of 0 is stored only where another pair would otherwise apply; elsewhere it removes the stored pair. Masters that take their kerning from another are skipped → {pairs: [{left, right, master, value, gap, previous, changed: bool, removed?: true (the stored pair goes, as nothing else applies to it)}], skipped: [{left?, right?, master, reason}], rows?: [{left, right, master, gap, now, new: number|null, classValue}] (with apply false: the pairs that change)}",
             has_doc,
             kern_to_distance
         ),
@@ -780,7 +780,8 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
                 skipped.push(pair_skip(&j.first, &j.second, id, format!("the value would be {value}, beyond ±{MAX_KERN_VALUE}")));
                 continue;
             }
-            let previous = stored.get(&(j.first.clone(), j.second.clone())).map(|(_, _, v)| *v);
+            let stored_pair = stored.get(&(j.first.clone(), j.second.clone()));
+            let previous = stored_pair.map(|(_, _, v)| *v);
             // A 0 changes nothing unless the pair is stored or another pair would apply.
             let other_applies = || match (index.glyph_id(&j.first_glyph), index.glyph_id(&j.second_glyph)) {
                 (Some(f), Some(s)) => table.lookup(f, s).is_some(),
@@ -788,13 +789,24 @@ fn kern_to_distance(s: &mut Session, v: &Value) -> Result<Value> {
             };
             let skipped_pair = skip.contains(&(id.clone(), j.first.clone(), j.second.clone()));
             let changed = !skipped_pair && (value != 0.0 || previous.is_some() || other_applies()) && previous != Some(value);
-            if changed {
-                changes.push(Change::set(&stored, direction, id, &j.first, &j.second, value));
+            // Without its stored pair the two sides get the class value: a 0 there needs no pair.
+            let removed =
+                stored_pair.filter(|_| changed && value == 0.0 && class_value(&index, &table, direction, &j.first, &j.second).unwrap_or(0.0) == 0.0);
+            match removed {
+                Some((f, s, _)) => changes.push(Change { master: id.clone(), first: f.clone(), second: s.clone(), value: None }),
+                None if changed => changes.push(Change::set(&stored, direction, id, &j.first, &j.second, value)),
+                None => {}
             }
-            out.push(json!({
+            let mut entry = json!({
                 "left": j.first.command(), "right": j.second.command(), "master": id, "value": value,
                 "gap": gap, "previous": previous, "changed": changed,
-            }));
+            });
+            if removed.is_some()
+                && let Some(o) = entry.as_object_mut()
+            {
+                o.insert("removed".into(), json!(true));
+            }
+            out.push(entry);
         }
     }
     if apply && !changes.is_empty() {
@@ -1003,6 +1015,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
         groups_json.insert(side.name().to_string(), Value::Array(list));
     }
     let mut changed: Vec<String> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     if apply && !assign.is_empty() {
         s.edit("Build Kerning Groups", |font| {
             for (glyph, side, name) in &assign {
@@ -1010,7 +1023,7 @@ fn build_groups(s: &mut Session, v: &Value) -> Result<Value> {
                 let slot = group_slot(&mut gm.kern_groups, *side);
                 if slot.as_deref() != Some(name.as_str()) {
                     *slot = Some(name.clone());
-                    if !changed.contains(glyph) {
+                    if seen.insert(glyph) {
                         changed.push(glyph.clone());
                     }
                 }

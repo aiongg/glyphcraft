@@ -64,13 +64,23 @@ struct Slot {
 
 /// The glyph names `name` is composed of, base first; see the module doc.
 pub fn components_for(font: &Font, data: &GlyphData, name: &str) -> Result<Option<Vec<String>>, ComponentsError> {
+    parts_of(font, data, name, false)
+}
+
+/// The parts of `name` whether or not `font` has them: [`components_for`]'s choice where the font
+/// has a part, the part's default name where it does not.
+pub fn composition_of(font: &Font, data: &GlyphData, name: &str) -> Result<Option<Vec<String>>, ComponentsError> {
+    parts_of(font, data, name, true)
+}
+
+fn parts_of(font: &Font, data: &GlyphData, name: &str, lenient: bool) -> Result<Option<Vec<String>>, ComponentsError> {
     if name.is_empty() {
         return Ok(None);
     }
     check_name(name)?;
     if let Some(parts) = custom_decomposition(data, name)? {
         let missing: Vec<String> = dedup(parts.iter().filter(|p| font.glyph(p).is_none()).cloned().collect());
-        if !missing.is_empty() {
+        if !lenient && !missing.is_empty() {
             return Err(ComponentsError::MissingParts { glyph: name.to_string(), missing });
         }
         return refuse_self(name, parts).map(Some);
@@ -79,7 +89,7 @@ pub fn components_for(font: &Font, data: &GlyphData, name: &str) -> Result<Optio
     let Some((kind, slots)) = raw_slots(font, data, name, base, suffix)? else {
         return Ok(None);
     };
-    resolve(font, data, name, base, suffix, kind, slots).map(Some)
+    resolve(font, data, name, base, suffix, kind, slots, lenient).map(Some)
 }
 
 /// A new glyph `name` holding `parts` as components on a master layer of every master, aligned.
@@ -364,6 +374,7 @@ fn exceptions(base: &str, slots: &mut [Slot]) {
 }
 
 /// The parts resolved against the font; see rules 5 and 6 of the module doc.
+#[allow(clippy::too_many_arguments)]
 fn resolve(
     font: &Font,
     data: &GlyphData,
@@ -372,6 +383,7 @@ fn resolve(
     suffix: Option<&str>,
     kind: Kind,
     mut slots: Vec<Slot>,
+    lenient: bool,
 ) -> Result<Vec<String>, ComponentsError> {
     for (i, slot) in slots.iter_mut().enumerate() {
         let plain = slot.names.last().map(String::as_str).unwrap_or_default();
@@ -454,6 +466,8 @@ fn resolve(
         };
         match pick(&candidates) {
             Some(found) => parts.push(found),
+            // A mark's first name is the preferred one (caroncomb.alt); its last is what to report.
+            None if lenient => parts.push(if slot.mark { slot.names.first().cloned().unwrap_or(report) } else { report }),
             None => missing.push(report),
         }
         i += 1;

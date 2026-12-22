@@ -16,11 +16,13 @@ use read_fonts::tables::glyf::Glyph;
 use read_fonts::types::GlyphId;
 use read_fonts::{FontRef, TableProvider};
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git") {
+        if p.file_name().is_some_and(|n| n == ".git" || is_suite(n)) {
             continue;
         }
         if p.is_dir() {

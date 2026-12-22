@@ -65,7 +65,7 @@ pub(super) fn follow_curve_type(shapes: &[Shape], font_quadratic: bool, curve: O
         return path;
     }
     let mut one = [Shape::Path(path)];
-    super::pathops::convert_shapes(&mut one, true, QUADRATIC_TOLERANCE, step);
+    super::pathops::convert_shapes(&mut one, true, QUADRATIC_TOLERANCE, step, false);
     let [Shape::Path(path)] = one else { return Path::new(true, Vec::new()) };
     path
 }

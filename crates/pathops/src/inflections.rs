@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use glyphcraft_geom::{CubicBez, ParamCurve, Point};
 
 use crate::PathOpError;
-use crate::contour::{Contour, Piece, RNode, Ring, round_to_grid, split_segment};
+use crate::contour::{Contour, Piece, RNode, Ring, SplitSegment, round_to_grid, split_segment};
 
 /// An inflection closer than this many units to an end of its segment gets no node; the audit
 /// check ignores it too.
@@ -29,7 +29,7 @@ pub fn add_inflections(contour: &Contour, selected: Option<&[usize]>, grid: f64)
         let Some(original) = ring.nodes.get(j) else { continue };
         let ends_chosen = chosen(original) && ring.prev(j).and_then(|p| ring.nodes.get(p)).is_some_and(chosen);
         let cuts = if ends_chosen { inflections(&ring, j) } else { Vec::new() };
-        let Some(mut nodes) = split_segment(&ring, j, &cuts).filter(|_| !cuts.is_empty()) else {
+        let Some(SplitSegment { mut nodes, .. }) = split_segment(&ring, j, &cuts).filter(|_| !cuts.is_empty()) else {
             out.push(original.clone());
             continue;
         };

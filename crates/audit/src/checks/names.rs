@@ -14,13 +14,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use read_fonts::TableProvider;
 use read_fonts::ps::cff::dict::{self, Entry};
 
-use super::tables::{field, padded_tag};
+use super::tables::{field, padded_tag, shown_text};
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::profile::ProjectValue;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, Threshold};
 
-/// Most family-and-instance name pairs `familyAndStyleLength` builds.
-const MAX_LENGTH_COMPARISONS: usize = 1_000_000;
+/// Bytes of family-and-instance names `familyAndStyleLength` builds.
+const MAX_INSTANCE_NAME_BYTES: usize = 16 << 20;
 
 pub(crate) const MAX_DESCRIPTION_LENGTH: Threshold = Threshold {
     name: "maxDescriptionLength",
@@ -33,6 +33,8 @@ pub(crate) const MAX_DESCRIPTION_LENGTH: Threshold = Threshold {
 type Key = (u16, u16, u16);
 /// Windows platform, Unicode BMP encoding, US English.
 const WIN: Key = (3, 1, 0x409);
+/// Windows platform, Symbol encoding, US English: what a font whose Windows `cmap` is a symbol one uses.
+const WIN_SYMBOL: Key = (3, 0, 0x409);
 /// Macintosh platform, Roman encoding, English.
 const MAC: Key = (1, 0, 0);
 const RIBBI: [&str; 4] = ["Regular", "Bold", "Italic", "Bold Italic"];
@@ -66,6 +68,8 @@ struct Names {
     first: BTreeMap<(u16, Key), usize>,
     /// name id → indices of its records, in table order.
     by_id: BTreeMap<u16, Vec<usize>>,
+    /// The key of the Windows English records: [`WIN`], or [`WIN_SYMBOL`] in a symbol font.
+    win: Key,
 }
 
 impl Names {
@@ -93,7 +97,8 @@ impl Names {
             first.entry((r.id, r.key())).or_insert(i);
             by_id.entry(r.id).or_default().push(i);
         }
-        Some(Self { recs, first, by_id })
+        let win = if is_symbol(ctx) { WIN_SYMBOL } else { WIN };
+        Some(Self { recs, first, by_id, win })
     }
 
     fn get(&self, id: u16, key: Key) -> Option<&Rec> {
@@ -106,7 +111,7 @@ impl Names {
 
     /// The Windows English record of `id`.
     fn win(&self, id: u16) -> Option<&str> {
-        self.text(id, WIN)
+        self.text(id, self.win)
     }
 
     /// The decoded records of `id`, in table order.
@@ -114,9 +119,9 @@ impl Names {
         self.by_id.get(&id).into_iter().flatten().filter_map(|&i| self.recs.get(i)).filter_map(|r| r.text.as_deref().map(|t| (r, t)))
     }
 
-    /// The text of the first record of `id` in table order, whatever its platform.
+    /// The text of the first decoded record of `id` in table order, whatever its platform.
     fn first_of(&self, id: u16) -> Option<&str> {
-        self.by_id.get(&id).and_then(|v| v.first()).and_then(|&i| self.recs.get(i)).and_then(|r| r.text.as_deref())
+        self.all(id).next().map(|(_, t)| t)
     }
 
     /// Every decoded record.
@@ -127,6 +132,13 @@ impl Names {
     fn has_mac(&self) -> bool {
         self.recs.iter().any(|r| r.platform == 1)
     }
+}
+
+/// Whether the font's Windows character map is a symbol one, with no Unicode one beside it.
+fn is_symbol(ctx: &BinaryCtx<'_>) -> bool {
+    let Ok(cmap) = ctx.font.cmap() else { return false };
+    let has = |encodings: &[u16]| cmap.encoding_records().iter().any(|r| r.platform_id() as u16 == 3 && encodings.contains(&r.encoding_id()));
+    has(&[0]) && !has(&[1, 10])
 }
 
 /// The location of a name record.
@@ -154,18 +166,19 @@ fn len(s: &str) -> usize {
 pub(crate) fn required_records(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(names) = Names::read(ctx, sink) else { return };
     for (id, what) in [(1, "family name"), (2, "subfamily name"), (4, "full name"), (6, "PostScript name")] {
-        match names.get(id, WIN) {
-            None => sink.push(Hit::new("missing", format!("The Windows English {what} (name ID {id}) is missing.")).place(at(ctx, id, WIN))),
+        match names.get(id, names.win) {
+            None => sink.push(Hit::new("missing", format!("The Windows English {what} (name ID {id}) is missing.")).place(at(ctx, id, names.win))),
             Some(r) if r.text.as_deref().is_some_and(|t| t.trim().is_empty()) => {
-                sink.push(Hit::new("empty", format!("The Windows English {what} (name ID {id}) is empty.")).place(at(ctx, id, WIN)));
+                sink.push(Hit::new("empty", format!("The Windows English {what} (name ID {id}) is empty.")).place(at(ctx, id, names.win)));
             }
             Some(_) => {}
         }
     }
     for (id, what) in [(0, "copyright"), (5, "version string"), (7, "trademark"), (8, "manufacturer"), (14, "licence URL")] {
-        if names.get(id, WIN).is_none_or(|r| r.text.as_deref().is_some_and(|t| t.trim().is_empty())) {
+        if names.get(id, names.win).is_none_or(|r| r.text.as_deref().is_some_and(|t| t.trim().is_empty())) {
             sink.push(
-                Hit::new("missing-recommended", format!("The Windows English {what} (name ID {id}) is missing or empty.")).place(at(ctx, id, WIN)),
+                Hit::new("missing-recommended", format!("The Windows English {what} (name ID {id}) is missing or empty."))
+                    .place(at(ctx, id, names.win)),
             );
         }
     }
@@ -258,10 +271,11 @@ pub(crate) fn postscript_name_consistency(ctx: &BinaryCtx<'_>, _: &Params<'_>, s
         sink.push(Hit::new("cff-name-error", msg).place(cff_place));
         return;
     }
-    let Some(cff_name) = cff.name(0).map(String::from_utf8_lossy) else { return };
+    let Some(cff_name) = cff.name(0) else { return };
+    let shown = shown_text(cff_name);
     for (r, t) in names.all(6) {
-        if t != cff_name {
-            let msg = format!("The PostScript name '{t}' in {} differs from the CFF font name '{cff_name}'.", r.describe());
+        if t.as_bytes() != cff_name {
+            let msg = format!("The PostScript name '{t}' in {} differs from the CFF font name '{shown}'.", r.describe());
             sink.push(Hit::new("ps-cff-name-mismatch", msg).place(at_rec(ctx, r)));
         }
     }
@@ -358,7 +372,7 @@ pub(crate) fn family_and_style_length(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink:
         let n = len(&logfont);
         if n > LENGTH_LIMIT {
             let msg = format!("Family and subfamily name together, '{logfont}', are {n} characters long, more than {LENGTH_LIMIT}.");
-            sink.push(Hit::new("long-name", msg).data("length", n as f64).place(at(ctx, 1, WIN)));
+            sink.push(Hit::new("long-name", msg).data("length", n as f64).place(at(ctx, 1, names.win)));
         }
     }
     let Ok(fvar) = ctx.font.fvar() else { return };
@@ -375,7 +389,10 @@ fn stat_combinations(ctx: &BinaryCtx<'_>, names: &Names, stat: &read_fonts::tabl
         Some(f) => (f, 16),
         None => match names.win(1) {
             Some(f) => (f, 1),
-            None => return,
+            None => {
+                sink.skip("the font has no Windows English family name (name ID 1 or 16) to measure the STAT style names with");
+                return;
+            }
         },
     };
     let Some(Ok(values)) = stat.offset_to_axis_values() else { return };
@@ -394,6 +411,10 @@ fn stat_combinations(ctx: &BinaryCtx<'_>, names: &Names, stat: &read_fonts::tabl
             *slot = style;
         }
     }
+    // The family name alone is not a combination.
+    if longest.is_empty() {
+        return;
+    }
     let styles = longest.values().copied().collect::<Vec<_>>().join(" ");
     let name = format!("{family} {styles}");
     let n = len(&name);
@@ -401,7 +422,7 @@ fn stat_combinations(ctx: &BinaryCtx<'_>, names: &Names, stat: &read_fonts::tabl
         let msg = format!(
             "The family name '{family}' (name ID {family_id}) with the STAT style names '{styles}' is {n} characters long, more than {LENGTH_LIMIT}."
         );
-        sink.push(Hit::new("familyname-plus-stat-entries-too-long", msg).data("length", n as f64).place(at(ctx, family_id, WIN)));
+        sink.push(Hit::new("familyname-plus-stat-entries-too-long", msg).data("length", n as f64).place(at(ctx, family_id, names.win)));
     }
 }
 
@@ -415,12 +436,13 @@ fn fvar_instances(ctx: &BinaryCtx<'_>, names: &Names, fvar: &read_fonts::tables:
     for sub in sub_ids {
         for (r, instance) in names.all(sub) {
             for &key in &family_keys {
-                work += 1;
-                if work > MAX_LENGTH_COMPARISONS {
-                    sink.skip(format!("more than {MAX_LENGTH_COMPARISONS} instance names; the rest were not measured"));
+                let family = names.text(16, key).or_else(|| names.text(1, key));
+                work = work.saturating_add(family.map_or(0, str::len)).saturating_add(instance.len()).saturating_add(1);
+                if work > MAX_INSTANCE_NAME_BYTES {
+                    sink.skip(format!("the instance names take more than {MAX_INSTANCE_NAME_BYTES} bytes; the rest were not measured"));
                     return;
                 }
-                let Some(family) = names.text(16, key).or_else(|| names.text(1, key)) else { continue };
+                let Some(family) = family else { continue };
                 let full = format!("{family} {instance}");
                 let n = len(&full);
                 if n > LENGTH_LIMIT && reported.insert(full.clone()) {
@@ -529,11 +551,11 @@ pub(crate) fn version_string(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         }
     }
     if !any {
-        sink.push(Hit::new("missing", "The font has no version string (name ID 5).").place(at(ctx, 5, WIN)));
+        sink.push(Hit::new("missing", "The font has no version string (name ID 5).").place(at(ctx, 5, names.win)));
         return;
     }
     let Some(t) = names.win(5).or_else(|| names.first_of(5)) else { return };
-    let place = || at(ctx, 5, WIN);
+    let place = || at(ctx, 5, names.win);
     if t.contains("Development") {
         sink.push(Hit::new("development", format!("The version string '{t}' contains the word Development.")).place(place()));
     }
@@ -569,7 +591,8 @@ pub(crate) fn italic_names(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
         && t.contains("Italic")
     {
         sink.push(
-            Hit::new("bad-familyname", format!("The family name '{t}' (name ID 1) of an italic font contains 'Italic'.")).place(at(ctx, 1, WIN)),
+            Hit::new("bad-familyname", format!("The family name '{t}' (name ID 1) of an italic font contains 'Italic'."))
+                .place(at(ctx, 1, names.win)),
         );
     }
     if let Some(t) = names.first_of(2)
@@ -577,19 +600,19 @@ pub(crate) fn italic_names(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
         && t != "Bold Italic"
     {
         let msg = format!("The subfamily name '{t}' (name ID 2) of an italic font is not 'Italic' or 'Bold Italic'.");
-        sink.push(Hit::new("bad-subfamilyname", msg).place(at(ctx, 2, WIN)));
+        sink.push(Hit::new("bad-subfamilyname", msg).place(at(ctx, 2, names.win)));
     }
     if let Some(t) = names.first_of(16)
         && t.contains("Italic")
     {
         let msg = format!("The typographic family name '{t}' (name ID 16) of an italic font contains 'Italic'.");
-        sink.push(Hit::new("bad-typographicfamilyname", msg).place(at(ctx, 16, WIN)));
+        sink.push(Hit::new("bad-typographicfamilyname", msg).place(at(ctx, 16, names.win)));
     }
     if let Some(t) = names.first_of(17)
         && !t.ends_with("Italic")
     {
         let msg = format!("The typographic subfamily name '{t}' (name ID 17) of an italic font does not end in 'Italic'.");
-        sink.push(Hit::new("bad-typographicsubfamilyname", msg).place(at(ctx, 17, WIN)));
+        sink.push(Hit::new("bad-typographicsubfamilyname", msg).place(at(ctx, 17, names.win)));
     }
 }
 
@@ -608,7 +631,10 @@ pub(crate) fn subfamily_matches_style_bits(ctx: &BinaryCtx<'_>, _: &Params<'_>, 
         sink.skip("the font has neither an OS/2 nor a head table");
         return;
     };
-    let Some(sub) = names.win(2) else { return };
+    let Some(sub) = names.win(2) else {
+        sink.skip("the font has no Windows English subfamily name (name ID 2)");
+        return;
+    };
     let expected = match (bold, italic) {
         (false, false) => "Regular",
         (true, false) => "Bold",
@@ -617,7 +643,7 @@ pub(crate) fn subfamily_matches_style_bits(ctx: &BinaryCtx<'_>, _: &Params<'_>, 
     };
     if sub != expected {
         let msg = format!("The subfamily name is '{sub}', but the bold and italic bits call for '{expected}'.");
-        sink.push(Hit::new("mismatch", msg).place(at(ctx, 2, WIN)));
+        sink.push(Hit::new("mismatch", msg).place(at(ctx, 2, names.win)));
     }
 }
 
@@ -682,12 +708,12 @@ fn has_patent_number(s: &str) -> bool {
 /// when they are set.
 pub(crate) fn legal_and_credits(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let Some(names) = Names::read(ctx, sink) else { return };
-    let mut keys = vec![WIN];
+    let mut keys = vec![names.win];
     if names.has_mac() {
         keys.push(MAC);
     }
     for &key in &keys {
-        let platform = if key == WIN { "Windows" } else { "Macintosh" };
+        let platform = if key == names.win { "Windows" } else { "Macintosh" };
         for (id, code, what) in [
             (0, "missing-copyright", "copyright"),
             (7, "missing-trademark", "trademark"),
@@ -702,13 +728,13 @@ pub(crate) fn legal_and_credits(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
     if let Some(t) = names.win(0).or_else(|| names.text(0, MAC))
         && has_patent_number(t)
     {
-        sink.push(Hit::new("patent-number", format!("The copyright '{t}' contains what looks like a patent number.")).place(at(ctx, 0, WIN)));
+        sink.push(Hit::new("patent-number", format!("The copyright '{t}' contains what looks like a patent number.")).place(at(ctx, 0, names.win)));
     }
     if let Some(ProjectValue::Text(url)) = ctx.value("defaultUrl") {
         let wanted = url.trim();
         if let Some(found) = names.win(11).filter(|t| t.trim() != wanted) {
             let msg = format!("The foundry URL (name ID 11) is '{found}' but the project's URL is '{wanted}'.");
-            sink.push(Hit::new("url-mismatch", msg).place(at(ctx, 11, WIN)));
+            sink.push(Hit::new("url-mismatch", msg).place(at(ctx, 11, names.win)));
         }
     }
     if let Some(ProjectValue::Text(id)) = ctx.value("vendorId")

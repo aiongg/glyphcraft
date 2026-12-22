@@ -15,10 +15,23 @@ use crate::EngineError;
 use crate::params::Params;
 
 /// The parameters of the call that choose and make the fixes, passed to the source's session.
-const FIX_KEYS: [&str; 12] =
-    ["profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config", "safeOnly", "keepOriginal", "dryRun"];
+const FIX_KEYS: [&str; 13] = [
+    "configFile",
+    "profile",
+    "checks",
+    "exclude",
+    "groups",
+    "glyphs",
+    "masters",
+    "layers",
+    "minSeverity",
+    "config",
+    "safeOnly",
+    "keepOriginal",
+    "dryRun",
+];
 /// The parameters of the call the check runs on the file take.
-const RUN_KEYS: [&str; 9] = ["profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config"];
+const RUN_KEYS: [&str; 10] = ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config"];
 const SUFFIX: &str = ".fixed";
 
 fn passed(p: &Params, keys: &[&str]) -> Map<String, Value> {
@@ -31,6 +44,9 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     use crate::io::SaveFormat;
     if p.get("results").is_some() {
         return Err(p.bad("`results` applies to the open document; on a file, select results with `checks` and the other filters"));
+    }
+    if p.get("fixes").is_some() {
+        return Err(p.bad("`fixes` applies to compiled fonts; on a source, select results with `checks` and the other filters"));
     }
     let dry = p.bool_or("dryRun", false)?;
     let req = OutputRequest::from_params(p)?;
@@ -78,7 +94,7 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     if changed {
         crate::work::check()?;
         file_io::check_write(&output)?;
-        if req.no_clobber && !req.in_place && output.exists() {
+        if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&output) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
         }
         if req.in_place && crate::io::document_stamp(input, &doc.saved, file_format) != read {

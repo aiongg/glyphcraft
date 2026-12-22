@@ -256,3 +256,10 @@ fn class_contexts_charge_their_first_glyphs_per_rule() {
     let f = font(&names, vec![(*b"GSUB", dump_table(&gsub).unwrap())]);
     assert!(matches!(decompile(&f, &DecompileOptions::default()), Err(TablesError::TooLarge { .. })));
 }
+
+#[test]
+fn repeated_glyph_names_never_take_a_name_the_font_has() {
+    let f = font(&[".notdef", "A", "A#1", "A"], vec![]);
+    let names = crate::layout_install::compiler_glyph_names(&f).unwrap();
+    assert_eq!(names, [".notdef", "A", "A#1", "A#2"]);
+}

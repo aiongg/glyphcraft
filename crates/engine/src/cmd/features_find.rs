@@ -31,6 +31,8 @@ pub const MAX_QUERY_BYTES: usize = 1_000;
 pub const MAX_REPLACEMENT_BYTES: usize = 64 * 1024;
 /// Most matches one find lists.
 pub const MAX_MATCHES: usize = 10_000;
+/// Most parts of replacements one Replace All writes (a replacement has one more part for each group it takes).
+const MAX_REPLACED_PARTS: usize = 20_000_000;
 /// Most bytes the compiled pattern may take.
 const MAX_PATTERN_SIZE: usize = 1 << 20;
 /// The groups in sidebar order.
@@ -128,6 +130,9 @@ impl Search {
     /// the new text, the number replaced and the byte offset after the last replacement. A result over
     /// [`MAX_ENTRY_BYTES`] is refused as soon as it grows past it.
     fn replace(&self, p: &Params, text: &str, replacement: &str, only_at: Option<usize>) -> Result<(String, usize, usize)> {
+        let too_big = || p.bad(format!("the replaced code would have more than the {MAX_ENTRY_BYTES} bytes one entry may hold"));
+        let parts = if self.expands { replacement_parts(replacement) } else { vec![replacement] };
+        let mut written = 0usize;
         let mut out = String::with_capacity(text.len());
         let mut last = 0;
         let mut count = 0;
@@ -138,33 +143,68 @@ impl Search {
                 continue;
             }
             out.push_str(text.get(last..m.start()).unwrap_or_default());
-            if self.expands {
-                caps.expand(replacement, &mut out);
-            } else {
-                out.push_str(replacement);
+            written = written.saturating_add(parts.len());
+            if written > MAX_REPLACED_PARTS {
+                return Err(p.bad("the replacement takes too many groups for this many matches"));
+            }
+            // A group can hold the whole text, so the size is checked after each one.
+            for part in &parts {
+                if self.expands {
+                    caps.expand(part, &mut out);
+                } else {
+                    out.push_str(part);
+                }
+                if out.len() > MAX_ENTRY_BYTES {
+                    return Err(too_big());
+                }
             }
             caret = out.len();
             last = m.end();
             count += 1;
-            if out.len() > MAX_ENTRY_BYTES {
-                return Err(p.bad(format!("the replaced code would have more than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
-            }
             if only_at.is_some() {
                 break;
             }
         }
         out.push_str(text.get(last..).unwrap_or_default());
         if out.len() > MAX_ENTRY_BYTES {
-            return Err(p.bad(format!("the replaced code would have more than the {MAX_ENTRY_BYTES} bytes one entry may hold")));
+            return Err(too_big());
         }
         Ok((out, count, caret))
     }
 }
 
-/// The entry the parameters name, when they name one (`kind` given).
+/// `replacement` cut so that each part takes at most one group; expanded one after the other the parts give what the whole
+/// gives.
+fn replacement_parts(replacement: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = replacement;
+    while !rest.is_empty() {
+        let end = if rest.starts_with("$$") {
+            2
+        } else if let Some(close) = rest.strip_prefix("${").and_then(|r| r.find('}')) {
+            close + 3
+        } else {
+            let skip = usize::from(rest.starts_with('$'));
+            rest.get(skip..).and_then(|r| r.find('$')).map_or(rest.len(), |i| i + skip)
+        };
+        let Some((part, tail)) = rest.split_at_checked(end) else {
+            parts.push(rest);
+            break;
+        };
+        parts.push(part);
+        rest = tail;
+    }
+    parts
+}
+
+/// The entry the parameters name, when they name one (`kind` given). `name`, `index` or `code` without `kind` is refused:
+/// taken for every entry, Replace All would change code the caller did not mean.
 fn scope(p: &Params, f: &Features) -> Result<Option<EntryRef>> {
     if p.get("kind").is_none() {
-        return Ok(None);
+        return match ["name", "index", "code"].into_iter().find(|key| p.get(key).is_some()) {
+            Some(key) => Err(p.bad(format!("`{key}` needs the entry it belongs to (`kind`, `name`)"))),
+            None => Ok(None),
+        };
     }
     entry_param(p, f).map(Some)
 }
@@ -240,9 +280,6 @@ fn replace(s: &mut Session, raw: &Value) -> Result<Value> {
     let code = unsaved_code(&p)?;
     if !all && (target.is_none() || start.is_none()) {
         return Err(p.bad("Replace needs the entry (`kind`, `name`) and the match's `start`; set `all` to replace every match"));
-    }
-    if target.is_none() && code.is_some() {
-        return Err(p.bad("`code` needs the entry it belongs to (`kind`, `name`)"));
     }
     let only_at = if all { None } else { start };
     let mut changes: Vec<(EntryRef, String, usize)> = Vec::new();
@@ -331,6 +368,18 @@ mod tests {
         let started = std::time::Instant::now();
         assert!(s.matches(&hostile, 100).0.is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_replacement_in_parts_expands_as_the_whole_does() {
+        let regex = Regex::new("(?P<first>a)(b)").unwrap();
+        let caps = regex.captures("ab").unwrap();
+        for replacement in ["", "x", "$1", "é$1é$2", "$$1", "$$$1", "${first}$first ${2}", "${a$b}$1", "${1", "$", "$$", "$ $1x"] {
+            let (mut whole, mut parts) = (String::new(), String::new());
+            caps.expand(replacement, &mut whole);
+            replacement_parts(replacement).iter().for_each(|part| caps.expand(part, &mut parts));
+            assert_eq!(parts, whole, "{replacement}");
+        }
     }
 
     #[test]

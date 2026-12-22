@@ -147,11 +147,15 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// The tab the parameters name: a string or a whole number.
 pub(super) fn tab(p: &Params) -> Result<String> {
-    let tab = match p.get("tab") {
-        None => DEFAULT_TAB.to_string(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Number(n)) if n.as_u64().is_some() => n.to_string(),
-        Some(_) => return Err(p.bad("`tab` must be a string or a whole number")),
+    p.get("tab").map_or_else(|| Ok(DEFAULT_TAB.to_string()), |v| tab_id(p, "tab", v))
+}
+
+/// The tab id `value`, given at parameter `key`: a string or a whole number.
+pub(super) fn tab_id(p: &Params, key: &str, value: &Value) -> Result<String> {
+    let tab = match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) if n.as_u64().is_some() => n.to_string(),
+        _ => return Err(p.bad(format!("`{key}` must be a string or a whole number"))),
     };
     check_tab(&tab).map_err(|e| p.bad(e))?;
     Ok(tab)

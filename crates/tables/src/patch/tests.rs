@@ -66,6 +66,98 @@ fn rebuild_cmap_writes_format_4_and_12_from_the_union() {
     assert_eq!(keys, [(0, 3), (3, 1)], "no format 12 without code points beyond the BMP");
 }
 
+/// A cmap table of subtables given as (platform, encoding, bytes).
+fn cmap_of(subtables: &[(u16, u16, &[u8])]) -> Vec<u8> {
+    let mut out = vec![0, 0, 0, subtables.len() as u8];
+    let mut at = 4 + 8 * subtables.len();
+    for (platform, encoding, bytes) in subtables {
+        out.extend(platform.to_be_bytes());
+        out.extend(encoding.to_be_bytes());
+        out.extend((at as u32).to_be_bytes());
+        at += bytes.len();
+    }
+    subtables.iter().for_each(|(_, _, b)| out.extend_from_slice(b));
+    out
+}
+
+#[test]
+fn set_code_points_replaces_the_code_points_of_the_named_glyphs_only() {
+    // A Macintosh format 6 subtable (A to glyph 1), and a Windows one: A 1, B 2, C 3.
+    let mac: &[u8] = &[0, 6, 0, 12, 0, 0, 0, 0x41, 0, 1, 0, 1];
+    let bmp: &[u8] = &[0, 4, 0, 32, 0, 0, 0, 4, 0, 4, 0, 1, 0, 0, 0, 0x43, 0xFF, 0xFF, 0, 0, 0, 0x41, 0xFF, 0xFF, 0xFF, 0xC0, 0, 1, 0, 0, 0, 0];
+    let mut maxp = vec![0, 0, 0x50, 0];
+    maxp.extend(5u16.to_be_bytes());
+    let font = with(vec![(b"cmap", cmap_of(&[(1, 0, mac), (3, 1, bmp)])), (b"maxp", maxp), (b"OS/2", vec![0; 78])]);
+    assert_eq!(mappings(&font)[1].2, [(0x41, 1), (0x42, 2), (0x43, 3)], "the fixture");
+
+    // Glyph 1 gets two others, one past the BMP; glyph 4 takes B from glyph 2.
+    let out = set_code_points(&font, &[(1, vec![0xC5, 0x1F600]), (4, vec![0x42])]).unwrap();
+    let got = mappings(&out);
+    let keys: Vec<(u16, u16)> = got.iter().map(|(p, e, _)| (*p, *e)).collect();
+    assert_eq!(keys, [(0, 3), (0, 4), (1, 0), (3, 1), (3, 10)]);
+    assert_eq!(got[3].2, [(0x42, 4), (0x43, 3), (0xC5, 1)]);
+    assert_eq!(got[4].2, [(0x42, 4), (0x43, 3), (0xC5, 1), (0x1F600, 1)]);
+    assert_eq!(got[2].2, [(0x41, 1)], "the Macintosh subtable is copied");
+    let field = |name: &str| read_field(&out, *b"OS/2", name).unwrap();
+    assert_eq!((field("usFirstCharIndex"), field("usLastCharIndex")), (PatchValue::Number(66.0), PatchValue::Number(65535.0)));
+
+    // Without a change the table keeps its bytes; an empty list takes the code points away.
+    assert_eq!(set_code_points(&font, &[(1, vec![0x41])]).unwrap(), font);
+    assert_eq!(mappings(&set_code_points(&font, &[(3, vec![])]).unwrap()).last().unwrap().2, [(0x41, 1), (0x42, 2)]);
+
+    for bad in
+        [vec![(1, vec![0x61]), (2, vec![0x61])], vec![(0, vec![0x61])], vec![(5, vec![0x61])], vec![(1, vec![0xD800])], vec![(1, vec![0xFFFF])]]
+    {
+        assert!(matches!(set_code_points(&font, &bad), Err(TablesError::BadOptions(_))), "{bad:?}");
+    }
+}
+
+#[test]
+fn rebuild_cmap_fits_a_large_font_whose_glyph_order_breaks_now_and_then() {
+    // 40,000 consecutive code points; the glyph ids skip one every 100, so one run holds 400
+    // stretches. A single glyph array for the run would take 80,000 bytes.
+    let glyph = |i: u32| 1 + i + i / 100;
+    let cmap = WCmap::from_mappings((0..40_000u32).map(|i| (char::from_u32(0x3400 + i).unwrap(), GlyphId::new(glyph(i))))).unwrap();
+    let r = rebuild_cmap(&with(vec![(b"cmap", dump(&cmap))])).unwrap();
+    let got = mappings(&r.font);
+    assert!(got[0].2.iter().copied().eq((0..40_000u32).map(|i| (0x3400 + i, glyph(i)))), "every code point keeps its glyph");
+    assert!(r.font.get(*b"cmap").unwrap().len() < 8_000);
+
+    // Short stretches between scattered glyphs share the array; long ones stand alone.
+    let glyphs = [9u16, 7, 20, 21, 22, 5, 30, 31, 32, 33, 34, 35, 36, 37, 38, 3, 40, 41, 42, 43, 44];
+    let map: std::collections::BTreeMap<u32, u16> = glyphs.iter().enumerate().map(|(i, g)| (0x100 + i as u32, *g)).collect();
+    let cmap = WCmap::from_mappings(map.iter().map(|(c, g)| (char::from_u32(*c).unwrap(), GlyphId::new(u32::from(*g))))).unwrap();
+    let r = rebuild_cmap(&with(vec![(b"cmap", dump(&cmap))])).unwrap();
+    let want: Vec<(u32, u32)> = map.iter().map(|(c, g)| (*c, u32::from(*g))).collect();
+    assert_eq!(mappings(&r.font)[0].2, want);
+}
+
+#[test]
+fn rebuild_cmap_refuses_a_font_without_a_unicode_subtable() {
+    let full = WCmap::from_mappings([('A', GlyphId::new(1))]).unwrap();
+    let mut cmap = dump(&full);
+    // Every record becomes (3, 0), the symbol encoding.
+    let records = usize::from(u16::from_be_bytes([cmap[2], cmap[3]]));
+    for i in 0..records {
+        cmap[4 + 8 * i..8 + 8 * i].copy_from_slice(&[0, 3, 0, 0]);
+    }
+    let result = rebuild_cmap(&with(vec![(b"cmap", cmap)]));
+    assert!(matches!(result, Err(TablesError::Unsupported(_))), "{result:?}");
+}
+
+/// 40,000 consecutive code points whose glyph ids jump every 1,000: one segment a run of code
+/// points would take 80,000 bytes.
+#[test]
+fn rebuild_cmap_fits_a_large_map_into_format_4() {
+    let map = (0..40_000u32).filter_map(|i| Some((char::from_u32(0x3400 + i)?, GlyphId::new(1 + i + i / 1_000 * 3))));
+    let font = with(vec![(b"cmap", dump(&WCmap::from_mappings(map).unwrap()))]);
+    let r = rebuild_cmap(&font).unwrap();
+    let got = mappings(&r.font);
+    assert_eq!(got.iter().map(|(p, e, _)| (*p, *e)).collect::<Vec<_>>(), [(0, 3), (3, 1)]);
+    assert_eq!(got[0].2.len(), 40_000);
+    assert_eq!(got[0].2.last(), Some(&(0x3400 + 39_999, 1 + 39_999 + 39 * 3)));
+}
+
 #[test]
 fn rebuild_cmap_reports_many_conflicts_in_linear_time() {
     // Two format 12 subtables over the same 262,136 code points, one glyph apart: every code
@@ -138,6 +230,14 @@ fn clean_name_records_trims_drops_and_agrees() {
     );
     let keep_mac = clean_name_records(&font, &NameOptions { drop_mac: false }).unwrap();
     assert_eq!(names(&keep_mac.font).first(), Some(&(1, 1, "Mac Family".into())));
+}
+
+#[test]
+fn a_font_with_only_macintosh_names_keeps_them() {
+    let font = name_font(vec![(1, 0, 0, 1, " Mac Family"), (1, 0, 0, 6, "MacFamily")]);
+    let r = clean_name_records(&font, &NameOptions::default()).unwrap();
+    assert_eq!((r.removed, r.changed), (0, 1));
+    assert_eq!(names(&r.font), [(1, 1, "Mac Family".into()), (1, 6, "MacFamily".into())]);
 }
 
 fn fvar_font(instances: Vec<(u16, f64, Option<u16>)>) -> SfntFont {

@@ -13,7 +13,8 @@ to stderr; stdout carries only protocol messages.
 With no flag the server tries `127.0.0.1:7985` and falls back to headless.
 
 A headless session reads the app's settings folder, as the window does: the user's settings, the
-custom glyph data in `Info/GlyphData*.xml` and the groups in `Info/Groups*.plist` apply, and a
+custom glyph data in `Info/GlyphData*.xml` and the groups in `Info/Groups*.plist` apply (with those
+of the system-wide folder, `docs/spec/05-font-view.md` § 6.5, under them), and a
 setting an agent changes is written back to `config.toml` after the command. `--settings-dir DIR`
 (or `GLYPHCRAFT_SETTINGS_DIR`) names another folder; an empty `DIR` keeps the settings in memory.
 With `--connect` the running app uses its own folder, and `--settings-dir` is refused.
@@ -76,10 +77,11 @@ one [control method](control-protocol.md#methods-today) and passes on only the a
 here. Headless, they are not listed, and a call answers that the tool needs the running app; only
 `render` is offered there too, drawn by the same engine commands.
 
-A headless server (`mcp --headless`) offers five tools that drive the pointer tools without a window. Each calls
+A headless server (`mcp --headless`) offers six tools that drive the pointer tools without a window. Each calls
 the `edit.*` method of [the same name](control-protocol.md#editing-without-a-window): `edit_tool_select`
 `{tool}`, `edit_tool_list` `{}`, `edit_pointer` `{events}`, `edit_key` `{key, mods?, action?, menuShortcuts?}` and
-`edit_selection` `{glyph?, layer?, master?, side?, selection?, clear?}`. Under `--read-only`, `--allow` or
+`edit_selection` `{glyph?, layer?, master?, side?, selection?, clear?}` and `edit_command` `{id, params?}` (select all,
+next, previous, in a region, recall, path focus). Under `--read-only`, `--allow` or
 `--deny`, `edit_pointer` and `edit_key` are not listed and are refused, for the reason `pointer` and `key` are.
 
 | Tool | Arguments | Control method | Returns |
@@ -389,7 +391,7 @@ claude mcp add --transport http glyphcraft http://127.0.0.1:7986/mcp
 | `POST /mcp`, one JSON-RPC request | `200` with `application/json`; `text/event-stream` instead when there are notifications (log messages, changed resources, progress) and `Accept` lists the stream type (the notifications, then the reply). Progress goes out while the request runs, as a chunked body (to an HTTP/1.0 client, as one the end of the connection ends) |
 | `POST /mcp`, a notification or a client response | `202`, no body |
 | `POST /mcp` with `initialize` | as a request, plus an `Mcp-Session-Id` header. Every later request sends it back |
-| `DELETE /mcp` with `Mcp-Session-Id` | `200`; the session ends |
+| `DELETE /mcp` with `Mcp-Session-Id` | `200`; the session ends, and a live preview it left running is cancelled |
 | `GET /mcp`, other methods | `405`: the server never opens a stream of its own |
 
 Sessions:

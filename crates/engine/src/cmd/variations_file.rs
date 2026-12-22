@@ -482,7 +482,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
 fn write_with_plot(out: &Path, bytes: &[u8], plot: &Path, svg: &[u8], req: &OutputRequest) -> Result<()> {
     for path in [out, plot] {
         file_io::check_write(path)?;
-        if req.no_clobber && !(req.in_place && path == out) && path.exists() {
+        if req.no_clobber && !(req.in_place && path == out) && glyphcraft_format::output::exists(path) {
             return Err(crate::EngineError::Io(format!("{} exists and noClobber is set", path.display())));
         }
     }

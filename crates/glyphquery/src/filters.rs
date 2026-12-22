@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::rules::{GroupKind, Property, Rule, RuleNode, RuleOp, RuleTree, RuleValue};
 use crate::{MAX_FILTER_NAME_BYTES, MAX_FILTERS, MAX_FOLDER_DEPTH, MAX_LIST_NAMES, QueryError, fail, short};
-use glyphcraft_glyphdata::MAX_NAME_BYTES;
+use glyphcraft_glyphdata::{GlyphData, MAX_NAME_BYTES};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -97,6 +97,24 @@ pub fn list_names<'a>(texts: impl IntoIterator<Item = &'a str>) -> Result<Vec<St
         }
     }
     Ok(out)
+}
+
+/// A list filter takes characters as well as names: each one-character word that names no glyph becomes the glyph
+/// data's name for that character. ASCII letters stay, being names themselves. Repeats are dropped.
+pub fn name_list_characters(names: Vec<String>, data: &GlyphData, has_glyph: impl Fn(&str) -> bool) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        let mut chars = name.chars();
+        let name = match (chars.next(), chars.next()) {
+            (Some(c), None) if !c.is_ascii_alphabetic() && !has_glyph(&name) => data.nice_name(u32::from(c)),
+            _ => name,
+        };
+        if seen.insert(name.clone()) {
+            out.push(name);
+        }
+    }
+    out
 }
 
 /// Checks a whole tree: names, unique siblings, nesting, counts and list sizes. Rule trees were

@@ -34,6 +34,7 @@ use glyphcraft_fea::{Diagnostic, Limits, MAX_DIAGNOSTICS, MAX_INCLUDE_FILES, Sev
 use glyphcraft_model::{DEFAULT_LANGUAGE, Features, Font, Localized, Snippet, language_id};
 
 use crate::fea_variable::{LowerTarget, VariableSyntax};
+use crate::lower::SingleClasses;
 use crate::source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
 use crate::{FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, Target, TargetValues};
 
@@ -43,6 +44,8 @@ pub const ROOT_FILE: &str = "features.fea";
 pub const KERNING_GROUPS_FILE: &str = "entries/kerning-groups.fea";
 /// The comment that marks where the generated kerning goes in a hand-written `kern` feature.
 pub const AUTOMATIC_CODE_MARKER: &str = "# Automatic Code";
+/// The printable characters that end a class name in feature code.
+const NAME_ENDS: &str = " !'()*+,;<=>?@[\\]{}";
 /// glyphsLib's name for a prefix without a name; no `# Prefix:` comment is written for it.
 const ANONYMOUS_PREFIX: &str = "<anonymous>";
 
@@ -91,6 +94,7 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
     let groups = [(EntryKind::Class, &entries.classes), (EntryKind::Prefix, &entries.prefixes), (EntryKind::Feature, &entries.features)];
     let lower_target = if target.is_variable() { LowerTarget::Variable } else { LowerTarget::Static(values.location()) };
     let mut syntax = VariableSyntax::new(values.feature_axes(), lower_target);
+    let mut classes = SingleClasses::new(values.glyphs().iter().map(String::as_str));
     let mut pieces: Vec<(EntryRef, String, OffsetMap)> = Vec::new();
     let mut diagnostics: Vec<EntryDiagnostic> = Vec::new();
     let mut warnings: Vec<EntryDiagnostic> = Vec::new();
@@ -103,7 +107,7 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
                 return Err(FeatureError::Limit { what: "bytes of code in one entry", limit: MAX_ENTRY_BYTES });
             }
             let entry_ref = EntryRef { kind, index };
-            match run_passes(kind, entry, target, values, &mut syntax) {
+            match run_passes(kind, entry, target, values, &mut classes, &mut syntax) {
                 Ok((text, map, found)) => {
                     for (range, diagnostic) in found.into_iter().take(MAX_DIAGNOSTICS.saturating_sub(warnings.len())) {
                         warnings.push(EntryDiagnostic { place: range.map(|range| EntryRange { entry: entry_ref, range }), diagnostic });
@@ -173,11 +177,12 @@ fn run_passes(
     entry: &Snippet,
     target: &Target,
     values: &dyn TargetValues,
+    classes: &mut SingleClasses,
     syntax: &mut VariableSyntax,
 ) -> Result<Passed, (Vec<Diagnostic>, OffsetMap)> {
     let (expanded, tokens_map) = crate::tokens::expand(&entry.code, values, kind).map_err(|d| (non_empty(d), OffsetMap::identity()))?;
     let (wrapped, wrapped_map) = wrap(kind, entry, &expanded, &tokens_map);
-    let (lowered, lower_map) = crate::lower::lower(&wrapped, target.is_variable()).map_err(|d| (non_empty(d), wrapped_map.clone()))?;
+    let (lowered, lower_map) = crate::lower::lower_after(&wrapped, target.is_variable(), classes).map_err(|d| (non_empty(d), wrapped_map.clone()))?;
     let map = OffsetMap::compose(&wrapped_map, &lower_map);
     let (text, variable_map, warnings) = crate::variable::lower(&lowered, syntax).map_err(|d| (non_empty(d), map.clone()))?;
     // The warnings' spans are in the lowering's input; `map` takes them to the stored code.
@@ -258,7 +263,8 @@ fn kerning_groups(font: &Font, entries: &Features, pieces: &[(EntryRef, String, 
     for (_, text, _) in pieces {
         for (at, _) in text.match_indices("@MMK_") {
             let rest = text.get(at.saturating_add(1)..).unwrap_or_default();
-            let class: &str = rest.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))).next().unwrap_or_default();
+            // The compiler reads a class name up to white space or one of its punctuation marks.
+            let class: &str = rest.split(|c: char| c.is_ascii_control() || NAME_ENDS.contains(c)).next().unwrap_or_default();
             let Some(group) = class.strip_prefix("MMK_L_").map(|g| ('L', g)).or_else(|| class.strip_prefix("MMK_R_").map(|g| ('R', g))) else {
                 continue;
             };

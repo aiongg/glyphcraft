@@ -347,11 +347,14 @@ pub struct Writer<'a> {
     /// The masters of a variable font: each non-default location as feature code (`wght=1n`) and
     /// as normalized coordinates, in `fvar` order.
     masters: Vec<(String, Vec<F2Dot14>)>,
+    /// The axis tags of those locations, in `fvar` order.
+    axis_tags: Vec<String>,
     /// `GSUB` lookups reached only through feature variations that open turns into alternate
-    /// layers; they are not written ([`Writer::leave_out_variations`]).
+    /// layers; they are not written ([`Writer::leave_out`]).
     variation_lookups: BTreeSet<u16>,
-    /// The glyphs those lookups substitute in, which open removes: left out of `GDEF`.
-    variation_glyphs: HashSet<u16>,
+    /// The glyphs those lookups substitute in and the layer glyphs of colour glyphs, which open
+    /// removes: left out of `GDEF`.
+    leaving_glyphs: HashSet<u16>,
     /// Every `GSUB` feature variation becomes alternate layers: no note on them.
     variations_done: bool,
 }
@@ -373,8 +376,9 @@ impl<'a> Writer<'a> {
             mark_class_names: HashSet::new(),
             store: None,
             masters: Vec::new(),
+            axis_tags: Vec::new(),
             variation_lookups: BTreeSet::new(),
-            variation_glyphs: HashSet::new(),
+            leaving_glyphs: HashSet::new(),
             variations_done: false,
         }
     }
@@ -384,6 +388,7 @@ impl<'a> Writer<'a> {
     /// coordinate)` pairs in `fvar` order; the axes a master leaves at the default are written out
     /// as 0 and left out of the text.
     pub fn set_masters(&mut self, locations: &[Vec<(String, f64)>]) {
+        self.axis_tags = locations.first().map(|l| l.iter().map(|(tag, _)| tag.trim_end().to_string()).collect()).unwrap_or_default();
         self.masters = locations
             .iter()
             .filter(|location| location.iter().any(|(_, v)| *v != 0.0))
@@ -399,10 +404,10 @@ impl<'a> Writer<'a> {
     /// Leaves out the `GSUB` lookups `lookups`, which only feature variations reach, and the
     /// glyphs `glyphs` from the `GDEF` block; `all`: these are every feature variation of `GSUB`,
     /// so no note on them is written. Open turns them into alternate layers
-    /// (`crate::feature_variations`).
-    pub fn leave_out_variations(&mut self, lookups: BTreeSet<u16>, glyphs: HashSet<u16>, all: bool) {
+    /// (`crate::feature_variations`). `glyphs` also holds the layer glyphs colour layers replace.
+    pub fn leave_out(&mut self, lookups: BTreeSet<u16>, glyphs: HashSet<u16>, all: bool) {
         self.variation_lookups = lookups;
-        self.variation_glyphs = glyphs;
+        self.leaving_glyphs = glyphs;
         self.variations_done = all;
     }
 
@@ -1137,8 +1142,8 @@ impl<'a> Writer<'a> {
     }
 
     /// A number that varies with the axes, `(default wght=1n:value …)`, from the variation index
-    /// `outer`, `inner` of the `GDEF` store, with the value at every master; the plain number when
-    /// no master differs. `None` when the font has no store or masters to write it with.
+    /// `outer`, `inner` of the `GDEF` store, with the value at every master and at every other place
+    /// where one of its regions peaks; the plain number when none differs. `None` when the font has no store or masters to write it with.
     fn variable_number(&mut self, base: i16, outer: u16, inner: u16) -> Option<String> {
         if self.masters.is_empty() {
             return None;
@@ -1152,6 +1157,19 @@ impl<'a> Writer<'a> {
             let delta = store.compute_delta(index, coords)?.to_f64().round();
             varies |= delta != 0.0;
             out.push_str(&format!(" {location}:{}", i64::from(base) + delta as i64));
+        }
+        self.budget.charge(crate::peaks::work(store, index)).ok()?;
+        for coords in crate::peaks::between(store, index, self.masters.iter().map(|(_, c)| c.as_slice())) {
+            let delta = store.compute_delta(index, &coords)?.to_f64().round();
+            varies = true;
+            let location: Vec<String> = self
+                .axis_tags
+                .iter()
+                .zip(&coords)
+                .filter(|(_, c)| c.to_bits() != 0)
+                .map(|(tag, c)| format!("{tag}={}n", f64::from(c.to_bits()) / 16384.0))
+                .collect();
+            out.push_str(&format!(" {}:{}", location.join(","), i64::from(base) + delta as i64));
         }
         out.push(')');
         Some(if varies { out } else { base.to_string() })
@@ -1451,7 +1469,7 @@ impl<'a> Writer<'a> {
                     pieces.push(Piece::Text(", ".into()));
                 }
                 let mut glyphs = classes.glyphs(class);
-                glyphs.retain(|g| !self.variation_glyphs.contains(g));
+                glyphs.retain(|g| !self.leaving_glyphs.contains(g));
                 if !glyphs.is_empty() {
                     pieces.push(self.set_piece(glyphs, true));
                 }
@@ -1466,7 +1484,7 @@ impl<'a> Writer<'a> {
                 let point = point.map_err(|e| read_err("GDEF attachment list", e))?;
                 let ids = point.point_indices();
                 self.budget.charge(ids.len())?;
-                if ids.is_empty() || self.variation_glyphs.contains(&glyph) {
+                if ids.is_empty() || self.leaving_glyphs.contains(&glyph) {
                     continue;
                 }
                 let nums: Vec<String> = ids.iter().map(|i| i.get().to_string()).collect();
@@ -1478,7 +1496,7 @@ impl<'a> Writer<'a> {
             let cov = self.coverage(list.coverage(), "GDEF ligature caret list")?;
             for (glyph, lig) in cov.into_iter().zip(list.lig_glyphs().iter()) {
                 let lig = lig.map_err(|e| read_err("GDEF ligature caret list", e))?;
-                if self.variation_glyphs.contains(&glyph) {
+                if self.leaving_glyphs.contains(&glyph) {
                     continue;
                 }
                 let mut by_pos = Vec::new();

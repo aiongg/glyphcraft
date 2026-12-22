@@ -31,13 +31,19 @@ fn bad(what: impl Into<String>) -> TablesError {
     TablesError::invalid(what.into())
 }
 
+/// A character code, which no format stores in more than 32 bits.
+fn code_of(text: &str) -> Result<i64> {
+    let code = int_lit(text)?;
+    if (0..=0xFFFF_FFFF).contains(&code) { Ok(code) } else { Err(bad(format!("the character code {text} does not fit a cmap subtable"))) }
+}
+
 fn read_subtable(e: &Element, format: i64, ctx: &ReadContext) -> Result<Subtable> {
     let platform = int_lit(attr(e, "platformID")?)?;
     let encoding = int_lit(attr(e, "platEncID")?)?;
     let maps = || -> Result<BTreeMap<i64, String>> {
         let mut m = BTreeMap::new();
         for map in e.children.iter().filter(|c| c.name == "map") {
-            m.insert(int_lit(attr(map, "code")?)?, attr(map, "name")?.to_string());
+            m.insert(code_of(attr(map, "code")?)?, attr(map, "name")?.to_string());
         }
         if m.len() > crate::limits::MAX_TTX_CMAP_ENTRIES {
             return Err(TablesError::TooLarge { what: "the cmap mappings", limit: crate::limits::MAX_TTX_CMAP_ENTRIES });
@@ -52,7 +58,7 @@ fn read_subtable(e: &Element, format: i64, ctx: &ReadContext) -> Result<Subtable
             for map in e.children.iter().filter(|c| c.name == "map") {
                 // A glyph named `None` only when the glyph order has one: otherwise the default.
                 let name = map.attribute("name").filter(|n| *n != "None" || ctx.glyph_id("None").is_ok()).map(str::to_string);
-                uvs.entry(int_lit(attr(map, "uvs")?)?).or_default().push((int_lit(attr(map, "uv")?)?, name));
+                uvs.entry(code_of(attr(map, "uvs")?)?).or_default().push((code_of(attr(map, "uv")?)?, name));
             }
             (Some(0xFF), 0, Body::Uvs(uvs))
         }
@@ -65,8 +71,8 @@ fn read_subtable(e: &Element, format: i64, ctx: &ReadContext) -> Result<Subtable
 fn gid_of(name: &str, ctx: &ReadContext) -> Result<i64> {
     match ctx.glyph_id(name) {
         Ok(id) => Ok(i64::from(id)),
-        Err(e) => match name.strip_prefix("gid").and_then(|d| d.parse::<i64>().ok()) {
-            Some(id) => Ok(id),
+        Err(e) => match name.strip_prefix("gid").and_then(|d| d.parse::<u32>().ok()) {
+            Some(id) => Ok(i64::from(id)),
             None => Err(e),
         },
     }
@@ -491,7 +497,8 @@ fn format14(out: &mut Out, uvs: &BTreeMap<i64, Vec<(i64, Option<String>)>>, ctx:
             let mut cnt = -1i64;
             for d in &defaults {
                 cnt += 1;
-                if last + cnt != *d {
+                // A range holds at most 256 characters; two that touch stay two (fontTools joins them and fails).
+                if last + cnt != *d || cnt > 0xFF {
                     ranges.push((last, cnt - 1));
                     last = *d;
                     cnt = 0;

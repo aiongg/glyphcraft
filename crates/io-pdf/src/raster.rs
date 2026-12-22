@@ -14,7 +14,7 @@ use glyphcraft_imagery::{MAX_PIXELS, MAX_SIDE, Rgba8};
 
 use crate::content::{FillRule, Matrix, PageDrawing, Painted, Picture, PictureKind, Pt, Seg, apply};
 use crate::outline::bounds;
-use crate::{MAX_PDF_RENDER_WORK, MAX_PDF_SEGMENTS, PdfError};
+use crate::{MAX_PDF_RENDER_WORK, MAX_PDF_SEGMENTS, MAX_PDF_STROKE_EDGES, PdfError};
 
 /// The flatness of curves, in pixels.
 const TOLERANCE: f64 = 0.2;
@@ -190,6 +190,9 @@ fn stroke_edges(p: &Painted, to_px: &impl Fn(Pt) -> Pt, width: f64, canvas: &mut
         }
         for v in &line {
             add_positive(&octagon(*v), &mut edges);
+            if edges.len() > MAX_PDF_STROKE_EDGES {
+                return Err(PdfError::TooMuchWork);
+            }
         }
     }
     Ok(edges)

@@ -12,6 +12,7 @@
 //! | off-curve | the nearest off-curve point between the points of the on-curve nodes around it, on the shorter way round the contour; none when overlap removal took one of those nodes away |
 //! | intersection of two segments | the created on-curve point nearest to where the two segments' chords cross |
 //! | anything else | none: an instruction on it is left out with a warning |
+//! | any node of a layer whose nodes are the glyph's points one for one (a compiled font's own outline) | the point it is, coincident points included |
 //!
 //! A glyph with instructions is written from these points ([`exported`]): the same points
 //! `write-fonts` writes from the prepared path, except that an on-curve point a source node maps
@@ -138,6 +139,11 @@ fn implied(c: &[(Point, bool)], i: usize) -> bool {
     if !on || on0 || on2 {
         return false;
     }
+    implied_between(p0, p1, p2)
+}
+
+/// Is `p1` halfway between `p0` and `p2`, before or after rounding?
+pub(crate) fn implied_between(p0: Point, p1: Point, p2: Point) -> bool {
     let mid = p0.midpoint(p2);
     (isclose(mid.x, p1.x) && isclose(mid.y, p1.y))
         || (round(p0.x) + round(p2.x) == round(p1.x) * 2.0 && round(p0.y) + round(p2.y) == round(p1.y) * 2.0)
@@ -152,14 +158,14 @@ fn cell(p: Point) -> (i64, i64) {
 /// The glyph `layer` (the built master's layer of the glyph) exports as `prepared`, with its
 /// point map. `instructions` name the intersections the map needs; `overlaps_removed`: overlap
 /// removal ran, so removed nodes move to created points. `None` for a glyph that is not a simple
-/// TrueType outline.
+/// outline of quadratic curves: glyphs with cubic curves get no program.
 pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepared, overlaps_removed: bool) -> Option<Exported> {
     let (contours, droppable) = match prepared {
         Prepared::Simple(path) => (path_points(path)?, true),
         Prepared::Points(g) => {
             (g.contours.iter().map(|c| c.iter().map(|p| (Point::new(f64::from(p.x), f64::from(p.y)), p.on_curve)).collect()).collect(), false)
         }
-        Prepared::Empty | Prepared::Composite(_) => return None,
+        Prepared::Empty | Prepared::Composite(_) | Prepared::Cubic(_) => return None,
     };
     let pts: Vec<Pt> = contours.iter().enumerate().flat_map(|(ci, c)| c.iter().map(move |&(p, on)| Pt { p, on, contour: ci })).collect();
     if pts.len() > MAX_TT_POINTS {
@@ -179,6 +185,7 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
             *p = Point::new(round(p.x), round(p.y));
         }
     }
+    let one_for_one = !droppable && nodes == contours;
     let mut grid: HashMap<(i64, i64), Vec<usize>> = HashMap::new();
     for (i, p) in pts.iter().enumerate().filter(|(_, p)| p.on) {
         grid.entry(cell(p.p)).or_default().push(i);
@@ -261,6 +268,12 @@ pub fn exported(layer: &Layer, instructions: &[TtInstruction], prepared: &Prepar
             if let Some(slot) = map.get_mut(pi).and_then(|m| m.get_mut(ni)) {
                 *slot = found;
             }
+        }
+    }
+
+    if one_for_one {
+        for (i, slot) in map.iter_mut().flatten().enumerate() {
+            *slot = Some(i);
         }
     }
 
@@ -358,6 +371,29 @@ pub(crate) fn kept_nodes(font: &Font, glyph: &str, master: &str) -> Vec<Point> {
     source_nodes(layer).into_iter().flatten().filter(|n| n.1).map(|n| n.0).collect()
 }
 
+/// Places whose on-curve points are written even where they could be implied.
+pub(crate) struct Keep(HashMap<(i64, i64), Vec<Point>>);
+
+impl Keep {
+    pub(crate) fn new(places: &[Point]) -> Self {
+        let mut grid: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
+        for p in places {
+            grid.entry(cell(*p)).or_default().push(*p);
+        }
+        Self(grid)
+    }
+
+    /// Whether `p` lies at one of the places (within [`SAME_PLACE`]).
+    pub(crate) fn holds(&self, p: Point) -> bool {
+        let (cx, cy) = cell(p);
+        (-1..=1i64)
+            .flat_map(|dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))))
+            .filter_map(|k| self.0.get(&k))
+            .flatten()
+            .any(|q| q.distance(p) <= SAME_PLACE)
+    }
+}
+
 /// `write-fonts`' interpolation-compatible glyphs of `paths` (one per source, the origin first),
 /// keeping the on-curve points of the origin that lie at a place in `keep`; `None` when the
 /// paths do not have the same points.
@@ -370,18 +406,7 @@ pub(crate) fn interpolatable_glyphs(paths: &[BezPath], keep: &[Point]) -> Option
     if !same {
         return None;
     }
-    let mut grid: HashMap<(i64, i64), Vec<Point>> = HashMap::new();
-    for p in keep {
-        grid.entry(cell(*p)).or_default().push(*p);
-    }
-    let kept = |p: Point| {
-        let (cx, cy) = cell(p);
-        (-1..=1i64)
-            .flat_map(|dx| (-1..=1i64).map(move |dy| (cx.saturating_add(dx), cy.saturating_add(dy))))
-            .filter_map(|k| grid.get(&k))
-            .flatten()
-            .any(|q| q.distance(p) <= SAME_PLACE)
-    };
+    let keep = Keep::new(keep);
     let mut out = Vec::with_capacity(lists.len());
     for (path, list) in paths.iter().zip(&lists) {
         let mut contours = Vec::with_capacity(list.len());
@@ -389,7 +414,7 @@ pub(crate) fn interpolatable_glyphs(paths: &[BezPath], keep: &[Point]) -> Option
             let origin = first.get(ci)?;
             let mut points = Vec::with_capacity(c.len());
             for (i, &(p, on)) in c.iter().enumerate() {
-                let drop = lists.iter().all(|l| l.get(ci).is_some_and(|c| implied(c, i))) && !origin.get(i).is_some_and(|q| kept(q.0));
+                let drop = lists.iter().all(|l| l.get(ci).is_some_and(|c| implied(c, i))) && !origin.get(i).is_some_and(|q| keep.holds(q.0));
                 if !drop {
                     #[allow(clippy::cast_possible_truncation)]
                     points.push(CurvePoint::new(round(p.x) as i16, round(p.y) as i16, on));

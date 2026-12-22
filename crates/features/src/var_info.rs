@@ -30,6 +30,20 @@ pub struct StaticLocation {
     design: Vec<(glyphcraft_fea::Tag, f64)>,
 }
 
+/// Hashes the axes and the location: what a compile reads of them.
+impl std::hash::Hash for StaticLocation {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        for (axis, (_, at)) in self.variations.axes.iter().zip(&self.design) {
+            state.write(&axis.tag.to_be_bytes());
+            let map = axis.mapping.iter().flat_map(|(user, design)| [*user, *design]);
+            for v in [axis.min, axis.default, axis.max, *at].into_iter().chain(map) {
+                state.write_u64(v.to_bits());
+            }
+            state.write_usize(axis.mapping.len());
+        }
+    }
+}
+
 impl StaticLocation {
     /// The design coordinates `location`, parallel to the axes of `axes` (a missing one is the
     /// axis origin). `None` without axes, or with axes a variable font cannot have.
@@ -52,18 +66,6 @@ impl StaticLocation {
     /// The location `values`' target is made at.
     pub fn of_target(values: &dyn TargetValues) -> Option<Self> {
         Self::new(&values.feature_axes(), &values.location())
-    }
-
-    /// Hashes the axes and the location: what a compile reads of them.
-    pub fn hash(&self, state: &mut impl std::hash::Hasher) {
-        for (axis, (_, at)) in self.variations.axes.iter().zip(&self.design) {
-            state.write(&axis.tag.to_be_bytes());
-            let map = axis.mapping.iter().flat_map(|(user, design)| [*user, *design]);
-            for v in [axis.min, axis.default, axis.max, *at].into_iter().chain(map) {
-                state.write_u64(v.to_bits());
-            }
-            state.write_usize(axis.mapping.len());
-        }
     }
 
     /// What a compile of the static font's code takes as its location.

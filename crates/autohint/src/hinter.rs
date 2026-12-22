@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 use crate::Options;
+use crate::arcs::ArcExtremes;
 use crate::fddict::{BlueValue, FdDict};
 use crate::glyph::{Dim, GlyphData, PeRef, TinySkip};
 use crate::report::GlyphReport;
@@ -170,6 +171,9 @@ pub struct DimState {
     /// The non-tiny neighbours of the elements of [`DimHinter::seg_glyph`], kept while
     /// [`DimHinter::gen_segs`] walks it.
     pub tiny_skip: Option<TinySkip>,
+    /// The path between the elements of the main glyph, for [`DimHinter::close_segs`], from the end of
+    /// segment generation on.
+    pub arcs: Option<ArcExtremes>,
 }
 
 impl DimState {
@@ -192,6 +196,7 @@ impl DimState {
             warnings: Vec::new(),
             info: Vec::new(),
             tiny_skip: None,
+            arcs: None,
         }
     }
 
@@ -217,6 +222,7 @@ impl DimState {
         self.bonus = 0.0;
         self.pruning = true;
         self.hs = GlyphHintState::default();
+        self.arcs = None;
     }
 
     /// Prepares to hint the same glyph again (`resetForHinting`).
@@ -224,6 +230,7 @@ impl DimState {
         self.bonus = 0.0;
         self.pruning = true;
         self.hs = GlyphHintState::default();
+        self.arcs = None;
     }
 }
 

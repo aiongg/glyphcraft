@@ -21,6 +21,7 @@ use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_COORDINATE, MAX_LAYER_H
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::attachment_match::{Attached, edit_matched};
 use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
@@ -57,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace Corner Component",
             [],
             None,
-            "{glyph: name, layer?: id, corners: [hint indices], corner: name} gives the listed corner components the corner glyph `corner`, keeping their node, scale and alignment → {glyph, layer, corners, warning?, selection: {glyph, layer, corners}}",
+            "{glyph: name, layer?: id, corners: [hint indices], corner: name, matchLayers?: bool} gives the listed corner components the corner glyph `corner`, keeping their node, scale and alignment; matchLayers: the same change also goes to the corner on the same node of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such corner is left alone and listed in `skipped` → {glyph, layer, corners, warning?, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_glyph
         ),
@@ -66,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Corner Scale",
             [],
             None,
-            "{glyph: name, layer?: id, corners: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\"} sets the horizontal and vertical scale of the listed corner components; a negative value mirrors the corner on that axis. `flip` then negates the horizontal or vertical scale of each corner, as the Palette's mirror buttons do. Give at least one; a scale is not 0 and within ±10,000 percent → {glyph, layer, corners, warning?, selection: {glyph, layer, corners}}",
+            "{glyph: name, layer?: id, corners: [hint indices], scaleX?: percent, scaleY?: percent, flip?: \"horizontal\" | \"vertical\", matchLayers?: bool} sets the horizontal and vertical scale of the listed corner components; a negative value mirrors the corner on that axis. `flip` then negates the horizontal or vertical scale of each corner, as the Palette's mirror buttons do. Give at least one; a scale is not 0 and within ±10,000 percent; matchLayers: the same change also goes to the corner on the same node of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such corner is left alone and listed in `skipped` → {glyph, layer, corners, warning?, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_scale
         ),
@@ -75,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Corner Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, corners: [hint indices], mode: \"left\" | \"right\" | \"both\" | \"none\"} sets how the listed corner components follow a diagonal stem: left turns the corner to the outgoing stroke, right to the incoming one, both to the mean of the two, none leaves it unturned → {glyph, layer, corners, warning?, selection: {glyph, layer, corners}}",
+            "{glyph: name, layer?: id, corners: [hint indices], mode: \"left\" | \"right\" | \"both\" | \"none\", matchLayers?: bool} sets how the listed corner components follow a diagonal stem: left turns the corner to the outgoing stroke, right to the incoming one, both to the mean of the two, none leaves it unturned; matchLayers: the same change also goes to the corner on the same node of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such corner is left alone and listed in `skipped` → {glyph, layer, corners, warning?, selection: {glyph, layer, corners}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             set_alignment
         ),
@@ -113,7 +114,7 @@ fn foreground_targets(p: &Params, points_allowed: bool, why: &str) -> Result<Tar
 }
 
 /// `corners`: hint indices, at least one, each once.
-fn corner_list(p: &Params) -> Result<Vec<usize>> {
+pub(super) fn corner_list(p: &Params) -> Result<Vec<usize>> {
     let list = p.array("corners")?;
     if list.is_empty() {
         return Err(p.bad("`corners` must not be empty"));
@@ -258,7 +259,7 @@ fn extra_target(p: &Params, layer: &Layer, segments: &mut PathSegments, at: Poin
 /// hints. `targets` mirrors the hints' corner targets. Returns the hint index and whether a
 /// corner was replaced.
 fn put(p: &Params, hints: &mut Vec<Hint>, targets: &mut Vec<Option<CornerTarget>>, corner: &CornerHint) -> Result<(usize, bool)> {
-    if let Some(i) = targets.iter().position(|t| *t == Some(corner.target))
+    if let Some(i) = targets.iter().position(|t| t.is_some_and(|t| same_place(t, corner.target)))
         && let Some(slot) = hints.get_mut(i)
     {
         *slot = corner.to_hint();
@@ -272,13 +273,25 @@ fn put(p: &Params, hints: &mut Vec<Hint>, targets: &mut Vec<Option<CornerTarget>
     Ok((hints.len() - 1, false))
 }
 
+/// Whether two targets are one node or one crossing: a stored crossing may name its two segments in
+/// either order.
+fn same_place(a: CornerTarget, b: CornerTarget) -> bool {
+    let ordered = |t: CornerTarget| match t {
+        CornerTarget::Intersection { shape, node, other_shape, other_node } if (other_shape, other_node) < (shape, node) => {
+            CornerTarget::Intersection { shape: other_shape, node: other_node, other_shape: shape, other_node: node }
+        }
+        t => t,
+    };
+    ordered(a) == ordered(b)
+}
+
 /// The corner target of each hint, `None` for other hints and for corners that cannot be read.
 fn corner_targets(hints: &[Hint]) -> Vec<Option<CornerTarget>> {
     hints.iter().map(|h| corner::corner_hint(h).ok().flatten().map(|c| c.target)).collect()
 }
 
 /// Why the corners of the layer cannot be fitted, if they cannot.
-fn fit_warning(font: &Font, glyph: &str, layer: &str) -> Option<String> {
+pub(super) fn fit_warning(font: &Font, glyph: &str, layer: &str) -> Option<String> {
     let l = font.glyph(glyph)?.layers.iter().find(|l| l.id == layer)?;
     corner::insert_corners(font, l).err().map(|e| e.to_string())
 }
@@ -325,7 +338,8 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     check_corner_glyph(&p, s.font()?, &name, &t.glyph)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
-    let plan = Plan::of(s.font()?, &p, &t)?;
+    // Extra nodes are not matched: without `points` no other layer changes.
+    let plan = Plan::of(s.font()?, &p, &t)?.filter(|_| !points.is_empty());
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
         let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &extra))?;
         if let Some(plan) = &plan {
@@ -370,27 +384,30 @@ fn add_corners(p: &Params, l: &mut Layer, name: &str, points: &[(usize, usize)],
     Ok((corners, added, replaced))
 }
 
-/// Runs `f` on each listed corner's stored dictionary, as one undo step named `label`.
+/// Runs `f` on the stored dictionary of each corner of `corners` on `l`.
+fn change_corners(p: &Params, l: &mut Layer, corners: &[usize], f: impl Fn(&CornerHint, &mut Dict) -> Result<()>) -> Result<()> {
+    let count = l.info.hints.len();
+    for &i in corners {
+        let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`corners`: {i} does not resolve: the layer has {count} hints")))?;
+        let corner = corner::corner_hint(hint)
+            .map_err(|m| p.bad(format!("`corners`: hint {i}: {m}")))?
+            .ok_or_else(|| p.bad(format!("`corners`: hint {i} is not a corner component")))?;
+        let Plist::Dict(d) = &mut hint.value else { return Err(p.bad(format!("`corners`: hint {i} is not a corner component"))) };
+        f(&corner, d)?;
+    }
+    Ok(())
+}
+
+/// Runs `f` on each listed corner's stored dictionary, and with `matchLayers` on its counterparts,
+/// as one undo step named `label`.
 fn edit_corners(s: &mut Session, p: &Params, label: &str, f: impl Fn(&CornerHint, &mut Dict) -> Result<()>) -> Result<Value> {
     let mut t = foreground_targets(p, false, NO_LISTS)?;
     let corners = corner_list(p)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
-    s.edit(label, |font| {
-        t.edit_layer(font, |l| {
-            let count = l.info.hints.len();
-            for &i in &corners {
-                let hint = l.info.hints.get_mut(i).ok_or_else(|| p.bad(format!("`corners`: {i} does not resolve: the layer has {count} hints")))?;
-                let corner = corner::corner_hint(hint)
-                    .map_err(|m| p.bad(format!("`corners`: hint {i}: {m}")))?
-                    .ok_or_else(|| p.bad(format!("`corners`: hint {i} is not a corner component")))?;
-                let Plist::Dict(d) = &mut hint.value else { return Err(p.bad(format!("`corners`: hint {i} is not a corner component"))) };
-                f(&corner, d)?;
-            }
-            Ok(())
-        })
-    })?;
-    result(s, p, &t, &layer, &corners)
+    let lists = [(Attached::Corner, corners.clone())];
+    let plan = edit_matched(s, p, &t, label, &lists, |l, lists| lists.iter().try_for_each(|(_, list)| change_corners(p, l, list, &f)))?;
+    Ok(with_matched(result(s, p, &t, &layer, &corners)?, plan))
 }
 
 fn set_glyph(s: &mut Session, v: &Value) -> Result<Value> {
@@ -404,22 +421,32 @@ fn set_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     })
 }
 
-fn set_scale(s: &mut Session, v: &Value) -> Result<Value> {
-    scale_corners(s, v, "cornerComponent.setScale", "Set Corner Scale")
+/// Sets the scale of a corner's dictionary: `x` and `y` as factors where given, then negated on
+/// the axis `flip` names (`true` horizontal).
+fn rescale(p: &Params, c: &CornerHint, d: &mut Dict, x: Option<f64>, y: Option<f64>, flip: Option<bool>) -> Result<()> {
+    let (mut sx, mut sy) = (x.unwrap_or(c.scale.x), y.unwrap_or(c.scale.y));
+    match flip {
+        Some(true) => sx = -sx,
+        Some(false) => sy = -sy,
+        None => {}
+    }
+    check_factor(p, "scaleX", sx)?;
+    check_factor(p, "scaleY", sy)?;
+    let value = (sx != 1.0 || sy != 1.0).then(|| pair(d, sx, sy));
+    set_entry(d, "scale", value);
+    Ok(())
 }
 
-/// cornerComponent.setScale run as command `id`, with `label` for its undo step: the Palette's
-/// mirror commands flip corners through it.
-pub(super) fn scale_corners(s: &mut Session, v: &Value, id: &'static str, label: &str) -> Result<Value> {
-    let p = Params::new(id, v)?;
+/// Mirrors the listed corners of `l` in place, left to right (`horizontal`) or top to bottom.
+pub(super) fn flip_corners(p: &Params, l: &mut Layer, corners: &[usize], horizontal: bool) -> Result<()> {
+    change_corners(p, l, corners, |c, d| rescale(p, c, d, None, None, Some(horizontal)))
+}
+
+fn set_scale(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("cornerComponent.setScale", v)?;
     let x = p.opt_f64("scaleX")?.map(|v| v / 100.0);
     let y = p.opt_f64("scaleY")?.map(|v| v / 100.0);
-    let flip = match p.opt_str("flip")? {
-        None => None,
-        Some("horizontal") => Some(true),
-        Some("vertical") => Some(false),
-        Some(other) => return Err(p.bad(format!("`flip` must be \"horizontal\" or \"vertical\", got \"{other}\""))),
-    };
+    let flip = parse_flip(&p)?;
     if x.is_none() && y.is_none() && flip.is_none() {
         return Err(p.bad("give `scaleX`, `scaleY` or `flip`"));
     }
@@ -429,19 +456,17 @@ pub(super) fn scale_corners(s: &mut Session, v: &Value, id: &'static str, label:
     if let Some(y) = y {
         check_factor(&p, "scaleY", y)?;
     }
-    edit_corners(s, &p, label, |c, d| {
-        let (mut sx, mut sy) = (x.unwrap_or(c.scale.x), y.unwrap_or(c.scale.y));
-        match flip {
-            Some(true) => sx = -sx,
-            Some(false) => sy = -sy,
-            None => {}
-        }
-        check_factor(&p, "scaleX", sx)?;
-        check_factor(&p, "scaleY", sy)?;
-        let value = (sx != 1.0 || sy != 1.0).then(|| pair(d, sx, sy));
-        set_entry(d, "scale", value);
-        Ok(())
-    })
+    edit_corners(s, &p, "Set Corner Scale", |c, d| rescale(&p, c, d, x, y, flip))
+}
+
+/// `flip?`: `true` for "horizontal", `false` for "vertical".
+pub(super) fn parse_flip(p: &Params) -> Result<Option<bool>> {
+    match p.opt_str("flip")? {
+        None => Ok(None),
+        Some("horizontal") => Ok(Some(true)),
+        Some("vertical") => Ok(Some(false)),
+        Some(other) => Err(p.bad(format!("`flip` must be \"horizontal\" or \"vertical\", got \"{other}\""))),
+    }
 }
 
 fn set_alignment(s: &mut Session, v: &Value) -> Result<Value> {

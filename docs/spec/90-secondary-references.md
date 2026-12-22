@@ -79,7 +79,7 @@ manual page for the same feature.
 | FontAudit additions | `audit.fontViewCellMarks`, 4 checks, setting `audit.irregularStemTolerance` | See 3.3 |
 | Actions and action sets | panel `dialog.actions`, `script.runActionSet`, `script.saveActionSet`, `script.repeatLastAction` | Batch operations with preview, and macros as data instead of code. Fits "everything is a command" directly |
 | Adjust stems | `filter.adjustStems` | Change stem weights by range without redrawing |
-| Command search, quick help, more info | `app.commandPalette`, `app.quickHelp`, `edit.moreInfo`, `ui.numericFieldExpressions` | Free by-products of a command registry with descriptions |
+| Command search, quick help, more info | `app.commandPalette`, `app.quickHelp`, `edit.moreInfo`, `ui.numericFieldExpressions` | Free by-products of a command registry with descriptions: the text is `spec/help.toml`, More Info's order `selection.morePanels` |
 | Auto-spacing and metrics beam | `spacing.autoSpace`, setting `spacing.autoSpaceMethod`, `view.showMetricsBeam` | First-pass spacing; sidebearings measured at a chosen height |
 | Auto-kerning | `kerning.autoKern`, `kerning.kernToDistance` | First-pass kerning for a pair list |
 | Kerning audit and clean-up | `kerning.auditExceptions`, `kerning.removePairsByRule`, `kerning.matchAcrossMasters` | Find collisions hidden by class kerning; keep kerning interpolable |
@@ -91,7 +91,7 @@ manual page for the same feature.
 | Colour helpers | `font.overlayFonts`, `color.generateDarkPalette` | Chromatic families into one colour font; dark-mode palette |
 | Export profiles | panel `dialog.exportProfiles`, `file.exportWithProfiles`, `file.saveExportProfile` | Named, reusable export settings; many fonts through many profiles in one run |
 | Vector output of views and glyphs | `file.exportWindowContents`, `glyph.exportArtwork` | Proofs and artwork exchange |
-| Encoding files, cross-font table | `view.filterByEncodingFile`, `font.compareInTable` | Legacy code-page views; compare a property across a family |
+| Encoding files, cross-font table | `view.filterByEncodingFile` (`fontView.addEncodingFilter`, `font.encodingSlots`), `font.compareInTable` (`font.compareTable`) | Legacy code-page views; compare a property across a family |
 | Waterfall preview, important note | `view.previewWaterfall`, `fontInfo.importantNote` | Proofing; hand-over notes |
 
 ### 3.2 What we do not take
@@ -235,7 +235,7 @@ GPL. Only the user documentation was read.
 | Feature | Our id | Why it matters |
 |---|---|---|
 | Bitmap strikes | `bitmap.setStrikes`, `bitmap.regenerateGlyphs`, `bitmap.removeGlyphs`, `bitmap.setPixels` *(inferred)*, `bitmap.transform`, `view.setFontViewStrike` | Embedded bitmaps for small sizes and bitmap-only fonts; absent from the primary |
-| Bitmap glyph editor | panel `window.bitmapEditor`, tools `bitmapPencil`, `bitmapLine`, `bitmapShift`, panel `palette.shades`, panel `dialog.strikeProperties`, `bitmap.widthOnlyInBitmapFonts`, `bitmap.references` | Pixel editing over the scaled outline, black-and-white and grey |
+| Bitmap glyph editor | panel `window.bitmapEditor`, tools `bitmapSelect`, `bitmapPencil`, `bitmapLine`, `bitmapShift`, panel `palette.shades`, panel `dialog.strikeProperties`, `bitmap.widthOnlyInBitmapFonts`, `bitmap.references` | Pixel editing over the scaled outline, black-and-white and grey |
 | Strike import and export | `bitmap.importStrikes`, `bitmap.exportStrikes` | BDF, PCF, PK/GF and embedded strikes in; BDF, embedded and bitmap-only sfnt out |
 | Bitmap checks | `check.bitmaps.missingGlyph`, `check.bitmaps.advanceMismatch` | Strike completeness |
 | Find and replace outlines | panel `dialog.findOutline`, `path.findOutlinePattern`, `path.replaceOutlinePattern` | Swap a serif or terminal design across a font |
@@ -395,7 +395,7 @@ to a paid licence and EULA, not read) are recalled or deduced.
    **Decided 2026-10-11:** no second stack; the delta filter and Fusion are dropped with D7. Per-node stroke width (the Thickness tool) is stored in the path's stroke attributes and node user data (M13.38).
 3. **Power guides and the undo model.** Moving a font-level power guide edits many glyphs from one
    drag. Confirm that this is one undo step and how it interacts with locked glyphs.
-   **M13 pass (ours):** one undo step for every glyph a drag reshapes; locked glyphs keep their outline, with a warning (`guide.makePowerGuide` guess).
+   **M13 pass (ours):** one undo step for every glyph a drag reshapes; locked glyphs keep their outline, with a warning (`guide.makePowerGuide` guess). Metric lines and alignment zone edges take links kept on the master, and moving one sets the metric (`guide.movePowerGuide`).
 4. **Auto-kerning and auto-spacing algorithms.** Neither FontLab nor FontForge documents its method
    beyond "optical" and a target separation. We need our own, with a stated definition of the optical
    gap, and a test corpus.
@@ -405,7 +405,10 @@ to a paid licence and EULA, not read) are recalled or deduced.
    **M13.63 (ours):** strike glyphs are edited by command (`bitmap.setPixels`, `bitmap.transform`,
    `bitmap.regenerateGlyphs`, `bitmap.removeGlyphs`, `bitmap.setStrikeProperties`). A strike glyph
    may hold references to other bitmaps of its strike; they are stored as references and drawn into
-   the pixels on export.
+   the pixels on export. A composite built by Create Composite or Add Glyphs gets such references.
+   Rectangles of a glyph's own pixels are edited with `bitmap.editRegion` and carried as rows with
+   `bitmap.copyRegion` and `bitmap.pasteRegion`; the editor's gestures and keys run without a window
+   in `glyphcraft_tools::bitmap_driver`.
 6. **Action sets and command stability.** A saved action set is a list of command ids with parameters,
    so command ids and parameter names become a file format. Needs a versioning rule.
    **M13 pass (D8):** action sets are macros: JSON `.fcmacro` files with a format version; command ids and parameter names follow decision 0004 item 8 (aliases for renames); a run checks every step before running any.
@@ -427,3 +430,4 @@ to a paid licence and EULA, not read) are recalled or deduced.
 12. **Find outline matching.** FontForge matches point for point; decide whether ours should also match
     geometrically equal shapes with different point structure.
     **M13 pass (ours):** point for point only, as FontForge documents (`path.findOutlinePattern` guess).
+    Turned, scaled and mirrored copies of the same point structure are found when asked for.

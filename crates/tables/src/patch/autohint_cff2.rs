@@ -305,10 +305,10 @@ impl Masters {
 
 /// The glyph names, from `post`.
 fn glyph_names(font: &SfntFont, count: usize) -> Vec<String> {
-    let post = font.get(POST).and_then(|d| Post::read(FontData::new(d)).ok());
+    let post = font.get(POST).and_then(|d| Post::read(FontData::new(d)).ok()).map(crate::normalize::PostNames::new);
     (0..count)
         .map(|g| {
-            let name = u16::try_from(g).ok().and_then(|g16| post.as_ref()?.glyph_name(GlyphId16::new(g16)));
+            let name = u16::try_from(g).ok().and_then(|g16| post.as_ref()?.name(GlyphId16::new(g16)));
             match name {
                 Some(n) if !n.is_empty() => n.to_string(),
                 _ if g == 0 => ".notdef".to_string(),
@@ -463,7 +463,7 @@ pub fn autohint_cff2(
         let written = encoded(false).or_else(|_| encoded(true));
         match written {
             Ok(bytes) => {
-                hinted.push(CffHinted { glyph: name.to_string(), horizontal, vertical });
+                hinted.push(CffHinted { glyph: name.to_string(), horizontal, vertical, outline_changed: false });
                 replaced.push((gid, bytes));
             }
             Err(e) => skip(&mut skipped, &e),

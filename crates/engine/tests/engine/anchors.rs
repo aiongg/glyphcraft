@@ -307,3 +307,25 @@ fn on_a_slanted_master_the_component_origin_is_below_the_slanted_sidebearing_at_
     run(&mut s, "path.alignSelection", json!({"glyph": "A", "shapes": [1], "points": [[0, 2]]}));
     assert_eq!(offset(s.font().unwrap()), (target.0 - 50.0, target.1 - 20.0));
 }
+
+#[test]
+fn a_component_pinned_to_another_layer_aligns_by_that_layers_origin_anchor() {
+    let mut s = component_fixture();
+    run(&mut s, "anchor.add", json!({"glyph": "B", "name": "origin", "x": 50, "y": 20}));
+    s.edit("pin", |f| {
+        let mut b = f.glyph_mut("B")?;
+        let mut other = b.layers[0].clone();
+        other.id = "other".into();
+        other.anchors[0].x = 80.0;
+        b.layers.push(other);
+        drop(b);
+        if let Shape::Component(c) = &mut f.glyph_mut("A")?.layers[0].shapes[1] {
+            c.info.master_id = Some("other".into());
+        }
+        Ok(())
+    })
+    .unwrap();
+    let target = node(s.font().unwrap(), "A", 0, 2);
+    run(&mut s, "path.alignSelection", json!({"glyph": "A", "shapes": [1], "points": [[0, 2]]}));
+    assert_eq!(offset(s.font().unwrap()), (target.0 - 80.0, target.1 - 20.0));
+}

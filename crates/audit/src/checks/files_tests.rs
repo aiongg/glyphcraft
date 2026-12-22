@@ -346,6 +346,52 @@ fn sanitiser_reports_directory_faults() {
 }
 
 #[test]
+fn sanitiser_reports_tables_shorter_than_their_counts() {
+    let services = NoServices;
+    let mut layout = Vec::new();
+    // Script and feature lists without records; a lookup list that promises 500 lookups.
+    for v in [1u16, 0, 10, 12, 14, 0, 0, 500] {
+        be16(&mut layout, v);
+    }
+    // A cmap that promises nine subtables, a name table that promises nine records, and an hmtx
+    // with one metric of the two in hhea.
+    for (tag, data) in [(b"cmap", vec![0u8, 0, 0, 9]), (b"name", vec![0, 0, 0, 9, 0, 6]), (b"hmtx", vec![2, 88, 0, 0]), (b"GSUB", layout)] {
+        let glyphs = [Vec::new(), triangle()];
+        let (glyf, loca) = glyf_loca(&glyphs);
+        let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
+            (b"head", head()),
+            (b"hhea", hhea(2)),
+            (b"maxp", maxp(2)),
+            (b"hmtx", hmtx(2)),
+            (b"cmap", cmap()),
+            (b"name", name(&[(1, "Test Sans")])),
+            (b"OS/2", os2()),
+            (b"post", post()),
+            (b"glyf", glyf),
+            (b"loca", loca),
+        ];
+        tables.retain(|(t, _)| *t != tag);
+        tables.push((tag, data));
+        let bytes = sfnt(TRUETYPE, &tables);
+        let ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+        let r = run(&ctx, "check.files.sanitiser");
+        let found: Vec<_> = r.findings.iter().map(|f| (f.code, f.location.table.clone().unwrap_or_default())).collect();
+        assert_eq!(found, [("bad-table", String::from_utf8_lossy(tag).into_owned())]);
+    }
+}
+
+#[test]
+fn sanitiser_stops_at_its_work_budget() {
+    let services = NoServices;
+    let bytes = truetype(&[triangle(), triangle()], &[(1, "Test Sans")], &[]);
+    let mut ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+    ctx.limits.draw_work = 4;
+    let r = run(&ctx, "check.files.sanitiser");
+    assert_eq!(r.skipped.len(), 1, "{r:?}");
+    assert!(r.skipped[0].reason.contains("stopped before glyph 2 of 4"), "{}", r.skipped[0].reason);
+}
+
+#[test]
 fn sanitiser_and_rasteriser_report_a_glyph_that_does_not_parse() {
     let services = NoServices;
     let bytes = truetype(&[truncated_glyph()], &[(1, "Test Sans")], &[]);
@@ -518,4 +564,31 @@ fn rasteriser_stops_at_its_draw_budget() {
     assert!(r.findings.is_empty(), "glyphs past the budget are not drawn: {:?}", r.findings);
     assert_eq!(r.skipped.len(), 1, "{r:?}");
     assert!(r.skipped[0].reason.contains("stopped before glyph 2 of 4"), "{}", r.skipped[0].reason);
+}
+
+#[test]
+fn sanitiser_takes_layout_tables_without_lists() {
+    let services = NoServices;
+    let empty = || [1u16, 0, 0, 0, 0].iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+    let (glyf, loca) = glyf_loca(&[Vec::new(), triangle()]);
+    let bytes = sfnt(
+        TRUETYPE,
+        &[
+            (b"head", head()),
+            (b"hhea", hhea(2)),
+            (b"maxp", maxp(2)),
+            (b"hmtx", hmtx(2)),
+            (b"cmap", cmap()),
+            (b"name", name(&[(1, "Test Sans")])),
+            (b"OS/2", os2()),
+            (b"post", post()),
+            (b"glyf", glyf),
+            (b"loca", loca),
+            (b"GSUB", empty()),
+            (b"GPOS", empty()),
+        ],
+    );
+    let ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+    let r = run(&ctx, "check.files.sanitiser");
+    assert!(r.findings.is_empty(), "{:?}", r.findings);
 }

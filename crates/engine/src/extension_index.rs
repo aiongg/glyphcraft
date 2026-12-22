@@ -5,9 +5,9 @@
 //! Format (at most [`MAX_INDEX_BYTES`]): `{"format": "glyphcraft.extensions", "version": 1,
 //! "entries": [{"id", "kind", "version", "titles": {lang: text}, "descriptions": {lang: text},
 //! "vendor", "url", "sha256", "size", "homepage"?, "funding"?, "screenshot"?}]}`. Unknown fields
-//! are ignored; a missing `entries` list is an empty index. The engine reads bytes the shell
-//! hands it; fetching an HTTPS index is the desktop app's job. An entry is installed only after
-//! its download matches `size` and `sha256`.
+//! are ignored; a missing `entries` list is an empty index. The engine reads bytes the host
+//! hands it; fetching an HTTPS index is the host's job (`crate::extension_sync` drives it). An
+//! entry is installed only after its download matches `size` and `sha256`.
 //!
 //! The user's list of indexes is the text setting [`SOURCES_SETTING`]: one absolute path or
 //! HTTPS URL per line. Updates from an index install automatically unless its line starts with
@@ -136,14 +136,14 @@ impl Entry {
         Ok(())
     }
 
-    /// The title in `language`, else English, else the id.
+    /// The title in `language`, else in its base language (`de` for `de-CH`), else English, else the id.
     pub fn title(&self, language: &str) -> &str {
-        self.titles.get(language).or_else(|| self.titles.get("en")).map_or(self.id.as_str(), String::as_str)
+        localized(&self.titles, language).unwrap_or(self.id.as_str())
     }
 
-    /// The description in `language`, else English, else nothing.
+    /// The description in `language`, else in its base language, else English, else nothing.
     pub fn description(&self, language: &str) -> &str {
-        self.descriptions.get(language).or_else(|| self.descriptions.get("en")).map_or("", String::as_str)
+        localized(&self.descriptions, language).unwrap_or_default()
     }
 
     /// Reads entry `number` (counted from 1) of an index and checks every field.
@@ -204,6 +204,12 @@ impl Entry {
         }
         Ok(())
     }
+}
+
+/// The text of `texts` for `language`: the tag itself, else its part before the first `-` or `_`, else English.
+fn localized<'a>(texts: &'a BTreeMap<String, String>, language: &str) -> Option<&'a str> {
+    let base = language.split(['-', '_']).next().unwrap_or(language);
+    [language, base, "en"].iter().find_map(|tag| texts.get(*tag)).map(String::as_str)
 }
 
 /// A one-line field: at most [`MAX_INDEX_STRING`] characters, no control characters.
@@ -352,7 +358,7 @@ impl Location {
             Some("http") => Err(format!("{}: only https:// indexes are fetched", redact(location))),
             Some(other) => Err(format!("{}: {other}:// is not read; give a full path or an https:// URL", redact(location))),
             None if Path::new(location).is_absolute() => Ok(Location::Local(PathBuf::from(location))),
-            None => Err(format!("{location}: give a full path or an https:// URL")),
+            None => Err(format!("{}: give a full path or an https:// URL", redact(location))),
         }
     }
 
@@ -402,15 +408,44 @@ fn join_url(base: &str, reference: &str) -> String {
     format!("{}/{reference}", base.get(..dir_end).unwrap_or(base))
 }
 
-/// `location` without the user name and password of an HTTPS URL, for messages and results.
+/// `location` without the user name and password of a URL, for messages and results.
 pub fn redact(location: &str) -> String {
-    let Some((scheme, rest)) = location.split_once("://") else { return location.to_string() };
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let authority = rest.get(..authority_end).unwrap_or(rest);
-    match authority.rfind('@') {
-        Some(at) => format!("{scheme}://{}", rest.get(at.saturating_add(1)..).unwrap_or_default()),
+    match user_info(location) {
+        Some(user) => {
+            let after = location.get(user.end.saturating_add(1)..).unwrap_or_default();
+            format!("{}{after}", location.get(..user.start).unwrap_or_default())
+        }
         None => location.to_string(),
     }
+}
+
+/// Every line of a [`SOURCES_SETTING`] text through [`redact`].
+pub fn redact_lines(text: &str) -> String {
+    text.lines().map(redact).collect::<Vec<_>>().join("\n")
+}
+
+/// Where `location` holds a user name and password (the `@` after them left out). Also found: a password with a `/`,
+/// `?` or `#` that should have been escaped, and a URL typed without its `https://`.
+pub(crate) fn user_info(location: &str) -> Option<std::ops::Range<usize>> {
+    let start = match location.find("://") {
+        Some(i) => i.saturating_add(3),
+        None if Path::new(location).is_absolute() || !location.contains(':') => return None,
+        None => 0,
+    };
+    let rest = location.get(start..)?;
+    let authority = rest.get(..rest.find(['/', '?', '#']).unwrap_or(rest.len()))?;
+    let at = match authority.rfind('@') {
+        Some(at) => at,
+        None => {
+            // `user:pa/ss@host`: what stands where a port would is no number, so it is the start of a password.
+            let (host, port) = authority.split_once(':')?;
+            if host.starts_with('[') || port.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            rest.rfind('@')?
+        }
+    };
+    Some(start..start.saturating_add(at))
 }
 
 #[cfg(test)]
@@ -440,6 +475,7 @@ mod tests {
         let e = &parsed.entries[0];
         assert_eq!((e.id.as_str(), e.kind, e.version.as_str(), e.size), ("org.test.square", EntryKind::Filter, "2", 120));
         assert_eq!((e.title("de"), e.title("fr"), e.description("fr")), ("Quadrat", "Square", "Squares every glyph."));
+        assert_eq!((e.title("de-CH"), e.title("")), ("Quadrat", "Square"), "a regional tag falls back to its language");
         assert_eq!(e.sha256, "ab".repeat(32), "stored lowercase");
         assert_eq!(e.screenshot.as_deref(), Some("square.png"));
         assert_eq!(e.funding.as_deref(), Some("https://example.com/fund"));
@@ -523,6 +559,21 @@ mod tests {
         assert!(Location::of_source("relative/index.json").is_err());
         assert_eq!(redact(&sources[1].location), "https://example.com/ext/index.json");
         assert_eq!(redact("/a@b/index.json"), "/a@b/index.json");
+        for (location, shown) in [
+            ("https://user:pa/ss@example.com/i.json", "https://example.com/i.json"),
+            ("https://user:pa?s#s@example.com/i.json", "https://example.com/i.json"),
+            ("user:pass@example.com/i.json", "example.com/i.json"),
+            ("https://user@example.com/i.json", "https://example.com/i.json"),
+            ("https://example.com/@scope/i.json", "https://example.com/@scope/i.json"),
+            ("https://example.com:8443/@scope/i.json", "https://example.com:8443/@scope/i.json"),
+            ("https://[::1]:8443/@scope/i.json", "https://[::1]:8443/@scope/i.json"),
+            ("file:///srv/a@b/i.json", "file:///srv/a@b/i.json"),
+            ("https://user:pw@", "https://"),
+        ] {
+            assert_eq!(redact(location), shown, "{location}");
+        }
+        assert!(!Location::of_source("user:secret@example.com/i.json").unwrap_err().contains("secret"));
+        assert_eq!(redact_lines("manual https://u:p@a.example/i\n/srv/i.json"), "manual https://a.example/i\n/srv/i.json");
 
         let remote = Location::of_source(&sources[1].location).unwrap();
         assert_eq!(remote.resolve("files/a.wasm"), Location::Https("https://user:pa%40ss@example.com/ext/files/a.wasm".into()));

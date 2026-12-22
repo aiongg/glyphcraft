@@ -21,7 +21,8 @@
 //! - The source's own code points are not used. A glyph gets the code points of its
 //!   GlyphOrderAndAliasDB line (matched by source name, with or without renaming), else the one
 //!   its written name has in [`names::NAME_CODES`], else the one a `uniXXXX` or `uXXXX` to
-//!   `uXXXXXX` name spells (uppercase hex, no suffix), else none.
+//!   `uXXXXXX` name spells (uppercase hex, no suffix), else none. A name of the list gives its
+//!   code point up to a glyph named `uniXXXX` for it (`Delta` to `uni2206`), with a warning.
 //! - Release mode subroutinises, renames and orders, and adds a stub `DSIG`; the version
 //!   string is the same as in a development build.
 //! - Menu names follow [`menu_records`].
@@ -29,6 +30,7 @@
 //!   ([`Project::prepare`] leaves them out); the metrics, coordinates and segments follow
 //!   [`metrics`] and [`Finish`].
 
+pub(crate) mod coverage;
 pub(crate) mod gdef;
 pub mod metrics;
 mod names;
@@ -37,6 +39,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::plist::Value;
+use glyphcraft_model::ufo_instance::{file_has, read_from_ufo};
 use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved};
 use read_fonts::tables::cmap::PlatformId;
 use read_fonts::{FontRef, TableProvider};
@@ -917,7 +920,8 @@ pub struct Finish {
     /// every coordinate is rounded to an integer and the specialiser drops redundant segments.
     pub two_decimals: bool,
     /// The weight, width, style bits and vertical metrics worked out by [`metrics::apply`]
-    /// instead of read from the source.
+    /// instead of read from the source, the Unicode range and code page bits counted (`coverage`),
+    /// and the CFF strings the source gives.
     pub metrics: Option<metrics::Source>,
     /// The `fsSelection` masks and version [`finish`] gives `OS/2`; `None` leaves the table as
     /// the build wrote it.
@@ -955,11 +959,17 @@ const DOUBLE_MAPS: [(&str, u32); 10] = [
     ("tcommaaccent", 0x021B),
 ];
 
+/// The code point the reference's glyph list gives a name.
+fn listed_code_point(name: &str) -> Option<u32> {
+    let i = names::NAME_CODES.binary_search_by(|(n, _)| n.as_bytes().cmp(name.as_bytes())).ok()?;
+    names::NAME_CODES.get(i).map(|(_, c)| *c)
+}
+
 /// The code point a glyph name gives: the reference's glyph list, else `uniXXXX`, else `uXXXX`
 /// to `uXXXXXX`, all in uppercase hex with nothing after them.
 pub fn name_code_point(name: &str) -> Option<u32> {
-    if let Ok(i) = names::NAME_CODES.binary_search_by(|(n, _)| n.as_bytes().cmp(name.as_bytes())) {
-        return names::NAME_CODES.get(i).map(|(_, c)| *c);
+    if let Some(listed) = listed_code_point(name) {
+        return Some(listed);
     }
     let upper_hex = |h: &str| h.bytes().all(|b| b.is_ascii_digit() || (b'A'..=b'F').contains(&b));
     let hex = if let Some(h) = name.strip_prefix("uni") {
@@ -1056,18 +1066,56 @@ fn weight_class(params: &Params) -> Option<i64> {
     ["openTypeOS2WeightClass", "weightClass"].iter().find_map(|k| params.get(k).and_then(crate::info::int))
 }
 
+/// The `version` string the reference writes into the CFF table: the source's two version
+/// numbers joined by a point, one alone when a UFO states only that one, `None` when it states
+/// neither. A number the font has although the file does not state it counts as stated.
+fn cff_version(font: &Font) -> Option<String> {
+    let ufo = font.default_master().ok().filter(|m| read_from_ufo(font, m));
+    let part = |value: u16, key: &str| (value != 0 || ufo.is_none_or(|m| file_has(m, key))).then(|| value.to_string());
+    match (part(font.version_major, "versionMajor"), part(font.version_minor, "versionMinor")) {
+        (Some(major), Some(minor)) => Some(format!("{major}.{minor}")),
+        (major, minor) => major.or(minor),
+    }
+}
+
+/// The underline values a UFO that states none gets from its reader, as shares of the em
+/// (ufo2ft's defaults, which every other compile of a UFO uses).
+const UFO_UNDERLINE: [(&str, f64); 2] = [("underlinePosition", -0.075), ("underlineThickness", 0.05)];
+/// How far a stored value may be from a default to count as that default.
+const SAME_VALUE: f64 = 1e-6;
+
+/// The underline parameters the reference fills with the CFF defaults (position −100, thickness
+/// 50, at any size of the em) and those defaults: the ones the default master's UFO does not
+/// state, unless the font has another value than the reader gave it.
+fn underline_defaults(font: &Font, resolved: &Resolved) -> Vec<(&'static str, Value)> {
+    let Some(master) = font.default_master().ok().filter(|m| read_from_ufo(font, m)) else { return Vec::new() };
+    let upm = f64::from(resolved.units_per_em);
+    glyphcraft_model::ufo_instance::GLYPHS_DEFAULTS
+        .iter()
+        .filter(|(param, key, _)| {
+            let Some((_, share)) = UFO_UNDERLINE.iter().find(|(name, _)| name == param) else { return false };
+            let stored = resolved.params.get(param).and_then(crate::info::float);
+            !file_has(master, key) && stored.is_some_and(|v| (v - upm * share).abs() < SAME_VALUE)
+        })
+        .map(|(param, _, value)| (*param, Value::Number(glyphcraft_model::plist::Number::int(*value))))
+        .collect()
+}
+
 impl Project {
     /// The source as the project compile builds it: glyph names, order and code points, the
     /// menu names, and the switches the compile reads from parameters. `font` is not changed.
     pub fn prepare(&self, font: &Font) -> Result<Prepared> {
         let s = &self.settings;
-        // The trademark notice gives the vendor id; it is read before the names are left out.
-        let trademark = font
-            .default_target()
-            .ok()
-            .and_then(|target| crate::drawing::resolve(font, &target).ok())
-            .and_then(|resolved| property_text(&resolved, "trademarks", &["trademark"]));
+        // The trademark notice gives the vendor id; it and the version are read before they are
+        // left out.
+        let stated = font.default_target().ok().and_then(|target| crate::drawing::resolve(font, &target).ok());
+        let trademark = stated.as_ref().and_then(|resolved| property_text(resolved, "trademarks", &["trademark"]));
+        let version = cff_version(font);
+        let underline = stated.as_ref().map(|resolved| underline_defaults(font, resolved)).unwrap_or_default();
         let mut font = font.clone();
+        for (param, value) in underline {
+            set_master_param(&mut font, param, value);
+        }
         let mut warnings = Vec::new();
         let rename = s.apply_goadb && self.aliases.is_some();
         if s.apply_goadb && self.aliases.is_none() {
@@ -1088,26 +1136,39 @@ impl Project {
                 _ => name.to_string(),
             }
         };
+        // The name a glyph's code point comes from: without renaming, the final name still decides
+        // it when asked.
+        let looked_up = |name: &str| -> String {
+            match by_source.get(name) {
+                Some(a) if s.lookup_final_names => a.final_name.clone(),
+                _ => written(name),
+            }
+        };
         // The name a message uses: the final one with `show_final_names`.
         let shown = |name: &str| if s.show_final_names { written(name) } else { name.to_string() };
         // Glyphs the font leaves out: not exported, or not listed when subsetting.
         let dropped = |name: &str, export: bool| !export || (rename && s.subset_to_goadb && name != ".notdef" && !by_source.contains_key(name));
+        // A glyph whose name the glyph list knows gives way to one named `uniXXXX` for the same
+        // code point, whatever code points that glyph has itself.
+        let kept_names: HashSet<String> = font.glyphs.iter().filter(|g| !dropped(&g.name, g.export)).map(|g| looked_up(&g.name)).collect();
+        let has_uni_name = |cp: u32| kept_names.contains(&format!("uni{cp:04X}"));
         let mut replaced = Vec::new();
+        let mut overridden = Vec::new();
         let mut taken: HashMap<u32, String> = HashMap::new();
-        let mut codes: Vec<(String, Vec<u32>)> = Vec::with_capacity(font.glyphs.len());
+        // Each glyph's name and code points, and whether the glyph list gave them.
+        let mut codes: Vec<(String, Vec<u32>, bool)> = Vec::with_capacity(font.glyphs.len());
         for g in font.glyphs.iter() {
             if dropped(&g.name, g.export) {
                 continue;
             }
-            let out = written(&g.name);
-            // Without renaming, the final name still decides the code points when asked.
-            let looked_up = match by_source.get(g.name.as_str()) {
-                Some(a) if s.lookup_final_names => a.final_name.as_str(),
-                _ => out.as_str(),
-            };
-            let mut cps = match by_source.get(g.name.as_str()) {
-                Some(a) if !a.code_points.is_empty() => a.code_points.clone(),
-                _ => name_code_point(looked_up).into_iter().collect(),
+            let given = by_source.get(g.name.as_str()).map(|a| &a.code_points).filter(|c| !c.is_empty());
+            let name = looked_up(&g.name);
+            let listed = if given.is_none() { listed_code_point(&name) } else { None };
+            let gives_way = listed.is_some_and(has_uni_name);
+            let mut cps = match given {
+                Some(code_points) => code_points.clone(),
+                None if gives_way => Vec::new(),
+                None => name_code_point(&name).into_iter().collect(),
             };
             cps.dedup();
             for cp in &cps {
@@ -1119,16 +1180,20 @@ impl Project {
                     ));
                 }
             }
-            if !g.unicodes.is_empty() && g.unicodes != cps {
+            if gives_way {
+                overridden.push(g.name.clone());
+            } else if !g.unicodes.is_empty() && g.unicodes != cps {
                 replaced.push(g.name.clone());
             }
-            codes.push((g.name.clone(), cps));
+            codes.push((g.name.clone(), cps, listed.is_some()));
         }
         if s.double_map {
-            for (name, cps) in codes.iter_mut() {
-                let out = written(name);
-                if let Some((_, extra)) = DOUBLE_MAPS.iter().find(|(n, _)| *n == out)
-                    && !cps.is_empty()
+            // Only a glyph whose name gives its code point gets the second one, not one with code
+            // points in the GlyphOrderAndAliasDB.
+            for (name, cps, _) in codes.iter_mut().filter(|(_, _, listed)| *listed) {
+                let looked_up = looked_up(name);
+                if let Some((_, extra)) = DOUBLE_MAPS.iter().find(|(n, _)| *n == looked_up)
+                    && !has_uni_name(*extra)
                     && !taken.contains_key(extra)
                 {
                     taken.insert(*extra, name.clone());
@@ -1143,7 +1208,14 @@ impl Project {
                 listed(&replaced.iter().map(|n| shown(n)).collect::<Vec<_>>())
             ));
         }
-        for (name, cps) in codes {
+        if !overridden.is_empty() {
+            warnings.push(format!(
+                "{} glyphs do not get the code point their names give, because a glyph named `uniXXXX` for it is there: {}",
+                overridden.len(),
+                listed(&overridden.iter().map(|n| shown(n)).collect::<Vec<_>>())
+            ));
+        }
+        for (name, cps, _) in codes {
             if let Some(mut g) = font.glyphs.get_mut(&name) {
                 g.unicodes = cps;
             }
@@ -1264,7 +1336,7 @@ impl Project {
             stub_dsig: s.stub_dsig,
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
-            metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark }),
+            metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark, version }),
             os2: Some(s.os2_plan()?),
             licence: s.licence.clone(),
             mac_roman_cmap: true,
@@ -1313,7 +1385,10 @@ pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), cr
             let stub = stub_cmap4(&font, &mut compiled.warnings).map_err(table_error)?;
             table = if table.is_empty() { stub } else { keep_other_subtables(&table, &stub).map_err(table_error)? };
         }
-        builder.add_raw(cmap, table);
+        // A font without a cmap that gets no stub stays without one.
+        if !table.is_empty() {
+            builder.add_raw(cmap, table);
+        }
     }
     if f.stub_dsig {
         builder.add_raw(dsig, STUB_DSIG.to_vec());
@@ -1724,6 +1799,63 @@ mod tests {
             assert_eq!(name_code_point(none), None, "{none}");
         }
         assert!(names::NAME_CODES.windows(2).all(|w| w[0].0.as_bytes() < w[1].0.as_bytes()), "sorted for the binary search");
+    }
+
+    /// A font read from a UFO of `upm` units whose file states `stated`, with `params`.
+    fn ufo_font(upm: u16, stated: &[&str], params: &[(&str, f64)]) -> Font {
+        use glyphcraft_model::plist::{Dict, Number};
+        use glyphcraft_model::{Family, SourceFormat};
+        let mut font = Font::new("Synth");
+        font.source.format = SourceFormat::Ufo;
+        font.units_per_em = upm;
+        (font.version_major, font.version_minor) = (0, 0);
+        let mut file = Dict::new();
+        for key in stated {
+            file.insert(*key, Value::Number(Number::int(0)));
+        }
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        master.extra.push(Family::Ufo, glyphcraft_model::ufo_instance::FONTINFO, Value::Dict(file));
+        for (name, value) in params {
+            master.params.set(name, Value::Number(Number::float(*value).unwrap()));
+        }
+        font
+    }
+
+    #[test]
+    fn underline_values_the_ufo_does_not_state_become_the_cff_defaults() {
+        let names = |font: &Font| -> Vec<&'static str> {
+            let resolved = crate::drawing::resolve(font, &font.default_target().unwrap()).unwrap();
+            underline_defaults(font, &resolved).into_iter().map(|(name, _)| name).collect()
+        };
+        // What the UFO reader stores for a file without the keys, at 2048 units per em.
+        let read = [("underlineThickness", 102.4), ("underlinePosition", -153.6)];
+        assert_eq!(names(&ufo_font(2048, &[], &read)), ["underlineThickness", "underlinePosition"]);
+        assert_eq!(names(&ufo_font(2048, &["postscriptUnderlinePosition"], &read)), ["underlineThickness"]);
+        // A value changed after the file was read is the font's own.
+        let edited = [("underlineThickness", 102.4), ("underlinePosition", -90.0)];
+        assert_eq!(names(&ufo_font(2048, &[], &edited)), ["underlineThickness"]);
+        // A native file made from the UFO still knows what the UFO stated; a font that never was
+        // one has only its own values.
+        let mut native = ufo_font(2048, &["postscriptUnderlinePosition"], &read);
+        native.source.format = glyphcraft_model::SourceFormat::Native;
+        assert_eq!(names(&native), ["underlineThickness"]);
+        Arc::make_mut(&mut native.masters)[0].extra.remove(glyphcraft_model::Family::Ufo, glyphcraft_model::ufo_instance::FONTINFO);
+        assert!(names(&native).is_empty());
+    }
+
+    #[test]
+    fn the_cff_version_has_the_numbers_the_source_states() {
+        let version = |stated: &[&str], major: u16, minor: u16| {
+            let mut font = ufo_font(1000, stated, &[]);
+            (font.version_major, font.version_minor) = (major, minor);
+            cff_version(&font)
+        };
+        assert_eq!(version(&["versionMajor", "versionMinor"], 2, 5).as_deref(), Some("2.5"));
+        assert_eq!(version(&["versionMajor", "versionMinor"], 0, 0).as_deref(), Some("0.0"));
+        assert_eq!(version(&["versionMajor"], 2, 0).as_deref(), Some("2"));
+        assert_eq!(version(&["versionMinor"], 0, 5).as_deref(), Some("5"));
+        assert_eq!(version(&[], 0, 0), None);
+        assert_eq!(version(&[], 3, 1).as_deref(), Some("3.1"), "set after the file was read");
     }
 
     #[test]

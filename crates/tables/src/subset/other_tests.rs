@@ -196,6 +196,53 @@ fn subset_colr_closes_over_paints_rebuilds_layer_reuse_and_prunes_the_palette() 
     assert!(none.font.get(*b"COLR").is_none() && none.font.get(*b"CPAL").is_none(), "no color glyph is left");
 }
 
+/// The reference's `test_subset_COLRv1_downgrade_version` and `..._drop_all_v0_glyphs`: a table
+/// with a layer glyph (E: e1, and e2 in the text colour) and a paint glyph (F: f1).
+#[test]
+fn subset_colr_takes_the_version_of_the_base_glyphs_left() {
+    let mut font = outlines(&[("E", 0x45), ("F", 0x46), ("e1", 0), ("e2", 0), ("f1", 0)]);
+    let g = gids(&font);
+    let mut table = Vec::new();
+    for v in [1, 1] {
+        be16(&mut table, v);
+    }
+    // The layer glyph at 34, its layers at 40, the paint glyphs at 48.
+    be32(&mut table, 34);
+    be32(&mut table, 40);
+    be16(&mut table, 2);
+    for v in [48, 0, 0, 0, 0] {
+        be32(&mut table, v);
+    }
+    for v in [g["E"], 0, 2, g["e1"], 1, g["e2"], 0xFFFF] {
+        be16(&mut table, v);
+    }
+    be32(&mut table, 1);
+    be16(&mut table, g["F"]);
+    be32(&mut table, 10);
+    table.extend(paint_glyph(g["f1"], 2));
+    font.insert(*b"COLR", table);
+    font.insert(*b"CPAL", cpal(3));
+
+    let result = run(&font, "E");
+    assert_eq!(result.retained, [".notdef", "E", "e1", "e2"]);
+    let out = result.font.get(*b"COLR").unwrap();
+    let d = Data::new(*b"COLR", out);
+    assert_eq!((d.u16(0).unwrap(), d.u16(2).unwrap(), d.u16(12).unwrap()), (0, 1, 2), "version 0, one glyph, two layers");
+    let layers = d.u32_usize(8).unwrap();
+    let layers: Vec<u16> = (0..4).map(|i| d.u16(layers + 2 * i).unwrap()).collect();
+    assert_eq!(layers, [2, 0, 3, 0xFFFF], "entry 1 becomes 0, the text colour stays");
+
+    let result = run(&font, "F");
+    assert_eq!(result.retained, [".notdef", "F", "f1"]);
+    let out = result.font.get(*b"COLR").unwrap();
+    let d = Data::new(*b"COLR", out);
+    assert_eq!((d.u16(0).unwrap(), d.u16(2).unwrap(), d.u16(12).unwrap()), (1, 0, 0), "version 1 without layer glyphs");
+    assert_eq!((d.u32(4).unwrap(), d.u32(8).unwrap()), (0, 0));
+    let base = d.u32_usize(14).unwrap();
+    assert_eq!((d.u32(base).unwrap(), d.u16(base + 4).unwrap()), (1, 1), "one paint glyph, F");
+    assert_eq!(describe(d, base + d.u32_usize(base + 6).unwrap()), "G2/0");
+}
+
 #[test]
 fn subset_colr_skips_a_clip_record_whose_range_runs_backwards() {
     let mut font = outlines(&[("A", 0x41), ("B", 0x42), ("C", 0x43)]);
@@ -277,6 +324,37 @@ fn subset_math_adds_variants_and_parts_and_keeps_the_constructions_of_kept_glyph
     let assembly = construction + usize::from(d.u16(construction).unwrap());
     let parts: Vec<u16> = (0..usize::from(d.u16(assembly + 4).unwrap())).map(|i| d.u16(assembly + 6 + 10 * i).unwrap()).collect();
     assert_eq!(parts, [3, 4]);
+}
+
+/// The writer's owned table would fill a missing part in with an empty one.
+#[test]
+fn subset_math_leaves_a_missing_part_missing() {
+    let mut font = outlines(&[("paren", 0x28), ("paren.v1", 0), ("paren.top", 0), ("paren.ext", 0), ("x", 0x78)]);
+    let whole = math(&gids(&font));
+    for missing in [&[4usize][..], &[6], &[8], &[4, 6], &[4, 8], &[6, 8], &[4, 6, 8]] {
+        let mut table = whole.clone();
+        for at in missing {
+            table[*at..*at + 2].fill(0);
+        }
+        font.insert(*b"MATH", table);
+        let result = run(&font, "(");
+        assert_eq!(result.retained.len(), if missing.contains(&8) { 2 } else { 5 }, "{missing:?}: the variants join");
+        let out = result.font.get(*b"MATH").unwrap();
+        let d = Data::new(*b"MATH", out);
+        assert_eq!(d.u32(0).unwrap(), 0x0001_0000);
+        for at in [4, 6, 8] {
+            assert_eq!(d.u16(at).unwrap() == 0, missing.contains(&at), "{missing:?}: the offset at {at}");
+        }
+        if !missing.contains(&6) {
+            let info = usize::from(d.u16(6).unwrap());
+            let italics = info + usize::from(d.u16(info).unwrap());
+            assert_eq!(coverage(d, italics + usize::from(d.u16(italics).unwrap()))[0], 1);
+        }
+        if !missing.contains(&8) {
+            let variants = usize::from(d.u16(8).unwrap());
+            assert_eq!(coverage(d, variants + usize::from(d.u16(variants + 2).unwrap())), [1]);
+        }
+    }
 }
 
 // ── SVG, kern, VORG, hdmx and sbix ──
@@ -802,4 +880,80 @@ fn subset_cblc_renumbers_composite_bitmaps_without_adding_their_components() {
     let kept = subset(&font, &SubsetOptions { text: "XYZ".into(), retain_gids: true, ..SubsetOptions::default() }).unwrap();
     let images = bitmap_images(&kept.font);
     assert_eq!((images.get(&1), &images[&3], &images[&4]), (None, &y.to_vec(), &z.to_vec()));
+}
+
+#[test]
+fn shared_layers_and_color_lines_of_colr_are_charged_for_each_copy() {
+    use super::colr::{Colr, Expand, MAX_COLR_LAYERS, MAX_COLR_PAINTS};
+    use crate::TablesError;
+    // Version 0: 1,000 base glyphs that each use the same 10,000 layers.
+    let mut table = Vec::new();
+    be16(&mut table, 0);
+    be16(&mut table, 1_000);
+    be32(&mut table, 14);
+    be32(&mut table, 14 + 6 * 1_000);
+    be16(&mut table, 10_000);
+    for g in 0..1_000 {
+        [g, 0, 10_000].iter().for_each(|v| be16(&mut table, *v));
+    }
+    table.resize(table.len() + 4 * 10_000, 0);
+    let Err(err) = Colr::read(&table) else { panic!("copied") };
+    assert!(matches!(err, TablesError::TooLarge { limit: MAX_COLR_LAYERS, .. }), "{err}");
+
+    // Version 1: a linear gradient with 60,000 stops, expanded once per glyph that uses it.
+    let mut gradient = vec![4, 0, 0, 16];
+    gradient.resize(16, 0);
+    gradient.push(0);
+    be16(&mut gradient, 60_000);
+    gradient.resize(gradient.len() + 6 * 60_000, 0);
+    let mut pool = Pool(Vec::new());
+    let paint = pool.add(gradient);
+    let table = colr(&pool, &[(1, paint)], &[]);
+    let colr = Colr::read(&table).unwrap();
+    let mut expand = Expand { colr: &colr, glyph: &|g| Ok(g), left: MAX_COLR_PAINTS };
+    let err = (0..1_000).find_map(|_| expand.node(colr.v1[0].1, 0).err()).expect("refused");
+    assert!(matches!(err, TablesError::TooLarge { limit: MAX_COLR_PAINTS, .. }), "{err}");
+}
+
+#[test]
+fn a_math_construction_that_many_glyphs_share_is_read_once() {
+    // 20,000 glyphs share one construction of 60,000 variants, all glyph 1.
+    let (glyphs, variants) = (20_000u16, 60_000u16);
+    let mut table = Vec::new();
+    // Header (no constants, no glyph info), then the variants table at 10: its coverage after
+    // the construction offsets, and the construction after that.
+    let cov_at = 10 + 2 * glyphs;
+    for v in [1, 0, 0, 0, 10, 0, cov_at, 0, glyphs, 0] {
+        be16(&mut table, v);
+    }
+    (0..glyphs).for_each(|_| be16(&mut table, cov_at + 10));
+    for v in [2, 1, 0, glyphs - 1, 0] {
+        be16(&mut table, v);
+    }
+    be16(&mut table, 0);
+    be16(&mut table, variants);
+    for _ in 0..variants {
+        be16(&mut table, 1);
+        be16(&mut table, 0);
+    }
+    let mut font = SfntFont::new(crate::sfnt::Flavour::TrueType);
+    font.insert(*b"MATH", table);
+    let mut kept: std::collections::BTreeSet<u32> = (0..u32::from(glyphs)).filter(|g| *g != 1).collect();
+    let started = std::time::Instant::now();
+    super::math::close_glyphs(&font, &mut kept, usize::from(glyphs)).unwrap();
+    assert!(kept.contains(&1), "the variant joins");
+    assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+}
+
+#[test]
+fn subset_svg_follows_every_property_and_link_that_names_an_element() {
+    let mut font = outlines(&[("A", 0x41)]);
+    let doc = format!(
+        r##"{SVG_HEAD}<defs><linearGradient id="s"/><mask id="m"/><filter id="f"/><path id="u"/><clipPath id="c"/><path id="unused"/></defs><g id="glyph1" stroke="url(#s) red"><path style="mask: url('#m'); filter: url( #f )"/><use href="#u"/><path style="clip-path: url(#c)"/></g></svg>"##
+    );
+    font.insert(*b"SVG ", svg(&doc, 1, 1));
+    let result = run(&font, "A");
+    let docs = svg_docs(result.font.get(*b"SVG ").unwrap());
+    let expected = doc.replace(r#"<path id="unused"/>"#, "");
+    assert_eq!(docs, [(1, 1, expected)]);
 }

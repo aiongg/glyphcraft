@@ -28,8 +28,10 @@ use crate::{Result, TablesError};
 mod deltas;
 mod gdef;
 mod gpos;
-mod names;
+pub(crate) mod names;
 mod rules;
+
+pub(crate) use names::PostNames;
 
 #[cfg(test)]
 mod tests;
@@ -40,8 +42,14 @@ pub const MAX_WORK: usize = 500_000_000;
 /// Largest normalised text one run produces, in bytes.
 pub const MAX_OUTPUT: usize = 512 << 20;
 /// Most flattened pair-positioning rules one run keeps in memory at once, over every pair lookup
-/// of the table. Each costs a few hundred bytes, so this is separate from [`MAX_WORK`].
+/// of the table. Each costs a few hundred bytes, so this is separate from [`MAX_WORK`]; a rule
+/// counts once more for every [`VALUES_PER_RULE`] master values it carries.
 pub const MAX_PAIR_RULES: usize = 10_000_000;
+/// Master values that weigh as much as one pair rule against [`MAX_PAIR_RULES`].
+pub(crate) const VALUES_PER_RULE: usize = 64;
+/// Most (base, mark) pairs one run keeps in memory, over every mark lookup of the table. This
+/// crate's tests, which reach it, get less.
+pub const MAX_MARK_PAIRS: usize = if cfg!(test) { 100_000 } else { 20_000_000 };
 
 /// What [`normalize`] prints.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -86,7 +94,7 @@ fn run_within(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_
 
     let names = names::NameMap::from_font(&provider)?;
     let mut out = Out::default();
-    let mut budget = Budget { left: max_work, pair_rules_left: max_pair_rules };
+    let mut budget = Budget { left: max_work, pair_rules_left: max_pair_rules, mark_pairs_left: MAX_MARK_PAIRS };
 
     if (wanted.all || wanted.gdef)
         && has_carets
@@ -192,17 +200,29 @@ impl Out {
     }
 }
 
-/// The work left for this run ([`MAX_WORK`]), and the pair rules it may still keep
-/// ([`MAX_PAIR_RULES`]).
+/// The work left for this run ([`MAX_WORK`]), and the pair rules ([`MAX_PAIR_RULES`]) and mark
+/// pairs ([`MAX_MARK_PAIRS`]) it may still keep.
 pub(crate) struct Budget {
     left: usize,
     pair_rules_left: usize,
+    mark_pairs_left: usize,
 }
 
 impl Budget {
-    /// Counts one more pair rule kept; fails past the limit.
-    pub(crate) fn keep_pair_rule(&mut self) -> Result<()> {
-        match self.pair_rules_left.checked_sub(1) {
+    /// Counts one more (base, mark) pair kept; fails past the limit.
+    pub(crate) fn keep_mark_pair(&mut self) -> Result<()> {
+        match self.mark_pairs_left.checked_sub(1) {
+            Some(left) => {
+                self.mark_pairs_left = left;
+                Ok(())
+            }
+            None => Err(TablesError::TooLarge { what: "the flattened mark positioning rules", limit: MAX_MARK_PAIRS }),
+        }
+    }
+
+    /// Counts one more pair rule kept, carrying `master_values` values; fails past the limit.
+    pub(crate) fn keep_pair_rule(&mut self, master_values: usize) -> Result<()> {
+        match self.pair_rules_left.checked_sub(1 + master_values / VALUES_PER_RULE) {
             Some(left) => {
                 self.pair_rules_left = left;
                 Ok(())

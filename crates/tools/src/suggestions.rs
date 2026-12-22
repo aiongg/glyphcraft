@@ -14,6 +14,10 @@
 //! found nothing, takes the nearest suggestion within the snap distance. A suggestion is reported
 //! as [`SnapKind::Align`]. Two suggestion lines that cross near the pointer give their crossing.
 //!
+//! `snapping.suggestActivation` ([`SuggestActivation`]) says when suggestions start during a drag,
+//! measured with the event times in [`crate::ToolSettings::event_time`]; holding `Cmd` leaves them
+//! out, with plain snapping unchanged.
+//!
 //! The shell resolves what the suggestions read from the document (the switches, the stems that
 //! apply to the edited glyph, the master's distances) into a [`Suggest`] carried by the scene.
 //! The work per pointer event is bounded by [`MAX_SEGMENTS`] and [`MAX_CENTRELINE_EDGES`].
@@ -43,6 +47,78 @@ const STRAIGHT: f64 = 0.5;
 const OUTLINE_STEPS: usize = 16;
 /// Guides within this many degrees of a multiple of 90 are not diagonal.
 const DIAGONAL_MARGIN: f64 = 0.5;
+
+/// The user setting that says when suggestions start during a drag.
+pub const ACTIVATION_SETTING: &str = "snapping.suggestActivation";
+/// `after a delay`: milliseconds from the press until suggestions start.
+pub const ACTIVATION_DELAY_MS: f64 = 500.0;
+/// `on pointer idle`: milliseconds the pointer rests before suggestions start.
+pub const IDLE_MS: f64 = 300.0;
+/// How far, in screen points, a resting pointer may stray.
+const IDLE_SLOP: f64 = 1.0;
+
+/// When suggestions start during a drag (`snapping.suggestActivation`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SuggestActivation {
+    #[default]
+    Immediately,
+    OnPointerIdle,
+    AfterDelay,
+}
+
+impl SuggestActivation {
+    /// The value from its id in the user settings.
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "immediately" => Some(Self::Immediately),
+            "onPointerIdle" => Some(Self::OnPointerIdle),
+            "afterDelay" => Some(Self::AfterDelay),
+            _ => None,
+        }
+    }
+}
+
+/// What one drag knows about time, to tell whether suggestions have started.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Timing {
+    /// The time of the press, else of the first timed event.
+    start: Option<f64>,
+    /// Where the pointer came to rest (screen points) and when.
+    rest: Option<(Point, f64)>,
+    /// The answer for the last timed event.
+    ready: Option<bool>,
+}
+
+impl Timing {
+    /// The timing of a drag whose press was at `time` milliseconds, if the caller said.
+    pub fn new(time: Option<f64>) -> Self {
+        Self { start: time, ..Self::default() }
+    }
+
+    /// Whether suggestions apply to an event at `now` with the pointer at `pointer` (screen
+    /// points). An event without a time (a modifier key, the release) keeps the last answer; a
+    /// drag that never had a timed event cannot be measured, so its suggestions apply at once.
+    pub fn ready(&mut self, activation: SuggestActivation, now: Option<f64>, pointer: Point) -> bool {
+        if activation == SuggestActivation::Immediately {
+            return true;
+        }
+        let Some(now) = now else { return self.ready.unwrap_or(true) };
+        let ready = if activation == SuggestActivation::AfterDelay {
+            now - *self.start.get_or_insert(now) >= ACTIVATION_DELAY_MS
+        } else {
+            match self.rest {
+                Some((at, since)) if dist(at, pointer) <= IDLE_SLOP => now - since >= IDLE_MS,
+                _ => {
+                    self.rest = Some((pointer, now));
+                    false
+                }
+            }
+        };
+        self.ready = Some(ready);
+        ready
+    }
+}
 
 /// Which suggestions are on. All are off until switched on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,7 +204,7 @@ pub fn refine(scene: &Scene, view: &View, dragged: Dragged<'_>, target: Point, s
         return snapped;
     }
     match suggest(scene, view, dragged, target, tol) {
-        Some(f) => Snap { point: f.point, kind: Some(SnapKind::Align), node: None, marker: Some(f.point), lines: f.lines },
+        Some(f) => Snap { point: f.point, kind: Some(SnapKind::Align), node: None, marker: Some(f.point), lines: f.lines, held: [true; 2] },
         None => snapped,
     }
 }
@@ -543,7 +619,7 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::event::PointerKind::{Down, Drag};
+    use crate::event::PointerKind::{self, Down, Drag, Up};
     use crate::event::{Modifiers, PointerEvent};
     use crate::output::Action;
     use crate::select::SelectTool;
@@ -613,6 +689,94 @@ mod tests {
 
     fn close(a: (f64, f64), b: (f64, f64)) -> bool {
         (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6
+    }
+
+    /// Drags the arch's first handle with handle suggestions on and returns the shift of the move
+    /// in effect after each event past the press. Events are (kind, position, time, modifiers).
+    fn timed(activation: SuggestActivation, events: &[(PointerKind, (f64, f64), Option<f64>, Modifiers)]) -> Vec<(f64, f64)> {
+        let layer = arch((100.0, 50.0));
+        let mut shown = layer.clone();
+        let mut selection = Selection::new();
+        let mut tool = SelectTool::default();
+        let mut moved = (0.0, 0.0);
+        let mut out_moves = Vec::new();
+        for (i, &(kind, (x, y), event_time, mods)) in events.iter().enumerate() {
+            let mut scene = Scene::new("A", "m01", &shown);
+            scene.suggest = Suggest::new(Switches { handles: true, ..Switches::default() }, [], None);
+            // The lever, which also uses `Cmd`, is off.
+            let settings = ToolSettings { event_time, suggest_activation: activation, lever_ratio: 1.0, ..ToolSettings::default() };
+            let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings };
+            let out = tool.pointer(&cx, &PointerEvent::new(kind, x, y, mods));
+            for a in out.actions {
+                match a {
+                    Action::Select { selection: s } => selection = s,
+                    Action::Preview { invocation } => {
+                        let n = |k: &str| invocation.params.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+                        moved = (n("dx"), n("dy"));
+                    }
+                    _ => {}
+                }
+            }
+            shown = layer.clone();
+            if let Some(Shape::Path(path)) = shown.shapes.get_mut(0)
+                && let Some(node) = path.nodes.get_mut(1)
+            {
+                node.x += moved.0;
+                node.y += moved.1;
+            }
+            if i > 0 {
+                out_moves.push(moved);
+            }
+        }
+        out_moves
+    }
+
+    /// Whether the dragged handle sits on the parallel to the other handle through (0, 0).
+    fn parallel(moved: (f64, f64)) -> bool {
+        ((100.0 + moved.0) * 2.0 + (50.0 + moved.1)).abs() < 1e-6
+    }
+
+    #[test]
+    fn suggestions_start_after_the_delay_or_once_the_pointer_rests() {
+        let grab = (100.0, 50.0);
+        let near = (-52.0, 101.0);
+        let plain = (-152.0, 51.0);
+        let at = |kind, pos, time| (kind, pos, Some(time), NONE);
+
+        let moves = timed(SuggestActivation::Immediately, &[at(Down, grab, 0.0), at(Drag, near, 1.0)]);
+        assert!(parallel(moves[0]), "{moves:?}");
+
+        let moves = timed(
+            SuggestActivation::AfterDelay,
+            &[at(Down, grab, 1000.0), at(Drag, near, 1100.0), at(Drag, near, 1499.0), at(Drag, near, 1500.0), (Up, near, Some(1501.0), NONE)],
+        );
+        assert!(close(moves[0], plain) && close(moves[1], plain), "{moves:?}");
+        assert!(parallel(moves[2]) && parallel(moves[3]), "{moves:?}");
+
+        let moves = timed(
+            SuggestActivation::OnPointerIdle,
+            &[at(Down, grab, 0.0), at(Drag, near, 1000.0), at(Drag, near, 1299.0), at(Drag, near, 1300.0), at(Drag, (-62.0, 121.0), 1310.0)],
+        );
+        assert!(close(moves[0], plain) && close(moves[1], plain), "{moves:?}");
+        assert!(parallel(moves[2]), "rested long enough: {moves:?}");
+        assert!(close(moves[3], (-162.0, 71.0)), "moving on leaves them again: {moves:?}");
+
+        // A release after a long rest that no drag reported does not jump.
+        let moves = timed(SuggestActivation::OnPointerIdle, &[at(Down, grab, 0.0), at(Drag, near, 10.0), at(Up, near, 5000.0)]);
+        assert!(close(moves[1], plain), "{moves:?}");
+
+        // A caller that gives no times gets suggestions at once.
+        let moves = timed(SuggestActivation::AfterDelay, &[(Down, grab, None, NONE), (Drag, near, None, NONE)]);
+        assert!(parallel(moves[0]), "{moves:?}");
+    }
+
+    #[test]
+    fn cmd_in_a_drag_leaves_suggestions_out() {
+        let near = (-52.0, 101.0);
+        let moves =
+            timed(SuggestActivation::Immediately, &[(Down, (100.0, 50.0), None, NONE), (Drag, near, None, Modifiers::CMD), (Drag, near, None, NONE)]);
+        assert!(close(moves[0], (-152.0, 51.0)), "{moves:?}");
+        assert!(parallel(moves[1]), "{moves:?}");
     }
 
     /// One open cubic: (0,0), handles (h1) and (300,200), to (400,0).

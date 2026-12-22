@@ -328,7 +328,8 @@ impl FeatureProvider for Provider<'_> {
         if !generated.feature_variations.is_empty() {
             add_feature_variations(builder, generated);
         }
-        if builder.gdef().is_none() && !generated.carets.is_empty() {
+        // A `table GDEF` block of the code replaces the generated carets only when it states carets itself.
+        if builder.gdef().is_none_or(|g| g.ligature_pos.is_empty()) && !generated.carets.is_empty() {
             let carets = generated
                 .carets
                 .iter()

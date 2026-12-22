@@ -22,6 +22,17 @@ pub(crate) fn num(v: f64) -> String {
     s
 }
 
+/// A scale factor as short text: nine decimals, so that one point of a glyph on a 16384-unit em
+/// keeps its size, no trailing zeros. A value that is not finite prints as `0`.
+pub(crate) fn factor(v: f64) -> String {
+    if !v.is_finite() {
+        return "0".into();
+    }
+    let s = format!("{v:.9}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
+}
+
 /// Text made safe for XML and HTML content and attribute values.
 pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -33,7 +44,8 @@ pub(crate) fn escape(text: &str) -> String {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
             // Control characters other than tab and line feed are not allowed in XML 1.0.
-            c if (c as u32) < 0x20 && c != '\t' && c != '\n' => out.push('\u{FFFD}'),
+            // Neither are the two noncharacters that end the basic plane.
+            c if ((c as u32) < 0x20 && c != '\t' && c != '\n') || matches!(c, '\u{FFFE}' | '\u{FFFF}') => out.push('\u{FFFD}'),
             c => out.push(c),
         }
     }
@@ -78,6 +90,10 @@ mod tests {
         assert_eq!(num(-0.0004), "0");
         assert_eq!(num(1.25), "1.25");
         assert_eq!(num(f64::NAN), "0");
+        assert_eq!(factor(24.0 / 2048.0), "0.01171875");
+        assert_eq!(factor(-1.0 / 16384.0), "-0.000061035");
+        assert_eq!((factor(0.5), factor(2.0), factor(-0.0), factor(f64::NAN)), ("0.5".into(), "2".into(), "0".into(), "0".into()));
+        assert_eq!(escape("\u{1}\u{FFFE}\u{FFFF}a"), "\u{FFFD}\u{FFFD}\u{FFFD}a");
         assert_eq!(escape("a<b & \"c\""), "a&lt;b &amp; &quot;c&quot;");
         // RFC 4648 § 10 test vectors.
         for (input, expected) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foobar", "Zm9vYmFy")] {

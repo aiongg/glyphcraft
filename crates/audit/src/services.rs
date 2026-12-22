@@ -16,6 +16,8 @@ use crate::context::SourceMap;
 pub const MAX_COMPAT_ISSUES: usize = 100_000;
 /// Most glyphs one shaping request returns.
 pub const MAX_SHAPED_GLYPHS: usize = 65_535;
+/// Most glyphs the requests of one batch return together.
+pub const MAX_BATCH_GLYPHS: usize = 4_000_000;
 /// Largest pixels-per-em a raster request may ask for.
 pub const MAX_RASTER_PPEM: u16 = 4_096;
 /// Most messages one run of an external tool passes on; the rest are dropped.
@@ -86,8 +88,10 @@ pub struct ShapeRequest {
     pub script: Option<String>,
     /// BCP 47 language tag.
     pub language: Option<String>,
-    /// Feature tag → on or off.
-    pub features: Vec<(String, bool)>,
+    /// `ltr`, `rtl`, `ttb`, `btt`, or `auto` to take it from the text; `None` is left to right.
+    pub direction: Option<String>,
+    /// Feature tag → its value: 0 off, 1 on, higher values pick an alternate.
+    pub features: Vec<(String, u32)>,
     /// The location of a variable font, axis tag → user value.
     pub location: Vec<(String, f64)>,
 }
@@ -101,6 +105,21 @@ pub struct ShapedGlyph {
     pub y_advance: i32,
     pub x_offset: i32,
     pub y_offset: i32,
+}
+
+/// Most shaping test files one folder holds.
+pub const MAX_SHAPING_FILES: usize = 256;
+/// Most bytes of one shaping test file.
+pub const MAX_SHAPING_FILE_BYTES: u64 = 4 << 20;
+/// Most bytes of all the shaping test files of a run together.
+pub const MAX_SHAPING_TOTAL_BYTES: u64 = 16 << 20;
+
+/// One shaping test file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShapingTestFile {
+    pub name: String,
+    /// The text, or why it cannot be had.
+    pub text: Result<String, String>,
 }
 
 /// What to rasterise.
@@ -222,6 +241,20 @@ pub struct SourceFileIssue {
     pub message: String,
 }
 
+/// A glyph the source's feature code names that the compiled font will not have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UndefinedFeatureGlyph {
+    pub glyph: String,
+    /// `prefix`, `class` or `feature`.
+    pub kind: &'static str,
+    /// The entry's name.
+    pub entry: String,
+    /// The line of the entry's code, from 1: where the entry first names it.
+    pub line: usize,
+    /// The source has the glyph, but it does not export.
+    pub not_exported: bool,
+}
+
 /// A component attached through its anchors to a glyph before it on the layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Attachment {
@@ -270,6 +303,33 @@ pub trait AuditServices {
         Err(Unavailable::new("shaping is not available here"))
     }
 
+    /// [`AuditServices::shape`] for each of `requests`, in their order. An implementer that reads
+    /// the font once for all of them overrides it. Unavailable when one request cannot be shaped
+    /// or they give more than [`MAX_BATCH_GLYPHS`] glyphs together.
+    fn shape_all(&self, bytes: &[u8], requests: &[ShapeRequest]) -> Result<Vec<Vec<ShapedGlyph>>, Unavailable> {
+        let mut total = 0usize;
+        requests
+            .iter()
+            .map(|request| {
+                let glyphs = self.shape(bytes, request)?;
+                total = total.saturating_add(glyphs.len());
+                if total > MAX_BATCH_GLYPHS {
+                    return Err(Unavailable::new(format!("shaping gives more than {MAX_BATCH_GLYPHS} glyphs")));
+                }
+                Ok(glyphs)
+            })
+            .collect()
+    }
+
+    /// The shaping test files at `path`: the file itself, or the `.json` files directly in the
+    /// folder, by name (at most [`MAX_SHAPING_FILES`], [`MAX_SHAPING_FILE_BYTES`] each and
+    /// [`MAX_SHAPING_TOTAL_BYTES`] together). What cannot be read is an entry with the reason;
+    /// Unavailable when files cannot be read at all here.
+    fn shaping_tests(&self, path: &str) -> Result<Vec<ShapingTestFile>, Unavailable> {
+        let _ = path;
+        Err(Unavailable::new("shaping test files cannot be read here"))
+    }
+
     /// The master-compatibility report of `font`.
     fn compatibility(&self, font: &Font) -> Result<CompatibilityReport, Unavailable> {
         let _ = font;
@@ -306,6 +366,13 @@ pub trait AuditServices {
             ExternalTool::Sanitiser => "no table sanitiser is installed or asked for",
             ExternalTool::Validator => "no external validator is installed or asked for",
         }))
+    }
+
+    /// The glyphs the enabled feature code of `font` names that do not exist or do not export,
+    /// once for each name and entry. Unavailable when part of the code cannot be read.
+    fn undefined_feature_glyphs(&self, font: &Font) -> Result<Vec<UndefinedFeatureGlyph>, Unavailable> {
+        let _ = font;
+        Err(Unavailable::new("the feature code cannot be read here"))
     }
 
     /// Where automatic alignment puts the components of `layer`, a layer of `glyph`.

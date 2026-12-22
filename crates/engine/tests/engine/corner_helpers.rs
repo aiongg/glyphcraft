@@ -189,3 +189,20 @@ fn scale_to_same_size_refuses_components_and_unknown_dimensions() {
     assert!(e.contains("not a path"), "{e}");
     run_err(&mut s, "path.scaleToSameSize", json!({"glyph": "g", "dimension": "height"}));
 }
+
+/// The only handle of a quadratic segment follows both its nodes: once, not once for each.
+#[test]
+fn align_to_mask_moves_a_handle_shared_by_two_nodes_once() {
+    let curve = Path::new(
+        false,
+        vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(50.0, 50.0, NodeKind::OffCurve), Node::new(100.0, 0.0, NodeKind::QCurve)],
+    );
+    let mut s = session_with(vec![Shape::Path(curve)], |f| {
+        let mut g = f.glyph_mut("g").unwrap();
+        let layer = g.layer_mut("m01").unwrap();
+        layer.parts_mut(LayerSide::Background).shapes.push(lines(false, &[(0.0, -10.0), (100.0, -10.0)]));
+    });
+    let out = run(&mut s, "path.alignToMask", json!({"glyph": "g", "points": [[0, 0], [0, 2]]}));
+    assert_eq!(out["moved"], json!(2));
+    assert_eq!(nodes(&s, 0), vec![(0.0, -10.0), (50.0, 40.0), (100.0, -10.0)]);
+}

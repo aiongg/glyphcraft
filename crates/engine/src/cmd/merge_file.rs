@@ -151,13 +151,14 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
     });
     let first_input = item_path(&p, items.first().unwrap_or(&Value::Null))?;
     let path = file_io::output_path(&first_input, &request, ".merged", extension)?;
-    for item in items {
-        if item_path(&p, item)? == path {
-            return Err(p.bad(format!("the output {} is one of the fonts to merge", path.display())));
+    let target = file_io::resolved(&path);
+    for item in items.iter().skip(1) {
+        if file_io::resolved(&item_path(&p, item)?) == target {
+            return Err(EngineError::Io(format!("the output {} would replace one of the merged fonts: give another output", path.display())));
         }
     }
     for key in ["importTtx", "cidInfo", "hintDictFrom"] {
-        if p.opt_str(key)?.is_some_and(|input| Path::new(input) == path) {
+        if p.opt_str(key)?.is_some_and(|input| file_io::resolved(Path::new(input)) == target) {
             return Err(p.bad(format!("the output {} is the `{key}` file", path.display())));
         }
     }
@@ -399,6 +400,10 @@ mod tests {
         let merged = glyphcraft_tables::read(&std::fs::read(&out).unwrap(), 0).unwrap();
         assert_eq!(glyph_names(&merged).unwrap().len(), names.len());
         assert_eq!(std::fs::read(&a).unwrap(), bytes_a, "the inputs are never changed");
+        // Any of the merged fonts is an input, not only the first.
+        let over = json!({"fonts": [a.display().to_string(), b.display().to_string()], "output": b.display().to_string()});
+        assert!(session.execute("font.merge", &over).is_err());
+        assert_eq!(std::fs::read(&b).unwrap(), bytes_b);
 
         // A map file selects and renames; .notdef comes from the first font, which has no map.
         let map = dir.join("b.map");
@@ -434,7 +439,7 @@ mod tests {
         let e = session
             .execute("font.merge", &json!({"fonts": [a.display().to_string(), b.display().to_string()], "output": b.display().to_string()}))
             .unwrap_err();
-        assert!(e.to_string().contains("one of the fonts"), "{e}");
+        assert!(e.to_string().contains("one of the merged fonts"), "{e}");
         assert_eq!(std::fs::read(&b).unwrap(), bytes_b, "the inputs are never changed");
         std::fs::remove_dir_all(&dir).ok();
     }

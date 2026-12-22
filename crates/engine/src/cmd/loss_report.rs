@@ -73,6 +73,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.lossReport", p)?;
     let export = p.bool_or("exportUfo", false)?;
     let data = s.glyph_data()?;
+    let assets = s.assets();
     let doc = s.doc()?;
     let own = SaveFormat::of_source(doc.file_format());
     let format = match (export, p.opt_str("format")?) {
@@ -87,16 +88,18 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let (version, left_out, outlines) = if export {
         (Some(3), super::file::parked_export_loss(doc).into_iter().collect(), p.bool_or("decomposeSmartStuff", true)?)
     } else {
-        let prepared = super::file::prepare(&p, doc, &mut font, format, version)?;
+        let images = super::file::Images { to: None, assets: assets.as_ref() };
+        let prepared = super::file::prepare(&p, doc, &mut font, format, version, &images)?;
         (prepared.version, prepared.losses, super::file::smart_outlines(&p)?)
     };
     let outlines = outlines && format.is_ufo();
     let smart = if format.is_ufo() { super::format_warnings::smart_components(&font) } else { 0 };
-    let (drawn, smart_losses) = super::file::smart_choice(&font, outlines);
-    let written = drawn.as_ref().unwrap_or(&font);
+    let choice = super::file::smart_choice(&font, outlines);
+    let written = choice.drawn.as_ref().unwrap_or(&font);
     let losses_of = |font: &glyphcraft_model::Font| if export { io::export_losses(font) } else { io::save_losses(font, format) };
     let mut losses = losses_of(written);
     losses.extend(left_out);
+    losses.extend(choice.dropped);
     if export && p.bool_or("productionNames", false)? {
         losses.extend(super::import_naming::production_copy(written, &data).1);
     }
@@ -112,7 +115,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let private_before = if in_ufo { super::format_warnings::private_features(&doc.saved) } else { Vec::new() };
     news.extend(fresh(&private_before, &private, true).into_iter().map(|f| f.entry));
     // The person's own choice, and what it keeps as components is in the private data.
-    losses.extend(smart_losses);
+    losses.extend(choice.losses);
     Ok(json!({
         "format": format.name(), "version": version, "losses": losses, "privateData": private, "fresh": news, "smartComponents": smart,
     }))

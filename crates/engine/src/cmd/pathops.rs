@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
-use super::node::{Plan, undo_label, with_matched};
+use super::node::{Plan, group, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
 use crate::interp_cache::InterpCache;
@@ -129,7 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Extremes",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. Adds a node at each horizontal and vertical extreme of the segments whose two end nodes are in `points`, of the paths in `shapes`, or of every path; skips an extreme closer than 3 units, or than both 10 units and a tenth of the segment's chord, to a segment end or to the extreme before it. First, a smooth node between two cubics within 2 units or 1% of the curve's chord of an extreme moves onto it when the refitted curves stay within half a unit, and any other node within 2 units and 2° of an extreme gets its handles made exactly horizontal or vertical. New nodes are smooth and on the grid → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index], minSegment?: units} or {glyphs: [names], layer?: id | layers?: [ids], minSegment?: units}. Adds a node at each horizontal and vertical extreme of the segments whose two end nodes are in `points`, of the paths in `shapes`, or of every path; skips an extreme closer than 3 units, or than both 10 units and a tenth of the segment's chord, to a segment end or to the extreme before it. First, a smooth node between two cubics within 2 units or 1% of the curve's chord of an extreme moves onto it when the refitted curves stay within half a unit, and any other node within 2 units and 2° of an extreme gets its handles made exactly horizontal or vertical. New nodes are smooth and on the grid. With `minSegment` (units, 0 or more) that distance replaces the rule: an extreme closer than it to a segment end or the extreme before is skipped → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             add_extremes
         )
@@ -139,7 +139,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Force Extremes",
             ["Path"],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. path.addExtremes without the short-segment exception: every extreme that rounds to a new point gets a node → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]], shapes?: [index]} or {glyphs: [names], layer?: id | layers?: [ids]}. path.addExtremes without the short-segment exception: every extreme that rounds to a new point gets a node (takes no `minSegment`) → {glyphs, skipped, selection?: {glyph, layer, shapes}}",
             has_doc,
             force_extremes
         )
@@ -179,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Corner",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]] (corner nodes), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default half the master's first vertical and first horizontal stem; 4% of the em without stems)} turns each corner node into two nodes whose segments go on past the corner and cross in a small triangle. Smooth nodes, open path ends and nearly straight corners are left alone → {selection: {glyph, layer, points}} (the new nodes)",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]] (corner nodes; a handle stands for its segment), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default half the master's first vertical and first horizontal stem; 4% of the em without stems)} turns each corner node into two nodes whose segments go on past the corner and cross in a small triangle. Smooth nodes, open path ends and nearly straight corners are left alone → {selection: {glyph, layer, points}} (the new nodes)",
             has_doc,
             open_corner
         )
@@ -221,7 +221,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Convert to Quadratic",
             ["Path", "Other"],
             None,
-            "{glyph: name, layer?: id, side?} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}, tolerance?: units (0.001 to 1000; default 0.001 em, the compiler's). Rewrites every cubic segment as a quadratic spline within the tolerance; new off-curve points on the grid. With allMasters, master layers with the same node structure are converted together and stay compatible → {glyphs, skipped, segments: count}",
+            "{glyph: name, layer?: id, side?} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}, tolerance?: units (0.001 to 1000; default 0.001 em, the compiler's), mixed?: bool. Rewrites every cubic segment as a quadratic spline within the tolerance; new off-curve points on the grid. With mixed, a cubic that one quadratic curve cannot replace stays cubic. With allMasters, master layers with the same node structure are converted together and stay compatible → {glyphs, skipped, segments: count}",
             has_doc,
             convert_to_quadratic
         )
@@ -468,6 +468,9 @@ fn apply_ordered<T: Send + 'static>(
     Ok(Some((Picked { points, shapes: made }, more)))
 }
 
+/// Paths with their slots in the layer's path order.
+type SlottedPaths = Vec<(usize, Path)>;
+
 /// The closed result paths in the order of the closed input paths, each starting where the path it
 /// is matched to started ([`OrderRule::Unchanged`]). The k-th of them takes the slot of the k-th
 /// closed input path, and extra ones follow the last; open paths keep their slots.
@@ -475,7 +478,7 @@ fn in_earlier_order(input: &Input, paths: Vec<(usize, Path)>) -> Vec<(usize, Pat
     let slots: Vec<usize> = input.paths.iter().enumerate().filter(|(_, p)| p.closed).map(|(c, _)| c).collect();
     let Some(&last) = slots.last() else { return paths };
     let old: Vec<&Path> = input.paths.iter().filter(|p| p.closed).collect();
-    let (closed, open): (Vec<(usize, Path)>, Vec<(usize, Path)>) = paths.into_iter().partition(|(_, p)| p.closed);
+    let (closed, open): (SlottedPaths, SlottedPaths) = paths.into_iter().partition(|(_, p)| p.closed);
     let ordered = contour_order::restore_order(closed.into_iter().map(|(_, p)| p).collect(), &old, OrderRule::Unchanged);
     let mut out: Vec<(usize, Path)> = ordered.into_iter().enumerate().map(|(k, p)| (slots.get(k).copied().unwrap_or(last), p)).collect();
     out.extend(open);
@@ -906,7 +909,11 @@ where
 
 fn extremes(s: &mut Session, v: &Value, id: &'static str, label: &str, force: bool) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let options = po::ExtremesOptions { force, grid: grid(s.font()?) };
+    let min_segment = p.opt_f64("minSegment")?;
+    if min_segment.is_some_and(|n| force || !(n.is_finite() && n >= 0.0)) {
+        return Err(p.bad("`minSegment` is a number of units, 0 or more, and belongs to path.addExtremes"));
+    }
+    let options = po::ExtremesOptions { force, grid: grid(s.font()?), min_segment };
     run_layers(s, &p, label, &["points", "shapes"], |layer, side, t| {
         each_contour(layer.parts_mut(side).shapes, t, move |c, sel| po::add_extremes(c, sel, options))
     })
@@ -1049,9 +1056,12 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
         let r = t.resolve(font)?;
         let overlap = corner_overlap(&p, font, r.master)?;
         let mut corners = Corners::new();
-        for &(shape, node) in &t.points {
-            if r.parts.path(shape).is_some_and(|path| path.nodes.get(node).is_some_and(Node::on_curve)) {
-                corners.entry(shape).or_default().insert(node);
+        for (shape, points) in group(&t.points) {
+            let Some(path) = r.parts.path(shape) else { continue };
+            let mut nodes: BTreeSet<usize> = points.iter().copied().filter(|&n| path.nodes.get(n).is_some_and(Node::on_curve)).collect();
+            nodes.extend(segments_of_handles(&path.segments(), &points).flat_map(|g| [g.start, g.end]));
+            if !nodes.is_empty() {
+                corners.insert(shape, nodes);
             }
         }
         for &(shape, node) in &t.segments {
@@ -1063,7 +1073,7 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
         (overlap, corners)
     };
     if corners.values().all(BTreeSet::is_empty) {
-        return Err(p.bad("give corner nodes in `points`, or segments in `segments`"));
+        return Err(p.bad("give corner nodes or handles of a segment in `points`, or segments in `segments`"));
     }
     let plan = Plan::of(font, &p, &t)?;
     let mut overlaps: HashMap<String, Vec2> = HashMap::new();
@@ -1313,7 +1323,7 @@ fn compatible(paths: &[&Path]) -> bool {
 /// The cubic segments of compatible `paths` as quadratic splines within `tolerance`, converted
 /// together so the paths stay compatible; new off-curve points rounded to `step`. Returns the
 /// new paths and how many segments of each changed; `None` when there is nothing to convert.
-fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64) -> Option<(Vec<Path>, usize)> {
+fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64, mixed: bool) -> Option<(Vec<Path>, usize)> {
     let first = paths.first()?;
     let groups = groups(first)?;
     // For each group with a cubic segment, the nodes before its end node, path by path.
@@ -1342,7 +1352,13 @@ fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64) -> Option<(Vec<Pa
             let q = round_point(q, step);
             Node::new(q.x, q.y, NodeKind::OffCurve)
         };
-        let per_path: Vec<Vec<Node>> = match cubics_to_quadratic_splines(&cubics, tolerance) {
+        let splined = cubics_to_quadratic_splines(&cubics, tolerance);
+        // `mixed` keeps a cubic that needs more than one quadratic (two end points and one
+        // control) in any of the layers.
+        if mixed && !splined.as_ref().is_some_and(|list| list.iter().all(|s| s.points().len() <= 3)) {
+            continue;
+        }
+        let per_path: Vec<Vec<Node>> = match splined {
             Some(list) => list
                 .iter()
                 .map(|spline| {
@@ -1397,11 +1413,12 @@ fn quadratic_paths(paths: &[&Path], tolerance: f64, step: f64) -> Option<(Vec<Pa
 }
 
 /// Converts the paths among `shapes` one by one; returns how many segments changed.
-pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f64, step: f64) -> usize {
+pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f64, step: f64, mixed: bool) -> usize {
     let mut count = 0;
     for shape in shapes {
         let Shape::Path(path) = shape else { continue };
-        let done = if quadratic { quadratic_paths(&[&*path], tolerance, step).and_then(|(mut v, n)| Some((v.pop()?, n))) } else { cubic_path(path) };
+        let done =
+            if quadratic { quadratic_paths(&[&*path], tolerance, step, mixed).and_then(|(mut v, n)| Some((v.pop()?, n))) } else { cubic_path(path) };
         if let Some((new, n)) = done {
             *path = new;
             count += n;
@@ -1412,7 +1429,7 @@ pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f
 
 /// Converts the master layers of one glyph. For quadratic curves, layers whose paths have the
 /// same structure are converted together so they stay compatible; otherwise each layer alone.
-fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, step: f64) -> usize {
+fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, step: f64, mixed: bool) -> usize {
     let joint = quadratic
         && layers.len() > 1
         && layers.windows(2).all(|w| match w {
@@ -1427,7 +1444,7 @@ fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, st
             _ => true,
         });
     if !joint {
-        return layers.iter_mut().map(|l| convert_shapes(&mut l.shapes, quadratic, tolerance, step)).sum();
+        return layers.iter_mut().map(|l| convert_shapes(&mut l.shapes, quadratic, tolerance, step, mixed)).sum();
     }
     let shape_count = layers.first().map_or(0, |l| l.shapes.len());
     let mut count = 0;
@@ -1442,7 +1459,7 @@ fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, st
         if paths.len() != layers.len() {
             continue;
         }
-        let Some((new, n)) = quadratic_paths(&paths, tolerance, step) else { continue };
+        let Some((new, n)) = quadratic_paths(&paths, tolerance, step, mixed) else { continue };
         for (layer, path) in layers.iter_mut().zip(new) {
             if let Some(Shape::Path(old)) = layer.shapes.get_mut(i) {
                 *old = path;
@@ -1463,12 +1480,13 @@ fn convert(s: &mut Session, v: &Value, id: &'static str, label: &str, quadratic:
         None => glyphcraft_compile::DEFAULT_CONVERSION_ERROR * f64::from(font.units_per_em),
     };
     let step = grid(font);
+    let mixed = quadratic && p.bool_or("mixed", false)?;
     let count = Cell::new(0usize);
     let mut out = if p.bool_or("allMasters", false)? {
         let (glyphs, single) = all_masters_glyphs(&p, font)?;
         s.edit(label, |font| {
             each_glyph(font, &glyphs, single, master_layer, |_, mut layers, _| {
-                let n = convert_layers(&mut layers, quadratic, tolerance, step);
+                let n = convert_layers(&mut layers, quadratic, tolerance, step, mixed);
                 count.set(count.get().saturating_add(n));
                 Ok(n > 0)
             })
@@ -1476,7 +1494,7 @@ fn convert(s: &mut Session, v: &Value, id: &'static str, label: &str, quadratic:
         .to_json()
     } else {
         run_layers(s, &p, label, &[], |layer, side, _| {
-            let n = convert_shapes(layer.parts_mut(side).shapes, quadratic, tolerance, step);
+            let n = convert_shapes(layer.parts_mut(side).shapes, quadratic, tolerance, step, mixed);
             count.set(count.get().saturating_add(n));
             Ok(None)
         })?
@@ -1699,7 +1717,7 @@ mod tests {
         assert_eq!((cubic.nodes[3].x, cubic.nodes[3].y, cubic.nodes[3].smooth), (100.0, 100.0, true));
         let area = |p: &Path| p.to_bez().unwrap().area();
         assert!((area(&path) - area(&cubic)).abs() < 1e-9);
-        let (back, _) = quadratic_paths(&[&cubic], 1.0, 1.0).unwrap();
+        let (back, _) = quadratic_paths(&[&cubic], 1.0, 1.0, false).unwrap();
         assert!(back[0].nodes.iter().all(|n| n.kind != Curve));
         assert!((area(&back[0]) - area(&path)).abs() < 200.0);
     }

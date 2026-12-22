@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use glyphcraft_engine::Session;
 pub use glyphcraft_engine::settings_file::settings_dir;
-use glyphcraft_engine::settings_file::{Place, SettingsFolder};
+use glyphcraft_engine::settings_file::{Place, SettingsFolder, system_info_dir};
 use serde_json::Value;
 
 use crate::layout_file::LayoutFile;
@@ -25,7 +25,7 @@ pub struct UserFiles {
 impl UserFiles {
     /// The files of the settings folder; nothing is read until the window asks.
     pub fn in_settings_folder() -> UserFiles {
-        UserFiles { folder: SettingsFolder::new(Place::locate(None)), layout: LayoutFile::default() }
+        UserFiles { folder: SettingsFolder::new(Place::locate(None)).with_system_info(system_info_dir()), layout: LayoutFile::default() }
     }
 }
 

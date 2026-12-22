@@ -54,3 +54,18 @@ fn a_transition_missing_for_a_glyph_class_is_an_error() {
     let cut = text.replacen("<Transition onGlyphClass=\"3\">", "<Transition onGlyphClass=\"30\">", 1);
     assert!(import(SfntFont::new(Flavour::TrueType), &cut, &ImportOptions::default()).is_err());
 }
+
+/// A transition counts the glyphs it inserts in five bits; one more would set the flag above them.
+#[test]
+fn an_insertion_past_the_five_bits_of_its_count_is_refused() {
+    let (text, _) = MORX;
+    let read = |count: usize| {
+        let run = "<CurrentInsertionAction glyph=\"C\"/>".repeat(count);
+        let text = text.replacen("<CurrentInsertionAction glyph=\"C\"/>", &run, 1);
+        import(SfntFont::new(Flavour::TrueType), &text, &ImportOptions::default())
+    };
+    // The run ends with two more glyphs.
+    assert!(read(29).is_ok());
+    let error = read(30).unwrap_err().to_string();
+    assert!(error.contains("more than 31 glyphs"), "{error}");
+}

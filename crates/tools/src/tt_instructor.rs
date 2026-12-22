@@ -44,7 +44,7 @@ use serde_json::json;
 
 use crate::event::{Key, KeyEvent, PointerEvent, PointerKind};
 use crate::extra_nodes::{ExtraNode, extra_node_at, extra_nodes, shape_path};
-use crate::geometry::{dist, point_in_polygon, rect_corners};
+use crate::geometry::{dist, finite, point_in_polygon, rect_corners};
 use crate::hit::{Hit, hit_test};
 use crate::output::{Action, Invocation, Output, Overlay, OverlayKind};
 use crate::scene::Scene;
@@ -272,7 +272,7 @@ impl TtInstructorTool {
         }
     }
 
-    fn up(&mut self, cx: &Context<'_>) -> Output {
+    fn up(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         match std::mem::take(&mut self.state) {
             State::Pressed { on: None, shift: false, .. } => Output::with(Action::Select { selection: Selection::new() }),
             State::Pressed { on: Some(item), shift: false, before, .. } if before.contains(&item) => {
@@ -280,6 +280,8 @@ impl TtInstructorTool {
             }
             State::Pressed { .. } => Output::handled(),
             State::Marquee { start, current, shift, before, extra } => {
+                // The release may lie beyond the last drag event.
+                let current = if finite(ev.pos) { ev.pos } else { current };
                 self.state = State::Marquee { start, current, shift, before, extra };
                 let out = self.marquee_selection(cx);
                 self.state = State::Idle;
@@ -315,7 +317,7 @@ impl Tool for TtInstructorTool {
         match ev.kind {
             PointerKind::Down => self.down(cx, ev),
             PointerKind::Drag => self.drag(cx, ev),
-            PointerKind::Up => self.up(cx),
+            PointerKind::Up => self.up(cx, ev),
             PointerKind::Move | PointerKind::DoubleClick => Output::default(),
         }
     }
@@ -548,8 +550,8 @@ mod tests {
             }
         }
         assert_eq!(sel, select(&[(1, 0), (1, 2)]));
-        // A drag over the second square selects its four nodes; nothing moves.
-        for (kind, x, y) in [(PointerKind::Down, 250.0, -50.0), (PointerKind::Drag, 450.0, 150.0)] {
+        // A drag over the second square selects its four nodes, up to where the button comes up; nothing moves.
+        for (kind, x, y) in [(PointerKind::Down, 250.0, -50.0), (PointerKind::Drag, 350.0, 50.0)] {
             let out = run(&layer, &sel.clone(), TtDirection::Vertical, |cx| tool.pointer(cx, &ev(kind, x, y, NONE)));
             apply(out, &mut sel);
         }

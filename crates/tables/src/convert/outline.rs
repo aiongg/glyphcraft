@@ -358,10 +358,10 @@ impl<'a> GlyfOutlines<'a> {
         let cost = self.cost(gid, 0)?;
         budget.points(cost.points)?;
         budget.visits(cost.visits)?;
-        let mut out = Vec::new();
-        let mut visits = 0usize;
-        self.add(gid, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0, &mut visits, &mut out, instructions)?;
-        Ok(out)
+        let mut drawn = Drawn::default();
+        self.add(gid, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], 0, &mut drawn)?;
+        *instructions |= drawn.instructions;
+        Ok(drawn.contours)
     }
 
     /// What decomposing glyph `gid` produces, by the point counts the glyphs state.
@@ -394,12 +394,12 @@ impl<'a> GlyfOutlines<'a> {
         Ok(cost)
     }
 
-    fn add(&self, gid: usize, m: [f64; 6], depth: usize, visits: &mut usize, out: &mut Vec<Contour>, instructions: &mut bool) -> Result<()> {
+    fn add(&self, gid: usize, m: [f64; 6], depth: usize, out: &mut Drawn) -> Result<()> {
         if depth > MAX_COMPONENT_DEPTH {
             return Err(TablesError::Invalid(format!("glyph {gid}: components nest deeper than {MAX_COMPONENT_DEPTH} (or form a cycle)")));
         }
-        *visits += 1;
-        if *visits > MAX_COMPONENT_VISITS {
+        out.visits += 1;
+        if out.visits > MAX_COMPONENT_VISITS {
             return Err(TablesError::TooLarge { what: "the components one glyph uses", limit: MAX_COMPONENT_VISITS });
         }
         if gid >= self.count {
@@ -415,34 +415,50 @@ impl<'a> GlyfOutlines<'a> {
         match glyph {
             Glyph::Simple(s) => {
                 if s.instruction_length() > 0 {
-                    *instructions = true;
+                    out.instructions = true;
                 }
                 let points: Vec<_> = s.points().collect();
+                let cubic = cubic_points(s.glyph_data(), points.len());
                 if points.len() > MAX_GLYPH_POINTS {
                     return Err(TablesError::TooLarge { what: "the points of one glyph", limit: MAX_GLYPH_POINTS });
                 }
+                out.points.extend(points.iter().map(|p| at(f64::from(p.x), f64::from(p.y))));
                 let mut start = 0usize;
                 for end in s.end_pts_of_contours() {
                     let end = usize::from(end.get());
                     let pts = points.get(start..=end).ok_or_else(|| TablesError::Invalid(format!("glyph {gid}: a contour ends past its points")))?;
-                    let pts: Vec<(P, bool)> = pts.iter().map(|p| (at(f64::from(p.x), f64::from(p.y)), p.on_curve)).collect();
-                    if let Some(c) = truetype_contour(&pts) {
-                        out.push(c);
+                    let kind = |i: usize, on: bool| {
+                        if on {
+                            PointKind::On
+                        } else if cubic.get(start + i).copied().unwrap_or(false) {
+                            PointKind::Cubic
+                        } else {
+                            PointKind::Quad
+                        }
+                    };
+                    let pts: Vec<(P, PointKind)> =
+                        pts.iter().enumerate().map(|(i, p)| (at(f64::from(p.x), f64::from(p.y)), kind(i, p.on_curve))).collect();
+                    if let Some(c) = truetype_contour(&pts).map_err(|m| TablesError::Invalid(format!("glyph {gid}: {m}")))? {
+                        out.contours.push(c);
                     }
                     start = end + 1;
                 }
-                if out.len() > MAX_CONTOURS {
+                if out.contours.len() > MAX_CONTOURS {
                     return Err(TablesError::TooLarge { what: "the contours of one glyph", limit: MAX_CONTOURS });
                 }
             }
             Glyph::Composite(c) => {
                 if c.instructions().is_some_and(|i| !i.is_empty()) {
-                    *instructions = true;
+                    out.instructions = true;
                 }
+                let own = out.points.len();
                 for comp in c.components() {
-                    let Anchor::Offset { x, y } = comp.anchor else {
-                        return Err(TablesError::Unsupported(format!("glyph {gid}: a component placed by point numbers")));
+                    // A component placed by point numbers is drawn without an offset, then moved.
+                    let (x, y, matched) = match comp.anchor {
+                        Anchor::Offset { x, y } => (x, y, None),
+                        Anchor::Point { base, component } => (0, 0, Some((usize::from(base), usize::from(component)))),
                     };
+                    let (contours, points) = (out.contours.len(), out.points.len());
                     let t = comp.transform;
                     let (a, b, cc, d) = (t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64());
                     let (dx, dy) = if comp.flags.contains(CompositeGlyphFlags::SCALED_COMPONENT_OFFSET) {
@@ -460,7 +476,14 @@ impl<'a> GlyfOutlines<'a> {
                         m[0] * inner[4] + m[2] * inner[5] + m[4],
                         m[1] * inner[4] + m[3] * inner[5] + m[5],
                     ];
-                    self.add(usize::from(comp.glyph.to_u16()), combined, depth + 1, visits, out, instructions)?;
+                    self.add(usize::from(comp.glyph.to_u16()), combined, depth + 1, out)?;
+                    if let Some((base, component)) = matched {
+                        out.join((own, base), (points, component), contours).ok_or_else(|| {
+                            TablesError::Invalid(format!(
+                                "glyph {gid}: a component is placed by points {base} and {component}, which are not both there"
+                            ))
+                        })?;
+                    }
                 }
             }
         }
@@ -468,40 +491,110 @@ impl<'a> GlyfOutlines<'a> {
     }
 }
 
+/// The outline of a glyph as its components are drawn, in the glyph's own coordinates.
+#[derive(Default)]
+struct Drawn {
+    contours: Vec<Contour>,
+    /// Every point, in the order the point numbers of a composite count them.
+    points: Vec<P>,
+    visits: usize,
+    instructions: bool,
+}
+
+impl Drawn {
+    /// Moves the component whose points start at `component.0` and whose contours start at
+    /// `contours` so that its point `component.1` lies on point `base.1` of the composite whose
+    /// points start at `base.0`. `None` when either point does not exist; the base point must
+    /// come before the component.
+    fn join(&mut self, base: (usize, usize), component: (usize, usize), contours: usize) -> Option<()> {
+        let to = *self.points.get(base.0..component.0)?.get(base.1)?;
+        let from = *self.points.get(component.0..)?.get(component.1)?;
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        self.points.iter_mut().skip(component.0).for_each(|p| *p = (p.0 + dx, p.1 + dy));
+        self.contours.iter_mut().skip(contours).for_each(|c| *c = c.translated(dx, dy));
+        Some(())
+    }
+}
+
+/// What a `glyf` point is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PointKind {
+    On,
+    Quad,
+    /// An off-curve point of a cubic curve (`glyf` version 1).
+    Cubic,
+}
+
+/// Which of a simple glyph's `count` points have the cubic flag, from the data after its
+/// instructions; empty when none has it.
+fn cubic_points(data: &[u8], count: usize) -> Vec<bool> {
+    const ON_CURVE: u8 = 0x01;
+    const REPEAT: u8 = 0x08;
+    const CUBIC: u8 = 0x80;
+    let mut out = Vec::with_capacity(count.min(data.len().saturating_mul(256)));
+    let mut any = false;
+    let mut bytes = data.iter();
+    while out.len() < count {
+        let Some(&flag) = bytes.next() else { return Vec::new() };
+        let repeats = if flag & REPEAT != 0 { bytes.next().map_or(0, |n| usize::from(*n)) } else { 0 };
+        let cubic = flag & (ON_CURVE | CUBIC) == CUBIC;
+        any |= cubic;
+        out.extend(std::iter::repeat_n(cubic, (repeats + 1).min(count - out.len())));
+    }
+    if any { out } else { Vec::new() }
+}
+
+/// The curves of a run of off-curve points that ends at `end`. Cubic points come in pairs, with
+/// an implied on-curve point between two pairs.
+fn curves_of(offs: &[(P, PointKind)], end: P, segs: &mut Vec<Seg>) -> std::result::Result<(), &'static str> {
+    if offs.iter().all(|o| o.1 == PointKind::Quad) {
+        segs.push(Seg::Quad(offs.iter().map(|o| o.0).collect(), end));
+        return Ok(());
+    }
+    let (pairs, []) = offs.as_chunks::<2>() else { return Err("a cubic curve has an odd number of off-curve points") };
+    for (i, [(c1, k1), (c2, k2)]) in pairs.iter().enumerate() {
+        if *k1 != PointKind::Cubic || *k2 != PointKind::Cubic {
+            return Err("a curve mixes quadratic and cubic off-curve points");
+        }
+        let to = pairs.get(i + 1).map_or(end, |[(next, _), _]| ((c2.0 + next.0) / 2.0, (c2.1 + next.1) / 2.0));
+        segs.push(Seg::Cubic(*c1, *c2, to));
+    }
+    Ok(())
+}
+
 /// A TrueType contour from its points: implied on-curve points between off-curve ones, a
 /// contour of off-curve points only starting at the midpoint of its last and first points.
-fn truetype_contour(pts: &[(P, bool)]) -> Option<Contour> {
+/// `None` for a contour that draws nothing.
+fn truetype_contour(pts: &[(P, PointKind)]) -> std::result::Result<Option<Contour>, &'static str> {
     let mid = |a: P, b: P| ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-    let first_on = pts.iter().position(|p| p.1);
-    let (start, order): (P, Vec<(P, bool)>) = match first_on {
-        Some(k) => {
-            let rotated: Vec<(P, bool)> = pts.iter().skip(k + 1).chain(pts.iter().take(k)).copied().collect();
-            (pts.get(k)?.0, rotated)
-        }
-        None => {
-            let (last, first) = (pts.last()?.0, pts.first()?.0);
-            (mid(last, first), pts.to_vec())
-        }
+    let (Some(first), Some(last)) = (pts.first(), pts.last()) else { return Ok(None) };
+    let first_on = pts.iter().enumerate().find(|(_, p)| p.1 == PointKind::On);
+    let (start, order): (P, Vec<(P, PointKind)>) = match first_on {
+        Some((k, on)) => (on.0, pts.iter().skip(k + 1).chain(pts.iter().take(k)).copied().collect()),
+        None => (mid(last.0, first.0), pts.to_vec()),
     };
     let mut segs = Vec::new();
-    let mut offs: Vec<P> = Vec::new();
-    for (p, on) in order {
-        if on {
-            segs.push(if offs.is_empty() { Seg::Line(p) } else { Seg::Quad(std::mem::take(&mut offs), p) });
+    let mut offs: Vec<(P, PointKind)> = Vec::new();
+    for (p, kind) in order {
+        if kind != PointKind::On {
+            offs.push((p, kind));
+        } else if offs.is_empty() {
+            segs.push(Seg::Line(p));
         } else {
-            offs.push(p);
+            curves_of(&offs, p, &mut segs)?;
+            offs.clear();
         }
     }
     if !offs.is_empty() {
-        segs.push(Seg::Quad(offs, start));
+        curves_of(&offs, start, &mut segs)?;
     } else if segs.last().map(Seg::end) != Some(start) {
         segs.push(Seg::Line(start));
     }
     // A one-point contour draws nothing.
     if segs.iter().all(|s| matches!(s, Seg::Line(p) if *p == start)) {
-        return None;
+        return Ok(None);
     }
-    Some(Contour { start, segs })
+    Ok(Some(Contour { start, segs }))
 }
 
 /// Cubic curves as quadratic splines within `max_error` font units (fontTools' cu2qu).
@@ -812,6 +905,33 @@ mod tests {
         let curved = Contour { start: (0.0, 0.0), segs: vec![Seg::Line((100.0, 0.0)), Seg::Cubic((100.0, 50.0), (50.0, 100.0), (0.0, 0.0))] };
         let r = curved.reversed();
         assert_eq!(r.segs, vec![Seg::Cubic((50.0, 100.0), (100.0, 50.0), (100.0, 0.0)), Seg::Line((0.0, 0.0))]);
+    }
+
+    /// `glyf` version 1: cubic off-curve points in pairs, an on-curve point implied between two
+    /// pairs, a contour that starts on a curve.
+    #[test]
+    fn cubic_glyf_points_stay_cubic() {
+        use PointKind::{Cubic, On, Quad};
+        let pts = [
+            ((0.0, 0.0), On),
+            ((0.0, 50.0), Cubic),
+            ((20.0, 100.0), Cubic),
+            ((80.0, 100.0), Cubic),
+            ((100.0, 50.0), Cubic),
+            ((100.0, 0.0), On),
+            ((50.0, -20.0), Quad),
+        ];
+        let c = truetype_contour(&pts).unwrap().unwrap();
+        let want = vec![
+            Seg::Cubic((0.0, 50.0), (20.0, 100.0), (50.0, 100.0)),
+            Seg::Cubic((80.0, 100.0), (100.0, 50.0), (100.0, 0.0)),
+            Seg::Quad(vec![(50.0, -20.0)], (0.0, 0.0)),
+        ];
+        assert_eq!((c.start, c.segs), ((0.0, 0.0), want));
+        assert!(truetype_contour(&[pts[0], pts[1], pts[5]]).is_err(), "one cubic point alone");
+        // Flags: on-curve, a cubic point repeated once more, on-curve; then a font without any.
+        assert_eq!(cubic_points(&[0x01, 0x88, 1, 0x01], 4), [false, true, true, false]);
+        assert!(cubic_points(&[0x01, 0x08, 1, 0x01], 4).is_empty());
     }
 
     #[test]

@@ -62,7 +62,7 @@ fn point_numbers(b: &[u8], mut at: usize, all: usize) -> Result<(usize, usize)> 
 }
 
 /// Reads `count` packed deltas at `at`; gives them and where they end.
-pub(super) fn read_deltas(b: &[u8], mut at: usize, count: usize) -> Result<(Vec<i32>, usize)> {
+pub(crate) fn read_deltas(b: &[u8], mut at: usize, count: usize) -> Result<(Vec<i32>, usize)> {
     let mut out = Vec::with_capacity(count.min(b.len().saturating_mul(64)));
     while out.len() < count {
         let control = *b.get(at).ok_or_else(cut)?;
@@ -105,7 +105,7 @@ pub(super) fn read_deltas(b: &[u8], mut at: usize, count: usize) -> Result<(Vec<
 }
 
 /// Packs deltas as runs of zeros, bytes and words; a delta outside ±32,767 is refused.
-pub(super) fn pack_deltas(values: &[i32], out: &mut Vec<u8>) -> Result<()> {
+pub(crate) fn pack_deltas(values: &[i32], out: &mut Vec<u8>) -> Result<()> {
     let mut i = 0;
     while let Some(&v) = values.get(i) {
         if v.unsigned_abs() > 32_767 {

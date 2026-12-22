@@ -179,6 +179,8 @@ fn node_commands_in_all_masters_keep_the_layers_compatible_in_one_undo_step() {
     for (id, params) in [
         ("edit.deleteInAllMasters", json!({"points": [[1, 1]]})),
         ("path.deleteAndBreakInAllMasters", json!({"points": [[1, 1]]})),
+        ("path.deleteAndBreakInAllMasters", json!({"points": [[0, 1]]})),
+        ("path.openCornerInAllMasters", json!({"points": [[0, 2]]})),
         ("path.toggleNodeTypeInAllMasters", json!({"points": [[1, 1]]})),
         ("path.convertSegmentToCurveInAllMasters", json!({"segments": [[1, 1]]})),
         ("path.insertNodeInAllMasters", json!({"segment": [0, 3], "t": 0.25})),
@@ -192,6 +194,10 @@ fn node_commands_in_all_masters_keep_the_layers_compatible_in_one_undo_step() {
     let mut s = session();
     in_all_masters(&mut s, "path.cutWithLineInAllMasters", json!({"from": [-20, 550], "to": [120, 550]}));
     assert_eq!(all_kinds(&s, "black").len(), 3, "the box is in two");
+
+    let mut s = session();
+    in_all_masters(&mut s, "path.deleteAndBreakInAllMasters", json!({"points": [[0, 1]]}));
+    assert_eq!(all_kinds(&s, "black")[0], (false, vec![NodeKind::Line; 2]), "the handle's curve is gone, the line stays");
 
     let mut s = session();
     let opened = in_all_masters(&mut s, "path.openCornerInAllMasters", json!({"points": [[1, 1]]}));

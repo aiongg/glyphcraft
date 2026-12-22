@@ -441,10 +441,11 @@ pub fn plan_master(font: &Font, master_id: &str, switches: &Switches) -> ExportP
 
     if switches.export_sbix || switches.cbdt {
         let strikes = strike::strikes(font, master_id);
+        // Reported also when they leave no strike at all, and so no table.
+        plan.problems.extend(strike::strike_problems(font, master_id));
         if !strikes.is_empty() {
             if switches.export_sbix {
                 plan.sbix = Some(SbixPlan { strikes: strikes.clone() });
-                plan.problems.extend(strike::strike_problems(font, master_id));
             }
             if switches.cbdt {
                 plan.cbdt = Some(CbdtPlan { strikes });
@@ -786,6 +787,22 @@ mod tests {
         ]);
         assert_eq!(colr.glyphs[1].paint, want);
         assert!(plan.cpal.unwrap().palettes.is_empty(), "the master colours are added by the CPAL writer");
+    }
+
+    #[test]
+    fn icolor_layers_that_leave_no_strike_are_still_reported() {
+        let mut f = Font::new("No Images");
+        let mut l = Layer::new("m01", 600.0);
+        l.id = "a64".into();
+        l.info.attrs = with_kind(&LayerAttrs::default(), Some(ColorLayerKind::IColor(64)));
+        f.glyph_mut("A").unwrap().layers.push(l);
+        for switches in [Switches::default(), Switches { export_sbix: false, cbdt: true, ..Switches::default() }] {
+            let plan = plan_master(&f, "m01", &switches);
+            assert!(plan.tables().is_empty());
+            assert!(matches!(plan.problems.as_slice(), [p] if p.message.contains("has no image")), "{:?}", plan.problems);
+        }
+        let off = Switches { export_sbix: false, ..Switches::default() };
+        assert!(plan_master(&f, "m01", &off).problems.is_empty(), "no bitmap table was asked for");
     }
 
     #[test]

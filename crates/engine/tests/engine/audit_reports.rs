@@ -250,3 +250,69 @@ fn comparefamily_reports_on_oswald() {
     let set = |id: u64| gsub["lookupSets"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["lookups"].clone();
     assert_eq!((set(3), set(12)), (json!([1, 2, 8, 10, 12]), json!([1, 2, 8, 10, 12, 12])));
 }
+
+#[test]
+fn the_audit_reports_glyphs_the_feature_code_names_and_the_font_lacks() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "# nope\nsub A nope by B;\nsub nope by C;"}));
+    let doc = run(&mut s, "audit.run", json!({"checks": ["check.layout.undefinedGlyphInFeatures"]}));
+    let results = doc["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "once for each name and entry: {doc}");
+    assert_eq!(results[0]["location"]["feature"], "liga", "{doc}");
+    let message = results[0]["message"].as_str().unwrap();
+    assert!(message.contains("Line 2") && message.contains("'nope'"), "{message}");
+}
+
+#[test]
+fn audit_export_counts_ignored_and_stale_results_as_the_document_does() {
+    let dir = scratch("counts");
+    let mut s = Session::new();
+    let row = |id: &str, severity: &str, ignored: bool, stale: bool| json!({"id": id, "check": "check.names.copyright", "severity": severity, "message": "No copyright.", "location": {}, "ignored": ignored, "stale": stale});
+    let doc = json!({
+        "summary": {"fail": 1, "warn": 1, "info": 0, "ignored": 1, "stale": 2},
+        "results": [row("r1", "fail", true, false), row("r2", "fail", false, true), row("r3", "warn", false, true)],
+    });
+    let path = dir.join("fails.json");
+    run(&mut s, "audit.export", json!({"path": path, "results": doc, "minSeverity": "fail"}));
+    let written: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(written["results"].as_array().unwrap().len(), 2);
+    assert_eq!(written["summary"], json!({"fail": 1, "warn": 0, "info": 0, "ignored": 1, "stale": 1}));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_report_never_replaces_the_file_it_reports_on() {
+    let dir = scratch("input");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    let (ttf, source) = (dir.join("Font.ttf"), dir.join("Font.glyphs"));
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
+    run(&mut s, "file.saveAs", json!({"path": source}));
+    let before = (std::fs::read(&ttf).unwrap(), std::fs::read(&source).unwrap());
+    run(&mut s, "audit.run", json!({"checks": ["check.outlines.openPath"]}));
+    run(&mut s, "audit.run", json!({"target": ttf, "checks": ["check.outlines.openPath"]}));
+    for (command, p) in [
+        ("audit.export", json!({"path": ttf, "target": ttf})),
+        ("audit.export", json!({"path": source})),
+        ("audit.interpolationReport", json!({"pdf": source})),
+        ("audit.interpolationReport", json!({"pdf": dir.join("same"), "html": dir.join("same")})),
+    ] {
+        assert!(s.execute(command, &p).is_err(), "{command} {p}");
+    }
+    assert!((std::fs::read(&ttf).unwrap(), std::fs::read(&source).unwrap()) == before, "the inputs are as they were");
+    assert!(!dir.join("same").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file too large to be a font is passed over like any other file that is not one.
+#[test]
+fn a_large_file_that_is_not_a_font_is_passed_over() {
+    let dir = scratch("large");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "file.exportStatic", json!({"destination": dir.join("Font.ttf"), "timestamp": 0}));
+    std::fs::File::create(dir.join("video.mov")).unwrap().set_len(glyphcraft_tables::limits::MAX_SFNT as u64 + 1).unwrap();
+    let r = run(&mut s, "audit.report.menuNames", json!({"directory": dir}));
+    assert!(r.get("skipped").is_none(), "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -1,6 +1,10 @@
 use super::*;
 use glyphcraft_model::{Orientation, Transform};
 
+mod as_read;
+mod other_version;
+mod package_files;
+
 const V3: &str = "{
 .appVersion = \"3343\";
 .formatVersion = 3;
@@ -940,13 +944,14 @@ fn labels_that_would_not_write_back_stay_as_written() {
     let font = read(&text).unwrap();
     assert_eq!(font.features.features[0].labels[0].value, "Alternate\nA");
     assert_eq!(write(&font).unwrap(), text);
-    for text in [
-        v3_labels().replace("language = DEU;\n", "language = \"DEU\";\n"),
-        v3_labels().replace(
-            "labels = (\n{\nlanguage = dflt;\nvalue = \"Alternate A\";\n},\n{\nlanguage = DEU;\nvalue = \"Anderes A\";\n}\n);",
-            "labels = (\n);",
-        ),
-    ] {
+    let text = v3_labels().replace("language = DEU;\n", "language = \"DEU\";\n");
+    let font = read(&text).unwrap();
+    assert_eq!(font.features.features[0].labels[1].language, "DEU");
+    assert_eq!(write(&font).unwrap(), text);
+    for text in [v3_labels().replace(
+        "labels = (\n{\nlanguage = dflt;\nvalue = \"Alternate A\";\n},\n{\nlanguage = DEU;\nvalue = \"Anderes A\";\n}\n);",
+        "labels = (\n);",
+    )] {
         let font = read(&text).unwrap();
         assert!(font.features.features[0].labels.is_empty(), "{text}");
         assert!(font.features.features[0].extra.get(Family::Glyphs, "labels").is_some());
@@ -1487,5 +1492,82 @@ fn hostile_values_inside_a_source_are_errors_or_read() {
             let a = font.glyph("A").unwrap();
             assert!(a.layers.iter().all(|l| l.width.is_finite()), "{number}");
         }
+    }
+}
+
+#[test]
+fn path_data_without_a_key_is_named_until_a_version_holds_it() {
+    use glyphcraft_model::{Background, Component, Family, Font, Path, Shape};
+    use glyphcraft_plist::Value;
+    let text = |s: &str| Value::String(glyphcraft_plist::Str::new(s));
+    let mut font = Font::new("Paths");
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let l = a.layers.get_mut(0).unwrap();
+        let mut capped = Path::rect(0.0, 0.0, 100.0, 100.0);
+        capped.info.attrs.extra.insert(Family::Native, "lineCapAxis", text("x"));
+        capped.extra.insert(Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME, text("bowl"));
+        let mut mask = Path::rect(50.0, 0.0, 150.0, 100.0);
+        mask.info.attrs.mask = Some(2);
+        mask.info.attrs.extra.insert(Family::Native, "maskMode", text("intersect"));
+        mask.extra.insert(Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME, text("cut"));
+        let mut part = Component::new("B", 0.0, 0.0);
+        part.info.attrs.mask = Some(2);
+        part.info.attrs.extra.insert(Family::Native, "maskMode", text("intersect"));
+        let mut behind = Path::rect(0.0, 0.0, 10.0, 10.0);
+        behind.extra.insert(Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME, text("old"));
+        l.shapes = vec![Shape::Path(capped), Shape::Path(mask), Shape::Component(part)];
+        l.info.background = Some(Background { shapes: vec![Shape::Path(behind)], ..Default::default() });
+    }
+    for (version, intersecting) in [
+        (2, Some("intersecting masks, left out with the other drawing attributes (2)")),
+        (3, Some("intersecting masks, which read back as subtracting masks (2)")),
+        (4, None),
+    ] {
+        font.source.glyphs_version = Some(version);
+        let lost = info_losses(&font);
+        assert!(lost.iter().any(|l| l == "the forced axes of axis-aligned caps (1)"), "{version}: {lost:?}");
+        assert!(lost.iter().any(|l| l == "contour names (3)"), "{version}: {lost:?}");
+        assert_eq!(lost.iter().find(|l| l.starts_with("intersecting masks")).map(String::as_str), intersecting, "{version}");
+    }
+}
+
+#[test]
+fn a_mask_does_the_same_in_the_version_written() {
+    use glyphcraft_model::{Family, Font, Path, Shape};
+    let modes = |font: &Font| -> Vec<(Option<u8>, bool)> {
+        font.glyph("A").unwrap().layers[0]
+            .shapes
+            .iter()
+            .map(|s| match s {
+                Shape::Path(p) => (p.info.attrs.mask, p.info.attrs.extra.get(Family::Native, "maskMode").is_some()),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let mut font = Font::new("Masks");
+    {
+        let mut a = font.glyph_mut("A").unwrap();
+        let shapes = [Some(2), Some(1), None].map(|mask| {
+            let mut p = Path::rect(0.0, 0.0, 10.0, 10.0);
+            p.info.attrs.mask = mask;
+            Shape::Path(p)
+        });
+        a.layers.get_mut(0).unwrap().shapes = shapes.to_vec();
+    }
+    let mut down = font.clone();
+    keep_mask_modes(&mut down, 4, 3);
+    assert_eq!(modes(&down), [(Some(2), true), (Some(1), false), (None, false)]);
+    // Back up, value 2 says it; the entry stays beside it.
+    keep_mask_modes(&mut down, 3, 4);
+    assert_eq!(modes(&down), [(Some(2), true), (Some(1), false), (None, false)]);
+    // Value 2 before version 4 subtracts.
+    let mut up = font.clone();
+    keep_mask_modes(&mut up, 3, 4);
+    assert_eq!(modes(&up), [(Some(1), false), (Some(1), false), (None, false)]);
+    for version in [3, 4] {
+        let mut same = font.clone();
+        keep_mask_modes(&mut same, version, version);
+        assert_eq!(modes(&same), modes(&font), "{version}");
     }
 }

@@ -12,7 +12,7 @@
 
 use glyphcraft_model::axes::{number_value, whole};
 use glyphcraft_model::plist::{Array, Dict, Str, Value};
-use glyphcraft_model::{Font, Instance, Param, Params};
+use glyphcraft_model::{Font, Instance, Master, Param, Params};
 
 use crate::{InterpError, MAX_AXES, MAX_MAPPING_POINTS, MAX_SOURCES, MAX_VIRTUAL_MASTERS};
 
@@ -238,8 +238,8 @@ pub fn set_virtual_masters(params: &Params, entries: &[VirtualMasterEntry]) -> R
     Ok(out)
 }
 
-/// The names of the masters a variable font setting disables. The value is a list of names, or
-/// one text of names separated by commas.
+/// The names or ids of the masters a variable font setting disables, as written ([`names_master`]
+/// matches them). The value is a list of them, or one text of them separated by commas.
 pub fn disabled_masters(setting: &Instance) -> Vec<String> {
     let Some(value) = setting.params.get(DISABLE_MASTERS) else { return Vec::new() };
     let names: Vec<&str> = match value {
@@ -248,6 +248,12 @@ pub fn disabled_masters(setting: &Instance) -> Vec<String> {
         _ => Vec::new(),
     };
     names.into_iter().map(str::trim).filter(|n| !n.is_empty()).take(MAX_SOURCES).map(str::to_string).collect()
+}
+
+/// Whether `entry` of a Disable Masters list means `master`: its name or its id. Masters that
+/// share a name are all meant by it; an id means one.
+pub fn names_master(entry: &str, master: &Master) -> bool {
+    master.name == entry || master.id == entry
 }
 
 /// `params` (a variable font setting's) with Disable Masters set to `names` (removed when empty).

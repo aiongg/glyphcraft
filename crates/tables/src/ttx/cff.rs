@@ -19,11 +19,11 @@
 //!   ends the charstring; operands after the last operator are written on the closing line.
 //! - The CFF2 variation store, with its region list and VarData.
 //!
-//! Known differences, all on fonts the format does not allow: a charstring's operand stack is
-//! limited to 513 values and subroutine nesting to [`crate::limits::MAX_SUBR_NESTING`] levels
-//! (fontTools only stops at Python's recursion limit), and the work of decompiling one table
-//! is bounded; the expert charsets (predefined charsets 1 and 2) and the reserved DICT operand
-//! byte 255 are errors; a blended Private DICT value without a variation store is an error
+//! Known differences, all on fonts the format does not allow: the operand stack of a charstring or
+//! DICT is limited to 513 values and subroutine nesting to [`crate::limits::MAX_SUBR_NESTING`]
+//! levels (fontTools only stops at Python's recursion limit), and the work of decompiling one table
+//! is bounded; a glyph name longer than [`crate::limits::MAX_GLYPH_NAME`] bytes and the reserved
+//! DICT operand byte 255 are errors; a blended Private DICT value without a variation store is an error
 //! (fontTools drops the Private DICT and the charstrings).
 
 mod charstring;
@@ -36,11 +36,12 @@ use std::rc::Rc;
 
 use read_fonts::ps::string::STANDARD_STRINGS;
 
+use crate::limits::{MAX_CFF2_STACK, MAX_GLYPHS, MAX_LAYOUT_ITEMS};
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
 use super::core::Rd;
-use super::{XmlWriter, escape_into, py_float, unique_names};
+use super::{XmlWriter, escape_into, expert_charset, glyph_name_fits, py_float, unique_names};
 use charstring::{Budget, Env, Program, SubrSet};
 use varstore::VarStore;
 
@@ -126,8 +127,8 @@ impl It {
 enum Value {
     Number(It),
     Array(Vec<It>),
-    Sid(String),
-    Ros(String, String, It),
+    Sid(Rc<str>),
+    Ros(Rc<str>, Rc<str>, It),
     Pair(It, It),
 }
 
@@ -317,20 +318,21 @@ impl Dict {
     }
 }
 
-/// The String INDEX: SIDs past the 391 standard strings.
+/// The String INDEX: SIDs past the 391 standard strings. Shared, as every font dict can name the
+/// longest one.
 struct Strings {
-    custom: Vec<String>,
+    custom: Vec<Rc<str>>,
 }
 
 impl Strings {
-    fn get(&self, sid: i64) -> Result<String> {
+    fn get(&self, sid: i64) -> Result<Rc<str>> {
         let standard = STANDARD_STRINGS.len() as i64;
         if sid < standard {
             // A negative SID counts from the end of the standard strings, as a Python list
             // index does.
             let at = if sid < 0 { sid.checked_add(standard) } else { Some(sid) };
             let s = at.and_then(|i| usize::try_from(i).ok()).and_then(|i| STANDARD_STRINGS.get(i));
-            return s.map(|s| (*s).to_string()).ok_or_else(|| bad("a string id is out of range"));
+            return s.map(|s| Rc::from(*s)).ok_or_else(|| bad("a string id is out of range"));
         }
         let at = usize::try_from(sid - standard).map_err(|_| bad("a string id is out of range"))?;
         self.custom.get(at).cloned().ok_or_else(|| bad("a string id is out of range"))
@@ -344,6 +346,9 @@ fn decode_dict(data: &[u8], ops: &[(u16, &'static str, Arg)], strings: Option<&S
     let mut i = 0usize;
     let byte = |at: usize| data.get(at).copied().map(i64::from).ok_or_else(|| bad("a DICT is cut short"));
     while let Some(&b0) = data.get(i) {
+        if stack.len() > MAX_CFF2_STACK {
+            return Err(bad("a DICT operator has too many operands"));
+        }
         i += 1;
         match b0 {
             28 => {
@@ -467,7 +472,7 @@ fn arg_number(stack: &mut Vec<It>) -> Result<It> {
     }
 }
 
-fn arg_sid(stack: &mut Vec<It>, strings: Option<&Strings>) -> Result<String> {
+fn arg_sid(stack: &mut Vec<It>, strings: Option<&Strings>) -> Result<Rc<str>> {
     let sid = stack.pop().ok_or_else(|| bad("a DICT operator has too few operands"))?;
     let sid = sid.int().ok_or_else(|| bad("a string id is not an integer"))?;
     strings.ok_or_else(|| bad("a CFF2 DICT holds a string"))?.get(sid)
@@ -604,6 +609,10 @@ struct FontDict<'a> {
     private: Option<Private<'a>>,
 }
 
+/// Most bytes the Private DICTs of a table's font dicts may take together, one that several font
+/// dicts share counted each time. A Private DICT takes a few hundred.
+const MAX_PRIVATE_BYTES: usize = 16 << 20;
+
 /// The glyph names the charstrings are keyed by, or `None` where fontTools finds no charset
 /// and leaves the charstrings out.
 type Charset = Option<Vec<String>>;
@@ -659,7 +668,7 @@ fn read_cff<'a>(data: &'a [u8], font: &SfntFont, w: &mut XmlWriter, cff2: bool) 
         let strings_index = read_index(data, tops.end, false)?;
         let mut custom = Vec::with_capacity(strings_index.count);
         for i in 0..strings_index.count {
-            custom.push(strings_index.item(data, i)?.iter().map(|&b| char::from(b)).collect());
+            custom.push(strings_index.item(data, i)?.iter().map(|&b| char::from(b)).collect::<String>().into());
         }
         let top = tops.item(data, 0)?;
         (name, top, Some(Strings { custom }), strings_index.end)
@@ -678,6 +687,10 @@ fn read_cff<'a>(data: &'a [u8], font: &SfntFont, w: &mut XmlWriter, cff2: bool) 
     };
     let charstrings = offset("CharStrings")?.map(|at| read_index(data, at, cff2)).transpose()?;
     let num_glyphs = charstrings.map(|c| c.count);
+    // CFF2 counts its charstrings in 32 bits, and empty ones take no data.
+    if num_glyphs.is_some_and(|n| n > MAX_GLYPHS) {
+        return Err(TablesError::TooLarge { what: "the charstrings of a CFF table", limit: MAX_GLYPHS });
+    }
 
     let vstore = match offset("VarStore")? {
         Some(at) => Some(varstore::read(data, at)?),
@@ -687,10 +700,20 @@ fn read_cff<'a>(data: &'a [u8], font: &SfntFont, w: &mut XmlWriter, cff2: bool) 
         Some(at) => {
             let index = read_index(data, at, cff2)?;
             let mut fds = Vec::new();
+            let mut dict_bytes = 0usize;
             for i in 0..index.count {
                 let dict = decode_dict(index.item(data, i)?, TOP_OPS, strings.as_ref(), None)?;
                 let private = match dict.get("Private") {
-                    Some(v) => Some(read_private(data, v, vstore.as_ref(), cff2)?),
+                    Some(v) => {
+                        // Many font dicts can share one Private DICT; each takes a decoded copy.
+                        if let Value::Pair(size, _) = v {
+                            dict_bytes = dict_bytes.saturating_add(size.int().and_then(|n| usize::try_from(n).ok()).unwrap_or(0));
+                        }
+                        if dict_bytes > MAX_PRIVATE_BYTES {
+                            return Err(TablesError::TooLarge { what: "the Private DICTs of a CFF table", limit: MAX_PRIVATE_BYTES });
+                        }
+                        Some(read_private(data, v, vstore.as_ref(), cff2)?)
+                    }
                     None => None,
                 };
                 fds.push(FontDict { dict, private });
@@ -762,9 +785,15 @@ fn read_fd_select(data: &[u8], at: usize, num_glyphs: usize) -> Result<(u8, Vec<
             fds = vec![None; num_glyphs];
             let ranges = if format == 3 { usize::from(r.u16()?) } else { r.u32()? as usize };
             let mut prev: Option<(usize, usize)> = None;
+            // Ranges that go back over glyphs already given a font dict count again.
+            let mut filled = 0usize;
             for _ in 0..ranges {
                 let first = glyph_id(&mut r, format)?;
                 if let Some((start, fd)) = prev {
+                    filled = filled.saturating_add(first.saturating_sub(start));
+                    if filled > MAX_LAYOUT_ITEMS {
+                        return Err(TablesError::TooLarge { what: "the glyphs of an FDSelect", limit: MAX_LAYOUT_ITEMS });
+                    }
                     fill(&mut fds, start, first, fd)?;
                 }
                 let fd = if format == 3 { usize::from(r.u8()?) } else { usize::from(r.u16()?) };
@@ -808,11 +837,22 @@ fn read_charset(data: &[u8], top: &Dict, strings: Option<&Strings>, num_glyphs: 
             let names = STANDARD_STRINGS.iter().take(229.min(num_glyphs)).map(|s| (*s).to_string()).collect();
             return Ok(Some(names));
         }
-        Num::Int(1 | 2) => return Err(TablesError::Unsupported("the predefined expert charsets of CFF".into())),
+        Num::Int(v @ (1 | 2)) => {
+            let strings = strings.ok_or_else(|| bad("no String INDEX"))?;
+            let names = expert_charset(*v == 2).take(num_glyphs).map(|sid| strings.get(sid as i64).map(|s| s.to_string()));
+            return Ok(Some(names.collect::<Result<_>>()?));
+        }
         _ => return Err(bad("the charset offset is not valid")),
     };
     let strings = strings.ok_or_else(|| bad("no String INDEX"))?;
-    let name_of = |id: usize| -> Result<String> { if is_cid { Ok(format!("cid{id:05}")) } else { strings.get(id as i64) } };
+    let name_of = |id: usize| -> Result<String> {
+        if is_cid {
+            return Ok(format!("cid{id:05}"));
+        }
+        let name = strings.get(id as i64)?;
+        glyph_name_fits(name.len())?;
+        Ok(name.to_string())
+    };
     let mut r = Rd::at(data, offset);
     let format = r.u8()?;
     let mut names = vec![".notdef".to_string()];
@@ -979,7 +1019,7 @@ fn write_value(w: &mut XmlWriter, name: &str, value: &Value) -> Result<()> {
             w.simple(name, &[("value", &text)]);
         }
         Value::Sid(s) => {
-            let s = if name == "Notice" || name == "Copyright" { collapse_breaks(s) } else { s.clone() };
+            let s: Rc<str> = if name == "Notice" || name == "Copyright" { collapse_breaks(s).into() } else { Rc::clone(s) };
             w.simple(name, &[("value", &s)]);
         }
         Value::Ros(registry, order, supplement) => {
@@ -1044,8 +1084,10 @@ fn write_encoding(cff: &Cff, w: &mut XmlWriter) -> Result<()> {
     let Some(charset) = &cff.charset else { return Ok(()) };
     let mut r = Rd::at(cff.data, offset);
     let format = r.u8()?;
-    let mut codes: Vec<Option<String>> = vec![None; 256];
-    let glyph = |gid: usize| charset.get(gid).cloned().ok_or_else(|| bad("the encoding names a glyph past the charset"));
+    let mut codes: Vec<Option<Rc<str>>> = vec![None; 256];
+    let glyph = |gid: usize| -> Result<Rc<str>> {
+        charset.get(gid).map(|n| Rc::from(n.as_str())).ok_or_else(|| bad("the encoding names a glyph past the charset"))
+    };
     match format & 0x7F {
         0 => {
             let n = usize::from(r.u8()?);
@@ -1086,7 +1128,7 @@ fn write_encoding(cff: &Cff, w: &mut XmlWriter) -> Result<()> {
     w.open("Encoding", &[]);
     for (code, name) in codes.iter().enumerate() {
         if let Some(name) = name
-            && name != ".notdef"
+            && &**name != ".notdef"
         {
             w.simple("map", &[("code", &format!("0x{code:x}")), ("name", name)]);
         }

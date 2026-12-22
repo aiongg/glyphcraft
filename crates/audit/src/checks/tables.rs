@@ -11,6 +11,7 @@
 //! written here. See `NOTICE`. Each check's row in `spec/inventory/21-qa-checks.toml` says where
 //! this port departs from its sources.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Point, Rect};
@@ -30,6 +31,7 @@ use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 
+use crate::budget::charstring_units;
 use crate::data::{code_pages, tags, unicode_ranges, vendors};
 use crate::profile::ProjectValue;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, Threshold, num};
@@ -40,6 +42,8 @@ const OTTO: u32 = 0x4F54_544F;
 const TRUETYPE: u32 = 0x0001_0000;
 /// Most cmap mappings one check reads: one per Unicode code point.
 const MAX_CMAP_MAPPINGS: usize = 0x11_0000;
+/// Mappings the format 12 check reads over all cmap subtables of one font.
+const MAX_CMAP_WORK: usize = 3 * MAX_CMAP_MAPPINGS;
 /// Most cmap encoding records read.
 const MAX_CMAP_RECORDS: usize = 256;
 /// Most script, language-system and feature records walked in one layout table.
@@ -54,6 +58,8 @@ const MAX_CALL_DEPTH: usize = 10;
 const MAX_CHARSTRING_STACK: usize = 513;
 /// Charstring bytes interpreted over all glyphs of one font before the CFF scans give up.
 const MAX_CHARSTRING_OPS: usize = 20_000_000;
+/// Charstring operations counted over all glyphs of one font to know what drawing each takes.
+const MAX_COUNTED_OPS: usize = 100_000_000;
 /// Item variation data entries read for CFF2 `blend` operand counts.
 const MAX_VARIATION_DATA: usize = 1_024;
 /// Longest charstring old interpreters accept (comparefamily test 18).
@@ -66,12 +72,16 @@ const MAX_COORDINATE: f64 = 32_766.0;
 const MAX_COMPONENT_DEPTH: usize = 32;
 /// STAT axis values read.
 const MAX_AXIS_VALUES: usize = 65_535;
+/// Axis references of format 4 STAT axis values read, over all values.
+const MAX_STAT_REFERENCES: usize = 1_000_000;
+/// BASE coordinates read over all scripts of both axes.
+const MAX_BASE_COORDS: usize = 1_000_000;
 /// Code points one message lists.
 const MAX_LISTED: usize = 20;
 /// A font with more code points than this in the CJK blocks is a CJK font (FontBakery's rule).
 const CJK_MIN_CODE_POINTS: usize = 150;
-/// Bytes of a meta entry shown in a message.
-const MAX_META_TEXT: usize = 200;
+/// Bytes of a meta entry or CFF string shown in a message.
+const MAX_SHOWN_BYTES: usize = 200;
 
 /// The CJK blocks FontBakery counts (its `CJK_UNICODE_RANGES`).
 const CJK_RANGES: &[(u32, u32)] = &[
@@ -140,6 +150,12 @@ fn text(tag: [u8; 4]) -> String {
     tags::tag_text(tag)
 }
 
+/// Font data as a message shows it: at most [`MAX_SHOWN_BYTES`] of it.
+pub(crate) fn shown_text(raw: &[u8]) -> String {
+    let shown = String::from_utf8_lossy(raw.get(..MAX_SHOWN_BYTES).unwrap_or(raw)).into_owned();
+    if raw.len() > MAX_SHOWN_BYTES { format!("{shown}…") } else { shown }
+}
+
 /// The location of a table.
 fn table_at(tag: [u8; 4]) -> Location {
     Location { table: Some(text(tag)), ..Location::default() }
@@ -157,22 +173,25 @@ pub(crate) fn field(ctx: &BinaryCtx<'_>, table: &str, name: &str) -> Location {
     }
 }
 
-/// Names glyphs for findings: the source glyph, else the font's own name for it.
+/// Names glyphs for findings: the source glyph, else the font's own name for it. The font's names
+/// are read in one pass when the first is needed: looking one up by glyph id walks every `post`
+/// string before it.
 struct Namer<'a> {
     ctx: &'a BinaryCtx<'a>,
-    names: skrifa::GlyphNames<'a>,
+    names: OnceCell<Vec<String>>,
 }
 
 impl<'a> Namer<'a> {
     fn new(ctx: &'a BinaryCtx<'a>) -> Self {
-        Self { ctx, names: ctx.font.glyph_names() }
+        Self { ctx, names: OnceCell::new() }
     }
 
     fn name(&self, gid: u32) -> String {
         if let Some(name) = self.ctx.source.and_then(|s| s.glyph(gid)) {
             return name.to_string();
         }
-        self.names.get(GlyphId::new(gid)).map(|n| n.as_str().to_string()).unwrap_or_else(|| format!("glyph {gid}"))
+        let names = self.names.get_or_init(|| self.ctx.font.glyph_names().iter().map(|(_, n)| n.as_str().to_string()).collect());
+        names.get(gid as usize).cloned().unwrap_or_else(|| format!("glyph {gid}"))
     }
 }
 
@@ -317,12 +336,14 @@ const UNWANTED: [(&[u8; 4], &str); 15] = [
     (b"Debg", "a compiler's debugging data"),
 ];
 
-/// Feature tags and (script, language system) tags beginning with `zz` in one layout table.
-fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureList<'_>, ReadError>) -> (BTreeSet<[u8; 4]>, BTreeSet<[u8; 4]>) {
+/// Feature tags and language system tags beginning with `zz` in one layout table, and whether
+/// every record was read.
+fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureList<'_>, ReadError>) -> (BTreeSet<[u8; 4]>, BTreeSet<[u8; 4]>, bool) {
     let zz = |t: [u8; 4]| t.starts_with(b"zz");
     let mut feats = BTreeSet::new();
     let mut systems = BTreeSet::new();
     let mut seen = 0usize;
+    let mut complete = true;
     if let Ok(features) = features {
         for rec in features.feature_records().iter().take(MAX_LAYOUT_RECORDS) {
             seen = seen.saturating_add(1);
@@ -338,6 +359,7 @@ fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureL
             for lr in script.lang_sys_records() {
                 seen = seen.saturating_add(1);
                 if seen > MAX_LAYOUT_RECORDS {
+                    complete = false;
                     break 'walk;
                 }
                 let tag = lr.lang_sys_tag().to_be_bytes();
@@ -347,7 +369,7 @@ fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureL
             }
         }
     }
-    (feats, systems)
+    (feats, systems, complete)
 }
 
 /// `check.tables.unwantedTables` (FontBakery `unwanted_tables`, `vtt_volt_data`).
@@ -364,7 +386,10 @@ pub(crate) fn unwanted_tables(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
     ];
     for (table, lists) in layouts {
         let Ok((scripts, features)) = lists else { continue };
-        let (feats, systems) = zz_tags(scripts, features);
+        let (feats, systems, complete) = zz_tags(scripts, features);
+        if !complete {
+            sink.skip(format!("the {table} table has more than {MAX_LAYOUT_RECORDS} script and language system records"));
+        }
         for tag in feats {
             let msg = format!("The {table} feature '{}' is a layout tool's working feature and should not ship.", text(tag));
             let place = Location { table: Some(table.to_string()), feature: Some(text(tag)), ..Location::default() };
@@ -482,6 +507,12 @@ pub(crate) fn glyf_integrity(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         let msg = format!("The loca table has {entries} entries; maxp.numGlyphs of {num_glyphs} needs {wanted}.");
         sink.push(Hit::new("loca-too-short", msg).data("entries", entries as f64).data("expected", wanted as f64).place(table_at(*b"loca")));
     }
+    // A short table with an odd number of entries may hold the two bytes that pad it.
+    let padding = usize::from(!long && wanted % 2 == 1);
+    if entries > wanted.saturating_add(padding) {
+        let msg = format!("The loca table has {entries} entries; maxp.numGlyphs of {num_glyphs} needs only {wanted}.");
+        sink.push(Hit::new("loca-too-long", msg).data("entries", entries as f64).data("expected", wanted as f64).place(table_at(*b"loca")));
+    }
     let offset = |i: usize| -> Option<usize> {
         let start = i.checked_mul(width)?;
         let b = loca.get(start..start.checked_add(width)?)?;
@@ -546,8 +577,17 @@ fn cmap_subtables<'a>(ctx: &BinaryCtx<'a>) -> Result<Vec<CmapRecord<'a>>, String
         .collect())
 }
 
-fn mapped(sub: &CmapSubtable<'_>) -> BTreeSet<u32> {
-    sub.iter().take(MAX_CMAP_MAPPINGS).filter(|(_, g)| g.to_u32() != 0).map(|(cp, _)| cp).collect()
+/// The code points a subtable maps to a glyph other than `.notdef`, charging `left` for each
+/// mapping read. `None` when `left` runs out.
+fn mapped(sub: &CmapSubtable<'_>, left: &mut usize) -> Option<BTreeSet<u32>> {
+    let mut out = BTreeSet::new();
+    for (cp, g) in sub.iter().take(MAX_CMAP_MAPPINGS) {
+        *left = left.checked_sub(1)?;
+        if g.to_u32() != 0 {
+            out.insert(cp);
+        }
+    }
+    Some(out)
 }
 
 /// `check.tables.cmapFormat12` (FontBakery `cmap/format_12`). A format 12 subtable earns its
@@ -573,9 +613,17 @@ pub(crate) fn cmap_format_12(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         );
         return;
     };
-    let bmp = mapped(four);
+    let mut left = MAX_CMAP_WORK;
+    let over = || format!("the cmap subtables hold more than {MAX_CMAP_WORK} mappings");
+    let Some(bmp) = mapped(four, &mut left) else {
+        sink.skip(over());
+        return;
+    };
     for (platform, encoding, sub) in twelves {
-        let full = mapped(sub);
+        let Some(full) = mapped(sub, &mut left) else {
+            sink.skip(over());
+            return;
+        };
         let at = || Location { platform: Some(platform), ..place() };
         if !full.iter().any(|cp| *cp > 0xFFFF) {
             let msg = format!(
@@ -632,8 +680,8 @@ pub(crate) fn cmap_subtables_check(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
 // ---------------------------------------------------------------------------------------------
 
 /// The style of a compiled font for checks that judge its style bits: italic when name ID 2 or 17
-/// contains "Italic"; bold when name ID 2 begins with "Bold", or, in a variable font, when the
-/// default weight is 700. `None` without a name ID 2.
+/// contains "Italic" or "Oblique" (OS/2 has one bit for both); bold when name ID 2 begins with
+/// "Bold", or, in a variable font, when the default weight is 700. `None` without a name ID 2.
 struct Style {
     name: String,
     bold: bool,
@@ -643,7 +691,8 @@ struct Style {
 fn style(font: &FontRef<'_>) -> Option<Style> {
     let subfamily = name_string(font, 2)?;
     let typographic = name_string(font, 17);
-    let italic = subfamily.contains("Italic") || typographic.as_deref().is_some_and(|t| t.contains("Italic"));
+    let slanted = |s: &str| s.contains("Italic") || s.contains("Oblique");
+    let italic = slanted(&subfamily) || typographic.as_deref().is_some_and(slanted);
     let bold = subfamily.starts_with("Bold") || default_weight(font).is_some_and(|w| w == 700.0);
     Some(Style { name: typographic.unwrap_or(subfamily), bold, italic })
 }
@@ -813,7 +862,7 @@ fn expected_weight(font: &FontRef<'_>) -> Option<(String, Option<&'static [u16]>
     for prefix in ["Semi ", "Ultra ", "Extra "] {
         s = s.replace(prefix, prefix.trim_end());
     }
-    let weight = if s == "Italic" {
+    let weight = if s == "Italic" || s == "Oblique" {
         "Regular".to_string()
     } else if let Some(rest) = s.strip_suffix("Italic").or_else(|| s.strip_suffix("Oblique")) {
         rest.trim_end().to_string()
@@ -968,6 +1017,9 @@ struct CharstringScan {
     seac: bool,
     /// The deprecated `dotsection` operator.
     dotsection: bool,
+    /// The walk may have gone another way than the charstring reader does: an operator it only tracks by its stack
+    /// effect, a subroutine number that is not whole, or a recursion. The operations counted then say nothing.
+    uncertain: bool,
 }
 
 /// How a walk of one program ended.
@@ -994,11 +1046,13 @@ struct Walker<'a> {
     stems: usize,
     chain: Vec<(bool, usize)>,
     ops: usize,
+    /// Most operations read over the whole font.
+    max_ops: usize,
     scan: CharstringScan,
 }
 
 impl<'a> Walker<'a> {
-    fn new(cff: &CffFontRef<'a>) -> Self {
+    fn new(cff: &CffFontRef<'a>, max_ops: usize) -> Self {
         let regions = cff
             .var_store()
             .map(|vs| {
@@ -1019,6 +1073,7 @@ impl<'a> Walker<'a> {
             stems: 0,
             chain: Vec::new(),
             ops: 0,
+            max_ops,
             scan: CharstringScan::default(),
         }
     }
@@ -1054,7 +1109,7 @@ impl<'a> Walker<'a> {
         let mut i = 0usize;
         while let Some(b) = byte(i) {
             self.ops = self.ops.saturating_add(1);
-            if self.ops > MAX_CHARSTRING_OPS {
+            if self.ops > self.max_ops {
                 return Flow::Budget;
             }
             i += 1;
@@ -1134,7 +1189,11 @@ impl<'a> Walker<'a> {
                     i += 1;
                     self.escape(b1);
                 }
-                _ => self.stack.clear(),
+                // The path operators clear the stack; what a reader does with an unknown one is its own business.
+                _ => {
+                    self.scan.uncertain |= !matches!(b, 4..=8 | 21 | 22 | 24..=27 | 30 | 31);
+                    self.stack.clear();
+                }
             }
         }
         Flow::Return
@@ -1143,6 +1202,7 @@ impl<'a> Walker<'a> {
     fn call(&mut self, global: bool, n: f64, depth: usize) -> Flow {
         let index = if global { Some(self.global.clone()) } else { self.local.clone() };
         let Some(index) = index else { return Flow::Return };
+        self.scan.uncertain |= n.fract() != 0.0;
         if !n.is_finite() {
             return Flow::Return;
         }
@@ -1151,6 +1211,7 @@ impl<'a> Walker<'a> {
         let Some(sub) = index.get(target) else { return Flow::Return };
         if self.chain.contains(&(global, target)) {
             self.scan.recursion = true;
+            self.scan.uncertain = true;
             return Flow::End;
         }
         self.chain.push((global, target));
@@ -1159,17 +1220,25 @@ impl<'a> Walker<'a> {
         flow
     }
 
-    /// Two-byte operators. The arithmetic operators of Type 2 are tracked by their stack effect
-    /// only (results read as 0); every other one clears the stack.
+    /// Two-byte operators. Of the arithmetic operators of Type 2, `div` gives its result and the others are tracked by
+    /// their stack effect only (results read as 0); every other one clears the stack.
     fn escape(&mut self, op: u8) {
         let len = self.stack.len();
+        // dotsection, div and the four flexes.
+        self.scan.uncertain |= !matches!(op, 0 | 12 | 34..=37);
         match op {
+            12 => {
+                let by = self.stack.pop().unwrap_or(0.0);
+                if let Some(top) = self.stack.last_mut() {
+                    *top = if by == 0.0 { 0.0 } else { *top / by };
+                }
+            }
             0 => {
                 self.scan.dotsection = true;
                 self.stack.clear();
             }
-            // and, or, add, sub, div, eq, mul: two operands, one result.
-            3 | 4 | 10 | 11 | 12 | 15 | 24 => {
+            // and, or, add, sub, eq, mul: two operands, one result.
+            3 | 4 | 10 | 11 | 15 | 24 => {
                 self.stack.truncate(len.saturating_sub(1));
                 if let Some(top) = self.stack.last_mut() {
                     *top = 0.0;
@@ -1217,12 +1286,37 @@ impl<'a> Walker<'a> {
 
 /// Walks every glyph's charstring. Returns the scans of the glyphs that have something to
 /// report, by glyph id, and whether the budget ran out before the end.
-fn scan_charstrings<'a>(cff: &CffFontRef<'a>) -> (Vec<(u32, CharstringScan)>, bool) {
-    let mut walker = Walker::new(cff);
+fn scan_charstrings(cff: &CffFontRef<'_>) -> (Vec<(u32, CharstringScan)>, bool) {
+    let mut out = Vec::new();
+    let over = walk_charstrings(cff, MAX_CHARSTRING_OPS, |gid, scan, _| {
+        if scan.max_depth > MAX_CALL_DEPTH || scan.recursion || scan.seac || scan.dotsection {
+            out.push((gid, scan));
+        }
+    });
+    (out, over)
+}
+
+/// The work units one run of each glyph's charstring takes ([`BinaryCtx::charstring_work`]), by glyph id. Glyphs past
+/// [`MAX_COUNTED_OPS`] and glyphs whose operations cannot be counted get the most a run can take.
+pub(crate) fn charstring_work(ctx: &BinaryCtx<'_>) -> Vec<usize> {
+    let Ok(cff) = cff_font(ctx) else { return Vec::new() };
+    let count = usize::try_from(cff.num_glyphs().min(u32::from(u16::MAX))).unwrap_or(0);
+    let mut out = vec![charstring_units(None); count];
+    walk_charstrings(&cff, MAX_COUNTED_OPS, |gid, scan, ops| {
+        if let Some(units) = usize::try_from(gid).ok().and_then(|i| out.get_mut(i)) {
+            *units = charstring_units((!scan.uncertain).then_some(ops));
+        }
+    });
+    out
+}
+
+/// Walks every glyph's charstring and hands `each` the glyph id, what the walk found and the operations it read. `true`
+/// when the font has more than `max_ops`, and the glyphs after that point were not walked.
+fn walk_charstrings<'a>(cff: &CffFontRef<'a>, max_ops: usize, mut each: impl FnMut(u32, CharstringScan, usize)) -> bool {
+    let mut walker = Walker::new(cff, max_ops);
     let mut locals: BTreeMap<u16, (Option<Index<'a>>, usize)> = BTreeMap::new();
     let charstrings = cff.charstrings().clone();
     let count = cff.num_glyphs().min(u32::from(u16::MAX));
-    let mut out = Vec::new();
     for gid in 0..count {
         let g = GlyphId::new(gid);
         let Some(program) = charstrings.get(gid as usize) else { continue };
@@ -1239,12 +1333,11 @@ fn scan_charstrings<'a>(cff: &CffFontRef<'a>) -> (Vec<(u32, CharstringScan)>, bo
                 Err(_) => (None, 0),
             })
             .clone();
-        let Some(scan) = walker.glyph(program, local, vs_index) else { return (out, true) };
-        if scan.max_depth > MAX_CALL_DEPTH || scan.recursion || scan.seac || scan.dotsection {
-            out.push((gid, scan));
-        }
+        let before = walker.ops;
+        let Some(scan) = walker.glyph(program, local, vs_index) else { return true };
+        each(gid, scan, walker.ops.saturating_sub(before));
     }
-    (out, false)
+    false
 }
 
 fn budget_reason() -> String {
@@ -1354,7 +1447,7 @@ pub(crate) fn cff_ascii_strings(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
         match bytes {
             None => sink.push(Hit::new("cannot-decode", format!("The CFF {key} string cannot be found in the string table.")).place(place)),
             Some(b) if !b.is_ascii() => {
-                let shown = String::from_utf8_lossy(b);
+                let shown = shown_text(b);
                 sink.push(Hit::new("not-ascii", format!("The CFF {key} '{shown}' has characters outside ASCII.")).place(place));
             }
             Some(_) => {}
@@ -1436,8 +1529,10 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
     };
     let tolerance = params.get(&BASE_TOLERANCE);
     let upem = ctx.font.head().ok().map(|h| f64::from(h.units_per_em()));
-    let cap_height = ctx.font.os2().ok().and_then(|o| o.s_cap_height()).map(f64::from);
+    // Fonts without capitals store 0.
+    let cap_height = ctx.font.os2().ok().and_then(|o| o.s_cap_height()).filter(|c| *c > 0).map(f64::from);
     let ideo_offset = upem.zip(cap_height).map(|(u, c)| -(u - c) / 2.0);
+    let mut left = MAX_BASE_COORDS;
     for (axis_name, axis) in [("HorizAxis", base.horiz_axis()), ("VertAxis", base.vert_axis())] {
         let Some(axis) = axis else { continue };
         let unreadable =
@@ -1503,6 +1598,12 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
                 sink.push(Hit::new("coord-count-mismatch", msg).place(script_place()));
                 continue;
             }
+            // Many script records can share one list of coordinates.
+            let Some(rest) = left.checked_sub(usize::from(values.base_coord_count())) else {
+                sink.skip(format!("the scripts of the BASE table have more than {MAX_BASE_COORDS} coordinates"));
+                return;
+            };
+            left = rest;
             let default = usize::from(values.default_baseline_index());
             for (i, coord) in values.base_coords().iter().enumerate() {
                 let Ok(coord) = coord else {
@@ -1526,7 +1627,8 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
                     }
                 } else if &tag == b"ideo"
                     && let Some(wanted) = ideo_offset
-                    && (c - wanted).abs() > tolerance
+                    // Coordinates are whole units, so half a unit is as close as an odd difference gets.
+                    && (c - wanted).abs() > tolerance.max(0.5)
                 {
                     let msg = format!(
                         "The ideographic baseline of script '{}' in the BASE {axis_name} is {}; {} centres the cap height in the em box.",
@@ -1563,8 +1665,7 @@ pub(crate) fn meta_script_lang_tags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &
             let start = r.data_offset().to_u32() as usize;
             let end = start.saturating_add(r.data_length() as usize);
             let raw = bytes.get(start..end.min(bytes.len())).unwrap_or_default();
-            let shown = String::from_utf8_lossy(raw.get(..raw.len().min(MAX_META_TEXT)).unwrap_or_default()).into_owned();
-            if raw.len() > MAX_META_TEXT { format!("{shown}…") } else { shown }
+            shown_text(raw)
         })
     };
     for (tag, missing, present, what) in [
@@ -1605,12 +1706,21 @@ pub(crate) fn stat_in_statics(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         let n = counts.entry(i).or_default();
         *n = n.saturating_add(1);
     };
+    let mut left = MAX_STAT_REFERENCES;
     for value in values.axis_values().iter().take(MAX_AXIS_VALUES) {
         match value {
             Ok(AxisValue::Format1(v)) => count(v.axis_index()),
             Ok(AxisValue::Format2(v)) => count(v.axis_index()),
             Ok(AxisValue::Format3(v)) => count(v.axis_index()),
-            Ok(AxisValue::Format4(v)) => v.axis_values().iter().for_each(|r| count(r.axis_index())),
+            Ok(AxisValue::Format4(v)) => {
+                // Many axis values can share one table.
+                let Some(rest) = left.checked_sub(v.axis_values().len()) else {
+                    sink.skip(format!("the STAT axis values refer to axes more than {MAX_STAT_REFERENCES} times"));
+                    break;
+                };
+                left = rest;
+                v.axis_values().iter().for_each(|r| count(r.axis_index()));
+            }
             Err(_) => {}
         }
     }

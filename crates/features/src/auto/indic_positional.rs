@@ -12,13 +12,13 @@
 //! | Feature | Written for | Rule |
 //! |---|---|---|
 //! | pref | `rakar-S` filed as a spacing mark, with `ra-S` and the halant | `sub halant-S ra-S by rakar-S;` |
-//! | vatu | the lookups the font's rkrf entry defines or calls | `lookup NAME;` for each |
+//! | vatu | the lookups the font's hand-written rkrf entry defines or calls | `lookup NAME;` for each |
 //! | pres | `iMatra-S.01`… with `imatra` anchors (Devanagari, Bengali, Gurmukhi, Gujarati) | `sub iMatra-S' [bases] by iMatra-S.NN;` |
 //! | abvs | a ligature whose production name is a letter and a sign with a `_top` anchor | `sub X M by L;` |
 //! | blws | the same with a `_bottom` anchor; Gujarati `X-gujarati.straight` | `sub X M by L;`, `sub X-gujarati' [below forms] by X-gujarati.straight;` |
 //! | psts | Kannada `X-kannada.base` and `.base.e`, with the halant | `sub X-kannada' eMatra-kannada by X-kannada.base.e;`, `sub X-kannada' [halant-kannada eMatra-kannada] by X-kannada.base;` |
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::ccmp::Code;
 use super::indic::{Name, Script, halant, is_pre_base, named, parse, parts};
@@ -118,7 +118,8 @@ fn pref(cx: &AutoContext) -> Result<Code, FeatureError> {
 
 fn vatu(cx: &AutoContext) -> Result<Code, FeatureError> {
     let mut lookups: Vec<String> = Vec::new();
-    for entry in cx.existing().features.iter().filter(|e| e.name == "rkrf" && !e.disabled) {
+    // An automatic rkrf is about to be rewritten as plain rules, whatever lookups it holds now.
+    for entry in cx.existing().features.iter().filter(|e| e.name == "rkrf" && !e.disabled && !e.automatic) {
         for name in lookup_names(&entry.code) {
             if lookups.len() >= MAX_LOOKUPS {
                 break;
@@ -135,30 +136,32 @@ fn vatu(cx: &AutoContext) -> Result<Code, FeatureError> {
     Ok(code)
 }
 
-/// The names after each `lookup` keyword in `code` (definitions and calls alike), comments
-/// skipped.
+/// The names after each `lookup` keyword that starts a statement in `code` (definitions and calls
+/// alike), comments skipped. A lookup named inside a contextual rule (`sub ka-deva' lookup half
+/// …`) applies only in that context, so it is not one of them.
 fn lookup_names(code: &str) -> Vec<String> {
     let mut out = Vec::new();
+    let mut at_start = true;
+    let mut name_follows = false;
     for line in code.lines() {
         let line = line.split('#').next().unwrap_or_default();
         let spaced = line.replace('{', " { ").replace('}', " } ").replace(';', " ; ");
-        let mut words = spaced.split_whitespace();
-        while let Some(word) = words.next() {
-            if word != "lookup" {
+        for word in spaced.split_whitespace() {
+            if name_follows {
+                name_follows = false;
+                let valid = word.len() <= MAX_LOOKUP_NAME
+                    && word.bytes().next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'.')
+                    && word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.');
+                if valid {
+                    out.push(word.to_owned());
+                }
+                if out.len() >= MAX_LOOKUPS {
+                    return out;
+                }
                 continue;
             }
-            let Some(name) = words.next() else {
-                break;
-            };
-            let valid = name.len() <= MAX_LOOKUP_NAME
-                && name.bytes().next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_' || b == b'.')
-                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.');
-            if valid {
-                out.push(name.to_owned());
-            }
-            if out.len() >= MAX_LOOKUPS {
-                return out;
-            }
+            name_follows = at_start && word == "lookup";
+            at_start = matches!(word, "{" | "}" | ";");
         }
     }
     out
@@ -258,6 +261,8 @@ fn sign_ligatures(cx: &AutoContext, attach: &str, code: &mut Code) -> Result<(),
             by_code_point.entry(cp).or_insert(glyph);
         }
     }
+    // A second ligature with the same input could never apply, and the compiler refuses it.
+    let mut inputs: HashSet<(&str, &str)> = HashSet::new();
     for (glyph, n) in indic_glyphs(cx) {
         if !glyph.codepoints.is_empty() || !n.suffix.is_empty() {
             continue;
@@ -275,7 +280,9 @@ fn sign_ligatures(cx: &AutoContext, attach: &str, code: &mut Code) -> Result<(),
         if cx.shape(&sign.name).and_then(|s| s.anchor(attach)).is_none() {
             continue;
         }
-        code.push(&format!("sub {} {} by {};\n", letter.name, sign.name, glyph.name))?;
+        if inputs.insert((letter.name.as_str(), sign.name.as_str())) {
+            code.push(&format!("sub {} {} by {};\n", letter.name, sign.name, glyph.name))?;
+        }
     }
     Ok(())
 }
@@ -444,6 +451,37 @@ mod tests {
         };
         let cx = AutoContext::new(vec![glyph("ka-deva", "Letter", None)], Arc::new(plain)).unwrap();
         assert_eq!(code(&VATU, &cx), None, "an rkrf without lookups gives no vatu");
+    }
+
+    /// An automatic rkrf loses its lookups in the same Update, and a lookup inside a contextual
+    /// rule applies only there: vatu calls neither.
+    #[test]
+    fn vatu_leaves_automatic_and_contextual_lookups_alone() {
+        let vatu_for = |code_text: &str, automatic: bool| {
+            let rkrf = Snippet { name: "rkrf".into(), code: code_text.into(), automatic, ..Snippet::default() };
+            let features = Features { features: vec![rkrf], ..Features::default() };
+            code(&VATU, &AutoContext::new(vec![glyph("ka-deva", "Letter", None)], Arc::new(features)).unwrap())
+        };
+        let rkrf = "lookup rakar {\n\tsub ka-deva' lookup inner halant-deva;\n} rakar;\nlookup\n\tshared;\n";
+        assert_eq!(vatu_for(rkrf, false).as_deref(), Some("lookup rakar;\nlookup shared;\n"));
+        assert_eq!(vatu_for(rkrf, true), None);
+    }
+
+    #[test]
+    fn abvs_writes_one_rule_for_two_ligatures_of_one_production_name() {
+        let mut ka = glyph("ka-kannada", "Letter", None);
+        ka.codepoints = vec![0x0C95];
+        let mut i = glyph("iMatra-kannada", "Mark", Some("Nonspacing"));
+        i.codepoints = vec![0x0CBF];
+        let production = || AutoShape { production: Some("uni0C950CBF".to_owned()), ..AutoShape::default() };
+        let shapes = [
+            ("iMatra-kannada".to_owned(), shape(0.0, &[("_top", 0.0)])),
+            ("ki-kannada".to_owned(), production()),
+            ("kiOld-kannada".to_owned(), production()),
+        ];
+        let glyphs = vec![ka, i, glyph("ki-kannada", "Letter", None), glyph("kiOld-kannada", "Letter", None)];
+        let cx = AutoContext::new(glyphs, Arc::default()).unwrap().with_shapes(shapes);
+        assert_eq!(code(&ABVS, &cx).as_deref(), Some("sub ka-kannada iMatra-kannada by ki-kannada;\n"));
     }
 
     #[test]

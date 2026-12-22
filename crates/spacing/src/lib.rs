@@ -89,6 +89,8 @@
 //! SyncCache::update(&mut self, font: &Arc<Font>);  SyncCache::glyph(&self, name: &str) -> &[Finding]
 //! SyncCache::all<'a>(&'a self, font: &'a Font) -> impl Iterator<Item = &'a Finding>
 //! update_order(font: &Font, slots: &[Slot]) -> Vec<Slot>
+//! update_batches_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>>
+//! in_sync_with(font, interp, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool>
 //! metrics_source<'a>(font: &'a Font, master: &str) -> Option<&'a Master>
 //! derives_metrics(font: &Font, layer: &Layer) -> bool;  derived_field(font, layer, field) -> bool
 //! is_offset(key: &Key, field: Field) -> bool
@@ -123,7 +125,10 @@ pub use eval::{
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
 pub use measure::{metric, sidebearings_at_height};
-pub use sync::{Finding, Problem, Slot, SyncCache, scan, scan_glyph, scan_glyph_with, scan_with, update_order, update_order_with};
+pub use sync::{
+    Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
+    update_order_with,
+};
 
 use glyphcraft_model::{Font, Glyph, Layer, MetricsKeys};
 

@@ -26,6 +26,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
+use glyphcraft_engine::guard;
 use glyphcraft_engine::work::Token;
 use serde_json::Value;
 
@@ -649,11 +650,14 @@ struct Dispatcher {
     limits: Limits,
     sessions: HashMap<String, Session>,
     tick: u64,
+    /// The session that began the running live preview: the engine session is shared, and the preview holds up every
+    /// client's editing commands until it ends, so it is cancelled when this session ends.
+    previewing: Option<String>,
 }
 
 impl Dispatcher {
     fn new(server: Server, limits: Limits) -> Self {
-        Self { server, limits, sessions: HashMap::new(), tick: 0 }
+        Self { server, limits, sessions: HashMap::new(), tick: 0, previewing: None }
     }
 
     fn answer(&mut self, job: &Job) -> Response {
@@ -669,10 +673,27 @@ impl Dispatcher {
         let Some(id) = request.header("mcp-session-id") else {
             return Response::refuse(400, "DELETE needs the Mcp-Session-Id header of the session to end");
         };
-        match self.sessions.remove(id) {
-            Some(_) => Response::empty(200),
-            None => Response::refuse(404, "no such session"),
+        if self.drop_session(id) { Response::empty(200) } else { Response::refuse(404, "no such session") }
+    }
+
+    /// Ends the session `id` and cancels the live preview it left running. `false`: there is no such session.
+    fn drop_session(&mut self, id: &str) -> bool {
+        if self.sessions.remove(id).is_none() {
+            return false;
         }
+        if self.previewing.as_deref() == Some(id) {
+            self.previewing = None;
+            if let Err(e) = guard::catch_panic(|| self.server.interaction("interaction.cancel", &Value::Null)).unwrap_or_else(Err) {
+                log::warn!("MCP over HTTP: the live preview of a session that ended was not cancelled: {e}");
+            }
+        }
+        true
+    }
+
+    /// Whether a live preview runs. The running app drives its own, so with it none does here.
+    fn preview_runs(&mut self) -> bool {
+        let state = guard::catch_panic(|| self.server.interaction("interaction.state", &Value::Null));
+        matches!(state, Ok(Ok(state)) if state.get("running").and_then(Value::as_bool) == Some(true))
     }
 
     fn post(&mut self, request: &Request, token: &Arc<Token>, events: &mpsc::Sender<Part>) -> Response {
@@ -724,6 +745,14 @@ impl Dispatcher {
             s.client = client;
             s.last_used = self.tick;
         }
+        // Tools begin and end previews, at most one for each message, so one that runs with no owner began here.
+        if message.get("method").and_then(Value::as_str) == Some("tools/call") {
+            if !self.preview_runs() {
+                self.previewing = None;
+            } else if self.previewing.is_none() {
+                self.previewing = session;
+            }
+        }
 
         let Some(reply) = reply else {
             return if message.get("id").is_some() && token.is_cancelled() { cancelled(request) } else { Response::empty(202) };
@@ -753,7 +782,7 @@ impl Dispatcher {
             let Some(oldest) = self.sessions.iter().min_by_key(|(_, s)| s.last_used).map(|(id, _)| id.clone()) else {
                 break;
             };
-            self.sessions.remove(&oldest);
+            self.drop_session(&oldest);
         }
         let mut id = session_id(self.tick);
         // Two equal ids would need a hash collision; take another rather than share a session.

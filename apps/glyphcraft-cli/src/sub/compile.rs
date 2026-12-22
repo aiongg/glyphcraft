@@ -13,12 +13,15 @@ pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "compile", summary: "Compile sources to static or variable fonts", usage: USAGE, options: &[], actions: &[], run: compile };
 
 const USAGE: &str = "\
+  glyphcraft-cli compile X.designspace --master-finder TEMPLATE [--variable | --format variable-cff2] [--container C]... [-o FILE | --output-dir DIR]
+                        [--variable-fonts REGEX | --settings NAME,...] [--exclude-table TAG]... [--no-optimize-gvar]
+                        [--drop-implied-oncurves] [--timestamp SECS|now] [--json]
   glyphcraft-cli compile SOURCE... [--format ttf|otf|variable|variable-cff2]... [--variable]
                         [--container plain|woff|woff2]... [-o FILE | --output-dir DIR] [--output-layout flat|by-format]
                         [--name-by filename|postscript-name] [--instances[=NAME,...|=REGEX]]
                         [--masters-as-instances] [--variable-fonts REGEX | --settings NAME,...]
                         [--family-name NAME] [--keep-overlaps] [--keep-direction] [--conversion-error EM]
-                        [--no-subroutinize] [--ttf-curves cu2qu|keep-quad]
+                        [--no-subroutinize] [--ttf-curves cu2qu|mixed|keep-quad|keep-cubic]
                         [--drop-implied-oncurves | --keep-implied-oncurves]
                         [--subset | --no-subset] [--dsig] [--pass-through-tables] [--keep-outline-table] [--device-tables]
                         [--collection]
@@ -32,11 +35,12 @@ const USAGE: &str = "\
                         [--feature-writer NAME,...|none|...]... [--no-generate-gdef]
                         [--debug-feature-file FILE] [--stub-gsub] [--feature-names-override]
                         [--flatten-components] [--decompose-components] [--decompose-transformed-components]
-                        [--no-auto-use-my-metrics] [--cff-round-tolerance F] [--optimize-cff 0|1|2]
+                        [--no-prefer-simple-glyphs] [--no-auto-use-my-metrics]
+                        [--check-compatibility=fix] [--cff-round-tolerance F] [--optimize-cff 0|1|2]
                         [--max-subrs N] [--optimize-widths] [--glyphs NAME,...] [--notdef auto|replace|allow-missing]
                         [--glyph-data FILE]... [--production-names | --no-production-names]
                         [--bump-version[=N|X.YYY]] [--post-format 2|3] [--exclude-table TAG]... [--tables TAG,...]
-                        [--autohint | --no-autohint] [--no-optimize-gvar] [--warnings default|all|none]
+                        [--autohint[=OPTIONS] | --no-autohint] [--no-optimize-gvar] [--warnings default|all|none]
   glyphcraft-cli compile --project-file FILE [options]
       Compile each SOURCE to fonts, once per format and container (default plain). --format
       (repeatable, comma-separated): ttf and otf build static fonts with TrueType or CFF outlines;
@@ -71,7 +75,9 @@ const USAGE: &str = "\
       binary path parameter names that same file is autohinted by it (default: none runs).
       --cbdt also writes CBDT and CBLC bitmap tables from the iColor layers.
       --ttf-curves: cu2qu (default) converts cubic curves to quadratic ones for TrueType;
-      keep-quad converts nothing, and a glyph with a cubic curve stops the build.
+      keep-quad converts nothing, and a glyph with a cubic curve stops the build. mixed converts
+      only the curves that one quadratic curve replaces, and keep-cubic none; the cubic curves
+      left are written into glyf (glyphDataFormat 1), which few programs read.
       On-curve points halfway between two off-curve points are left out of TrueType glyphs;
       --keep-implied-oncurves keeps every on-curve node and leaves out only the points the
       conversion and quadratic splines imply (--drop-implied-oncurves: the default).
@@ -99,7 +105,9 @@ const USAGE: &str = "\
       feature code the first font compiled. --stub-gsub writes an empty GSUB when the font gets
       none. --no-variable-features and --expand-features-to-instances are refused.
       --flatten-components, --decompose-components and --decompose-transformed-components change
-      how composites are written; --no-auto-use-my-metrics sets USE_MY_METRICS on no component.
+      how composites are written; --no-prefer-simple-glyphs keeps the components of a glyph
+      that also has contours and moves the contours into a new glyph; --no-auto-use-my-metrics
+      sets USE_MY_METRICS on no component.
       --cff-round-tolerance F rounds a CFF coordinate only when that moves it by at most F (0 to
       0.5, default 0.5). --optimize-cff 1 writes no subroutines, 0 also no specialised operators.
       --max-subrs N caps the subroutines of one index (0: the format's limit). --optimize-widths
@@ -110,7 +118,8 @@ const USAGE: &str = "\
       version by 0.005, by N thousandths, or sets it to X.YYY. --post-format 3
       writes post without glyph names; --exclude-table TAG leaves a table out; --tables TAG,...
       also writes each font's tables as raw files named <stem>.<TAG> into the output folder.
-      --autohint and --no-autohint set the export's Autohint option. --optimize-gvar /
+      --autohint and --no-autohint set the export's Autohint option; --autohint=OPTIONS also
+      gives the TrueType autohinter's options, in place of the source's. --optimize-gvar /
       --no-optimize-gvar keep or drop the deltas interpolation gives. --warnings none prints no
       warnings; --warn-unhinted adds one warning per CFF or CFF2 font naming the glyphs that
       have an outline but no stem hints. --filter STRING (repeatable) runs a filter (a name and
@@ -118,10 +127,19 @@ const USAGE: &str = "\
       --no-propagate-anchors decide whether composites get their components' anchors;
       --validate-sources changes nothing, since every source is checked. --cid-keyed[=R-O-S]
       writes each static CFF font of a source without a character collection CID-keyed, glyph n
-      as CID n (default collection Identity, supplement 0). --no-prefer-simple-glyphs,
-      --check-compatibility=fix and the options with no counterpart (--master-finder,
-      --sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
+      as CID n (default collection Identity, supplement 0). --check-compatibility=fix makes a
+      line a curve where the other masters have one, so that they interpolate, and reports each
+      repair. The options with no counterpart (--sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
       --round-instances, --keep-mvar, --designspace) are refused with the reason.
+      --master-finder TEMPLATE builds the variable fonts of a designspace from compiled TrueType
+      or CFF masters, without reading its UFOs; --format variable or variable-cff2 refuses
+      masters of the other kind. TEMPLATE names each master's font or TTX file from the
+      source's file name ({stem}, {basename}, {dirname}, {ext}, {fullname}), relative to the
+      designspace, for example master_ttf_interpolatable/{stem}.ttf; a source that names a font
+      or TTX file is that master. The masters' outlines must match. GPOS and GDEF values that
+      differ are made variable; their GSUB and BASE tables must be the same: --exclude-table GSUB
+      builds without a table that is not. The file is <designspace>-VF.ttf (CFF masters: .otf)
+      unless the designspace names its variable fonts.
       --debug-lookups adds a Debg table recording, for each GSUB and GPOS lookup, where its
       code is, its name and a feature that uses it.
       --interpolate-binary-layout [DIR] gives each instance the GPOS interpolated from the
@@ -170,6 +188,7 @@ const USAGE: &str = "\
 /// `font.compilePlan` with `--plan`). The options are read from the table in `compile_opts`.
 fn compile(args: &[String]) -> Outcome {
     let (mut sources, mut params) = compile_opts::parse(args)?;
+    let from_stdin = sources.iter().any(|s| s == "-");
     // One source, a font or a project file, can come from standard input.
     if let Some(i) = sources.iter().position(|s| s == "-") {
         if sources.len() > 1 {
@@ -190,6 +209,9 @@ fn compile(args: &[String]) -> Outcome {
     io::set_json(as_json);
     if let Some(file) = io::take_save_options() {
         options_file::save(&file, &compile_opts::options_table(args))?;
+    }
+    if params.contains_key("masterFinder") {
+        return merge_masters(&sources, params, &cli, from_stdin);
     }
     let (input, project_output) = match params.get("projectFile").and_then(Value::as_str) {
         Some(file) => project_paths(file)?,
@@ -263,6 +285,111 @@ fn compile(args: &[String]) -> Outcome {
         }
     }
     batch_outcome(&results)
+}
+
+/// `compile --master-finder`: the variable fonts of each designspace of `sources`, from its
+/// compiled masters (`font.mergeMasters`). An option about compiling the sources is refused.
+fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>, cli: &serde_json::Map<String, Value>, from_stdin: bool) -> Outcome {
+    if from_stdin {
+        return Err(usage("--master-finder finds the masters from the designspace's folder: name the file instead of `-`"));
+    }
+    if sources.is_empty() {
+        return Err(usage("--master-finder needs a designspace"));
+    }
+    let as_json = cli.get("json") == Some(&Value::Bool(true));
+    let quiet = params.remove("warnings").is_some_and(|w| w == json!("none"));
+    let mut merge = serde_json::Map::new();
+    let format = match params.remove("formats") {
+        None => None,
+        Some(f) if f == json!(["variable"]) => Some("variable"),
+        Some(f) if f == json!(["variable-cff2"]) => Some("variable-cff2"),
+        Some(_) => return Err(usage("--master-finder builds variable fonts: leave --format out, or give --format variable or variable-cff2")),
+    };
+    if let Some(format) = format {
+        merge.insert("format".into(), json!(format));
+    }
+    if let Some(Value::Object(mut outlines)) = params.remove("outlines") {
+        if let Some(drop) = outlines.remove("dropImpliedOnCurves") {
+            merge.insert("dropImpliedOncurves".into(), drop);
+        }
+        if let Some((key, value)) = outlines.iter().next() {
+            return Err(not_for_masters(&format!("outlines.{key}"), value));
+        }
+    }
+    // No variable COLR table is built, with or without layer reuse.
+    params.remove("colrLayerReuse");
+    for key in ["masterFinder", "variableFonts", "containers", "excludeTables", "optimizeDeltas", "timestamp"] {
+        if let Some(v) = params.remove(key) {
+            merge.insert(key.into(), v);
+        }
+    }
+    if let Some((key, value)) = params.iter().next() {
+        return Err(not_for_masters(key, value));
+    }
+    if let Some((key, value)) = cli.iter().find(|(k, _)| matches!(k.as_str(), "plan" | "ttfautohint")) {
+        return Err(not_for_masters(&format!("cli.{key}"), value));
+    }
+    match (cli.get("output").and_then(Value::as_str), cli.get("outputDir").and_then(Value::as_str)) {
+        (Some(_), Some(_)) => return Err(usage("use either -o or --output-dir")),
+        (Some(_), None) if sources.len() > 1 => return Err(usage("-o names one file; with several sources use --output-dir")),
+        (Some("-"), None) => {
+            // The outlines are the masters', which --format or the finder's extension tells.
+            let cff = format == Some("variable-cff2") || merge.get("masterFinder").and_then(Value::as_str).is_some_and(|f| f.ends_with(".otf"));
+            let mut named = merge.clone();
+            if cff {
+                named.insert("formats".into(), json!(["variable-cff2"]));
+            }
+            let place = io::stdout_place(&extension(&named));
+            merge.insert("output".into(), json!(place));
+        }
+        (Some(file), None) => {
+            merge.insert("output".into(), json!(file));
+        }
+        (None, dir) => {
+            merge.insert("outputDir".into(), json!(dir.unwrap_or(".")));
+        }
+    }
+    let build = |source: &str| -> Result<Value, Failure> {
+        let mut params = merge.clone();
+        params.insert("input".into(), json!(source));
+        let mut result = stage("merge masters", || execute(&mut Session::new(), "font.mergeMasters", &Value::Object(params)))?;
+        if quiet {
+            let clear = |v: &mut Value| v.as_object_mut().and_then(|m| m.insert("warnings".into(), json!([])));
+            clear(&mut result);
+            for font in result.get_mut("fonts").and_then(Value::as_array_mut).into_iter().flatten() {
+                clear(font);
+            }
+        }
+        Ok(result)
+    };
+    if let [source] = sources {
+        return report(source, &build(source)?, as_json);
+    }
+    let results = batch(sources, io::common_jobs()?, build)?;
+    for (source, result) in sources.iter().zip(&results) {
+        match result {
+            Ok(result) => report(source, result, as_json)?,
+            Err(e) => with_input(source, || error(e.message())),
+        }
+    }
+    batch_outcome(&results)
+}
+
+/// The refusal of the option that set `path` to `value`, with `--master-finder`.
+fn not_for_masters(path: &str, value: &Value) -> Failure {
+    let word = value.get(0).and_then(Value::as_str).filter(|_| path == compile_opts::PROJECT_WORDS);
+    let sets = |o: &&compile_opts::CompileOpt| match o.kind {
+        compile_opts::Kind::Flag(on) | compile_opts::Kind::FlagAndWord(on) => *value == json!(on),
+        _ => true,
+    };
+    let group = format!("{path}.");
+    let option = compile_opts::OPTIONS.iter().filter(|o| o.path == path || o.path.starts_with(&group)).find(sets);
+    let name = match (word, option.and_then(|o| o.flags.first())) {
+        (Some(word), _) => format!("--{word}"),
+        (None, Some(flag)) => (*flag).to_string(),
+        (None, None) => path.to_string(),
+    };
+    usage(format!("{name} does not go with --master-finder: the masters are compiled already"))
 }
 
 /// The paths of the files a compile result lists.

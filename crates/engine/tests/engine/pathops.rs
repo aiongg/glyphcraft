@@ -320,6 +320,27 @@ fn an_opened_corner_reconnects_to_the_same_corner() {
 }
 
 #[test]
+fn open_corner_takes_a_handle_as_its_segment() {
+    let hump = json!([
+        {"x": 0, "y": 0},
+        {"x": 0, "y": 100, "type": "offcurve"}, {"x": 200, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"},
+        {"x": 100, "y": -150},
+    ]);
+    let opened = |target: Value| {
+        let mut s = Session::with_document();
+        add(&mut s, "A", hump.clone());
+        let mut p = json!({"glyph": "A", "overlap": 20});
+        p.as_object_mut().unwrap().extend(target.as_object().unwrap().clone());
+        run(&mut s, "path.openCorner", p);
+        xy(&paths(&s, "A", None)[0])
+    };
+    let by_handle = opened(json!({"points": [[0, 1]]}));
+    assert_eq!(by_handle.len(), 7, "both ends of the curve open, the third corner does not: {by_handle:?}");
+    assert_eq!(by_handle, opened(json!({"segments": [[0, 3]]})));
+    assert_eq!(by_handle, opened(json!({"points": [[0, 2], [0, 0]]})), "an end named with it opens once");
+}
+
+#[test]
 fn a_cut_splits_a_square_into_two_closed_pieces() {
     let mut s = Session::with_document();
     add(&mut s, "A", rect(0.0, 0.0, 100.0, 100.0));

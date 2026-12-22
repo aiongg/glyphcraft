@@ -16,7 +16,7 @@
 //! finding that names a table field gets the source field behind it from the font's source map
 //! when the check did not set one (`audit.scopeResolution`).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::Font;
 use read_fonts::{FontRef, TableProvider};
@@ -265,7 +265,11 @@ pub struct Selection {
 /// as a name first). Pieces that match no glyph are warned about and skipped.
 pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
     let names: Vec<&str> = font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).collect();
-    let index_of = |name: &str| names.iter().position(|n| *n == name);
+    let mut index: HashMap<&str, usize> = HashMap::with_capacity(names.len());
+    for (i, name) in names.iter().copied().enumerate() {
+        index.entry(name).or_insert(i);
+    }
+    let index_of = |name: &str| index.get(name).copied();
     let one = |piece: &str| -> Option<usize> {
         if let Some(i) = index_of(piece) {
             return Some(i);
@@ -276,7 +280,9 @@ pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
         }
         piece.parse::<usize>().ok().filter(|n| *n < names.len())
     };
-    let mut picked = vec![false; names.len()];
+    // How many selected ranges open (+) or close (-) before each glyph, so that a range costs the
+    // same however many glyphs it spans.
+    let mut bounds = vec![0i64; names.len().saturating_add(1)];
     let mut out = Selection::default();
     let mut unmatched = 0usize;
     let pieces = entries.iter().flat_map(|e| e.split(|c: char| c == ',' || c.is_whitespace())).filter(|p| !p.is_empty());
@@ -291,8 +297,11 @@ pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
         };
         match range {
             Some((a, b)) => {
-                for slot in picked.iter_mut().take(a.max(b).saturating_add(1)).skip(a.min(b)) {
-                    *slot = true;
+                if let Some(slot) = bounds.get_mut(a.min(b)) {
+                    *slot += 1;
+                }
+                if let Some(slot) = bounds.get_mut(a.max(b).saturating_add(1)) {
+                    *slot -= 1;
                 }
             }
             None => {
@@ -306,7 +315,13 @@ pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
     if unmatched > MAX_SELECTION_WARNINGS {
         out.warnings.push(format!("{} more entries match no glyph", unmatched - MAX_SELECTION_WARNINGS));
     }
-    out.glyphs = names.iter().zip(&picked).filter(|(_, p)| **p).map(|(n, _)| (*n).to_string()).collect();
+    let mut open = 0i64;
+    for (name, bound) in names.iter().zip(&bounds) {
+        open += bound;
+        if open > 0 {
+            out.glyphs.push((*name).to_string());
+        }
+    }
     out
 }
 
@@ -388,6 +403,19 @@ mod tests {
         assert_eq!(s.warnings, ["`nope` matches no glyph and was skipped"]);
         let s = select_glyphs(&f, &["c-a"]);
         assert_eq!(s.glyphs, ["a", "b", "c"].map(String::from).to_vec());
+        let last = names.len() - 1;
+        let s = select_glyphs(&f, &[&format!("b-c a-b {last}-{last}")]);
+        assert_eq!(s.glyphs, ["a", "b", "c", names[last]].map(String::from).to_vec(), "ranges that meet, and one of the last glyph");
+    }
+
+    #[test]
+    fn source_file_checks_do_not_run_on_a_decoded_font() {
+        let decoded = Facts { variable: true, ..Facts::default() };
+        let source = Facts { source: true, ..decoded.clone() };
+        for spec in crate::CHECKS.iter().filter(|c| c.group == crate::CheckGroup::Sources) {
+            assert!(unmet(spec, &decoded, None).is_some(), "{}", spec.id);
+            assert!(unmet(spec, &source, None).is_none(), "{}", spec.id);
+        }
     }
 
     #[test]

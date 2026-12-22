@@ -169,6 +169,17 @@ pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
         }
         return Err(format!("{} live command(s) differ from their inventory row: change the code or the row so they agree", drift.len()));
     }
+    let table = window_table_drift();
+    if !table.is_empty() {
+        for d in &table {
+            eprintln!("  {d}");
+        }
+        return Err(format!(
+            "{} window command(s) differ between crates/ui and crates/engine/src/window_commands/table.rs: change one so they agree",
+            table.len()
+        ));
+    }
+    help_text()?;
     // Report only until H5.spec.2 fixes the drift: the gate prints the count, `--params` the list.
     let docs: Vec<(&str, &str)> =
         glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.params)).chain(ui_commands().map(|c| (c.id, c.params))).collect();
@@ -198,6 +209,52 @@ pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
     let commands = inv.rows.iter().filter(|r| r.kind == "command").count();
     println!("parity: {} of {commands} commands live", inv.rows.iter().filter(|r| r.kind == "command" && live.contains(r.key.as_str())).count());
     Ok(())
+}
+
+/// Fails for a command without text in `spec/help.toml` and for a text of no command. Queries without a menu path
+/// need none: no person picks them.
+fn help_text() -> Result<(), String> {
+    use glyphcraft_engine::window_commands::WINDOW_COMMANDS;
+    let commands: Vec<(&str, bool, bool)> = glyphcraft_engine::command_specs()
+        .iter()
+        .map(|c| (c.id, !c.menu.is_empty(), !c.journal))
+        .chain(WINDOW_COMMANDS.iter().map(|c| (c.id, !c.menu.is_empty(), c.query)))
+        .collect();
+    let written: BTreeSet<&str> = glyphcraft_engine::help::ids().collect();
+    let missing = help_gaps(&commands, &written);
+    let unknown: Vec<&&str> = written.iter().filter(|id| !commands.iter().any(|(c, ..)| c == *id)).collect();
+    if !missing.is_empty() || !unknown.is_empty() {
+        return Err(format!("spec/help.toml: commands with no text: {missing:?}; texts of no command: {unknown:?}"));
+    }
+    Ok(())
+}
+
+/// The commands `(id, in a menu, query)` that need a text and have none.
+fn help_gaps<'a>(commands: &[(&'a str, bool, bool)], written: &BTreeSet<&str>) -> Vec<&'a str> {
+    commands.iter().filter(|(id, menu, query)| (*menu || !query) && !written.contains(id)).map(|c| c.0).collect()
+}
+
+/// Window commands that belong to the window's own docking, which `glyphcraft_engine::window_commands` leaves out.
+const DOCK_COMMANDS: &[&str] = &["window.togglePanel", "window.resetLayout"];
+
+/// One line per difference between the window's own command tables and the engine's table of window commands.
+fn window_table_drift() -> Vec<String> {
+    use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, find};
+    let mut out = Vec::new();
+    for c in ui_commands().filter(|c| !DOCK_COMMANDS.contains(&c.id)) {
+        let Some(row) = find(c.id) else {
+            out.push(format!("{}: not in the engine's table", c.id));
+            continue;
+        };
+        if (row.label, row.menu, row.shortcut) != (c.label, c.menu, glyphcraft_ui::shell::commands::shown_shortcut(c)) {
+            out.push(format!("{}: another label, menu or shortcut in the engine's table", c.id));
+        }
+        if row.params != c.params {
+            out.push(format!("{}: another params doc in the engine's table", c.id));
+        }
+    }
+    out.extend(WINDOW_COMMANDS.iter().filter(|row| !ui_commands().any(|c| c.id == row.id)).map(|row| format!("{}: not a window command", row.id)));
+    out
 }
 
 /// A top-level key of a params doc: its name and whether it is marked optional (`?`).
@@ -248,6 +305,13 @@ mod tests {
 
     fn names(doc: &str) -> Vec<String> {
         param_keys(doc).iter().map(|k| format!("{}{}", k.name, if k.optional { "?" } else { "" })).collect()
+    }
+
+    #[test]
+    fn a_command_without_help_is_missing_and_a_query_without_a_menu_needs_none() {
+        let commands =
+            [("a.menu", true, false), ("a.shown", true, true), ("a.edit", false, false), ("a.query", false, true), ("a.done", true, false)];
+        assert_eq!(help_gaps(&commands, &BTreeSet::from(["a.done"])), ["a.menu", "a.shown", "a.edit"]);
     }
 
     #[test]

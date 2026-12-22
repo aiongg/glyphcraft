@@ -190,11 +190,62 @@ fn bad_orders_are_refused() {
     let font = built(CompileFlavour::TrueType);
     let n = names::num_glyphs(&font).unwrap();
     assert!(apply_order(font.clone(), &vec![0; n]).is_err(), "a glyph twice");
-    let mut colour = font;
-    colour.insert(*b"COLR", vec![0; 14]);
     let mut order: Vec<u16> = (0..n as u16).collect();
     order.swap(1, 2);
-    assert!(matches!(apply_order(colour, &order), Err(TablesError::Unsupported(_))));
+    for tag in [*b"morx", *b"Silf"] {
+        let mut indexed = font.clone();
+        indexed.insert(tag, vec![0; 14]);
+        assert!(matches!(apply_order(indexed, &order), Err(TablesError::Unsupported(_))), "a table that indexes glyphs");
+    }
+}
+
+#[test]
+fn a_font_with_color_and_bitmap_tables_is_reordered_by_name() {
+    let mut font = built(CompileFlavour::TrueType);
+    let names = glyph_names(&font).unwrap();
+    let id = |names: &[String], name: &str| names.iter().position(|n| n == name).unwrap() as u16;
+    let (a, v) = (id(&names, "A"), id(&names, "V"));
+    // COLR version 0: A is V in palette entry 3.
+    let mut colr = Vec::new();
+    for word in [0u16, 1, 0, 14, 0, 20, 1, a, 0, 1, v, 3] {
+        be::put_u16(&mut colr, word);
+    }
+    font.insert(*b"COLR", colr);
+    // sbix: one strike, where V alone has a bitmap.
+    let mut sbix = Vec::new();
+    for word in [1u16, 1, 0, 1, 0, 12, 20, 72] {
+        be::put_u16(&mut sbix, word);
+    }
+    let start = 4 + 4 * (names.len() as u32 + 1);
+    for g in 0..=names.len() as u16 {
+        be::put_u32(&mut sbix, if g > v { start + 12 } else { start });
+    }
+    sbix.extend_from_slice(b"\0\0\0\0png data");
+    font.insert(*b"sbix", sbix);
+
+    let mut wanted: Vec<String> = names[1..].to_vec();
+    wanted.reverse();
+    let out = reorder_glyphs(font.clone(), &ReorderOptions { order: wanted }).unwrap();
+    let new_names = glyph_names(&out).unwrap();
+    let (new_a, new_v) = (id(&new_names, "A"), id(&new_names, "V"));
+    assert_ne!((new_a, new_v), (a, v));
+    let bytes = write(&out, &WriteOptions::default()).unwrap();
+    let read = FontRef::new(&bytes).unwrap();
+    let table = read.colr().unwrap();
+    let layers = table.v0_base_glyph(GlyphId::from(new_a)).expect("A is still a color glyph");
+    assert_eq!(layers.map(|i| table.v0_layer(i).unwrap()).collect::<Vec<_>>(), [(GlyphId16::new(new_v), 3)]);
+    let strikes = read.sbix().unwrap();
+    let strike = strikes.strikes().get(0).unwrap();
+    assert_eq!(strike.glyph_data(GlyphId::from(new_v)).unwrap().unwrap().data(), b"data");
+    assert!(strike.glyph_data(GlyphId::from(new_a)).unwrap().is_none());
+
+    let back = reorder_glyphs(out, &ReorderOptions { order: names[1..].to_vec() }).unwrap();
+    assert_eq!((back.get(*b"COLR"), back.get(*b"sbix")), (font.get(*b"COLR"), font.get(*b"sbix")));
+
+    // A location table needs its data table.
+    font.insert(*b"CBLC", vec![0, 3, 0, 0, 0, 0, 0, 0]);
+    let e = reorder_glyphs(font, &ReorderOptions { order: vec!["V".into()] }).unwrap_err();
+    assert!(matches!(&e, TablesError::MissingTable(t) if t == "CBDT"), "{e}");
 }
 
 #[test]

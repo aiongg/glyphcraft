@@ -10,6 +10,10 @@
 //! the order the builders ask, the same text getting the same ID, as fontc allocates them; the
 //! static name records (IDs below 256) keep their IDs. At most 32,767 IDs are allocated.
 //!
+//! A name with translations is one ID with a record per language, as fontTools'
+//! `addMultilingualName` writes it. It shares an ID, allocated or static, only with a name that has
+//! the same text in every language.
+//!
 //! Reuse of static records follows fontc (`fontir` `StaticMetadata::new`, Apache-2.0): axis and
 //! instance names never reuse an ID below 256, except that the named instance at the default
 //! location takes ID 2 or 17 when that record holds its name; `STAT` labels may reuse any static
@@ -18,7 +22,7 @@
 use std::collections::BTreeMap;
 
 use glyphcraft_interp::{Designspace, InterpError};
-use glyphcraft_model::{Font, Instance};
+use glyphcraft_model::{Font, Instance, LangName, PropertyValue, language_id};
 use write_fonts::types::NameId;
 
 use crate::CompileError;
@@ -31,6 +35,45 @@ pub const LAST_FONT_NAME_ID: u16 = 32_767;
 pub const MAX_STATIC_RECORDS: usize = 4_096;
 /// The longest PostScript name (name ID 6) and PostScript prefix (name ID 25) written.
 pub const MAX_POSTSCRIPT_LEN: usize = 63;
+/// The most translations of one name read.
+pub const MAX_TRANSLATIONS: usize = 256;
+/// The most records in other languages written.
+pub const MAX_LOCALIZED_RECORDS: usize = 32_767;
+/// The Windows language id of the English records.
+pub const ENGLISH: u16 = 0x409;
+
+/// A name in languages other than English: Windows language id and text, one per language, in
+/// language order.
+pub type Translations = Vec<(u16, String)>;
+
+/// The translations among a designspace's `xml:lang` names; a language without a Windows id is
+/// left out with a warning.
+pub fn translations(names: &[LangName], warnings: &mut Vec<String>) -> Translations {
+    collect(names.iter().map(|n| (n.language.as_str(), n.name.as_str())), super::lang::windows_language, warnings)
+}
+
+fn collect<'a>(names: impl Iterator<Item = (&'a str, &'a str)>, id_of: impl Fn(&str) -> Option<u16>, warnings: &mut Vec<String>) -> Translations {
+    let mut out = BTreeMap::new();
+    for (language, name) in names.take(MAX_TRANSLATIONS) {
+        let name = name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        match id_of(language) {
+            Some(ENGLISH) => {}
+            Some(id) => {
+                out.entry(id).or_insert_with(|| name.to_string());
+            }
+            None => {
+                let w = format!("the names in language `{language}` were left out: the language has no Windows language id");
+                if !warnings.contains(&w) {
+                    warnings.push(w);
+                }
+            }
+        }
+    }
+    out.into_iter().collect()
+}
 
 pub const VARIABLE_FAMILY_NAME: &str = "Variable Font Family Name";
 pub const VARIABLE_FILE_NAME: &str = "Variable Font File Name";
@@ -53,10 +96,14 @@ pub const POSTSCRIPT_FONT_NAME: &str = "postscriptFontName";
 pub struct NameAllocator {
     next: u16,
     records: Vec<(NameId, String)>,
-    /// Text to its allocated ID, for the lookups of [`Self::id_for`].
-    index: BTreeMap<String, NameId>,
+    /// Text and translations to the allocated ID.
+    index: BTreeMap<(String, Translations), NameId>,
     /// The static records (IDs below 256) a default instance or a `STAT` label may reuse.
     fixed: Vec<(NameId, String)>,
+    /// The translations of the static records.
+    fixed_translations: BTreeMap<NameId, BTreeMap<u16, String>>,
+    /// The allocated records in other languages.
+    localized: Vec<(NameId, u16, String)>,
 }
 
 impl Default for NameAllocator {
@@ -68,7 +115,14 @@ impl Default for NameAllocator {
 impl NameAllocator {
     /// An allocator starting at [`FIRST_FONT_NAME_ID`].
     pub fn new() -> Self {
-        Self { next: FIRST_FONT_NAME_ID, records: Vec::new(), index: BTreeMap::new(), fixed: Vec::new() }
+        Self {
+            next: FIRST_FONT_NAME_ID,
+            records: Vec::new(),
+            index: BTreeMap::new(),
+            fixed: Vec::new(),
+            fixed_translations: BTreeMap::new(),
+            localized: Vec::new(),
+        }
     }
 
     /// An allocator that knows the static name records (`(ID, text)`, IDs below 256; others are
@@ -78,10 +132,29 @@ impl NameAllocator {
         Self { fixed, ..Self::new() }
     }
 
+    /// The static records in other languages, as `(ID, language, text)`.
+    pub fn add_static_translations(&mut self, records: impl IntoIterator<Item = (NameId, u16, String)>) {
+        for (id, language, text) in records.into_iter().filter(|(id, _, _)| id.to_u16() < FIRST_FONT_NAME_ID).take(MAX_STATIC_RECORDS) {
+            self.fixed_translations.entry(id).or_default().insert(language, text);
+        }
+    }
+
+    /// The allocator with `first` as the next free ID (at least [`FIRST_FONT_NAME_ID`]), for a font
+    /// that has font-specific names already.
+    pub fn starting_at(self, first: u16) -> Self {
+        Self { next: first.max(FIRST_FONT_NAME_ID), ..self }
+    }
+
     /// The ID of `text`: the one it already has, else the next free one. Fails past
     /// [`LAST_FONT_NAME_ID`].
     pub fn id_for(&mut self, text: &str) -> Result<NameId, CompileError> {
-        if let Some(id) = self.index.get(text) {
+        self.id_for_names(text, &[])
+    }
+
+    /// [`Self::id_for`] for a name with translations. Fails past [`MAX_LOCALIZED_RECORDS`] too.
+    pub fn id_for_names(&mut self, text: &str, translations: &[(u16, String)]) -> Result<NameId, CompileError> {
+        let key = (text.to_string(), translations.to_vec());
+        if let Some(id) = self.index.get(&key) {
             return Ok(*id);
         }
         if self.next > LAST_FONT_NAME_ID {
@@ -90,21 +163,36 @@ impl NameAllocator {
                 message: format!("more than {} names for axes, instances and style attributes", LAST_FONT_NAME_ID - FIRST_FONT_NAME_ID + 1),
             });
         }
+        if self.localized.len().saturating_add(translations.len()) > MAX_LOCALIZED_RECORDS {
+            return Err(CompileError::Table { table: "name", message: format!("more than {MAX_LOCALIZED_RECORDS} translated names") });
+        }
         let id = NameId::new(self.next);
         self.next = self.next.saturating_add(1);
         self.records.push((id, text.to_string()));
-        self.index.insert(text.to_string(), id);
+        self.localized.extend(translations.iter().map(|(language, t)| (id, *language, t.clone())));
+        self.index.insert(key, id);
         Ok(id)
+    }
+
+    /// Whether the static record `id` says `translations`. A name without any reuses a record by
+    /// its English text alone.
+    fn says(&self, id: NameId, translations: &[(u16, String)]) -> bool {
+        translations.is_empty() || self.fixed_translations.get(&id).is_some_and(|have| have.iter().eq(translations.iter().map(|(l, t)| (l, t))))
     }
 
     /// The subfamily name ID of the named instance at the default location: ID 2 or 17 when that
     /// static record holds `text` (the smaller one when both do), else [`Self::id_for`].
     pub fn id_for_default_instance(&mut self, text: &str) -> Result<NameId, CompileError> {
+        self.id_for_default_names(text, &[])
+    }
+
+    /// [`Self::id_for_default_instance`] for a name with translations.
+    pub fn id_for_default_names(&mut self, text: &str, translations: &[(u16, String)]) -> Result<NameId, CompileError> {
         let reusable = [NameId::SUBFAMILY_NAME, NameId::TYPOGRAPHIC_SUBFAMILY_NAME];
-        let found = self.fixed.iter().filter(|(id, t)| reusable.contains(id) && t == text).map(|(id, _)| *id).min();
+        let found = self.fixed.iter().filter(|(id, t)| reusable.contains(id) && t == text && self.says(*id, translations)).map(|(id, _)| *id).min();
         match found {
             Some(id) => Ok(id),
-            None => self.id_for(text),
+            None => self.id_for_names(text, translations),
         }
     }
 
@@ -115,6 +203,11 @@ impl NameAllocator {
             Some(id) => Ok(id),
             None => self.id_for(text),
         }
+    }
+
+    /// The allocated records in other languages: ID, language, text.
+    pub fn localized(&self) -> &[(NameId, u16, String)] {
+        &self.localized
     }
 
     /// The records allocated so far, in ID order.
@@ -255,6 +348,25 @@ pub fn instance_fvar_name(instance: &Instance) -> String {
         .or_else(|| param_text(&instance.params, VARIABLE_STYLE_NAME_KEY))
         .or_else(|| param_text(&instance.params, VARIABLE_STYLE_NAME))
         .unwrap_or_else(|| instance.name.trim().to_string())
+}
+
+/// The translations of [`instance_fvar_name`]: those of the property that gives the name,
+/// `variableStyleNames` or, when the instance's name is used, `styleNames`. A
+/// `variableStyleName` override has none.
+pub fn instance_translations(instance: &Instance, warnings: &mut Vec<String>) -> Translations {
+    let key = if property_text(&instance.properties, VARIABLE_STYLE_NAMES).is_some() {
+        VARIABLE_STYLE_NAMES
+    } else if property_text(&instance.properties, VARIABLE_STYLE_NAME_KEY).is_some()
+        || param_text(&instance.params, VARIABLE_STYLE_NAME_KEY).is_some()
+        || param_text(&instance.params, VARIABLE_STYLE_NAME).is_some()
+    {
+        return Vec::new();
+    } else {
+        "styleNames"
+    };
+    let Some(PropertyValue::Localized(values)) = instance.properties.get(key).map(|p| &p.value) else { return Vec::new() };
+    let others = values.iter().filter(|l| !matches!(l.language.as_str(), "dflt" | "default" | "ENG"));
+    collect(others.map(|l| (l.language.as_str(), l.value.as_str())), language_id, warnings)
 }
 
 /// The PostScript name a static instance has in `fvar`: its `variablePostscriptFontName`, else its
