@@ -146,13 +146,11 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
             font = set_code_points(&font, &goadb_code_points(g, reverse, &old, &new))?;
         }
         if reorder_too && let Some(g) = &goadb {
-            let present: std::collections::HashSet<&str> = new.iter().map(String::as_str).collect();
-            let wanted: Vec<String> = g
-                .entries
-                .iter()
-                .map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() })
-                .filter(|n| present.contains(n.as_str()))
-                .collect();
+            let after: HashMap<String, String> = old.iter().cloned().zip(new.iter().cloned()).collect();
+            // Two lines can name one glyph: the first places it.
+            let mut placed: std::collections::HashSet<&String> = std::collections::HashSet::new();
+            let wanted: Vec<String> =
+                g.entries.iter().filter_map(|e| renamed_to(e, reverse, &after)).filter(|n| placed.insert(*n)).cloned().collect();
             font = reorder::reorder_glyphs(font, &ReorderOptions { order: wanted })?;
         }
         let renamed: Vec<Value> = old.iter().zip(&new).filter(|(a, b)| a != b).map(|(a, b)| json!({"from": a, "to": b})).collect();
@@ -160,6 +158,13 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({ "output": output, "renamed": renamed, "missing": result.missing, "stillUsed": [] }));
     }
     rename_source(s, &p, &path, goadb, pairs, reverse, production, update_unicodes, reorder_too)
+}
+
+/// The name after every rename of the glyph a GOADB line names: by the name it had, or by its new
+/// name when the font already carried that. `after` gives each old name its last one.
+fn renamed_to<'n>(e: &goadb::GoadbEntry, reverse: bool, after: &'n HashMap<String, String>) -> Option<&'n String> {
+    let (from, to) = if reverse { (&e.final_name, &e.source_name) } else { (&e.source_name, &e.final_name) };
+    after.get(from).or_else(|| after.get(to))
 }
 
 /// The code points the GOADB gives glyphs of a compiled font, by glyph id. A line names its
@@ -231,14 +236,14 @@ fn rename_source(
         super::rename_code::glyphs(p.command(), &mut font, &renames, Scope::All, |font| Ok(glyphcraft_model::rename_glyphs(font, &renames)?))?;
     if update_unicodes && let Some(g) = &goadb {
         for e in g.entries.iter().filter(|e| !e.code_points.is_empty()) {
-            let name = if reverse { &e.source_name } else { &e.final_name };
+            let Some(name) = renamed_to(e, reverse, &after) else { continue };
             if let Ok(mut glyph) = font.glyph_mut(name) {
                 glyph.unicodes = e.code_points.clone();
             }
         }
     }
     if reorder_too && let Some(g) = &goadb {
-        let listed = g.entries.iter().map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() });
+        let listed = g.entries.iter().filter_map(|e| renamed_to(e, reverse, &after).cloned());
         let order: Vec<String> = std::iter::once(".notdef".to_string()).chain(listed).collect();
         reorder_source(&mut font, &order)?;
     }
