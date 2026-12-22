@@ -144,7 +144,6 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     rename_source(s, &p, &path, goadb, pairs, reverse, production, update_unicodes, reorder_too)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::too_many_arguments)]
 fn rename_source(
     s: &mut Session,
@@ -210,25 +209,8 @@ fn rename_source(
     Ok(json!({ "output": output, "renamed": renamed, "missing": missing, "stillUsed": still }))
 }
 
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::too_many_arguments)]
-fn rename_source(
-    _: &mut Session,
-    _: &Params<'_>,
-    _: &std::path::Path,
-    _: Option<Goadb>,
-    _: Vec<(String, String)>,
-    _: bool,
-    _: bool,
-    _: bool,
-    _: bool,
-) -> Result<Value> {
-    Err(EngineError::Unsupported("reading a file by path in the browser".into()))
-}
-
 /// Moves the glyphs named in `order` to the front, in that order; the others follow in their
 /// old order. Names the font lacks are skipped.
-#[cfg(not(target_arch = "wasm32"))]
 fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result<Vec<(usize, usize)>> {
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -255,7 +237,6 @@ fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result
     Ok(new_to_old.iter().enumerate().map(|(new, old)| (*old, new)).collect())
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::Font) -> Result<String> {
     use crate::io::SaveFormat;
     let req = OutputRequest::from_params(p)?;
@@ -337,7 +318,6 @@ fn reorder_cmd(_: &mut Session, v: &Value) -> Result<Value> {
     reorder_source_file(&p, &path, order, sort)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn reorder_source_file(p: &Params<'_>, path: &std::path::Path, order: Option<Vec<String>>, sort: Option<SortKey>) -> Result<Value> {
     let (mut font, _) = crate::io::open(path, None)?;
     let wanted = match (order, sort) {
@@ -365,11 +345,6 @@ fn reorder_source_file(p: &Params<'_>, path: &std::path::Path, order: Option<Vec
     let pairs = reorder_source(&mut font, &notdef_first)?;
     let output = save_source(p, path, &font)?;
     Ok(json!({ "output": output, "order": pairs.iter().map(|(o, n)| json!([o, n])).collect::<Vec<_>>() }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn reorder_source_file(_: &Params<'_>, _: &std::path::Path, _: Option<Vec<String>>, _: Option<SortKey>) -> Result<Value> {
-    Err(EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

@@ -460,18 +460,12 @@ fn cid_data(p: &Params, font: &glyphcraft_model::Font, path: Option<&str>, face:
 }
 
 /// The face `face` of the compiled font at `path`; `None` when the file is a source.
-#[cfg(not(target_arch = "wasm32"))]
 fn compiled_font(path: &str, face: Option<u32>) -> Result<Option<glyphcraft_tables::sfnt::SfntFont>> {
     let input = super::file_io::read_input(std::path::Path::new(path))?;
     if !input.kind.is_font() {
         return Ok(None);
     }
     Ok(Some(glyphcraft_tables::sfnt::read(&input.bytes, face.unwrap_or(0))?))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn compiled_font(_: &str, _: Option<u32>) -> Result<Option<glyphcraft_tables::sfnt::SfntFont>> {
-    Err(crate::EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 /// The items of the selector `key`: one string or a list of strings, each split at commas.
@@ -489,24 +483,12 @@ pub(super) fn selector_items(p: &Params, key: &str) -> Result<Option<Vec<String>
     Ok(Some(items))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_goadb(p: &Params, path: &str) -> Result<glyphcraft_tables::goadb::Goadb> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     let text = String::from_utf8(bytes).map_err(|_| p.bad(format!("`goadb`: {path} is not UTF-8 text")))?;
     glyphcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text)).map_err(|e| p.bad(format!("`goadb`: {e}")))
 }
 
-#[cfg(target_arch = "wasm32")]
-fn read_goadb(_: &Params, _: &str) -> Result<glyphcraft_tables::goadb::Goadb> {
-    Err(crate::EngineError::Unsupported("reading a file by path in the browser".into()))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn open_file(path: &str, face: Option<u32>) -> Result<glyphcraft_model::Font> {
     crate::io::open(std::path::Path::new(path), face).map(|(font, _)| font)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn open_file(_: &str, _: Option<u32>) -> Result<glyphcraft_model::Font> {
-    Err(crate::EngineError::Unsupported("reading a file by path in the browser".into()))
 }

@@ -81,14 +81,8 @@ fn clip(text: &str) -> String {
     text.chars().take(200).collect()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn load(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn load(_: &str) -> Result<Vec<u8>> {
-    Err(crate::EngineError::Unsupported("reading a metrics file by path in the browser".into()))
 }
 
 /// The pairs a file gives, mapped to the font's glyphs.

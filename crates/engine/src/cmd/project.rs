@@ -274,14 +274,8 @@ fn link(p: &Params, data: &mut ProjectData, path: PathBuf) -> Result<(Arc<Font>,
     Ok((Arc::new(font), copied, warnings))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_font(path: &Path) -> Result<(Font, Vec<String>)> {
     crate::project::read_font(path)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_font(_: &Path) -> Result<(Font, Vec<String>)> {
-    Err(EngineError::Unsupported("reading a linked font file in the browser".into()))
 }
 
 // ---------- commands ----------

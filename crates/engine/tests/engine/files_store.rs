@@ -107,3 +107,19 @@ fn text_files_round_trip_and_bad_requests_change_nothing() {
     assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_feature_file_in_memory_imports_with_its_includes() {
+    let dir = temp_dir("files-store-features");
+    let folder = dir.join("feat");
+    let mut s = Session::with_document();
+    run(&mut s, "files.put", json!({"path": folder.join("classes.fea"), "text": "@Upper = [A B C];\n"}));
+    run(&mut s, "files.put", json!({"path": folder.join("main.fea"), "text": "include(classes.fea);\nfeature kern {\n  pos A V -50;\n} kern;\n"}));
+    let r = run(&mut s, "file.importFeatures", json!({"file": folder.join("main.fea")}));
+    assert_eq!(r["includes"], json!(["classes.fea"]), "{r}");
+    assert!(r["classes"].as_array().unwrap().iter().any(|c| c == "Upper"), "{r}");
+    assert!(r["features"].as_array().unwrap().iter().any(|f| f == "kern"), "{r}");
+    run(&mut s, "files.remove", json!({"path": &folder}));
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
