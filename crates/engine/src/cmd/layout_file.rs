@@ -126,7 +126,7 @@ fn list_specs() -> Vec<CommandSpec> {
         "List Layout Features",
         [],
         None,
-        "{font: path, face?: number|name (a face of a collection by number, full name or PostScript name), table?: \"GSUB\"|\"GPOS\", lookups?: bool, by?: \"feature\"|\"script\"} the scripts, language systems and features of a compiled font's GSUB and GPOS; with lookups, the lookups each feature names per language system with their type (an extension lookup's type read through) → by feature (default): {features: [{table, feature, systems: [{script, language, lookups?: [{index, type, extension}]}]}]}; by script: {systems: [{table, script, language, features: [{feature, lookups?}]}]}",
+        "{font: path, face?: number|name (a face of a collection by number, full name or PostScript name), table?: \"GSUB\"|\"GPOS\", lookups?: bool, by?: \"feature\"|\"script\"} the scripts, language systems and features of a compiled font's GSUB and GPOS; with lookups, the lookups each feature names per language system with their type (an extension lookup's type read through) → {features: [{table, feature, systems: [{script, language, lookups?: [{index, type, extension}]}]}]} by feature (default), or {systems: [{table, script, language, features: [{feature, lookups?}]}]} by script",
         super::always,
         m12_12::list_features
     ).files(const { &[FileParam::read("font")] })]
