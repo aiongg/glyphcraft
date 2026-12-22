@@ -261,6 +261,9 @@ fn compile(args: &[String]) -> Outcome {
     if let Some(destination) = destination {
         params.insert("destination".into(), json!(destination));
     }
+    if sources.len() > 1 && params.get("features").is_some_and(|f| f.get("debugFile").is_some()) {
+        return Err(usage("--debug-feature-file is one file: compile the sources one by one"));
+    }
     let command = if plan { "font.compilePlan" } else { "font.compile" };
     if plan {
         params.remove("timestamp");
