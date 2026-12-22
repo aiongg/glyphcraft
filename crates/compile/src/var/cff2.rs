@@ -245,7 +245,8 @@ enum Together {
 /// dictionary each): the origin decides the stems and masks, and each other source gets the
 /// same stems, found on its own outline by point correspondence, in the same order
 /// ([`glyphcraft_autohint::hint_masters`]). The paths are hinted as drawn, coordinates rounded,
-/// so masks name their steps directly.
+/// so masks name their steps directly. Unless `options` turn overlap handling off, each source is
+/// hinted against its contours with the overlaps removed, as otfautohint hints variable fonts.
 fn autohinted_together(
     name: &str,
     paths: &[Vec<PathOp>],
@@ -256,10 +257,22 @@ fn autohinted_together(
 ) -> Together {
     let rounded: Vec<Vec<PathOp>> = paths.iter().map(|p| p.iter().map(round_op).collect()).collect();
     let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = rounded.iter().map(|p| crate::cff_hints::contours(p)).collect();
+    let wanted = options.overlap_forcing.unwrap_or_else(|| options.overlap_list.contains(name) || paths.len() > 1);
+    let free: Vec<Option<Vec<BezPath>>> = drawn
+        .iter()
+        .map(|(contours, _)| {
+            let free = if wanted { crate::cff_hints::overlap_free(contours) } else { Ok(None) };
+            free.unwrap_or_else(|e| {
+                warnings.push(format!("glyph `{name}`: hinted with its overlaps, which could not be removed: {e}"));
+                None
+            })
+        })
+        .collect();
     let inputs: Vec<glyphcraft_autohint::HintInput> = drawn
         .iter()
+        .zip(&free)
         .zip(dicts)
-        .map(|((contours, _), dict)| glyphcraft_autohint::HintInput { name, contours, without_overlap: None, dict, options })
+        .map(|(((contours, _), free), dict)| glyphcraft_autohint::HintInput { name, contours, without_overlap: free.as_deref(), dict, options })
         .collect();
     let results = match glyphcraft_autohint::hint_masters(&inputs) {
         Ok(r) => r,
@@ -292,7 +305,8 @@ fn autohinted_together(
 /// glyph's sources (row `autohint.ps.runFont`): `paths` and `dicts` hold one entry per master,
 /// the origin first; flex is left out, whatever `options` says. Returns one set of hints per
 /// master, `None` when the autohinter finds no stems, or why the glyph cannot be hinted. The
-/// autohinter's near-miss reports for the origin go to `info`.
+/// autohinter's near-miss reports for the origin go to `info`, and so does a note on overlaps that
+/// could not be removed.
 pub fn autohint_masters(
     name: &str,
     paths: &[Vec<PathOp>],
@@ -303,8 +317,11 @@ pub fn autohint_masters(
     let options = glyphcraft_autohint::Options { no_flex: true, ..options.clone() };
     let mut notes = Vec::new();
     match autohinted_together(name, paths, dicts, &options, &mut notes, info) {
-        Together::Hinted(list) => Ok(Some(list)),
-        Together::Unhinted => match notes.into_iter().next() {
+        Together::Hinted(list) => {
+            info.append(&mut notes);
+            Ok(Some(list))
+        }
+        Together::Unhinted => match notes.into_iter().last() {
             Some(why) => Err(why),
             None => Ok(None),
         },

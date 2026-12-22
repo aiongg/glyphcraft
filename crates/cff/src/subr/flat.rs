@@ -4,9 +4,10 @@
 //! of a call, the operand count of `blend` and the stem count), the stem count (for the length of
 //! a hint mask) and the `vsindex` in force. A call's subroutine number disappears from the flat
 //! output together with the call, and so does a `CFF2` `dotsection` (`CFF2` has no such operator
-//! and it draws nothing); everything else keeps its bytes.
+//! and it draws nothing). A `CFF ` `div` of two literal numbers is written as its quotient, to the
+//! 16.16 precision rasterizers divide with; everything else keeps its bytes.
 
-use super::{CharstringSet, MAX_CALL_DEPTH, MAX_CHARSTRING, MAX_OPS_PER_GLYPH, MAX_STACK_LIMIT, SubrError, bias};
+use super::{CharstringSet, MAX_CALL_DEPTH, MAX_CHARSTRING, MAX_OPS_PER_GLYPH, MAX_STACK_LIMIT, SubrError, bias, push_int};
 
 /// One token of a flat charstring: a number, an operator, or `hintmask`/`cntrmask` with its mask
 /// bytes.
@@ -38,12 +39,22 @@ impl Flat {
     }
 }
 
-/// An operand on the stack: the output token that pushed it (none for a `blend` result) and its
-/// value when it is an integer.
+/// An operand on the stack: the output token that pushed it and its value in 16.16, neither for a
+/// `blend` result.
 #[derive(Clone, Copy)]
 struct Slot {
     token: Option<usize>,
-    int: Option<i64>,
+    fixed: Option<i64>,
+}
+
+/// 1 in 16.16.
+const ONE: i64 = 1 << 16;
+
+impl Slot {
+    /// The value when it is an integer.
+    fn int(self) -> Option<i64> {
+        self.fixed.filter(|v| v & (ONE - 1) == 0).map(|v| v >> 16)
+    }
 }
 
 enum Flow {
@@ -63,7 +74,7 @@ struct Run<'a, 'b> {
     vsindex: usize,
     ops: usize,
     budget: &'b mut usize,
-    /// Bytes of the tokens deleted so far (subroutine numbers).
+    /// Bytes of the tokens deleted so far (subroutine numbers and divided numbers).
     dead: usize,
     /// Most bytes the flat output may hold.
     max_bytes: usize,
@@ -127,7 +138,8 @@ impl Run<'_, '_> {
 
     /// Appends a token and returns its index.
     fn emit(&mut self, bytes: &[u8], clears: bool, blend_vsindex: Option<u16>) -> Result<usize, SubrError> {
-        // Only a number still on the stack can be deleted later (as a call's subroutine number),
+        // Only a number still on the stack can be deleted later (as a call's subroutine number or
+        // by a division),
         // so the bytes kept may pass the limit by those numbers alone; `finish` checks exactly.
         // The deleted numbers take at most five bytes per operator run.
         let live = self.bytes.len().saturating_sub(self.dead);
@@ -150,6 +162,45 @@ impl Run<'_, '_> {
         self.stack.pop().ok_or_else(|| SubrError::Invalid(format!("{what} with an empty operand stack")))
     }
 
+    /// Takes the number token `token` out of the output.
+    fn delete(&mut self, token: usize) {
+        if let Some(d) = self.deleted.get_mut(token)
+            && !*d
+        {
+            *d = true;
+            self.dead += self.tokens.get(token).map_or(0, |t| t.len as usize);
+        }
+    }
+
+    /// Replaces the last two numbers with their quotient.
+    fn divide(&mut self) -> Result<(), SubrError> {
+        let (b, a) = (self.pop("a division")?, self.pop("a division")?);
+        let (Some(b_at), Some(a_at), Some(b), Some(a)) = (b.token, a.token, b.fixed, a.fixed) else {
+            return Err(SubrError::Unsupported("a division of a computed number".into()));
+        };
+        if b == 0 {
+            return Err(SubrError::Invalid("a division by zero".into()));
+        }
+        // To the nearest 16.16 number, halves away from zero, as rasterizers divide.
+        let size = (a.abs() * ONE + b.abs() / 2) / b.abs();
+        let quotient = if (a < 0) == (b < 0) { size } else { -size };
+        let fixed = i32::try_from(quotient).map_err(|_| SubrError::Invalid("a quotient does not fit in a charstring".into()))?;
+        self.delete(a_at);
+        self.delete(b_at);
+        let mut bytes = Vec::with_capacity(5);
+        let slot = Slot { token: None, fixed: Some(quotient) };
+        match slot.int().filter(|v| *v > i64::from(i16::MIN)) {
+            Some(v) => push_int(v, &mut bytes)?,
+            None => {
+                bytes.push(255);
+                bytes.extend_from_slice(&fixed.to_be_bytes());
+            }
+        }
+        let token = self.emit(&bytes, false, None)?;
+        self.stack.push(Slot { token: Some(token), ..slot });
+        Ok(())
+    }
+
     fn run(&mut self, code: &[u8], level: usize) -> Result<Flow, SubrError> {
         let set: &CharstringSet = self.set;
         let cff2 = set.cff2;
@@ -157,27 +208,22 @@ impl Run<'_, '_> {
         while let Some(&b0) = code.get(i) {
             self.tick()?;
             if b0 == 28 || b0 >= 32 {
-                let (len, int) = number(code, i)?;
+                let (len, fixed) = number(code, i)?;
                 if self.stack.len() >= set.max_stack {
                     return Err(SubrError::Invalid(format!("more than {} operands on the stack", set.max_stack)));
                 }
                 let bytes = code.get(i..i + len).unwrap_or_default();
                 let token = self.emit(bytes, false, None)?;
-                self.stack.push(Slot { token: Some(token), int });
+                self.stack.push(Slot { token: Some(token), fixed: Some(fixed) });
                 i += len;
                 continue;
             }
             match b0 {
                 10 | 29 => {
                     let slot = self.pop("a subroutine call")?;
-                    let n = slot.int.ok_or_else(|| SubrError::Invalid("a subroutine number that is not an integer".into()))?;
+                    let n = slot.int().ok_or_else(|| SubrError::Invalid("a subroutine number that is not an integer".into()))?;
                     let token = slot.token.ok_or_else(|| SubrError::Unsupported("a computed subroutine number".into()))?;
-                    if let Some(d) = self.deleted.get_mut(token)
-                        && !*d
-                    {
-                        *d = true;
-                        self.dead += self.tokens.get(token).map_or(0, |t| t.len as usize);
-                    }
+                    self.delete(token);
                     let subrs: &[Vec<u8>] = if b0 == 10 { self.local } else { &set.global_subrs };
                     let index = n.checked_add(bias(subrs.len())).and_then(|v| usize::try_from(v).ok());
                     let what = if b0 == 10 { "local" } else { "global" };
@@ -216,7 +262,7 @@ impl Run<'_, '_> {
                 }
                 15 if cff2 => {
                     let slot = *self.stack.last().ok_or_else(|| SubrError::Invalid("vsindex with an empty operand stack".into()))?;
-                    let v = slot.int.and_then(|v| usize::try_from(v).ok()).filter(|&v| v < set.regions.len().max(1));
+                    let v = slot.int().and_then(|v| usize::try_from(v).ok()).filter(|&v| v < set.regions.len().max(1));
                     self.vsindex = v.ok_or_else(|| SubrError::Invalid("a vsindex that names no item variation data".into()))?;
                     self.emit(&[15], true, None)?;
                     i += 1;
@@ -224,7 +270,7 @@ impl Run<'_, '_> {
                 16 if cff2 => {
                     let slot = *self.stack.last().ok_or_else(|| SubrError::Invalid("blend with an empty operand stack".into()))?;
                     let n = slot
-                        .int
+                        .int()
                         .and_then(|v| usize::try_from(v).ok())
                         .ok_or_else(|| SubrError::Invalid("a blend count that is not a whole number".into()))?;
                     let k = set.regions.get(self.vsindex).copied().unwrap_or(0);
@@ -234,7 +280,7 @@ impl Run<'_, '_> {
                     self.emit(&[16], false, Some(vs))?;
                     let keep = self.stack.len() - need;
                     self.stack.truncate(keep);
-                    self.stack.extend(std::iter::repeat_n(Slot { token: None, int: None }, n));
+                    self.stack.extend(std::iter::repeat_n(Slot { token: None, fixed: None }, n));
                     i += 1;
                 }
                 12 => {
@@ -248,6 +294,11 @@ impl Run<'_, '_> {
                             continue;
                         }
                         0 | 34..=37 => {}
+                        12 if !cff2 => {
+                            self.divide()?;
+                            i += 2;
+                            continue;
+                        }
                         _ => return Err(SubrError::Unsupported(format!("charstring operator 12 {b1}"))),
                     }
                     self.emit(&[12, b1], true, None)?;
@@ -260,19 +311,19 @@ impl Run<'_, '_> {
     }
 }
 
-/// The length of the number at `i` and its value when it is an integer.
-fn number(code: &[u8], i: usize) -> Result<(usize, Option<i64>), SubrError> {
+/// The length of the number at `i` and its value in 16.16.
+fn number(code: &[u8], i: usize) -> Result<(usize, i64), SubrError> {
     let cut = || SubrError::Invalid("a number is cut short".into());
     let b0 = i64::from(*code.get(i).ok_or_else(cut)?);
     let byte = |k: usize| code.get(i + k).map(|&b| i64::from(b)).ok_or_else(cut);
     Ok(match b0 {
-        28 => (3, Some(i64::from(((byte(1)? << 8) | byte(2)?) as u16 as i16))),
-        32..=246 => (1, Some(b0 - 139)),
-        247..=250 => (2, Some((b0 - 247) * 256 + byte(1)? + 108)),
-        251..=254 => (2, Some(-(b0 - 251) * 256 - byte(1)? - 108)),
+        28 => (3, i64::from(((byte(1)? << 8) | byte(2)?) as u16 as i16) * ONE),
+        32..=246 => (1, (b0 - 139) * ONE),
+        247..=250 => (2, ((b0 - 247) * 256 + byte(1)? + 108) * ONE),
+        251..=254 => (2, (-(b0 - 251) * 256 - byte(1)? - 108) * ONE),
         _ => {
             let v = ((byte(1)? << 24) | (byte(2)? << 16) | (byte(3)? << 8) | byte(4)?) as u32 as i32;
-            (5, (v & 0xFFFF == 0).then_some(i64::from(v >> 16)))
+            (5, i64::from(v))
         }
     })
 }

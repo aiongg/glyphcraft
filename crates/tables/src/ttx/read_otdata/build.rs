@@ -207,13 +207,19 @@ pub(crate) struct Compiler<'a> {
 /// Compiles table element `element` whose layout in the schema is named `class` (`GSUB`,
 /// `HVAR`…).
 pub(crate) fn compile_layout(class: &str, element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Vec<u8>> {
-    let mut c = Compiler::new(ctx, font);
-    let root = c.graph.node();
-    if class == "GSUB" || class == "GPOS" {
-        c.graph.get_mut(root)?.dont_share = true;
-    }
-    c.table(class, element, root, &mut State::default(), true, 0)?;
-    c.graph.assemble(root)
+    let compile = || {
+        let mut c = Compiler::new(ctx, font);
+        let root = c.graph.node();
+        if class == "GSUB" || class == "GPOS" {
+            c.graph.get_mut(root)?.dont_share = true;
+        }
+        c.table(class, element, root, &mut State::default(), true, 0)?;
+        c.graph.assemble(root)
+    };
+    compile().map_err(|e| match e {
+        TablesError::Overflow(_) => TablesError::Overflow(format!("an offset in the '{class}' table does not fit its field")),
+        other => other,
+    })
 }
 
 /// Whether lookup subtable `class` compiled from `e` on its own needs an offset its field cannot

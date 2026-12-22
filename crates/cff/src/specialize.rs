@@ -303,35 +303,46 @@ fn pair(op1: Op, op2: Op, len2: usize) -> Pair {
 
 /// Pass 5, from the end: neighbours combine into one operator while the combined operands stay
 /// below `max_stack` (one slot is kept free, as the reference keeps it for subroutine calls).
+///
+/// After a pair of curves that cannot combine, the reference goes on with the count of the curve
+/// it left behind, up to two plain operands (or a whole blend) too few. `used` is its count, so
+/// the choices are the same; `real` is what the operands take, and stops a merge the stack could
+/// not hold.
 fn combine<A: SpecArg>(commands: Vec<Cmd<A>>, max_stack: usize) -> Vec<Cmd<A>> {
     let mut rest = commands.into_iter().rev();
     let Some(mut current) = rest.next() else { return Vec::new() };
     let mut out_rev: Vec<Cmd<A>> = Vec::new();
     let mut used = stack_use(&current.args);
+    let mut real = used;
     for prev in rest {
         let args1_use = stack_use(&prev.args);
         match pair(prev.op, current.op, current.args.len()) {
             Pair::Merge(op) => {
                 let combined = args1_use.max(prev.args.len().saturating_add(used));
-                if combined < max_stack {
+                let needed = args1_use.max(prev.args.len().saturating_add(real));
+                if combined < max_stack && needed <= max_stack {
                     let mut args = prev.args;
                     args.extend(current.args);
                     current = Cmd { op, args };
                     used = combined;
+                    real = needed;
                 } else {
                     out_rev.push(current);
                     current = prev;
                     used = args1_use;
+                    real = args1_use;
                 }
             }
             Pair::Keep => {
                 out_rev.push(current);
                 current = prev;
                 used = args1_use;
+                real = args1_use;
             }
             Pair::Skip => {
                 out_rev.push(current);
                 current = prev;
+                real = args1_use;
             }
         }
     }
@@ -517,5 +528,21 @@ mod tests {
         // The reference fills the last operator first: 23 pairs (46 arguments), then 7.
         let lens: Vec<usize> = got.iter().map(|c| c.args.len()).collect();
         assert_eq!(lens, vec![2, 14, 46]);
+    }
+
+    #[test]
+    fn a_curve_that_does_not_combine_does_not_hide_operands_from_the_stack_limit() {
+        // Lines, a generic curve and a horizontal one: the last two do not combine, and the
+        // reference then counts the generic curve's six operands as the other's four.
+        let mut cmds = vec![cmd(RMOVETO, &[1.0, 1.0])];
+        cmds.extend((0..300).map(|i| cmd(RLINETO, &[1.0 + f64::from(i), 2.0])));
+        cmds.push(cmd(RRCURVETO, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]));
+        cmds.push(cmd(RRCURVETO, &[10.0, 0.0, 20.0, 5.0, 30.0, 0.0]));
+        let lens = |max: usize| -> Vec<usize> { specialize(cmds.clone(), max, false).iter().map(|c| c.args.len()).collect() };
+        // 253 lines and the curve fill 512 slots; the reference takes one line more, 514.
+        assert_eq!(lens(513), vec![2, 94, 512, 4]);
+        // At 48 its count keeps within the stack: 21 lines and the curve take exactly 48.
+        assert_eq!(lens(48).iter().rev().take(2).copied().collect::<Vec<_>>(), vec![4, 48]);
+        assert!(lens(48).iter().all(|n| *n <= 48));
     }
 }

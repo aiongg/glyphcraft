@@ -130,6 +130,31 @@ fn feature_variations_of_a_static_result_are_left_out_with_a_warning() {
     assert!(gsub.feature_variations().is_none());
 }
 
+/// The first font's layout alone, in a static result: it loses its variation data as merged
+/// layout does.
+#[test]
+fn the_first_fonts_layout_in_a_static_result_has_no_variation_data() {
+    let one = one_in(VarFlavour::TrueType);
+    let (a, d) = (gid(&one, "a"), gid(&one, "d"));
+    let one = with_rvrn(&one, &[(a, d)], vec![record((0.5, 1.0), &[0])]);
+    let store = |font: &SfntFont| {
+        let gdef = read_fonts::tables::gdef::Gdef::read(FontData::new(font.get(*b"GDEF").unwrap())).unwrap();
+        gdef.item_var_store().is_some()
+    };
+    assert!(store(&one), "the kerning varies through the GDEF store");
+    let fonts = [one, two_in(VarFlavour::TrueType)];
+    let options = MergeOptions { drop_tables: vec![*b"fvar"], layout: Some(LayoutMode::Base), ..MergeOptions::default() };
+    let report = merge_with_report(&fonts, &options).unwrap();
+    assert!(!store(&report.font));
+    let gsub = read_fonts::tables::gsub::Gsub::read(FontData::new(report.font.get(*b"GSUB").unwrap())).unwrap();
+    assert!(gsub.feature_variations().is_none());
+    assert!(report.warnings.iter().any(|w| w.contains("feature variations")), "{:?}", report.warnings);
+    assert!(report.font.get(*b"GPOS").is_some());
+
+    let variable = MergeOptions { layout: Some(LayoutMode::Base), ..MergeOptions::default() };
+    assert!(store(&merge(&fonts, &variable).unwrap()), "a variable result keeps it");
+}
+
 /// `font` with a `BASE` whose script `script` has one baseline at `coordinate` that moves by
 /// `delta` at the top of the weight axis.
 fn with_base(font: &SfntFont, tag: &[u8; 4], coordinate: i16, delta: i16) -> SfntFont {

@@ -88,10 +88,25 @@ impl<'a> Expanded<'a> {
         TablesError::Unsupported(format!("merging a CFF font whose Private DICT widths are not whole numbers (font {})", self.index + 1))
     }
 
-    /// Every charstring, in glyph order.
-    pub fn charstrings(&self) -> Vec<Vec<u8>> {
+    /// Per glyph, what the merge compares to find identical glyphs: its advance and its
+    /// charstring without the width operand, which each font writes for its own Private DICT.
+    pub fn keys(&self) -> Vec<Vec<u8>> {
         let n = self.cff.charstring_lengths().len();
-        (0..n).map(|g| self.cff.charstring(g).unwrap_or_default().to_vec()).collect()
+        (0..n)
+            .map(|g| {
+                let cs = self.cff.charstring(g).unwrap_or_default();
+                let widths = u16::try_from(g).ok().and_then(|g| self.glyph_widths(g).ok());
+                match (widths, width_operand(cs)) {
+                    (Some((default, nominal)), Ok(operand)) => {
+                        let (width, at) = operand.map_or((default, 0), |(v, len)| (nominal + v, len));
+                        let mut key = width.to_be_bytes().to_vec();
+                        key.extend_from_slice(cs.get(at..).unwrap_or_default());
+                        key
+                    }
+                    _ => cs.to_vec(),
+                }
+            })
+            .collect()
     }
 }
 

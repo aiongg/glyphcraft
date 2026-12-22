@@ -24,7 +24,7 @@
 //! (a pair whose value is 0 is not kept), so the default's groups serve every master.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
@@ -53,6 +53,8 @@ pub(crate) struct Recovered {
     pub kerning: Kerning,
     /// Each glyph's kerning groups, by glyph id.
     pub groups: Vec<KernGroups>,
+    /// The variation indices of the values, as (outer, inner), when read at a location.
+    pub varied: BTreeSet<(u16, u16)>,
 }
 
 /// Reads the `kern` feature's pair kerning into kerning for `master`. `names` are the glyph names
@@ -78,7 +80,8 @@ pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[
         }
     }
     reader.warn(warnings);
-    Recovered { kerning, groups: groups.into_kern_groups() }
+    let varied = reader.varied.map(|v| v.used).unwrap_or_default();
+    Recovered { kerning, groups: groups.into_kern_groups(), varied }
 }
 
 /// The `kern` feature records of the font and what each lookup they use gives, read with
@@ -93,7 +96,8 @@ fn collect<'a>(
     let gpos = font.gpos().ok()?;
     let mut reader = Reader::new(glyph_count);
     if !coords.is_empty() {
-        reader.varied = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok).map(|store| (store, coords.to_vec()));
+        let store = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok);
+        reader.varied = store.map(|store| Varied { store, coords: coords.to_vec(), used: BTreeSet::new() });
     }
     let records = kern_records(&gpos, &mut reader.budget);
     if records.is_empty() {
@@ -310,15 +314,24 @@ fn split(key: u32) -> (u16, u16) {
 
 /// The first glyph's advance adjustment of a pair value, the variation delta included when the
 /// reader has a location.
-fn advance(v: &ValueRecord, varied: &Option<(ItemVariationStore<'_>, Vec<F2Dot14>)>) -> i32 {
+fn advance(v: &ValueRecord, varied: &mut Option<Varied<'_>>) -> i32 {
     let base = v.x_advance().map_or(0, i32::from);
-    let Some((store, coords)) = varied else { return base };
+    let Some(Varied { store, coords, used }) = varied else { return base };
     let Some(Ok(DeviceOrVariationIndex::VariationIndex(index))) = v.x_advance_device() else { return base };
     let at = DeltaSetIndex { outer: index.delta_set_outer_index(), inner: index.delta_set_inner_index() };
+    used.insert((at.outer, at.inner));
     let Some(delta) = store.compute_delta(at, coords) else { return base };
     // Rounded to whole units, and clamped so a hostile store cannot overflow.
     let sum = (f64::from(base) + delta.to_f64() + 0.5).floor().clamp(-1.0e9, 1.0e9);
     sum as i32
+}
+
+/// The location a variable font's values are read at.
+struct Varied<'a> {
+    store: ItemVariationStore<'a>,
+    coords: Vec<F2Dot14>,
+    /// The variation indices met, as (outer, inner).
+    used: BTreeSet<(u16, u16)>,
 }
 
 struct Budget {
@@ -361,7 +374,7 @@ struct Reader<'a> {
     skipped_classes: usize,
     unreadable: usize,
     /// The item variation store and the location the values are read at.
-    varied: Option<(ItemVariationStore<'a>, Vec<F2Dot14>)>,
+    varied: Option<Varied<'a>>,
 }
 
 impl<'a> Reader<'a> {
@@ -459,7 +472,7 @@ impl<'a> Reader<'a> {
                     if !self.budget.pair() {
                         return;
                     }
-                    slot.insert(advance(record.value_record1(), &self.varied));
+                    slot.insert(advance(record.value_record1(), &mut self.varied));
                 }
             }
         }
@@ -536,7 +549,7 @@ impl<'a> Reader<'a> {
                 if !self.budget.step(1) {
                     return;
                 }
-                let value = records.get(c1, c2).map_or(0, |[v, _]| advance(&v, &self.varied));
+                let value = records.get(c1, c2).map_or(0, |[v, _]| advance(&v, &mut self.varied));
                 if value == 0 {
                     continue;
                 }

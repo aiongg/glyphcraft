@@ -19,7 +19,7 @@
 //! - The two character codes of a `seac`-style `endchar` stay and the accent offset takes the
 //!   linear part, which needs every glyph to take one matrix.
 
-use super::cff::{DEFAULT_MATRIX, in_glyph, invalid, numbers, set_entry, subr_error};
+use super::cff::{in_glyph, invalid, numbers, scale_font_matrix, set_entry, subr_error};
 use super::glyf::ot_round;
 use crate::dehint::cff::{Entry, Table, encode_dict};
 use crate::instance::cff2::{font_bbox, glyph_bounds, put_cs_number};
@@ -32,7 +32,6 @@ const OP_DEFAULT_WIDTH: u16 = 20;
 const OP_NOMINAL_WIDTH: u16 = 21;
 const OP_UNDERLINE_POSITION: u16 = 1203;
 const OP_UNDERLINE_THICKNESS: u16 = 1204;
-const OP_FONT_MATRIX: u16 = 1207;
 const BLUE_VALUES: u16 = 6;
 const OTHER_BLUES: u16 = 7;
 const FAMILY_BLUES: u16 = 8;
@@ -95,8 +94,8 @@ pub(super) struct MatrixJob<'a> {
     pub glyphs: &'a [Option<[f64; 6]>],
     /// Each glyph's new advance width, `None` to keep the one its charstring gives.
     pub widths: &'a [Option<f64>],
-    /// The factor units per em change by when the em scales with the matrix.
-    pub em_factor: Option<f64>,
+    /// When the em scales with the matrix: the factor units per em change by, and the new value.
+    pub em: Option<(f64, u16)>,
 }
 
 /// A transformed table and what the rest of the font needs from it.
@@ -238,8 +237,8 @@ pub(super) fn apply_matrix_within(data: &[u8], cff2: bool, job: &MatrixJob<'_>, 
         });
     }
 
-    if let Some(factor) = job.em_factor {
-        scale_em(&mut table, cff2, factor)?;
+    if let Some((factor, upem)) = job.em {
+        scale_em(&mut table, cff2, factor, upem)?;
     }
     let first = table.write(&charstrings, &privates)?;
     let bounds = glyph_bounds(&first)?;
@@ -254,29 +253,14 @@ pub(super) fn apply_matrix_within(data: &[u8], cff2: bool, job: &MatrixJob<'_>, 
     Ok(Matrixed { table: out, bounds, glyphs_changed: changed, hints_kept: !stems_dropped, warnings })
 }
 
-/// With the em scaled by `factor` (rotatefont `-fm`): an explicit FontMatrix is divided by it, and
-/// in a `CFF ` Top DICT the underline position and thickness are multiplied by it.
-fn scale_em(table: &mut Table<'_>, cff2: bool, factor: f64) -> Result<()> {
+/// With the em scaled by `factor` to `upem` (rotatefont `-fm`): the FontMatrix follows
+/// ([`scale_font_matrix`]), and in a `CFF ` Top DICT the underline position and thickness are
+/// multiplied by the factor.
+fn scale_em(table: &mut Table<'_>, cff2: bool, factor: f64, upem: u16) -> Result<()> {
     if !factor.is_finite() || factor <= 0.0 {
         return Err(TablesError::BadOptions(format!("{factor} is not a scale factor")));
     }
-    let divide = |entries: &mut Vec<Entry>| -> Result<()> {
-        if let Some(e) = entries.iter().find(|e| e.op == OP_FONT_MATRIX)
-            && let Some(m) = numbers(&e.raw)?
-            && m.len() == 6
-        {
-            let m: Vec<f64> = m.iter().map(|v| v / factor).collect();
-            let default = m.iter().zip(DEFAULT_MATRIX).all(|(v, d)| (v - d).abs() <= 1e-12);
-            set_entry(entries, OP_FONT_MATRIX, (!default).then_some(m))?;
-        }
-        Ok(())
-    };
-    divide(&mut table.top)?;
-    if let Some(fds) = table.font_dicts.as_mut() {
-        for fd in fds.iter_mut() {
-            divide(fd)?;
-        }
-    }
+    scale_font_matrix(table, factor, upem)?;
     if !cff2 {
         for (op, default) in [(OP_UNDERLINE_POSITION, -100.0), (OP_UNDERLINE_THICKNESS, 50.0)] {
             let value = match table.top.iter().find(|e| e.op == op) {

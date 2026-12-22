@@ -187,7 +187,8 @@ impl CharstringHints {
             if !curve(f) || !curve(f + 1) {
                 return Err(bad(format!("the flex at path operation {f} is not on two curves")));
             }
-            if self.masks.iter().any(|(op, _)| *op == f + 1) {
+            // The masks are in path order, checked above.
+            if self.masks.binary_search_by_key(&(f + 1), |(op, _)| *op).is_ok() {
                 return Err(bad(format!("a hint mask falls inside the flex at path operation {f}")));
             }
         }

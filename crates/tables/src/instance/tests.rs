@@ -441,6 +441,46 @@ fn base_coordinates_take_their_deltas() {
     assert_eq!(base_coord(&below), (10, false, false));
 }
 
+/// An axis height of 250 and an italic correction of 31, each 100 more at the heaviest, and a
+/// constant with no device.
+#[test]
+fn math_values_take_their_deltas() {
+    use write_fonts::tables::math::{Math, MathConstants, MathGlyphInfo, MathItalicsCorrectionInfo, MathValueRecord, MathVariants};
+    use write_fonts::types::{FWord, UfWord};
+    let mut font = variable_font();
+    let mut builder = VariationStoreBuilder::new(1);
+    let region = VariationRegion::new(vec![RegionAxisCoordinates::new(F2Dot14::from_f32(0.0), F2Dot14::from_f32(1.0), F2Dot14::from_f32(1.0))]);
+    let temp = builder.add_deltas(vec![(region, 100)]);
+    let (store, remap) = builder.build();
+    let index = remap.get(temp).unwrap();
+    let varied = |v: i16| {
+        let device = wl::VariationIndex::new(index.delta_set_outer_index, index.delta_set_inner_index);
+        MathValueRecord::new(FWord::new(v), Some(wl::DeviceOrVariationIndex::VariationIndex(device)))
+    };
+    let constants = MathConstants { axis_height: varied(250), math_leading: MathValueRecord::new(FWord::new(40), None), ..MathConstants::default() };
+    let italics = MathItalicsCorrectionInfo::new(wl::CoverageTable::format_1(vec![GlyphId16::new(1)]), vec![varied(31)]);
+    let info = MathGlyphInfo::new(Some(italics), None, None, None);
+    let math = Math::new(constants, info, MathVariants::new(UfWord::new(20), None, None, vec![], vec![]));
+    let mut gdef = wgdef::Gdef::new(None, None, None, None);
+    gdef.item_var_store = NullableOffsetMarker::new(Some(store));
+    font.insert(*b"MATH", write_fonts::dump_table(&math).unwrap());
+    font.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
+
+    // The axis height, the italic correction, the leading, and how many devices are left.
+    let values = |font: &SfntFont| {
+        let math: Math = read_fonts::tables::math::Math::read(FontData::new(font.get(*b"MATH").unwrap())).unwrap().to_owned_table();
+        let c = &*math.math_constants;
+        let italic = &math.math_glyph_info.math_italics_correction_info.as_ref().unwrap().italics_correction[0];
+        let devices = [&c.axis_height, italic, &c.math_leading].iter().filter(|v| v.device.is_some()).count();
+        (c.axis_height.value.to_i16(), italic.value.to_i16(), c.math_leading.value.to_i16(), devices)
+    };
+    // A quarter of +100 at 650, as avar has it.
+    assert_eq!(values(&full::full_instance(&font, &[(WGHT, 650.0)]).unwrap()), (275, 56, 40, 0));
+    let limited = |min: f64, max: f64| partial::partial_instance(&font, &[(WGHT, AxisLimit::Range { min, default: None, max })]).unwrap();
+    assert_eq!(values(&limited(400.0, 900.0)), (250, 31, 40, 2), "still varies above the default");
+    assert_eq!(values(&limited(100.0, 400.0)), (250, 31, 40, 0), "nothing varies below it");
+}
+
 #[test]
 fn post_versions_3_and_4_are_written_again_as_the_instancer_writes_them() {
     // The instancer loads `post` to read the glyph order and writes it again: version 3 loses
@@ -464,4 +504,102 @@ fn post_versions_3_and_4_are_written_again_as_the_instancer_writes_them() {
         font.insert(*b"post", v4);
         assert_eq!(instantiate(&font, &options).unwrap().get(*b"post").unwrap(), &expected[..], "{limit:?}");
     }
+}
+
+/// A `GSUB` table with one feature, `ss01`, whose user-interface name is `name_id`.
+fn stylistic_set(name_id: u16) -> Vec<u8> {
+    use write_fonts::tables::gsub::{Gsub, SubstitutionLookup};
+    let params = wl::FeatureParams::StylisticSet(wl::StylisticSetParams::new(NameId::new(name_id)));
+    let features = wl::FeatureList::new(vec![wl::FeatureRecord::new(WTag::new(b"ss01"), wl::Feature::new(Some(params), vec![]))]);
+    let scripts = wl::ScriptList::new(vec![wl::ScriptRecord::new(WTag::new(b"DFLT"), wl::Script::new(Some(wl::LangSys::new(vec![0])), vec![]))]);
+    write_fonts::dump_table(&Gsub::new(scripts, features, wl::LookupList::new(Vec::<SubstitutionLookup>::new()))).unwrap()
+}
+
+#[test]
+fn a_name_another_table_uses_outlives_the_named_instance() {
+    // The named instance at 650 and the stylistic set are both called "Medium" (name 257).
+    let mut font = variable_font();
+    font.insert(*b"GSUB", stylistic_set(257));
+    let out = full::full_instance(&font, &[(WGHT, 100.0)]).unwrap();
+    assert_eq!(name_ids(&out), vec![1, 2, 256, 257]);
+    let partial = partial::partial_instance(&font, &[(WGHT, AxisLimit::Range { min: 100.0, default: None, max: 500.0 })]).unwrap();
+    assert_eq!(name_ids(&partial), vec![1, 2, 256, 257]);
+}
+
+#[test]
+fn update_names_keeps_the_typographic_family_on_every_platform() {
+    // Macintosh records, which come first, without a typographic family; Windows records with
+    // one. At 400 no typographic name is left, so names 16 and 17 go on both platforms.
+    let mut font = variable_font();
+    let records: [(u16, u16, u16, u16, &str); 8] = [
+        (1, 0, 0, 1, "Foo Condensed"),
+        (1, 0, 0, 2, "Regular"),
+        (3, 1, 0x409, 1, "Foo Condensed"),
+        (3, 1, 0x409, 2, "Regular"),
+        (3, 1, 0x409, 16, "Foo"),
+        (3, 1, 0x409, 17, "Condensed"),
+        (3, 1, 0x409, 256, "Weight"),
+        (3, 1, 0x409, 257, "Medium"),
+    ];
+    let (mut table, mut strings) = (Vec::new(), Vec::new());
+    for v in [0, 8, 6 + 12 * 8] {
+        be16(&mut table, v);
+    }
+    for (platform, encoding, language, id, text) in records {
+        let bytes: Vec<u8> = if platform == 1 { text.bytes().collect() } else { text.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+        for v in [platform, encoding, language, id, bytes.len() as u16, strings.len() as u16] {
+            be16(&mut table, v);
+        }
+        strings.extend(bytes);
+    }
+    table.extend(strings);
+    font.insert(*b"name", table);
+    let out = instantiate(&font, &with_names(AxisLimit::Pin(400.0))).unwrap();
+    let names = names_of(&out);
+    let family = |text: &str| names.contains(&(1, text.to_string()));
+    assert!(family("Foo") && family("Foo Condensed"), "{names:?}");
+    assert!(names.contains(&(4, "Foo Regular".to_string())), "{names:?}");
+    assert!(!names.iter().any(|(id, _)| *id == 16 || *id == 17), "{names:?}");
+}
+
+#[test]
+fn feature_variation_conditions_of_every_format_are_resolved() {
+    // And(value −20 plus its delta is above 0, Not(wght from 0.5 to 1)), or wght below −0.5.
+    let range = |min: f32, max: f32| wl::Condition::format_1_axis_range(0, F2Dot14::from_f32(min), F2Dot14::from_f32(max));
+    let condition = || {
+        let not = wl::Condition::Format5Negate(wl::ConditionFormat5::new(range(0.5, 1.0)));
+        let and = wl::Condition::Format3And(wl::ConditionFormat3::new(2, vec![wl::Condition::format_2_variable_value(-20, 0), not]));
+        wl::Condition::Format4Or(wl::ConditionFormat4::new(2, vec![and, range(-1.0, -0.5)]))
+    };
+    for (delta, wght, substituted) in [(25.0, 0.25, true), (20.0, 0.25, false), (25.0, 0.75, false), (0.0, -0.75, true), (0.0, 0.0, false)] {
+        let feature = |lookup: u16| wl::Feature::new(None, vec![lookup]);
+        let mut features = wl::FeatureList::new(vec![wl::FeatureRecord::new(WTag::new(b"rvrn"), feature(0))]).into();
+        let subst = wl::FeatureTableSubstitution::new(vec![wl::FeatureTableSubstitutionRecord::new(0, feature(1))]);
+        let record = wl::FeatureVariationRecord::new(Some(wl::ConditionSet::new(vec![condition()])), Some(subst));
+        let mut variations = NullableOffsetMarker::new(Some(wl::FeatureVariations::new(vec![record])));
+        let deltas = ivs::StoreDeltas::from_rows(vec![vec![delta]]);
+        otl::resolve_feature_variations(&mut features, &mut variations, &[wght], Some(&deltas));
+        assert!(variations.is_none());
+        assert_eq!(features.feature_records[0].feature.lookup_list_indices, vec![u16::from(substituted)], "delta {delta} at {wght}");
+    }
+}
+
+#[test]
+fn points_too_far_apart_for_glyf_are_refused() {
+    // Both points fit 16 bits; the step between them does not, and used to wrap round.
+    let line = |reach: f64| {
+        Glyph::Simple(Simple {
+            bbox: [0; 4],
+            end_pts: vec![1],
+            instructions: Vec::new(),
+            flags: vec![1; 2],
+            points: vec![(-reach, 0.0), (reach, 0.0)],
+        })
+    };
+    let (glyf_bytes, loca, long) = glyf::write_glyf(&[line(16_383.0)]).unwrap();
+    let back = glyf::read_glyf(&glyf_bytes, &loca, long, 1).unwrap();
+    let Glyph::Simple(back) = &back[0] else { panic!("a simple glyph") };
+    assert_eq!(back.points[1], (16_383.0, 0.0));
+    let err = glyf::write_glyf(&[line(17_000.0)]).unwrap_err();
+    assert!(matches!(&err, TablesError::Invalid(m) if m.contains("glyph 0") && m.contains("34000")), "{err}");
 }

@@ -279,6 +279,13 @@ impl Marker<'_> {
                     let b1 = *code.get(i + 1).ok_or_else(|| SubrError::Invalid("an escaped operator is cut short".into()))?;
                     match b1 {
                         0 if !cff2 => {}
+                        12 if !cff2 => {
+                            let keep = self.stack.len().checked_sub(2).ok_or_else(|| SubrError::Invalid("a division needs two numbers".into()))?;
+                            self.stack.truncate(keep);
+                            self.stack.push(Slot { literal: None, int: None });
+                            i += 2;
+                            continue;
+                        }
                         34..=37 => {}
                         _ => return Err(unsupported(&format!("charstring operator 12 {b1} is not followed"))),
                     }
@@ -376,6 +383,20 @@ mod tests {
         let glyph = [int(1 - 107), call(-107, 10), vec![14]].concat();
         let set = CharstringSet { charstrings: vec![glyph], local_subrs: vec![locals], ..CharstringSet::default() };
         assert!(matches!(prune_unused(&set), Err(SubrError::Unsupported(_))));
+    }
+
+    #[test]
+    fn a_division_is_followed_and_kept() {
+        // `30 4 div` is one operand, so the stems before the mask are two and it takes one byte.
+        let glyph = [int(30), int(4), vec![12, 12], int(20), int(30), int(40), vec![18], vec![19, 0xC0], call(1 - 107, 10), vec![14]].concat();
+        let set = CharstringSet { charstrings: vec![glyph], local_subrs: vec![vec![line(1), line(5)]], ..CharstringSet::default() };
+        let pruned = prune_unused(&set).unwrap();
+        assert_eq!(pruned.local_subrs, vec![vec![line(5)]]);
+        assert_eq!(pruned.charstrings[0][..4], [int(30), int(4), vec![12, 12]].concat());
+        // A subroutine number that a division makes is no literal to rewrite.
+        let computed = [int(-214), int(2), vec![12, 12, 10, 14]].concat();
+        let set = CharstringSet { charstrings: vec![computed], local_subrs: vec![vec![line(1)]], ..CharstringSet::default() };
+        assert!(prune_unused(&set).is_err());
     }
 
     #[test]
