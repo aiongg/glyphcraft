@@ -16,13 +16,17 @@
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
+//! | a numeric glyph range (`[g01-g03]`) | its members: fea-rs 1.0.0 leaves the last one out |
+//! | `ignore sub a, x b';` | `ignore sub a', x b';`: beside a marked pattern fea-rs gives one without a mark no input glyph, and panics on it |
+//! | a named anchor with a variable value (`anchorDef (120 wght=900:130) 0 TOP;`) | written as spaces; `<anchor TOP>` is written as `<anchor (120 wght=900:130) 0>` |
+//! | a comment or string right behind a name (`sub a by b# c`), a byte order mark | a space between the two; spaces |
 //! | a quoted tag after `feature`, `script`, `language`, `languagesystem` or a block's closing brace | the bare tag, with a warning (`fea.tagQuoted`) |
 //! | `pos a 80 0 -160 0;` | `pos a <80 0 -160 0>;`, with a warning (`fea.legacy.bareValueRecord`) |
 //! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
 //! | `pos x base a <anchor 250 450> mark @TOP' y;`, `pos x cursive a' <anchor 0 0> <anchor 500 0> y;` (H2.ot.3) | a named lookup holding the attachment rule without its context goes in before the enclosing block, and the rule becomes `pos x a @TOP' lookup inline_attachment_1 y;` |
 //!
-//! Line breaks stay where they are and all but the `except`, in-line attachment and device caret
-//! rewrites keep the text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
+//! Line breaks outside the rewritten pieces stay where they are, and [`Lifted::source`] takes a
+//! place in the rewritten text back to the file.
 //!
 //! Each file is read by itself (fea-rs reads an include statement outside every block or in a
 //! feature block only, so no table block goes over into another file), once and without
@@ -30,12 +34,13 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
-use crate::resolve::{Loaded, skip_comment, skip_string};
+use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
@@ -52,16 +57,41 @@ pub(crate) const MAX_TABLE_VARIABLES: usize = 4_096;
 const MAX_SCALAR_LOCATIONS: usize = 1_024;
 /// Most `locationDef` names.
 const MAX_LOCATION_NAMES: usize = 1_024;
+/// Most named anchors with a variable value.
+const MAX_ANCHOR_NAMES: usize = 65_536;
 /// Most `VertOriginY` and `VertAdvanceY` statements: one of each per glyph of the largest font.
 const MAX_VMTX_VALUES: usize = 2 * crate::MAX_GLYPHS;
 
 /// Text one of these does not appear in holds none of the statements.
-const MARKERS: [&str; 15] =
-    ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef", "-", "\"", "pos", "nameid", "Vert"];
+const MARKERS: [&str; 18] = [
+    "except",
+    "anon",
+    "rsub",
+    "reversesub",
+    "Caret",
+    "scriptX",
+    "scriptY",
+    "Strikeout",
+    "(",
+    "locationDef",
+    "-",
+    "\"",
+    "pos",
+    "nameid",
+    "Vert",
+    "#",
+    "ignore",
+    "\u{feff}",
+];
 /// Most members one glyph range is expanded to.
 const MAX_RANGE_MEMBERS: usize = 65_536;
+const TOO_MANY_MEMBERS: &str = "the glyph ranges of the feature code stand for too many glyphs";
+/// Most bytes of a word that holds a hyphen: every hyphen of it may be a range's.
+const MAX_HYPHENATED: usize = 256;
 /// Most lookups in-line contextual attachment rules make, one each.
 const MAX_INLINE_LOOKUPS: usize = 16_384;
+/// The name of such a lookup, a number behind it.
+const INLINE_LOOKUP: &str = "inline_attachment_";
 
 /// The code without the statements, and what they said.
 pub(crate) struct Lifted {
@@ -261,9 +291,12 @@ impl Lifted {
         for (slot, metric) in resolved {
             let Slot::Field(table, keyword) = *slot else { continue };
             set_field(compiled, table, keyword, metric.default);
-            if let Some(tag) = mvar_tag(table, keyword).filter(|_| metric.is_variable()) {
+            if let Some(tag) = mvar_tag(table, keyword) {
+                // A later statement counts, also one that does not vary.
                 compiled.metric_variations.retain(|(t, _)| *t != tag);
-                compiled.metric_variations.push((tag, metric.clone()));
+                if metric.is_variable() {
+                    compiled.metric_variations.push((tag, metric.clone()));
+                }
             }
         }
         compiled.metric_variations.sort_by_key(|(tag, _)| *tag);
@@ -360,9 +393,15 @@ pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Resul
         texts: BTreeMap::new(),
         placeholders: None,
         locations: HashMap::new(),
+        anchors: HashMap::new(),
+        table_blocks: HashSet::new(),
+        variable_fields: HashSet::new(),
         max_messages: limits.diagnostics.max(1),
+        range_members: limits.class_members,
+        room: limits.text_bytes,
         errors: Vec::new(),
         inline_lookups: 0,
+        inline_names: None,
         out: Lifted {
             files: files.clone(),
             edits: HashMap::new(),
@@ -379,9 +418,10 @@ pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Resul
         },
     };
     if files.values().any(|text| MARKERS.iter().any(|m| text.contains(m))) {
-        for (path, text) in files.iter().filter(|(_, text)| text.contains("locationDef")) {
+        for (path, text) in files.iter().filter(|(_, text)| text.contains("locationDef") || text.contains("anchorDef")) {
             lifter.location_defs(path, text);
         }
+        lifter.locate_anchors();
         for (path, text) in files.iter() {
             lifter.file(path, text);
         }
@@ -397,6 +437,11 @@ pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Resul
             return Err(vec![Diagnostic::request(Severity::Error, format!("the feature code is larger than {} bytes", limits.text_bytes))]);
         }
         out.files = Arc::new(rewritten);
+    }
+    // fea-rs takes a NUL for the end of the file and leaves out what follows it.
+    if let Some((path, at)) = out.files.iter().find_map(|(path, text)| Some((path, text.find('\0')?))) {
+        let at = out.source(path, at);
+        return Err(vec![Diagnostic::at(path.clone(), at..at.saturating_add(1), Severity::Error, "the code holds a NUL character; remove it")]);
     }
     Ok(out)
 }
@@ -451,9 +496,16 @@ fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
     }
 }
 
-/// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or the last run
-/// of digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
-fn expand(from: &str, to: &str) -> Option<Vec<String>> {
+/// The names a glyph range stands for.
+pub(crate) struct RangeNames {
+    pub(crate) names: Vec<String>,
+    /// The range counts up a number of the same width at both ends, and has more than one name.
+    counts: bool,
+}
+
+/// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or one run of
+/// digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
+pub(crate) fn expand(from: &str, to: &str) -> Option<RangeNames> {
     let prefix = from.bytes().zip(to.bytes()).take_while(|(a, b)| a == b).count();
     let (f, t) = (from.get(prefix..)?, to.get(prefix..)?);
     let suffix = f.bytes().rev().zip(t.bytes().rev()).take_while(|(a, b)| a == b).count();
@@ -465,16 +517,17 @@ fn expand(from: &str, to: &str) -> Option<Vec<String>> {
         && a <= b
     {
         let (head, tail) = (from.get(..prefix)?, f.get(f.len() - suffix..)?);
-        return Some((*a..=*b).map(|c| format!("{head}{}{tail}", char::from(c))).collect());
+        let names = (*a..=*b).map(|c| format!("{head}{}{tail}", char::from(c))).collect();
+        return Some(RangeNames { names, counts: false });
     }
-    // Numbers: split each end at its last run of digits.
-    let split = |s: &str| {
-        let end = s.trim_end_matches(|c: char| !c.is_ascii_digit()).len();
-        let start = s.get(..end)?.trim_end_matches(|c: char| c.is_ascii_digit()).len();
-        Some((s.get(..start)?.to_string(), s.get(start..end)?.to_string(), s.get(end..)?.to_string()))
-    };
-    let ((hf, nf, sf), (ht, nt, st)) = (split(from)?, split(to)?);
-    if nf.is_empty() || hf != ht || sf != st || nf.len() > 9 || nt.len() > 9 {
+    // Numbers: the part that differs, with the digits next to it on both sides.
+    let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+    let before = from.get(..prefix)?.bytes().rev().take_while(u8::is_ascii_digit).count();
+    let start = prefix.checked_sub(before)?;
+    let after = digits(f.get(f.len().checked_sub(suffix)?..)?);
+    let tail = suffix.checked_sub(after)?;
+    let (nf, nt) = (from.get(start..from.len().checked_sub(tail)?)?, to.get(start..to.len().checked_sub(tail)?)?);
+    if nf.is_empty() || nf.len() > 9 || nt.len() > 9 || digits(nf) != nf.len() || digits(nt) != nt.len() {
         return None;
     }
     let (a, b) = (nf.parse::<u32>().ok()?, nt.parse::<u32>().ok()?);
@@ -482,7 +535,9 @@ fn expand(from: &str, to: &str) -> Option<Vec<String>> {
         return None;
     }
     let width = if nf.len() == nt.len() { nf.len() } else { 0 };
-    Some((a..=b).map(|n| format!("{hf}{n:0width$}{sf}")).collect())
+    let (head, tail) = (from.get(..start)?, from.get(from.len().checked_sub(tail)?..)?);
+    let names = (a..=b).map(|n| format!("{head}{n:0width$}{tail}")).collect();
+    Some(RangeNames { names, counts: a < b && width > 0 })
 }
 
 /// An anonymous block in feature code: byte ranges in the code.
@@ -549,7 +604,7 @@ fn blank(text: &str) -> String {
 // ---------------------------------------------------------------------------------------------
 // The pass
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Table {
     Hhea,
     Vhea,
@@ -576,10 +631,23 @@ struct Lifter<'a> {
     placeholders: Option<(HashSet<i16>, i16)>,
     /// The `locationDef` names met so far, each with its location as written.
     locations: HashMap<String, String>,
+    /// The `anchorDef` names with a variable value, each with its anchor as written.
+    anchors: HashMap<String, String>,
+    /// The tables met in blocks of which fea-rs keeps the last only.
+    table_blocks: HashSet<&'static str>,
+    /// The table fields given a variable value so far.
+    variable_fields: HashSet<(Table, &'static str)>,
     max_messages: usize,
+    /// How many more names glyph ranges may be expanded to.
+    range_members: usize,
+    /// How many more bytes rewrites that copy text (ranges, named locations and anchors, in-line
+    /// attachments) may write.
+    room: usize,
     errors: Vec<Diagnostic>,
     /// The lookups made for in-line contextual attachment rules so far.
     inline_lookups: usize,
+    /// The numbers behind `inline_attachment_` in the code as written, once looked for.
+    inline_names: Option<HashSet<usize>>,
     out: Lifted,
 }
 
@@ -590,8 +658,17 @@ struct File<'a> {
     edits: Vec<Edit>,
     /// Where the outermost open block's statement starts, while a block is open.
     outer: Option<usize>,
-    /// The `lookupflag` statement in force in each open block, as written; empty for none.
-    flags: Vec<String>,
+    /// The `lookupflag` statement in force in each open block; empty for none.
+    flags: Vec<Rc<str>>,
+    /// The script and language the outermost open block's statements have set.
+    system: Option<(String, String)>,
+}
+
+/// A glyph range in the tokens of a statement: those it takes, and what is written for it.
+struct FoundRange {
+    first: usize,
+    last: usize,
+    with: String,
 }
 
 impl Lifter<'_> {
@@ -608,7 +685,11 @@ impl Lifter<'_> {
     }
 
     fn file(&mut self, path: &str, text: &str) {
-        let mut file = File { path, text, edits: Vec::new(), outer: None, flags: Vec::new() };
+        let mut file = File { path, text, edits: Vec::new(), outer: None, flags: Vec::new(), system: None };
+        let mark = byte_order_mark(text);
+        if mark > 0 {
+            file.edits.push(Edit { range: 0..mark, with: " ".repeat(mark) });
+        }
         self.scan(&mut file);
         let File { mut edits, .. } = file;
         // The lookup of an in-line attachment rule goes in at its block's start, before text that
@@ -624,8 +705,9 @@ impl Lifter<'_> {
             rewritten.push_str(text.get(copied..edit.range.start).unwrap_or(""));
             let start = rewritten.len();
             rewritten.push_str(&edit.with);
-            copied = edit.range.end.max(copied);
-            placed.push(Placed { out: start..rewritten.len(), source: edit.range });
+            let source = edit.range.start.max(copied)..edit.range.end.max(copied);
+            copied = source.end;
+            placed.push(Placed { out: start..rewritten.len(), source });
         }
         rewritten.push_str(text.get(copied..).unwrap_or(""));
         self.texts.insert(path.to_string(), Arc::from(rewritten));
@@ -641,10 +723,22 @@ impl Lifter<'_> {
         // After a block's closing brace: its label, up to the semicolon.
         let mut label = false;
         let mut unterminated = false;
-        let mut pos = 0usize;
+        let mut pos = byte_order_mark(text);
         while let Some(tok) = next_token(bytes, pos) {
             pos = tok.end.max(pos + 1);
             let table = blocks.last().copied().flatten();
+            if tok.kind == Kind::Word {
+                // fea-rs reads on through a comment or string that starts right behind a name.
+                if matches!(bytes.get(tok.end), Some(b'#' | b'"')) {
+                    file.edits.push(Edit { range: tok.end..tok.end, with: " ".into() });
+                }
+                if tok.end.saturating_sub(tok.start) > MAX_HYPHENATED && word(text, tok).contains('-') {
+                    self.error(file.path, tok.start..tok.end, format!("a glyph name or range may have at most {MAX_HYPHENATED} bytes"));
+                    statement.clear();
+                    whole = false;
+                    continue;
+                }
+            }
             match tok.kind {
                 Kind::Punct(b'{') => {
                     let first = statement.first().copied();
@@ -672,11 +766,20 @@ impl Lifter<'_> {
                         }),
                         _ => table,
                     };
+                    if let (true, false, [keyword, tag]) = (blocks.is_empty(), label, statement.as_slice())
+                        && word(text, *keyword) == "table"
+                        && let Some(name) = ["BASE", "GDEF", "OS/2", "STAT"].into_iter().find(|name| *name == word(text, *tag))
+                        && !self.table_blocks.insert(name)
+                    {
+                        let message = format!("the code has more than one `table {name}` block; only the last one counts");
+                        self.warn(file.path, keyword.start..tag.end, message);
+                    }
                     // The nesting check of `resolve` bounds the depth.
                     if blocks.is_empty() {
                         file.outer = Some(statement.first().map_or(tok.start, |t| t.start));
+                        file.system = None;
                     }
-                    let inherited = file.flags.last().cloned().unwrap_or_default();
+                    let inherited = file.flags.last().cloned().unwrap_or_else(|| Rc::from(""));
                     file.flags.push(inherited);
                     blocks.push(named);
                     statement.clear();
@@ -685,7 +788,10 @@ impl Lifter<'_> {
                 }
                 Kind::Punct(b'}') => {
                     blocks.pop();
-                    file.flags.pop();
+                    // The flags a lookup block sets stay in force in the feature around it.
+                    if let (Some(inner), Some(around)) = (file.flags.pop(), file.flags.last_mut()) {
+                        *around = inner;
+                    }
                     if blocks.is_empty() {
                         file.outer = None;
                     }
@@ -694,13 +800,12 @@ impl Lifter<'_> {
                     label = true;
                 }
                 Kind::Punct(b';') => {
-                    if let Some(first) = statement.first().filter(|t| whole && !label && word(text, **t) == "lookupflag")
-                        && let Some(flag) = file.flags.last_mut()
-                    {
-                        *flag = text.get(first.start..tok.start).unwrap_or("").trim_end().to_string();
-                    }
                     if whole && !label {
                         self.statement(file, &statement, tok.end, table);
+                        self.block_state(file, &statement);
+                    } else if let Some(first) = statement.first().filter(|t| !whole && word(text, **t) == "ignore") {
+                        // fea-rs reads the rest of the statement again for each of its patterns.
+                        self.error(file.path, first.start..tok.end, format!("a statement may have at most {MAX_STATEMENT_TOKENS} glyphs and marks"));
                     }
                     statement.clear();
                     whole = true;
@@ -718,6 +823,44 @@ impl Lifter<'_> {
                 _ => whole = false,
             }
         }
+    }
+
+    /// Follows the statements that set the lookup flags in force: `lookupflag`, and `script`,
+    /// which clears them unless the block is at the script's default language already.
+    fn block_state(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
+        let text = file.text;
+        let Some((first, rest)) = tokens.split_first() else { return };
+        let tag = || rest.first().map_or("", |t| word(text, *t)).trim_end().to_string();
+        match word(text, *first) {
+            "lookupflag" if !file.flags.is_empty() => {
+                let flags = self.joined(file.path, text, tokens);
+                if let Some(in_force) = file.flags.last_mut() {
+                    *in_force = Rc::from(flags);
+                }
+            }
+            "script" => {
+                let system = Some((tag(), "dflt".to_string()));
+                if file.system != system {
+                    file.system = system;
+                    file.flags.iter_mut().for_each(|flags| *flags = Rc::from(""));
+                }
+            }
+            "language" => {
+                let script = file.system.take().map_or_else(|| "DFLT".to_string(), |(script, _)| script);
+                file.system = Some((script, tag()));
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `bytes` more of copied text fit; an error when they do not.
+    fn takes(&mut self, path: &str, span: Range<usize>, bytes: usize) -> bool {
+        let Some(room) = self.room.checked_sub(bytes) else {
+            self.error(path, span, "the feature code grows too large when its ranges, named values and in-line rules are written out");
+            return false;
+        };
+        self.room = room;
+        true
     }
 
     fn anonymous(&mut self, file: &mut File<'_>, start: usize, span: AnonymousSpan) {
@@ -767,8 +910,22 @@ impl Lifter<'_> {
         let keyword = word(file.text, *first);
         let span = first.start..end;
         if keyword == "locationDef" && table.is_none() {
+            if file.outer.is_some() {
+                return self.error(file.path, span, "a locationDef statement must stand outside every block");
+            }
             // Read by `location_defs`.
             return self.remove(file, span);
+        }
+        if keyword == "anchorDef" && table.is_none() && file.outer.is_none() && varies(file.text, rest) {
+            // Read by `location_defs` too.
+            return self.remove(file, span);
+        }
+        if let Some(t) = table.filter(|_| !rest.first().is_some_and(|t| t.is(b'(')))
+            && let Some(&(_, name, _)) = VARIABLE_FIELDS.iter().find(|(f, k, _)| *f == t && *k == keyword)
+            && self.variable_fields.remove(&(t, name))
+        {
+            // The later of two statements for a field counts.
+            self.out.variables.retain(|v| v.slot != Slot::Field(t, name));
         }
         if let Some(t) = table.filter(|t| matches!(t, Table::Hhea | Table::Vhea | Table::Os2))
             && rest.first().is_some_and(|t| t.is(b'('))
@@ -815,10 +972,11 @@ impl Lifter<'_> {
                 }
             }
             ("except", None) => self.except(file, *first, rest, span),
+            ("ignore", None) => self.ignore_patterns(file, rest),
             ("pos" | "position", None) if self.inline_attachment(file, rest, span.clone()) => {}
             ("pos" | "position", None) if self.bare_value_record(file, rest) => {}
             ("nameid", Some(Table::Name)) if self.reserved_name_id(file, rest, span.clone()) => self.remove(file, span),
-            _ if !self.locations.is_empty() => self.expand_locations(file, tokens),
+            _ if !self.locations.is_empty() || !self.anchors.is_empty() => self.expand_names(file, tokens),
             _ => {}
         }
     }
@@ -879,56 +1037,99 @@ impl Lifter<'_> {
     /// `nameid 1 …;` to `nameid 6 …;` name what the font compiler sets, and are dropped with a
     /// warning. `true` when this one is.
     fn reserved_name_id(&mut self, file: &mut File<'_>, rest: &[Tok], span: Range<usize>) -> bool {
-        let Some(id) = rest.first().and_then(|t| word(file.text, *t).parse::<u32>().ok()).filter(|id| (1..=6).contains(id)) else { return false };
+        let number = |text: &str| match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok(),
+            None if text.starts_with('0') => u32::from_str_radix(text, 8).ok(),
+            None => text.parse().ok(),
+        };
+        let Some(id) = rest.first().and_then(|t| number(word(file.text, *t))).filter(|id| (1..=6).contains(id)) else { return false };
         self.warn(file.path, span, format!("name ID {id} is set by the font compiler; the record is dropped"));
         true
     }
 
-    /// A glyph range in a class (`[a.sc-c.sc]`) with members missing from the font: the range
-    /// becomes the members that exist, as the feature file specification leaves the rest out.
+    /// Writes out the glyph ranges of a statement that fea-rs does not read as the feature file
+    /// specification has them.
     fn glyph_ranges(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
-        let text = file.text;
-        let mut depth = 0usize;
-        for tok in tokens {
-            match tok.kind {
-                Kind::Punct(b'[') => depth += 1,
-                Kind::Punct(b']') => depth = depth.saturating_sub(1),
-                Kind::Word if depth > 0 => {
-                    let name = word(text, *tok);
-                    if !name.contains('-') || name.starts_with(['\\', '@']) || self.order.id(name).is_some() {
-                        continue;
-                    }
-                    let Some(members) = self.range_members(name) else { continue };
-                    if members.iter().all(|(_, present)| *present) {
-                        continue;
-                    }
-                    let kept: Vec<&str> = members.iter().filter(|(_, present)| *present).map(|(m, _)| m.as_str()).collect();
-                    let missing = members.len() - kept.len();
-                    file.edits.push(Edit { range: tok.start..tok.end, with: kept.join(" ") });
-                    self.warn(file.path, tok.start..tok.end, format!("the range {name} leaves out {missing} glyph(s) the font does not have"));
-                }
-                _ => {}
+        for found in self.ranges(file.path, file.text, tokens, true) {
+            if let (Some(first), Some(last)) = (tokens.get(found.first), tokens.get(found.last)) {
+                file.edits.push(Edit { range: first.start..last.end, with: found.with });
             }
         }
     }
 
-    /// The names a range stands for, each with whether the font has it; `None` when `name` is not
-    /// a letter or numeric range, or is too long.
-    fn range_members(&self, name: &str) -> Option<Vec<(String, bool)>> {
-        // The first hyphen that gives two ends of one shape.
-        name.match_indices('-').find_map(|(at, _)| {
-            let (from, to) = (name.get(..at)?, name.get(at + 1..)?);
-            let names = expand(from, to)?;
-            Some(
-                names
-                    .into_iter()
-                    .map(|n| {
-                        let present = self.order.id(&n).is_some();
-                        (n, present)
-                    })
-                    .collect(),
-            )
-        })
+    /// The glyph ranges in the classes of `tokens` that are written out, in order: those with
+    /// members missing from the font (`[a.sc-c.sc]`), as the members that exist, and those that
+    /// count up (`[g01 - g03]`), of which fea-rs leaves out the last member. With `warn`, a
+    /// message about each that lacks members.
+    fn ranges(&mut self, path: &str, text: &str, tokens: &[Tok], warn: bool) -> Vec<FoundRange> {
+        let mut out = Vec::new();
+        let mut depth = 0usize;
+        let mut i = 0usize;
+        while let Some(tok) = tokens.get(i).copied() {
+            let first = i;
+            i += 1;
+            match tok.kind {
+                Kind::Punct(b'[') => depth += 1,
+                Kind::Punct(b']') => depth = depth.saturating_sub(1),
+                Kind::Word if depth > 0 => {
+                    let name = word(text, tok);
+                    let bare = name.strip_prefix('\\').unwrap_or(name);
+                    // A class name, or a CID.
+                    if name.starts_with('@') || (bare.len() < name.len() && bare.starts_with(|c: char| c.is_ascii_digit())) {
+                        continue;
+                    }
+                    if self.range_members == 0 {
+                        self.error(path, tok.start..tok.end, TOO_MANY_MEMBERS);
+                        continue;
+                    }
+                    let next = |at: usize| tokens.get(at).map_or("", |t| word(text, *t));
+                    let (range, last) = match next(i) {
+                        "-" => (expand(bare, next(i + 1).trim_start_matches('\\')), i + 1),
+                        to if to.len() > 1 && to.starts_with('-') => (expand(bare, to.trim_start_matches('-')), i),
+                        _ if bare.contains('-') && self.order.id(bare).is_none() => (self.split_range(bare), first),
+                        _ => continue,
+                    };
+                    let (Some(range), Some(end)) = (range, tokens.get(last).map(|t| t.end)) else { continue };
+                    let span = tok.start..end;
+                    i = last + 1;
+                    let Some(left) = self.range_members.checked_sub(range.names.len()) else {
+                        self.range_members = 0;
+                        self.error(path, span, TOO_MANY_MEMBERS);
+                        continue;
+                    };
+                    self.range_members = left;
+                    let kept: Vec<&str> = range.names.iter().map(String::as_str).filter(|n| self.order.id(n).is_some()).collect();
+                    let missing = range.names.len() - kept.len();
+                    if missing == 0 && !range.counts {
+                        continue;
+                    }
+                    let with = kept.join(" ");
+                    if !self.takes(path, span.clone(), with.len()) {
+                        continue;
+                    }
+                    if missing > 0 && warn {
+                        let written = text.get(span.clone()).unwrap_or(name);
+                        self.warn(path, span, format!("the range {written} leaves out {missing} glyph(s) the font does not have"));
+                    }
+                    out.push(FoundRange { first, last, with });
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The names a range written without spaces stands for: split at the hyphen with a glyph of
+    /// the font on both sides, else at the first that gives two ends of one shape. `None` when it
+    /// is no range, or could be more than one.
+    fn split_range(&self, name: &str) -> Option<RangeNames> {
+        let splits = || name.match_indices('-').filter_map(|(at, _)| Some((name.get(..at)?, name.get(at + 1..)?)));
+        let known: Vec<(&str, &str)> = splits().filter(|(from, to)| self.order.id(from).is_some() && self.order.id(to).is_some()).take(2).collect();
+        match known.as_slice() {
+            [] => splits().find_map(|(from, to)| expand(from, to)),
+            [(from, to)] => expand(from, to),
+            _ => None,
+        }
     }
 
     /// A field of `hhea`, `vhea` or `OS/2` given as a variable value: `keyword (…)`.
@@ -939,6 +1140,7 @@ impl Lifter<'_> {
         }
         let Some(scalar) = self.scalar(file, inner, span.clone()) else { return };
         if self.room_for_variable(file.path, span.clone()) {
+            self.variable_fields.insert((table, keyword));
             self.out.variables.push(Variable { slot: Slot::Field(table, keyword), scalar, file: file.path.to_string(), span: span.clone() });
             self.remove(file, span);
         }
@@ -1032,24 +1234,85 @@ impl Lifter<'_> {
     }
 
     /// Writes each `@name:` of a named location in the statement's variable values as the
-    /// location, for fea-rs to read.
-    fn expand_locations(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
-        for tok in tokens.iter().filter(|t| t.kind == Kind::Word) {
-            let text = word(file.text, *tok);
-            let Some((name, _)) = text.strip_prefix('@').and_then(|t| t.split_once(':')) else { continue };
-            if let Some(location) = self.locations.get(name) {
-                let end = tok.start.saturating_add(1).saturating_add(name.len());
-                file.edits.push(Edit { range: tok.start..end, with: location.clone() });
+    /// location, and the name of a variable anchor as the anchor, for fea-rs to read.
+    fn expand_names(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
+        for (at, tok) in tokens.iter().enumerate() {
+            let Some((name, size)) = self.written_out(file.text, tokens, at).map(|(name, with)| (name, with.len())) else { continue };
+            let range = tok.start..tok.start.saturating_add(name);
+            if !self.takes(file.path, range.clone(), size) {
+                return;
             }
+            let with = self.written_out(file.text, tokens, at).map(|(_, with)| with.to_string()).unwrap_or_default();
+            file.edits.push(Edit { range, with });
         }
     }
 
-    /// The `locationDef` statements outside every block of one file.
+    /// What is written for the token at `at` when it starts with a named location (`@bold:` in a
+    /// variable value) or is the name in `<anchor TOP>` of a variable anchor: the bytes of the
+    /// name, and the text for it.
+    fn written_out(&self, text: &str, tokens: &[Tok], at: usize) -> Option<(usize, &str)> {
+        let name = word(text, *tokens.get(at)?);
+        if let Some((location, _)) = name.strip_prefix('@').and_then(|n| n.split_once(':')) {
+            return self.locations.get(location).map(|with| (location.len().saturating_add(1), with.as_str()));
+        }
+        let anchor = self.anchors.get(name)?;
+        let opens = tokens.get(at.checked_sub(2)?)?.is(b'<') && word(text, *tokens.get(at.checked_sub(1)?)?) == "anchor";
+        (opens && tokens.get(at.checked_add(1)?)?.is(b'>')).then_some((name.len(), anchor.as_str()))
+    }
+
+    /// The text of `tokens` as the rewritten code has it, with a space between each and marks
+    /// left out: ranges, named locations and variable anchors written out.
+    fn joined(&mut self, path: &str, text: &str, tokens: &[Tok]) -> String {
+        let mut ranges = self.ranges(path, text, tokens, false).into_iter().peekable();
+        let mut out = String::new();
+        let mut i = 0usize;
+        while let Some(tok) = tokens.get(i).copied() {
+            let at = i;
+            i += 1;
+            if tok.is(b'\'') {
+                continue;
+            }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            if let Some(range) = ranges.next_if(|r| r.first == at) {
+                out.push_str(&range.with);
+                i = range.last + 1;
+                continue;
+            }
+            let written = text.get(tok.start..tok.end).unwrap_or("");
+            match self.written_out(text, tokens, at).map(|(name, with)| (name, with.len())) {
+                Some((name, size)) if self.takes(path, tok.start..tok.end, size) => {
+                    out.push_str(self.written_out(text, tokens, at).map_or("", |(_, with)| with));
+                    out.push_str(written.get(name..).unwrap_or(""));
+                }
+                _ => out.push_str(written),
+            }
+        }
+        out
+    }
+
+    /// `ignore sub a, x b' c;`: gives a pattern without a mark one behind its first glyph when
+    /// another pattern of the statement has one. Where none has, fea-rs does the same itself.
+    fn ignore_patterns(&mut self, file: &mut File<'_>, rest: &[Tok]) {
+        let Some((verb, patterns)) = rest.split_first() else { return };
+        if !matches!(word(file.text, *verb), "sub" | "substitute" | "pos" | "position") || !patterns.iter().any(|t| t.is(b'\'')) {
+            return;
+        }
+        for pattern in patterns.split(|t| t.is(b',')).filter(|p| !p.iter().any(|t| t.is(b'\''))) {
+            let Some(first) = items(pattern).and_then(|found| found.first().map(|i| i.end)) else { continue };
+            file.edits.push(Edit { range: first..first, with: "'".into() });
+            self.warn(file.path, first..first, "this pattern of the `ignore` statement has no marked glyph: its first glyph is read as marked");
+        }
+    }
+
+    /// The `locationDef` statements outside every block of one file, and the `anchorDef`
+    /// statements with a variable value.
     fn location_defs(&mut self, path: &str, text: &str) {
         let bytes = text.as_bytes();
         let mut statement: Vec<Tok> = Vec::new();
         let mut depth = 0usize;
-        let mut pos = 0usize;
+        let mut pos = byte_order_mark(text);
         while let Some(tok) = next_token(bytes, pos) {
             pos = tok.end.max(pos + 1);
             match tok.kind {
@@ -1064,6 +1327,7 @@ impl Lifter<'_> {
                 Kind::Punct(b';') => {
                     if depth == 0 {
                         self.location_def(path, text, &statement, tok.end);
+                        self.anchor_def(path, text, &statement, tok.end);
                     }
                     statement.clear();
                 }
@@ -1107,6 +1371,52 @@ impl Lifter<'_> {
         if self.locations.insert(name.to_string(), joined).is_some() {
             self.error(path, span, format!("the location `@{name}` is named twice"));
         }
+    }
+
+    /// `anchorDef (120 wght=900:130) 0 TOP;`: fea-rs takes plain numbers only in a named anchor.
+    fn anchor_def(&mut self, path: &str, text: &str, tokens: &[Tok], end: usize) {
+        let Some((first, rest)) = tokens.split_first() else { return };
+        let Some((name, anchor)) = rest.split_last() else { return };
+        if word(text, *first) != "anchorDef" || !varies(text, rest) {
+            return;
+        }
+        let span = first.start..end;
+        let name = word(text, *name);
+        if name.is_empty() || anchor.is_empty() {
+            return self.error(path, span, "anchorDef takes an x and a y coordinate and a name, as in `anchorDef (120 wght=900:130) 0 TOP;`");
+        }
+        if self.anchors.len() >= MAX_ANCHOR_NAMES {
+            return self.error(path, span, format!("the code names more than {MAX_ANCHOR_NAMES} variable anchors"));
+        }
+        let parts: Vec<&str> = anchor.iter().map(|t| text.get(t.start..t.end).unwrap_or("")).collect();
+        if self.anchors.insert(name.to_string(), parts.join(" ")).is_some() {
+            self.error(path, span, format!("the anchor `{name}` is named twice"));
+        }
+    }
+
+    /// Writes the named locations in the variable anchors as their locations.
+    fn locate_anchors(&mut self) {
+        let mut anchors = std::mem::take(&mut self.anchors);
+        for anchor in anchors.values_mut().filter(|a| a.contains('@')) {
+            let mut out = String::with_capacity(anchor.len());
+            for part in anchor.split(' ') {
+                if !out.is_empty() {
+                    out.push(' ');
+                }
+                let named = part.strip_prefix('@').and_then(|n| n.split_once(':'));
+                let size = named.and_then(|(name, _)| self.locations.get(name)).map(String::len);
+                match (named, size) {
+                    (Some((name, value)), Some(size)) if self.takes("", 0..0, size) => {
+                        out.push_str(self.locations.get(name).map_or("", String::as_str));
+                        out.push(':');
+                        out.push_str(value);
+                    }
+                    _ => out.push_str(part),
+                }
+            }
+            *anchor = out;
+        }
+        self.anchors = anchors;
     }
 
     /// The one number of a table field.
@@ -1312,6 +1622,11 @@ fn axis_tag(text: &str) -> Option<Tag> {
 fn location_name(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
+}
+
+/// Whether a statement gives a variable value or a number value (`$name`).
+fn varies(text: &str, tokens: &[Tok]) -> bool {
+    tokens.iter().any(|t| t.is(b'(') || word(text, *t).starts_with('$'))
 }
 
 /// The tokens outside brackets.
@@ -1617,17 +1932,25 @@ impl Lifter<'_> {
             return false;
         };
 
-        let name = loop {
+        let files = self.files;
+        let taken = self.inline_names.get_or_insert_with(|| {
+            let numbers = files.values().flat_map(|t| t.split(INLINE_LOOKUP).skip(1));
+            numbers.filter_map(|rest| rest.get(..rest.bytes().take_while(u8::is_ascii_digit).count())?.parse().ok()).collect()
+        });
+        self.inline_lookups = self.inline_lookups.saturating_add(1);
+        while self.inline_lookups < MAX_INLINE_LOOKUPS && taken.contains(&self.inline_lookups) {
             self.inline_lookups = self.inline_lookups.saturating_add(1);
-            let name = format!("inline_attachment_{}", self.inline_lookups);
-            if !self.files.values().any(|t| t.contains(&name)) || self.inline_lookups >= MAX_INLINE_LOOKUPS {
-                break name;
-            }
-        };
+        }
+        let name = format!("{INLINE_LOOKUP}{}", self.inline_lookups);
         // Joined token by token, so a comment inside the rule does not hide the rest of the lookup.
-        let clauses = joined(text, body.get(clauses_start..clauses_end).unwrap_or_default());
-        let attached = joined(text, glyph_tokens(body, target));
-        let flag = file.flags.last().filter(|f| !f.is_empty()).map(|f| format!("{f}; ")).unwrap_or_default();
+        let clauses = self.joined(file.path, text, body.get(clauses_start..clauses_end).unwrap_or_default());
+        let attached = self.joined(file.path, text, glyph_tokens(body, target));
+        let flags = file.flags.last().cloned().filter(|f| !f.is_empty());
+        let size = flags.as_ref().map_or(0, |f| f.len()).saturating_add(attached.len()).saturating_add(clauses.len());
+        if !self.takes(file.path, span, size) {
+            return true;
+        }
+        let flag = flags.map(|f| format!("{f}; ")).unwrap_or_default();
         let lookup = format!("lookup {name} {{ {flag}pos {kind} {attached} {clauses}; }} {name}; ");
         let replaced = text.get(first_clause.start..last_clause.end).unwrap_or("");
         let input = if cursive {
@@ -1658,10 +1981,4 @@ fn glyph_tokens(body: &[Tok], glyphs: Glyphs) -> &[Tok] {
     let from = body.iter().position(|t| t.start == glyphs.first.start).unwrap_or(0);
     let to = body.iter().position(|t| t.start == glyphs.last.start).map_or(from, |i| i.saturating_add(1));
     body.get(from..to).unwrap_or_default()
-}
-
-/// The tokens' text with a space between each, marks left out.
-fn joined(text: &str, tokens: &[Tok]) -> String {
-    let parts: Vec<&str> = tokens.iter().filter(|t| !t.is(b'\'')).map(|t| text.get(t.start..t.end).unwrap_or("")).collect();
-    parts.join(" ")
 }
