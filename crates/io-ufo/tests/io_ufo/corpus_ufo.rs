@@ -7,12 +7,14 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_io_ufo::{Files, ufo};
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 fn ufos(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name == ".git" || !p.is_dir() {
+        if name == ".git" || is_suite(name) || !p.is_dir() {
             continue;
         }
         if name.ends_with(".ufo") {

@@ -22,12 +22,14 @@ fn kept_tags(layer: &Layer) -> usize {
     n
 }
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 fn glifs(dir: &Path, ufolib: bool, out: &mut Vec<(PathBuf, bool)>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name == ".git" {
+        if name == ".git" || is_suite(name) {
             continue;
         }
         if p.is_dir() {
