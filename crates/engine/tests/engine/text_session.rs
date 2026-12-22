@@ -134,3 +134,26 @@ fn a_failing_text_command_changes_nothing() {
     assert!(s.execute("command.batch", &steps).is_err());
     assert_eq!(text(&mut s, "a"), before);
 }
+
+#[test]
+fn previous_glyph_steps_back_in_the_glyph_order_and_stops_at_the_first() {
+    let mut s = font();
+    let order: Vec<String> = s.font().unwrap().glyphs.iter().map(|g| g.name.clone()).collect();
+    run(&mut s, "editView.setText", json!({"glyphs": ["n", "o"]}));
+    let current = run(&mut s, "editView.setCursor", json!({"index": 1}))["current"].as_str().unwrap().to_string();
+    let at = order.iter().position(|n| *n == current).unwrap();
+    let t = run(&mut s, "editView.previousGlyph", json!({}));
+    assert_eq!(t["current"], json!(order[at - 1]), "{t}");
+    assert_eq!(t["items"].as_array().unwrap().len(), 2, "the glyph is replaced, not added: {t}");
+    let t = run(&mut s, "editView.nextGlyph", json!({}));
+    assert_eq!(t["current"], json!(current), "Next Glyph undoes the step");
+
+    // At the first glyph of the font nothing changes.
+    let first = order[0].clone();
+    run(&mut s, "editView.setText", json!({"glyphs": [first]}));
+    let before = run(&mut s, "editView.setCursor", json!({"index": 0}));
+    if before["current"] == json!(first) {
+        let t = run(&mut s, "editView.previousGlyph", json!({}));
+        assert_eq!((t["items"].clone(), t["current"].clone()), (before["items"].clone(), before["current"].clone()));
+    }
+}
