@@ -28,7 +28,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, KernWrite};
 use glyphcraft_spacing::SIDEBEARING_RANGE;
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
 use glyphcraft_spacing::kerning::{Direction, KernIndex, Position, Side, Step, Table, facing};
@@ -233,9 +233,7 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
     if fix && !changes.is_empty() {
         s.edit("Audit Kerning Exceptions", |font| {
             let table = direction.table_mut(Arc::make_mut(&mut font.kerning));
-            for (master, first, second, value) in &changes {
-                table.set(master, first, second, *value);
-            }
+            table.apply(changes.iter().map(|(master, first, second, value)| KernWrite { master, first, second, value: Some(*value) }));
             Ok(())
         })?;
     }
@@ -473,10 +471,11 @@ fn match_across_masters(s: &mut Session, v: &Value) -> Result<Value> {
     if !changes.is_empty() {
         s.edit("Match Kerning", |font| {
             let kerning = Arc::make_mut(&mut font.kerning);
-            for c in &changes {
-                if let Some(master) = own.get(c.master) {
-                    c.direction.table_mut(kerning).set(master, &c.first, &c.second, c.value);
-                }
+            for direction in Direction::ALL {
+                direction.table_mut(kerning).apply(changes.iter().filter(|c| c.direction == direction).filter_map(|c| {
+                    let master = own.get(c.master)?;
+                    Some(KernWrite { master, first: &c.first, second: &c.second, value: Some(c.value) })
+                }));
             }
             Ok(())
         })?;

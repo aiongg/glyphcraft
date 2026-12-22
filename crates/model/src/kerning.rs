@@ -69,6 +69,25 @@ pub struct KernFirst {
     pub seconds: Vec<(String, f64)>,
 }
 
+/// One change for [`KernTable::apply`]: the pair in stored spelling, and its new value, or `None` to
+/// remove it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KernWrite<'a> {
+    pub master: &'a str,
+    pub first: &'a str,
+    pub second: &'a str,
+    pub value: Option<f64>,
+}
+
+/// The place of each name in a list; of a name listed twice, the first.
+fn places<'a>(names: impl Iterator<Item = &'a str>) -> HashMap<String, usize> {
+    let mut at = HashMap::new();
+    for (i, name) in names.enumerate() {
+        at.entry(name.to_string()).or_insert(i);
+    }
+    at
+}
+
 impl KernTable {
     /// A table from entries as a file stores them, with each master's later entries merged into
     /// its first: first sides keep the order they first appear in, and a first side met again
@@ -157,6 +176,84 @@ impl KernTable {
         }
         Some(value)
     }
+
+    /// Makes many changes at once, with the result [`KernTable::set`] and [`KernTable::remove`]
+    /// give when called for each in turn. Those two search the table for every pair; this reads the
+    /// parts the changes touch once, so its time grows with the table plus the changes.
+    pub fn apply<'a>(&mut self, writes: impl IntoIterator<Item = KernWrite<'a>>) {
+        let mut masters = places(self.0.iter().map(|m| m.master.as_str()));
+        // Per master touched, its first sides; per first side touched, its second sides.
+        let mut firsts: HashMap<usize, HashMap<String, usize>> = HashMap::new();
+        let mut seconds: HashMap<(usize, usize), HashMap<String, usize>> = HashMap::new();
+        // Removed pairs keep their place until the end, so that the places above stay right.
+        let mut gone: HashMap<usize, HashMap<usize, HashSet<usize>>> = HashMap::new();
+        for w in writes {
+            let mi = match masters.get(w.master) {
+                Some(i) => *i,
+                None if w.value.is_none() => continue,
+                None => {
+                    masters.insert(w.master.to_string(), self.0.len());
+                    self.0.push(MasterKerning { master: w.master.to_string(), firsts: Vec::new() });
+                    self.0.len() - 1
+                }
+            };
+            let Some(m) = self.0.get_mut(mi) else { continue };
+            let first_at = firsts.entry(mi).or_insert_with(|| places(m.firsts.iter().map(|f| f.first.as_str())));
+            let fi = match first_at.get(w.first) {
+                Some(i) => *i,
+                None if w.value.is_none() => continue,
+                None => {
+                    first_at.insert(w.first.to_string(), m.firsts.len());
+                    m.firsts.push(KernFirst { first: w.first.to_string(), seconds: Vec::new() });
+                    m.firsts.len() - 1
+                }
+            };
+            let Some(f) = m.firsts.get_mut(fi) else { continue };
+            let second_at = seconds.entry((mi, fi)).or_insert_with(|| places(f.seconds.iter().map(|(s, _)| s.as_str())));
+            match (w.value, second_at.get(w.second).copied()) {
+                (Some(value), Some(si)) => {
+                    if let Some(slot) = f.seconds.get_mut(si) {
+                        slot.1 = value;
+                    }
+                }
+                (Some(value), None) => {
+                    second_at.insert(w.second.to_string(), f.seconds.len());
+                    f.seconds.push((w.second.to_string(), value));
+                }
+                (None, Some(si)) => {
+                    second_at.remove(w.second);
+                    gone.entry(mi).or_default().entry(fi).or_default().insert(si);
+                    // An emptied side or master is gone too: a later pair of it starts a new one at the end.
+                    if second_at.is_empty() {
+                        first_at.remove(w.first);
+                        if first_at.is_empty() {
+                            masters.remove(w.master);
+                        }
+                    }
+                }
+                (None, None) => {}
+            }
+        }
+        if gone.is_empty() {
+            return;
+        }
+        let mut emptied: HashSet<usize> = HashSet::new();
+        for (mi, sides) in &gone {
+            let Some(m) = self.0.get_mut(*mi) else { continue };
+            for (fi, pairs) in sides {
+                let Some(f) = m.firsts.get_mut(*fi) else { continue };
+                let mut at = 0usize..;
+                f.seconds.retain(|_| at.next().is_none_or(|i| !pairs.contains(&i)));
+            }
+            let mut at = 0usize..;
+            m.firsts.retain(|f| at.next().is_none_or(|i| !(f.seconds.is_empty() && sides.contains_key(&i))));
+            if m.firsts.is_empty() {
+                emptied.insert(*mi);
+            }
+        }
+        let mut at = 0usize..;
+        self.0.retain(|_| at.next().is_none_or(|i| !emptied.contains(&i)));
+    }
 }
 
 /// The group a kerning side names, if it is a group: the reference writes `@MMK_L_` before the
@@ -230,6 +327,56 @@ mod tests {
         assert_eq!(t.remove("m02", "F", "a"), Some(-10.0));
         assert_eq!(t.0.len(), 1, "an emptied master is removed");
         assert_eq!(t.remove("m02", "F", "a"), None);
+    }
+
+    #[test]
+    fn many_changes_at_once_do_what_they_do_one_by_one() {
+        let mut start = KernTable::default();
+        for (m, a, b, v) in [("m01", "A", "V", -50.0), ("m01", "A", "W", -40.0), ("m01", "T", "o", -70.0), ("m02", "A", "V", -10.0)] {
+            start.set(m, a, b, v);
+        }
+        // A fixed sequence over few names: values change, pairs, sides and masters empty and come back.
+        let mut seed = 7u32;
+        let mut pick = |n: usize| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as usize % n
+        };
+        let (masters, sides) = (["m01", "m02", "m03"], ["A", "T", "@MMK_L_A", "V"]);
+        for round in 0..200 {
+            let writes: Vec<KernWrite<'_>> = (0..round % 40)
+                .map(|i| KernWrite {
+                    master: masters[pick(3)],
+                    first: sides[pick(4)],
+                    second: sides[pick(4)],
+                    value: (pick(5) < 2).then_some(-f64::from(i) - 1.0),
+                })
+                .collect();
+            let (mut one_by_one, mut at_once) = (start.clone(), start.clone());
+            for w in &writes {
+                match w.value {
+                    Some(v) => one_by_one.set(w.master, w.first, w.second, v),
+                    None => {
+                        one_by_one.remove(w.master, w.first, w.second);
+                    }
+                }
+            }
+            at_once.apply(writes.iter().copied());
+            assert_eq!(at_once, one_by_one, "round {round}: {writes:?}");
+        }
+    }
+
+    /// Pair by pair, each half would compare tens of billions of names.
+    #[test]
+    fn many_changes_do_not_search_the_table_for_each() {
+        const N: usize = 200_000;
+        let names: Vec<String> = (0..N).map(|i| format!("glyph{i:06}")).collect();
+        let write = |first, second, value| KernWrite { master: "m01", first, second, value };
+        let mut t = KernTable::default();
+        t.apply(names.iter().map(|n| write("A", n.as_str(), Some(-10.0))).chain(names.iter().map(|n| write(n.as_str(), "V", Some(-20.0)))));
+        assert_eq!(t.pair_count(), 2 * N);
+        // From the last to the first, so that a search from the start is at its longest.
+        t.apply(names.iter().rev().flat_map(|n| [write("A", n.as_str(), None), write(n.as_str(), "V", None)]));
+        assert!(t.is_empty());
     }
 
     #[test]
