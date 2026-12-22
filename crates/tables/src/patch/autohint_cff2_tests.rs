@@ -95,7 +95,7 @@ fn autohint_cff2_reads_each_master_and_writes_blended_stems() {
         Ok(Some(g.paths.iter().map(|p| stem(100.0, right(p.as_slice()))).collect()))
     })
     .unwrap();
-    assert_eq!(r.hinted, [CffHinted { glyph: "glyph00001".into(), horizontal: 0, vertical: 1 }], "{:?}", r.skipped);
+    assert_eq!(r.hinted, [CffHinted { glyph: "glyph00001".into(), horizontal: 0, vertical: 1, outline_changed: false }], "{:?}", r.skipped);
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0][0][1], PathOp::LineTo((180.0, 0.0)));
     assert_eq!(seen[0][1][2], PathOp::LineTo((240.0, 700.0)));

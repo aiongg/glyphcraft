@@ -135,6 +135,21 @@ fn last_element(glyph: &GlyphData) -> Option<PeRef> {
     Some(PeRef::new(si, off))
 }
 
+/// `new_order` lists every index below `len` once.
+fn is_permutation(new_order: &[usize], len: usize) -> bool {
+    if new_order.len() != len {
+        return false;
+    }
+    let mut seen = vec![false; len];
+    for &i in new_order {
+        match seen.get_mut(i) {
+            Some(s) if !*s => *s = true,
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// The stems of one dimension that hold for the whole glyph when hints are not substituted: by
 /// falling weight, each stem that overlaps none taken before it. The original has the option but
 /// its hinter does not read it.
@@ -194,9 +209,18 @@ impl GlyphHinter {
             return Ok(false);
         }
 
-        // With changes allowed the original goes on to reorder the subpaths (`links.shuffle`) and
-        // writes the outline in that order. Callers here keep their outline, and a mask holds in
-        // drawing order, so the masks are made for the order the outline has.
+        // With changes allowed the original reorders the subpaths (`links.shuffle`) and writes the
+        // outline in that order. A mask holds in drawing order, so for a caller that keeps its
+        // outline the masks are made for the order it has.
+        if self.options.allow_changes
+            && self.options.reorder_contours
+            && self.glyphs.len() == 1
+            && let Some(new_order) = lnks.shuffle()
+            && is_permutation(&new_order, self.glyphs.main.subpaths.len())
+        {
+            self.glyphs.main.reorder(&new_order);
+            self.remap_subpaths(&new_order);
+        }
 
         self.do_v = false;
         self.list_hint_info();
@@ -231,6 +255,28 @@ impl GlyphHinter {
             }
         }
         Ok(true)
+    }
+
+    /// Python kept the hint state keyed by element objects, which survive a reordering of the
+    /// subpaths; here elements are named by subpath index, so the keys move with the subpaths.
+    /// Subpath `new_order[j]` has become subpath `j`.
+    pub(crate) fn remap_subpaths(&mut self, new_order: &[usize]) {
+        let mut new_index = vec![0; new_order.len()];
+        for (j, &old) in new_order.iter().enumerate() {
+            if let Some(slot) = new_index.get_mut(old) {
+                *slot = j;
+            }
+        }
+        let map = |r: PeRef| PeRef { subpath: new_index.get(r.subpath).copied().unwrap_or(r.subpath), ..r };
+        for st in [&mut self.h, &mut self.v] {
+            let states = std::mem::take(&mut st.hs.pe_states);
+            st.hs.pe_states = states.into_iter().map(|(k, v)| (map(k), v)).collect();
+            for seg in &mut st.hs.segments {
+                seg.pe = seg.pe.map(map);
+            }
+            // Made for the old order; the path is walked without it.
+            st.arcs = None;
+        }
     }
 
     /// The state of the dimension [`GlyphHinter::do_v`] selects, to change.
@@ -670,10 +716,13 @@ impl GlyphHinter {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::collections::BTreeMap;
+
     use glyphcraft_geom::BezPath;
 
     use super::*;
     use crate::fddict::{StemSet, Zone, ZoneSet};
+    use crate::state::{HintSegment, PeHintState, SegType};
 
     /// A counter-clockwise rectangle, as `tests/oracle/driver.py` draws it.
     pub(crate) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
@@ -832,17 +881,48 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn allowed_changes_leave_the_contours_in_their_order() {
-        // otfautohint would draw these as contours 0, 2, 1, 3, 4; the masks must fit the order given.
+    fn reordering_subpaths_moves_the_hint_state_with_them() {
+        let mut gh = GlyphHinter::new(Arc::new(Options::default()));
+        let seg = HintSegment {
+            loc: 0.0,
+            min: 0.0,
+            max: 10.0,
+            bonus: 0.0,
+            typ: SegType::Line,
+            is_v: false,
+            is_inc: true,
+            desc: String::new(),
+            pe: Some(PeRef::new(2, 1)),
+            hint_val: None,
+            replaced_by: None,
+            deleted: false,
+            suppressed: false,
+        };
+        let id = gh.h.hs.push_segment(seg);
+        gh.h.hs.pe_states = BTreeMap::from([(PeRef::new(2, 1), PeHintState { s_segs: vec![id], ..PeHintState::default() })]);
+        // Old subpath 2 becomes subpath 0.
+        gh.remap_subpaths(&[2, 0, 1]);
+        assert_eq!(gh.h.hs.segments[0].pe, Some(PeRef::new(0, 1)));
+        assert_eq!(gh.h.hs.pe_states.keys().copied().collect::<Vec<_>>(), vec![PeRef::new(0, 1)]);
+        assert!(!is_permutation(&[0, 0, 1], 3));
+    }
+
+    #[test]
+    fn allowed_changes_leave_the_contours_in_their_order_unless_the_caller_writes_another() {
+        // otfautohint draws these as contours 0, 2, 1, 3, 4; without `reorder_contours` the masks
+        // must fit the order given.
         let boxes = [(80, 560, 170, 610), (20, 80, 130, 150), (160, 430, 260, 570), (190, 260, 310, 360), (360, 220, 480, 350)];
         let contours = boxes.map(|(x0, y0, x1, y1)| rect(f64::from(x0), f64::from(y0), f64::from(x1), f64::from(y1)));
         let dict = test_dict();
-        let hint = |allow_changes: bool| {
-            let options = Options { allow_changes, ..Options::default() };
+        let hint = |allow_changes: bool, reorder_contours: bool| {
+            let options = Options { allow_changes, reorder_contours, ..Options::default() };
             hint_glyph(&HintInput { name: "boxes", contours: &contours, without_overlap: None, dict: &dict, options: &options }).unwrap()
         };
-        assert!(!hint(false).masks.is_empty());
-        assert_eq!(hint(true), hint(false));
+        let plain = hint(false, false);
+        assert!(!plain.masks.is_empty() && plain.order.is_empty());
+        assert_eq!(hint(true, false), plain);
+        assert_eq!(hint(false, true), plain);
+        assert_eq!(hint(true, true).order, [0, 2, 1, 3, 4]);
     }
 
     #[test]

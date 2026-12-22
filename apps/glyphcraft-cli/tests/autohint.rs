@@ -426,3 +426,36 @@ fn autohint_hints_the_glyphs_of_a_compiled_truetype_font() {
     assert_ne!(code, 0);
     assert!(stderr.contains("PostScript outlines"), "{stderr}");
 }
+
+#[test]
+fn autohint_writes_a_type_1_font_as_a_hinted_bare_cff_table() {
+    let dir = scratch("type1");
+    let zeros = format!("{}\n", "0".repeat(64)).repeat(8);
+    // A stem 80 wide and 700 high, in the plain-text form the reader takes after `eexec`.
+    let text = format!(
+        "%!PS-AdobeFont-1.0: HintTest-Regular 001.000\n11 dict begin\n/FontName /HintTest-Regular def\n/PaintType 0 def\n\
+/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding StandardEncoding def\n\
+/FontBBox {{0 0 700 700}} readonly def\ncurrentdict end\n%currentfile eexec\n\
+dup\n/Private 9 dict dup begin\n/RD{{string currentfile exch readstring pop}}executeonly def\n/ND{{noaccess def}}executeonly def\n\
+/NP{{noaccess put}}executeonly def\n/BlueValues [-10 0 700 710] def\n/StdHW [80] def\n/StdVW [80] def\n/lenIV 4 def\n\
+/Subrs 1 array\ndup 0 ## RD {{ return }} NP\nND\n2 index /CharStrings 2 dict dup begin\n\
+/.notdef ## RD {{ 0 500 hsbw endchar }} ND\n\
+/A ## RD {{ 0 280 hsbw 100 0 rmoveto 80 0 rlineto 0 700 rlineto -80 0 rlineto closepath endchar }} ND\n\
+end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmark currentfile closefile\n{zeros}cleartomark\n"
+    );
+    let pfa = dir.join("T.pfa");
+    std::fs::write(&pfa, &text).unwrap();
+    let input = pfa.to_string_lossy().into_owned();
+
+    let (code, _, stderr) = cli(&["autohint", &input, "--in-place"]);
+    assert_ne!(code, 0, "a Type 1 font cannot be written: {stderr}");
+    assert_eq!(std::fs::read_to_string(&pfa).unwrap(), text);
+
+    let (code, stdout, stderr) = cli(&["autohint", &input, "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let output = dir.join("T.autohinted.cff");
+    assert_eq!(line["output"], json!(output.to_string_lossy()), "{line}");
+    assert_eq!(std::fs::read(&output).unwrap()[..2], [1, 0]);
+    assert!(line["result"]["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "A"), "{line}");
+}

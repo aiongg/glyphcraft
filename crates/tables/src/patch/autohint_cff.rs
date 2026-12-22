@@ -8,9 +8,9 @@
 //! | zones and stems | read from each glyph's Private DICT ([`cff_hint_setup`]); the caller turns them into the hinter's form |
 //! | glyphs left as they are | not selected; already hinted (stem operators or masks) unless `hint_all`; accented with seac; drawing nothing; the hinter finding no stems or failing |
 //! | width | the width operand is kept as it was |
-//! | outline | coordinates written as found, every segment kept: the charstring draws exactly what it drew |
+//! | outline | coordinates written as found, every segment kept: the charstring draws exactly what it drew, unless the hinter returns a changed outline, which is then written |
 //! | stems | rounded to whole units unless the caller keeps fractions (`round_stems`) |
-//! | check | each new charstring is read back: its outline and width must equal the old ones, else the glyph keeps its old charstring |
+//! | check | each new charstring is read back: its outline and width must equal the ones written, else the glyph keeps its old charstring |
 //! | subroutines | the table is subroutinised again, then every glyph's expanded charstring is compared with the one written |
 //!
 //! The hinter is passed in, so this layer knows nothing of the autohinter's options; the engine's
@@ -59,6 +59,21 @@ pub struct CffGlyph<'a> {
     pub path: &'a [PathOp],
 }
 
+/// What the hinter gives for one glyph.
+#[derive(Clone, Debug)]
+pub struct CffHinting {
+    pub hints: CharstringHints,
+    /// The outline to write and `hints` belong to, when the hinter changed it; `None` keeps the
+    /// glyph's own.
+    pub path: Option<Vec<PathOp>>,
+}
+
+impl From<CharstringHints> for CffHinting {
+    fn from(hints: CharstringHints) -> Self {
+        Self { hints, path: None }
+    }
+}
+
 /// How [`autohint_cff`] runs.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CffAutohintOptions {
@@ -74,6 +89,8 @@ pub struct CffHinted {
     pub glyph: String,
     pub horizontal: usize,
     pub vertical: usize,
+    /// Its outline was written as the hinter changed it.
+    pub outline_changed: bool,
 }
 
 /// A selected glyph left as it was, and why.
@@ -226,14 +243,14 @@ fn cff_glyph_count(data: &[u8]) -> Result<usize> {
 // ── Autohinting ─────────────────────────────────────────────────────────────────────────────────
 
 /// The font with the selected glyphs of its `CFF ` table hinted by `hint`. `select` says which
-/// glyphs (by name) to look at; `hint` returns the hints for one glyph's outline, `None` when it
-/// found no stems, or why it failed.
+/// glyphs (by name) to look at; `hint` returns the hints for one glyph's outline (with the outline
+/// to write instead, when it changes it), `None` when it found no stems, or why it failed.
 pub fn autohint_cff(
     font: &SfntFont,
     setup: &CffHintSetup,
     options: &CffAutohintOptions,
     select: &dyn Fn(&str) -> bool,
-    hint: &mut dyn FnMut(&CffGlyph<'_>) -> std::result::Result<Option<CharstringHints>, String>,
+    hint: &mut dyn FnMut(&CffGlyph<'_>) -> std::result::Result<Option<CffHinting>, String>,
 ) -> Result<CffAutohint> {
     let data = cff_data(font)?;
     let set = subr::charstrings_of_table(data, false).map_err(from_subr)?;
@@ -266,8 +283,8 @@ pub fn autohint_cff(
             continue;
         }
         let input = CffGlyph { gid, name, fd: flat.fd_of(gid), path: &glyph.path };
-        let mut hints = match hint(&input) {
-            Ok(Some(h)) if !h.is_empty() => h,
+        let CffHinting { mut hints, path: changed } = match hint(&input) {
+            Ok(Some(h)) if !h.hints.is_empty() => h,
             Ok(_) => {
                 skip(&mut skipped, "the autohinter found no stems");
                 continue;
@@ -280,7 +297,8 @@ pub fn autohint_cff(
         if options.round_stems {
             round_stems(&mut hints);
         }
-        let bytes = match encode_charstring(name, &glyph.path, Some(&hints), glyph.width) {
+        let path = changed.as_deref().unwrap_or(&glyph.path);
+        let bytes = match encode_charstring(name, path, Some(&hints), glyph.width) {
             Ok(b) => b,
             Err(e) => {
                 skip(&mut skipped, &format!("its hints cannot be written: {e}"));
@@ -292,13 +310,18 @@ pub fn autohint_cff(
             continue;
         }
         match decode(&bytes) {
-            Ok(back) if back.path == glyph.path && back.width == glyph.width && back.hinted => {}
+            Ok(back) if back.path == path && back.width == glyph.width && back.hinted => {}
             _ => {
                 skip(&mut skipped, "the hinted charstring would draw differently");
                 continue;
             }
         }
-        hinted.push(CffHinted { glyph: name.to_string(), horizontal: hints.h_stems.len(), vertical: hints.v_stems.len() });
+        hinted.push(CffHinted {
+            glyph: name.to_string(),
+            horizontal: hints.h_stems.len(),
+            vertical: hints.v_stems.len(),
+            outline_changed: path != glyph.path,
+        });
         replaced.push((gid, bytes));
     }
 

@@ -463,7 +463,7 @@ pub fn autohint_cff2(
         let written = encoded(false).or_else(|_| encoded(true));
         match written {
             Ok(bytes) => {
-                hinted.push(CffHinted { glyph: name.to_string(), horizontal, vertical });
+                hinted.push(CffHinted { glyph: name.to_string(), horizontal, vertical, outline_changed: false });
                 replaced.push((gid, bytes));
             }
             Err(e) => skip(&mut skipped, &e),
