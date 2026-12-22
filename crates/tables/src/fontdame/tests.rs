@@ -328,7 +328,7 @@ fn fontdame_long_blocks_convert_in_linear_time() {
     // Lookup names that differ only in characters feature code cannot hold all clean up to
     // `l_`; the names given stay short.
     let names = block("FontDame GSUB table\n", &|i| {
-        let c = char::from_u32(0x4E00 + u32::try_from(i).unwrap()).unwrap();
+        let c = char::from_u32(0x2_0000 + u32::try_from(i).unwrap()).unwrap();
         format!("lookup\tl{c}\tsingle\na\tb\nlookup end\n")
     });
     let (fea, _) = fontdame_to_fea(&names, &[]).unwrap();
