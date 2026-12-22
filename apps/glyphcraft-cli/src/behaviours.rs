@@ -47,7 +47,23 @@ const STDIN: &[&str] = &[
 ];
 
 /// Subcommands that write one font to standard output with `-o -`.
-const STDOUT: &[&str] = &["compile", "subset", "instance", "merge", "transform", "optimize", "woff", "outlines", "dehint", "convert", "features"];
+const STDOUT: &[&str] = &[
+    "compile",
+    "subset",
+    "instance",
+    "merge",
+    "transform",
+    "optimize",
+    "woff",
+    "outlines",
+    "dehint",
+    "convert",
+    "features",
+    "tables",
+    "glyphs",
+    "collection",
+    "sources",
+];
 
 /// Subcommands whose own code writes text to standard output for `-o -`.
 const OWN_STDOUT: &[&str] = &["dump", "stems"];

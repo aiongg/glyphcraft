@@ -1,13 +1,19 @@
 //! `glyphcraft-cli subset` (M12.17–M12.19b, M12.18b, M12.18c, M12.73, M12.74): one `font.subset` run per input, with
 //! the option names of the reference subsetter and the glyph selection of the reference converter.
 
+use std::path::Path;
+
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::file_io;
+use glyphcraft_engine::format::output;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, OptValue, Parsed};
 use crate::io::{self, Failure, Outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, reading, report_errors, stem};
+use super::woff::font_extension;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "subset", summary: "Reduce a font to chosen glyphs", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -18,7 +24,8 @@ const USAGE: &str = "\
       remove the rest from every table. Glyphs the kept layout features can substitute in are
       kept too. The output is FONT.subset.EXT unless -o, --output-dir or --in-place says
       otherwise, in the input's container unless --flavor says otherwise. Unused CFF and CFF2
-      subroutines are removed; --json lists every dropped table and why.
+      subroutines are removed; -v prints every dropped table and why, with the warnings, and
+      --json lists them.
       A list option replaces its list with --opt=a,b (--opt= empties it), adds to it with
       --opt+=a,b and removes from it with --opt-=a,b; each list starts as its default.
       --opt? prints the value an option has at that point of the line; with no FONT nothing
@@ -104,8 +111,6 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("face", "N|NAME", "", "the face of a collection"),
     OptSpec::value("font-number", "N", "", "the same as --face N"),
     OptSpec::switch("json", false, "print the result as JSON"),
-    OptSpec::switch("verbose", false, "also print the dropped tables and the warnings on stderr").short('v'),
-    OptSpec::switch("timing", false, "accepted for compatibility; has no effect"),
     OptSpec::switch("pretty-svg", false, "write subset SVG documents again with two-space indentation"),
     OptSpec::switch("xml", false, "print the subset font as TTX instead of the one-line summary"),
     OptSpec::switch("show-defaults", false, "print the value of every option after reading the command line, and exit"),
@@ -141,11 +146,15 @@ fn file_words(path: &str) -> Result<Vec<String>, Failure> {
         .collect())
 }
 
+/// The common options the reference subsetter has too, both switches.
+const COMMON: [&str; 2] = ["verbose", "timing"];
+
 /// One option's value, as the reference subsetter prints it for `--opt?`: Python's text of the
 /// value, list items that start with a digit read as numbers.
 fn python_value(name: &str, value: Option<&OptValue>) -> String {
     match value {
         None if name == "font-number" => "-1".into(),
+        None if COMMON.contains(&name) => "False".into(),
         None => "None".into(),
         // The reference's `--no-canonical-order` and its default are both None.
         Some(OptValue::Switch(false)) if name == "canonical-order" => "None".into(),
@@ -186,21 +195,22 @@ fn query_line(given: &str, value: &str) -> String {
 /// `--show-defaults`: every option's value after the whole line, one query line each, or one
 /// JSON object.
 fn show_defaults(parsed: &Parsed) -> Outcome {
-    let shown = OPTIONS.iter().filter(|o| o.name != "show-defaults");
+    let shown = OPTIONS.iter().map(|o| o.name).filter(|n| *n != "show-defaults").chain(COMMON);
     if parsed.switch("json") {
         let mut map = Map::new();
-        for o in shown {
-            let v = match parsed.values.get(o.name) {
+        for name in shown {
+            let v = match parsed.values.get(name) {
+                None if COMMON.contains(&name) => json!(false),
                 None => Value::Null,
                 Some(OptValue::Switch(on)) => json!(on),
                 Some(OptValue::Value(v)) => json!(v),
                 Some(OptValue::List(items)) => json!(items),
             };
-            map.insert(o.name.into(), v);
+            map.insert(name.into(), v);
         }
         return out_json_line(&Value::Object(map));
     }
-    let lines: Vec<String> = shown.map(|o| query_line(o.name, &python_value(o.name, parsed.values.get(o.name)))).collect();
+    let lines: Vec<String> = shown.map(|n| query_line(n, &python_value(n, parsed.values.get(n)))).collect();
     out(&lines.join("\n"))
 }
 
@@ -225,46 +235,78 @@ fn run(args: &[String]) -> Outcome {
         return Err(usage("give --xml or --json, not both"));
     }
     let (inputs, _) = split_inputs(&parsed.positional);
+    let named = parsed.value("output").is_some() || parsed.value("output-file").is_some();
+    check_stdin(&parsed, inputs, named)?;
+    let lists = ["glyphs-file", "gids-file", "unicodes-file", "text-file", "exclude-glyphs-file", "goadb"];
+    let lists = lists.into_iter().filter_map(|o| parsed.value(o)).map(str::to_string);
+    let _inputs = keep_inputs(&parsed, inputs.iter().cloned().chain(lists));
     if inputs.len() > 1 {
-        if parsed.value("output").is_some() || parsed.value("output-file").is_some() {
+        if named {
             return Err(usage("several inputs need --output-dir or no output file"));
         }
+        distinct_outputs(&parsed, inputs, |i| format!("{}.{}", stem(i), output_extension(&parsed, i)))?;
         if parsed.switch("xml") {
             return Err(usage("--xml takes one input"));
         }
         let results = io::batch(inputs, parsed.jobs()?, |input| Ok((input.to_string(), subset_one(&parsed, input)?)))?;
-        for r in &results {
-            match r {
-                Ok((input, result)) => report(&parsed, input, result)?,
-                Err(e) => io::error(e.message()),
-            }
+        for (input, result) in results.iter().flatten() {
+            io::with_input(input, || report(&parsed, input, result))?;
         }
+        report_errors(inputs, &results);
         return io::batch_outcome(&results);
     }
+    if parsed.switch("xml") {
+        if !is_compiled(font) {
+            return Err(usage("--xml prints a compiled font; a source is written in its own format"));
+        }
+        // What is printed is read back from the output, which a dry run does not write.
+        if output::dry_run() {
+            return Err(usage("--xml prints the font that is written: leave out --dry-run"));
+        }
+    }
     let result = subset_one(&parsed, font)?;
-    report(&parsed, font, &result)
+    io::with_input(font, || report(&parsed, font, &result))
+}
+
+/// Whether the file at `path` is a compiled font; one that cannot be read passes, for the run to
+/// report.
+fn is_compiled(path: &str) -> bool {
+    let place = Path::new(path);
+    match file_io::read_input_up_to(place, 1024) {
+        Ok(input) => input.kind.is_font(),
+        Err(_) => !place.is_dir(),
+    }
+}
+
+/// The extension of the subset of `input`.
+fn output_extension(parsed: &Parsed, input: &str) -> String {
+    let own = Path::new(input).extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+    match parsed.value("flavor") {
+        Some(flavor @ ("woff" | "woff2")) => flavor.to_string(),
+        // A font taken out of its container, or out of a collection.
+        flavor
+            if matches!(own.to_ascii_lowercase().as_str(), "ttc" | "otc") || (flavor.is_some() && own.to_ascii_lowercase().starts_with("woff")) =>
+        {
+            if font_extension(input) == "otf" { "otf" } else { "ttf" }.to_string()
+        }
+        _ => own,
+    }
 }
 
 /// One `font.subset` run on `input`.
 fn subset_one(parsed: &Parsed, input: &str) -> Result<Value, Failure> {
     let params = params_for(parsed, input)?;
-    execute(&mut Session::new(), "font.subset", &params).map_err(|f| match f {
-        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-        other => other,
-    })
+    execute(&mut Session::new(), "font.subset", &params).map_err(reading)
 }
 
 /// Prints the result of one run.
 fn report(parsed: &Parsed, font: &str, result: &Value) -> Outcome {
-    if parsed.switch("verbose") {
-        io::set_verbosity(2);
-        for d in result.get("dropped").and_then(Value::as_array).into_iter().flatten() {
-            let field = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("?").to_string();
-            io::detail(&format!("dropped '{}': {}", field("tag"), field("reason")));
-        }
-        for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            io::detail(w);
-        }
+    for d in result.get("dropped").and_then(Value::as_array).into_iter().flatten() {
+        let field = |k: &str| d.get(k).and_then(Value::as_str).unwrap_or("?").to_string();
+        io::detail(&format!("dropped '{}': {}", field("tag"), field("reason")));
+    }
+    for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        io::detail(w);
     }
     if parsed.switch("json") {
         return out_json_line(result);

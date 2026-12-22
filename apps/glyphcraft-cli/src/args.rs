@@ -248,11 +248,8 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
     let mut args = w.first;
     args.extend(expanded);
     let mut parsed = Parsed::default();
-    let common_jobs = io::given_jobs();
     for spec in specs {
         let value = match spec.kind {
-            // `-j` before the subcommand's name also sets a `--jobs` of its own.
-            Kind::Value if spec.name == "jobs" && common_jobs.is_some() => OptValue::Value(common_jobs.clone().unwrap_or_default()),
             Kind::Switch => OptValue::Switch(spec.default == "true"),
             Kind::Value | Kind::OptionalValue if spec.default.is_empty() => continue,
             Kind::Value | Kind::OptionalValue => OptValue::Value(spec.default.to_string()),

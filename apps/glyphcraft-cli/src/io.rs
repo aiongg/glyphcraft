@@ -405,6 +405,9 @@ pub fn stdout_place(extension: &str) -> Result<String, Failure> {
 /// Writes what the run left at [`stdout_place`] to standard output.
 pub fn flush_stdout() -> Outcome {
     let Some(place) = get(&STDOUT_PLACE) else { return Ok(()) };
+    if output::held_dir(std::path::Path::new(&place)) {
+        return Err(Failure::Failed("the result is a folder, which cannot go to standard output: give -o a path".into()));
+    }
     let Some(bytes) = output::held(std::path::Path::new(&place)) else { return Ok(()) };
     if output::dry_run() {
         note(&format!("would write {} bytes to standard output", bytes.len()));

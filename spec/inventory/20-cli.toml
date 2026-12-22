@@ -75,7 +75,7 @@ milestone = "M1"
 summary = "'-' as an input reads one font from standard input (binary fonts, TTX and feature text; not directory formats such as UFO). With no -o, subcommands whose result is text (dump, info, metrics, diff, check, tables list, features decompile) write to standard output; subcommands whose result is a binary font require -o, --output-dir or --in-place and refuse to write binary data to a terminal."
 ref = "tx help (stdin to stdout by default); ttx '-' input and '-o -'"
 status = "docs"
-notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations and convert, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert and features; what the run would print goes to standard error then. `compile -` reads one source (a native file, a .glyphs file, a UFOZ, a font) from standard input; directory formats cannot be piped."
+notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations and convert, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert, features, tables, glyphs, collection and sources; what the run would print goes to standard error then. `compile -` reads one source (a native file, a .glyphs file, a UFOZ, a font) from standard input; directory formats cannot be piped."
 
 [[behavior]]
 id = "cli.check.referenceIds"
@@ -245,7 +245,7 @@ milestone = "M2"
 summary = "-j/--jobs N sets the number of worker threads; the default is the number of cores, 0 means the same, and a negative N means that many fewer than the core count with a minimum of one. Results never depend on N."
 ref = "otfautohint -p; cu2qu -j"
 status = "docs"
-notes = "M12.67 adds -j/--jobs N to every subcommand and the shared reading of the value (unset or 0 every core, -N all but N, at least 1, at most 256); a value that is not a whole number is a usage error. Subcommands that work on several inputs adopt it in their own packages; the ones that declared --jobs before keep their own option with the default 1. M12.102: compile builds several sources with -j threads. AUD.31: -j before the subcommand's name also sets a --jobs of the subcommand's own; two sources of one compile that give a file the same name leave the later one's, with a warning, whatever N is."
+notes = "M12.67 adds -j/--jobs N to every subcommand and the shared reading of the value (unset or 0 every core, -N all but N, at least 1, at most 256); a value that is not a whole number is a usage error. Every subcommand that works on several inputs reads this one option. M12.102: compile builds several sources with -j threads. AUD.31: two sources of one compile that give a file the same name leave the later one's, with a warning, whatever N is."
 
 [[behavior]]
 id = "cli.global.timing"
@@ -3608,7 +3608,7 @@ params = "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyp
 area = "cli-tools"
 milestone = "M12"
 summary = "Applies the chosen changes of source.diff from OTHER to BASE and writes the result to output in BASE's format. All or nothing: a change that no longer applies, or a result that is not a consistent font, refuses the whole merge and nothing is written."
-guesses = ["A merged designspace is refused when it would be written beside BASE without inPlace, because its UFOs would replace BASE's; a user workflow that wants that would settle it."]
+guesses = ["A merged designspace is refused where its UFOs would replace BASE's (without inPlace) or OTHER's; a user workflow that wants that would settle it."]
 ref = "Our design (docs/spec/20-cli.md › sources)"
 status = "inferred"
 own = true

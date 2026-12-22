@@ -4,9 +4,10 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, execute, out, out_json_line, usage};
+use crate::io::{self, Failure, Outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, keep_inputs, reading};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "transform", summary: "Transform every glyph or change units per em", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -139,15 +140,14 @@ fn run(args: &[String]) -> Outcome {
     };
     let mut p = params(&parsed)?;
     p.insert("font".into(), json!(font));
-    let result = execute(&mut Session::new(), "font.transform", &Value::Object(p)).map_err(|f| match f {
-        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-        other => other,
-    })?;
+    check_stdin(&parsed, &parsed.positional, parsed.value("output").is_some())?;
+    let _inputs = keep_inputs(&parsed, [font.as_str()].into_iter().chain(parsed.value("glyph-table")));
+    let result = execute(&mut Session::new(), "font.transform", &Value::Object(p)).map_err(reading)?;
     if parsed.switch("json") {
-        return out_json_line(&result);
+        return io::with_input(font, || out_json_line(&result));
     }
     for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        crate::io::warn(w);
+        io::warn(w);
     }
     out(&format!(
         "{font} -> {}: {} glyphs changed{}",
