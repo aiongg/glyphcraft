@@ -6,7 +6,7 @@
 
 use glyphcraft_plist::{Array, Number, Value};
 
-use crate::{Family, Font, Master, Params};
+use crate::{Family, Font, Master, Params, Resolved};
 
 /// The parameter that holds PANOSE.
 pub const PANOSE: &str = "panose";
@@ -88,4 +88,220 @@ pub fn glyphs_defaults(font: &Font, info: &Params, master: &Master) -> Vec<(&'st
             (param, key, value)
         })
         .collect()
+}
+
+/// Names: (UFO key, property key, localised, name id of its localised records).
+pub const NAMES: &[(&str, &str, bool, Option<u16>)] = &[
+    ("copyright", "copyrights", true, Some(0)),
+    ("trademark", "trademarks", true, Some(7)),
+    ("openTypeNameManufacturer", "manufacturers", true, Some(8)),
+    ("openTypeNameManufacturerURL", "manufacturerURL", false, None),
+    ("openTypeNameDesigner", "designers", true, Some(9)),
+    ("openTypeNameDesignerURL", "designerURL", false, None),
+    ("openTypeNameDescription", "descriptions", true, Some(10)),
+    ("openTypeNameLicense", "licenses", true, Some(13)),
+    ("openTypeNameLicenseURL", "licenseURL", false, None),
+    ("openTypeNameSampleText", "sampleTexts", true, Some(19)),
+    ("openTypeNameVersion", "versionString", false, None),
+    ("openTypeOS2VendorID", "vendorID", false, None),
+    ("openTypeNameUniqueID", "uniqueID", false, None),
+];
+
+/// Parameters whose reference name differs from the UFO key: (reference name, UFO key). A value
+/// is the same on both sides, except `winAscent` and `winDescent`, which are absolute values.
+pub const RENAMED: &[(&str, &str)] = &[
+    ("compatibleFullName", "openTypeNameCompatibleFullName"),
+    ("preferredFamilyName", "openTypeNamePreferredFamilyName"),
+    ("preferredSubfamilyName", "openTypeNamePreferredSubfamilyName"),
+    ("WWSFamilyName", "openTypeNameWWSFamilyName"),
+    ("WWSSubfamilyName", "openTypeNameWWSSubfamilyName"),
+    ("hheaAscender", "openTypeHheaAscender"),
+    ("hheaDescender", "openTypeHheaDescender"),
+    ("hheaLineGap", "openTypeHheaLineGap"),
+    ("panose", "openTypeOS2Panose"),
+    ("fsType", "openTypeOS2Type"),
+    ("typoAscender", "openTypeOS2TypoAscender"),
+    ("typoDescender", "openTypeOS2TypoDescender"),
+    ("typoLineGap", "openTypeOS2TypoLineGap"),
+    ("unicodeRanges", "openTypeOS2UnicodeRanges"),
+    ("strikeoutSize", "openTypeOS2StrikeoutSize"),
+    ("strikeoutPosition", "openTypeOS2StrikeoutPosition"),
+    ("subscriptXSize", "openTypeOS2SubscriptXSize"),
+    ("subscriptYSize", "openTypeOS2SubscriptYSize"),
+    ("subscriptXOffset", "openTypeOS2SubscriptXOffset"),
+    ("subscriptYOffset", "openTypeOS2SubscriptYOffset"),
+    ("superscriptXSize", "openTypeOS2SuperscriptXSize"),
+    ("superscriptYSize", "openTypeOS2SuperscriptYSize"),
+    ("superscriptXOffset", "openTypeOS2SuperscriptXOffset"),
+    ("superscriptYOffset", "openTypeOS2SuperscriptYOffset"),
+    ("vheaVertAscender", "openTypeVheaVertTypoAscender"),
+    ("vheaVertDescender", "openTypeVheaVertTypoDescender"),
+    ("vheaVertLineGap", "openTypeVheaVertTypoLineGap"),
+    ("blueScale", "postscriptBlueScale"),
+    ("blueShift", "postscriptBlueShift"),
+    ("isFixedPitch", "postscriptIsFixedPitch"),
+    ("underlinePosition", "postscriptUnderlinePosition"),
+    ("underlineThickness", "postscriptUnderlineThickness"),
+    ("winAscent", "openTypeOS2WinAscent"),
+    ("winDescent", "openTypeOS2WinDescent"),
+    ("weightClass", "openTypeOS2WeightClass"),
+    ("widthClass", "openTypeOS2WidthClass"),
+    // glyphsLib's other spelling of the gasp parameter's name is handled with it.
+    ("GASP Table", "openTypeGaspRangeRecords"),
+];
+
+/// Windows code pages and their `ulCodePageRange` bits (from glyphsLib's `CODEPAGE_RANGES`).
+pub const CODE_PAGE_BITS: &[(i64, i64)] = &[
+    (1252, 0),
+    (1250, 1),
+    (1251, 2),
+    (1253, 3),
+    (1254, 4),
+    (1255, 5),
+    (1256, 6),
+    (1257, 7),
+    (1258, 8),
+    (874, 16),
+    (932, 17),
+    (936, 18),
+    (949, 19),
+    (950, 20),
+    (1361, 21),
+    (869, 48),
+    (866, 49),
+    (865, 50),
+    (864, 51),
+    (863, 52),
+    (862, 53),
+    (861, 54),
+    (860, 55),
+    (857, 56),
+    (855, 57),
+    (852, 58),
+    (775, 59),
+    (737, 60),
+    (708, 61),
+    (850, 62),
+    (437, 63),
+];
+
+/// The lib key of a designspace, a `<variable-font>` or an `<instance>` whose dictionary of UFO
+/// font info keys overrides the font information (designspaceLib's common lib keys).
+pub const PUBLIC_FONT_INFO: &str = "public.fontInfo";
+/// The most entries of one `public.fontInfo` read.
+const MAX_PUBLIC_KEYS: usize = 1_000;
+/// Keys that [`apply_public_font_info`] does not apply: the compiler reads them from elsewhere
+/// than the names and parameters, or they need converting that it does not do.
+const NOT_APPLIED: [&str; 12] = [
+    "unitsPerEm",
+    "ascender",
+    "descender",
+    "xHeight",
+    "capHeight",
+    "italicAngle",
+    "guidelines",
+    "note",
+    "year",
+    "openTypeHeadCreated",
+    "openTypeGaspRangeRecords",
+    "openTypeNameRecords",
+];
+
+/// Puts the values of a `public.fontInfo` dictionary in place of those of `font`, as ufo2ft's
+/// instantiator does (`merge_public_font_info`; MIT), except the UFO keys in `keep`. Returns the
+/// keys that were not applied.
+pub fn apply_public_font_info(info: &Value, font: &mut Resolved, keep: &[&str]) -> Vec<String> {
+    let Some(dict) = info.as_dict() else { return vec![PUBLIC_FONT_INFO.to_string()] };
+    let mut skipped = Vec::new();
+    for (key, value) in dict.entries.iter().take(MAX_PUBLIC_KEYS) {
+        let key = key.as_str();
+        if keep.contains(&key) {
+            continue;
+        }
+        if NOT_APPLIED.contains(&key) || !apply_key(key, value, font) {
+            skipped.push(key.to_string());
+        }
+    }
+    skipped
+}
+
+fn int_list(values: &[i64]) -> Value {
+    Value::Array(Array { items: values.iter().map(|v| Value::Number(Number::int(*v))).collect(), ..Default::default() })
+}
+
+fn ints(value: &Value) -> Option<Vec<i64>> {
+    value.as_array()?.items.iter().take(MAX_PUBLIC_KEYS).map(whole).collect()
+}
+
+#[allow(clippy::cast_possible_truncation)]
+fn whole(value: &Value) -> Option<i64> {
+    value.as_num().map(|n| n.as_f64()).filter(|n| n.is_finite() && n.fract() == 0.0).map(|n| n as i64)
+}
+
+/// Applies one key; `false` when the value is not of the key's type.
+fn apply_key(key: &str, value: &Value, font: &mut Resolved) -> bool {
+    let text = value.as_str();
+    if let Some((_, property, localized, _)) = NAMES.iter().find(|(k, ..)| *k == key) {
+        let Some(s) = text else { return false };
+        font.properties.set(property, s, *localized);
+        return true;
+    }
+    match key {
+        "familyName" | "styleName" => {
+            let Some(s) = text else { return false };
+            let (property, field) = if key == "familyName" { ("familyNames", &mut font.family_name) } else { ("styleNames", &mut font.style_name) };
+            *field = s.to_string();
+            if font.properties.get(property).is_some() {
+                font.properties.set(property, s, true);
+            }
+            font.params.remove(key);
+        }
+        "versionMajor" | "versionMinor" => {
+            let Some(v) = whole(value).and_then(|v| u16::try_from(v).ok()) else { return false };
+            if key == "versionMajor" {
+                font.version_major = v;
+            } else {
+                font.version_minor = v;
+            }
+        }
+        "styleMapFamilyName" | "styleMapStyleName" => {
+            let Some(s) = text else { return false };
+            font.properties.remove(&format!("{key}s"));
+            font.params.set(key, Value::String(s.into()));
+        }
+        "postscriptFontName" | "postscriptFullName" => {
+            let Some(s) = text else { return false };
+            font.params.remove(key);
+            font.properties.set(key, s, false);
+        }
+        "openTypeOS2Selection" => {
+            let Some(bits) = ints(value) else { return false };
+            for (bit, name) in [(7, "Use Typo Metrics"), (8, "Has WWS Names")] {
+                font.params.set(name, Value::Number(Number::int(i64::from(bits.contains(&bit)))));
+            }
+            let rest: Vec<i64> = bits.into_iter().filter(|b| *b != 7 && *b != 8).collect();
+            font.params.set("openTypeOS2SelectionUnsupportedBits", int_list(&rest));
+        }
+        "openTypeOS2CodePageRanges" => {
+            let Some(bits) = ints(value) else { return false };
+            let known = |b: &i64| CODE_PAGE_BITS.iter().find(|(_, bit)| bit == b).map(|(page, _)| *page);
+            let pages: Vec<i64> = bits.iter().filter_map(known).collect();
+            let rest: Vec<i64> = bits.iter().copied().filter(|b| known(b).is_none()).collect();
+            font.params.set("codePageRanges", int_list(&pages));
+            font.params.set("codePageRangesUnsupportedBits", int_list(&rest));
+        }
+        _ => {
+            let name = RENAMED.iter().find(|(_, ufo)| *ufo == key).map_or(key, |(name, _)| *name);
+            let mut value = value.without_spellings();
+            if matches!(key, "openTypeOS2WinAscent" | "openTypeOS2WinDescent") {
+                let Some(n) = whole(&value) else { return false };
+                value = Value::Number(Number::int(n.saturating_abs()));
+            }
+            // A property of the same name would win over the parameter.
+            font.properties.remove(name);
+            font.properties.remove(&format!("{name}s"));
+            font.params.set(name, value);
+        }
+    }
+    true
 }

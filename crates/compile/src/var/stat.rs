@@ -27,11 +27,12 @@
 use glyphcraft_interp::Designspace;
 use glyphcraft_interp::error::{MAX_AXES, MAX_INSTANCES};
 use glyphcraft_model::axes::{Mapping, design_value, mapping, range};
-use glyphcraft_model::{Font, Instance, Params, SourceFormat, param_flag};
+use glyphcraft_model::plist::{Value, xml};
+use glyphcraft_model::{Family, Font, Instance, Params, SourceFormat, param_flag};
 use write_fonts::tables::stat::{AxisRecord, AxisValue, AxisValueTableFlags, Stat};
 use write_fonts::types::{Fixed, NameId, Tag};
 
-use super::names::NameAllocator;
+use super::names::{NameAllocator, Translations, translations};
 use crate::CompileError;
 
 pub const EXPORT_STAT_TABLE: &str = "Export STAT Table";
@@ -54,6 +55,8 @@ const WGHT: Tag = Tag::new(b"wght");
 #[derive(Clone, Debug, PartialEq)]
 pub struct StatValue {
     pub name: String,
+    /// The name in other languages.
+    pub translations: Translations,
     /// External coordinate.
     pub value: f64,
     /// `(min, max)` for a range value (format 2).
@@ -69,6 +72,8 @@ pub struct StatValue {
 pub struct StatAxis {
     pub tag: Tag,
     pub name: String,
+    /// The name in other languages.
+    pub translations: Translations,
     pub ordering: u16,
     pub values: Vec<StatValue>,
 }
@@ -79,6 +84,8 @@ pub struct StatInput {
     pub axes: Vec<StatAxis>,
     /// The name used when every axis value is elided (name ID 2 when `None`).
     pub elided_fallback_name: Option<String>,
+    /// Translations left out.
+    pub warnings: Vec<String>,
 }
 
 /// An axis of the font in user coordinates, with the map that takes design coordinates there.
@@ -126,7 +133,9 @@ pub fn stat_input(font: &Font, designspace: &Designspace) -> Result<Option<StatI
     }
     let axes = source_axes(font, designspace)?;
     if font.axes.iter().any(|a| !a.labels.is_empty()) {
-        return Ok(Some(from_axis_labels(font, &axes)));
+        let mut input = from_axis_labels(font, &axes);
+        input.elided_fallback_name = document_elided_fallback(font);
+        return Ok(Some(input));
     }
     // A designspace states its labels with its axes; fontc and fontmake derive none from its
     // instances (glyphsLib does that for a `.glyphs` source, before it writes a designspace).
@@ -137,20 +146,43 @@ pub fn stat_input(font: &Font, designspace: &Designspace) -> Result<Option<StatI
     };
     let Some(mut stat_axes) = derive_stat_axes(&instances, &axes) else {
         // Nothing to derive from: the variable axes without values.
+        let mut warnings = Vec::new();
         let axes = designspace
             .axes()
             .iter()
             .enumerate()
-            .map(|(i, a)| Ok(StatAxis { tag: tag_of(&a.tag)?, name: a.name.clone(), ordering: ordering(i), values: Vec::new() }))
+            .map(|(i, a)| {
+                let source = font.axes.get(a.font_axis);
+                Ok(StatAxis {
+                    tag: tag_of(&a.tag)?,
+                    name: a.name.clone(),
+                    translations: source.map(|s| translations(&s.label_names, &mut warnings)).unwrap_or_default(),
+                    ordering: ordering(i),
+                    values: Vec::new(),
+                })
+            })
             .collect::<Result<Vec<_>, CompileError>>()?;
-        return Ok(Some(StatInput { axes, elided_fallback_name: None }));
+        return Ok(Some(StatInput { axes, elided_fallback_name: document_elided_fallback(font), warnings }));
     };
     // Labels outside the variable font's user region are dropped, as fontTools does.
     for (stat_axis, axis) in stat_axes.iter_mut().zip(&axes) {
         stat_axis.values.retain(|v| (axis.min..=axis.max).contains(&v.value));
     }
     italic_style_linking(&mut stat_axes, setting_flag(font, setting, ITALIC_STYLE_LINKING));
-    Ok(Some(StatInput { axes: stat_axes, elided_fallback_name: Some(DERIVED_ELIDED_FALLBACK.to_string()) }))
+    let mut warnings = Vec::new();
+    for (stat_axis, axis) in stat_axes.iter_mut().zip(font.axes.iter()) {
+        stat_axis.translations = translations(&axis.label_names, &mut warnings);
+    }
+    let elided = document_elided_fallback(font).unwrap_or_else(|| DERIVED_ELIDED_FALLBACK.to_string());
+    Ok(Some(StatInput { axes: stat_axes, elided_fallback_name: Some(elided), warnings }))
+}
+
+/// The `elidedfallbackname` of the designspace the font was read from.
+fn document_elided_fallback(font: &Font) -> Option<String> {
+    let text = font.extra.get(Family::Designspace, "document").and_then(Value::as_str)?;
+    let doc = xml::parse(text).ok()?;
+    let name = doc.root.child("axes")?.attr("elidedfallbackname")?.trim();
+    (!name.is_empty()).then(|| name.to_string())
 }
 
 /// The `STAT` table of `input`.
@@ -168,9 +200,9 @@ pub fn build_stat(input: &StatInput, names: &mut NameAllocator) -> Result<Stat, 
     let mut values = Vec::with_capacity(count);
     for (index, axis) in input.axes.iter().enumerate() {
         let axis_index = u16::try_from(index).map_err(|_| table_error("too many design axes".to_string()))?;
-        design_axes.push(AxisRecord::new(axis.tag, names.id_for(&axis.name)?, axis.ordering));
+        design_axes.push(AxisRecord::new(axis.tag, names.id_for_names(&axis.name, &axis.translations)?, axis.ordering));
         for v in &axis.values {
-            let name_id = names.id_for(&v.name)?;
+            let name_id = names.id_for_names(&v.name, &v.translations)?;
             let mut flags = AxisValueTableFlags::empty();
             if v.elidable {
                 flags |= AxisValueTableFlags::ELIDABLE_AXIS_VALUE_NAME;
@@ -264,6 +296,7 @@ fn stat_instance(inst: &Instance, axes: &[SourceAxis]) -> StatInstance {
 /// without an ordering takes the next after the highest stated one.
 fn from_axis_labels(font: &Font, axes: &[SourceAxis]) -> StatInput {
     let mut next = font.axes.iter().filter_map(|a| a.ordering).max().map_or(0, |o| o.saturating_add(1));
+    let mut warnings = Vec::new();
     let stat_axes = font
         .axes
         .iter()
@@ -281,6 +314,7 @@ fn from_axis_labels(font: &Font, axes: &[SourceAxis]) -> StatInput {
                 .take(MAX_STAT_ENTRIES)
                 .map(|l| StatValue {
                     name: l.name.clone(),
+                    translations: translations(&l.names, &mut warnings),
                     value: l.user_value,
                     range: (l.user_minimum.is_some() || l.user_maximum.is_some())
                         .then(|| (l.user_minimum.unwrap_or(Fixed::MIN.to_f64()), l.user_maximum.unwrap_or(Fixed::MAX.to_f64()))),
@@ -289,10 +323,16 @@ fn from_axis_labels(font: &Font, axes: &[SourceAxis]) -> StatInput {
                     older_sibling: l.older_sibling,
                 })
                 .collect();
-            StatAxis { tag: source.tag, name: source.name.clone(), ordering: u16::try_from(ordering).unwrap_or(u16::MAX), values }
+            StatAxis {
+                tag: source.tag,
+                name: source.name.clone(),
+                translations: translations(&axis.label_names, &mut warnings),
+                ordering: u16::try_from(ordering).unwrap_or(u16::MAX),
+                values,
+            }
         })
         .collect();
-    StatInput { axes: stat_axes, elided_fallback_name: None }
+    StatInput { axes: stat_axes, elided_fallback_name: None, warnings }
 }
 
 /// The Italic Style Linking parameter: on links the upright value of the `ital` axis to 1, off
@@ -358,11 +398,11 @@ fn default_name(tag: Tag) -> &'static str {
 }
 
 fn value(name: String, value: f64, elidable: bool) -> StatValue {
-    StatValue { name, value, range: None, linked_value: None, elidable, older_sibling: false }
+    StatValue { name, translations: Vec::new(), value, range: None, linked_value: None, elidable, older_sibling: false }
 }
 
 fn stat_axis(axis: &SourceAxis, index: usize, values: Vec<StatValue>) -> StatAxis {
-    StatAxis { tag: axis.tag, name: axis.name.clone(), ordering: ordering(index), values }
+    StatAxis { tag: axis.tag, name: axis.name.clone(), translations: Vec::new(), ordering: ordering(index), values }
 }
 
 /// The instances with a location on axis `index`, grouped by it in increasing order; the
@@ -474,7 +514,7 @@ fn link_bold(stat_axes: &mut [StatAxis], axes: &[SourceAxis], instances: &[&Stat
 fn synthetic_italic_axis(italic: bool, ordering: u16) -> StatAxis {
     let mut label = if italic { value("Italic".to_string(), 1.0, false) } else { value("Roman".to_string(), 0.0, true) };
     label.linked_value = (!italic).then_some(1.0);
-    StatAxis { tag: ITAL, name: "Italic".to_string(), ordering, values: vec![label] }
+    StatAxis { tag: ITAL, name: "Italic".to_string(), translations: Vec::new(), ordering, values: vec![label] }
 }
 
 fn label_name(instance: &StatInstance, default: &str, regular: Option<&StatInstance>) -> String {
@@ -815,15 +855,17 @@ mod tests {
                 StatAxis {
                     tag: WGHT,
                     name: "Weight".into(),
+                    translations: Vec::new(),
                     ordering: 0,
                     values: vec![
                         StatValue { linked_value: Some(700.0), ..value("Regular".into(), 400.0, true) },
                         StatValue { range: Some((650.0, 750.0)), ..value("Bold".into(), 700.0, false) },
                     ],
                 },
-                StatAxis { tag: ITAL, name: "Italic".into(), ordering: 1, values: vec![value("Roman".into(), 0.0, true)] },
+                StatAxis { tag: ITAL, name: "Italic".into(), translations: Vec::new(), ordering: 1, values: vec![value("Roman".into(), 0.0, true)] },
             ],
             elided_fallback_name: Some("Regular".into()),
+            warnings: Vec::new(),
         };
         let mut names = NameAllocator::new();
         let table = build_stat(&input, &mut names).unwrap();

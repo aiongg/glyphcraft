@@ -1084,6 +1084,14 @@ pub(crate) fn add_names(info: &mut Info, names: &[(u16, String)]) {
     }
 }
 
+/// Adds records in other languages for names [`add_names`] added.
+pub(crate) fn add_localized_names(info: &mut Info, names: &[(u16, u16, String)]) {
+    info.names.extend(names.iter().map(|(id, language, text)| record(*id, *language, text)));
+    if !names.is_empty() {
+        info.names.sort_by_key(|r| (r.platform, r.encoding, r.language, r.id));
+    }
+}
+
 /// The first name ID the feature code's own names may take (M8.8, `compile.nameFeaOverrides`):
 /// one above the highest ID of 256 or more among the names [`derive`] gives `font`, else 256, as
 /// fontc moves them (`fontbe/src/features.rs`). Never above 32,767.
