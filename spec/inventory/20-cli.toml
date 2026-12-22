@@ -1800,7 +1800,7 @@ options = [
   "--group NAME: run only the checks of this group; repeatable",
   "--glyphs SELECTOR, --glyphs-file FILE: restrict glyph-level checks to these glyphs",
   "--master ID: restrict to these masters; repeatable",
-  "--set CHECK.NAME=VALUE: override a threshold of a check; repeatable",
+  "--set CHECK.NAME=VALUE: override a threshold of a check; --set NAME=VALUE: give a project value; repeatable",
   "--min-severity info|warn|fail: lowest severity that is reported; default info",
   "--fail-on info|warn|fail: lowest severity that makes the exit status 1; default fail",
   "--all: examine every glyph, ignoring the cache of unchanged glyphs",
@@ -1826,7 +1826,7 @@ milestone = "M12"
 summary = "Runs the quality checks of a profile on sources or binary fonts and prints the findings; several files or a folder are also checked as a family. Three action words give the classic single-purpose audits with the option sets of their reference tools: outlines, family and interpolation. Nothing is changed unless --fix is given. Exit status 1 when a finding reaches the --fail-on severity."
 ref = "docs/spec/21-qa.md › Running an audit (the mapping this row implements); AFDKO checkoutlinesufo.py, comparefamily.py; fontTools varLib.interpolatable"
 status = "docs"
-notes = "Built in M12.44. Several inputs are checked as one target (one family); text output prints one line per result and a summary line; --format markdown and html render through audit.export. --fix opens one source, runs audit.fix and saves it over the input or to -o. The per-glyph cache (--all) is not built. --check, --exclude, --group, --master and --set add up when repeated (X.audit4)."
+notes = "Built in M12.44. Several inputs are checked as one target (one family); text output prints one line per result and a summary line; --format markdown and html render through audit.export. --fix takes one source (audit.fix on the opened document, saved over the input or to -o) or font files (audit.fix on the files: new files unless --in-place); the findings and the status describe what is left. The per-glyph cache (--all) is not built. --check, --exclude, --group, --master and --set add up when repeated (X.audit4)."
 
 [[cli]]
 id = "check outlines"
@@ -1854,7 +1854,7 @@ milestone = "M12"
 summary = "Examines glyph outlines for overlapping contours, coincident points, collinear line segments, curves that are really straight lines, contours too small to matter and glyphs without contours, in a source or a binary font. With --fix it repairs what it reports. This is the classic AFDKO outline check with the same options and defaults."
 ref = "AFDKO checkoutlinesufo.py; docs/spec/21-qa.md › checkoutlinesufo"
 status = "docs"
-notes = "Built in M12.44 on audit.checkOutlines. The reference names -e/--error-correction-mode, -g/--glyph-list, -f/--glyph-file, -d/--decimal, --ignore-contour-order, -w/--write-to-default-layer, --clear-hash-map, -o/--output-file and --quiet-mode are accepted beside ours. --clear-cache exits at once: no hashes are stored yet."
+notes = "Built in M12.44 on audit.checkOutlines. The reference names -e/--error-correction-mode, -g/--glyph-list, -f/--glyph-file, -d/--decimal, --ignore-contour-order, -w/--write-to-default-layer, --clear-hash-map, -o/--output-file and --quiet-mode are accepted beside ours. --clear-cache exits at once: no hashes are stored yet. --fix on a font file writes through audit.checkOutlines and needs -o, --output-dir or --in-place."
 
 [[cli]]
 id = "check family"

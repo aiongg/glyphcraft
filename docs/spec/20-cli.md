@@ -2212,8 +2212,11 @@ glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--
 The check registry, the profiles, the result document and the repairs are specified in
 `docs/spec/21-qa.md`; that document also fixes the option-to-parameter mapping reproduced in the
 option list of this row. In short: the run dispatches `audit.run`; `--fix` and `--fix-unsafe` follow it
-with `audit.fix` (`safeOnly` true or false; `--dry-run` reports the planned edits; `-o` writes a fixed
-copy); `--report` uses `audit.export`; `--list`, `--describe` and `--profiles` dispatch `audit.list`,
+with `audit.fix` (`safeOnly` true or false; `--dry-run` reports the planned edits). `--fix` takes one source,
+saved over itself or to `-o`, or font files, each written beside itself as `NAME.fixed.EXT`, to `-o`, into
+`--output-dir` or over itself with `--in-place`; several font files are repaired as a family. The findings
+printed and the exit status describe what the repair left. `--set NAME=VALUE` without a dot gives a project
+value for the run (`vendorId`, `fsType`, `allowedTables`…). `--report` uses `audit.export`; `--list`, `--describe` and `--profiles` dispatch `audit.list`,
 `audit.describe` and `audit.profile.list`.
 
 Text output lists findings sorted by severity, then group, check, glyph order and master, and ends with
@@ -2245,8 +2248,10 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
 
 - Components are decomposed in a temporary copy before testing, so a composite is judged as it will be
   exported.
-- For a binary font `--fix` needs `-o` or `--in-place`; only the outline table and what depends on it are
-  rewritten.
+- For a binary font `--fix` needs `-o`, `--output-dir` or `--in-place`; only the outline table and what
+  depends on it are rewritten. Coordinates keep their values apart from the points the repair merges, so
+  `--decimal` and `--keep-original` change nothing there. Variable fonts, WOFF and collections are refused.
+- After `--fix` the findings and the exit status describe what is left.
 - AFDKO pipelines expect the repaired outlines of a UFO in the layer `com.adobe.type.processedglyphs`
   and the originals untouched. Our default is the other way round; `--write-layer processed` gives the AFDKO
   layout, and `compile --layer processed` reads it back.

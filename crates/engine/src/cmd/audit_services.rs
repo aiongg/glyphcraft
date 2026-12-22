@@ -11,6 +11,7 @@
 //! with the reason.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
@@ -23,8 +24,10 @@ use glyphcraft_compile::{Flavour, Options};
 use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Target};
+use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use serde_json::{Map, Value, json};
 
+use super::file_io::{self, InputKind, OutputRequest};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -433,11 +436,21 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Outlines",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `quiet` leaves out the list of results and keeps the counts → the result document of audit.run (without `results` when quiet), with `fix`: the audit.fix result and `cleanup`: [{glyph, layer, merged}] when fixing",
+            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. A variable TrueType font is refused → the result document of audit.run on the input (without `results` when quiet); with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on a source, and `remaining`: the same checks after the repair",
             always,
             check_outlines
         )
-        .files(const { &[FileParam::read("target").keywords(&["document"]), FileParam::read("glyphFile")] }),
+        .files(
+            const {
+                &[
+                    FileParam::read("target").keywords(&["document"]),
+                    FileParam::read("glyphFile"),
+                    FileParam::write("output"),
+                    FileParam::write("outputDir"),
+                ]
+            },
+        )
+        .writes_files(),
         cmd!(
             query "audit.checkInterpolation",
             "Check Interpolation",
@@ -522,8 +535,14 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let on_document =
         matches!(p.get("target"), None | Some(Value::String(_))) && p.get("target").and_then(Value::as_str).is_none_or(|t| t == "document");
-    if fix && !on_document {
-        return Err(EngineError::Unsupported("fixing a file by path; open it, fix the open document and save it".into()));
+    let font_file = p.get("target").and_then(Value::as_str).filter(|t| *t != "document" && super::audit::is_compiled_font(Path::new(t)));
+    if fix && !on_document && font_file.is_none() {
+        return Err(EngineError::Unsupported("fixing a source by path; open it, fix the open document and save it".into()));
+    }
+    // Where a repaired font file goes is settled before the checks run.
+    let request = OutputRequest::from_params(&p)?;
+    if fix && font_file.is_some() && !(request.in_place || request.output.is_some() || request.output_dir.is_some()) {
+        return Err(p.bad("fixing a font file needs `output`, `outputDir` or `inPlace`"));
     }
     let mut checks: Vec<&str> = Vec::new();
     if basic {
@@ -547,8 +566,29 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     if all {
         q.insert("all".into(), json!(true));
     }
-    let mut report = s.execute("audit.run", &Value::Object(q))?;
-    if fix {
+    let mut report = s.execute("audit.run", &Value::Object(q.clone()))?;
+    if fix && let Some(path) = font_file {
+        let options = OutlineOptions {
+            action: OutlineAction::Clean { overlaps: overlap, basic, keep_order },
+            glyphs: glyphs_of(&report),
+            ignore_errors: true,
+            min_area,
+            tolerance: Some(tolerance),
+            ..OutlineOptions::new(OutlineAction::RemoveOverlaps)
+        };
+        let (fixed, written) = repair_file(&p, Path::new(path), &request, &options)?;
+        let remaining = match written {
+            Some(output) => {
+                q.insert("target".into(), json!(output));
+                s.execute("audit.run", &Value::Object(q))?
+            }
+            None => report.clone(),
+        };
+        if let Some(o) = report.as_object_mut() {
+            o.insert("fix".into(), fixed);
+            o.insert("remaining".into(), remaining);
+        }
+    } else if fix {
         let mut f = Map::new();
         f.insert("profile".into(), json!("strict"));
         f.insert("checks".into(), json!(checks));
@@ -565,16 +605,52 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
             let cleanup = clean_up_fixed(s, &before, &fixed, decimal, keep_order)?;
             Ok((fixed, cleanup))
         })?;
+        let remaining = s.execute("audit.run", &Value::Object(q))?;
         if let Some(o) = report.as_object_mut() {
             o.insert("fix".into(), fixed);
             o.insert("cleanup".into(), Value::Array(cleanup));
+            o.insert("remaining".into(), remaining);
         }
     }
     // Quiet: the counts without a line per glyph, as the reference prints only its summary.
     if quiet && let Some(o) = report.as_object_mut() {
         o.remove("results");
+        if let Some(Value::Object(remaining)) = o.get_mut("remaining") {
+            remaining.remove("results");
+        }
     }
     Ok(report)
+}
+
+/// Repairs the glyphs `options` names in the font file at `input`. Returns what was done and,
+/// when a file was written, its path.
+fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &OutlineOptions) -> Result<(Value, Option<PathBuf>)> {
+    let dry_process = glyphcraft_format::output::dry_run();
+    let dry = p.bool_or("dryRun", false)?;
+    let read = file_io::read_input(input)?;
+    if !matches!(read.kind, InputKind::TrueType | InputKind::Cff) {
+        return Err(EngineError::Unsupported(format!("repairing the outlines of a {} file: convert it to a TTF or OTF first", read.kind.name())));
+    }
+    let output = file_io::output_path(input, request, "", None)?;
+    // An empty glyph list would select every glyph; nothing reported means nothing to do.
+    if options.glyphs.is_empty() {
+        return Ok((json!({"output": Value::Null, "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
+    }
+    let font = glyphcraft_tables::read(&read.bytes, 0)?;
+    // A new charstring or outline would drop the glyph's variation data.
+    if font.get(*b"fvar").is_some() {
+        return Err(EngineError::Unsupported("repairing the outlines of a variable font: instantiate it first".into()));
+    }
+    let repaired = glyphcraft_tables::outlines::repair_report(&font, options)?;
+    let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
+    let changed = repaired.result.changed;
+    let write = !changed.is_empty();
+    if write && !dry {
+        let bytes = glyphcraft_tables::write(&repaired.result.font, &glyphcraft_tables::WriteOptions::default())?;
+        file_io::write_output(&output, &bytes, request)?;
+    }
+    let result = json!({"output": write.then(|| &output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
+    Ok((result, (write && !dry && !dry_process).then_some(output)))
 }
 
 /// The reference's clean-up of each glyph its fix changed, on every layer audit.fix changed

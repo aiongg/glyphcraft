@@ -69,6 +69,14 @@ pub enum OutlineAction {
     AddExtremes,
     Round,
     Decompose,
+    /// The repairs of the classic outline check: with `basic`, coincident points, flat curves and
+    /// collinear points go ([`OutlineOptions::tolerance`] is how flat); with `overlaps`, contours
+    /// are merged and tiny ones dropped; with `keep_order`, what is left keeps the old order.
+    Clean {
+        overlaps: bool,
+        basic: bool,
+        keep_order: bool,
+    },
 }
 
 /// The winding [`OutlineAction::CorrectDirection`] gives.
@@ -189,6 +197,7 @@ pub fn repair_report(font: &SfntFont, options: &OutlineOptions) -> Result<Outlin
         OutlineAction::AddExtremes => work.add_extremes(&selected, options, &mut report)?,
         OutlineAction::Round => work.round(&selected, options, &mut report)?,
         OutlineAction::Decompose => work.decompose(&selected, options, &mut report)?,
+        OutlineAction::Clean { overlaps, basic, keep_order } => work.clean(&selected, (overlaps, basic, keep_order), options, &mut report)?,
     }
     let changed: Vec<String> = report.changed.iter().filter_map(|&gid| work.names.get(gid).cloned()).collect();
     let font = work.finish(font)?;
@@ -1500,6 +1509,9 @@ fn directed(outline: &[Vec<Pt>], truetype: bool) -> std::result::Result<Outline,
 
 #[path = "outlines_cff.rs"]
 mod cff;
+
+#[path = "outlines_clean.rs"]
+mod clean;
 
 #[path = "outlines_curves.rs"]
 pub(crate) mod curve_work;

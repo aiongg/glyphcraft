@@ -340,6 +340,9 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
     match o.action {
+        OutlineAction::Clean { .. } => {
+            return Err(EngineError::Unsupported("the outline check's repairs on a source are audit.checkOutlines".into()));
+        }
         OutlineAction::RemoveOverlaps => steps.push(("path.removeOverlapForAllMasters", json!({"glyphs": glyphs}))),
         OutlineAction::CorrectDirection => match o.winding {
             Winding::Auto | Winding::PostScript => steps.push(("path.correctPathDirectionForAllMasters", json!({"glyphs": glyphs}))),
