@@ -27,14 +27,14 @@ mod colr;
 #[cfg(test)]
 pub(crate) use colr::varied_values;
 pub mod full;
-mod glyf;
+pub(crate) mod glyf;
 pub mod iup;
 pub mod ivs;
 mod names;
 pub(crate) mod otl;
 pub mod partial;
 pub mod solver;
-mod static_tables;
+pub(crate) mod static_tables;
 #[cfg(test)]
 pub(crate) mod tests;
 mod varc;

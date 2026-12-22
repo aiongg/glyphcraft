@@ -33,6 +33,7 @@
 //! | [`instance`] | instancer | M12.20, M12.21 |
 //! | [`interpolate_layout`] | layout of an instance from compiled masters | M12.22c |
 //! | [`merge`] | merge | M12.23 |
+//! | [`merge_masters`] | variable font from compiled masters | P12.cli.16 |
 //! | [`transform`] | transform, units per em | M12.24 |
 //! | [`optimize`] | optimize | M12.26 |
 //! | [`dehint`] | hint removal | M12.27 |
@@ -66,6 +67,7 @@ pub mod layout_install;
 pub mod layout_rules;
 pub mod limits;
 pub mod merge;
+pub mod merge_masters;
 pub mod metrics;
 pub mod normalize;
 pub mod optimize;

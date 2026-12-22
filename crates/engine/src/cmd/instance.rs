@@ -325,14 +325,14 @@ fn named_path(input: &Path, req: &OutputRequest, named: &NamedInstance, extensio
 }
 
 /// The `head.modified` time to set, in Unix seconds; `None` for "keep".
-fn timestamp(p: &Params<'_>) -> Result<Option<i64>> {
+pub(super) fn timestamp(p: &Params<'_>) -> Result<Option<i64>> {
     if p.get("timestamp").and_then(Value::as_str) == Some("keep") {
         return Ok(None);
     }
     super::compile::timestamp(p).map(Some)
 }
 
-fn set_modified(font: &mut SfntFont, unix: i64) {
+pub(super) fn set_modified(font: &mut SfntFont, unix: i64) {
     let stamp = unix.saturating_add(HEAD_EPOCH_OFFSET).max(0);
     if let Some(slot) = font.tables.get_mut(b"head").and_then(|h| h.get_mut(28..36)) {
         slot.copy_from_slice(&stamp.to_be_bytes());

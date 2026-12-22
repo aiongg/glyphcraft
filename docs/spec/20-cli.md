@@ -278,9 +278,31 @@ chosen by the kind of source and by `--format`:
 | Source | Formats | Route |
 |---|---|---|
 | native project, `.glyphs`, designspace, UFO(s) | all | full compile: preprocess glyphs, build every table |
-| designspace + `--master-finder` | `variable`, `variable-cff2` | merge already compiled master fonts into a variable font (fontTools `varLib` style) |
+| designspace + `--master-finder` | `variable` | merge already compiled TrueType masters into a variable font (fontTools `varLib` style; *Compiled masters* below) |
 | bare CFF / OTF / Type 1 / TrueType | `otf`, `ttf` | keep the outlines, build cmap, name, OS/2, hhea, post, layout from feature code, menu-name file and GOADB (AFDKO `makeotf` / `addfeatures` style) |
 | bare CFF2 variable font | `variable-cff2` | as above, with variable feature code; `fvar`, `avar`, `HVAR` are carried over, `MVAR` merged when `--keep-mvar` |
+
+**Compiled masters.** `compile X.designspace --master-finder TEMPLATE` runs `font.mergeMasters`, a port of
+fontTools' `varLib.build` for TrueType masters (`crates/tables/src/merge_masters`). The designspace is read
+without its UFOs. A source that names a font or TTX file is that master; otherwise TEMPLATE names the file from the
+source's file name, relative to the designspace's folder. A source that is a layer has the stem `{stem}-{layer}`,
+the name fontmake gives it.
+
+- The default master is copied. `fvar`, `avar` and the named instances come from the designspace; `STAT` from its
+  axis labels, else the default master's own table, else the axes without values.
+- `gvar`, `HVAR`, `VVAR` and `MVAR` vary each glyph and each metric between the masters that have it. A glyph without
+  an outline, an advance of 65,535 and an underline value of −32,768 mean "not in this master", as fontmake writes
+  sparse masters.
+- The default master's TrueType instructions are kept when `fpgm`, `prep`, the glyph programs and the number of
+  control values agree; `cvar` then varies the control values. Otherwise all hinting is left out, with a warning.
+- `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
+  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
+- `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
+  `<designspace>-VF.ttf`.
+- Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
+  the default location, CFF masters, and `GDEF`, `GPOS`, `GSUB`, `BASE` or version 1 `COLR` tables that differ between
+  full masters. `--exclude-table GPOS` builds without a table that differs. Merging layout values and CFF masters is
+  open work.
 
 **Built (M2, M2.8).** `--format ttf|otf|variable|variable-cff2` (and `--variable`), `--container
 plain|woff|woff2`, `-o`/`--output-dir`, `--output-layout flat|by-format`, `--name-by
@@ -420,7 +442,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | buildcff2vf | `-k / --keep-glyph-names` | --post-format 2 |  |
 | buildcff2vf | `--omit-mac-names` | --no-mac-names |  |
 | buildcff2vf | `-c / --check-compat` | refused: no step repairs incompatible curves; --check-compatibility lists them |  |
-| buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master layer that leaves glyphs out |  |
+| buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master layer that leaves glyphs out, and compiled CFF masters are not merged |  |
 | buildcff2vf | `-v / --version` | -v / --version |  |
 | varLib | designspace | SOURCE with --format variable |  |
 | varLib | `-o / -d / --output-dir` | -o / --output-dir |  |
@@ -428,7 +450,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | varLib | `--disable-iup` | --no-optimize-gvar |  |
 | varLib | `--no-colr-layer-reuse` | --no-colr-layer-reuse |  |
 | varLib | `--drop-implied-oncurves` | --drop-implied-oncurves |  |
-| varLib | `--master-finder` | refused: variable fonts are built from the source's masters |  |
+| varLib | `--master-finder` | --master-finder | relative to the designspace's folder; TrueType masters |
 | varLib | `--variable-fonts` | --variable-fonts |  |
 | varLib | `-v / --verbose / -q / --quiet` | -v / -q |  |
 | fontmake | `-g / --glyphs-path, -u / --ufo-paths, -m / --mm-designspace, positional` | SOURCE (kind detected from content) |  |
@@ -3003,7 +3025,7 @@ differences that do not matter. The comparison methods are described after the t
 | `compile` to OTF / CFF2 from the same sources | fontmake (`-o otf`, `otf-cff2`, `variable-cff2`) | Compiler normalisation with charstrings desubroutinized on both sides |
 | `compile --afdko-project`, bare font plus features | AFDKO `makeotf` (which calls `tx` and `addfeatures`) | *Normalised dump* of both; layout through *layout normalisation*; `name`, `OS/2`, `cmap`, `hhea`, `post` field by field |
 | `compile --format variable-cff2` from masters | AFDKO `buildmasterotfs` + `buildcff2vf` | Normalised dump; blends compared after instantiating at each master location (outlines must equal the masters) |
-| `compile --master-finder` | fontTools `varLib` | Compiler normalisation |
+| `compile --master-finder` | fontTools `varLib` | Compiler normalisation, both tools on the same compiled masters; glyphs compared after instantiating at each master location and between them |
 | `dump --format ttx` | fontTools `ttx` | XML trees equal ignoring comments and the version attribute of the root; and round trip: `ttx` compiles our dump to the same tables, we compile ttx's dump to the same tables |
 | `dump` text views, `info`, `glyphs list`, `features list` | AFDKO `spot`, `tx -dump`, `ttx -l` | The values, not the layout: both outputs are parsed into (key, value) records per table and the records compared. Our own text layout is covered by snapshot tests |
 | `tables …` | AFDKO `sfntedit` | Extracted table files byte-identical. Edited fonts: same table set and table bytes, same directory order, valid checksums (verified by both tools) |

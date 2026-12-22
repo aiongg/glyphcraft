@@ -421,7 +421,7 @@ fn add_locl(part: &mut Part<SubstitutionLookup>, dups: &BTreeMap<u16, u16>) -> R
     Ok(())
 }
 
-fn single_subst(map: &BTreeMap<u16, u16>) -> SingleSubst {
+pub(crate) fn single_subst(map: &BTreeMap<u16, u16>) -> SingleSubst {
     let glyphs: Vec<G> = map.keys().map(|g| G::new(*g)).collect();
     let delta = |(a, b): (&u16, &u16)| b.wrapping_sub(*a);
     let first = map.iter().next().map(delta);
@@ -429,6 +429,18 @@ fn single_subst(map: &BTreeMap<u16, u16>) -> SingleSubst {
         Some(d) if map.iter().all(|p| delta(p) == d) => SingleSubst::Format1(SingleSubstFormat1::new(coverage(&glyphs), d as i16)),
         _ => SingleSubst::Format2(SingleSubstFormat2::new(coverage(&glyphs), map.values().map(|g| G::new(*g)).collect())),
     }
+}
+
+/// Moves every lookup index the contextual rules of `lookup` hold up by `by`. An index of
+/// `count` or more, past the lookups the table has, is refused.
+pub(crate) fn shift_nested(lookup: &mut SubstitutionLookup, count: usize, by: u16) -> Result<()> {
+    lookup.nested(&mut |i| {
+        if usize::from(*i) >= count {
+            return Err(TablesError::invalid(format!("a lookup points at lookup {i}, which does not exist")));
+        }
+        *i = i.checked_add(by).ok_or(TablesError::TooLarge { what: "the lookup count", limit: 65_535 })?;
+        Ok(())
+    })
 }
 
 /// A coverage table of sorted glyphs, in the smaller format.

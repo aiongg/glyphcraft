@@ -176,8 +176,9 @@ pub const OPTIONS: &[CompileOpt] = &[
     row(&["--no-colr-layer-reuse"], "colrLayerReuse", Kind::Flag(false), ""),
     row(&["--check-compatibility"], "checkCompatibility", Kind::OptionalFolder, "fix"),
     row(&["--no-check-compatibility"], "checkCompatibility", Kind::Flag(false), ""),
-    // Options with no counterpart: font.compile refuses their parameters with the reason.
+    // Merges the compiled masters of a designspace instead of compiling it (`font.mergeMasters`).
     row(&["--master-finder"], "masterFinder", Kind::Text, "TEMPLATE"),
+    // Options with no counterpart: font.compile refuses their parameters with the reason.
     row(&["--round-instances"], "roundInstances", Kind::Flag(true), ""),
     row(&["--sparse-glyphs"], "sparseGlyphs", Kind::Text, "FILE"),
     row(&["--emit-designspace"], "emitDesignspace", Kind::Text, "PATH"),
@@ -245,7 +246,6 @@ pub fn find(name: &str) -> Option<&'static CompileOpt> {
 /// The parameters the engine refuses whatever their value: their options have no counterpart, so
 /// the listing of the options leaves them out.
 const REFUSED: &[&str] = &[
-    "masterFinder",
     "sparseGlyphs",
     "emitDesignspace",
     "ufoStructure",

@@ -412,7 +412,7 @@ options = [
   "--colr-layer-reuse / --no-colr-layer-reuse: accepted and changes nothing: no variable COLR table is built",
   "--exclude-table TAG: leave this table out of each static font; repeatable and comma-separated; head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2 are refused; not with a variable format or --collection",
   "--check-compatibility / --no-check-compatibility: variable fonts are always checked (--no-check-compatibility is refused with a variable format and changes nothing for static fonts); --check-compatibility=fix is refused",
-  "--master-finder TEMPLATE: build the variable font from already compiled master fonts located by a path template with {stem}, {basename}, {dirname}, {ext}, {fullname}",
+  "--master-finder TEMPLATE: build the variable fonts of a designspace from already compiled TrueType masters (font.mergeMasters) located by a path template with {stem}, {basename}, {dirname}, {ext}, {fullname}; goes with --variable, --container, --variable-fonts, --settings, --exclude-table, --no-optimize-gvar, --drop-implied-oncurves, --timestamp, --warnings, -o and --output-dir, and refuses every other compile option",
   "--sparse-glyphs FILE: JSON or TOML map from master to the glyph names it contributes, for sparse masters",
   "--autohint / --no-autohint: turn the export's Autohint option on or off (default off); an instance's Autohint parameter overrides it; autohinter OPTIONS are refused",
   "--warn-unhinted / --no-warn-unhinted: add one warning per CFF or CFF2 font listing the glyphs that draw an outline but have no stem hints in the written charstrings (the first 100 names, then the count of the rest; .notdef left out), or none (default); makeotf warns by default and -shw turns it off",
@@ -2839,6 +2839,28 @@ summary = "Combines fonts into one, taking font-wide data from the first and gly
 ref = "docs/spec/20-cli.md › merge"
 status = "docs"
 notes = "Each fonts item is a path (a compiled font, Type 1 font or bare CFF table) or {path, face?, map?, glyphs?, excludeGlyphs?, fd?, excludeFd?}; a map file or a selection makes the run a glyph merge. Returns {output, bytes, glyphCount, glyphs: [{name, font, source}], conflicts, warnings}. Also takes noClobber (file plumbing). Under automation roots only plain path items pass the file check. M12.23b: CFF, BASE and MATH merge; CFF2 and JSTF are refused (see the merge CLI row). M12.69: cidInfo (a cidfontinfo file), numeric map names or a CID-keyed first font make a CFF result CID-keyed; psName and languageGroup replace the first map header's values; hintDictFrom (a CFF font, Type 1 font or bare CFF table) supplies the hint values; fd and excludeFd select glyphs of a CID-keyed font by Font DICT; importTtx is compiled into the result; to (ttf, otf, otf-cff2, cff, cff2) runs font.convert on it, and a font program as the first font gives a bare CFF result (see the merge CLI row). M12.23c: variable TrueType inputs with the same axes merge as a variable font; with dropTables [\"fvar\"] they merge as their default outlines (see the merge CLI row)."
+
+[[command]]
+id = "font.mergeMasters"
+label = "Merge Compiled Masters"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{input: path, masterFinder?: string, variableFonts?: regex|[string], containers?: [\"plain\"|\"woff\"|\"woff2\"], excludeTables?: [tag], optimizeDeltas?: bool, dropImpliedOncurves?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, noClobber?: bool}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Builds variable TrueType fonts from a designspace and the compiled font of each of its sources, without reading the UFOs: the default master gets fvar, avar, STAT, gvar, HVAR, VVAR, MVAR, cvar and the designspace's rules as feature variations. Sparse masters take part in the glyphs and metrics they have."
+ref = "docs/spec/20-cli.md › compile; fontTools varLib (build, MasterFinder)"
+status = "docs"
+notes = "Behind compile --master-finder. Returns {fonts: [{instance, source, format, outlines, masters, warnings, files}], warnings}. Rounds deltas half to even as varLib does. Deltas are optimised as font.compile's. GDEF, GPOS, GSUB, BASE and a version 1 COLR must be the same in every full master (one with OS/2); merging their values and CFF masters are not built. dropImpliedOncurves runs font.optimize's step on the result, so it keeps the points instructions, anchors and carets number."
+guesses = [
+  "Masters whose outlines do not match are refused by glyph name; varLib leaves such a glyph out of gvar with a warning, so it stands still in the font. A user who builds with such masters would settle whether an option should allow it.",
+  "A full master that lacks a layout table the default master has is refused like one whose table differs; varLib treats it as sparse and keeps the default master's values there.",
+  "A relative masterFinder result is resolved against the designspace's folder, as for font.instantiate; varLib resolves it against the working folder.",
+  "A source that is a layer of a UFO is looked for as {stem}-{layer}, the name fontmake gives its master_ttf_interpolatable files; varLib refuses such a source on the command line.",
+  "An outline whose advance is 65,535 (fontTools' mark for a glyph without an advance) takes the advance the other masters give there in gvar's phantom points; varLib writes the distance to 65,535.",
+  "HVAR is left out when no advance varies, as in font.compile; varLib writes an empty one.",
+]
 
 [[command]]
 id = "font.transform"

@@ -13,6 +13,9 @@ pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "compile", summary: "Compile sources to static or variable fonts", usage: USAGE, options: &[], actions: &[], run: compile };
 
 const USAGE: &str = "\
+  glyphcraft-cli compile X.designspace --master-finder TEMPLATE [--variable] [--container C]... [-o FILE | --output-dir DIR]
+                        [--variable-fonts REGEX | --settings NAME,...] [--exclude-table TAG]... [--no-optimize-gvar]
+                        [--drop-implied-oncurves] [--timestamp SECS|now] [--json]
   glyphcraft-cli compile SOURCE... [--format ttf|otf|variable|variable-cff2]... [--variable]
                         [--container plain|woff|woff2]... [-o FILE | --output-dir DIR] [--output-layout flat|by-format]
                         [--name-by filename|postscript-name] [--instances[=NAME,...|=REGEX]]
@@ -119,9 +122,15 @@ const USAGE: &str = "\
       --validate-sources changes nothing, since every source is checked. --cid-keyed[=R-O-S]
       writes each static CFF font of a source without a character collection CID-keyed, glyph n
       as CID n (default collection Identity, supplement 0). --no-prefer-simple-glyphs,
-      --check-compatibility=fix and the options with no counterpart (--master-finder,
-      --sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
+      --check-compatibility=fix and the options with no counterpart (--sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
       --round-instances, --keep-mvar, --designspace) are refused with the reason.
+      --master-finder TEMPLATE builds the variable TrueType fonts of a designspace from compiled
+      masters, without reading its UFOs. TEMPLATE names each master's font or TTX file from the
+      source's file name ({stem}, {basename}, {dirname}, {ext}, {fullname}), relative to the
+      designspace, for example master_ttf_interpolatable/{stem}.ttf; a source that names a font
+      or TTX file is that master. The masters' outlines must match, and their GDEF, GPOS, GSUB
+      and BASE tables must be the same: --exclude-table GPOS builds without a table that is not.
+      The file is <designspace>-VF.ttf unless the designspace names its variable fonts.
       --debug-lookups adds a Debg table recording, for each GSUB and GPOS lookup, where its
       code is, its name and a feature that uses it.
       --interpolate-binary-layout [DIR] gives each instance the GPOS interpolated from the
@@ -170,6 +179,7 @@ const USAGE: &str = "\
 /// `font.compilePlan` with `--plan`). The options are read from the table in `compile_opts`.
 fn compile(args: &[String]) -> Outcome {
     let (mut sources, mut params) = compile_opts::parse(args)?;
+    let from_stdin = sources.iter().any(|s| s == "-");
     // One source, a font or a project file, can come from standard input.
     if let Some(i) = sources.iter().position(|s| s == "-") {
         if sources.len() > 1 {
@@ -190,6 +200,9 @@ fn compile(args: &[String]) -> Outcome {
     io::set_json(as_json);
     if let Some(file) = io::take_save_options() {
         options_file::save(&file, &compile_opts::options_table(args))?;
+    }
+    if params.contains_key("masterFinder") {
+        return merge_masters(&sources, params, &cli, from_stdin);
     }
     let (input, project_output) = match params.get("projectFile").and_then(Value::as_str) {
         Some(file) => project_paths(file)?,
@@ -263,6 +276,101 @@ fn compile(args: &[String]) -> Outcome {
         }
     }
     batch_outcome(&results)
+}
+
+/// `compile --master-finder`: the variable fonts of each designspace of `sources`, from its
+/// compiled masters (`font.mergeMasters`). An option about compiling the sources is refused.
+fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>, cli: &serde_json::Map<String, Value>, from_stdin: bool) -> Outcome {
+    if from_stdin {
+        return Err(usage("--master-finder finds the masters from the designspace's folder: name the file instead of `-`"));
+    }
+    if sources.is_empty() {
+        return Err(usage("--master-finder needs a designspace"));
+    }
+    let as_json = cli.get("json") == Some(&Value::Bool(true));
+    let quiet = params.remove("warnings").is_some_and(|w| w == json!("none"));
+    let mut merge = serde_json::Map::new();
+    match params.remove("formats") {
+        None => {}
+        Some(f) if f == json!(["variable"]) => {}
+        Some(_) => return Err(usage("--master-finder builds variable TrueType fonts: leave --format out, or give --format variable")),
+    }
+    if let Some(Value::Object(mut outlines)) = params.remove("outlines") {
+        if let Some(drop) = outlines.remove("dropImpliedOnCurves") {
+            merge.insert("dropImpliedOncurves".into(), drop);
+        }
+        if let Some((key, value)) = outlines.iter().next() {
+            return Err(not_for_masters(&format!("outlines.{key}"), value));
+        }
+    }
+    // No variable COLR table is built, with or without layer reuse.
+    params.remove("colrLayerReuse");
+    for key in ["masterFinder", "variableFonts", "containers", "excludeTables", "optimizeDeltas", "timestamp"] {
+        if let Some(v) = params.remove(key) {
+            merge.insert(key.into(), v);
+        }
+    }
+    if let Some((key, value)) = params.iter().next() {
+        return Err(not_for_masters(key, value));
+    }
+    if let Some((key, value)) = cli.iter().find(|(k, _)| matches!(k.as_str(), "plan" | "ttfautohint")) {
+        return Err(not_for_masters(&format!("cli.{key}"), value));
+    }
+    match (cli.get("output").and_then(Value::as_str), cli.get("outputDir").and_then(Value::as_str)) {
+        (Some(_), Some(_)) => return Err(usage("use either -o or --output-dir")),
+        (Some(_), None) if sources.len() > 1 => return Err(usage("-o names one file; with several sources use --output-dir")),
+        (Some("-"), None) => {
+            let place = io::stdout_place(&extension(&merge));
+            merge.insert("output".into(), json!(place));
+        }
+        (Some(file), None) => {
+            merge.insert("output".into(), json!(file));
+        }
+        (None, dir) => {
+            merge.insert("outputDir".into(), json!(dir.unwrap_or(".")));
+        }
+    }
+    let build = |source: &str| -> Result<Value, Failure> {
+        let mut params = merge.clone();
+        params.insert("input".into(), json!(source));
+        let mut result = stage("merge masters", || execute(&mut Session::new(), "font.mergeMasters", &Value::Object(params)))?;
+        if quiet {
+            let clear = |v: &mut Value| v.as_object_mut().and_then(|m| m.insert("warnings".into(), json!([])));
+            clear(&mut result);
+            for font in result.get_mut("fonts").and_then(Value::as_array_mut).into_iter().flatten() {
+                clear(font);
+            }
+        }
+        Ok(result)
+    };
+    if let [source] = sources {
+        return report(source, &build(source)?, as_json);
+    }
+    let results = batch(sources, io::common_jobs()?, build)?;
+    for (source, result) in sources.iter().zip(&results) {
+        match result {
+            Ok(result) => report(source, result, as_json)?,
+            Err(e) => with_input(source, || error(e.message())),
+        }
+    }
+    batch_outcome(&results)
+}
+
+/// The refusal of the option that set `path` to `value`, with `--master-finder`.
+fn not_for_masters(path: &str, value: &Value) -> Failure {
+    let word = value.get(0).and_then(Value::as_str).filter(|_| path == compile_opts::PROJECT_WORDS);
+    let sets = |o: &&compile_opts::CompileOpt| match o.kind {
+        compile_opts::Kind::Flag(on) | compile_opts::Kind::FlagAndWord(on) => *value == json!(on),
+        _ => true,
+    };
+    let group = format!("{path}.");
+    let option = compile_opts::OPTIONS.iter().filter(|o| o.path == path || o.path.starts_with(&group)).find(sets);
+    let name = match (word, option.and_then(|o| o.flags.first())) {
+        (Some(word), _) => format!("--{word}"),
+        (None, Some(flag)) => (*flag).to_string(),
+        (None, None) => path.to_string(),
+    };
+    usage(format!("{name} does not go with --master-finder: the masters are compiled already"))
 }
 
 /// The paths of the files a compile result lists.
