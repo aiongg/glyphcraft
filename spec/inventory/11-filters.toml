@@ -408,6 +408,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Mitres are shortened to 4 times the offset; quadratic off-curve points move to where the offset legs of their control polygon meet; retracted handles stay retracted. In a stroke, caps add a fixed number of nodes, so masters stay compatible."
 guesses = [
   "Keep Compatible moves each node to where the offset lines of its two segments meet and refits each pair of handles along the offset's directions, removing no overlap; the method is ours.",
+  "A variable export turns Keep Compatible on by itself, per glyph, when an OffsetCurve filter string leaves the glyph's sources incompatible; the other glyphs keep the exact offset.",
 ]
 observe = [
   "Make Stroke with Keep Compatible on an open path whose stroke overlaps itself: are the overlapping parts merged or left as one contour with the path's node count?",
@@ -1048,7 +1049,7 @@ milestone = "M7"
 summary = "Export string: OffsetCurve; x; y; makestroke; position. x and y are the horizontal and vertical offsets, makestroke is 0 or 1, and position is a fraction from 0.0 (0 %) to 1.0 (100 %) or the word auto for Auto Stroke."
 ref = "Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "Documented, not yet observed. Run at export by the engine's export stage (M7.10)."
+notes = "Documented, not yet observed. Run at export by the engine's export stage (M7.10). In a variable export a glyph whose sources the offset leaves incompatible takes the Keep Compatible outlines, with a warning."
 
 [[behavior]]
 id = "filter.customParameter.removeOverlap"
