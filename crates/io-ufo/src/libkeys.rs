@@ -722,8 +722,7 @@ pub(crate) fn single_master_id(lib: &Dict) -> Option<String> {
 
 /// The id of the master the designspace writer takes as the default.
 pub(crate) fn default_id(font: &Font) -> String {
-    let kept = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str).filter(|id| font.masters.iter().any(|m| m.id == *id));
-    kept.map(str::to_string).or_else(|| axes::origin(font).map(|m| m.id.clone())).unwrap_or_default()
+    axes::default_source(font).map(|m| m.id.clone()).unwrap_or_default()
 }
 
 /// What the libs of a document's UFOs cannot hold of the font's and the masters' data, one line
