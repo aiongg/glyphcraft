@@ -277,6 +277,7 @@ pub(crate) mod metrics_files;
 mod nonlinear;
 mod overlay;
 pub mod pair_list;
+mod palette_settings;
 mod pixel;
 mod plugin;
 mod plugin_manager;
@@ -737,6 +738,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     layer_display::specs,
     view_switches::specs,
     hint_view::specs,
+    palette_settings::specs,
     tabs::specs,
     tab_previews::specs,
     glyph_artwork::specs,

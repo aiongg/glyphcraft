@@ -63,6 +63,8 @@ Rules:
   the curve near the nodes; shorter ones flatten the middle and tighten the ends.
 - A font custom parameter `Fit Curve Panel Settings` holding two comma-separated numbers
   (for example `52, 78`) fixes the two field values for that document.
+  `fitCurve.setRange` sets the fields: with the parameter it writes it, as one undo step; without it
+  the values are held in the session for that document.
 
 Step formula implied by "even intervals": `percent(step) = min + (step - 1) * (max - min) / 7`.
 
@@ -149,7 +151,10 @@ backup layer is deleted. Dragging a backup row onto a master row does the same.
 
 Applies to points, paths, components, anchors, guides and images. Scope follows the selection:
 selected segments or paths in Edit View, else whole layers, including all glyphs selected in
-Font View. `transform.getSettings` reads the section's field values.
+Font View. The session holds the section's origin, scale, lock, rotate and slant values
+(`transform.setOrigin`, `transform.setSettings`, `transform.setScaleLock`); `transform.getSettings` reads
+them. The transform commands take what they apply as parameters. The pointer tools take the reference
+point, one value with `transform.setOrigin`'s.
 
 ### Origin (`transform.setOrigin`)
 

@@ -221,6 +221,15 @@ impl ToolSession {
     pub fn sync(&mut self, session: &mut Session) {
         let hints_shown = self.options.show_hints;
         self.options.follow(session.view_switches());
+        // The reference point is one value with `transform.setOrigin`'s.
+        if std::mem::take(&mut self.options.placed_reference) {
+            let point = self.options.reference.map(|p| [p.x, p.y]);
+            if point != session.tool_state().palette.transform.point
+                && let Err(e) = session.execute(SET_ORIGIN, &json!({"point": point}))
+            {
+                self.status = Some(e.to_string());
+            }
+        }
         self.options.follow_tools(session.tool_state());
         if hints_shown && !self.options.show_hints {
             // Hidden hints cannot be acted on.
