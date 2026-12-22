@@ -108,11 +108,13 @@ pub fn write(font: &Font) -> Result<String> {
 /// files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
-    // The format has no booleans: user data read from a UFO or a designspace comes back with 1
-    // and 0 for them.
-    let n = bool_user_data(font);
+    // The format has no booleans or dates: the user data of nodes, components and anchors read from a
+    // UFO comes back with 1 and 0 and with text for them. Other objects' types are in their records.
+    let n = untyped_shape_data(font);
     if n > 0 {
-        out.push(format!("booleans in user data ({n} objects), which the format holds as 1 and 0"));
+        out.push(format!(
+            "booleans and dates in the user data of nodes, components and anchors ({n} objects), which the format holds as numbers and text"
+        ));
     }
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
@@ -1531,29 +1533,21 @@ mod reader_cases_tests;
 #[cfg(test)]
 mod tests;
 
-/// How many objects of the font have a boolean somewhere in their user data.
-fn bool_user_data(font: &Font) -> usize {
-    use glyphcraft_model::UserData;
-    let has = |u: &UserData| {
-        let mut found = false;
-        Value::Dict(u.0.clone()).visit(&mut |v| found |= matches!(v, Value::Bool(_)));
-        found
-    };
-    let mut n = usize::from(has(&font.info.user_data));
-    n += font.masters.iter().filter(|m| has(&m.user_data)).count();
-    for g in font.glyphs.iter() {
-        n += usize::from(has(&g.info.user_data));
-        for l in &g.layers {
-            n += usize::from(has(&l.info.user_data));
-            for s in &l.shapes {
-                match s {
-                    glyphcraft_model::Shape::Path(p) => n += p.nodes.iter().filter(|x| has(&x.info.user_data)).count(),
-                    glyphcraft_model::Shape::Component(c) => n += usize::from(has(&c.info.user_data)),
-                    _ => {}
-                }
+/// How many nodes, components and anchors of the font have a value in their user data that the format
+/// has no type for.
+fn untyped_shape_data(font: &Font) -> usize {
+    use glyphcraft_model::{Shape, UserData};
+    let has = |u: &UserData| u.0.entries.iter().any(|(_, v)| ufo_records::has_untyped(v));
+    let mut n = 0;
+    for l in font.glyphs.iter().flat_map(|g| &g.layers) {
+        for s in &l.shapes {
+            match s {
+                Shape::Path(p) => n += p.nodes.iter().filter(|x| has(&x.info.user_data)).count(),
+                Shape::Component(c) => n += usize::from(has(&c.info.user_data)),
+                Shape::Image(_) | Shape::Raw(_) => {}
             }
-            n += l.anchors.iter().filter(|a| has(&a.info.user_data)).count();
         }
+        n += l.anchors.iter().filter(|a| has(&a.info.user_data)).count();
     }
     n
 }

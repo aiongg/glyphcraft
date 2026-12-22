@@ -20,6 +20,12 @@ use crate::check::{is_rule, tag_text};
 /// The most characters tried in front of the break lookups' names to make them unique.
 const MAX_PREFIX: usize = 32;
 
+/// Code that ends the lookup before it in a feature block and adds none: a lookup block `name`
+/// without rules.
+pub fn lookup_break(name: &str) -> String {
+    format!("lookup {name} {{ }} {name}; ")
+}
+
 /// The code with its lookup breaks.
 pub(crate) struct Split {
     pub(crate) text: String,
@@ -50,7 +56,7 @@ pub(crate) fn split(root: &Node) -> Result<Option<Split>, String> {
     let mut at = 0usize;
     for token in root.iter_tokens() {
         while let Some((n, _)) = pending.next_if(|(_, b)| *b <= at) {
-            let block = format!("lookup {prefix}{n} {{ }} {prefix}{n}; ");
+            let block = lookup_break(&format!("{prefix}{n}"));
             inserts.push((at, block.len()));
             out.push_str(&block);
         }

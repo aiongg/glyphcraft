@@ -2701,7 +2701,6 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
             _ => None,
         });
         let has = [
-            l.is_master_layer() && i.attrs.full_color,
             unfiled(&i.image) || bg(i, &|b| unfiled(&b.image)),
             ufo2 && (!i.guides.is_empty() || i.image.is_some() || bg(i, &|b| !b.guides.is_empty() || b.image.is_some())),
             not_in_images(i.image.as_ref(), prefix.as_deref())
@@ -2764,7 +2763,7 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
         let background = l.info.background.as_ref();
         // A full-colour layer that the colour layer list may split goes through `colorglyphs`,
         // which keeps the fills only; any attribute is counted there.
-        let split = crate::colorglyphs::expands(l) || (l.is_master_layer() && l.info.attrs.full_color);
+        let split = crate::colorglyphs::expands(l) || crate::colorglyphs::paints_master(l);
         counts[11] += usize::from(!ufo2 && identifiers_lost(l));
         // Whether the object libs ([`crate::shapedata`]) hold this layer's data.
         let libs = !ufo2 && l.info.user_data.get(shapekeys::OBJECT_LIBS).is_none_or(|v| v.as_dict().is_some());
@@ -2843,8 +2842,7 @@ pub const SHAPE_LOSSES: [&str; 12] = [
 ];
 
 /// The kinds of layer data [`layer_losses`] reports, as its lines begin.
-pub const LAYER_LOSSES: [&str; 4] = [
-    "the master layers' full-colour mark, which the colour layer list does not hold",
+pub const LAYER_LOSSES: [&str; 3] = [
     "the layers' images without a file",
     "the layers' guides and images, which UFO 2 has no place for",
     "the layers' image files, which are not PNG files in the UFO's images folder",
@@ -3225,8 +3223,8 @@ pub(crate) fn read_from_ufo(master: &Master) -> bool {
 
 /// Writes one master of a document as a UFO of its own, with the document's font-wide values.
 pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
-    let plain = glyphcraft_model::alternates::in_plain_form(font);
-    let font = plain.as_ref().unwrap_or(font);
+    let turned = glyphcraft_model::alternates::with_pairs_turned(font);
+    let font = turned.as_ref().unwrap_or(font);
     let master = font.master(master_id)?;
     let prefix = designspace_file(font, master).map(|f| format!("{f}/")).unwrap_or_default();
     let font = &ownkeys::stow(font, Doc::Part(master_id));
@@ -3245,8 +3243,8 @@ pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
 
 /// Writes a document as a single UFO; it must have exactly one master.
 pub fn write(font: &Font) -> Result<Files> {
-    let plain = glyphcraft_model::alternates::in_plain_form(font);
-    let font = plain.as_ref().unwrap_or(font);
+    let turned = glyphcraft_model::alternates::with_pairs_turned(font);
+    let font = turned.as_ref().unwrap_or(font);
     let [master] = font.masters.as_slice() else {
         return Err(UfoError::Unsupported(format!("a document with {} masters as a single UFO: save it as a designspace", font.masters.len())));
     };
@@ -4390,7 +4388,7 @@ mod tests {
         assert!(s(&files["glyphs.public.background/A_.glif"]).contains("<contour>"));
         assert!(s(&files["glyphs.B_ackup/A_.glif"]).contains("<unicode hex=\"0041\"/>"), "glyphsLib gives every layer the code points");
         assert_eq!(layers_left_out(&font, false), 0);
-        assert!(info_losses(&font).iter().all(|l| l.starts_with(LAYER_LOSSES[3])), "{:?}", info_losses(&font));
+        assert!(info_losses(&font).iter().all(|l| l.starts_with(LAYER_LOSSES[2])), "{:?}", info_losses(&font));
 
         // Read back without our keys: the backgrounds are backgrounds again, the rest named layers.
         let back = read_plain(&files).unwrap().0;
