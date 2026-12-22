@@ -172,3 +172,22 @@ impl Backend for KeptSettings {
         *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_kept_session_answers_everything_a_headless_one_does() {
+        // An empty folder name keeps the settings in memory.
+        let mut kept = KeptSettings::new(Headless::with_document(), Some(""), false);
+        assert!(kept.has_edit(), "the pointer tools run in this process");
+        assert_eq!(kept.edit("edit.tool.select", &json!({"tool": "rectangle"})).unwrap()["tool"], "rectangle");
+        kept.execute("glyph.newGlyph", &json!({"name": "A.alt"})).unwrap();
+        assert!(kept.query("glyph.newGlyph", &json!({"name": "B.alt"})).is_err(), "a command is no query");
+        assert_eq!(kept.interaction("interaction.state", &json!({})).unwrap()["running"], false);
+        assert!(kept.clear_events().unwrap()["cleared"].as_u64().unwrap() >= 1);
+    }
+}
