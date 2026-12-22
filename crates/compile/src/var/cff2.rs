@@ -5,7 +5,8 @@
 //! Each glyph's cubic sources become blended charstrings for
 //! [`glyphcraft_cff::cff2::write_cff2`]: the sources' coordinates are rounded to whole units, as
 //! fontmake rounds its CFF masters, and the deltas come from the glyph's variation model with
-//! fontTools' tolerance of 0.01 unit, so intermediate sources can give fractional deltas. Glyphs
+//! fontTools' tolerance of 0.01 unit, so intermediate sources can give fractional deltas. A grid
+//! finer than a unit, or the compile's own tolerance, replaces that ([`Cff2Rounding`]). Glyphs
 //! with the same sources share a region list; list 0 is the masters' model, which the Private
 //! DICT's blended blue zones and stems use. Each master's Private DICT values are those its
 //! static CFF export writes, family blues from Family Alignment Zones included.
@@ -51,6 +52,56 @@ use crate::{CompileError, HintingOptions, ot_round};
 
 /// fontTools' rounding tolerance for CFF2 coordinates and deltas (`CFF2CharStringMergePen`).
 pub const CFF2_ROUND_TOLERANCE: f64 = 0.01;
+
+/// How the coordinates and deltas of `CFF2` outlines are rounded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cff2Rounding {
+    /// Source coordinates to whole units, deltas when within [`CFF2_ROUND_TOLERANCE`].
+    Whole,
+    /// Both to an integer when that moves them by at most this much (`cff.roundTolerance`), as in
+    /// a static `CFF ` table.
+    Within(f64),
+    /// Both to hundredths of a unit (`fontInfo.grid.fractionalCff`).
+    Hundredths,
+}
+
+impl Cff2Rounding {
+    /// The compile's own `tolerance`, else what a grid finer than a unit (`fractional`) asks for.
+    pub(crate) fn new(tolerance: Option<f64>, fractional: bool) -> Self {
+        match tolerance {
+            Some(t) => Cff2Rounding::Within(t),
+            None if fractional => Cff2Rounding::Hundredths,
+            None => Cff2Rounding::Whole,
+        }
+    }
+
+    fn coordinate(self, v: f64) -> f64 {
+        match self {
+            Cff2Rounding::Whole => ot_round(v),
+            _ => self.delta(v),
+        }
+    }
+
+    fn delta(self, v: f64) -> f64 {
+        match self {
+            Cff2Rounding::Whole => round_tolerant(v),
+            Cff2Rounding::Within(t) => {
+                let r = ot_round(v);
+                if t >= 0.5 || (r - v).abs() <= t { r } else { v }
+            }
+            Cff2Rounding::Hundredths => ot_round(v * 100.0) / 100.0,
+        }
+    }
+
+    /// The tolerance the table writer rounds with.
+    fn writer_tolerance(self) -> f64 {
+        match self {
+            Cff2Rounding::Whole => CFF2_ROUND_TOLERANCE,
+            Cff2Rounding::Within(t) => t,
+            Cff2Rounding::Hundredths => 0.0,
+        }
+    }
+}
 
 /// One glyph's cubic outlines at each of its sources.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -529,7 +580,7 @@ fn source_ops(g: &CubicSources) -> Result<Vec<Vec<PathOp>>, CompileError> {
     Err(CompileError::Glyph { glyph: g.glyph.clone(), message: "its sources do not draw the same segments, so it cannot vary in CFF2".into() })
 }
 
-fn flat(ops: &[PathOp]) -> Vec<f64> {
+fn flat(ops: &[PathOp], rounding: Cff2Rounding) -> Vec<f64> {
     let mut v = Vec::with_capacity(ops.len() * 6);
     for op in ops {
         match *op {
@@ -537,7 +588,7 @@ fn flat(ops: &[PathOp]) -> Vec<f64> {
             PathOp::CurveTo(a, b, c) => v.extend([a.0, a.1, b.0, b.1, c.0, c.1]),
         }
     }
-    v.into_iter().map(ot_round).collect()
+    v.into_iter().map(|v| rounding.coordinate(v)).collect()
 }
 
 /// The blended drawing steps of `default` with one delta list per region (`deltas[r][j]` for
@@ -666,6 +717,7 @@ pub fn cff2_font(
     units_per_em: u16,
     hints: Option<&HintContext<'_>>,
     font_dicts: Option<&FontDicts>,
+    rounding: Cff2Rounding,
     warnings: &mut Vec<String>,
 ) -> Result<Cff2Font, CompileError> {
     let bad = |glyph: &str, e: String| CompileError::Glyph { glyph: glyph.to_string(), message: e };
@@ -699,7 +751,7 @@ pub fn cff2_font(
         let ops = source_ops(g)?;
         let shape = ops.first().map_or(&[][..], Vec::as_slice);
         if g.locations.len() < 2 {
-            let values = flat(shape);
+            let values = flat(shape, rounding);
             let hints = match hints {
                 Some(ctx) => glyph_hints(ctx, g, fd, ops.get(..1).unwrap_or(&[]), None, warnings)?,
                 None => None,
@@ -711,8 +763,8 @@ pub fn cff2_font(
             return Err(bad(&g.glyph, format!("it has {} source locations but {} source outlines", g.locations.len(), ops.len())));
         }
         let model = models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?;
-        let values: Vec<Vec<f64>> = ops.iter().map(|o| flat(o)).collect();
-        let deltas = model.deltas_with(&values, round_tolerant).map_err(|e| bad(&g.glyph, e.to_string()))?;
+        let values: Vec<Vec<f64>> = ops.iter().map(|o| flat(o, rounding)).collect();
+        let deltas = model.deltas_with(&values, |v| rounding.delta(v)).map_err(|e| bad(&g.glyph, e.to_string()))?;
         let vsindex = store.list(model)?;
         let default = deltas.first().cloned().unwrap_or_default();
         let rest = deltas.get(1..).unwrap_or(&[]);
@@ -739,7 +791,7 @@ pub fn cff2_font(
         fd_privates: privates.collect(),
         fd_select,
         font_matrix,
-        round_tolerance: CFF2_ROUND_TOLERANCE,
+        round_tolerance: rounding.writer_tolerance(),
         generic: false,
     })
 }

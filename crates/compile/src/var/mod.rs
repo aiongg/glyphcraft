@@ -653,8 +653,10 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             let ids: Vec<String> = designspace.masters().iter().map(|m| m.id.clone()).collect();
             let font_dicts = cff2::FontDicts::read(prepared, warnings);
             let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, font_dicts.as_ref(), warnings)?;
-            let cff2_font =
-                cff2::cff2_font(axis_count, &cubic, &masters, origin_resolved.units_per_em, hints.as_ref(), font_dicts.as_ref(), warnings)?;
+            let fractional = crate::export_params::fractional_coordinates(Some(prepared), &origin_resolved.params);
+            let rounding = cff2::Cff2Rounding::new(options.cff.round_tolerance, fractional);
+            let upm = origin_resolved.units_per_em;
+            let cff2_font = cff2::cff2_font(axis_count, &cubic, &masters, upm, hints.as_ref(), font_dicts.as_ref(), rounding, warnings)?;
             let built = cff2::write(&cff2_font, warnings)?;
             if options.cff.warn_unhinted {
                 let unhinted = |g: &glyphcraft_cff::cff2::Cff2Glyph| {

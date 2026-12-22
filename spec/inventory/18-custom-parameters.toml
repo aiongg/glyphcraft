@@ -984,7 +984,7 @@ effect = "export-filter"
 summary = "Corresponds to grid spacing divided by subdivision from Other Settings. At export any value below 1 gives coordinates with hundredth-unit precision and any value of 1 or more gives whole-unit rounding; TrueType outlines are unaffected."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): a number of 0 or more. Built (M2.10): goes before the grid of Other Settings; below 1, static CFF coordinates are rounded to hundredths, from 1 on to whole units (`fontInfo.grid.fractionalCff`). Neither oracle reads it (fontc 1.0.0, glyphsLib 6.15)."
+notes = "Checked when added or set (M7.21): a number of 0 or more. Built (M2.10): goes before the grid of Other Settings; below 1, CFF and CFF2 coordinates are rounded to hundredths, from 1 on to whole units (`fontInfo.grid.fractionalCff`). Neither oracle reads it (fontc 1.0.0, glyphsLib 6.15)."
 guesses = [
   "0 gives hundredths as every other value below 1, and 1 gives whole units.",
 ]
