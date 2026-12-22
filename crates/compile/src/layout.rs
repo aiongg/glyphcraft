@@ -118,6 +118,15 @@ impl LayoutTables {
         self.code.as_deref()
     }
 
+    /// Takes out `GSUB`, `GPOS`, `GDEF` and the `Debg` table that describes their lookups. What
+    /// the code's other table blocks set stays.
+    pub(crate) fn drop_opentype(&mut self) {
+        self.compiled.gsub = None;
+        self.compiled.gpos = None;
+        self.compiled.gdef = None;
+        self.debg = None;
+    }
+
     /// The tables to add to the font as compiled, by tag: the layout tables, the code's whole
     /// `BASE` and `STAT` blocks, and `Debg` when it was asked for.
     pub fn tables(&self) -> Vec<(glyphcraft_fea::Tag, &[u8])> {
@@ -295,6 +304,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;
+                crate::export_params::warn_morx_prefix(&entries, &resolved.params, warnings);
                 crate::info::expand_feature_labels(font, resolved, &mut entries, warnings);
                 glyphcraft_features::optical::add_missing(&mut entries, optical);
                 let mut values = MasterValues::new(font, data, &resolved.master)

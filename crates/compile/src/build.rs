@@ -904,7 +904,10 @@ pub fn assemble(
     builder.add_table(&name).map_err(table("name"))?;
     builder.add_table(&post).map_err(table("post"))?;
     // A project compile's glyph classes are the reference's, unless the code gives them.
-    let project_gdef = if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) && !blocks.gdef_from_code {
+    let project_gdef = if options.project.as_ref().is_some_and(|p| p.metrics.is_some())
+        && !blocks.gdef_from_code
+        && !crate::export_params::without_opentype(&font.params)
+    {
         match crate::makeotf::gdef::replace(blocks.gdef.as_deref(), blocks.gsub.as_deref(), blocks.gpos.as_deref()) {
             Ok(bytes) => bytes,
             Err(message) => {

@@ -73,6 +73,10 @@ impl Assembly {
     }
 }
 
+/// The prefix that holds metamorphosis input (MIF) code for an AAT `morx` table. It is not feature
+/// code, so no assembly includes it.
+pub const MORX_PREFIX: &str = "morx";
+
 /// The virtual file that holds `entry` in every assembly.
 pub fn entry_path(entry: EntryRef) -> String {
     let kind = match entry.kind {
@@ -101,7 +105,7 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
     let mut warnings: Vec<EntryDiagnostic> = Vec::new();
     for (kind, list) in groups {
         for (index, entry) in list.iter().enumerate() {
-            if entry.disabled {
+            if entry.disabled || (kind == EntryKind::Prefix && entry.name == MORX_PREFIX) {
                 continue;
             }
             if entry.code.len() > MAX_ENTRY_BYTES {
