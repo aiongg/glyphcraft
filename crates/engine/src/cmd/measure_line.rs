@@ -15,7 +15,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Sidebearings at Height",
             [],
             None,
-            "{glyphs: [names], master?: id (default: the first master), y: number (from -32768 to 32767)} for each glyph's layer of the master: `left`, the distance from the left edge of the advance to the first point where the horizontal line at height `y` meets the outline (components included), and `right`, from the last such point to the right edge. In a master with an italic angle the points are moved along the angle to the height sidebearings are measured at. `left` and `right` are null where the outline does not reach `y`; `layer` is null for a glyph without a layer in the master → {master, y, glyphs: [{glyph, layer, width, left, right}]}",
+            "{glyphs: [names], master?: id (default: the first master), y: number (from -1000000 to 1000000)} for each glyph's layer of the master: `left`, the distance from the left edge of the advance to the first point where the horizontal line at height `y` meets the outline (components included), and `right`, from the last such point to the right edge. In a master with an italic angle the points are moved along the angle to the height sidebearings are measured at. `left` and `right` are null where the outline does not reach `y`; `layer` is null for a glyph without a layer in the master → {master, y, glyphs: [{glyph, layer, width, left, right}]}",
             has_doc,
             sidebearings_at_height
         )
