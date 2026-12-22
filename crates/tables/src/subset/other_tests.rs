@@ -803,3 +803,79 @@ fn subset_cblc_renumbers_composite_bitmaps_without_adding_their_components() {
     let images = bitmap_images(&kept.font);
     assert_eq!((images.get(&1), &images[&3], &images[&4]), (None, &y.to_vec(), &z.to_vec()));
 }
+
+#[test]
+fn shared_layers_and_color_lines_of_colr_are_charged_for_each_copy() {
+    use super::colr::{Colr, Expand, MAX_COLR_LAYERS, MAX_COLR_PAINTS};
+    use crate::TablesError;
+    // Version 0: 1,000 base glyphs that each use the same 10,000 layers.
+    let mut table = Vec::new();
+    be16(&mut table, 0);
+    be16(&mut table, 1_000);
+    be32(&mut table, 14);
+    be32(&mut table, 14 + 6 * 1_000);
+    be16(&mut table, 10_000);
+    for g in 0..1_000 {
+        [g, 0, 10_000].iter().for_each(|v| be16(&mut table, *v));
+    }
+    table.resize(table.len() + 4 * 10_000, 0);
+    let Err(err) = Colr::read(&table) else { panic!("copied") };
+    assert!(matches!(err, TablesError::TooLarge { limit: MAX_COLR_LAYERS, .. }), "{err}");
+
+    // Version 1: a linear gradient with 60,000 stops, expanded once per glyph that uses it.
+    let mut gradient = vec![4, 0, 0, 16];
+    gradient.resize(16, 0);
+    gradient.push(0);
+    be16(&mut gradient, 60_000);
+    gradient.resize(gradient.len() + 6 * 60_000, 0);
+    let mut pool = Pool(Vec::new());
+    let paint = pool.add(gradient);
+    let table = colr(&pool, &[(1, paint)], &[]);
+    let colr = Colr::read(&table).unwrap();
+    let mut expand = Expand { colr: &colr, glyph: &|g| Ok(g), left: MAX_COLR_PAINTS };
+    let err = (0..1_000).find_map(|_| expand.node(colr.v1[0].1, 0).err()).expect("refused");
+    assert!(matches!(err, TablesError::TooLarge { limit: MAX_COLR_PAINTS, .. }), "{err}");
+}
+
+#[test]
+fn a_math_construction_that_many_glyphs_share_is_read_once() {
+    // 20,000 glyphs share one construction of 60,000 variants, all glyph 1.
+    let (glyphs, variants) = (20_000u16, 60_000u16);
+    let mut table = Vec::new();
+    // Header (no constants, no glyph info), then the variants table at 10: its coverage after
+    // the construction offsets, and the construction after that.
+    let cov_at = 10 + 2 * glyphs;
+    for v in [1, 0, 0, 0, 10, 0, cov_at, 0, glyphs, 0] {
+        be16(&mut table, v);
+    }
+    (0..glyphs).for_each(|_| be16(&mut table, cov_at + 10));
+    for v in [2, 1, 0, glyphs - 1, 0] {
+        be16(&mut table, v);
+    }
+    be16(&mut table, 0);
+    be16(&mut table, variants);
+    for _ in 0..variants {
+        be16(&mut table, 1);
+        be16(&mut table, 0);
+    }
+    let mut font = SfntFont::new(crate::sfnt::Flavour::TrueType);
+    font.insert(*b"MATH", table);
+    let mut kept: std::collections::BTreeSet<u32> = (0..u32::from(glyphs)).filter(|g| *g != 1).collect();
+    let started = std::time::Instant::now();
+    super::math::close_glyphs(&font, &mut kept, usize::from(glyphs)).unwrap();
+    assert!(kept.contains(&1), "the variant joins");
+    assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+}
+
+#[test]
+fn subset_svg_follows_every_property_and_link_that_names_an_element() {
+    let mut font = outlines(&[("A", 0x41)]);
+    let doc = format!(
+        r##"{SVG_HEAD}<defs><linearGradient id="s"/><mask id="m"/><filter id="f"/><path id="u"/><clipPath id="c"/><path id="unused"/></defs><g id="glyph1" stroke="url(#s) red"><path style="mask: url('#m'); filter: url( #f )"/><use href="#u"/><path style="clip-path: url(#c)"/></g></svg>"##
+    );
+    font.insert(*b"SVG ", svg(&doc, 1, 1));
+    let result = run(&font, "A");
+    let docs = svg_docs(result.font.get(*b"SVG ").unwrap());
+    let expected = doc.replace(r#"<path id="unused"/>"#, "");
+    assert_eq!(docs, [(1, 1, expected)]);
+}

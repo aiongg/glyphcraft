@@ -105,3 +105,21 @@ fn subtables_sharing_one_offset_are_charged_for_their_columns() {
     assert!(err.contains("deltas"), "{err}");
     assert!(started.elapsed().as_secs() < 5);
 }
+
+#[test]
+fn null_ligature_and_pair_set_offsets_are_charged() {
+    // One lookup whose 1,000 subtable offsets share a subtable with 60,000 null offsets:
+    // a mark-to-ligature array (type 5) or pair sets (type 2).
+    for (kind, head) in [(5u16, [1u16, 0, 0, 0, 0, 12, 60_000]), (2, [1, 0, 0, 0, 60_000, 0, 0])] {
+        let subs = 1_000u16;
+        let mut b = vec![0u8, 1, 0, 0, 0, 0, 0, 0, 0, 10];
+        for v in [1, 4, kind, 0, subs] {
+            b.extend(v.to_be_bytes());
+        }
+        (0..subs).for_each(|_| b.extend((6 + 2 * subs).to_be_bytes()));
+        head.iter().for_each(|v| b.extend(v.to_be_bytes()));
+        b.resize(b.len() + 2 * 60_000, 0);
+        let mut walk = DeviceWalk { b: &b, found: BTreeSet::new(), left: MAX_DEVICE_WALK };
+        assert!(walk.lookups().is_err_and(|e| e.contains("records")), "type {kind}");
+    }
+}

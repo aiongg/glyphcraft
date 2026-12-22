@@ -350,6 +350,7 @@ fn optimize_cff(
             current.len(),
             original.len()
         ));
+        steps.iter_mut().filter(|s| s.table == tag).for_each(|s| s.applied = false);
         return None;
     }
     (current != original).then_some(current)

@@ -51,13 +51,14 @@ pub const MAX_IMPLIED_WORK: usize = 1 << 30;
 const IUP_TOLERANCE: f64 = 0.5;
 
 const ON: u8 = 0x01;
+const OVERLAP: u8 = 0x40;
 const REPEAT: u8 = 0x08;
 const X_SHORT: u8 = 0x02;
 const Y_SHORT: u8 = 0x04;
 const X_SAME: u8 = 0x10;
 const Y_SAME: u8 = 0x20;
 /// The flag bits that belong to a point rather than to its encoding (on-curve, overlap, cubic).
-const KEPT_FLAGS: u8 = 0x01 | 0x40 | 0x80;
+const KEPT_FLAGS: u8 = ON | OVERLAP | 0x80;
 /// Component flags: arguments are offsets (clear: point numbers), and instructions follow.
 const ARGS_ARE_XY_VALUES: u16 = 0x0002;
 const WE_HAVE_INSTRUCTIONS: u16 = 0x0100;
@@ -124,6 +125,10 @@ fn parse_glyph(b: &[u8]) -> std::result::Result<Shape, String> {
     let contours = u16_at(b, 0).ok_or("truncated header")? as i16;
     if contours < 0 {
         return components(b).map(|(ids, _)| Shape::Composite(ids));
+    }
+    // A glyph without contours may end after its header, without an instruction length.
+    if contours == 0 && b.len() < 12 {
+        return Ok(Shape::Empty);
     }
     parse_simple(b, contours as usize).map(Shape::Simple)
 }
@@ -380,6 +385,7 @@ fn implied_points(s: &Simple, tuples: &[TupleIn], locations: Option<&[Vec<f64>]>
 
 /// Removes the `drop` points from `s` and from every tuple.
 fn apply_drop(s: &mut Simple, tuples: &mut [TupleIn], drop: &[bool]) {
+    let overlap = s.flags.first().is_some_and(|f| f & OVERLAP != 0);
     let mut removed = 0usize;
     let mut k = 0usize;
     let mut ends = Vec::with_capacity(s.ends.len());
@@ -394,6 +400,10 @@ fn apply_drop(s: &mut Simple, tuples: &mut [TupleIn], drop: &[bool]) {
     s.ends = ends;
     retain_kept(&mut s.points, drop);
     retain_kept(&mut s.flags, drop);
+    // The overlap bit speaks for the whole glyph, and readers look for it on the first point.
+    if overlap && let Some(first) = s.flags.first_mut() {
+        *first |= OVERLAP;
+    }
     for t in tuples {
         // Phantom points come after the outline points and are never dropped.
         retain_kept(&mut t.full, drop);
