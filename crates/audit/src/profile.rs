@@ -99,7 +99,8 @@ pub struct ProfileDef {
     pub include: Vec<String>,
     /// Check ids or `prefix*` patterns added.
     pub checks: Vec<String>,
-    /// Check ids or `prefix*` patterns removed, after the includes and the additions.
+    /// Check ids or `prefix*` patterns removed, after the includes and the additions. They do not
+    /// reach the profiles a further profile includes beside this one.
     pub exclude: Vec<String>,
     /// Applied after the included profiles' overrides.
     pub overrides: Vec<SeverityOverride>,
@@ -474,7 +475,6 @@ pub struct Profiles<'a> {
 struct Walk {
     visits: usize,
     stack: Vec<String>,
-    checks: BTreeSet<usize>,
     overrides: Vec<SeverityOverride>,
     thresholds: ThresholdMap,
 }
@@ -504,20 +504,21 @@ impl<'a> Profiles<'a> {
     /// [`MAX_INCLUDE_DEPTH`] or more than [`MAX_RESOLVE_VISITS`] visits.
     pub fn resolve(&self, id: &str) -> Result<Resolved, String> {
         let store = self.store_of(id).ok_or_else(|| format!("there is no profile `{}`", clip(id)))?;
-        let mut walk = Walk { visits: 0, stack: Vec::new(), checks: BTreeSet::new(), overrides: Vec::new(), thresholds: ThresholdMap::new() };
-        self.walk(id, store, 0, &mut walk)?;
-        let checks = CHECKS.iter().enumerate().filter(|(i, _)| walk.checks.contains(i)).map(|(_, c)| c).collect();
+        let mut walk = Walk { visits: 0, stack: Vec::new(), overrides: Vec::new(), thresholds: ThresholdMap::new() };
+        let picked = self.walk(id, store, 0, &mut walk)?;
+        let checks = CHECKS.iter().enumerate().filter(|(i, _)| picked.contains(i)).map(|(_, c)| c).collect();
         Ok(Resolved { id: id.to_string(), store, checks, overrides: walk.overrides, thresholds: walk.thresholds })
     }
 
-    fn walk(&self, id: &str, store: Store, depth: usize, w: &mut Walk) -> Result<(), String> {
+    /// The checks of profile `id`, as indices in the registry. A profile's exclusions remove checks
+    /// from its own set only, not from those of the profiles included beside it.
+    fn walk(&self, id: &str, store: Store, depth: usize, w: &mut Walk) -> Result<BTreeSet<usize>, String> {
         w.visits += 1;
         if w.visits > MAX_RESOLVE_VISITS {
             return Err(format!("resolving the profile visits more than {MAX_RESOLVE_VISITS} profiles"));
         }
         if let Some(builtin) = Profile::parse(id) {
-            w.checks.extend(CHECKS.iter().enumerate().filter(|(_, c)| builtin.includes(c.profile)).map(|(i, _)| i));
-            return Ok(());
+            return Ok(CHECKS.iter().enumerate().filter(|(_, c)| builtin.includes(c.profile)).map(|(i, _)| i).collect());
         }
         if depth > MAX_INCLUDE_DEPTH {
             return Err(format!("profile includes nest deeper than {MAX_INCLUDE_DEPTH}: {} → {id}", w.stack.join(" → ")));
@@ -530,17 +531,18 @@ impl<'a> Profiles<'a> {
             None => format!("there is no profile `{}`", clip(id)),
         })?;
         w.stack.push(id.to_string());
+        let mut picked = BTreeSet::new();
         for inc in &def.include {
-            self.walk(inc, store, depth + 1, w)?;
+            picked.extend(self.walk(inc, store, depth + 1, w)?);
         }
         w.stack.pop();
         for pat in &def.checks {
-            w.checks.extend(CHECKS.iter().enumerate().filter(|(_, c)| matches_pattern(c.id, pat)).map(|(i, _)| i));
+            picked.extend(CHECKS.iter().enumerate().filter(|(_, c)| matches_pattern(c.id, pat)).map(|(i, _)| i));
         }
         for pat in &def.exclude {
             for (i, c) in CHECKS.iter().enumerate() {
                 if matches_pattern(c.id, pat) {
-                    w.checks.remove(&i);
+                    picked.remove(&i);
                 }
             }
         }
@@ -551,7 +553,7 @@ impl<'a> Profiles<'a> {
                 slot.insert(name.clone(), *v);
             }
         }
-        Ok(())
+        Ok(picked)
     }
 
     /// The profiles of `store` that include `id` directly.
@@ -1092,6 +1094,13 @@ mod tests {
         assert_eq!(r.config().get("check.outlines.tinyContour", "minArea"), Some(40.0));
         assert_eq!(profiles.store_of("top"), Some(Store::User));
         assert_eq!(profiles.store_of("strict"), Some(Store::BuiltIn));
+
+        // An exclusion leaves the profiles included beside it alone, whatever the order.
+        for order in [["outlines", "quiet"], ["quiet", "outlines"]] {
+            let user = [def("quiet", &["outlines"], &[], &["check.outlines.overlap"]), def("both", &order, &[], &[])];
+            let r = Profiles { project: &[], user: &user }.resolve("both").unwrap();
+            assert!(ids(&r).contains(&"check.outlines.overlap"), "{order:?}");
+        }
     }
 
     #[test]
