@@ -968,7 +968,7 @@ milestone = "M3"
 summary = "In edit mode the first use selects all paths of the layer; if all paths are already selected (or there are none left to add) it also selects all anchors and components, so selecting everything can take two presses."
 ref = "Edit View › Adding, Editing, & Removing Anchors"
 status = "handbook"
-notes = "Edit View behaviour as documented, not yet observed. In Font View: `fontView.selectAllScope`."
+notes = "Edit View behaviour as documented, not yet observed. In Font View: `fontView.selectAllScope`. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 
 [[command]]
@@ -983,7 +983,7 @@ milestone = "M3"
 summary = "Empties the selection."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
-notes = "In Font View: `fontView.deselectAll`."
+notes = "In Font View: `fontView.deselectAll`. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "edit.invertSelection"
@@ -997,7 +997,7 @@ milestone = "M3"
 summary = "Selects every point that is currently unselected and deselects the ones that were selected."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
-notes = "In Font View: `fontView.invertSelection`."
+notes = "In Font View: `fontView.invertSelection`. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "selection.selectNext"
@@ -1012,6 +1012,7 @@ milestone = "M3"
 summary = "With exactly one node or handle selected, moves the selection to the following point along the path. With an anchor selected it moves to the next anchor, and with a guide selected to the next guide."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "Tab steps through nodes in path order, then the next path, then anchors, then guides, then back to the start (03a question 8).",
 ]
@@ -1029,6 +1030,7 @@ milestone = "M3"
 summary = "Counterpart of selection.selectNext: moves the selection to the preceding point on the path, the previous anchor or the previous guide."
 ref = "Edit View › Selecting Nodes and Paths"
 status = "handbook"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "selection.set"
@@ -1043,7 +1045,7 @@ summary = "Headless equivalent of clicking and Shift-clicking: sets or amends th
 ref = "Edit View › Selecting Nodes and Paths"
 status = "inferred"
 own = true
-notes = "An address that does not resolve is an error."
+notes = "An address that does not resolve is an error. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "The selection belongs to the showing tab and is cleared when another glyph is edited; the reference's rule is not documented.",
 ]
@@ -1060,6 +1062,7 @@ milestone = "M3"
 summary = "Headless equivalent of the marquee (optionally slanted) and of the lasso: selects the points inside a rectangle or polygon given in font units, with the same nodes-only and extend options as the pointer gestures. Our own command."
 ref = "Edit View › Free-form Selections"
 status = "inferred"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 own = true
 guesses = [
   "A turned region rotates about its corner (x, y), our reading of the marquee turned with Ctrl.",
@@ -2287,7 +2290,7 @@ milestone = "M3"
 summary = "Context-menu command that restricts Edit View editing to the paths having at least one selected point: the nodes and handles of every other path are hidden. Filters, plug-ins and scripts are not restricted and still act on all paths."
 ref = "Edit View › Focusing & Locking"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "Path focus belongs to the tab and is cleared when the tab's edited glyph changes (03a question 19).",
 ]
@@ -2305,6 +2308,7 @@ milestone = "M3"
 summary = "Context-menu command that ends path focus and shows the controls of all paths again."
 ref = "Edit View › Focusing & Locking"
 status = "handbook"
+notes = "A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "path.lockPath"
