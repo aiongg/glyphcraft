@@ -166,7 +166,9 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - The pen: a point whose path runs in unit direction `t` moves by `(−t.y · horizontal, t.x · vertical)`
   times a side factor. Vertical edges move by `horizontal`, horizontal edges by `vertical`, and equal
-  values give the usual parallel curve. Outward is away from the filled side, read from nesting.
+  values give the usual parallel curve. Outward is away from the filled side, read from nesting
+  as Correct Path Direction does, in exact mode and with Keep Compatible: a path inside another is a
+  counter whichever way it is drawn. A layer with more than 1,000 closed paths is refused.
 - Corners stay sharp: the offset lines meet in a mitre, bevelled beyond 4 times the offset.
 - Exact mode (the default): curves are offset as cubics within 0.1 units of the true offset, split
   where needed. The outline is united with the stroke of its own paths (positive) or reduced by it
