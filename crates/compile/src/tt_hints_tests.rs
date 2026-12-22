@@ -1078,3 +1078,54 @@ fn an_italic_instance_lists_its_zones_as_the_main_master_does() {
     let (in_order, ..) = cvt([("low", 30), ("high", 470)]);
     assert_eq!(instance, in_order, "the order of the italic masters' lists does not count");
 }
+
+/// Generate Instances and Instance as Master: the source made from an instance has the
+/// instructions of the hint master of its discrete value and interpolated TTFZones, whatever the
+/// master that weighs most in it holds; a stem hint without nodes keeps its interpolated numbers.
+#[test]
+fn a_source_made_from_an_instance_has_the_instructions_the_instance_exports_with() {
+    let stem = |place: [i64; 2]| {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("horizontal", Value::Bool(true));
+        d.insert("place", Value::Array(Array { items: place.map(|v| Value::Number(Number::int(v))).to_vec(), ..Default::default() }));
+        glyphcraft_model::Hint { family: glyphcraft_model::Family::Glyphs, value: Value::Dict(d) }
+    };
+    let zone = |position: i64| {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("name", Value::String(Str::new("low")));
+        d.insert("position", Value::Number(Number::int(position)));
+        d.insert("size", Value::Number(Number::int(16)));
+        Param::new("TTFZones", Value::Array(Array { items: vec![Value::Dict(d)], ..Default::default() }))
+    };
+    let mut f = roman_and_italic();
+    for (m, position) in std::sync::Arc::make_mut(&mut f.masters).iter_mut().zip([10, 30, 50, 90]) {
+        m.params.0.push(zone(position));
+    }
+    // The bold masters weigh most in the instances, and have instructions that do not count.
+    std::sync::Arc::make_mut(&mut f.instances).iter_mut().take(2).for_each(|i| i.location[0] = 175.0);
+    let snap = [instruction(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, node(0, 3), None, None)];
+    for (glyph, id) in [("o", "m02"), ("o", "m04"), ("J", "m04")] {
+        set_tt_instructions(f.glyph_mut(glyph).unwrap().layer_mut(id).unwrap(), &snap).unwrap();
+    }
+    for (id, place) in [("m01", [80, 20]), ("m02", [120, 40]), ("m03", [80, 20]), ("m04", [120, 40])] {
+        f.glyph_mut("J").unwrap().layer_mut(id).unwrap().info.hints.insert(0, stem(place));
+    }
+
+    let instructions = |l: &glyphcraft_model::Layer| glyphcraft_hinting::tt::join_hints(&[], &l.info.hints);
+    let of = |glyph: &str, master: &str| instructions(f.glyph(glyph).unwrap().layer(master).unwrap());
+    for (index, own, position) in [(0, "m01", 25.0), (1, "m03", 80.0)] {
+        let options = glyphcraft_interp::instance::options_for(&f, index).unwrap();
+        let (out, notes) = crate::hinted_instance_font(&f, index, &options).unwrap();
+        let layer = |glyph: &str| &out.glyph(glyph).unwrap().layers[0];
+        assert_eq!(instructions(layer("o")), of("o", own), "instance {index}: {notes:?}");
+        assert_ne!(of("o", "m02"), of("o", own));
+        assert_eq!(instructions(layer("H")), of("H", "m01"), "instance {index}: {notes:?}");
+        assert_eq!(instructions(layer("J")), of("J", own), "instance {index}: {notes:?}");
+        let place = layer("J").info.hints[0].value.as_dict().unwrap().get("place").unwrap().as_array().unwrap();
+        let place: Vec<f64> = place.items.iter().map(|v| v.as_num().unwrap().as_f64()).collect();
+        assert_eq!(place, [110.0, 35.0], "instance {index}");
+        let settings = glyphcraft_hinting::HintSettings::for_master(&out, &out.masters[0].id).unwrap();
+        assert_eq!(settings.tt_zones.iter().map(|z| z.position).collect::<Vec<_>>(), [position], "instance {index}");
+        assert_eq!(out.masters[0].params.0.len(), f.masters[0].params.0.len(), "instance {index}: only the masters' own parameters");
+    }
+}
