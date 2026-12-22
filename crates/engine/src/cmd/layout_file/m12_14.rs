@@ -395,7 +395,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
     };
     let include_dir = include_dir(&p, &first)?;
     let files = virtual_files(&p, &root, &code, &include_dir)?;
-    let order = GlyphOrder::new(names).map_err(|d| EngineError::Interaction(d.message))?;
+    let order = GlyphOrder::new(names).map_err(|d| EngineError::Interaction(d.message))?.with_cids_from_names();
     let first_name_id = layout_install::first_free_name_id(&font)?;
     let request = CompileRequest { first_name_id, debug_lookups, ..CompileRequest::new(&files, &order) };
     let mut places = Places::new(&files, root_display, include_dir.clone());
@@ -590,7 +590,7 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let include_dir = include_dir(&p, &source)?;
     let files = virtual_files(&p, &root_name(&source), &text, &include_dir)?;
     let checked = names.is_some();
-    let order = GlyphOrder::new(names.unwrap_or_else(|| vec![".notdef".to_string()])).map_err(|d| p.bad(d.message))?;
+    let order = GlyphOrder::new(names.unwrap_or_else(|| vec![".notdef".to_string()])).map_err(|d| p.bad(d.message))?.with_cids_from_names();
     let request = CompileRequest::new(&files, &order);
     let mut notes: Vec<Value> = Vec::new();
     let found: Vec<Diagnostic> = if checked {

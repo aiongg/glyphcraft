@@ -33,7 +33,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use serde_json::{Value, json};
 
 use super::features_compile::{
-    Prepared, counts, diagnostics_json, entry_param, feature_error, glyph_order, group, group_mut, master_id, prepare, request_diagnostic,
+    Prepared, compiler_order, counts, diagnostics_json, entry_param, feature_error, group, group_mut, master_id, prepare, request_diagnostic,
 };
 use super::features_targets::{check_targets, count, names_json, targets_json, targets_param};
 use super::*;
@@ -105,7 +105,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(&p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
-        Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
+        Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
             Ok(order) => compile_at(&files, &order, &values).into_iter().map(|d| map.map(d)).collect(),
         },
@@ -155,7 +155,7 @@ pub(super) fn compile_entries(
         Err(FeatureError::Code(found)) => found,
         Err(e @ (FeatureError::NotYetImplemented(_) | FeatureError::Unsupported(_))) => return Err(feature_error(p, e)),
         Err(other) => vec![request_diagnostic(other.to_string())],
-        Ok(Prepared { map, files, .. }) => match GlyphOrder::new(glyph_order(font)) {
+        Ok(Prepared { map, files, .. }) => match compiler_order(font, &cx.glyph_data) {
             Err(d) => vec![EntryDiagnostic { place: None, diagnostic: d }],
             Ok(order) => compile_at(&files, &order, values).into_iter().map(|d| map.map(d)).collect(),
         },

@@ -30,7 +30,7 @@ use glyphcraft_model::{Features, Font, Params as FontParams};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
-use super::features_compile::{diagnostics_json, glyph_order, group, includes_others, master_id, request_diagnostic};
+use super::features_compile::{compiler_order, diagnostics_json, group, includes_others, master_id, request_diagnostic};
 use crate::Result;
 use crate::feature_state::FeatureState;
 use crate::params::Params;
@@ -164,7 +164,7 @@ pub fn check_targets(font: &Font, features: &Features, cx: &CheckContext, mut ta
     let skipped = targets.len().saturating_sub(MAX_TARGETS);
     targets.truncate(MAX_TARGETS);
     let mut out = TargetCheck { skipped, ..TargetCheck::default() };
-    let order = match GlyphOrder::new(glyph_order(font)) {
+    let order = match compiler_order(font, &cx.glyph_data) {
         Ok(order) => order,
         Err(d) => {
             let every = (0..targets.len()).collect();

@@ -755,6 +755,15 @@ written by hand that way, which feaLib compiles to the same tables. A mark class
 defined inside the enclosing block, after its start, is not visible to that lookup. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
 
+What fea-rs cannot be given as written is rewritten first. It follows `include` only outside every
+block and directly in a feature block, so `splice.rs` puts the code of any other include (in a
+lookup, table, `featureNames`, `cvParameters` or `AxisValue` block, or a name group) in the
+statement's place; messages still name the included file and the place in it, and the include
+limits hold. It knows a glyph by one name, so `splice.rs` writes the CIDs of a CID-keyed font as
+glyph names and `alias.rs` replaces a production name by its glyph's own name, which wins when it
+is also another glyph's production name. `lift.rs` writes `fsType` and octal or hexadecimal
+`FSType` numbers as fea-rs reads them.
+
 `fea.var.locationDef` and `fea.var.tableValues` are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
 names and writes each `@name:` as its location, and takes the variable values of the table blocks
 out of the code; `var_values.rs` resolves them with the font's variation info. Fields of `hhea`,

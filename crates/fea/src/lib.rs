@@ -44,6 +44,9 @@
 //!
 //! - Statements fea-rs does not read are taken out of the code before it runs and applied to what
 //!   it builds (`lift.rs`, `base.rs`).
+//! - fea-rs includes files at the top level and in feature blocks only, and knows a glyph by one
+//!   name: the code of other includes is put in place and CIDs are written as names before it runs
+//!   (`splice.rs`), and production names are replaced by source names (`alias.rs`).
 //!
 //! - A variable font: [`FeaVariations`] gives fea-rs the axes, masters and number values, and
 //!   resolves the code's variable values (`glyphcraft_features::var_info`, M9.12);
@@ -59,6 +62,7 @@
 //!   conditions hold (`feature_variations.rs`). Without an instance or axes both are errors.
 #![forbid(unsafe_code)]
 
+mod alias;
 mod base;
 mod check;
 mod debug;
@@ -75,6 +79,7 @@ mod resolve;
 #[cfg(test)]
 mod rows_tests;
 mod run;
+mod splice;
 mod split;
 #[cfg(test)]
 mod static_tests;
