@@ -2099,6 +2099,8 @@ mod tests {
         patch_document(font, text, &file_of, &DocLayers { rules: &rules::Rules::default(), braces: &[] }).unwrap()
     }
 
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
     /// Every designspace document in the corpus, its UFOs or not: its axes, instances and variable
     /// fonts read, and written back unchanged.
     #[test]
@@ -2110,7 +2112,7 @@ mod tests {
             let Ok(entries) = std::fs::read_dir(&d) else { continue };
             for e in entries.flatten() {
                 let p = e.path();
-                if p.is_dir() && !p.ends_with(".git") {
+                if p.is_dir() && !p.ends_with(".git") && !p.file_name().is_some_and(is_suite) {
                     stack.push(p);
                 } else if p.extension().is_some_and(|x| x == "designspace") {
                     let text = std::fs::read_to_string(&p).unwrap();
