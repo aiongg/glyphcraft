@@ -384,6 +384,9 @@ Output names and format lists: `compile.outputNaming`, `compile.outputFormats`.
 - Variable fonts and interpolatable masters refuse incompatible glyphs among those the export
   holds after Export, Keep and Remove Glyphs, read at the origin master
   (`compatibility.exportBlocked`).
+- A static instance between the masters refuses an incompatible glyph when the export holds it
+  after those lists, uses it as a component at any depth, or reads it with a token of feature
+  code or of a name. Any other glyph the lists leave out does not stop it.
 
 ### 1.11 AFDKO-compatible mode
 

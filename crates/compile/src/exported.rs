@@ -171,7 +171,7 @@ impl<'a> ExportedNames<'a> {
         let target = Target::Instance(index);
         let mut warnings = Vec::new();
         let source = match crate::needs_instance_font(self.font, &target) {
-            Some(index) => crate::instance_source(&self.reduced, index, &mut warnings)?,
+            Some(index) => crate::instance_source(&self.reduced, index, options, &mut warnings)?,
             None => self.reduced.clone(),
         };
         let bare = Font { glyphs: GlyphTable::default(), ..source.clone() };

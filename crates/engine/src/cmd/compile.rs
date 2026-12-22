@@ -566,12 +566,12 @@ fn is_incompatible(e: &glyphcraft_compile::CompileError) -> bool {
 }
 
 /// [`skip`] of a job of `font` that could not be interpolated: with the glyphs that keep it from
-/// being, when that is why. They are the font's, so `incompatible` keeps them for the other jobs.
-fn skip_interpolated(job: &Job, e: &glyphcraft_compile::CompileError, font: &Font, incompatible: &mut Option<Vec<Value>>) -> Value {
+/// being, when that is why. `font` is the job's source, `options` those it is built with.
+fn skip_interpolated(job: &Job, e: &glyphcraft_compile::CompileError, font: &Font, options: &Options) -> Value {
     use glyphcraft_compile::CompileError;
     let mut skipped = skip(job, &format!("it cannot be interpolated: {e}"));
     if let (CompileError::Interp(glyphcraft_interp::InterpError::Incompatible { .. }), Some(entry)) = (e, skipped.as_object_mut()) {
-        let glyphs = incompatible.get_or_insert_with(|| super::export_check::skipped_glyphs(font));
+        let glyphs = super::export_check::skipped_glyphs(font, job, options);
         if !glyphs.is_empty() {
             entry.insert("glyphs".into(), json!(glyphs));
         }
@@ -747,7 +747,7 @@ pub(super) fn build(
     sink: &mut Sink,
     report: &mut Report,
 ) -> Result<()> {
-    build_with(font, source, path, data, jobs, req, sink, report, &mut None, None, None)
+    build_with(font, source, path, data, jobs, req, sink, report, None, None)
 }
 
 /// What [`build`] would do, without drawing or writing anything: the fonts it would skip go to
@@ -765,10 +765,9 @@ pub(super) fn check(
     report: &mut Report,
     found: &mut super::export_check::Problems,
 ) -> Result<()> {
-    let mut incompatible = None;
     for job in jobs {
         let one = std::slice::from_ref(job);
-        match build_with(font, source, path, data.clone(), one, req, &mut sink, report, &mut incompatible, None, Some(&mut *found)) {
+        match build_with(font, source, path, data.clone(), one, req, &mut sink, report, None, Some(&mut *found)) {
             Ok(()) => {}
             Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
             Err(e) => super::export_check::add_error(found, font, Some(job), &e),
@@ -781,7 +780,7 @@ pub(super) fn check(
 pub(super) type Rewrite<'a> = &'a dyn Fn(&Job, Flavour, Vec<u8>) -> Result<Vec<u8>>;
 
 /// [`build`], with `rewrite` run on each compiled font. With `found` it checks the jobs instead of
-/// building them ([`check`]). `incompatible` is for [`skip_interpolated`].
+/// building them ([`check`]).
 #[allow(clippy::too_many_arguments)]
 fn build_with(
     font: &Font,
@@ -792,7 +791,6 @@ fn build_with(
     req: &Request,
     sink: &mut Sink,
     report: &mut Report,
-    incompatible: &mut Option<Vec<Value>>,
     rewrite: Option<Rewrite<'_>>,
     mut found: Option<&mut super::export_check::Problems>,
 ) -> Result<()> {
@@ -822,15 +820,15 @@ fn build_with(
         let source_job = crate::export_steps::prepare(font, job, &ctx, &mut report.warnings)?;
         // An instance away from the masters is built from the font interpolated at it.
         let instanced = match glyphcraft_compile::needs_instance_font(&source_job, &job.target) {
-            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &mut report.warnings) {
+            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &options, &mut report.warnings) {
                 Ok((s, p)) => Some((s.into_owned(), p.into_owned())),
                 Err(e) => {
                     if req.strict && is_incompatible(&e) {
                         let Some(found) = found.as_deref_mut() else { return Err(e.into()) };
-                        super::export_check::add_incompatible(found, whole, job, e, incompatible);
+                        super::export_check::add_incompatible(found, whole, &source_job, job, &options, e);
                         continue;
                     }
-                    report.skipped.push(skip_interpolated(job, &e, whole, incompatible));
+                    report.skipped.push(skip_interpolated(job, &e, &source_job, &options));
                     continue;
                 }
             },
@@ -1675,7 +1673,7 @@ pub(super) fn compile_into(s: &mut Session, p: &Value, staged: Option<&mut Sink>
     let rewrite: Option<Rewrite<'_>> = if layouts.is_some() || sel.formats.cff2 || sel.output.rewrites() { Some(&relayout) } else { None };
     let glyph_data = data.clone();
     if !jobs.is_empty() {
-        build_with(font, &doc.title, doc.path.as_deref(), data, &jobs, &req, sink, &mut report, &mut None, rewrite, None)?;
+        build_with(font, &doc.title, doc.path.as_deref(), data, &jobs, &req, sink, &mut report, rewrite, None)?;
     }
     let (raw_tables, mut rewrite_notes) = raw.take();
     report.warnings.append(&mut rewrite_notes);
@@ -2199,7 +2197,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
         let source_job = crate::export_steps::prepare(font, job, &ctx, &mut warnings)?;
         // An instance away from the masters is built from the font interpolated at it.
         let instanced = match glyphcraft_compile::needs_instance_font(&source_job, &job.target) {
-            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &mut warnings) {
+            Some(_) => match glyphcraft_compile::sources_at(&source_job, &job.target, &req.options, &mut warnings) {
                 Ok((s, p)) => Some((s.into_owned(), p.into_owned())),
                 Err(e) => {
                     if req.strict && is_incompatible(&e) {

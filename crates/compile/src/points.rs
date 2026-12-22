@@ -620,7 +620,7 @@ pub fn point_indexes(font: &Font, target: &Target, glyph: &str, options: &Option
     let mut warnings = Vec::new();
     let filtered = crate::source_filters::apply(font, &mut warnings)?;
     let font: &Font = &filtered;
-    let (source, prepared) = crate::sources_at(font, target, &mut warnings)?;
+    let (source, prepared) = crate::sources_with(font, target, options, Some(glyph), &mut warnings)?;
     let resolved = crate::drawing::resolve(&prepared, target)?;
     // The glyph and every glyph it uses, so decomposition finds them.
     let mut wanted: Vec<&ResolvedGlyph> = Vec::new();

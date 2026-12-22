@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Recovered Document",
             [],
             None,
-            "{path: string, original?: string, title?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
+            "{path: string, original?: string, title?: string, module?: id, params?: object, moduleSha256?: string} open the copy of unsaved work at path as a document with unsaved changes. original is the file it was opened from or last saved to: Save goes there, and is refused until it is forced, since the file may hold something else by now; what another program changes in it after that is told from the file as it is now. When original is open already, the copy opens without a file. module, params and moduleSha256: the format module original was opened through, its parameters and the SHA-256 of its file; original is read through it again, now and by file.reviewExternalChanges, and the document is view-only as it was. A warning says when original cannot be read, as when the module is gone or turned off or refuses the parameters (the work opens all the same, and the file is compared with nothing), and when the module is not the same file any more. The copy itself stays until the app removes it → {title, path, glyphs, document, warnings}",
             always,
             open_recovered
         ).files(const { &[FileParam::read("path"), FileParam::write("original")] }),
@@ -134,9 +134,14 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     let mut native = false;
     let mut metrics_from = None;
     let mut newer = None;
+    let mut through = None;
     let (font, mut warnings) = match (&faces, &module) {
         (Some(list), _) => super::collection_masters::open(&path, list)?,
-        (None, Some(id)) => super::format_module::open(s, &p, id, &path)?,
+        (None, Some(id)) => {
+            let (font, warnings, opened) = super::format_module::open(s, &p, id, &path)?;
+            through = Some(opened);
+            (font, warnings)
+        }
         (None, None) => crate::io::open_source_reporting(&path, face, &mut native, &mut metrics_from, Some(&mut newer))?,
     };
     let font = match p.opt_str("layer")? {
@@ -158,9 +163,8 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     if native {
         s.doc_mut()?.set_file_format(glyphcraft_model::SourceFormat::Native);
     }
-    if let Some(id) = &module {
-        let params = p.opt_object("params")?.cloned().unwrap_or_default();
-        s.doc_mut()?.set_ext(crate::OpenedThrough { module: id.clone(), params });
+    if let Some(through) = through {
+        s.doc_mut()?.set_ext(through);
     }
     if let Some(version) = newer {
         mark_newer(s.doc_mut()?, version);
@@ -478,7 +482,9 @@ fn keep_version(s: &Session, path: &std::path::Path, next: &Font) -> Option<Stri
     if std::fs::symlink_metadata(path).is_err() {
         return None;
     }
-    let (previous, _) = super::external_changes::read_original(s, path, None).ok()?;
+    let own = s.active().filter(|doc| doc.path.as_deref() == Some(path));
+    let through = own.and_then(|doc| doc.ext::<crate::OpenedThrough>());
+    let (previous, _) = super::external_changes::read_original(s, path, through).ok()?;
     if previous.same_as(next) {
         return None;
     }
@@ -1027,18 +1033,48 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     let copy = std::path::PathBuf::from(p.str("path")?);
     let original = p.opt_str("original")?.filter(|text| !text.is_empty()).map(std::path::PathBuf::from);
     let title = p.opt_str("title")?.map(|t| t.chars().filter(|c| !c.is_control()).take(MAX_RECOVERED_TITLE).collect::<String>());
+    let through = match p.opt_str("module")? {
+        Some(module) => Some(crate::OpenedThrough {
+            module: module.to_string(),
+            params: p.opt_object("params")?.cloned().unwrap_or_default(),
+            sha256: p.opt_str("moduleSha256")?.unwrap_or_default().to_string(),
+        }),
+        None if p.opt_object("params")?.is_some() || p.opt_str("moduleSha256")?.is_some() => {
+            return Err(p.bad("`params` and `moduleSha256` belong to a `module`"));
+        }
+        None => None,
+    };
     // The native reader checks the font it returns; anything else in the recovery folder is refused.
     let bytes = crate::io::read_file(&copy)?;
     let (font, mut warnings) = glyphcraft_format::load_reporting(&bytes)?;
     let free = original.filter(|path| super::shared::find_open(s, path).is_none());
+    let mut through = through.filter(|_| free.is_some());
     // Stamped before it is read, so a change made meanwhile shows. A file that cannot be read here is not compared with.
+    let mut unread = None;
     let base = free.as_deref().and_then(|path| {
         let stamp = crate::io::document_stamp(path, &font, font.source.format)?;
-        let (read, native) = super::external_changes::read_original(s, path, None).ok()?;
-        Some((read, native, stamp))
+        match super::external_changes::read_original(s, path, through.as_ref()) {
+            Ok((read, native)) => Some((read, native, stamp)),
+            Err(e) => {
+                unread = Some(format!("{e}; the recovered work is not compared with that file"));
+                None
+            }
+        }
     });
+    warnings.extend(unread);
+    if let Some(through) = &mut through {
+        let installed = super::format_module::installed_sha256(s, &through.module);
+        if !installed.is_empty() && !through.sha256.is_empty() && !installed.eq_ignore_ascii_case(&through.sha256) {
+            warnings.push(format!("the format module {:?} is not the one the file was opened with, and may read it differently", through.module));
+        }
+        // The document goes on from what this module read.
+        if base.is_some() {
+            through.sha256 = installed;
+        }
+    }
     // Save writes the original's format: the copy is native whatever it was.
-    let named_native = || free.as_deref().is_some_and(|path| crate::io::SaveFormat::of_path(path) == Some(crate::io::SaveFormat::Native));
+    let named_native =
+        || through.is_none() && free.as_deref().is_some_and(|path| crate::io::SaveFormat::of_path(path) == Some(crate::io::SaveFormat::Native));
     let native = base.as_ref().map_or_else(named_native, |(_, native, _)| *native);
     let base = base.map(|(read, _, stamp)| (read, stamp));
     let glyph_data = match &free {
@@ -1049,6 +1085,9 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
     // The copy of work on a newer file holds that file's keys: it stays view-only, as it was.
     let newer = beside.as_deref().and_then(|p| glyphcraft_format::newer_version(&crate::io::read_file(p).ok()?));
     s.push_recovered(font, free, native, base, title.filter(|t| !t.trim().is_empty()));
+    if let Some(through) = through {
+        s.doc_mut()?.set_ext(through);
+    }
     if let Some(version) = newer {
         mark_newer(s.doc_mut()?, version);
     }

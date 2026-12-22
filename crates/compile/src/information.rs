@@ -8,7 +8,7 @@
 
 use glyphcraft_model::{Font, GlyphTable, Kerning, Resolved, Target};
 
-use crate::{CompileError, instance_source, needs_instance_font, var};
+use crate::{CompileError, Options, instance_source, needs_instance_font, var};
 
 /// One font an export writes.
 #[derive(Clone, Debug, PartialEq)]
@@ -45,7 +45,7 @@ impl Information {
                 // Asked of the whole font: a glyph can be the reason to interpolate.
                 let index = needs_instance_font(font, target);
                 if let Some(index) = index {
-                    bare = instance_source(&bare, index, &mut Vec::new())?;
+                    bare = instance_source(&bare, index, &Options::default(), &mut Vec::new())?;
                 }
                 let resolved = bare.resolve(target)?;
                 Ok(Self { font: bare, resolved, interpolated: index.is_some() })
