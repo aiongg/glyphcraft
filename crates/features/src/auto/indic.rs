@@ -16,7 +16,7 @@
 //! | rkrf | `X_ra-S` or `Xa_rakar-S`, Devanagari, Gujarati and Malayalam | `sub Xa-S halant-S ra-S by X_ra-S;` |
 //! | blwf | `X-S.below`; `rakar-S` | `sub halant-S X-S by X-S.below;`, `sub halant-S ra-S by rakar-S;` |
 //! | half | `X-S` where `Xa-S` exists | `sub Xa-S halant-S by X-S;` |
-//! | cjct | other conjuncts `X_Ya-S` | `sub X-S Ya-S by X_Ya-S;` (half forms, else consonant and halant) |
+//! | cjct | other conjuncts `X_Ya-S` | `sub X-S Ya-S by X_Ya-S;` (half forms, else consonant and halant); `sub Xa-S B by X_Ya-S;` where blwf turns halant and `Ya-S` into `B` before cjct applies |
 //!
 //! The positional features (abvs, blws, pref, pres, psts, vatu) are in `indic_positional`, which
 //! shares the name parsing here. A rakar the glyph database files as a spacing mark (Malayalam's
@@ -239,16 +239,29 @@ fn half(cx: &AutoContext, glyph: &AutoGlyph, n: &Name<'_>) -> Option<String> {
     Some(format!("sub {full} {halant} by {};\n", glyph.name))
 }
 
+/// What blwf has made of the halant and the consonant `part` when cjct applies.
+fn formed_below(cx: &AutoContext, part: &str, script: &Script) -> Option<String> {
+    let below = format!("{part}-{}.below", script.suffix);
+    if cx.has(&below) {
+        return Some(below);
+    }
+    let rakar = named(cx, "rakar", script).filter(|_| part == "ra")?;
+    cx.glyph(&rakar).is_some_and(|g| !is_pre_base(g)).then_some(rakar)
+}
+
 fn cjct(cx: &AutoContext, glyph: &AutoGlyph, n: &Name<'_>) -> Option<String> {
     if !n.suffix.is_empty() || is_akhand(n.stem) || rakar_lead(n.stem, n.script).is_some() {
         return None;
     }
     let mut parts = parts(n.stem)?;
     // `ka_iMatra-S` joins a consonant and a vowel sign: abvs or blws forms it.
-    let last = parts.pop().filter(|p| p.ends_with('a') && !p.ends_with("Matra"))?;
-    let last = named(cx, last, n.script)?;
+    let last_part = parts.pop().filter(|p| p.ends_with('a') && !p.ends_with("Matra"))?;
+    let last = named(cx, last_part, n.script)?;
+    let before_last = parts.last().and_then(|part| consonant(cx, part, n.script));
+    let mut before = 0;
     let mut input = Vec::with_capacity(parts.len().saturating_mul(2).saturating_add(1));
     for part in parts {
+        before = input.len();
         if let Some(half) = named(cx, part, n.script).filter(|_| !part.ends_with('a')) {
             input.push(half);
         } else {
@@ -257,7 +270,13 @@ fn cjct(cx: &AutoContext, glyph: &AutoGlyph, n: &Name<'_>) -> Option<String> {
         }
     }
     input.push(last);
-    Some(format!("sub {} by {};\n", input.join(" "), glyph.name))
+    let mut code = format!("sub {} by {};\n", input.join(" "), glyph.name);
+    if let (Some(consonant), Some(below)) = (before_last, formed_below(cx, last_part, n.script)) {
+        input.truncate(before);
+        input.extend([consonant, below]);
+        code.push_str(&format!("sub {} by {};\n", input.join(" "), glyph.name));
+    }
+    Some(code)
 }
 
 #[cfg(test)]
@@ -321,7 +340,10 @@ mod tests {
             (&RKRF, "sub ka-deva halant-deva ra-deva by k_ra-deva;\n"),
             (&BLWF, "sub halant-deva ra-deva by rakar-deva;\nsub halant-deva ya-deva by ya-deva.below;\n"),
             (&HALF, "sub ka-deva halant-deva by k-deva;\n"),
-            (&CJCT, "sub k-deva ya-deva by k_ya-deva;\nsub ja-deva halant-deva ya-deva by j_ya-deva;\n"),
+            (
+                &CJCT,
+                "sub k-deva ya-deva by k_ya-deva;\nsub ka-deva ya-deva.below by k_ya-deva;\nsub ja-deva halant-deva ya-deva by j_ya-deva;\nsub ja-deva ya-deva.below by j_ya-deva;\n",
+            ),
         ];
         for (generator, code_expected) in expected {
             assert_eq!(code(generator, &cx).as_deref(), Some(code_expected), "{:?}", generator.names());
@@ -348,6 +370,16 @@ mod tests {
                 .unwrap();
         assert_eq!(code(&RKRF, &bengali), None);
         assert_eq!(code(&CJCT, &bengali).as_deref(), Some("sub ka-beng halant-beng ra-beng by k_ra-beng;\n"));
+
+        // Where blwf forms the rakar first, the conjunct is reached through it.
+        let names = ["sa-gurmukhi", "ka-gurmukhi", "ra-gurmukhi", "halant-gurmukhi", "rakar-gurmukhi", "s_k_ra-gurmukhi"];
+        let gurmukhi = AutoContext::new(names.iter().map(|n| glyph(n, "Letter")).collect(), Arc::default()).unwrap();
+        assert_eq!(
+            code(&CJCT, &gurmukhi).as_deref(),
+            Some(
+                "sub sa-gurmukhi halant-gurmukhi ka-gurmukhi halant-gurmukhi ra-gurmukhi by s_k_ra-gurmukhi;\nsub sa-gurmukhi halant-gurmukhi ka-gurmukhi rakar-gurmukhi by s_k_ra-gurmukhi;\n"
+            )
+        );
     }
 
     #[test]

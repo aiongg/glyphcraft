@@ -10,9 +10,10 @@
 //! Values are property-list values. They may carry OpenStep spellings only (see
 //! `glyphcraft_plist`): a reader of an XML format hands the model its values without their
 //! spellings, and keeps those in its own `Extra` for writing back. In the native file a value is
-//! OpenStep text, or XML text when it holds what OpenStep cannot say (a boolean, a date).
+//! OpenStep text, or XML text when it holds what OpenStep cannot say (a boolean, a date, a real that
+//! is a whole number).
 
-use glyphcraft_plist::{Dict, Value};
+use glyphcraft_plist::{Dict, Layout, Num, Value, openstep};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -86,11 +87,24 @@ impl Params {
     }
 }
 
-/// Whether `v` holds something only the XML syntax can say.
+/// Whether `v` holds something only the XML syntax can say. A real without a spelling that is a whole
+/// number (a UFO's `<real>1.0</real>`) reads back from OpenStep text as an integer; where another
+/// part of the value has an OpenStep spelling or layout, which XML text would lose, that counts more.
 fn needs_xml(v: &Value) -> bool {
-    let mut found = false;
-    v.visit(&mut |x| found |= matches!(x, Value::Bool(_) | Value::Date(_)));
-    found
+    let (mut typed, mut whole_real, mut spelled) = (false, false, false);
+    v.visit(&mut |x| match x {
+        Value::Bool(_) | Value::Date(_) => typed = true,
+        Value::Number(n) => match (n.spelling(), n.value()) {
+            (Some(_), _) => spelled = true,
+            (None, Num::Float(f)) => whole_real |= openstep::canonical_number(Num::Float(f)).parse::<i64>().is_ok(),
+            _ => {}
+        },
+        Value::String(s) => spelled |= s.spelling().is_some(),
+        Value::Data(d) => spelled |= d.spelling().is_some(),
+        Value::Dict(d) => spelled |= d.layout != Layout::default() || d.entries.iter().any(|(k, _)| k.spelling().is_some()),
+        Value::Array(a) => spelled |= a.layout != Layout::default(),
+    });
+    typed || (whole_real && !spelled)
 }
 
 /// A value as native-file text, and whether the text is XML. The spellings the value may carry are
@@ -368,6 +382,22 @@ pub fn language_id(tag: &str) -> Option<u16> {
 mod tests {
     use super::*;
     use glyphcraft_plist::{Number, Str};
+
+    #[test]
+    fn reals_that_are_whole_numbers_stay_reals_in_the_native_form() {
+        let real = |f: f64| Value::Number(Number::float(f).unwrap());
+        for (value, xml) in [(real(1.0), true), (real(-0.0), true), (real(0.5), false), (Value::Number(Number::int(1)), false)] {
+            let p = Param::new("x", value.clone());
+            let json = serde_json::to_string(&p).unwrap();
+            assert_eq!(json.contains("\"xml\":true"), xml, "{json}");
+            let back: Param = serde_json::from_str(&json).unwrap();
+            assert_eq!(back.value.as_num(), value.as_num(), "{json}");
+        }
+        // Text a .glyphs file spelled its own way keeps the spelling.
+        let spelled = openstep::parse_value("(1.0, 2)").unwrap();
+        let json = serde_json::to_string(&Param::new("x", spelled)).unwrap();
+        assert!(json.contains("1.0") && !json.contains("xml"), "{json}");
+    }
 
     #[test]
     fn parameters_keep_order_repeats_and_switches() {

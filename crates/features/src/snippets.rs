@@ -64,9 +64,9 @@ pub enum FileFormat {
 }
 
 /// The group name and format of a snippet file name, when the name is one. The extension is
-/// matched without regard to case; the prefix is not.
+/// matched without regard to case, and so is the prefix.
 pub fn snippet_file(name: &str) -> Option<(&str, FileFormat)> {
-    let rest = name.strip_prefix(FILE_PREFIX)?;
+    let rest = name.get(FILE_PREFIX.len()..).filter(|_| name.get(..FILE_PREFIX.len()).is_some_and(|p| p.eq_ignore_ascii_case(FILE_PREFIX)))?;
     let (group, ext) = rest.rsplit_once('.')?;
     let format = if ext.eq_ignore_ascii_case("plist") {
         FileFormat::Plist
@@ -298,7 +298,7 @@ sub @SoftDotted' @TopMark by @Dotless;</string></dict>
         let found = read_user(&[
             ("FeatureSnippetsTwo.toml", EXAMPLE_TOML.as_bytes()),
             ("FeatureSnippetsDecomposition.plist", EXAMPLE_PLIST.as_bytes()),
-            ("FeatureSnippetsXml.PLIST", xml.as_bytes()),
+            ("featuresnippetsXml.PLIST", xml.as_bytes()),
         ]);
         assert!(found.warnings.is_empty(), "{:?}", found.warnings);
         let mut want = Vec::new();

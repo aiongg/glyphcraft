@@ -37,6 +37,7 @@ use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Glyph, Snippet, glyph_props};
 
 use crate::FeatureError;
+use crate::lower::{TopLevel, top_level};
 use crate::source_map::{EntryKind, EntryRef};
 
 pub use locl::locl_languages;
@@ -337,12 +338,32 @@ fn merge_one(entries: &mut Features, entry: AutoEntry, report: &mut UpdateReport
     snippets.insert(at, Snippet { name: entry.name, code: entry.code, automatic: true, ..Snippet::default() });
 }
 
+/// [`merge_one`], unless the font lacks the entry and one of the prefixes `written` says it by hand.
+fn merge_unwritten(entries: &mut Features, entry: AutoEntry, written: &[(String, TopLevel)], report: &mut UpdateReport) {
+    let by_hand = |code: &TopLevel| match entry.kind {
+        EntryKind::Feature => code.features.contains(&entry.name),
+        EntryKind::Prefix => entry.name == langsys::NAME && code.languagesystem,
+        EntryKind::Class => false,
+    };
+    if !entry.optional
+        && !list(entries, entry.kind).iter().any(|s| s.name == entry.name)
+        && let Some((prefix, _)) = written.iter().find(|(_, code)| by_hand(code))
+    {
+        report.not_generated.push((entry.name.clone(), format!("the prefix `{prefix}` writes it by hand")));
+        return;
+    }
+    merge_one(entries, entry, report);
+}
+
 /// Update: every generator run on `cx`, merged into `entries`:
 /// - manual entries are kept as they are, and so are automatic entries no generator knows;
 /// - an automatic entry takes the code its generator writes now, and is removed when the
 ///   generator writes nothing (the glyphs that called for it are gone);
 /// - an entry the font lacks is added in [`FEATURE_ORDER`], unless it is optional (the classes,
 ///   cpsp), which Update only refreshes;
+/// - a feature that a prefix writes as a `feature tag { … }` block (a UFO's feature file is one
+///   prefix) is not added beside it, nor is the Languagesystems prefix beside `languagesystem`
+///   statements in another one: they are listed in [`UpdateReport::not_generated`];
 /// - aalt and the Languagesystems prefix are computed last, from the merged features.
 pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, FeatureError> {
     let mut generated = Vec::new();
@@ -367,15 +388,20 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
             stays
         });
     }
+    let written: Vec<(String, TopLevel)> =
+        merged.prefixes.iter().filter(|p| !p.disabled && p.name != langsys::NAME).map(|p| (p.name.clone(), top_level(&p.code))).collect();
     for entry in generated {
-        merge_one(&mut merged, entry, &mut report);
+        merge_unwritten(&mut merged, entry, &written, &mut report);
     }
 
     let features = merged.features.iter().map(|s| (s.name.as_str(), s.code.as_str(), s.disabled));
     let aalt = aalt::code_for(features)?;
     let aalt_manual = merged.features.iter().any(|s| s.name == "aalt" && !s.automatic);
     match aalt {
-        Some(code) => merge_one(&mut merged, AutoEntry { kind: EntryKind::Feature, name: "aalt".into(), code, optional: false }, &mut report),
+        Some(code) => {
+            let entry = AutoEntry { kind: EntryKind::Feature, name: "aalt".into(), code, optional: false };
+            merge_unwritten(&mut merged, entry, &written, &mut report);
+        }
         None if !aalt_manual && merged.features.iter().any(|s| s.name == "aalt") => {
             merged.features.retain(|s| s.name != "aalt");
             report.removed.push((EntryKind::Feature, "aalt".into()));
@@ -383,7 +409,8 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
         None => {}
     }
     let code = langsys::code_for(&merged, cx.glyphs());
-    merge_one(&mut merged, AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false }, &mut report);
+    let entry = AutoEntry { kind: EntryKind::Prefix, name: langsys::NAME.into(), code, optional: false };
+    merge_unwritten(&mut merged, entry, &written, &mut report);
 
     report.features = merged;
     Ok(report)
@@ -468,5 +495,28 @@ mod tests {
         let again = update(&report.features, &cx).unwrap();
         assert_eq!(again.features, report.features);
         assert!(again.added.is_empty() && again.updated.is_empty() && again.removed.is_empty());
+    }
+
+    #[test]
+    fn update_does_not_add_what_a_prefix_writes_by_hand() {
+        let glyphs = || ["f", "b", "f_f", "b.sc"].iter().map(|n| glyph(n, Some("Lowercase"))).collect::<Vec<_>>();
+        let run = |entries: &Features| update(entries, &AutoContext::new(glyphs(), Arc::new(entries.clone())).unwrap()).unwrap();
+        // A UFO's feature file, read as one prefix.
+        let code = "languagesystem DFLT dflt;\nfeature liga useExtension {\n sub f f by f_f;\n} liga;\n# feature smcp { } smcp;\n";
+        let mut entries = Features { prefixes: vec![entry("features", code, false)], ..Features::default() };
+        let report = run(&entries);
+        assert_eq!(names(&report.features.prefixes), ["features"]);
+        assert_eq!(names(&report.features.features), ["aalt", "smcp"], "a comment writes no feature");
+        let listed: Vec<&str> = report.not_generated.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(listed, ["liga", langsys::NAME]);
+        // A prefix that is switched off writes nothing.
+        entries.prefixes[0].disabled = true;
+        let report = run(&entries);
+        assert!(names(&report.features.features).contains(&"liga") && report.not_generated.is_empty());
+        // An automatic entry the font has is refreshed whatever the prefix says.
+        entries.prefixes[0].disabled = false;
+        entries.features.push(entry("liga", "", true));
+        let liga = run(&entries).features.features.into_iter().find(|s| s.name == "liga").unwrap();
+        assert!(liga.code.contains("sub f f by f_f;"), "{}", liga.code);
     }
 }
