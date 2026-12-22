@@ -1,5 +1,6 @@
 //! What the tables fea-rs builds from the code `dialect.rs` wrote still need: the languages behind
-//! the stand-in tags, the lookups languages take over, in-line alternates, and extension lookups.
+//! the stand-in tags, the lookups languages take over, the features of the `variation` blocks, in-line
+//! alternates, and extension lookups.
 //!
 //! The order in which features are numbered and the extension subtables follow fea-rs's
 //! `src/compile/lookups.rs` (MIT OR Apache-2.0).
@@ -11,8 +12,8 @@ use fea_rs::compile::Compilation;
 use write_fonts_052::tables::gpos::{self, Gpos, PositionLookup};
 use write_fonts_052::tables::gsub::{self, AlternateSet, AlternateSubstFormat1, Gsub, MultipleSubstFormat1, SubstitutionLookup};
 use write_fonts_052::tables::layout::{
-    Feature, FeatureList, FeatureRecord, FeatureTableSubstitutionRecord, FeatureVariations, LangSys, LangSysRecord, Lookup, Script, ScriptList,
-    ScriptRecord,
+    Feature, FeatureList, FeatureRecord, FeatureTableSubstitutionRecord, FeatureVariationRecord, FeatureVariations, LangSys, LangSysRecord, Lookup,
+    Script, ScriptList, ScriptRecord,
 };
 
 use crate::debug::Raw;
@@ -25,6 +26,10 @@ const NO_FEATURE: u16 = u16::MAX;
 
 /// A feature of a language system as fea-rs orders them: feature, language, script.
 type Key = (Tag, Tag, Tag);
+
+/// The lookups a feature has under the conditions of feature variation records, by the number of the
+/// record.
+type Conditional = Vec<(usize, Vec<u16>)>;
 
 /// The most lookups listed for the language systems that share a statement: each list is written out
 /// for each of them.
@@ -67,16 +72,42 @@ fn union<'a>(lookups: impl IntoIterator<Item = &'a u16>) -> Vec<u16> {
     lookups.into_iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
 }
 
+/// Takes the lookups at the indexes `unused` from the end of a lookup list, up to the first other one.
+fn trim<T>(lookups: &mut Vec<T>, unused: &BTreeSet<u16>) {
+    while lookups.len().checked_sub(1).and_then(|last| u16::try_from(last).ok()).is_some_and(|last| unused.contains(&last)) {
+        lookups.pop();
+    }
+}
+
 impl Dialect {
-    pub(crate) fn finish_gsub(&self, gsub: &mut Gsub) -> Result<(), String> {
+    /// `None` is left where nothing but lookups made here was in the table.
+    pub(crate) fn finish_gsub(&self, table: &mut Option<Gsub>) -> Result<(), String> {
+        let Some(gsub) = table.as_mut() else { return Ok(()) };
         if self.alternates {
             gsub.lookup_list.lookups.iter_mut().try_for_each(|lookup| alternates(lookup))?;
         }
-        self.name_languages(&mut gsub.script_list, &mut gsub.feature_list, gsub.feature_variations.as_mut())
+        let unused = self.name_languages(&mut gsub.script_list, &mut gsub.feature_list, gsub.feature_variations.as_mut())?;
+        trim(&mut gsub.lookup_list.lookups, &unused);
+        if gsub.lookup_list.lookups.is_empty() && gsub.feature_list.feature_records.is_empty() {
+            *table = None;
+        }
+        Ok(())
     }
 
-    pub(crate) fn finish_gpos(&self, gpos: &mut Gpos) -> Result<(), String> {
-        self.name_languages(&mut gpos.script_list, &mut gpos.feature_list, gpos.feature_variations.as_mut())
+    /// [`Self::finish_gsub`] for `GPOS`.
+    pub(crate) fn finish_gpos(&self, table: &mut Option<Gpos>) -> Result<(), String> {
+        let Some(gpos) = table.as_mut() else { return Ok(()) };
+        let unused = self.name_languages(&mut gpos.script_list, &mut gpos.feature_list, gpos.feature_variations.as_mut())?;
+        trim(&mut gpos.lookup_list.lookups, &unused);
+        if gpos.lookup_list.lookups.is_empty() && gpos.feature_list.feature_records.is_empty() {
+            *table = None;
+        }
+        Ok(())
+    }
+
+    /// Whether a lookup of this name only keeps language systems apart.
+    pub(crate) fn is_apart(&self, name: &str) -> bool {
+        self.apart.as_ref().is_some_and(|apart| name.starts_with(apart.as_str()))
     }
 
     /// Whether `language` is a tag that stands in for others.
@@ -84,14 +115,32 @@ impl Dialect {
         self.languages.contains_key(&language) || self.bases.contains(&language)
     }
 
-    /// Gives the lookups of each stand-in tag to its languages, beside those they have.
-    fn name_languages(&self, scripts: &mut ScriptList, features: &mut FeatureList, variations: Option<&mut FeatureVariations>) -> Result<(), String> {
-        if self.languages.is_empty() && self.bases.is_empty() {
-            return Ok(());
+    /// Gives the lookups of each stand-in tag to its languages, and those of each tag of [`Self::own`]
+    /// to its feature, beside those they have. Returns the lookups that kept language systems apart,
+    /// which no feature has any more.
+    fn name_languages(
+        &self,
+        scripts: &mut ScriptList,
+        features: &mut FeatureList,
+        variations: Option<&mut FeatureVariations>,
+    ) -> Result<BTreeSet<u16>, String> {
+        if self.languages.is_empty() && self.bases.is_empty() && self.own.is_empty() {
+            return Ok(BTreeSet::new());
         }
         let mut room = MAX_LISTED;
         let dflt = Tag::new(b"dflt");
         let before = std::mem::take(&mut features.feature_records);
+        let own = before.iter().filter(|record| self.own.contains_key(&record.feature_tag));
+        let apart: BTreeSet<u16> = own.flat_map(|record| record.feature.lookup_list_indices.iter().copied()).collect();
+        // Of each old feature, its lookups in the feature variation records that name it.
+        let mut varied: HashMap<u16, BTreeMap<usize, Vec<u16>>> = HashMap::new();
+        let mut conditions: Vec<&mut FeatureVariationRecord> = variations.into_iter().flat_map(|v| &mut v.feature_variation_records).collect();
+        for (n, record) in conditions.iter_mut().enumerate() {
+            let Some(table) = record.feature_table_substitution.as_mut() else { continue };
+            for old in std::mem::take(&mut table.substitutions) {
+                varied.entry(old.feature_index).or_default().insert(n, old.alternate_feature.lookup_list_indices.clone());
+            }
+        }
         let mut keys: BTreeMap<Key, Registered> = BTreeMap::new();
         for record in &scripts.script_records {
             let script = &record.script;
@@ -100,8 +149,14 @@ impl Dialect {
                 let required = Some(system.required_feature_index).filter(|i| *i != NO_FEATURE);
                 for (index, required) in required.map(|i| (i, true)).into_iter().chain(system.feature_indices.iter().map(|i| (*i, false))) {
                     let Some(feature) = before.get(usize::from(index)) else { continue };
-                    let found = Registered { lookups: feature.feature.lookup_list_indices.clone(), required, from: vec![index], added: false };
-                    match keys.entry((feature.feature_tag, language, record.script_tag)) {
+                    let (tag, lookups) = match self.own.get(&feature.feature_tag) {
+                        // A language system that no condition gives anything has only the lookups made here.
+                        Some(_) if !varied.contains_key(&index) => continue,
+                        Some(tag) => (*tag, Vec::new()),
+                        None => (feature.feature_tag, feature.feature.lookup_list_indices.clone()),
+                    };
+                    let found = Registered { lookups, required, from: vec![index], added: false };
+                    match keys.entry((tag, language, record.script_tag)) {
                         Entry::Vacant(entry) => {
                             entry.insert(found);
                         }
@@ -124,31 +179,55 @@ impl Dialect {
                 keys.entry((*feature, *language, *script)).or_default().add(base, &mut room)?;
             }
         }
+        for key in &self.required {
+            if let Some(found) = keys.get_mut(key) {
+                found.required = true;
+            }
+        }
         keys.values_mut().for_each(Registered::settle);
+        // All records of a feature have the same parameters.
+        let mut named: HashMap<Tag, &FeatureRecord> = HashMap::new();
+        for record in &before {
+            named.entry(record.feature_tag).or_insert(record);
+        }
 
-        // A record for each feature and list of lookups, numbered as the keys come to them.
-        let mut numbers: HashMap<(Tag, Vec<u16>), u16> = HashMap::new();
-        let mut made_from: Vec<BTreeSet<u16>> = Vec::new();
+        // A record for each feature and its lookups in every condition, numbered as the keys come to them.
+        let mut numbers: HashMap<(Tag, Vec<u16>, Conditional), u16> = HashMap::new();
         let mut systems: BTreeMap<Tag, BTreeMap<Tag, LangSys>> = BTreeMap::new();
         for ((tag, language, script), found) in keys {
-            let number = match numbers.get(&(tag, found.lookups.clone())).copied() {
+            let touched: BTreeSet<usize> = found.from.iter().filter_map(|old| varied.get(old)).flat_map(|at| at.keys().copied()).collect();
+            let mut conditional: Conditional = Vec::with_capacity(touched.len());
+            for n in touched {
+                let mut lists: Vec<&Vec<u16>> = Vec::with_capacity(found.from.len());
+                for old in &found.from {
+                    let there = varied.get(old).and_then(|at| at.get(&n));
+                    lists.extend(there.or_else(|| before.get(usize::from(*old)).map(|r| &r.feature.lookup_list_indices)));
+                }
+                let size = lists.iter().fold(lists.len(), |size, list| size.saturating_add(list.len()));
+                room = room.checked_sub(size).ok_or("its language systems share too many lookups")?;
+                conditional.push((n, union(lists.into_iter().flatten().filter(|lookup| !apart.contains(*lookup)))));
+            }
+            let content = (tag, found.lookups, conditional);
+            let number = match numbers.get(&content).copied() {
                 Some(number) => number,
                 None => {
                     let number = u16::try_from(features.feature_records.len()).ok().filter(|n| *n != NO_FEATURE);
                     let number = number.ok_or("its language systems have more than 65,535 features")?;
-                    let mut feature = Feature::new(None, found.lookups.clone());
-                    if let Some(old) = found.from.first().and_then(|i| before.get(usize::from(*i))) {
+                    let (_, lookups, conditional) = &content;
+                    let mut feature = Feature::new(None, lookups.clone());
+                    if let Some(old) = named.get(&tag) {
                         feature.feature_params = old.feature.feature_params.clone();
                     }
                     features.feature_records.push(FeatureRecord::new(tag, feature));
-                    made_from.push(BTreeSet::new());
-                    numbers.insert((tag, found.lookups), number);
+                    for (n, lookups) in conditional {
+                        if let Some(table) = conditions.get_mut(*n).and_then(|record| record.feature_table_substitution.as_mut()) {
+                            table.substitutions.push(FeatureTableSubstitutionRecord::new(number, Feature::new(None, lookups.clone())));
+                        }
+                    }
+                    numbers.insert(content, number);
                     number
                 }
             };
-            if let Some(from) = made_from.get_mut(usize::from(number)) {
-                from.extend(&found.from);
-            }
             let system: &mut LangSys = systems.entry(script).or_default().entry(language).or_default();
             if found.required {
                 system.required_feature_index = number;
@@ -170,21 +249,7 @@ impl Dialect {
                 ScriptRecord::new(tag, script)
             })
             .collect();
-
-        for record in variations.into_iter().flat_map(|v| &mut v.feature_variation_records) {
-            let Some(table) = record.feature_table_substitution.as_mut() else { continue };
-            let varied: HashMap<u16, Vec<u16>> =
-                table.substitutions.iter().map(|s| (s.feature_index, s.alternate_feature.lookup_list_indices.clone())).collect();
-            let lookups = |old: &u16| varied.get(old).or_else(|| before.get(usize::from(*old)).map(|r| &r.feature.lookup_list_indices));
-            table.substitutions = (0u16..)
-                .zip(&made_from)
-                .filter(|(_, from)| from.iter().any(|old| varied.contains_key(old)))
-                .map(|(number, from)| {
-                    FeatureTableSubstitutionRecord::new(number, Feature::new(None, union(from.iter().filter_map(lookups).flatten())))
-                })
-                .collect();
-        }
-        Ok(())
+        Ok(apart)
     }
 
     /// Makes extension lookups of the lookups with `useExtension` and of the in-line lookups they
