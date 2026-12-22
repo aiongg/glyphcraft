@@ -465,6 +465,11 @@ fn bad_glif_or_glyphs_text_fails_with_a_message_and_changes_nothing() {
         assert!(!err.to_string().is_empty());
         assert_eq!(snapshot(&s), before, "a failed paste changed the session: {err}");
     }
+    // Layers that each name another master: refused by a limit, not compared one with another without end.
+    let layers: Vec<String> = (0..2_000).map(|i| format!("{{layerId = x{i};}}")).collect();
+    let many = format!("{{glyphname = x; layers = ({});}}", layers.join(","));
+    let err = s.execute("edit.paste", &json!({"glyph": "C", "glyphs": many})).unwrap_err();
+    assert!(err.to_string().contains("masters"), "{err}");
     let err = s
         .execute("edit.paste", &json!({"glyph": "C", "glif": format!("<glyph name=\"x\" format=\"2\">{}</glyph>", " ".repeat(5 << 20))}))
         .unwrap_err();
