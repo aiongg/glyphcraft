@@ -697,7 +697,7 @@ pub fn poll_chooser(app: &mut GlyphCraftApp) {
 }
 
 /// An item of the actions menu: runs its query with the dialog's parameters and puts the `text` of the result out for
-/// the system clipboard → `{action, command, text, result}`.
+/// the system clipboard → `{action, command, text, result}`. The status line shows the result's first warning.
 pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
     let d = app.dialogs.open.as_ref().ok_or("no dialog is open")?;
     let action = *d.actions.iter().find(|a| a.id == id).ok_or_else(|| format!("the dialog has no action `{id}`"))?;
@@ -707,7 +707,10 @@ pub fn run_action(app: &mut GlyphCraftApp, id: &str) -> Result<Value, String> {
     let text = result.get("text").and_then(Value::as_str).map(str::to_string);
     if let Some(t) = &text {
         app.dialogs.clipboard = Some(t.clone());
-        app.status = format!("{}: copied", action.label);
+        app.status = match result.pointer("/warnings/0").and_then(Value::as_str) {
+            Some(warning) => format!("{}: copied; {warning}", action.label),
+            None => format!("{}: copied", action.label),
+        };
     }
     Ok(json!({"action": action.id, "command": action.command, "text": text, "result": result}))
 }

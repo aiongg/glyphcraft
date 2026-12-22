@@ -245,7 +245,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Filter Parameter",
             [],
             None,
-            "{translate?: {x, y}, scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default)} the Transformations settings as the value of a Filter custom parameter: no spaces, a semicolon after every item, settings at their neutral value left out, the origin always written → {text, parameter: \"Filter\"}",
+            "{translate?: {x, y}, scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default)} the Transformations settings as the value of a Filter custom parameter: no spaces, a semicolon after every item, settings at their neutral value left out, the origin always written. The export scales about x = 0 and scales the advance, while path.transformations scales about half the advance and keeps it: when every exported glyph needs the same correction (a horizontal scale: they all have one advance width), OffsetX, OffsetY and Width are written so that the export gives what path.transformations gives; otherwise the settings are written as they are and `warnings` says so → {text, parameter: \"Filter\", warnings: [text]}",
             always,
             copy_filter_parameter
         ),
@@ -254,7 +254,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy PreFilter Parameter",
             [],
             None,
-            "{translate?: {x, y}, scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default)} the same text as path.transformations.copyFilterParameter, for a PreFilter custom parameter → {text, parameter: \"PreFilter\"}",
+            "{translate?: {x, y}, scale?: {x: percent, y?: percent}, slant?: degrees, cursivy?: bool, origin?: \"capHeight\" | \"halfCapHeight\" | \"xHeight\" | \"halfXHeight\" | \"baseline\" (default)} the same text as path.transformations.copyFilterParameter, for a PreFilter custom parameter → {text, parameter: \"PreFilter\", warnings: [text]}",
             always,
             copy_prefilter_parameter
         ),
@@ -1922,19 +1922,74 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(result(&jobs, &origins))
 }
 
-fn copy_parameter(v: &Value, id: &'static str, parameter: &str) -> Result<Value> {
+const WIDTHS_DIFFER: &str = "the export scales each glyph about x = 0 and scales its advance; Transformations scales it about half the advance and keeps the advance. The exported glyphs have different advances, so no one offset makes the two agree: the export places the outlines elsewhere than Transformations does";
+const ORIGINS_DIFFER: &str = "Transformations uses the layer centre as the origin of ideographic glyphs, the export the metric height for every glyph, so the export places the outlines of some glyphs elsewhere than Transformations does";
+const ORDER_DIFFERS: &str = "the export slants before it scales, Transformations scales before it slants; with a different horizontal and vertical scale the export gives another slant, and another position, than Transformations does";
+
+/// The settings whose export string gives what `t` gives as parameters of `path.transformations`.
+///
+/// The two forms differ in the origin (x = 0 against half the advance, and for a CJK glyph the
+/// layer centre), in the advance (scaled against kept) and in the order of scale and slant. A
+/// filter parameter runs on every exported glyph, so one string can make up for the origin and
+/// the advance only when the correction is the same on each of their layers. When it is not, `t`
+/// comes back as it is, with the reason.
+fn matching_export(s: &Session, t: &Transformations) -> (Transformations, Option<&'static str>) {
+    let as_is = |why| (t.clone(), why);
+    let Origin::Metric(height) = t.origin else { return as_is(None) };
+    let (shown, exported) = (t.linear(), t.linear_export());
+    if shown.as_coeffs().iter().zip(exported.as_coeffs()).any(|(a, b)| (a - b).abs() > 1e-9) {
+        return as_is(Some(ORDER_DIFFERS));
+    }
+    if shown == Affine::IDENTITY {
+        return as_is(None);
+    }
+    let scales_advance = t.scale.0 != 100.0;
+    let Ok(font) = s.font() else { return as_is(scales_advance.then_some(WIDTHS_DIFFER)) };
+    let data = s.glyph_data().ok();
+    let (mut advance, mut offset): (Option<f64>, Option<Vec2>) = (None, None);
+    for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
+        let origin = origin_for(t.origin, font, data.as_deref(), &g.name);
+        for l in g.layers.iter().filter(|l| l.is_master_layer() || crate::export_steps::is_special(l)) {
+            if scales_advance && (*advance.get_or_insert(l.width) - l.width).abs() > 1e-6 {
+                return as_is(Some(WIDTHS_DIFFER));
+            }
+            if l.shapes.is_empty() && l.anchors.is_empty() {
+                continue;
+            }
+            let Some(master) = font.masters.iter().find(|m| m.id == l.master) else { continue };
+            let map = |origin, lin| about(origin_point(origin, None, font, master, l.width), lin).translation();
+            let d = map(origin, shown) - map(Origin::MetricLeft(height), exported);
+            if (*offset.get_or_insert(d) - d).hypot() > 1e-6 {
+                return as_is(Some(ORIGINS_DIFFER));
+            }
+        }
+    }
+    // Nothing drawn: there is no outline whose place could differ.
+    let Some(offset) = offset else { return as_is(None) };
+    let micro = |v: f64| (v * 1e6).round() / 1e6;
+    let mut out = t.clone();
+    out.translate = (micro(t.translate.0 + offset.x), micro(t.translate.1 + offset.y));
+    out.width = advance.map(|value| Shift { value, relative: false });
+    match out.check() {
+        Ok(()) => (out, None),
+        Err(_) => as_is(Some(WIDTHS_DIFFER)),
+    }
+}
+
+fn copy_parameter(s: &Session, v: &Value, id: &'static str, parameter: &str) -> Result<Value> {
     let p = Params::new(id, v)?;
-    let args = transformations_from_params(&p)?;
+    let (args, warning) = matching_export(s, &transformations_from_params(&p)?);
     let text = write_transformations(&args).map_err(|e| p.bad(e))?;
-    Ok(json!({"text": text, "parameter": parameter}))
+    let warnings: Vec<&str> = warning.into_iter().collect();
+    Ok(json!({"text": text, "parameter": parameter, "warnings": warnings}))
 }
 
-fn copy_filter_parameter(_: &mut Session, v: &Value) -> Result<Value> {
-    copy_parameter(v, "path.transformations.copyFilterParameter", "Filter")
+fn copy_filter_parameter(s: &mut Session, v: &Value) -> Result<Value> {
+    copy_parameter(s, v, "path.transformations.copyFilterParameter", "Filter")
 }
 
-fn copy_prefilter_parameter(_: &mut Session, v: &Value) -> Result<Value> {
-    copy_parameter(v, "path.transformations.copyPreFilterParameter", "PreFilter")
+fn copy_prefilter_parameter(s: &mut Session, v: &Value) -> Result<Value> {
+    copy_parameter(s, v, "path.transformations.copyPreFilterParameter", "PreFilter")
 }
 
 #[cfg(test)]
