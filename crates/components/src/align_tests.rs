@@ -190,6 +190,101 @@ fn exit_and_entry_anchors_connect_bases() {
     assert_eq!(l.width, 700.0, "the width ends at the last base's advance");
 }
 
+/// The first letter of a right-to-left ligature: 300 wide, outline 20–280, joined at its left edge.
+fn rtl_first() -> Glyph {
+    drawn("_part.first", 300.0, (20.0, 0.0, 280.0, 500.0), &[("#exit", 0.0, 40.0), ("top", 150.0, 700.0)])
+}
+
+/// The last letter: 200 wide, outline 15–190, joined at its right edge.
+fn rtl_last() -> Glyph {
+    drawn("_part.last", 200.0, (15.0, 0.0, 190.0, 500.0), &[("#entry", 200.0, 10.0)])
+}
+
+/// `f` with `layer` as the master layer of `glyph` is aligned as it stands.
+fn assert_settled(f: &Font, glyph: &str, layer: &Layer) {
+    let mut again = f.clone();
+    again.glyphs.get_mut(glyph).unwrap().layers[0] = layer.clone();
+    assert_eq!(align_layer(&again, glyph, M).unwrap(), None, "a second run changes nothing");
+}
+
+#[test]
+fn bases_joined_towards_the_left_start_at_the_origin() {
+    use crate::metrics::{DerivedMetrics, derived_metrics};
+    let f = font(vec![rtl_first(), rtl_last(), composite("lig", vec![part("_part.first"), part("_part.last")])]);
+    let l = aligned(&f, "lig");
+    assert_eq!(pos(&l, 0), (200.0, 0.0), "the first base makes room for the one joined to its left");
+    assert_eq!(pos(&l, 1), (0.0, 30.0), "#entry (200, 10) meets #exit (200, 40)");
+    assert_eq!(l.width, 500.0);
+    assert_eq!(derived_metrics(&f, "lig", M).unwrap(), Some(DerivedMetrics { width: 500.0, lsb: Some(15.0), rsb: Some(20.0) }));
+    assert_settled(&f, "lig", &l);
+}
+
+#[test]
+fn a_chain_towards_the_left_moves_with_its_marks_and_offsets() {
+    let middle = drawn("_part.middle", 200.0, (0.0, 0.0, 200.0, 500.0), &[("#entry", 200.0, 40.0), ("#exit", 10.0, 40.0), ("top", 100.0, 600.0)]);
+    let last = drawn("_part.end", 250.0, (0.0, 0.0, 250.0, 500.0), &[("#entry", 240.0, 40.0), ("top", 120.0, 650.0)]);
+    let off = with_info(part_at("acutecomb", 9.0, 9.0), ComponentInfo { alignment: Alignment::Disabled, ..Default::default() });
+    let mark = || part("acutecomb");
+    let mut lig = composite("lig", vec![part("_part.first"), mark(), part("_part.middle"), mark(), part("_part.end"), mark(), off]);
+    lig.info.metrics_keys.left = Some("=+20".into());
+    lig.info.metrics_keys.right = Some("=+30".into());
+    let f = font(vec![rtl_first(), middle, last, top_mark("acutecomb"), lig]);
+    let l = aligned(&f, "lig");
+    // The boxes: the end 20–270, the middle 250–450, the first 450–750.
+    assert_eq!([0, 2, 4].map(|i| pos(&l, i)), [(450.0, 0.0), (250.0, 0.0), (20.0, 0.0)]);
+    assert_eq!([1, 3, 5].map(|i| pos(&l, i)), [(600.0, 200.0), (350.0, 100.0), (140.0, 150.0)], "each mark sits on its own base");
+    assert_eq!(pos(&l, 6), (9.0, 9.0), "a mark that is not aligned stays");
+    assert_eq!(l.width, 780.0, "730 from the leftmost to the rightmost box, plus 20 and 30");
+    assert_settled(&f, "lig", &l);
+}
+
+#[test]
+fn flipped_bases_join_towards_the_left_inside_their_boxes() {
+    // Flipped, `#exit` at the left edge is `#entry` at the right one, and the other way round.
+    let turned_last = drawn("_part.lastflip", 200.0, (15.0, 0.0, 190.0, 500.0), &[("#exit", 0.0, 40.0)]);
+    let turned_first = drawn("_part.firstflip", 300.0, (20.0, 0.0, 280.0, 500.0), &[("#entry", 300.0, 10.0)]);
+    let f = font(vec![
+        rtl_first(),
+        rtl_last(),
+        turned_last,
+        turned_first,
+        composite("last", vec![part("_part.first"), scaled("_part.lastflip", 0.0, 0.0, -1.0, 1.0)]),
+        composite("first", vec![scaled("_part.firstflip", 0.0, 0.0, -1.0, 1.0), part("_part.last")]),
+    ]);
+    let l = aligned(&f, "last");
+    assert_eq!((pos(&l, 0), pos(&l, 1), l.width), ((200.0, 0.0), (200.0, 0.0), 500.0), "the flipped part fills 0–200");
+    assert_settled(&f, "last", &l);
+    let l = aligned(&f, "first");
+    assert_eq!((pos(&l, 0), pos(&l, 1), l.width), ((500.0, 0.0), (0.0, 0.0), 500.0), "the flipped part fills 200–500");
+    assert_settled(&f, "first", &l);
+}
+
+#[test]
+fn a_chain_towards_the_left_stays_between_the_bases_around_it() {
+    let f = font(vec![letter_a(), rtl_first(), rtl_last(), composite("mid", vec![part("A"), part("_part.first"), part("_part.last"), part("A")])]);
+    let l = aligned(&f, "mid");
+    assert_eq!([0, 1, 2, 3].map(|i| pos(&l, i).0), [0.0, 800.0, 600.0, 1100.0]);
+    assert_eq!(l.width, 1700.0);
+}
+
+#[test]
+fn a_base_joined_to_one_that_is_not_aligned_stays_joined() {
+    let off = with_info(part_at("_part.first", 50.0, 0.0), ComponentInfo { alignment: Alignment::Disabled, ..Default::default() });
+    let f = font(vec![rtl_first(), rtl_last(), composite("lig", vec![off, part("_part.last")])]);
+    let l = aligned(&f, "lig");
+    assert_eq!((pos(&l, 0), pos(&l, 1)), ((50.0, 0.0), (-150.0, 30.0)));
+    assert_eq!(l.width, 350.0, "the first base's box ends at 350");
+}
+
+#[test]
+fn a_joined_base_inside_the_box_before_it_does_not_narrow_the_composite() {
+    let stem = drawn("_part.stem", 120.0, (20.0, 0.0, 100.0, 500.0), &[("#exit", 40.0, 400.0)]);
+    let bar = drawn("_part.bar", 50.0, (0.0, 380.0, 50.0, 420.0), &[("#entry", 0.0, 400.0)]);
+    let f = font(vec![stem, bar, composite("barred", vec![part("_part.stem"), part("_part.bar")])]);
+    let l = aligned(&f, "barred");
+    assert_eq!((pos(&l, 1), l.width), ((40.0, 0.0), 120.0), "the bar's box 40–90 ends inside the stem's");
+}
+
 #[test]
 fn a_numbered_anchor_attribute_reaches_its_ligature_base() {
     let f_glyph = drawn("f", 300.0, (40.0, 0.0, 260.0, 700.0), &[("top", 150.0, 700.0)]);
