@@ -296,3 +296,4 @@ mod versions;
 mod vertical_metrics;
 mod view_export;
 mod woff2;
+mod woff_metadata;
