@@ -417,7 +417,7 @@ impl CommandSpec {
             id: self.id,
             label: self.label,
             menu: self.menu.to_vec(),
-            shortcut: self.shortcut.map(|text| crate::shortcuts::built_in(self.id, text, crate::shortcuts::Platform::here())),
+            shortcut: self.shortcut,
             params: self.params,
             query: !self.journal,
             targets: self.targets.to_vec(),
