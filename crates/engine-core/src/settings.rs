@@ -196,6 +196,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
     SettingDef { id: "editing.powerNudge", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "export.testInstallFromAutomation", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "export.ttfAutohintBinary", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "files.compressNativeAbove", kind: Kind::Number { min: 0.0, max: 536_870_912.0 }, default: DefaultValue::Number(0.0) },
     SettingDef { id: "sharing.enableExternalPreview", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -510,6 +511,13 @@ pub const SCREEN: &[ScreenDef] = &[
     screen("start.showAtLaunch", "Show Start Window on Startup", "Shows the Start Window at launch when no document is open.", "Startup", "other"),
     screen("editing.leverRatio", "Lever Ratio", "How much lever dragging slows the pointer; 1 switches it off.", "Editing", "other"),
     screen("editing.powerNudge", "Power Nudge", "Nudging a node adjusts the neighbouring handles with it.", "Editing", "other"),
+    screen(
+        "export.testInstallFromAutomation",
+        "Test Install from Automation",
+        "Lets a caller confined to automation folders install test fonts in your font folder.",
+        "Export",
+        "other",
+    ),
     screen(
         "export.ttfAutohintBinary",
         "Trusted ttfautohint Program",
