@@ -82,7 +82,7 @@ pub fn lower_after(code: &str, variable: bool, state: &mut FileState) -> Result<
     }
     let first_system = state.first_system.clone();
     let (text, map) = Lowering::new(code, variable, state).run()?;
-    match split_languages(&text, variable, first_system) {
+    match split_languages(&text, first_system) {
         Ok(None) => Ok((text, map)),
         Ok(Some((split, split_map))) => Ok((split, OffsetMap::compose(&map, &split_map))),
         Err(found) => Err(found.into_iter().map(|d| Diagnostic { span: map.source_range(d.span.clone()), ..d }).collect()),
@@ -1053,8 +1053,8 @@ struct LanguageSection<'t> {
     flags: Flags<'t>,
     /// The offset behind each statement of the section that sets the flags, and the flags.
     flag_changes: Vec<(usize, &'t str)>,
-    /// The `condition` statements in the section, and whether each is a bare `condition;`.
-    conditions: Vec<(Range<usize>, bool)>,
+    /// The `condition` statements in the section.
+    conditions: Vec<Range<usize>>,
 }
 
 /// The `lookupflag` statement without flags.
@@ -1063,31 +1063,18 @@ const NO_FLAGS: &str = "lookupflag 0;";
 /// (`fea_variable.rs`).
 const MAX_FLAG_CONDITIONS: usize = 4_096;
 
-/// The lookup flags in force in a feature block. A static font has the rules of a `condition`, and
-/// the flags set there, or not, by its location; what follows needs the statements of both cases. In
-/// a variable font the rules of a condition become a block of their own, which starts without flags
-/// and leaves none.
+/// The lookup flags in force in a feature block. A font has the rules of a `condition`, and the
+/// flags set there, or not, by its location; what follows needs the statements of both cases.
 #[derive(Clone, PartialEq, Eq)]
 struct Flags<'t> {
-    variable: bool,
     /// The last `lookupflag` statement outside conditions, then the last under each condition since,
     /// in order: (`condition` statement, `lookupflag` statement).
     set: Vec<(&'t str, &'t str)>,
 }
 
 impl<'t> Flags<'t> {
-    fn new(variable: bool) -> Self {
-        Self { variable, set: vec![(BARE_CONDITION, NO_FLAGS)] }
-    }
-
-    /// A `condition` statement.
-    fn enter(&mut self, condition: &'t str) {
-        if self.variable {
-            self.set.truncate(1);
-            if condition != BARE_CONDITION {
-                self.set.push((condition, NO_FLAGS));
-            }
-        }
+    fn new() -> Self {
+        Self { set: vec![(BARE_CONDITION, NO_FLAGS)] }
     }
 
     /// `statement` sets the flags under `condition`.
@@ -1110,10 +1097,9 @@ impl<'t> Flags<'t> {
 /// written once, and the repeats refer to it by name; so is a class definition, which holds from
 /// there to the end of the text. The rules of a repeat have the lookup flags they have for the first
 /// language. A feature block starts in `first_system`, or an earlier one the text declares before it.
-/// For the `variable` target the repeats leave out the rules of a
-/// `condition` in the section: those go to a feature variation, which has no language. `None` when
-/// the text has no such statement.
-fn split_languages(text: &str, variable: bool, mut first_system: Option<(String, String)>) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
+/// The rules of a `condition` in the section are repeated with the others. `None` when the text
+/// has no such statement.
+fn split_languages(text: &str, mut first_system: Option<(String, String)>) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
     let mut out = Out::new(text);
     let mut lexer = Lexer::new(text);
     // For each open brace: whether it opened a feature block.
@@ -1124,7 +1110,7 @@ fn split_languages(text: &str, variable: bool, mut first_system: Option<(String,
     let mut grown = text.len();
     let mut no_anonymous = false;
     let mut condition = BARE_CONDITION;
-    let mut flags = Flags::new(variable);
+    let mut flags = Flags::new();
     // The script and language in force in the feature block.
     let mut system = (String::new(), String::new());
     while let Some(tok) = lexer.next_significant() {
@@ -1147,7 +1133,7 @@ fn split_languages(text: &str, variable: bool, mut first_system: Option<(String,
                     return Err(vec![error(tok.range(), format!("blocks nest more than {MAX_NESTING_DEPTH} deep"))]);
                 }
                 if feature_pending {
-                    flags = Flags::new(variable);
+                    flags = Flags::new();
                     system = first_system.clone().unwrap_or_else(|| ("DFLT".to_string(), "dflt".to_string()));
                 }
                 stack.push(std::mem::take(&mut feature_pending));
@@ -1265,9 +1251,8 @@ fn split_languages(text: &str, variable: bool, mut first_system: Option<(String,
                     return Err(vec![error(tok.start..end, format!("a `condition` statement is longer than {MAX_CONDITION_BYTES} bytes"))]);
                 }
                 condition = if bare { BARE_CONDITION } else { text.get(tok.start..end).unwrap_or(BARE_CONDITION) };
-                flags.enter(condition);
                 if let Some(open) = section.as_mut() {
-                    open.conditions.push((tok.start..end, bare));
+                    open.conditions.push(tok.start..end);
                 }
             }
             "lookup" if in_feature => {
@@ -1420,26 +1405,8 @@ fn close_section(
 ) -> Result<(), Vec<Diagnostic>> {
     let rules = text.get(section.start..end).unwrap_or_default();
     let mut repeat = String::with_capacity(rules.len());
-    // What a repeat writes instead of a range of the section: that of `once`, and nothing for
-    // conditional rules that stand in a feature variation once already.
-    let mut instead = section.once;
-    if flags.variable && section.condition == BARE_CONDITION {
-        let mut open: Option<usize> = None;
-        for (range, bare) in &section.conditions {
-            match (open, *bare) {
-                (None, false) => open = Some(range.start),
-                (Some(from), true) => {
-                    instead.push((from..range.end, String::new()));
-                    open = None;
-                }
-                _ => {}
-            }
-        }
-        if let Some(from) = open {
-            instead.push((from..end, String::new()));
-        }
-        instead.sort_by_key(|(range, _)| range.start);
-    }
+    // What a repeat writes instead of a range of the section.
+    let instead = section.once;
     let mut copied = section.start;
     for (range, with) in &instead {
         // A lookup or class definition inside rules left out.
@@ -1448,7 +1415,7 @@ fn close_section(
         }
         repeat.push_str(text.get(copied..range.start).unwrap_or_default());
         repeat.push_str(with);
-        // The flags a lookup block sets hold behind it. Those of rules left out do not.
+        // The flags a lookup block sets hold behind it.
         let changes = section.flag_changes.partition_point(|(at, _)| *at <= range.end);
         if !with.is_empty()
             && let Some((_, statement)) = changes.checked_sub(1).and_then(|i| section.flag_changes.get(i)).filter(|(at, _)| *at > range.start)
@@ -1462,16 +1429,12 @@ fn close_section(
     // Each repeat starts under the condition the section started under; the last condition of the
     // section holds after it.
     let (reset, after) = match section.conditions.last() {
-        Some((last, _)) => (format!("\n{}", section.condition), format!("\n{}", text.get(last.clone()).unwrap_or(BARE_CONDITION))),
+        Some(last) => (format!("\n{}", section.condition), format!("\n{}", text.get(last.clone()).unwrap_or(BARE_CONDITION))),
         None => (String::new(), String::new()),
     };
     // The flags in force behind the `condition` statement of a repeat, and what sets those of the
     // section's start.
-    let unchanged = match (flags.variable && !section.conditions.is_empty(), section.condition == BARE_CONDITION) {
-        (false, _) => section.flags.set == flags.set,
-        (true, true) => section.flags.set.first() == flags.set.first(),
-        (true, false) => section.flags.set.last().is_none_or(|(_, statement)| *statement == NO_FLAGS),
-    };
+    let unchanged = section.flags.set == flags.set;
     let (reset, flags_again) = match section.flags.set.as_slice() {
         _ if unchanged => (reset, String::new()),
         [(_, statement)] => (reset, format!(" {statement}")),
