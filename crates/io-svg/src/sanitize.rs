@@ -24,7 +24,7 @@ const GEOMETRY_ELEMENTS: &[&str] =
 /// Elements left out without being reported: they never draw anything.
 const SILENT_ELEMENTS: &[&str] = &["title", "desc", "metadata"];
 /// Attributes kept on the elements above: geometry, placement, references and the conditions
-/// `switch` reads. `display` is kept so that hidden parts stay hidden.
+/// `switch` reads.
 const GEOMETRY_ATTRIBUTES: &[&str] = &[
     "id",
     "transform",
@@ -46,11 +46,13 @@ const GEOMETRY_ATTRIBUTES: &[&str] = &[
     "points",
     "d",
     "href",
-    "display",
     "systemLanguage",
     "requiredFeatures",
     "requiredExtensions",
 ];
+/// Properties kept, from the `style` attribute or else the attribute of their own, so that hidden
+/// parts stay hidden: drawing applications hide a layer with `style="display:none"`.
+const HIDING_PROPERTIES: &[&str] = &["display", "visibility"];
 /// The kept attributes whose numbers are counted and range-checked.
 const NUMERIC_ATTRIBUTES: &[&str] =
     &["transform", "x", "y", "width", "height", "viewBox", "rx", "ry", "cx", "cy", "r", "x1", "y1", "x2", "y2", "points", "d"];
@@ -223,7 +225,7 @@ fn survey<'a, 'input>(doc: &'a Document<'input>) -> Result<Survey<'a, 'input>, S
             for a in node.attributes() {
                 let n = a.name();
                 let silent = a.namespace().is_some() || SILENT_ATTRIBUTES.contains(&n) || n.starts_with("data-");
-                if !(silent || GEOMETRY_ATTRIBUTES.contains(&n)) {
+                if !(silent || GEOMETRY_ATTRIBUTES.contains(&n) || HIDING_PROPERTIES.contains(&n)) {
                     *s.dropped.attributes.entry(n.to_string()).or_insert(0) += 1;
                 }
             }
@@ -428,6 +430,7 @@ fn write_root(root: Node, view_box: Option<[f64; 4]>, kept: &HashSet<NodeId>, ou
             write_attribute(out, a.name(), a.value());
         }
     }
+    write_hiding(root, out);
     out.push('>');
     write_children(root, kept, out);
     out.push_str("</svg>");
@@ -456,6 +459,7 @@ fn write_element(node: Node, kept: &HashSet<NodeId>, out: &mut String) {
             write_attribute(out, a.name(), a.value());
         }
     }
+    write_hiding(node, out);
     if node.children().any(|c| kept.contains(&c.id())) {
         out.push('>');
         write_children(node, kept, out);
@@ -465,6 +469,23 @@ fn write_element(node: Node, kept: &HashSet<NodeId>, out: &mut String) {
     } else {
         out.push_str("/>");
     }
+}
+
+/// The [`HIDING_PROPERTIES`] of `node` as attributes.
+fn write_hiding(node: Node, out: &mut String) {
+    for name in HIDING_PROPERTIES {
+        if let Some(value) = style_property(node, name).or_else(|| node.attribute(*name)) {
+            write_attribute(out, name, value);
+        }
+    }
+}
+
+/// The value the `style` attribute of `node` gives `name`: its last declaration's, without
+/// `!important`.
+fn style_property<'a>(node: Node<'a, '_>, name: &str) -> Option<&'a str> {
+    let mut declarations = node.attribute("style")?.split(';').filter_map(|d| d.split_once(':'));
+    let (_, value) = declarations.rfind(|(property, _)| property.trim().eq_ignore_ascii_case(name))?;
+    Some(value.split('!').next().unwrap_or(value).trim())
 }
 
 fn write_attribute(out: &mut String, name: &str, value: &str) {

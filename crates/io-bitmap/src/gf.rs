@@ -14,7 +14,10 @@ use std::collections::HashMap;
 
 use crate::binary::{Cursor, Scale, code_name, set_bits};
 use crate::pk::tex_font;
-use crate::{Bitmap, BitmapError, BitmapGlyph, Import, MAX_BITMAP_SIDE, MAX_COORDINATE, MAX_FILE_BYTES, MAX_GLYPHS, PixelBudget, Result, Warnings};
+use crate::{
+    Bitmap, BitmapError, BitmapGlyph, Import, MAX_BITMAP_SIDE, MAX_COORDINATE, MAX_FILE_BYTES, MAX_GLYPHS, PixelBudget, Result, ScalableWidths,
+    Warnings,
+};
 
 pub(crate) const PRE: u8 = 247;
 pub(crate) const ID: u8 = 131;
@@ -115,13 +118,14 @@ pub fn read_gf(bytes: &[u8]) -> Result<Import> {
         }
     }
     let mut unlocated = 0usize;
+    let mut widths = ScalableWidths::default();
     for glyph in &mut glyphs {
         let residue = glyph.encoding.unwrap_or(0) % 256;
         match locators.get(&residue) {
             Some((dx, width)) => {
                 let advance = (*dx as f64 / crate::binary::SCALED_ONE).round();
                 glyph.advance = advance.clamp(-f64::from(MAX_COORDINATE), f64::from(MAX_COORDINATE)) as i32;
-                glyph.scalable_width = Some(Scale::thousandths(*width));
+                glyph.scalable_width = widths.take(i64::from(Scale::thousandths(*width)));
             }
             None => {
                 unlocated += 1;
@@ -132,6 +136,7 @@ pub fn read_gf(bytes: &[u8]) -> Result<Import> {
     if unlocated > 0 {
         warnings.push(format!("{unlocated} characters have no locator in the postamble; they advance by their bitmap's right edge"));
     }
+    widths.warn(&mut warnings);
     Ok(Import { font: tex_font(glyphs, &scale), warnings: warnings.finish() })
 }
 

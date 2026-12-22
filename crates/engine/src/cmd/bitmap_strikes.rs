@@ -637,7 +637,11 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out = Vec::with_capacity(chosen.len());
     for strike in &chosen {
         let file = to_bitmap_font(font, strike);
-        let mut file_warnings = Vec::new();
+        let mut file_warnings = match format {
+            Format::Pcf | Format::PcfGz => glyphcraft_io_bitmap::pcf_losses(&file),
+            Format::Pk => glyphcraft_io_bitmap::pk_losses(&file),
+            _ => Vec::new(),
+        };
         let bytes = match format {
             Format::Bdf => glyphcraft_io_bitmap::write_bdf(&file).map(String::into_bytes),
             Format::Pcf => glyphcraft_io_bitmap::write_pcf(&file, PcfLayout::default()),

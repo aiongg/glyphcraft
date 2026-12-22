@@ -14,7 +14,7 @@ use crate::bdf::{check_for_writing, glyph_extent};
 use crate::binary::{Cursor, Scale, code_name, set_bits};
 use crate::{
     Bitmap, BitmapError, BitmapFont, BitmapGlyph, Import, MAX_BITMAP_SIDE, MAX_CODE, MAX_COORDINATE, MAX_FILE_BYTES, MAX_GLYPHS, PixelBudget,
-    Property, PropertyValue, Result, Warnings,
+    Property, PropertyValue, Result, ScalableWidths, Warnings,
 };
 
 pub(crate) const PRE: u8 = 247;
@@ -48,6 +48,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
     let mut glyphs = Vec::new();
     let mut warnings = Warnings::default();
     let mut budget = PixelBudget::default();
+    let mut widths = ScalableWidths::default();
     let mut beyond_code = 0usize;
     loop {
         if c.at_end() {
@@ -60,7 +61,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
                 if glyphs.len() >= MAX_GLYPHS {
                     return Err(BitmapError::Limit { what: "glyphs", limit: MAX_GLYPHS });
                 }
-                let glyph = read_char(&mut c, flag, &mut budget)?;
+                let glyph = read_char(&mut c, flag, &mut budget, &mut widths)?;
                 if glyph.encoding.is_some_and(|code| code > MAX_CODE) {
                     beyond_code += 1;
                     continue;
@@ -80,6 +81,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
     if beyond_code > 0 {
         warnings.push(format!("{beyond_code} characters have a code above {MAX_CODE} and were left out"));
     }
+    widths.warn(&mut warnings);
     Ok(Import { font: tex_font(glyphs, &scale), warnings: warnings.finish() })
 }
 
@@ -115,7 +117,7 @@ struct Preamble {
     voff: i64,
 }
 
-fn read_char(c: &mut Cursor<'_>, flag: u8, budget: &mut PixelBudget) -> Result<BitmapGlyph> {
+fn read_char(c: &mut Cursor<'_>, flag: u8, budget: &mut PixelBudget, widths: &mut ScalableWidths) -> Result<BitmapGlyph> {
     let (pre, end) = match flag & 7 {
         0..=3 => {
             let length = (usize::from(flag & 3) << 8) | usize::from(c.u8()?);
@@ -180,7 +182,7 @@ fn read_char(c: &mut Cursor<'_>, flag: u8, budget: &mut PixelBudget) -> Result<B
         name,
         encoding: Some(pre.code),
         advance: advance as i32,
-        scalable_width: Some(Scale::thousandths(pre.tfm)),
+        scalable_width: widths.take(i64::from(Scale::thousandths(pre.tfm))),
         bitmap: Bitmap { width, height, left: left as i32, bottom: bottom as i32, depth: 1, data },
     })
 }
@@ -223,9 +225,21 @@ impl Nybbles<'_> {
         Ok(value)
     }
 
-    /// A packed number: a run count, or a repeat count for the current row.
+    /// A run count, or a repeat count for the current row.
     fn count(&mut self, dyn_f: u8) -> std::result::Result<Count, String> {
-        let i = self.nybble()?;
+        match self.nybble()? {
+            // The repeat count is a packed number itself, so it cannot start with 14 or 15.
+            14 => match self.nybble()? {
+                14 | 15 => Err("it has two repeat counts in a row".into()),
+                i => Ok(Count::Repeat(self.packed(i, dyn_f)?)),
+            },
+            15 => Ok(Count::Repeat(1)),
+            i => Ok(Count::Run(self.packed(i, dyn_f)?)),
+        }
+    }
+
+    /// The packed number whose first nybble, 0 to 13, is `i`.
+    fn packed(&mut self, i: u8, dyn_f: u8) -> std::result::Result<usize, String> {
         let two_nybble_max = 13u64.saturating_sub(u64::from(dyn_f)) * 16 + u64::from(dyn_f);
         let value = match i {
             0 => {
@@ -245,20 +259,10 @@ impl Nybbles<'_> {
                 }
                 (j + two_nybble_max).saturating_sub(15)
             }
-            14 => return Ok(Count::Repeat(self.plain_count(dyn_f)?)),
-            15 => return Ok(Count::Repeat(1)),
             i if i <= dyn_f => u64::from(i),
             i => (u64::from(i) - u64::from(dyn_f) - 1) * 16 + u64::from(self.nybble()?) + u64::from(dyn_f) + 1,
         };
-        usize::try_from(value).map(Count::Run).map_err(|_| "it has a run count beyond the address space".into())
-    }
-
-    /// A packed number that must be a count, not another repeat.
-    fn plain_count(&mut self, dyn_f: u8) -> std::result::Result<usize, String> {
-        match self.count(dyn_f)? {
-            Count::Run(n) => Ok(n),
-            Count::Repeat(_) => Err("it has two repeat counts in a row".into()),
-        }
+        usize::try_from(value).map_err(|_| "it has a run count beyond the address space".into())
     }
 }
 
@@ -604,6 +608,22 @@ mod tests {
         let mut bytes = vec![PRE, ID, 0];
         bytes.extend([0u8; 16]);
         assert!(read_pk(&bytes).is_err());
+    }
+
+    /// A long-form character whose raster is a megabyte of repeat commands. Reading a repeat count
+    /// recursed once per command and ran out of stack.
+    #[test]
+    fn pk_refuses_a_chain_of_repeat_counts() {
+        let raster = vec![0xeeu8; 1 << 20];
+        let mut bytes = preamble();
+        bytes.push(0xd7);
+        for v in [28 + raster.len() as i32, 1, 0, 0, 0, 2, 2, 0, 1] {
+            bytes.extend_from_slice(&v.to_be_bytes());
+        }
+        bytes.extend(&raster);
+        bytes.push(POST);
+        let err = read_pk(&bytes).unwrap_err().to_string();
+        assert!(err.contains("two repeat counts in a row"), "{err}");
     }
 
     #[test]
