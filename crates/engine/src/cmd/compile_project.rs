@@ -214,6 +214,10 @@ pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut 
         given.mac_script = None;
         given.mac_language = None;
     }
+    // A name-keyed font's Macintosh subtable takes the same ids.
+    if let Some(finish) = options.project.as_mut() {
+        (finish.mac_script, finish.mac_language) = (given.mac_script, given.mac_language);
+    }
     if options.subroutinize.is_none() {
         options.subroutinize = Some(prepared.subroutinize);
     }

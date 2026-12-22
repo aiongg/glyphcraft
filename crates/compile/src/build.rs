@@ -865,7 +865,8 @@ pub fn assemble(
     let stated_post = crate::export_params::post_type(&font.params, warnings);
     let post_format = match flavour {
         _ if web.no_post_names => 3,
-        Flavour::TrueType => options.post_format.or(stated_post).unwrap_or(2),
+        // A release project compile drops the glyph names.
+        Flavour::TrueType => options.post_format.or(stated_post).unwrap_or(if options.project.as_ref().is_some_and(|p| p.release) { 3 } else { 2 }),
         Flavour::Cff => stated_post.unwrap_or(if extra.cff2.is_some() { 2 } else { 3 }),
     };
     let mut post = if post_format == 3 {
