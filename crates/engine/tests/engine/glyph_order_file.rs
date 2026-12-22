@@ -270,10 +270,12 @@ fn renaming_in_a_source_rewrites_feature_code_that_compiles_to_the_same_gsub() {
 
     // What cannot be rewritten is listed with its entry.
     let mut g = source();
-    g.features = Arc::new(Features { features: vec![entry("kern", "pos A ${glyph:B:width};")], ..Features::default() });
+    g.features = Arc::new(Features { features: vec![entry("kern", "pos [A $[name == B]] ${B:width};")], ..Features::default() });
     let input = d.at("Token.glyphcraft");
     save(&g, &input, SaveFormat::Native).unwrap();
     let r = run(&mut s, "font.renameGlyphs", json!({"font": input, "renames": {"B": "Beta"}, "output": d.at("token-out.glyphcraft")}));
+    let (renamed, _) = open(&d.at("token-out.glyphcraft"), None).unwrap();
+    assert_eq!(renamed.features.features[0].code, "pos [A $[name == B]] ${Beta:width};");
     assert_eq!(r["stillUsed"], json!([{"name": "B", "place": "feature `kern`"}]), "{r}");
 }
 

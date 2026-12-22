@@ -344,7 +344,7 @@ label = "Update Glyph Info"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs: [names]}"
+params = "{glyphs: [names], updateFeatureCode?: bool}"
 area = "font-view"
 milestone = "M4"
 summary = "Batch command on the selected glyphs: re-derives each glyph's properties from the glyph database (built-in and custom), its name included. A legacy, production or alternative name (uni0416, ostroke) becomes the database nice name, and the Unicode values follow the name."
@@ -549,7 +549,7 @@ label = "Rename Glyph"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, newName: string, updateInfo?: bool, dryRun?: bool}"
+params = "{glyph: name, newName: string, updateInfo?: bool, updateFeatureCode?: bool, dryRun?: bool}"
 area = "font-view"
 milestone = "M4"
 summary = "Changes a glyph's name (click the name under a cell, in the Name column, or in the inspector). When the base name before the first dot changes, the database-derived properties (Unicode values, category and so on) are re-resolved; when only the dot suffix changes they are left alone. Fails if the new name is already taken."
@@ -558,10 +558,11 @@ status = "handbook"
 notes = "The tutorial adds that a Private Use Area value set on a glyph stays when the glyph is renamed to a name the database does not know. Documented, not yet observed. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): a dialog about the uses of renamed glyphs also appears after a rename in Edit View and through Find and Replace (4.0, build 3854). Forum answers of earlier versions say components follow and manual feature code does not (thread \"Changing glyph names and updating feature code\", forum.glyphsapp.com/t/15765)."
 guesses = [
   "When the base name changes, the Unicode values become the glyph data's for the new name whenever the data knows the name, directly or through the suffix, ligature or code-point rules, so renaming B to A.alt clears them; a name the data does not know keeps the stored values. Settled by observation (05 question 4).",
-  "Rename updates the font's references by name: components (also in backgrounds), corner, cap, segment and brush components, kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, metrics keys of the glyph and its layers, the links of global power guides, math variants and the CID map. Feature code, kerning contexts, other custom parameters, other hints and display strings are not rewritten; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
+  "Rename updates the font's references by name: components (also in backgrounds), corner, cap, segment and brush components, kerning pairs, UFO groups, the glyphOrder parameter of the font and its instances, metrics keys of the glyph and its layers, the links of global power guides, math variants and the CID map. Kerning contexts, other custom parameters, other hints and display strings are not rewritten, and feature code only with updateFeatureCode; the result lists where the old name is still used. From version 4 the reference asks in a dialog which uses of a renamed glyph to update (4.0 release notes, build 3854); what that dialog offers is not documented. Settled by observation (05 question 9).",
+  "Feature code follows a rename only when updateFeatureCode is given (off by default), and then in the entries written by hand, disabled ones included: glyph names and ranges, and the glyph of a `${glyph:…}` token. Comments, quoted text, predicate tokens and automatic entries stay. What the reference's dialog does to feature code, and whether it is on by default there, is not documented; settled by the rename in the observe list.",
   "A typed production, alternative or code-point name becomes the nice name (as for a new glyph), unless the font uses custom naming. Settled by observation.",
   "A name that breaks the naming rules is refused, as Find and Replace refuses one. Settled by observing whether the reference accepts an illegal name typed in Font View.",
-  "dryRun gives the reply of the real rename (the new name, the Unicode values, `updated` and `stillUsed`) and leaves the font and the undo history as they are, so a rename dialog can list the uses first; what the reference's dialog offers to choose from is not documented, so the command updates every use it can and does not take a subset.",
+  "dryRun gives the reply of the real rename (the new name, the Unicode values, `updated` and `stillUsed`) and leaves the font and the undo history as they are, so a rename dialog can list the uses first; what the reference's dialog offers to choose from is not documented, so the command updates every use it can and takes no subset but feature code or not.",
   "When a locked glyph uses the renamed glyph as a component, the rename is refused, because a locked glyph refuses changes to its layers. Settled by observation.",
 ]
 observe = [
@@ -945,7 +946,7 @@ label = "Find and Replace…"
 menu = ["Edit", "Find"]
 shortcut = "Cmd+Shift+F"
 kind = "engine"
-params = "{glyphs: [names], find: string, replace: string, matchCase?: bool, regex?: bool}"
+params = "{glyphs: [names], find: string, replace: string, matchCase?: bool, regex?: bool, updateFeatureCode?: bool}"
 area = "font-view"
 milestone = "M4"
 summary = "Renames the selected glyphs by replacing every occurrence of the Find text in their names with the Replace text. An empty Find appends the Replace text to each name; with Regex on, Find is a regular expression and Replace may use numbered group references such as \\1."
@@ -1817,6 +1818,7 @@ controls = [
   "Replace field",
   "Match Case checkbox",
   "Regex checkbox",
+  "Update Feature Code checkbox",
   "Replace button",
 ]
 area = "font-view"
