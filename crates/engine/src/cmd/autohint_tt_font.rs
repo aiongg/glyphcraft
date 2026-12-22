@@ -18,7 +18,7 @@
 //! A whole-file command as `super::file_io` describes: the input never changes and the output is
 //! written atomically; a refusal writes nothing.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use glyphcraft_compile::outline::Prepared;
 use glyphcraft_compile::tt_hints::{autohint_outlines, restricted};
@@ -31,6 +31,7 @@ use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, OutputRequest};
+use super::glyph_selector::{Lists, Roster, Rules};
 use super::tables_file::{load, write_font};
 use super::*;
 use crate::EngineError;
@@ -50,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint TrueType Font File",
             [],
             None,
-            "{font: path, face?: number|name, glyphs?: [names] (default: every glyph), excludeGlyphs?: [names], options?: string (TTFAutohint options as long command-line options), controlInstructions?: string (control instructions; point numbers are the font's own), zones?: [{name?, position, size}] (the TT zones, in font units, size above 0 for a top zone and below 0 for a bottom one; a zone named xHeight scales the others; default: measured on the font's letters), stems?: [{name?, width}] (the standard widths of horizontal stems; default: measured), dryRun?: bool (hint and report without writing), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font and writes the font with new glyph programs, cvt, fpgm, prep, gasp and maxp limits (default output: FONT.autohinted.EXT). Points keep their places and numbers, hdmx, LTSH and VDMX are removed, and the other tables keep their bytes, except name when the options ask for version information or a family suffix. Existing hints are replaced; a glyph that is not selected keeps its program unless it needs the font programs the run replaces. Composites keep their components unless the options hold --composites; --dehint removes the hints instead. A variable font is refused, and a font whose fsType has bit 1 set needs --ignore-restrictions → {output, written, hinted: [{glyph, instructions: bytes}], skipped: [{glyph, reason}], ignoredOptions: [names], zones: [{name, position, size}] (the font's own, without those of other scripts), warnings, bytesBefore, bytesAfter (of the glyf table)}",
+            "{font: path, face?: number|name, glyphs?: selector (default: every glyph), excludeGlyphs?: selector, options?: string (TTFAutohint options as long command-line options), controlInstructions?: string (control instructions; point numbers are the font's own), zones?: [{name?, position, size}] (the TT zones, in font units, size above 0 for a top zone and below 0 for a bottom one; a zone named xHeight scales the others; default: measured on the font's letters), stems?: [{name?, width}] (the standard widths of horizontal stems; default: measured), dryRun?: bool (hint and report without writing), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font and writes the font with new glyph programs, cvt, fpgm, prep, gasp and maxp limits (default output: FONT.autohinted.EXT). Points keep their places and numbers, hdmx, LTSH and VDMX are removed, and the other tables keep their bytes, except name when the options ask for version information or a family suffix. Existing hints are replaced; a glyph that is not selected keeps its program unless it needs the font programs the run replaces. Composites keep their components unless the options hold --composites; --dehint removes the hints instead. A variable font is refused, and a font whose fsType has bit 1 set needs --ignore-restrictions → {output, written, hinted: [{glyph, instructions: bytes}], skipped: [{glyph, reason}], ignoredOptions: [names], zones: [{name, position, size}] (the font's own, without those of other scripts), warnings, bytesBefore, bytesAfter (of the glyf table)}",
             always,
             run_font
         )
@@ -82,7 +83,7 @@ fn run_font(_: &mut Session, v: &Value) -> Result<Value> {
 
     let mut source = read_source(&loaded.font, outlines.len())?;
     let names: Vec<String> = source.glyphs.iter().map(|g| g.name.clone()).collect();
-    let selected = selection(&p, &names)?;
+    let selected = selection(&p, &names, &loaded.font)?;
     let is_selected = |gid: usize| selected.get(gid).copied().unwrap_or(false);
     control
         .resolve_glyphs(&names.iter().map(String::as_str).collect::<Vec<_>>())
@@ -191,16 +192,12 @@ fn field(font: &SfntFont, table: Tag, name: &str) -> Option<f64> {
     }
 }
 
-/// Which glyphs `glyphs` and `excludeGlyphs` select, by glyph id. A name the font does not have
-/// is refused.
-fn selection(p: &Params<'_>, names: &[String]) -> Result<Vec<bool>> {
-    let index: HashMap<&str, usize> = names.iter().enumerate().map(|(gid, n)| (n.as_str(), gid)).collect();
-    let gids = |key: &str| -> Result<Option<HashSet<usize>>> {
-        let Some(list) = p.opt_strings(key)? else { return Ok(None) };
-        list.into_iter().map(|n| index.get(n).copied().ok_or_else(|| p.bad(format!("the font has no glyph `{n}`")))).collect::<Result<_>>().map(Some)
-    };
-    let (included, excluded) = (gids("glyphs")?, gids("excludeGlyphs")?.unwrap_or_default());
-    Ok((0..names.len()).map(|gid| included.as_ref().is_none_or(|s| s.contains(&gid)) && !excluded.contains(&gid)).collect())
+/// Which glyphs `glyphs` and `excludeGlyphs` select, by glyph id.
+fn selection(p: &Params<'_>, names: &[String], font: &SfntFont) -> Result<Vec<bool>> {
+    let lists = Lists::read(p)?;
+    let roster = Roster::of_sfnt(names.to_vec(), font, &lists.all())?;
+    let picked = lists.choose(p, &roster, Rules::REFUSE, |_| false)?;
+    Ok((0..names.len()).map(|gid| picked.as_ref().is_none_or(|picked| picked.glyphs.contains(&gid))).collect())
 }
 
 /// The names of `gids`, the first [`MAX_NAMED`] of them.

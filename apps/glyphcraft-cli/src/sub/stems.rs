@@ -33,7 +33,8 @@ const USAGE: &str = "\
 const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("zones", false, "report the tops and bottoms of glyphs and stems instead of stems").short('z'),
     OptSpec::switch("all-stems", false, "also count stems formed by curves").short('a'),
-    OptSpec::list("glyphs", "SELECTOR", "", "measure only these glyphs: names, indexes, /CIDs and A-B ranges").short('g'),
+    OptSpec::list("glyphs", "SELECTOR", "", "measure only these glyphs: names, glyph ids, /CID, U+XXXX, ranges (A-B, A..B), re:PATTERN, *")
+        .short('g'),
     OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to measure from FILE"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "measure every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to measure from FILE"),

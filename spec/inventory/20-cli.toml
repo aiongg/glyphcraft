@@ -218,9 +218,11 @@ status = "docs"
 id = "cli.global.glyphSelector"
 area = "cli-tools"
 milestone = "M1"
-summary = "Glyph lists share one grammar: comma-separated items, each a glyph name, a glyph index (plain integer or gidN), a CID (/N or cidN), a code point (U+XXXX), a range (A..Z between two glyphs by glyph order, N-M between two integers or two CIDs, U+XXXX-YYYY between code points), re:PATTERN for a regular expression matched against whole names, or '*'. --glyphs-file and --exclude-glyphs-file read the same items from a file, separated by commas or whitespace, with '#' comments. Exclusion is applied after inclusion and never removes .notdef."
+summary = "Glyph lists share one grammar: items separated by commas or white space, each a glyph name, a glyph index (plain integer or gidN), a CID (/N or cidN), a code point (U+XXXX), a range (A..Z between two glyphs by glyph order, N-M between two integers or two CIDs, U+XXXX-YYYY between code points; proof, autohint, stems, check and dehint on a source also read A-Z between two glyph names), re:PATTERN for a regular expression matched against whole names, or '*'. --glyphs-file and --exclude-glyphs-file read the same items from a file, separated by commas or whitespace, with '#' comments. An item that names a glyph the font lacks is refused; autohint, stems, check and dehint on a source warn and leave it out, and proof does with --error-log. Exclusion is applied after inclusion; where the list decides which glyphs a listing, a measurement or a converted or subset font has, .notdef stays."
 ref = "tx -g/-gx; otfautohint -g/--glyphs-file/-x; proofpdf -g/-gf; pyftsubset --glyphs/--gids/--unicodes; fontc --glyph-name-filter"
 status = "docs"
+notes = "P12.cli.10: one reader (engine cmd/glyph_selector.rs) for font.listGlyphs, font.reportMetrics, font.convert, font.merge, font.transform, font.proof, font.subset (excludeGlyphs), hints.remove, the outlines commands, the two autohinters on font files, source.diff, audit.run, and the CLI's autohint and stems. The name as written is tried before any other reading, so a glyph a-b is never a range. A CID in a font that is not CID-keyed is the glyph named cidNNNNN. A list holds at most 1,000,000 items of 1,024 bytes and 64 re: items, each pattern at most 1 MiB compiled. A comma or a space in a pattern is written \\x2c or \\x20. compile --glyphs, dump --glyphs and subset --glyphs take glyph names (dump and subset their own forms besides)."
+guesses = ["A range written backwards (Z..A, 9-3) is the same range; otfautohint reads one as empty.", "re: items and ranges of code points or CIDs that match nothing are not unknown items: they pick no glyph and draw no message."]
 
 [[behavior]]
 id = "cli.global.locationSyntax"
@@ -1021,7 +1023,7 @@ usage = "glyphcraft-cli subset FONT... [GLYPH...] [--unicodes LIST] [--text STRI
 options = [
   "FONT...: the font or source to subset; each argument right after it that ends in .ttf, .otf, .woff, .woff2, .ttc or .otc is another input, subset with the same options, up to --jobs at once (several inputs take --output-dir or no output option, and no --xml)",
   "GLYPH...: glyph names to keep; '*' keeps all glyphs",
-  "--glyphs LIST, --glyphs-file FILE: glyphs to keep, in the shared selector grammar",
+  "--glyphs LIST, --glyphs-file FILE: names of glyphs to keep, or * for every glyph",
   "--gids LIST, --gids-file FILE: glyph indices and ranges to keep (10-12,14)",
   "--unicodes LIST, --unicodes-file FILE: code points and ranges in hex, with or without U+; '*' keeps every mapped character",
   "--text STRING, --text-file FILE: keep the characters of this UTF-8 text; line breaks in the file are not added",
@@ -1501,7 +1503,7 @@ id = "outlines"
 usage = "glyphcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]\n  glyphcraft-cli outlines --fix INPUT... [check outlines options]"
 options = [
   "ACTION: remove-overlaps | direction | extremes | round | to-quadratic | to-cubic | componentize | decompose",
-  "--glyphs SELECTOR, --exclude-glyphs SELECTOR, --glyphs-file FILE: limit any action to some glyphs",
+  "--glyphs SELECTOR, --glyphs-file FILE, --exclude-glyphs SELECTOR, --exclude-glyphs-file FILE: limit any action to some glyphs",
   "--layer NAME|default|processed, --write-layer NAME: UFO layer to read and to write",
   "--fix: with no action, run `check outlines --fix` on the inputs (every repair of the outline audit in one pass); the options of check outlines apply",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
@@ -3065,7 +3067,7 @@ label = "Remove Overlaps (Whole Font)"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Applies the geometry of path.removeOverlap to every selected glyph of a source or binary font, decomposing composites with overlapping components first, and for a binary font rewrites only the outline table and its dependants. Returns the glyphs changed and the glyphs that failed."
@@ -3079,7 +3081,7 @@ label = "Correct Contour Direction (Whole Font)"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], flavour?: \"postscript\" | \"truetype\" | \"reverse\" (default the input's convention: truetype for a TrueType font, postscript for a CFF font or a source), ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, flavour?: \"postscript\" | \"truetype\" | \"reverse\" (default the input's convention: truetype for a TrueType font, postscript for a CFF font or a source), ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Applies path.correctPathDirection to every selected glyph of a source or binary font for the chosen winding convention, or reverses all contours, and returns the glyphs changed."
@@ -3094,7 +3096,7 @@ label = "Add Extremes (Whole Font)"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], minSegment?: units (skip an extreme closer than this to a point; 0: add every extreme; absent: the rule of path.addExtremes), layer?: string, ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, minSegment?: units (skip an extreme closer than this to a point; 0: add every extreme; absent: the rule of path.addExtremes), layer?: string, ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Applies path.addExtremes to every selected glyph of a source or binary font and returns the number of points added per glyph."
@@ -3109,7 +3111,7 @@ label = "Round Coordinates (Whole Font)"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], grid?: units (default 1, at most 1000), tolerance?: units (round only values this close to the grid), layer?: string, ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, grid?: units (default 1, at most 1000), tolerance?: units (round only values this close to the grid), layer?: string, ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Rounds point coordinates, component offsets, anchors and advances of every selected glyph to the grid and returns the number of values changed."
@@ -3124,7 +3126,7 @@ label = "Convert Curve Type"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{inputs: [path], to: \"quadratic\"|\"cubic\", maxError?: number, mixed?: bool, allCubic?: bool, interpolatable?: bool, keepDirection?: bool, layer?: string, glyphs?: selector, output?: path, outputDir?: path, inPlace?: bool, input: path, face?: int, excludeGlyphs?: [names], ignoreErrors?: bool, noClobber?: bool}"
+params = "{inputs: [path], to: \"quadratic\"|\"cubic\", maxError?: number, mixed?: bool, allCubic?: bool, interpolatable?: bool, keepDirection?: bool, layer?: string, glyphs?: selector, output?: path, outputDir?: path, inPlace?: bool, input: path, face?: int, excludeGlyphs?: selector, ignoreErrors?: bool, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Converts the curves of sources or fonts between cubic Béziers and quadratic splines within an error bound given as a fraction of the em. With interpolatable set, the masters of the input are converted together so that corresponding segments get the same point structure, and a glyph whose masters do not match is an error. Returns per input the glyphs changed, the curves converted, the error bound in font units, and alreadyConverted for a UFO that was only copied because its lib says it was converted before."
@@ -3139,7 +3141,7 @@ label = "Componentize Glyphs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{font: path, reference?: path, goadb?: path, detect?: bool, allowTransforms?: bool, glyphs?: selector, output?: path, inPlace?: bool, face?: int, excludeGlyphs?: [names], outputDir?: path, noClobber?: bool}"
+params = "{font: path, reference?: path, goadb?: path, detect?: bool, allowTransforms?: bool, glyphs?: selector, output?: path, inPlace?: bool, face?: int, excludeGlyphs?: selector, outputDir?: path, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Rebuilds TrueType glyphs as composites, using the component structure of a reference source when the point data matches, or by detecting glyphs whose outline is made of other glyphs' outlines. Returns the glyphs componentized and the glyphs skipped with the reason."
@@ -3154,7 +3156,7 @@ label = "Decompose Components (Whole Font)"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{inputs: [path] | input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], nestedOnly?: bool, transformedOnly?: bool, layer?: string, ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{inputs: [path] | input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, nestedOnly?: bool, transformedOnly?: bool, layer?: string, ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "cli-tools"
 milestone = "M12"
 summary = "Applies glyph.decomposeGlyph to every selected composite of sources or binary fonts, optionally only to nested or transformed components, dropping the instructions of decomposed TrueType glyphs. Returns the glyphs decomposed."

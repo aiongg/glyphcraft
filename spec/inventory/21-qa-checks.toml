@@ -4665,11 +4665,11 @@ guesses = ["Only the layer checks are cached: several glyph checks read glyphs n
 id = "audit.glyphSelectionSyntax"
 area = "qa"
 milestone = "M12"
-summary = "Wherever a glyph list is accepted on the command line, entries may be glyph names, glyph indexes, ranges written first-last, and CID values written with a leading slash; separators are commas or any white space, and a list may be read from a file. Entries that match no glyph draw a warning and are skipped."
+summary = "Wherever a glyph list is accepted on the command line, entries may be glyph names, glyph indexes, ranges written first-last, CID values written with a leading slash, and the other items of the shared grammar (cli.global.glyphSelector); separators are commas or any white space, and a list may be read from a file, where # starts a comment. Entries that match no glyph draw a warning and are skipped."
 ref = "AFDKO checkoutlinesufo -g, -f"
 status = "docs"
-notes = "Built in M12.44 for audit.run (`glyphs`, `glyphFile`) and the shortcuts. Unmatched entries come back in the result's `warnings`."
-guesses = ["A piece that is a glyph name is read as a name even when it holds a hyphen, and `/N` names the glyph `cidNNNNN` (five digits) before glyph index N; a CID-keyed source in the reference tool would settle it."]
+notes = "Built in M12.44 for audit.run (`glyphs`, `glyphFile`) and the shortcuts. Unmatched entries come back in the result's `warnings`; a pattern or code point that cannot be read is an error. P12.cli.10: read by the shared reader."
+guesses = ["A piece that is a glyph name is read as a name even when it holds a hyphen, and `/N` is CID N of a CID-keyed source, else the glyph `cidNNNNN` (five digits), else glyph index N; a CID-keyed source in the reference tool would settle it."]
 
 [[behavior]]
 id = "audit.overlapTestsDecomposedCopy"
