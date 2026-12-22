@@ -2750,7 +2750,8 @@ on, so the engine track, where oracles prove correctness, goes first.
     tests.
   - Corrected in testing: boolean results have no extra nodes, slivers or empty contours; feature code compiles as
     feaLib does; layers that differ only in anchors export as variable; Replace All works after Find All; an opened font
-    takes its English family name first; six commands have their own shortcuts on Linux and Windows.
+    takes its English family name first; an export or a save asks before it writes over a designspace's own UFOs that
+    another program changed.
 
 ## Milestones
 
