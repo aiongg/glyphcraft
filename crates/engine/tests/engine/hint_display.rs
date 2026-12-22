@@ -109,7 +109,11 @@ fn tt_display_items_pixel_cells_match_the_render_preview_raster() {
     let rows = px["coverage"].as_array().unwrap();
     assert_eq!(rows.len(), h);
     assert!(rows.iter().all(|row| row.as_array().unwrap().len() == w));
-    assert!(rows.iter().flat_map(|row| row.as_array().unwrap()).any(|c| c == 255), "the bars cover whole pixels");
+    // The bars are 80 units wide, less than a pixel at 12 ppem (83.3 units), and both instructions
+    // move points in y only, so no cell is fully covered; the first bar (x 1.2 to 2.16 pixels)
+    // covers four fifths of a column.
+    let max = rows.iter().flat_map(|row| row.as_array().unwrap()).map(|c| c.as_u64().unwrap()).max().unwrap();
+    assert!(max > 128 && max < 255, "{max}");
     let unit = px["unit"].as_f64().unwrap();
     assert_eq!(unit, 1000.0 / 12.0);
     assert_eq!(px["bounds"][3].as_f64().unwrap(), px["top"].as_f64().unwrap() * unit);
