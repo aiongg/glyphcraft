@@ -198,3 +198,91 @@ fn kerning_review_rows_show_the_spelling_of_a_pair_that_applies() {
     let out = query(&mut s, "kerning.reviewRows", json!({"text": "@T @o\n"}));
     assert_eq!(out["rows"][0]["value"], json!(-60.0), "{out}");
 }
+
+/// `session()` with top and bottom groups and, for the groups T and o, a different value in each
+/// direction. Right to left, the first side takes a left group and the second a right group.
+fn directions() -> Session {
+    let mut f = Font::new("Kern");
+    f.add_glyph("Tcaron", vec![], 600.0).unwrap();
+    f.add_glyph("oacute", vec![], 500.0).unwrap();
+    for (glyph, right, left, bottom, top) in [
+        ("T", Some("T"), None, Some("T"), None),
+        ("Tcaron", Some("T"), None, Some("T"), None),
+        ("o", Some("o"), Some("o"), None, Some("o")),
+        ("oacute", Some("o"), Some("o"), None, Some("o")),
+        ("V", None, Some("T"), None, None),
+    ] {
+        let mut g = f.glyph_mut(glyph).unwrap();
+        g.kern_groups.right = right.map(str::to_string);
+        g.kern_groups.left = left.map(str::to_string);
+        g.kern_groups.bottom = bottom.map(str::to_string);
+        g.kern_groups.top = top.map(str::to_string);
+    }
+    f.glyph_mut("oacute").unwrap().layers[0].info.vert_width = Some(700.0);
+    f.glyph_mut("oacute").unwrap().layers[0].info.vert_origin = Some(50.0);
+    let k = Arc::make_mut(&mut f.kerning);
+    k.ltr.set("m01", "@MMK_L_T", "@MMK_R_o", -60.0);
+    k.rtl.set("m01", "@MMK_R_T", "@MMK_L_o", -40.0);
+    k.vertical.set("m01", "@MMK_T_T", "@MMK_B_o", -30.0);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+#[test]
+fn the_review_queries_use_the_table_and_group_sides_of_their_direction() {
+    let mut s = directions();
+    for (direction, value, firsts) in [("ltr", -60.0, ["T", "Tcaron"]), ("rtl", -40.0, ["V", ""]), ("vertical", -30.0, ["T", "Tcaron"])] {
+        let preview = query(&mut s, "kerning.pairsPreview", json!({"direction": direction}));
+        assert_eq!((&preview["total"], &preview["rows"][0]["value"]), (&json!(1), &json!(value)), "{direction}");
+        assert_eq!(preview["rows"][0]["first"], firsts[0], "{direction}: drawn by the group on the facing side");
+        assert_eq!(preview.get("heights").is_some(), direction == "vertical");
+
+        let editor = query(&mut s, "kerning.groupsEditor", json!({"direction": direction, "pair": {"left": "@T", "right": "@o"}}));
+        let rows = editor["combinations"]["rows"].as_array().unwrap();
+        let lefts: Vec<&str> = firsts.into_iter().filter(|g| !g.is_empty()).collect();
+        assert_eq!(rows.len(), lefts.len() * 2, "{direction}");
+        assert!(rows.iter().all(|r| r["value"] == json!(value)), "{direction}: {rows:?}");
+
+        let review = query(&mut s, "kerning.reviewRows", json!({"direction": direction, "text": "@T @o"}));
+        assert_eq!(review["rows"][0]["value"], json!(value), "{direction}");
+        let glyph = query(&mut s, "kerning.pairsPreview", json!({"direction": direction, "glyph": firsts[0]}));
+        assert_eq!(glyph["total"], 1, "{direction}");
+    }
+    let refused = s.query("kerning.reviewRows", &json!({"direction": "vertical", "text": "@T @o", "propose": true}));
+    assert!(refused.unwrap_err().to_string().contains("side by side"));
+    assert!(s.query("kerning.pairsPreview", &json!({"direction": "up"})).is_err());
+}
+
+#[test]
+fn a_bottom_or_top_group_is_stacked_by_its_vertical_advance() {
+    let mut s = directions();
+    let top = query(&mut s, "kerning.groupsEditor", json!({"direction": "vertical", "group": "o"}));
+    assert_eq!((&top["side"], &top["members"]), (&json!("top"), &json!(["o", "oacute"])));
+    let ascender = top["ascender"].as_f64().unwrap();
+    let descender = top["descender"].as_f64().unwrap();
+    let stacked = top["stacked"].as_array().unwrap();
+    assert_eq!((stacked[0]["offset"].as_f64(), stacked[0]["height"].as_f64()), (Some(-ascender), Some(ascender - descender)));
+    assert_eq!((stacked[1]["offset"].as_f64(), stacked[1]["height"].as_f64()), (Some(50.0 - ascender), Some(700.0)));
+
+    let bottom = query(&mut s, "kerning.groupsEditor", json!({"side": "bottom", "group": "T"}));
+    assert_eq!(bottom["members"], json!(["T", "Tcaron"]));
+    assert_eq!(bottom["stacked"][0]["offset"].as_f64(), Some(-descender), "the bottom of the advance on the line");
+}
+
+#[test]
+fn a_step_goes_to_the_next_member_of_the_facing_group_and_wraps() {
+    let mut s = directions();
+    let step = |s: &mut Session, p: Value| query(s, "kerning.nextGroupMember", p);
+    let next = step(&mut s, json!({"left": "T", "right": "oacute", "side": "right"}));
+    assert_eq!((&next["left"], &next["right"], &next["index"], &next["count"]), (&json!("T"), &json!("o"), &json!(0), &json!(2)));
+    let back = step(&mut s, json!({"left": "T", "right": "o", "side": "left", "step": "previous"}));
+    assert_eq!((&back["left"], &back["right"]), (&json!("Tcaron"), &json!("o")));
+    let alone = step(&mut s, json!({"left": "V", "right": "o", "side": "left", "direction": "rtl"}));
+    assert_eq!((&alone["left"], &alone["count"]), (&json!("V"), &json!(1)), "a group of one stays");
+    let top = step(&mut s, json!({"left": "T", "right": "o", "side": "right", "direction": "vertical"}));
+    assert_eq!((&top["right"], &top["group"]), (&json!("oacute"), &json!("o")));
+    for bad in [json!({"left": "V", "right": "o", "side": "left"}), json!({"left": "T", "right": "nope", "side": "left"})] {
+        assert!(s.query("kerning.nextGroupMember", &bad).is_err(), "{bad}");
+    }
+}

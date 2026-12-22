@@ -2159,11 +2159,14 @@ summary = "Loads a plain-text list with one pair or phrase per line (glyph names
 ref = "FontLab 7 manual › Pairs and Phrases panel (Importing lists)"
 status = "docs"
 origin = "fontlab"
-notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): it goes beyond the primary reference, like the secondary drawing aids the M3 pass moved (docs/plans/M5.md § 2). Built in M13.22 as a shell command; `text`, `reset` and `list` are our additions for agents and the section's Reset button. Without any of them the menu row and the panel's Choose… ask for the file (M5.55), and a request opens the panel. Documented, not yet observed. Sources: one pair per line, its two glyph names separated by a space; a phrase file is glyphtext, one phrase per line, with /name and \\uCODE inserts, and the two kinds share one file (FontLab VI help › Pairs and Phrases panel; FontLab VI release notes). FontLab 7 also reads the KPL:P and KPL:W lists, which start with a header line beginning with #, and marks the kerned pair in a longer text with | (FontLab 7 manual, release notes 6927). GlyphCraft does not read the | mark."
+notes = "Moved from M5 to M13 by the M5 plan, which the owner accepted (docs/plans/M5.md § 7 question 5): it goes beyond the primary reference, like the secondary drawing aids the M3 pass moved (docs/plans/M5.md § 2). Built in M13.22 as a shell command; `text`, `reset` and `list` are our additions for agents and the section's Reset button. Without any of them the menu row and the panel's Choose… ask for the file (M5.55), and a request opens the panel. Documented, not yet observed. Sources: one pair per line, its two glyph names separated by a space; a phrase file is glyphtext, one phrase per line, with /name and \\uCODE inserts, and the two kinds share one file (FontLab VI help › Pairs and Phrases panel; FontLab VI release notes). FontLab 7 also reads the KPL:P and KPL:W lists, which start with a header line beginning with #, and marks the kerned pair in a longer text with | (FontLab 7 manual, release notes 6927). The queries that read lists take both header formats, as the release notes of build 6927 show them, and Unicode glyph specifiers in pair sides; a `#KPL:W` row's mark is reported as `mark`. No documentation read shows how the | mark is written, so it is not read."
 guesses = [
   "Lines starting with # or %% are skipped, and the two characters \\n break a phrase into lines; the documentation does not describe comments or multi-line rows, and a sample list exported from the reference app would settle it.",
   "A word that is neither a glyph name nor an @group is read as characters, and a single character in a pair as the glyph that encodes it; loading a list of plain words in the reference app would settle it.",
   "The built-in lists are our own: about thirty Latin pairs and seven spacing strings.",
+  "A header line sets the form of the rows up to the next header.",
+  "In a `#KPL:W` row the first space of a line is the kerned pair's mark; a later space is the space glyph, except after a `/name`, which it ends. `//` is a slash.",
+  "`\\uXXXX` takes exactly four hex digits; anything else stays as written.",
 ]
 observe = [
   "FontLab: load a list with a line starting with #, one with %% and one holding \\n, and note the rows.",
@@ -2242,6 +2245,24 @@ guesses = [
 ]
 observe = [
   "FontLab: press the Auto button with three pairs selected and note whether the values are stored at once; undo once.",
+]
+
+[[command]]
+id = "kerning.nextGroupMember"
+label = "Next Kerning Group Member"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{left: name, right: name, side: "left" | "right", direction?: "ltr" | "rtl" | "vertical", step?: "next" | "previous"}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "The pair shown with one glyph replaced by the next or previous member of its kerning group on the side facing the pair, for any writing direction."
+ref = "FontLab 8 What's new › Metrics & kerning › Kerning (Representative glyphs)"
+status = "docs"
+origin = "fontlab"
+notes = "The query form of the step `kerning.stepGroupMember` takes in Edit View (`kerning.representativeGlyph`)."
+guesses = [
+  "Members are stepped in glyph order and wrap round from the last to the first.",
 ]
 
 [[behavior]]
@@ -6015,10 +6036,10 @@ label = "Kerning Pairs Preview Rows"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{master?: id, glyph?: name, order?: "first" | "second" | "value" | "stored", range?: {start?, count?}, select?: {left, right}, jump?: string, since?: [{left, right, value}]}'
+params = '{master?: id, direction?: "ltr" | "rtl" | "vertical", glyph?: name, order?: "first" | "second" | "value" | "stored", range?: {start?, count?}, select?: {left, right}, jump?: string, since?: [{left, right, value}]}'
 area = "spacing-kerning"
 milestone = "M13"
-summary = "The rows of the Kerning Pairs Preview for one master: each stored left-to-right pair with the glyphs it is drawn by, in the preview's order, a page at a time, with the selected row, the row a typed character jumps to and the values changed since the preview opened."
+summary = "The rows of the Kerning Pairs Preview for one master: each stored pair of a writing direction with the glyphs it is drawn by, in the preview's order, a page at a time, with the selected row, the row a typed character jumps to and the values changed since the preview opened."
 ref = "FontForge dialogs › The Kerning Pairs dialog"
 status = "docs"
 origin = "fontforge"
@@ -6034,7 +6055,7 @@ label = "Kerning Groups Editor Contents"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{side?: "left" | "right", group?: name, master?: id, pair?: {left, right}}'
+params = '{side?: "left" | "right" | "top" | "bottom", direction?: "ltr" | "rtl" | "vertical", group?: name, master?: id, pair?: {left, right}}'
 area = "spacing-kerning"
 milestone = "M13"
 summary = "What the Kerning Groups Editor shows: the groups of one side with member counts, the current group's members with their stacked-view offsets and the master's ascender and descender; for a pair with a group side, every glyph combination it covers with the value and stored pair that apply."
@@ -6043,7 +6064,8 @@ status = "docs"
 origin = "robofont"
 notes = "The query behind `dialog.kerningGroupsEditor` and the combinations list of `window.kerningPairsPreview`. The stacked offsets follow the editor row's guess."
 guesses = [
-  "Without `side`, a group that only the right side has is shown on the right; otherwise the left side.",
+  "Without `side`, the left or right side is shown (top or bottom in vertical), and the second of the two for a group that only it has.",
+  "The stacked view puts the tops of the members' vertical advances on the line for a top group, their bottoms for a bottom group.",
   "A pair covering more than 2500 combinations reports the count and lists none.",
 ]
 
@@ -6053,7 +6075,7 @@ label = "Pairs and Phrases Rows"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{master?: id, list?: "pairs" | "phrases", text?: string, path?: path, propose?: bool | object, rows?: [number]}'
+params = '{master?: id, direction?: "ltr" | "rtl" | "vertical", list?: "pairs" | "phrases", text?: string, path?: path, propose?: bool | object, rows?: [number]}'
 area = "spacing-kerning"
 milestone = "M13"
 summary = "The rows of a Pairs & Phrases work list with each pair row's sides and the value stored for exactly that pair, and with `propose` the auto-kerning proposal for the pair rows, computed without storing."
@@ -6063,6 +6085,7 @@ origin = "fontlab"
 notes = "The query behind `palette.pairsAndPhrases` and the review step of `kerning.autoKernPairList`. The work list is given as text or a file, else the built-in list; which list a window has loaded stays window state."
 guesses = [
   "A pair row's word that names no glyph but is one character stands for the glyph that encodes it, as stepping to the row puts it in the edit view.",
+  "The pair of a `#KPL:W` row is the one at its mark, so such a list shows values and takes a proposal like a list of pairs.",
   "A pair row whose words name nothing in the font carries the reason and is left out of a proposal.",
 ]
 
