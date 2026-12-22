@@ -371,7 +371,7 @@ fn write_all(p: &Params<'_>, input: &Path, req: &OutputRequest, plan: &Plan<'_>,
             return Err(p.bad(format!("two instances would both be written to {}", out.display())));
         }
         file_io::check_write(&out)?;
-        if req.no_clobber && out.exists() {
+        if req.no_clobber && glyphcraft_format::output::exists(&out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         staged.push(stage(&out, &bytes, staged.len())?);
