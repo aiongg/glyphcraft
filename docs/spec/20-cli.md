@@ -338,8 +338,9 @@ without instances builds its first master. `--instances=NAME,...` builds only th
 names; a value holding a regular expression character is an expression matched in full against each
 exported instance's name and its family and style name, as fontmake's `-i`.
 `--masters-as-instances` adds one font per master. An instance away from the masters is built from the
-font interpolated at it; one that cannot be interpolated is listed as skipped, and a source that
-builds nothing fails. `--output-layout by-format` writes into fontmake's folders: `master_ttf` or
+font interpolated at it. One whose glyphs have incompatible layers stops the build, naming the glyph;
+with `--skip-incompatible` it is listed as skipped, as is one that cannot be interpolated for another
+reason. A source that builds nothing fails. `--output-layout by-format` writes into fontmake's folders: `master_ttf` or
 `master_otf` for a font built from its first master, `instance_ttf` or `instance_otf` for instances
 and masters built as instances, `variable_ttf` or `variable_otf` for variable fonts. Overlapping contours are merged unless
 `--keep-overlaps` is given; a glyph whose overlaps cannot be removed keeps them, with a warning
