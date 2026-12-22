@@ -36,6 +36,7 @@
 //! | layers | the default layer's GLIF is the master layer; `public.background` holds the master layers' backgrounds, `<name>.background` those of the layers named `<name>`; other UFO layers' GLIFs are further layers named after their UFO layer. Writing names the UFO layers as glyphsLib 6.15.0 does (`builder/layers.py`, `builders.py`; Apache-2.0, see `NOTICE`) |
 //! | vertical metrics | the GLIF height and `public.verticalOrigin`, by glyphsLib's rules (`builder/glyph.py`) |
 //! | glyph, layer and shape data with no GLIF element (categories, metrics keys, hints, annotations, image crops, component placement, node and anchor user data…); layer ids, order and libs; glyph user data | glyphsLib's GLIF lib keys, `layerinfo.plist` lib keys and `lib.plist` keys ([`crate::glyphkeys`], [`crate::shapekeys`]) |
+//! | font, master, instance and glyph data none of these hold (settings, the parameter list as it stands, named metrics and stems, right-to-left, vertical and contextual kerning…) | GlyphCraft's own `com.glyphcraft.*` lib keys ([`crate::ownkeys`]) |
 //! | `data/`, `images/`, other files | [`Font::files`] |
 //!
 //! A UFO 1 is read as its UFO 2 form (the `ufo1` module converts its font information and lib)
@@ -60,6 +61,7 @@ use crate::glyphkeys;
 use crate::kerning;
 use crate::libkeys;
 use crate::names::{glyph_file_name, layer_dir_name};
+use crate::ownkeys::{self, Carried, Doc};
 use crate::shapekeys;
 use crate::ufo1;
 use crate::{Files, Result, UfoError, bad};
@@ -1138,6 +1140,14 @@ pub fn read(files: &Files) -> Result<Font> {
 
 /// [`read`], with warnings about what was read in a plainer form than the files allow.
 pub fn read_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
+    let (mut font, mut warnings) = read_plain(files)?;
+    let id = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+    warnings.extend(ownkeys::unstow(&mut font, Doc::Ufo(&id)));
+    Ok((font, warnings))
+}
+
+/// [`read_reporting`] with GlyphCraft's own lib keys ([`crate::ownkeys`]) left in the user data.
+pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
     // The master id glyphsLib keeps in the lib, else the reader's own.
     let lib = read_plist(files, LIB).ok().flatten().and_then(|d| match d.root {
         Value::Dict(d) => Some(d),
@@ -2098,8 +2108,11 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 /// [`info_losses`] for the writer `files` names (not a designspace: see
 /// [`crate::designspace::info_losses`]).
 pub fn info_losses_for(font: &Font, files: FilesFrom) -> Vec<String> {
-    let mut out = font_losses(font, files);
-    for i in font.instances.iter() {
+    let carried = ownkeys::carried(font, files);
+    let mut out = font_losses(font, files, carried);
+    // A UFO that is not the whole document leaves the instances to it.
+    let instances: &[glyphcraft_model::Instance] = if carried.instances { &[] } else { font.instances.as_slice() };
+    for i in instances {
         let fields = [
             ("id", i.id.is_some()),
             ("type", i.kind.is_some()),
@@ -2322,7 +2335,11 @@ fn unwritable_strings(font: &Font, designspace: bool) -> usize {
             n.text(m);
         }
     }
-    for f in font.kerning.ltr.0.iter().flat_map(|m| m.firsts.iter()) {
+    for s in font.features.prefixes.iter().chain(&font.features.classes) {
+        n.text(&s.notes);
+    }
+    let kerning = &font.kerning;
+    for f in kerning.ltr.0.iter().chain(&kerning.rtl.0).chain(&kerning.vertical.0).flat_map(|m| m.firsts.iter()) {
         n.text(&f.first);
         for (second, _) in &f.seconds {
             n.text(second);
@@ -2352,8 +2369,8 @@ fn unwritable_strings(font: &Font, designspace: bool) -> usize {
 }
 
 /// What the UFOs of `font` (the sources of a designspace, or one UFO) leave out of the font's and
-/// the masters' information, one line each.
-pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
+/// the masters' information, one line each. `carried` says what our own lib keys bring back.
+pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Carried) -> Vec<String> {
     // The layers and glyphs as the writer writes them.
     let original = font;
     let expanded = crate::colorglyphs::expand(font);
@@ -2365,7 +2382,9 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
         let font_info = Info { params: font.info.params.clone(), ..Default::default() };
         let own = Info { params: m.params.clone(), ..Default::default() };
         let name = if m.name.is_empty() { &m.id } else { &m.name };
-        for line in info_entries(font, m, &read).1.into_iter().chain(fontinfo::replaced(&font_info, &own, name)) {
+        // Of the guides no key of ours keeps what a guideline has no place for.
+        let lost = |l: &String| !carried.info || l.starts_with("guide ") || l.starts_with("a guide");
+        for line in info_entries(font, m, &read).1.into_iter().chain(fontinfo::replaced(&font_info, &own, name)).filter(lost) {
             let param = line.split(" (").next().unwrap_or(&line);
             if !out.iter().any(|l| l == &line || (line.contains("replaces it with") && l.split(" (").next() == Some(param))) {
                 out.push(line);
@@ -2390,16 +2409,18 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     out.extend(crate::colorkeys::losses(font));
     out.extend(crate::colorglyphs::losses(original));
     out.extend(shape_losses(font, designspace));
-    out.extend(crate::features::losses(&font.features));
-    out.extend(kerning::losses(font));
-    out.extend(libkeys::losses(font, designspace));
+    if !carried.features {
+        out.extend(crate::features::losses(&font.features));
+    }
+    out.extend(ownkeys::kerning_losses(font, designspace));
+    out.extend(libkeys::losses(font, designspace, carried));
     out.extend(glyphkeys::conflict_losses(font, &libkeys::default_id(font)));
     // Stems travel as unnamed stem snaps, the horizontal ones first.
     let named = font.stems.iter().filter(|d| !d.name.is_empty() || d.filter.is_some() || !d.extra.is_empty()).count();
-    if named > 0 {
+    if named > 0 && !carried.design {
         out.push(format!("the font's stem names and filters ({named})"));
     }
-    if !font.numbers.is_empty() {
+    if !font.numbers.is_empty() && !carried.design {
         out.push(format!("the font's numbers ({})", font.numbers.len()));
     }
     // A UFO has a key for the first metric of each standard kind; the overshoots of the others
@@ -2414,18 +2435,23 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
             !KIND_ORDER.contains(&d.kind.as_str()) || d.name.is_some() || d.filter.is_some() || !first
         })
         .count();
-    if other > 0 {
+    if other > 0 && !carried.design {
         out.push(format!("the font's metrics other than the first ascender, cap height, x-height, baseline, descender and italic angle without a name or filter ({other}); their overshoots come back as alignment zones"));
     }
     let italic = font.metrics.iter().position(|d| d.kind == metric::ITALIC_ANGLE);
     for m in font.masters.iter() {
         let name = if m.name.is_empty() { &m.id } else { &m.name };
-        if italic.and_then(|i| m.metric_values.get(i)).is_some_and(|v| v.over != 0.0) {
+        if !carried.design && italic.and_then(|i| m.metric_values.get(i)).is_some_and(|v| v.over != 0.0) {
             out.push(format!("master `{name}`: the italic angle's overshoot"));
         }
         // A master stored as a layer of another source's UFO has no font information of its own.
         if m.extra.get(Family::Designspace, "layer").is_some() {
-            let parts = [("guides", m.guides.len()), ("alignment zones other than overshoots", m.zones.len()), ("stems", m.stem_values.len())];
+            let parts = [
+                ("guides", m.guides.len()),
+                ("alignment zones other than overshoots", m.zones.len()),
+                ("stems", m.stem_values.len()),
+                ("numbers", m.number_values.len()),
+            ];
             for (what, n) in parts.into_iter().filter(|(_, n)| *n > 0) {
                 out.push(format!("master `{name}`: {what} ({n}), as a layer of another UFO"));
             }
@@ -2489,7 +2515,7 @@ pub fn kept_data_losses(font: &Font, ufo_kept: bool) -> Vec<String> {
 }
 
 /// The parts of a kept designspace document no model field holds: rules that are not alternate
-/// layers, localised instance names, variable fonts' axis subsets, and other top-level elements.
+/// layers, variable fonts' axis subsets, and other top-level elements.
 fn document_data(text: &str, rules_raised: bool) -> Vec<String> {
     const TYPED: [&str; 6] = ["axes", "sources", "instances", "variable-fonts", "lib", "rules"];
     let Ok(doc) = xml::parse(text) else { return Vec::new() };
@@ -2497,11 +2523,6 @@ fn document_data(text: &str, rules_raised: bool) -> Vec<String> {
     let mut out = Vec::new();
     if !rules_raised && root.child("rules").is_some_and(|r| r.elements().next().is_some()) {
         out.push("the designspace's rules, which are not alternate layers".to_string());
-    }
-    let localised =
-        root.child("instances").map(|i| i.elements().filter(|e| e.elements().any(|c| c.attr("xml:lang").is_some())).count()).unwrap_or_default();
-    if localised > 0 {
-        out.push(format!("localised instance names ({localised})"));
     }
     let subsets = root
         .child("variable-fonts")
@@ -3118,6 +3139,17 @@ pub(crate) fn read_from_ufo(master: &Master) -> bool {
 pub fn write_one(font: &Font, master_id: &str) -> Result<Files> {
     let master = font.master(master_id)?;
     let prefix = designspace_file(font, master).map(|f| format!("{f}/")).unwrap_or_default();
+    let font = &ownkeys::stow(font, Doc::Part(master_id));
+    let master = font.master(master_id)?;
+    write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix, designspace: false })
+}
+
+/// [`write_one`] for a UFO that is built from a source, as an instance's is, rather than kept as one:
+/// without GlyphCraft's own lib keys ([`crate::ownkeys`]).
+pub fn write_built(font: &Font, master_id: &str) -> Result<Files> {
+    let prefix = designspace_file(font, font.master(master_id)?).map(|f| format!("{f}/")).unwrap_or_default();
+    let font = &ownkeys::with_merged_kerning(font, master_id);
+    let master = font.master(master_id)?;
     write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix, designspace: false })
 }
 
@@ -3126,6 +3158,13 @@ pub fn write(font: &Font) -> Result<Files> {
     let [master] = font.masters.as_slice() else {
         return Err(UfoError::Unsupported(format!("a document with {} masters as a single UFO: save it as a designspace", font.masters.len())));
     };
+    write_plain(&ownkeys::stow(font, Doc::Ufo(&master.id)))
+}
+
+/// [`write`] without making GlyphCraft's own lib keys ([`crate::ownkeys`]): those of the user data
+/// are written as they are. For a document of one master.
+pub(crate) fn write_plain(font: &Font) -> Result<Files> {
+    let [master] = font.masters.as_slice() else { return Err(UfoError::Unsupported("a document without exactly one master".into())) };
     write_master(font, &Target { master, default: master, layer_masters: Vec::new(), prefix: String::new(), designspace: false })
 }
 
@@ -3673,7 +3712,7 @@ mod tests {
     }
 
     #[test]
-    fn parameters_that_come_back_otherwise_and_layerless_glyphs_are_reported() {
+    fn layerless_glyphs_are_reported_and_what_our_keys_hold_is_not() {
         let mut font = Font::new("Lost");
         let params = &mut Arc::make_mut(&mut font.info).params.0;
         params.push(Param::new("postscriptIsFixedPitch", Value::Number(Number::int(0))));
@@ -3685,33 +3724,10 @@ mod tests {
         d.filter = Some("case == 3".into());
         Arc::make_mut(&mut font.metrics).push(d);
         let losses = info_losses(&font);
-        for line in [
-            "parameter `postscriptIsFixedPitch` (comes back as `isFixedPitch`)",
-            "parameter `openTypeOS2Panose` (master `Regular` replaces it with `panose`, the same UFO key)",
-            "glyphs without layers, which a UFO has no file for (1)",
-            "the font's metrics other than the first ascender, cap height, x-height, baseline, descender and italic angle without a name or filter (1); their overshoots come back as alignment zones",
-        ] {
+        for line in ["glyphs without layers, which a UFO has no file for (1)"] {
             assert!(losses.iter().any(|l| l == line), "{line}: {losses:?}");
         }
-    }
-
-    #[test]
-    fn kerning_a_ufo_cannot_hold_is_reported() {
-        let mut font = Font::new("Lost");
-        let k = Arc::make_mut(&mut font.kerning);
-        k.rtl.set("m01", "A", "B", -10.0);
-        k.vertical.set("m01", "A", "B", -5.0);
-        k.context.push(glyphcraft_model::KernContext { context: "A | B".into(), values: vec![("m01".into(), 3.0)] });
-        font.glyph_mut("A").unwrap().kern_groups.top = Some("top".into());
-        let losses = info_losses(&font);
-        for line in [
-            "right-to-left kerning pairs (1)",
-            "vertical kerning pairs (1)",
-            "contextual kerning (1)",
-            "the glyphs' top and bottom kerning groups (1)",
-        ] {
-            assert!(losses.iter().any(|l| l == line), "{line}: {losses:?}");
-        }
+        assert_eq!(losses.len(), 1, "our own keys hold the rest: {losses:?}");
     }
 
     #[test]
@@ -3932,13 +3948,12 @@ mod tests {
         let b = back.default_master().unwrap();
         assert_eq!(b.metric_values, font.masters[0].metric_values, "each zone at a metric is its overshoot again");
         assert_eq!(b.zones, [AlignmentZone { pos: 400.0, size: -8.0 }], "a zone at no metric stays a zone");
-        assert_eq!(back.stems.iter().map(|d| (d.name.as_str(), d.horizontal)).collect::<Vec<_>>(), [("", true), ("", false)]);
-        assert_eq!(b.stem_values, [40.5, 80.0], "horizontal stems first");
+        assert_eq!(back.stems, font.stems, "the names and the order come back from our key");
+        assert_eq!(b.stem_values, [80.0, 40.5]);
         assert_eq!(b.guides, font.masters[0].guides);
         assert!(back.info.params.is_empty() && b.params.is_empty(), "nothing kept as written");
         assert_eq!(write(&back).unwrap(), files);
-        assert_eq!(info_losses(&font), ["the font's stem names and filters (1)"]);
-        assert!(info_losses(&back).is_empty());
+        assert!(info_losses(&font).is_empty() && info_losses(&back).is_empty());
 
         // Writing regenerates the arrays from the model.
         let mut edited = back.clone();

@@ -626,7 +626,10 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
         }
     };
     count(&font.extra);
-    font.metrics.iter().for_each(|m| count(&m.extra));
+    // A UFO keeps these with the metric (`com.glyphcraft.metrics`).
+    if !targets.contains(&Family::Ufo) {
+        font.metrics.iter().for_each(|m| count(&m.extra));
+    }
     font.masters.iter().for_each(|m| count(&m.extra));
     for g in font.glyphs.iter() {
         current.set(Some(&g.name));
