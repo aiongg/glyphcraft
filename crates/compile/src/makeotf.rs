@@ -1106,13 +1106,19 @@ impl Project {
     /// menu names, and the switches the compile reads from parameters. `font` is not changed.
     pub fn prepare(&self, font: &Font) -> Result<Prepared> {
         let s = &self.settings;
+        let mut font = font.clone();
+        // The reference reads the UFO's own underline position only.
+        if font.masters.iter().any(|m| m.user_data.get(crate::drawing::POST_UNDERLINE_POSITION).is_some()) {
+            for m in Arc::make_mut(&mut font.masters).iter_mut() {
+                m.user_data.0.entries.retain(|(key, _)| key.as_str() != crate::drawing::POST_UNDERLINE_POSITION);
+            }
+        }
         // The trademark notice gives the vendor id; it and the version are read before they are
         // left out.
-        let stated = font.default_target().ok().and_then(|target| crate::drawing::resolve(font, &target).ok());
+        let stated = font.default_target().ok().and_then(|target| crate::drawing::resolve(&font, &target).ok());
         let trademark = stated.as_ref().and_then(|resolved| property_text(resolved, "trademarks", &["trademark"]));
-        let version = cff_version(font);
-        let underline = stated.as_ref().map(|resolved| underline_defaults(font, resolved)).unwrap_or_default();
-        let mut font = font.clone();
+        let version = cff_version(&font);
+        let underline = stated.as_ref().map(|resolved| underline_defaults(&font, resolved)).unwrap_or_default();
         for (param, value) in underline {
             set_master_param(&mut font, param, value);
         }

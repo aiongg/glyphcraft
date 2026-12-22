@@ -13,6 +13,8 @@ use skrifa::{FontRef, MetadataProvider};
 
 use crate::outline::{Prepared, Settings, to_quadratic};
 
+mod ufo2ft;
+
 const HEAD_EPOCH_OFFSET: i64 = 2_082_844_800;
 
 fn path(closed: bool, nodes: Vec<Node>) -> Shape {

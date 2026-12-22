@@ -85,6 +85,8 @@ pub struct GlobalMetrics {
     pub strikeout_position: f64,
     pub underline_thickness: f64,
     pub underline_position: f64,
+    /// The position the `CFF ` Top DICT gives, where the source states another one for `post`.
+    pub cff_underline_position: f64,
     pub vhea_ascender: f64,
     pub vhea_descender: f64,
     pub vhea_line_gap: f64,
@@ -1289,7 +1291,8 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
     // The model means the `.glyphs` format's defaults here for every format: a UFO without the
     // keys reads as parameters with ufo2ft's (`crates/io-ufo/src/fontinfo.rs`).
     let underline_thickness = getf(&["underlineThickness"]).unwrap_or(50.0);
-    let underline_position = getf(&["underlinePosition"]).unwrap_or(-100.0);
+    let cff_underline_position = getf(&["underlinePosition"]).unwrap_or(-100.0);
+    let underline_position = getf(&[crate::drawing::POST_UNDERLINE_POSITION]).unwrap_or(cff_underline_position);
     let (vhea_ascender, vhea_descender, vhea_line_gap) = if ufo {
         (getf(&["vheaVertAscender"]).unwrap_or(0.0), getf(&["vheaVertDescender"]).unwrap_or(0.0), getf(&["vheaVertLineGap"]).unwrap_or(0.0))
     } else {
@@ -1330,6 +1333,7 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
         })),
         underline_thickness: r(underline_thickness),
         underline_position: r(underline_position),
+        cff_underline_position: r(cff_underline_position),
         vhea_ascender: r(vhea_ascender),
         vhea_descender: r(vhea_descender),
         vhea_line_gap: r(vhea_line_gap),

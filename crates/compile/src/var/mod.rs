@@ -60,6 +60,7 @@ pub use glyphcraft_geom::variation::{Region, RegionAxis};
 
 use crate::components_opt::SplitGlyphs;
 use crate::outline::Prepared;
+use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Compiled, Flavour, Options, ot_round};
 
 /// Most glyphs one composite reaches through its components when its intermediate sources are
@@ -617,7 +618,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     font.check()?;
     let flavour = if var.flavour == VarFlavour::Cff2 { Flavour::Cff } else { Flavour::TrueType };
     let mut notes: Vec<String> = Vec::new();
-    let font = setting_font(font, setting);
+    let filtered = crate::source_filters::apply(font, &mut notes)?;
+    let font = setting_font(&filtered, setting);
     let font: &Font = &font;
     let designspace = variable_designspace(font, setting)?;
     notes.extend(designspace.warnings().iter().cloned());
@@ -666,6 +668,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     }
 
     keep_uneven_corners(prepared, &origin.id, &glyph_sources, &mut options, &mut notes);
+    options.components.contour_orders = crate::source_filters::contour_orders(prepared, &origin.id)?;
     // Whether a mixed glyph can be split is known once every source is drawn (`split_sources`).
     let split_mixed = std::mem::take(&mut options.components.split_mixed) && flavour == Flavour::TrueType;
 
@@ -1316,6 +1319,7 @@ impl Outlines<'_> {
             self.sources.iter().map(|s| s.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect()).collect();
         let mut memo: Vec<HashMap<usize, Vec<BezPath>>> = vec![HashMap::new(); self.sources.len() + 1];
         let mut expansion = crate::Expansion::new(settings.max_expanded);
+        let filters = OutlineFilters::of(Some(self.prepared), self.origin, false);
         let origin_location = vec![0.0; self.designspace.axes().len()];
 
         // Decomposition shares one budget over the glyphs, so it runs first, in glyph order, up to
@@ -1397,6 +1401,7 @@ impl Outlines<'_> {
             if contours.len() != drawn.len() {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a source of the glyph could not be drawn".into() });
             }
+            filters.run(&g.name, &mut contours);
             if self.flavour == Flavour::Cff {
                 let points = ends.iter().map(|end| end.to_vec()).collect();
                 let origin_path = contours.first().map(|list| {
