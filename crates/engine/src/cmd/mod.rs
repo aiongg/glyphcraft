@@ -150,6 +150,7 @@ mod node;
 mod numbers;
 mod palette;
 mod palette_dark;
+mod paste_scale;
 mod path;
 mod pathops;
 pub mod preview;
