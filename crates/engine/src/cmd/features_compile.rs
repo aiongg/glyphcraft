@@ -39,6 +39,7 @@ use glyphcraft_compile::preview::{self, PreviewBuild, PreviewFont, PreviewKind};
 use glyphcraft_fea::{CompileRequest, Diagnostic, GlyphOrder, LayoutTable, MAX_DIAGNOSTICS, MAX_GLYPHS, Severity};
 use glyphcraft_features::edit::{self, Bodies, CompletionKind, CompletionNames, Definitions, Fix, MAX_FIXES};
 use glyphcraft_features::tokens;
+use glyphcraft_features::var_info::StaticLocation;
 use glyphcraft_features::{
     EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, MasterValues, SourceMap, Target, TargetValues, assemble,
 };
@@ -470,16 +471,25 @@ pub(crate) fn prepare(
         g.name.hash(&mut hasher);
         g.unicodes.hash(&mut hasher);
     }
+    // The code's variable values and condition sets are read at the master's location.
+    if let Some(at) = StaticLocation::of_target(values) {
+        at.hash(&mut hasher);
+    }
     let keyed = include_dir.is_none_or(|dir| hash_included_files(&files, dir, &mut hasher));
     // Zero marks a state that compiled nothing.
     let hash = hasher.finish().max(1);
     // The entries are virtual files the assembly includes; only other files count.
-    let includes = files.iter().any(|(_, text)| include_names(text).any(|name| files.get(name).is_none()));
+    let includes = includes_others(&files);
     let mut stored = DefaultHasher::new();
     for entry in features.prefixes.iter().chain(&features.classes).chain(&features.features) {
         entry.code.hash(&mut stored);
     }
     Ok(Prepared { map: assembly.map, files, hash, code_hash: stored.finish(), includes, keyed })
+}
+
+/// Whether the code includes files that are not in `files`.
+pub(super) fn includes_others(files: &glyphcraft_fea::VirtualFiles) -> bool {
+    files.iter().any(|(_, text)| include_names(text).any(|name| files.get(name).is_none()))
 }
 
 /// The hashes [`prepare`] gives for the document as it is now and `master`, the compiler's input and the stored code;
@@ -669,7 +679,9 @@ fn compile_state(
                             (Err(_), _) => {
                                 // The code on its own, for its diagnostics, as the build could not
                                 // give them; then Edit View's font without `GPOS`.
-                                let request = CompileRequest::new(&files, &order);
+                                let at = StaticLocation::of_target(&values);
+                                let mut request = CompileRequest::new(&files, &order);
+                                request.instance = at.as_ref().map(StaticLocation::instance);
                                 let (features, diagnostics): (_, Vec<EntryDiagnostic>) = match glyphcraft_fea::compile(&request) {
                                     Ok(compiled) => (compiled.features, compiled.warnings.into_iter().map(|d| map.map(d)).collect()),
                                     Err(found) => (Vec::new(), found.into_iter().map(|d| map.map(d)).collect()),

@@ -266,6 +266,8 @@ pos @Figure period' <12 0 24 0 (wght:700) 18 0 36 0 (wght:300 opsz:10) 6 0 12 0>
 | `$number`, `${glyph:prop}` | interpolated number | variable value over master locations |
 | `pos ... (axis:coord) value` | interpolated number | variable value |
 | `condition` | not reachable (inside `#ifdef`) | feature variation |
+| `(default axis=coord:value)` | interpolated number | variable value |
+| `variation` block | its rules, where its condition set holds | feature variation |
 | kern, mark, mkmk, curs | from interpolated kerning and anchors | variable values from all masters |
 
 - Alternate layers in variable fonts use the feature from the Feature for Feature Variations
@@ -708,14 +710,14 @@ specification v1.27.
 
 - [ ] `fea.var.location` — Location literal · fea-rs: yes
 - [ ] `fea.var.locationUnits` — Axis value units · fea-rs: partial
-- [ ] `fea.var.locationNudge` — Smallest step above or below · fea-rs: unknown
+- [ ] `fea.var.locationNudge` — Smallest step above or below · fea-rs: no
 - [ ] `fea.var.locationDef` — Named locations · fea-rs: no
 - [ ] `fea.var.scalar` — Variable single value · fea-rs: yes
 - [ ] `fea.var.valueRecordPerMetric` — Four-value record with variable members · fea-rs: yes
-- [ ] `fea.var.valueRecordPerLocation` — Whole records per location · fea-rs: unknown
+- [ ] `fea.var.valueRecordPerLocation` — Whole records per location · fea-rs: no
 - [ ] `fea.var.valueRecordDef` — Variable named value records · fea-rs: yes
 - [ ] `fea.var.anchorPerMetric` — Anchor with variable coordinates · fea-rs: yes
-- [ ] `fea.var.anchorPerLocation` — Anchor pairs per location · fea-rs: unknown
+- [ ] `fea.var.anchorPerLocation` — Anchor pairs per location · fea-rs: no
 - [ ] `fea.var.anchorDef` — Variable named anchors · fea-rs: yes
 - [ ] `fea.var.tableValues` — Variable table fields · fea-rs: partial
 - [ ] `fea.var.conditionset` — conditionset block · fea-rs: yes
@@ -738,6 +740,8 @@ specification v1.27.
 | `fea.gpos8.inlineMark` | no | a parse error; feaLib refuses it too |
 | `fea.var.locationUnits` | partial | the unit suffix is optional and described as experimental; how a value without unit is read is for the caller's variation info to decide |
 | `fea.var.locationDef` | no | keyword not present |
+| `fea.var.locationNudge` | no | a parse error |
+| `fea.var.valueRecordPerLocation`, `fea.var.anchorPerLocation` | no | a parse error |
 | `fea.var.tableValues` | partial | parsed; the validator rejects variable metrics in several table blocks as not yet supported |
 
 GlyphCraft compiles what the table lists from `fea.table.*` down to `fea.legacy.except`:
@@ -751,7 +755,7 @@ written by hand that way, which feaLib compiles to the same tables. A mark class
 defined inside the enclosing block, after its start, is not visible to that lookup. Measured against makeotf (the caret slope, `OS/2` and `except` statements) and
 feaLib (`MinMax` extents); `LigatureCaretByDev` and per-feature extents exist in neither.
 
-The two `fea.var.*` rows are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
+`fea.var.locationDef` and `fea.var.tableValues` are compiled the same way (H.fea.1): `lift.rs` reads the `locationDef`
 names and writes each `@name:` as its location, and takes the variable values of the table blocks
 out of the code; `var_values.rs` resolves them with the font's variation info. Fields of `hhea`,
 `vhea` and `OS/2` give their default to the table and their deltas to `MVAR`; ligature carets and
@@ -759,6 +763,17 @@ out of the code; `var_values.rs` resolves them with the font's variation info. F
 variation stores. The `vmtx` overrides (H4.fea.1) replace the glyph's vertical advance or origin
 in `vmtx`, `VORG`, the vertical phantom points and `VVAR` (`docs/spec/40-compile.md` § variable
 fonts). A static master or instance export reads each value at its own location.
+
+The rest of the standard variable syntax (P12.layout.1). `lift.rs` first rewrites the variable
+values outside table blocks: a record or anchor given per location becomes a variable value per
+component, and a nudged coordinate the normalised one it stands for. A static font of a design
+with axes gets each value's number at its own location instead, as the variable font interpolates
+and rounds it, so no device table or variation store is written. Its `conditionset` and
+`variation` blocks go through fea-rs with the design's axes, and `feature_variations.rs` then
+gives each feature the lookups of the first record whose conditions hold at the location and
+takes the feature variations out. `font.features.compile` and `font.features.check` read the code
+the same way at the master or instance they check. A font without axes refuses variable values
+and condition sets.
 
 Glyphs extensions fea-rs lacks, to be handled by GlyphCraft's lowering step or contributed
 upstream: `delete`, `standalone`, optional lookup end name, empty `lookupflag;`, `#ifdef`,

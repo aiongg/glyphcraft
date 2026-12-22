@@ -52,15 +52,18 @@
 //!   code's and the generated deltas.
 //! - Variable values in table blocks (H.fea.1, `var_values.rs`): `hhea`, `vhea` and `OS/2`
 //!   fields give their default in the values and their deltas in [`Compiled::metric_variations`];
-//!   ligature carets go into `GDEF`'s variation store and `BASE` coordinates into `BASE`'s. A
-//!   static font made at a location of the design ([`CompileRequest::instance`]) gets the values
-//!   there.
+//!   ligature carets go into `GDEF`'s variation store and `BASE` coordinates into `BASE`'s.
+//! - A static font made at a location of the design ([`CompileRequest::instance`]) gets what the
+//!   variable font has there: every variable value of the code, in table blocks and in rules, as
+//!   its number at the location (`lift.rs`), and the lookups of the `variation` blocks whose
+//!   conditions hold (`feature_variations.rs`). Without an instance or axes both are errors.
 #![forbid(unsafe_code)]
 
 mod base;
 mod check;
 mod debug;
 mod diagnostic;
+mod feature_variations;
 mod files;
 mod generated;
 mod glyphs;
@@ -73,6 +76,8 @@ mod resolve;
 mod rows_tests;
 mod run;
 mod split;
+#[cfg(test)]
+mod static_tests;
 mod var_values;
 mod variations;
 
@@ -103,8 +108,8 @@ pub struct CompileRequest<'a> {
     pub generated: Option<&'a GeneratedLookups>,
     /// Axes, master locations and number values of a variable font; `None` for a static font.
     pub variations: Option<&'a dyn FeaVariations>,
-    /// For a static font made at a location of a variable design: where, at which the variable
-    /// values of the code's table blocks are resolved. Not read when [`Self::variations`] is set.
+    /// For a static font made at a location of a variable design: where, at which the code's
+    /// variable values and condition sets are taken. Not read when [`Self::variations`] is set.
     pub instance: Option<Instance<'a>>,
     /// The first name id free in the font's `name` table: name ids of 256 and above that the
     /// code declares are moved up to start there. 256 moves nothing.
