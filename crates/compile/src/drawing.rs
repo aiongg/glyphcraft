@@ -333,7 +333,8 @@ impl Composer<'_, '_, '_> {
             if !within_limits(&p) {
                 return Err(format!("a component of `{}` puts points beyond ±{MAX_COORDINATE}", c.glyph));
             }
-            out.push(if c.is_reversed() { p.reverse_subpaths() } else { p });
+            // A mirrored component keeps the direction of its contours, as in `preflight::transformed`.
+            out.push(if (affine.determinant() < 0.0) != c.is_reversed() { p.reverse_subpaths() } else { p });
         }
         Ok(out)
     }
