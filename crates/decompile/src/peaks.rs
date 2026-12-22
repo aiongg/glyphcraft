@@ -15,7 +15,7 @@ const NEAR: i32 = 2;
 /// importer takes it back when the kerning stays feature code, which holds those values.
 pub(crate) const KERNING_BETWEEN: &str = "kerning that also changes between the masters was read at the masters only";
 
-/// Most regions gone through for the deltas one reader works out.
+/// Most regions gone through for the deltas one reader works out, as [`work`] counts them.
 const MAX_DELTA_WORK: usize = 1_000_000_000;
 
 /// The work left for the deltas of one reader. Any number of values may name one row of a store,
@@ -44,10 +44,17 @@ impl DeltaWork {
     }
 }
 
-/// How many regions [`between`] goes through for `index`.
+/// Axes of a region that count as one step of [`work`]: more than a font's designspace needs.
+const AXES_PER_STEP: usize = 16;
+
+/// How many regions a delta of `index` or [`between`] goes through. Every axis of a region is read,
+/// also those past the font's own, so a region with more than [`AXES_PER_STEP`] counts as several.
 pub(crate) fn work(store: &ItemVariationStore<'_>, index: DeltaSetIndex) -> usize {
     match store.item_variation_data().get(usize::from(index.outer)) {
-        Some(Ok(data)) => data.region_indexes().len(),
+        Some(Ok(data)) => {
+            let axes = store.variation_region_list().map_or(0, |list| usize::from(list.axis_count()));
+            data.region_indexes().len().saturating_mul(axes.div_ceil(AXES_PER_STEP).max(1))
+        }
         _ => 0,
     }
 }
@@ -83,4 +90,37 @@ pub(crate) fn between<'l>(
         }
     }
     out
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use skrifa::raw::{FontData, FontRead};
+
+    /// A store with one value, which changes by 10 in one region of `axes` axes that peaks at 1 on the first.
+    fn store(axes: u16) -> Vec<u8> {
+        let mut out: Vec<u8> = [1u16, 0, 22, 1, 0, 12].iter().flat_map(|w| w.to_be_bytes()).collect();
+        // One value, no wide deltas, region 0; its delta and a byte of padding.
+        out.extend([0, 1, 0, 0, 0, 1, 0, 0, 10, 0]);
+        out.extend([axes, 1].iter().flat_map(|w| w.to_be_bytes()));
+        out.extend([0u16, 0x4000, 0x4000].iter().flat_map(|w| w.to_be_bytes()));
+        out.resize(26 + 6 * usize::from(axes), 0);
+        out
+    }
+
+    #[test]
+    fn a_delta_costs_more_in_regions_of_many_axes() {
+        let index = DeltaSetIndex { outer: 0, inner: 0 };
+        let at = [F2Dot14::from_f32(0.5)];
+        for (axes, steps) in [(1, 1), (16, 1), (17, 2), (1_600, 100)] {
+            let bytes = store(axes);
+            let store = ItemVariationStore::read(FontData::new(&bytes)).unwrap();
+            assert_eq!(work(&store, index), steps, "{axes}");
+            let mut enough = DeltaWork { left: steps + 1, cut: false };
+            assert_eq!((enough.delta(&store, index, &at), enough.left, enough.cut), (Some(5.0), 0, false), "{axes}");
+            let mut short = DeltaWork { left: steps, cut: false };
+            assert_eq!((short.delta(&store, index, &at), short.cut), (None, true), "{axes}");
+        }
+    }
 }
