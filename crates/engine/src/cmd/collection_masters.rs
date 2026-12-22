@@ -128,13 +128,19 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
         if !numbers && !own.number_values.is_empty() {
             warnings.push(format!("the numbers of member {} are not kept: member {base_face} has others", m.face));
         }
-        let kerned = [&m.font.kerning.ltr, &m.font.kerning.rtl, &m.font.kerning.vertical].iter().any(|t| t.0.iter().any(|k| k.master == own.id));
-        if kerned && font.glyphs.iter().any(|g| m.font.glyph(&g.name).is_some_and(|o| o.kern_groups != g.kern_groups)) {
-            warnings.push(format!(
-                "the kerning groups of member {} differ from those of member {base_face}, which the document has: check the group kerning of master {name}",
+        let carried = super::kern_carry::kerning_for(&m.font, &own.id, &font.glyphs);
+        match &carried {
+            Some((_, false)) => {}
+            Some((_, true)) => warnings.push(format!(
+                "the kerning groups of member {} differ from those of member {base_face}, which the document has: master {name} has the kerning of the groups that differ as pairs of their glyphs",
                 m.face
-            ));
+            )),
+            None => warnings.push(format!(
+                "the kerning groups of member {} differ from those of member {base_face}, which the document has, and have too many glyphs to make pairs of: check the group kerning of master {name}",
+                m.face
+            )),
         }
+        let pairs = carried.as_ref().map_or(m.font.kerning.as_ref(), |(kerning, _)| kerning);
         let mut linked = own.clone();
         glyphcraft_model::guide_data::renumber_lines(&mut linked, |i| {
             let own = m.font.metrics.get(i)?;
@@ -156,9 +162,7 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
             layer.master = id.clone();
             font.glyph_mut(&g)?.layers.push(layer);
         }
-        for (table, from) in
-            [(&mut kerning.ltr, &m.font.kerning.ltr), (&mut kerning.rtl, &m.font.kerning.rtl), (&mut kerning.vertical, &m.font.kerning.vertical)]
-        {
+        for (table, from) in [(&mut kerning.ltr, &pairs.ltr), (&mut kerning.rtl, &pairs.rtl), (&mut kerning.vertical, &pairs.vertical)] {
             for k in from.0.iter().filter(|k| k.master == own.id) {
                 table.0.push(glyphcraft_model::MasterKerning { master: id.clone(), firsts: k.firsts.clone() });
             }

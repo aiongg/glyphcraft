@@ -122,6 +122,7 @@ pub mod instance_names;
 mod instance_preview;
 mod instances;
 mod interpolation;
+mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;
 mod kerning_context;
