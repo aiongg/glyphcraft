@@ -85,7 +85,7 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 
 `glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
 It answers `engine.execute`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
-`control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
+`events.subscribe`, `events.unsubscribe` ([pushed events](#pushed-events)), `control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
@@ -607,6 +607,21 @@ when the ring is read; `dialog` events stay the window's. MCP's `list_events` to
 
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.
+
+### Pushed events
+
+`glyphcraft-cli control` also pushes events, so a client need not poll `events.list`:
+
+| Method | Params | Result |
+|---|---|---|
+| `events.subscribe` | `{since?, kinds?}` | `{subscribed: true, last}`: from now on this connection gets a line for every new event. `kinds` (a list of at most 32 kind names) keeps only those kinds. With `since`, the events after it that the ring still holds follow the reply. A second subscribe replaces the first |
+| `events.unsubscribe` | | `{unsubscribed}`: false when the connection had not subscribed |
+
+After every request any connection makes, each subscriber gets the new events, oldest first, one line each:
+`{"event": {seq, kind, …}}`, with no `id`. Such a line can come between a request and its reply. A subscriber that
+lets more than 10,000 pushed lines wait unwritten gets `{"event": null, "dropped": true}` and no more events; it can
+subscribe again with `since` set to the last `seq` it read. Closing the connection ends the subscription. The window
+app does not push events yet.
 
 ## Planned, in the order the milestones need them
 
