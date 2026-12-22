@@ -307,6 +307,7 @@ pub fn open(path: &Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
 /// The format of the file a font was read from: the native one when `native` (a native file can
 /// hold a font read from another format or a compiled one), else the font's own source format.
 /// Refuses a file whose extension names another format than its content.
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<SourceFormat> {
     let format = if native { SourceFormat::Native } else { font.source.format };
     if let (Some(named), Some(read)) = (SaveFormat::of_path(path), SaveFormat::of_source(format))

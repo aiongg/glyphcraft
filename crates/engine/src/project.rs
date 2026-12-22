@@ -148,6 +148,7 @@ impl Session {
 
     /// Opens recovered work as a project with unsaved changes: `saved` is what its file holds, so it differs from `data`.
     /// `title` names a project that has no file.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn push_recovered_project(
         &mut self,
         data: ProjectData,

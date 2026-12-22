@@ -18,6 +18,7 @@ pub(super) struct MasterSet {
     pub font: Font,
     /// The id and name of each file's master in `font`, in the files' order: the file stem,
     /// numbered when two files share it.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub names: Vec<String>,
 }
 
