@@ -26,10 +26,12 @@ use crate::manifest::{Kind, Manifest};
 use crate::{Error, Result};
 
 /// The newest module ABI version this host implements; it runs modules of every version from 1 on.
-/// Version 2 adds script modules and changes nothing for the other kinds.
+/// Version 2 adds script and format modules and changes nothing for the other kinds.
 pub const ABI_VERSION: i32 = 2;
 /// The first ABI version with script modules.
 pub const SCRIPT_ABI_VERSION: i32 = 2;
+/// The first ABI version with format modules.
+pub const FORMAT_ABI_VERSION: i32 = 2;
 
 /// Fuel handed out per slice; between slices the native build checks the deadline.
 const FUEL_SLICE: u64 = 20_000_000;
@@ -79,7 +81,7 @@ impl Limits {
     pub fn for_kind(kind: Kind) -> Self {
         match kind {
             Kind::Reporter => Self { wall_time_ms: REPORTER_WALL_TIME_MS, ..Self::default() },
-            Kind::Filter | Kind::Check | Kind::Script => Self::default(),
+            Kind::Filter | Kind::Check | Kind::Script | Kind::Format => Self::default(),
         }
     }
 }
@@ -214,6 +216,9 @@ impl Plugin {
         if p.manifest.kind == Kind::Script && v < SCRIPT_ABI_VERSION {
             return Err(Error::Abi(format!("script modules need ABI version {SCRIPT_ABI_VERSION}; fc_abi_version returned {v}")));
         }
+        if p.manifest.kind == Kind::Format && v < FORMAT_ABI_VERSION {
+            return Err(Error::Abi(format!("format modules need ABI version {FORMAT_ABI_VERSION}; fc_abi_version returned {v}")));
+        }
         // The other exports must exist with the right types.
         live.func::<i32, i32>("fc_alloc")?;
         live.func::<RunArgs, i64>("fc_run")?;
@@ -251,7 +256,7 @@ impl Plugin {
     /// as JSON) in a fresh instance under the module's limits, and returns the output bytes
     /// unparsed. Parse them with the kind's parser ([`crate::layer_json::FilterOutput::parse`],
     /// [`crate::reporter::Drawing::parse`], [`crate::check::parse_findings`]); [`crate::script::run`]
-    /// calls scripts.
+    /// calls scripts, and [`crate::format`] formats.
     pub fn call(&self, input: &[u8], params: &[u8]) -> Result<Vec<u8>> {
         self.call_limited(input, params, &self.limits)
     }

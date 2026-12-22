@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_model::{Font, Layer};
+use glyphcraft_plugins::Mode;
 use glyphcraft_plugins::error::{LIMITS_TABLE, MAX_INSTALLED, MAX_MODULE_BYTES};
 use glyphcraft_plugins::export_filter;
 use glyphcraft_plugins::layer_json::{FilterOutput, LayerInput, NodeRef};
@@ -51,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Install Plug-in from File",
             [],
             None,
-            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
+            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"format\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
             always,
             install_from_file
         )
@@ -92,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Extensions",
             [],
             None,
-            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
+            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"format\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
             always,
             list
         ),
@@ -111,7 +112,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Extension Info",
             [],
             None,
-            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], commands: [command id] (what a script module may run), params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
+            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], commands: [command id] (what a script module may run), extensions: [string], modes: [\"open\"|\"export\"] (both empty unless a format module), params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
             always,
             info
         ),
@@ -529,6 +530,7 @@ fn entry_kind_name(kind: EntryKind) -> &'static str {
         EntryKind::Reporter => "reporter",
         EntryKind::Check => "check",
         EntryKind::Script => "script",
+        EntryKind::Format => "format",
         EntryKind::Macro => "macro",
     }
 }
@@ -581,9 +583,9 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let kind = p.opt_str("type")?;
     if let Some(k) = kind
-        && !matches!(k, "filter" | "reporter" | "check" | "script" | "macro")
+        && !matches!(k, "filter" | "reporter" | "check" | "script" | "format" | "macro")
     {
-        return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\", \"script\" or \"macro\", not {k:?}")));
+        return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\", \"script\", \"format\" or \"macro\", not {k:?}")));
     }
     let language = p.opt_str("language")?.unwrap_or("en");
     if language.chars().count() > MAX_LANGUAGE_TAG {
@@ -699,7 +701,8 @@ fn info(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({
         "id": man.id, "name": man.name, "version": man.version, "kind": man.kind.name(), "author": man.author,
         "description": man.description, "capabilities": man.capabilities, "params": params, "defaults": man.defaults(),
-        "scope": (man.kind == Kind::Check).then_some(man.scope), "checks": man.checks, "tables": man.tables, "commands": man.commands,
+        "scope": (man.kind == Kind::Check).then_some(man.scope), "checks": man.checks, "tables": man.tables, "commands": man.commands, "extensions": man.extensions,
+        "modes": [Mode::Open, Mode::Export].into_iter().filter(|m| man.supports(*m)).collect::<Vec<_>>(),
         "paramsDoc": man.params_doc(), "size": m.plugin.size(), "sha256": m.sha256, "enabled": m.enabled, "new": m.new,
         "file": m.file, "runs": ext.runnable(id, man.kind).is_ok(), "lastError": ext.module_errors.get(id),
     }))

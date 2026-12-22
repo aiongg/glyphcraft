@@ -1,7 +1,7 @@
 # Writing modules
 
-A module is a WebAssembly file that adds a filter, a reporter, a check or a script to
-GlyphCraft. It gets JSON and returns JSON. It runs in a sandbox: it cannot read files, use the network,
+A module is a WebAssembly file that adds a filter, a reporter, a check, a script or a file format to
+GlyphCraft. It gets JSON and returns JSON (a file format also reads and writes its own bytes). It runs in a sandbox: it cannot read files, use the network,
 read the clock or draw interface, and every run has an instruction, memory and time budget.
 
 Modules are one of two ways to extend GlyphCraft. The other is macros: JSON files of command
@@ -37,6 +37,7 @@ from the reference app's Python API will find their usual tasks in [`porting.md`
 | `reporter` | one layer, the parameters, the view scale, whether the glyph is being edited | drawing primitives behind and in front of the outline | a Show entry in the View menu, drawn on the canvas | `view.showReporter` |
 | `check` | one layer, the parameters | findings with a name, severity, message and position | the audit's results and the canvas markers | `audit.run` |
 | `script` (ABI version 2) | a summary of the font and the layers it asks for, the parameters | command steps, log lines | macros can run it | `script.run` |
+| `format` (ABI version 2) | a file's bytes, or a native font file's JSON | the reverse | File › Open and File › Export | `file.open`, `file.exportWithModule` |
 
 A module never adds a command id. The menus list the installed modules as items that call these
 commands with the module's id, so the list of commands stays the same whatever is installed.
@@ -49,12 +50,13 @@ is refused when it loads.
 | Export | Signature | What it does |
 |---|---|---|
 | `memory` | linear memory | where the host writes the input and reads the output |
-| `fc_abi_version` | `() -> i32` | returns the ABI version: `2` for a script, `1` or `2` for the other kinds |
+| `fc_abi_version` | `() -> i32` | returns the ABI version: `2` for a script or a format, `1` or `2` for the other kinds |
 | `fc_manifest` | `() -> i64` | returns the manifest JSON, packed (below) |
 | `fc_alloc` | `(size: i32) -> i32` | returns the address of a free block of `size` bytes, or `0` when there is no memory |
 | `fc_run` | `(input: i32, input_len: i32, params: i32, params_len: i32) -> i64` | runs once and returns the output JSON, packed; a negative value is an error code |
 
-**Packed results.** An `i64` result holds the byte length of UTF-8 JSON in its high 32 bits and
+**Packed results.** An `i64` result holds the byte length of the output (UTF-8 JSON, except for a
+format's [export](#formats)) in its high 32 bits and
 its address in the module's memory in its low 32 bits: `(len << 32) | address`.
 
 **What happens when.**
@@ -331,6 +333,37 @@ extension index offers one with `"kind": "script"`.
 - List the fewest commands you can. The user sees the list and allows it.
 - Check what you return with `dryRun` before running it on a real font.
 
+### Formats
+
+A format module adds a file format. It returns `2` from `fc_abi_version`, and its manifest lists
+the extensions of its files:
+
+```json
+{"id": "org.example.toy", "name": "Toy Font", "kind": "format",
+ "extensions": ["toy"], "modes": ["open", "export"]}
+```
+
+`extensions` holds 1 to 16 names of 1 to 16 characters from a-z and 0-9, without the dot. A module
+cannot take an extension GlyphCraft reads or writes itself, such as `glyphs` or `ttf`. `modes` may
+be left out for both directions.
+
+**Input.** The parameters block of `fc_run` is
+`{"action": "open" | "export", "fileName": "Font.toy", "params": {…}}`, keys in that order, and
+`params` holds the module's own parameters. The input is not JSON by itself:
+
+- `open`: the input is the file's bytes. Return the JSON of a native font file, as
+  `file.saveAs` writes a `.glyphcraft` file, uncompressed, or `{"error": "message"}`.
+- `export`: the input is the JSON of a native font file. Return the bytes of your file; they need
+  not be text. A negative `fc_run` result fails the export.
+
+The host reads and writes the files. What `open` returns is read as a native file is, so it passes
+the same checks.
+
+**Where it appears.** `file.open` uses the module for a path with one of its extensions, or when
+`module` names it. The document is view-only for Save; `file.exportWithModule` writes it back.
+`menus.dynamicRows` gives each exporting module an `export` row, and the file pickers offer its
+extensions.
+
 ## Limits
 
 A module that goes past a limit fails with a message naming the limit, and changes nothing.
@@ -345,7 +378,7 @@ A module that goes past a limit fails with a message naming the limit, and chang
 | Memory | 512 MiB (256 MiB in the web app); the input and parameters may use half |
 | Time per run | 60 s for filters, checks and scripts (all rounds together), 5 s for reporters (the desktop app and the command line; the web app has the instruction budget only) |
 | Call depth | 1,024 nested calls |
-| Output | 64 MiB of JSON |
+| Output | 64 MiB |
 | Filter output | the model's limits per layer; 1,000 log lines of 1,000 characters |
 | Reporter output | 100,000 items; text 1,000 characters; widths and sizes 0 to 1,000 pixels |
 | Check output | 10,000 findings; messages 1,000 characters |
@@ -460,7 +493,7 @@ check that flags every path. They show the ABI without any language's runtime.
 
 ## Versions
 
-The host implements ABI versions 1 and 2. Version 2 adds scripts and changes nothing for the other
+The host implements ABI versions 1 and 2. Version 2 adds scripts and formats and changes nothing for the other
 kinds, so a version 1 module runs unchanged. The host refuses a module whose `fc_abi_version` it does
 not implement, with a message naming the version. The manifest's
 `version` is the module's own version; the host shows it and extension indexes compare it to

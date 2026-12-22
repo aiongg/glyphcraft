@@ -86,7 +86,7 @@ label = "All / Filters / Reporters / Checks / Scripts / Macros"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"script\"|\"macro\"}"
+params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"script\"|\"format\"|\"macro\"}"
 area = "extensions"
 milestone = "M13"
 summary = "Shows one extension type at a time: plug-ins, scripts or modules. GlyphCraft: Filters, Reporters, Checks, Scripts (script modules) or Macros; there is no modules type because each WebAssembly module is self-contained."
@@ -769,6 +769,32 @@ id = "plugin.kind.reporter"
 area = "extensions"
 milestone = "M13"
 summary = "Reporter plug-ins (.glyphsReporter) draw extra information in Edit View and each gets a Show … entry at the foot of the View menu that switches it. GlyphCraft: a reporter module receives one layer as read-only JSON with the view scale and whether the glyph is the active one, and returns drawing primitives (paths, lines, circles, text) for the foreground and background; results are cached per layer revision and scale. Each installed reporter gets a Show entry at the foot of the View menu (view.showReporter)."
+ref = "Extensions › Plug-ins"
+status = "inferred"
+
+[[behavior]]
+id = "plugin.kind.fileFormat"
+area = "extensions"
+milestone = "M13"
+summary = "File-format plug-ins (.glyphsFileFormat) add formats the app opens and exports. GlyphCraft: a format module (module ABI version 2) is handed a file's bytes and returns native font JSON, or is handed native font JSON and returns the file's bytes; the app reads and writes every file. Its extensions are offered by File › Open and it gets a File › Export row (file.open, file.exportWithModule)."
+ref = "Extensions › Plug-ins"
+status = "inferred"
+guesses = [
+  "A format module takes a file by its extension, and may not take one GlyphCraft reads or writes itself; when several installed modules claim an extension, file.open asks for `module`. Our own rule.",
+  "A document a format module opened is view-only for Save, its glyphs are not renamed or realigned, and its Import Font and Import Master parameters are not read; watching the reference open a plug-in format would settle the first two.",
+  "An export leaves linked glyphs and masters out, as a save does, and applies none of the font export's instance settings; watching a plug-in export would settle it.",
+]
+
+[[command]]
+id = "file.exportWithModule"
+label = "(format module name)"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{module: id, path: string, params?: object}"
+area = "extensions"
+milestone = "M13"
+summary = "Writes the font through an installed format module to a path with one of the module's extensions; the document keeps its own file, and a module that fails writes nothing."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 

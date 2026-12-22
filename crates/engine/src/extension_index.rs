@@ -74,6 +74,7 @@ pub enum EntryKind {
     Reporter,
     Check,
     Script,
+    Format,
     Macro,
 }
 
@@ -85,6 +86,7 @@ impl EntryKind {
             EntryKind::Reporter => "reporter",
             EntryKind::Check => "check",
             EntryKind::Script => "script",
+            EntryKind::Format => "format",
             EntryKind::Macro => "macro",
         }
     }
