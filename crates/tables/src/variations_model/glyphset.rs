@@ -20,6 +20,7 @@ use read_fonts::tables::loca::Loca;
 use read_fonts::types::{F2Dot14, Fixed, GlyphId, Tag as RTag};
 use read_fonts::{FontData, FontRead, TableProvider};
 
+use crate::charstrings::{self, Stopped};
 use crate::instance::iup::{Pair, iup_delta};
 use crate::instance::ivs::StoreDeltas;
 use crate::instance::tuple_scalar;
@@ -82,10 +83,14 @@ impl Work {
     fn spend(&mut self, n: usize) -> Result<()> {
         if n > self.left {
             self.left = 0;
-            return Err(TablesError::TooLarge { what: "the outline data drawn", limit: self.limit });
+            return Err(self.over());
         }
         self.left -= n;
         Ok(())
+    }
+
+    fn over(&self) -> TablesError {
+        TablesError::TooLarge { what: "the outline data drawn", limit: self.limit }
     }
 }
 
@@ -160,10 +165,11 @@ impl At<'_, '_> {
                 let sub =
                     cff.subfont(fd, &self.f2).map_err(|e| TablesError::invalid(format!("the font dictionary of glyph {gid} cannot be read: {e}")))?;
                 let mut sink = Sink::default();
-                cff.evaluate_charstring(&sub, id, &self.f2, &mut sink)
-                    .map_err(|e| TablesError::invalid(format!("the charstring of glyph {gid} cannot be read: {e}")))?;
+                charstrings::evaluate(cff, &sub, id, &self.f2, &mut sink, &mut work.left).map_err(|e| match e {
+                    Stopped::Budget => work.over(),
+                    Stopped::Unreadable(e) => TablesError::invalid(format!("the charstring of glyph {gid} cannot be read: {e}")),
+                })?;
                 sink.close();
-                work.spend(sink.contours.iter().map(|c| c.segs.len()).sum::<usize>() + 1)?;
                 (sink.contours, None)
             }
         };

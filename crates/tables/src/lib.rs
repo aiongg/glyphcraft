@@ -46,6 +46,7 @@
 //! | [`freeze`] | feature freezing into `cmap` | H10.cli.1 |
 #![forbid(unsafe_code)]
 
+mod charstrings;
 pub mod collection;
 pub mod convert;
 pub mod curves;
