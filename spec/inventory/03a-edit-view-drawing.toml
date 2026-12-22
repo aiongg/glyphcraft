@@ -3494,7 +3494,7 @@ milestone = "M5"
 summary = "Query laying out a tab's text as Edit View draws it: each item's place and layer, the kerned gaps, the selection boxes, the text cursor, the text's rectangle, and on request the metrics labels, the measurement line and the group members."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
-notes = "plan36 H11.ev.1, ported from the window's text model (`app/models/text.rs`); geometry in `glyphcraft_textlayout::edit_view`, the query in `cmd/edit_view_layout.rs`. Reads the tab's text session; the line width is `appearance.textViewWidth` × unitsPerEm / 1000 unless `width` is given, as `editView.getText {layout}` uses. Coordinates are text coordinates (first baseline at y = 0, y up), or measured from the edited item's origin with `origin: \"edited\"`, which is what the window's canvas draws in. Boxes run from the master's descender to its ascender. Outlines come from `font.glyphOutlines`; colour glyphs and Fill Preview's filled corners stay with the caller."
+notes = "plan36 H11.ev.1, ported from the window's text model (`app/models/text.rs`); geometry in `glyphcraft_textlayout::edit_view`, the query in `cmd/edit_view_layout.rs`. Reads the tab's text session; the line width is `appearance.textViewWidth` × unitsPerEm / 1000 unless `width` is given, as `editView.getText {layout}` uses. Coordinates are text coordinates (first baseline at y = 0, y up), or measured from the edited item's origin with `origin: \"edited\"`, which is what the window's canvas draws in. Boxes run from the master's descender to its ascender. In a tab with lines of both directions (`editView.setWritingDirection` with `bidi`) `levels` gives each item's UAX #9 level, the cursor stands on the leading edge of the item after it, a kerned gap stands between its two glyphs, and labels and group members take the sides of the item's run. Outlines come from `font.glyphOutlines`; colour glyphs and Fill Preview's filled corners stay with the caller."
 guesses = [
   "The text's rectangle is given for one glyph too; the window fits the canvas to it only from two glyphs on.",
   "Without `master` the layout uses the first master, as editView.getText does; the window uses the tab's current master, which is view state.",
@@ -3512,7 +3512,7 @@ milestone = "M5"
 summary = "Query turning a point in a tab's laid-out text into the cursor place a click there gives, the glyph item under it and the half of that item it falls in."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
-notes = "plan36 H11.ev.1, ported from the window's `item_at` (`app/models/text.rs`) and `Layout::hit`. The point is in the same coordinates as editView.layout with the same `origin`. The Text tool's click sets the cursor at `index`; a double-click selects `item`."
+notes = "plan36 H11.ev.1, ported from the window's `item_at` (`app/models/text.rs`) and `Layout::hit`. The point is in the same coordinates as editView.layout with the same `origin`. The Text tool's click sets the cursor at `index`; a double-click selects `item`. Where runs of both directions meet, one point is two cursor places, and the half of the item clicked decides."
 guesses = [
   "`side` is the visual half of the item's advance box (left or right, top or bottom in vertical text), not the logical one.",
 ]
@@ -3549,10 +3549,12 @@ milestone = "M5"
 summary = "Command running one key of the Text tool on a tab's text: typing, Return, Backspace and Delete, Cmd+A, Escape, Home and End, the arrows by writing direction (Alt by word, Cmd to the text's ends, Shift extends), and the spacing and kerning shortcuts of text mode on the glyphs at the cursor."
 ref = "Edit View › Entering Text › Text Tool; Spacing and Kerning › Keyboard Shortcuts"
 status = "inferred"
-notes = "plan36 H11.ev.2, ported from the window's `canvas/text/input.rs` (`key`, `across_lines`, `shortcut_key`, `shortcut`). The shortcut table is the commands with `when = textMode` and the user's custom shortcuts; the spacing key acts on the current glyph in its item's layer, the kerning key on the pair left or right of the current glyph as the text shows it (right to left reversed), in the master the line kerns that pair in, and the command runs inside editView.key's undo step. A character with Cmd or Ctrl answers `handled: false` so the caller can route it to the app's shortcuts."
+notes = "plan36 H11.ev.2, ported from the window's `canvas/text/input.rs` (`key`, `across_lines`, `shortcut_key`, `shortcut`). The shortcut table is the commands with `when = textMode` and the user's custom shortcuts; the spacing key acts on the current glyph in its item's layer, the kerning key on the pair left or right of the current glyph as the text shows it (right to left reversed; in a tab with lines of both directions, as the current glyph's run reads), in the master the line kerns that pair in, and the command runs inside editView.key's undo step. A character with Cmd or Ctrl answers `handled: false` so the caller can route it to the app's shortcuts."
 guesses = [
   "A refused shortcut (spacing keys in locked mode, kerning keys without kerning, a pair missing a glyph) fails the command, which changes nothing; the window shows the same text as an error.",
   "Without `master` the shortcuts kern and space in the first master, as editView.getText lays out; the window uses the tab's current master.",
+  "In lines of both directions an arrow goes through the text in its own order by the tab's direction, so in a run of the other direction the cursor moves against the arrow; no source says what the reference does.",
+  "A kerning key between two runs of different directions is refused, since no kerning applies there.",
 ]
 
 # ── plan36 H11.ev.3: a tab's text clipboard, preview features and pair display, headless. ──
