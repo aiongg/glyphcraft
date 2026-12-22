@@ -312,7 +312,7 @@ pub struct CommandInfo {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
-    /// `[{name, optional, type, choices?, default?}]` from the params doc; only in detailed listings.
+    /// `[{name, optional, type, alternative?, choices?, default?}]` from the params doc; only in detailed listings.
     #[serde(rename = "paramKeys", skip_serializing_if = "Option::is_none")]
     pub param_keys: Option<Vec<serde_json::Value>>,
     /// `[{name, optional}]`, the top-level keys of the result; only in detailed listings.
