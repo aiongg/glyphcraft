@@ -292,11 +292,15 @@ How GlyphCraft runs it (our design, unconfirmed):
 - The default origin is the baseline. A metrics origin sits at half the advance width.
 - `string` takes an export string in place of the other settings and gives what the export gives:
   it slants, then scales, about x = 0 at the origin's height, leaves the points unrounded and
-  scales the advance (row `filter.customParameter.transformations`). A copied string therefore
-  lands elsewhere than the dialog's own settings when they scale horizontally, or scale
-  vertically and slant. A missing `ScaleX` or `ScaleY` means 100; the writer writes each axis
-  that is not 100 and always writes `Origin`. `SlantCorrection:1` is Cursivy. `include` and
-  `exclude` limit the glyphs; with neither `glyph` nor `glyphs`, every glyph is changed.
+  scales the advance (row `filter.customParameter.transformations`).
+- A filter parameter runs on every exported glyph. When each of them needs the same correction
+  (for a horizontal scale: they all have one advance width), the copied string holds it as
+  `OffsetX`, `OffsetY` and `Width`, and the export gives what the dialog shows. Otherwise, and
+  when the settings slant with two different scales, the string holds the settings as they are
+  and the reply's `warnings` says how the export differs.
+- A missing `ScaleX` or `ScaleY` means 100; the writer writes each axis that is not 100 and always
+  writes `Origin`. `SlantCorrection:1` is Cursivy. `include` and `exclude` limit the glyphs; with
+  neither `glyph` nor `glyphs`, every glyph is changed.
 - `LSB`, `RSB` and `Width` in a string change the metrics of each layer, as Transform Metrics
   does, once every layer is transformed. A value with a sign (`+20`, `-5`) is added to the metric;
   one without a sign replaces it, so no string sets a negative sidebearing. `Width` does not go

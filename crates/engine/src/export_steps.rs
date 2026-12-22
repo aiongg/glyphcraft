@@ -720,7 +720,7 @@ fn is_filtered_special(l: &Layer, master: &str) -> bool {
 }
 
 /// Whether `l` is an intermediate or alternate layer with outlines.
-fn is_special(l: &Layer) -> bool {
+pub(crate) fn is_special(l: &Layer) -> bool {
     let a = &l.info.attrs;
     !l.is_master_layer() && glyphcraft_model::pinned::is_outline_layer(l) && (!a.coordinates.is_empty() || !a.axis_rules.is_empty())
 }
