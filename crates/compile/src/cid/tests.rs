@@ -148,6 +148,25 @@ fn a_cid_keyed_source_compiles_to_a_cid_keyed_cff_in_cid_order() {
 }
 
 #[test]
+fn a_colour_layer_glyph_is_in_the_sub_font_of_its_glyph() {
+    use glyphcraft_color::{ColorLayerKind, Palettes, Rgba};
+    let mut f = cid_source();
+    let palettes = Palettes::new(vec![vec![Rgba::new(255, 0, 0, 255)]]).unwrap();
+    std::sync::Arc::make_mut(&mut f.info).params.0.push(glyphcraft_color::palette::to_param(&palettes));
+    let mut layer = glyphcraft_model::Layer::new("m01", 600.0);
+    layer.id = "a-1".into();
+    let kind = ColorLayerKind::Palette(glyphcraft_model::PaletteEntry::Index(0));
+    layer.info.attrs = glyphcraft_color::layers::with_kind(&layer.info.attrs, Some(kind));
+    layer.shapes.push(Shape::Path(Path::rect(40.0, 0.0, 120.0, 500.0)));
+    f.glyph_mut("a").unwrap().layers.push(layer);
+    let out = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &options()).unwrap();
+    let table = cff_table(&out);
+    let cff = CffFontRef::new_cff(&table, 0, None).unwrap();
+    let fd = |name: &str| cff.subfont_index(GlyphId::new(gid(&out, name))).unwrap();
+    assert_eq!([fd("A"), fd("a"), fd("a.color0")], [0, 1, 1], "{:?}", out.warnings);
+}
+
+#[test]
 fn a_unicode_cmap_gives_the_code_points_and_a_mac_cmap_a_format_6_subtable() {
     let f = cid_source();
     let target = f.default_target().unwrap();
