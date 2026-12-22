@@ -124,3 +124,29 @@ fn font_compile_plan_writes_cbdt_and_cblc_only_with_the_cbdt_option() {
     assert!(with.iter().any(|t| t == "CBDT") && with.iter().any(|t| t == "CBLC"), "{with:?}");
     assert!(s.execute("font.compilePlan", &json!({"cbdt": "yes"})).is_err(), "cbdt is true or false");
 }
+
+/// The report covers what a plain export builds: nothing when every static instance is switched off, and a static
+/// instance is found by its name beside a variable font setting of that name.
+#[test]
+fn color_describe_export_covers_the_instances_an_export_builds() {
+    let mut s = color_font();
+    s.edit("setting", |font| {
+        let setting = Instance { name: "Regular".into(), kind: Some("variable".into()), ..Instance::default() };
+        Arc::make_mut(&mut font.instances).insert(0, setting);
+        Ok(())
+    })
+    .unwrap();
+    let named = run(&mut s, "color.describeExport", json!({"instance": "Regular"}));
+    assert_eq!(named["exports"][0]["tables"], json!(["COLR", "CPAL"]), "{named}");
+
+    s.edit("off", |font| {
+        for instance in Arc::make_mut(&mut font.instances).iter_mut() {
+            instance.exports = false;
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(run(&mut s, "color.describeExport", json!({}))["exports"], json!([]));
+    let e = s.execute("font.compile", &json!({"formats": ["ttf"]})).unwrap_err().to_string();
+    assert!(e.contains("no instance of the font exports"), "{e}");
+}
