@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{Font, Glyph, glyph_props};
 
-use crate::control::{ControlInstructions, StyleForm};
+use crate::control::{ControlInstructions, GlyphNames, StyleForm};
 use crate::settings::glyph_data;
 use crate::{HintSettings, MAX_TT_ZONES, TtAutohintOptions, TtZone};
 
@@ -172,6 +172,9 @@ pub struct Styles {
     /// The horizontal TT stems (indexes into the settings' list) the control instructions'
     /// `width` form gives a group's glyphs, in place of the master's.
     widths: BTreeMap<usize, Vec<usize>>,
+    /// The first stem the `width` form appended: from there on every stem belongs to one group, or to
+    /// none when a later line replaced it.
+    first_width: Option<usize>,
 }
 
 impl Styles {
@@ -203,7 +206,7 @@ impl Styles {
     /// The horizontal TT stems of a glyph of `group`: the control instructions' widths for the
     /// group when there are any, else `stems`; vertical stems stay as they are.
     pub fn stems_of(&self, group: usize, settings: &HintSettings, stems: Vec<usize>) -> Vec<usize> {
-        let others = |i: &usize| !self.widths.iter().any(|(g, w)| *g != group && w.contains(i));
+        let others = |i: &usize| self.first_width.is_none_or(|first| *i < first);
         let Some(widths) = self.widths.get(&group) else { return stems.into_iter().filter(others).collect() };
         let vertical = |i: &usize| settings.tt_stems.get(*i).is_some_and(|s| !s.horizontal);
         stems.into_iter().filter(vertical).chain(widths.iter().copied()).collect()
@@ -214,6 +217,7 @@ impl Styles {
     /// about, with its line number. Only the default feature has a style here: the styles of
     /// other features are not told apart from their script.
     pub(crate) fn apply_control(&mut self, font: &Font, settings: &mut HintSettings, control: &ControlInstructions, warnings: &mut Vec<String>) {
+        let mut glyph_names = GlyphNames::new(font);
         for s in &control.styles {
             let mut warn = |why: String| warnings.push(format!("control instructions, line {}: {why}; the line was left out", s.line));
             if s.font_index != 0 {
@@ -240,8 +244,8 @@ impl Styles {
             match &s.form {
                 StyleForm::Glyphs(names) => {
                     for name in names {
-                        if font.glyph(name).is_some() {
-                            self.assigned.insert(name.clone(), group);
+                        if let Some(name) = glyph_names.find(name) {
+                            self.assigned.insert(name, group);
                         } else {
                             warnings.push(format!("control instructions, line {}: there is no glyph `{name}`", s.line));
                         }
@@ -253,6 +257,7 @@ impl Styles {
                         continue;
                     }
                     let first = settings.tt_stems.len();
+                    self.first_width = self.first_width.or(Some(first));
                     for (i, size) in sizes.iter().enumerate() {
                         let name = format!("autohint {} width {}", s.script, i.saturating_add(1));
                         settings.tt_stems.push(crate::TtStem { name, horizontal: true, size: f64::from(*size), ..Default::default() });
@@ -825,6 +830,25 @@ mod tests {
         let warned = |what: &str| m.warnings.iter().any(|w| w.contains(what));
         assert!(warned("line 3") && warned("line 4") && warned("line 5") && warned("line 6"), "{:?}", m.warnings);
         assert_eq!(m.warnings.len(), 4, "{:?}", m.warnings);
+    }
+
+    /// A later `width` line for a script replaces the earlier one everywhere: its stems fall to no
+    /// other script either.
+    #[test]
+    fn a_replaced_width_line_gives_its_stems_to_no_glyph() {
+        let font = boxes(&[('x', 500.0), ('o', 500.0), ('п', 550.0), ('н', 550.0), ('т', 550.0)]);
+        let (x, cyr) = (name_of(&font, 'x'), name_of(&font, 'п'));
+        let options = TtAutohintOptions::default();
+        let mut settings = HintSettings::for_master(&font, "m01").unwrap();
+        let control = crate::control::parse("latn dflt width 40\nlatn dflt width 60").unwrap();
+        let m = crate::prepare_settings_with(&font, &mut settings, &options, &control);
+        let sizes = |name: &str| -> Vec<f64> {
+            let GlyphStyle::Group(group) = m.styles.of(&font, name, &options) else { panic!("{name} is hinted") };
+            let stems = m.styles.stems_of(group, &settings, settings.tt_stems_for(&font, name));
+            stems.iter().filter_map(|i| settings.tt_stems.get(*i)).filter(|s| s.horizontal).map(|s| s.size).collect()
+        };
+        assert_eq!(sizes(&x), [60.0]);
+        assert!(!sizes(&cyr).is_empty() && sizes(&cyr).iter().all(|s| ![40.0, 60.0].contains(s)), "{:?}", sizes(&cyr));
     }
 
     /// Outside the hint set range the origin of a stem in no zone is placed as at the range's end,
