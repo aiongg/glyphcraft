@@ -650,7 +650,9 @@ fn arabic_numerals_kern_left_to_right_in_the_scripts_the_font_has() {
     set(&mut f, Direction::Ltr, "four-ar", "seven-ar", -30.0);
     let (arab, thaa) = (Tag::new(b"arab"), Tag::new(b"thaa"));
     let declared = [(DFLT, Tag::new(b"dflt")), (thaa, Tag::new(b"dflt"))];
-    let cases: [(&[&str], &[(Tag, Tag)], &[Tag]); 4] = [
+    // The glyphs, the language systems declared, and the scripts that get the kerning.
+    type Case<'a> = (&'a [&'a str], &'a [(Tag, Tag)], &'a [Tag]);
+    let cases: [Case<'_>; 4] = [
         (&["four-ar", "seven-ar"], &[], &[DFLT]),
         (&["four-ar", "seven-ar", "alef-ar"], &[], &[DFLT, arab]),
         (&["four-ar", "seven-ar", "alef-ar"], &declared, &[DFLT, arab, thaa]),

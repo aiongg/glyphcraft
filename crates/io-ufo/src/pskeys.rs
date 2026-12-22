@@ -203,7 +203,7 @@ fn read(layer: &Layer, width: f64, v: &Value) -> Result<(Vec<Stem>, Form), Strin
     };
     let list = |v: Option<&Value>, what: &str| match v {
         None => Ok(Vec::new()),
-        Some(v) => v.as_array().map(|a| a.items.iter().cloned().collect::<Vec<_>>()).ok_or_else(|| format!("its {what} is not a list")),
+        Some(v) => v.as_array().map(|a| a.items.to_vec()).ok_or_else(|| format!("its {what} is not a list")),
     };
     let mut stems = Vec::new();
     for set in list(d.get(HINT_SETS), HINT_SETS)? {

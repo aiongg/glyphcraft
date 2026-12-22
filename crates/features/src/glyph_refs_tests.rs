@@ -118,5 +118,5 @@ fn ranges_past_the_budget_and_overlong_words_are_not_passed_over() {
     assert!(undefined_glyphs(&font).unwrap_err().contains("names"));
 
     let long = "a-".repeat(MAX_RANGE_WORD);
-    assert_eq!(names_of(&long, Form::Members, &["a"]), [long.clone()], "read as one name, not split");
+    assert_eq!(names_of(&long, Form::Members, &["a"]), std::slice::from_ref(&long), "read as one name, not split");
 }
