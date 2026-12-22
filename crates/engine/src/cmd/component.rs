@@ -17,7 +17,7 @@
 //! Info box edits (transform, base glyph, anchor) also take a list, as one undo step: members that
 //! cannot take the edit are left alone and named in the reply.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_components::compose;
@@ -91,7 +91,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Component Transform",
             [],
             None,
-            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360)} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation} | {glyph, layer, components: [index], skipped: [{component, base, reason}]}",
+            "{glyph: name, layer?: id, component?: index (default the layer's only component) | components?: [index], x?: number, y?: number, scaleX?: percent, scaleY?: percent, slant?: degrees (rightward, within ±89), rotation?: degrees (counterclockwise, within ±360)} sets the values the component Info box shows; scales are not 0 and within ±10,000 %. An aligned component is placed again after a scale, slant or rotation edit, and `x` and `y` in the reply are where it then stands. Position edits are refused on an aligned component (only y when it is aligned horizontally) and every edit on a locked one; with `components` such members are left alone and listed in `skipped`, and the edit is refused when none can take it → {glyph, layer, component, x, y, scaleX, scaleY, slant, rotation} | {glyph, layer, components: [index], skipped: [{component, base, reason}]}",
             has_doc,
             set_transform
         )
@@ -133,7 +133,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Enable Automatic Alignment",
             [],
             None,
-            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of components only, forced on a layer that has paths → {glyph, layer, components: [index]}",
+            "{glyph: name, layer?: id, components?: [index] (default every component of the layer)} aligns the components again and places them: decided by the layer on a layer of components only, forced on a layer that has paths. A locked component whose alignment is off is refused (unlock it first), and so is a font whose Disable Automatic Alignment setting is on → {glyph, layer, components: [index]}",
             has_doc,
             enable_alignment
         )
@@ -219,11 +219,12 @@ fn opt_indices(p: &Params, key: &str) -> Result<Option<Vec<usize>>> {
     if items.len() > MAX_TARGETS {
         return Err(p.bad(format!("`{key}` holds {} entries; at most {MAX_TARGETS} are allowed", items.len())));
     }
+    let mut seen = HashSet::with_capacity(items.len());
     let mut out: Vec<usize> = Vec::with_capacity(items.len());
     for v in items {
         let i =
             v.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or_else(|| p.bad(format!("`{key}` must hold whole numbers from 0, found {v}")))?;
-        if !out.contains(&i) {
+        if seen.insert(i) {
             out.push(i);
         }
     }
@@ -339,9 +340,13 @@ fn base_glyph(p: &Params, font: &Font, key: &str) -> Result<String> {
 /// Refuses a component of `base` in `glyph` when `base` is `glyph` or contains it.
 fn check_no_cycle(p: &Params, index: &ComponentIndex, glyph: &str, base: &str) -> Result<()> {
     if base == glyph || index.users(glyph).iter().any(|u| u == base) {
-        return Err(p.bad(format!("a component of `{base}` in `{glyph}` would make the glyph contain itself")));
+        return Err(cycle(p, glyph, base));
     }
     Ok(())
+}
+
+fn cycle(p: &Params, glyph: &str, base: &str) -> crate::EngineError {
+    p.bad(format!("a component of `{base}` in `{glyph}` would make the glyph contain itself"))
 }
 
 fn components_error(p: &Params, e: glyphcraft_components::ComponentsError) -> crate::EngineError {
@@ -695,7 +700,14 @@ fn set_transform(s: &mut Session, v: &Value) -> Result<Value> {
         let changed: Vec<usize> = list.iter().copied().filter(|i| next.contains_key(i)).collect();
         return Ok(json!({"glyph": t.glyph, "layer": r.layer.id, "components": changed, "skipped": skipped_json(r.layer, &skipped)}));
     }
-    let (i, transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
+    let (i, mut transform) = next.iter().next().map(|(i, t)| (*i, *t)).ok_or_else(|| p.bad("the layer has no components"))?;
+    // The engine places an aligned component again after an edit of the layer: reply with that place.
+    if !std::sync::Arc::ptr_eq(&font, &s.doc()?.font) {
+        let placed = align::aligned_placement(s.font()?, &t.glyph, &r.layer.id).map_err(|e| components_error(&p, e))?;
+        if let Some(a) = placed.into_iter().find(|a| a.shape == i) {
+            transform = a.transform;
+        }
+    }
     let ((px, py), (sx, sy), angle, (kx, _)) = fields_of(&transform).unwrap_or(((0.0, 0.0), (1.0, 1.0), 0.0, (0.0, 0.0)));
     Ok(json!({
         "glyph": t.glyph,
@@ -755,21 +767,25 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
     let list = component_indices(&p, r.layer)?;
+    // Read once for the layer: a layer may hold tens of thousands of components.
+    let modes: HashMap<usize, AlignMode> = align::aligned_components(&font, r.layer).into_iter().collect();
     // (index, dx, dy) for each component, after the lock and alignment rules.
     let mut moves = Vec::with_capacity(list.len());
     for &i in &list {
         if component_at(r.layer, i).is_some_and(|c| c.info.locked) {
             return Err(p.bad(format!("component {i} is locked: unlock it to move it")));
         }
-        match free_axes(&font, r.layer, i) {
-            (true, true) => moves.push((i, dx, dy)),
-            (false, true) => {
+        match modes.get(&i) {
+            None => moves.push((i, dx, dy)),
+            Some(AlignMode::Horizontal) => {
                 if dy == 0.0 && dx != 0.0 {
                     return Err(p.bad(format!("component {i} is aligned horizontally: it moves only up and down")));
                 }
                 moves.push((i, 0.0, dy));
             }
-            _ => return Err(p.bad(format!("component {i} is aligned automatically: disable its automatic alignment to move it"))),
+            Some(AlignMode::Full) => {
+                return Err(p.bad(format!("component {i} is aligned automatically: disable its automatic alignment to move it")));
+            }
         }
     }
     let step = grid(&font);
@@ -897,14 +913,24 @@ fn set_flags(s: &mut Session, v: &Value, id: &'static str, label: &str, flag: Fl
     let font = s.doc()?.font.clone();
     let r = t.resolve(&font)?;
     let list = component_indices(&p, r.layer)?;
+    let aligned: HashSet<usize> = align::aligned_components(&font, r.layer).into_iter().map(|(i, _)| i).collect();
     if let Flag::Lock(true) = flag
-        && let Some(i) = list.iter().copied().find(|&i| align::component_alignment(&font, r.layer, i).is_some())
+        && let Some(i) = list.iter().copied().find(|i| aligned.contains(i))
     {
         return Err(p.bad(format!("component {i} is aligned automatically: only components placed by hand can be locked")));
     }
-    // Enabling aligns the component whatever the layer holds: a path on the layer turns the
-    // layer's own rule off, so the component is forced there.
-    let has_paths = r.layer.shapes.iter().any(|s| matches!(s, Shape::Path(_)));
+    if let Flag::Align(true) = flag {
+        if font.info.settings.disables_automatic_alignment == Some(true) {
+            return Err(p.bad("the font's Disable Automatic Alignment setting is on: no component is aligned until it is turned off"));
+        }
+        let held = |i: usize| component_at(r.layer, i).is_some_and(|c| c.info.locked) && !aligned.contains(&i);
+        if let Some(i) = list.iter().copied().find(|&i| held(i)) {
+            return Err(p.bad(format!("component {i} is locked: unlock it to align it")));
+        }
+    }
+    // Enabling aligns the component whatever the layer holds: a path on the layer, or a drawn
+    // shape kept as read, turns the layer's own rule off, so the component is forced there.
+    let has_paths = r.layer.shapes.iter().any(|s| matches!(s, Shape::Path(_) | Shape::Raw(_)));
     let enabled = if has_paths { Alignment::Forced } else { Alignment::Default };
     let layer_id = r.layer.id.clone();
     s.edit(label, |f| {
@@ -970,12 +996,14 @@ fn set_components(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let wanted: Vec<String> = raw.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).map(str::to_string).collect();
     let font = s.doc()?.font.clone();
-    let index = ComponentIndex::new(&font);
+    let users: HashSet<String> = ComponentIndex::new(&font).users(&t.glyph).into_iter().collect();
     for name in &wanted {
         if font.glyph(name).is_none() {
             return Err(p.bad(format!("`components`: there is no glyph `{name}`")));
         }
-        check_no_cycle(&p, &index, &t.glyph, name)?;
+        if *name == t.glyph || users.contains(name) {
+            return Err(cycle(&p, &t.glyph, name));
+        }
     }
     let r = t.resolve(&font)?;
     let layer_id = r.layer.id.clone();
@@ -1378,6 +1406,54 @@ mod tests {
         manual(&mut s);
         run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "B", "components": [1]}));
         assert_eq!(comp(&s, "B", 1).info.alignment, Alignment::Forced, "a layer with paths needs the forced setting");
+    }
+
+    /// A new scale moves an aligned mark's anchor, so alignment places the mark again: the reply
+    /// names that place, not the one the edit started from.
+    #[test]
+    fn set_transform_replies_where_an_aligned_component_ends_up() {
+        let mut s = session();
+        let out = run(&mut s, "component.setTransform", json!({"glyph": "Acomp", "component": 1, "scaleY": 50}));
+        assert_eq!(offset(&comp(&s, "Acomp", 1)), (300.0, 450.0), "its anchor is now 250 above its origin");
+        assert_eq!((&out["x"], &out["y"], &out["scaleY"]), (&json!(300.0), &json!(450.0), &json!(50.0)), "{out}");
+    }
+
+    /// Enabling alignment moves a component, so a locked one refuses it; and it would do nothing
+    /// in a font that turns alignment off.
+    #[test]
+    fn enabling_alignment_refuses_a_locked_component_and_a_font_that_turns_alignment_off() {
+        let mut s = session();
+        manual(&mut s);
+        run(&mut s, "component.lock", json!({"glyph": "B", "components": [1]}));
+        let e = refused(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "B", "components": [1]}));
+        assert!(e.contains("locked"), "{e}");
+        assert_eq!(offset(&comp(&s, "B", 1)), (10.0, 20.0));
+        run(&mut s, "component.unlock", json!({"glyph": "B", "components": [1]}));
+        s.edit("off", |f| {
+            Arc::make_mut(&mut f.info).settings.disables_automatic_alignment = Some(true);
+            Ok(())
+        })
+        .unwrap();
+        let e = refused(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "B", "components": [1]}));
+        assert!(e.contains("Disable Automatic Alignment"), "{e}");
+    }
+
+    /// A drawn shape kept as read turns the layer's own alignment off, as a path does.
+    #[test]
+    fn enabling_alignment_beside_a_shape_kept_as_read_forces_it() {
+        use glyphcraft_model::{Family, RawShape, plist};
+        let mut s = session();
+        s.edit("raw shape", |f| {
+            let mut b = f.glyph_mut("B")?;
+            let l = &mut b.layers[0];
+            l.shapes.push(Shape::Raw(RawShape { family: Family::Glyphs, value: plist::Value::String("group".into()) }));
+            l.shapes.push(Shape::Component(Component::new("A", 10.0, 20.0)));
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "component.enableAutomaticAlignment", json!({"glyph": "B", "components": [1]}));
+        assert_eq!(comp(&s, "B", 1).info.alignment, Alignment::Forced);
+        assert_eq!(offset(&comp(&s, "B", 1)), (0.0, 0.0), "the component is aligned");
     }
 
     #[test]
