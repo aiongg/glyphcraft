@@ -1,20 +1,17 @@
 //! `hints.remove` on a source: the editor's hint commands, run on a document of its own, then
 //! saved where the request says.
 
-use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use super::selector_items;
 use crate::cmd::file_io::{self, OutputRequest};
+use crate::cmd::glyph_selector::{Lists, Roster, Rules, unknown_warnings};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
 /// Inserted between the input's name and its extension when no output is named.
 const OUTPUT_SUFFIX: &str = ".dehinted";
-/// Most selector entries that name nothing are reported one by one.
-const MAX_SELECTOR_WARNINGS: usize = 20;
 
 pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font_wide: bool) -> Result<Value> {
     let mut session = Session::new();
@@ -45,37 +42,24 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
 
-    let (order, unicodes, locked): (Vec<String>, Vec<Vec<u32>>, Vec<String>) = {
+    let lists = Lists::read(p)?;
+    let (order, locked, roster): (Vec<String>, Vec<String>, Roster) = {
         let font = session.font()?;
         (
             font.glyphs.iter().map(|g| g.name.clone()).collect(),
-            font.glyphs.iter().map(|g| g.unicodes.clone()).collect(),
             font.glyphs.iter().filter(|g| g.info.locked).map(|g| g.name.clone()).collect(),
+            Roster::of_source(font, &lists.all()).map_err(|e| p.bad(e))?,
         )
     };
-    let include = selector_items(p, "glyphs")?;
-    let exclude = selector_items(p, "excludeGlyphs")?;
-    let chosen: Option<Vec<String>> = if include.is_none() && exclude.is_none() {
-        None
-    } else {
-        let mut unknown = Vec::new();
-        let mut set = match &include {
-            Some(items) => resolve(items, &order, &unicodes, &mut unknown),
-            // As without a selection, a locked glyph nobody named is left as it is.
-            None => order.iter().enumerate().filter(|(_, n)| !locked.contains(n)).map(|(i, _)| i).collect(),
-        };
-        if let Some(items) = &exclude {
-            for g in resolve(items, &order, &unicodes, &mut unknown) {
-                set.remove(&g);
-            }
+    let chosen: Option<Vec<String>> = lists.choose(p, &roster, Rules::WARN.with_name_ranges(), |_| false)?.map(|picked| {
+        warnings.extend(unknown_warnings(&picked.unknown));
+        let mut names = roster.names_of(&picked.glyphs);
+        // As without a selection, a locked glyph nobody named is left as it is.
+        if lists.include.is_none() {
+            names.retain(|n| !locked.contains(n));
         }
-        let more = unknown.len().saturating_sub(MAX_SELECTOR_WARNINGS);
-        warnings.extend(unknown.into_iter().take(MAX_SELECTOR_WARNINGS).map(|item| format!("`{item}` names no glyph of the font")));
-        if more > 0 {
-            warnings.push(format!("{more} more glyph selector entries name no glyph"));
-        }
-        Some(set.iter().filter_map(|i| order.get(*i).cloned()).collect())
-    };
+        names
+    });
 
     // Without a selection, the PostScript command skips locked glyphs itself; a named locked
     // glyph is refused, as in the editor.
@@ -109,7 +93,7 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
     changed.sort_unstable();
     changed.dedup();
     // Locked glyphs are only left out when `glyphs` names none.
-    let locked = if include.is_some() { Vec::new() } else { locked };
+    let locked = if lists.include.is_some() { Vec::new() } else { locked };
     Ok(json!({
         "output": output.to_string_lossy(),
         "glyphsChanged": changed.len(),
@@ -119,44 +103,4 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         "locked": locked,
         "warnings": warnings,
     }))
-}
-
-/// The positions in `order` the selector items name, as `autohint` reads them: a name, `*`, a
-/// glyph index (`12`, `gid12`), `U+XXXX`, `/CID`, or a range of names or indexes (`a-b`,
-/// `a..b`). Items that name nothing go to `unknown`.
-fn resolve(items: &[String], order: &[String], unicodes: &[Vec<u32>], unknown: &mut Vec<String>) -> BTreeSet<usize> {
-    let index: HashMap<&str, usize> = order.iter().enumerate().rev().map(|(i, n)| (n.as_str(), i)).collect();
-    let one = |text: &str| -> Option<usize> {
-        if let Some(&i) = index.get(text) {
-            return Some(i);
-        }
-        if let Some(cid) = text.strip_prefix('/') {
-            let n: u32 = cid.parse().ok()?;
-            let name = if n == 0 { ".notdef".to_string() } else { format!("cid{n:05}") };
-            return index.get(name.as_str()).copied();
-        }
-        text.strip_prefix("gid").unwrap_or(text).parse::<usize>().ok().filter(|&g| g < order.len())
-    };
-    let mut set = BTreeSet::new();
-    for item in items {
-        if item == "*" {
-            set.extend(0..order.len());
-        } else if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
-            let found = u32::from_str_radix(hex, 16).ok().and_then(|cp| unicodes.iter().position(|u| u.contains(&cp)));
-            match found {
-                Some(i) => {
-                    set.insert(i);
-                }
-                None => unknown.push(item.clone()),
-            }
-        } else if let Some(i) = one(item) {
-            set.insert(i);
-        } else {
-            match item.split_once("..").or_else(|| item.split_once('-')).and_then(|(a, b)| Some((one(a)?, one(b)?))) {
-                Some((a, b)) if a <= b => set.extend(a..=b),
-                _ => unknown.push(item.clone()),
-            }
-        }
-    }
-    set
 }

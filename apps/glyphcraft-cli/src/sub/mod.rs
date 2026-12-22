@@ -44,6 +44,19 @@ use glyphcraft_engine::format::output;
 use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
+/// Largest glyph list file read, in bytes.
+const MAX_GLYPH_LIST_FILE: usize = 16 << 20;
+
+/// The items of the file a `--glyphs-file` option names (`cli.global.glyphSelector`): separated by
+/// commas or white space, `#` starting a comment.
+fn glyph_list_file(path: &str) -> Result<Vec<String>, Failure> {
+    let bytes = io::read_input(path)?;
+    if bytes.len() > MAX_GLYPH_LIST_FILE {
+        return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPH_LIST_FILE} bytes")));
+    }
+    Ok(glyphcraft_engine::cmd::glyph_selector::file_items(&String::from_utf8_lossy(&bytes)))
+}
+
 /// One subcommand.
 pub struct Subcommand {
     pub name: &'static str,

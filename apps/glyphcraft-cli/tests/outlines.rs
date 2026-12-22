@@ -125,3 +125,29 @@ fn an_input_that_fails_does_not_stop_the_others_and_unread_options_are_refused()
     assert!(!dir.join("New.glyphcraft").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn glyph_list_files_pick_and_leave_out_glyphs() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-outlines-files-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    for glyph in ["A", "B", "C"] {
+        let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 700}, {"x": 0, "y": 700}]);
+        s.execute("path.addPath", &json!({"glyph": glyph, "nodes": nodes})).unwrap();
+    }
+    let path = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    s.execute("file.exportStatic", &json!({"destination": path("T.ttf"), "timestamp": 0})).unwrap();
+    std::fs::write(dir.join("pick.txt"), "# capitals\nU+0041-0042, C # and C\n").unwrap();
+    std::fs::write(dir.join("leave.txt"), "B\n").unwrap();
+    std::fs::write(dir.join("empty.txt"), "# nothing\n").unwrap();
+    let (input, out, pick, leave, empty) = (path("T.ttf"), path("Out.ttf"), path("pick.txt"), path("leave.txt"), path("empty.txt"));
+    let args = ["outlines", "direction", input.as_str(), "--flavour", "reverse", "-o", out.as_str(), "--glyphs-file"];
+    let (code, stdout, stderr) = cli(&[&args[..], &[pick.as_str(), "--exclude-glyphs-file", leave.as_str()]].concat());
+    assert_eq!(code, 0, "{stderr}");
+    let r: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(r["changed"], json!(["A", "C"]), "{r}");
+    let (code, _, stderr) = cli(&[&args[..], &[empty.as_str()]].concat());
+    assert_eq!(code, 3, "an empty list does not stand for every glyph: {stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

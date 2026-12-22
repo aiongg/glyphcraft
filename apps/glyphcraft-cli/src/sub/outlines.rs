@@ -46,8 +46,10 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "replace each input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
     OptSpec::value("face", "N", "", "the font of a collection to read"),
-    OptSpec::list("glyphs", "NAMES", "", "only these glyphs"),
-    OptSpec::list("exclude-glyphs", "NAMES", "", "leave these glyphs alone"),
+    OptSpec::list("glyphs", "SELECTOR", "", "only these glyphs: names, glyph ids, /CID, U+XXXX, ranges (A..Z, 3-9), re:PATTERN, *"),
+    OptSpec::value("glyphs-file", "FILE", "", "read glyphs to work on from FILE, separated by commas or white space, with # comments"),
+    OptSpec::list("exclude-glyphs", "SELECTOR", "", "leave these glyphs alone"),
+    OptSpec::value("exclude-glyphs-file", "FILE", "", "read glyphs to leave alone from FILE"),
     OptSpec::switch("ignore-errors", false, "leave a glyph that cannot be done as it was and go on"),
     OptSpec::switch(
         "keep-hinting",
@@ -112,7 +114,7 @@ fn run(args: &[String]) -> Outcome {
         "remove-overlaps" => {
             // INPUT [GLYPH...], as in the reference tool.
             let mut glyphs: Vec<String> = parsed.positional.iter().skip(1).cloned().collect();
-            glyphs.extend(parsed.list("glyphs").iter().cloned());
+            glyphs.extend(glyph_list(&parsed, "glyphs")?);
             if !glyphs.is_empty() {
                 params.insert("glyphs".into(), json!(glyphs));
             }
@@ -210,7 +212,8 @@ fn run(args: &[String]) -> Outcome {
 
 /// The options `action` reads.
 fn options_of(action: &str) -> Vec<&'static str> {
-    let mut used = vec!["output", "output-dir", "in-place", "no-clobber", "face", "glyphs", "exclude-glyphs", "json"];
+    let mut used =
+        vec!["output", "output-dir", "in-place", "no-clobber", "face", "glyphs", "glyphs-file", "exclude-glyphs", "exclude-glyphs-file", "json"];
     if action != "componentize" {
         used.push("ignore-errors");
     }
@@ -299,13 +302,27 @@ fn shared_params(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
         let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;
         params.insert("face".into(), json!(n));
     }
-    if !parsed.list("glyphs").is_empty() {
-        params.insert("glyphs".into(), json!(parsed.list("glyphs")));
-    }
-    if !parsed.list("exclude-glyphs").is_empty() {
-        params.insert("excludeGlyphs".into(), json!(parsed.list("exclude-glyphs")));
+    for (option, key) in [("glyphs", "glyphs"), ("exclude-glyphs", "excludeGlyphs")] {
+        let glyphs = glyph_list(parsed, option)?;
+        if !glyphs.is_empty() {
+            params.insert(key.into(), json!(glyphs));
+        }
     }
     Ok(params)
+}
+
+/// The items of `--{option}` and of the file `--{option}-file` names. A file without an item is
+/// refused: an empty list would stand for every glyph.
+fn glyph_list(parsed: &Parsed, option: &str) -> Result<Vec<String>, Failure> {
+    let mut glyphs = parsed.list(option).to_vec();
+    if let Some(file) = parsed.value(&format!("{option}-file")).filter(|f| !f.is_empty()) {
+        let listed = super::glyph_list_file(file)?;
+        if listed.is_empty() {
+            return Err(Failure::Input(format!("{file} lists no glyph")));
+        }
+        glyphs.extend(listed);
+    }
+    Ok(glyphs)
 }
 
 fn number(parsed: &Parsed, option: &str) -> Result<f64, Failure> {

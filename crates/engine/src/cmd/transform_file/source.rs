@@ -11,7 +11,7 @@
 //! - Kerning scales, and master guides move, only when the whole font is transformed.
 //! - Master metrics, zones and stems stay, as the compiled transform leaves line metrics.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::{Edge, PsHint, ps_hints, set_ps_hints};
@@ -20,6 +20,7 @@ use glyphcraft_model::{Font, GlyphTable, Guide, Layer, MAX_COORDINATE, Shape, Tr
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
 
+use crate::cmd::glyph_selector::{Lists, Roster, Rules};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
@@ -201,16 +202,11 @@ type Matrices = (HashMap<String, [f64; 6]>, HashMap<String, f64>);
 fn matrices(p: &Params<'_>, font: &Font, m: [f64; 6], table: Option<&[GlyphTableEntry]>) -> Result<Matrices> {
     let mut own = HashMap::new();
     let mut advances = HashMap::new();
-    let include = super::names(p, "glyphs")?;
-    let exclude = super::names(p, "excludeGlyphs")?;
-    for name in include.iter().chain(&exclude).flatten() {
-        if font.glyph(name).is_none() {
-            return Err(p.bad(format!("the font has no glyph named `{name}`")));
-        }
-    }
-    let include: Option<BTreeSet<&str>> = include.as_ref().map(|l| l.iter().map(String::as_str).collect());
-    let exclude: BTreeSet<&str> = exclude.iter().flatten().map(String::as_str).collect();
-    let chosen = |name: &str| include.as_ref().is_none_or(|s| s.contains(name)) && !exclude.contains(name);
+    let lists = Lists::read(p)?;
+    let roster = Roster::of_source(font, &lists.all()).map_err(|e| p.bad(e))?;
+    let picked: Option<HashSet<String>> =
+        lists.choose(p, &roster, Rules::REFUSE, |_| false)?.map(|picked| roster.names_of(&picked.glyphs).into_iter().collect());
+    let chosen = |name: &str| picked.as_ref().is_none_or(|s| s.contains(name));
     let Some(entries) = table else {
         for g in font.glyphs.iter().filter(|g| chosen(&g.name)) {
             own.insert(g.name.clone(), m);
