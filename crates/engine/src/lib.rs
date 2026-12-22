@@ -24,6 +24,7 @@
 #![forbid(unsafe_code)]
 
 pub mod assets;
+pub mod changes;
 pub mod cmd;
 pub mod color_drawing;
 pub mod crash_reports;
@@ -807,6 +808,8 @@ impl Session {
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
         let spec = cmd::registry::find(id);
         let logged = self.depth == 0 && !spec.is_some_and(|c| !c.journal);
+        // Each open document's font before the command, to say in its event what it changed.
+        let before: Vec<(u64, Arc<Font>)> = if logged { self.docs.iter().map(|d| (d.id, d.font.clone())).collect() } else { Vec::new() };
         if logged {
             self.events.observe(&self.docs);
         }
@@ -816,15 +819,21 @@ impl Session {
             self.run_command(id, params, true, |_| Ok(()))
         };
         if logged {
-            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string));
+            self.log_command(id, result.as_ref().map(drop).map_err(ToString::to_string), &before);
         }
         result
     }
 
-    /// Records a command run in the event log, then the documents it opened, saved or closed.
-    fn log_command(&mut self, id: &str, result: std::result::Result<(), String>) {
-        let revision = self.active().map(|d| d.revision);
-        self.events.command(id, result, revision);
+    /// Records a command run in the event log, with what it changed in each document against `before` (each
+    /// document's id and font before it ran), then the documents it opened, saved or closed.
+    fn log_command(&mut self, id: &str, result: std::result::Result<(), String>, before: &[(u64, Arc<Font>)]) {
+        let active = self.active();
+        let revision = active.map(|d| d.revision);
+        let mut fields = changes::command_fields(before, &self.docs, active.map(|d| d.id), result.is_ok());
+        if let Some(spec) = cmd::registry::find(id) {
+            fields.insert("label".into(), json!(spec.label));
+        }
+        self.events.command(id, result, revision, fields);
         self.events.observe(&self.docs);
     }
 
@@ -1044,11 +1053,12 @@ impl Session {
     /// A commit that changed the font, or failed, goes into the event log as its last previewed command.
     pub fn commit(&mut self) -> Result<bool> {
         let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
+        let before: Vec<(u64, Arc<Font>)> = self.interaction.as_ref().map(|it| vec![(it.doc, it.before.clone())]).unwrap_or_default();
         let result = self.commit_interaction();
         if let Some(id) = last
             && !matches!(result, Ok(false))
         {
-            self.log_command(&id, result.as_ref().map(drop).map_err(ToString::to_string));
+            self.log_command(&id, result.as_ref().map(drop).map_err(ToString::to_string), &before);
         }
         result
     }
