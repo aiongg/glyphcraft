@@ -351,7 +351,7 @@ fn is_extreme(layer: &Layer, r: NodeRef, horizontal: bool) -> bool {
 
 /// What is doubtful about hint `i` on `layer`: a linked node that is gone or is not an extreme,
 /// a numeric edge of a horizontal hint that no node lies on.
-fn hint_warnings(layer: &Layer, i: usize, h: &PsHint) -> Vec<String> {
+pub(super) fn hint_warnings(layer: &Layer, i: usize, h: &PsHint) -> Vec<String> {
     let mut out = Vec::new();
     let axis = if h.horizontal { "y" } else { "x" };
     for (end, edge) in [("origin", Some(h.origin)), ("target", h.other)] {

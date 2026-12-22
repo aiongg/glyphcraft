@@ -23,7 +23,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
-use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_MAGNETISM, MetricLine};
+use glyphcraft_hinting::{Edge, HintingError, PsHint, ps_hints, set_ps_hints};
+use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_GUIDE_THICKNESS, MAX_MAGNETISM, MetricLine};
 use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed};
 use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, MetricValue, Path, Shape};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
@@ -31,6 +32,7 @@ use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, scope};
 use super::guide::guide_ref;
+use super::hint_ps::hint_warnings;
 use super::metric_defs::misfit;
 use super::*;
 use crate::EngineError;
@@ -95,7 +97,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Guide Thickness",
             ["Path", "Guides"],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, thickness: number} give a guide a second edge `thickness` units away, at right angles: on the left of the guide's direction when positive, on the right when negative, from -10000 to 10000. The band between the edges shows on the canvas; 0 removes it. Kept in the guide's user data. A locked guide refuses it → {guide: {scope, index}, thickness}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, thickness?: number, toHint?: bool} give a guide a second edge `thickness` units away, at right angles: on the left of the guide's direction when positive, on the right when negative, from -10000 to 10000. The band between the edges shows on the canvas; 0 removes it. Kept in the guide's user data. With `toHint: true`, a negative thickness (default: the one the guide has) becomes a PostScript stem hint instead: the guide loses its band, and the layer gets a hint at the end of its list that covers the band and runs from its upper or right edge down or to the left, so its size is negative. That takes a local guide of the foreground that is horizontal or vertical. A locked guide or glyph refuses it → {guide: {scope, index}, thickness, hint?: index, warnings?: [text]} (`hint` and `warnings` with `toHint`)",
             has_doc,
             set_thickness
         )
@@ -1038,9 +1040,51 @@ fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
 fn set_thickness(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("guide.setThickness", v)?;
     let (t, r) = single_guide(&p)?;
+    if p.bool_or("toHint", false)? {
+        return band_to_hint(s, &p, &t, r);
+    }
     let thickness = p.f64("thickness")?;
     s.edit("Set Guide Thickness", |font| change_guide(font, &t, r, &p, |g| guide_data::set_thickness(g, Some(thickness)).map_err(data_error(&p))))?;
     Ok(json!({"guide": guide_json(r), "thickness": thickness}))
+}
+
+/// `guide.setThickness` with `toHint`: takes the band off guide `r` and adds the stem hint that
+/// covers it, as one undo step.
+fn band_to_hint(s: &mut Session, p: &Params, t: &Targets, r: GuideRef) -> Result<Value> {
+    if r.scope == GuideScope::Global || t.side == LayerSide::Background {
+        return Err(p.bad("`toHint` takes a local guide of the foreground: a hint belongs to one layer's outline"));
+    }
+    let font = s.font()?;
+    let (stored, _) = read_guide(font, t, r, p)?;
+    let thickness = match p.opt_f64("thickness")? {
+        Some(v) => v,
+        None => guide_data::thickness(&stored).ok_or_else(|| p.bad("the guide has no thickness: give `thickness`"))?,
+    };
+    if !(thickness < 0.0 && guide_data::valid_thickness(thickness)) {
+        return Err(p.bad(format!("`toHint` takes a negative thickness, down to -{MAX_GUIDE_THICKNESS}, got {thickness}")));
+    }
+    let layer = t.resolve(font)?.layer;
+    let g = placed(&stored, Holder::Layer, layer.width);
+    let horizontal = parallel(&g, &level(0.0));
+    if !horizontal && !parallel(&g, &Guide { angle: 90.0, ..Guide::default() }) {
+        return Err(p.bad(format!("`toHint` takes a horizontal or vertical guide, this one is at {} degrees", g.angle)));
+    }
+    let (at, across) = if horizontal { (g.y, normal(&g).y) } else { (g.x, normal(&g).x) };
+    let other = at + thickness * across.signum();
+    if !(in_range(at) && in_range(other)) {
+        return Err(p.bad(format!("the hint's edges must be within ±{MAX_COORDINATE}")));
+    }
+    let hint = PsHint::stem(horizontal, Edge::Value(at.max(other)), Edge::Value(at.min(other)));
+    let failed = |e: HintingError| p.bad(e.to_string());
+    let mut hints: Vec<PsHint> = ps_hints(layer).map_err(failed)?.into_iter().map(|(_, h)| h).collect();
+    let index = hints.len();
+    let warnings = hint_warnings(layer, index, &hint);
+    hints.push(hint);
+    s.edit("Convert Guide to Hint", |font| {
+        change_guide(font, t, r, p, |g| guide_data::set_thickness(g, None).map_err(data_error(p)))?;
+        t.edit_layer(font, |l| set_ps_hints(l, &hints).map_err(failed))
+    })?;
+    Ok(json!({"guide": guide_json(r), "thickness": 0.0, "hint": index, "warnings": warnings}))
 }
 
 fn add_markers(s: &mut Session, v: &Value) -> Result<Value> {

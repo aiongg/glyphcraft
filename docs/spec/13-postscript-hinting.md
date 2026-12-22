@@ -148,6 +148,7 @@ all nodes at that height.
 | same | several node pairs, each pair on its own contour | One linked stem hint per pair |
 | Context menu › Add Horizontal Hint | exactly one node | Ghost hint attached to that node |
 | Context menu on a hint badge › Make Ghost Hint | a hint | That hint becomes a ghost hint |
+| `guide.setThickness` with `toHint` (from a secondary reference) | a local horizontal or vertical guide with a negative thickness | Unlinked stem hint over the guide's band, its size negative |
 | Context menu › Autohint | glyph | Autohinter result stored as editable hints; the glyph is now "manual" |
 
 ### Display and editing
