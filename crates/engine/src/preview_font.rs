@@ -5,12 +5,13 @@
 //!
 //! The font has no layout tables, since the text is shaped through the preview font of `preview_shapers`, and keeps
 //! overlapping contours, which fill the same. The last [`MAX_KEPT`] fonts are kept by document revision
-//! ([`drawn_font`]); [`build`] with [`options`] and [`target_of`] makes one without a session, for a host that builds on
-//! a thread of its own.
+//! ([`drawn_font`]) while the image and SVG files they were built from stay as they were; [`build`] with [`options`] and
+//! [`target_of`] makes one without a session, for a host that builds on a thread of its own.
 
-use std::collections::VecDeque;
-use std::sync::Arc;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
 
+use glyphcraft_color::{AssetError, AssetStore};
 use glyphcraft_compile::{AssetsRef, CompileError, Flavour, Options};
 use glyphcraft_model::{Font, Target};
 
@@ -34,8 +35,49 @@ type Made = std::result::Result<Arc<DrawnFont>, String>;
 /// A document, its revision and the place.
 type Key = (u64, u64, PreviewPlace);
 
+/// The version of each file a build asked for ([`AssetStore::version`]), by path.
+type Versions = BTreeMap<String, Option<u64>>;
+
 #[derive(Default)]
-struct Kept(VecDeque<(Key, Made)>);
+struct Kept(VecDeque<(Key, Versions, Made)>);
+
+/// An asset store that notes the files it is asked for.
+struct Noted {
+    store: Arc<dyn AssetStore>,
+    asked: Mutex<Versions>,
+}
+
+impl Noted {
+    /// Notes the file at `path` as it is before it is read, so that a change meanwhile is seen.
+    fn note(&self, path: &str) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        if !asked.contains_key(path) {
+            asked.insert(path.to_string(), self.store.version(path));
+        }
+    }
+}
+
+impl AssetStore for Noted {
+    fn read(&self, path: &str) -> std::result::Result<Arc<[u8]>, AssetError> {
+        self.note(path);
+        self.store.read(path)
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        self.note(path);
+        self.store.exists(path)
+    }
+
+    fn read_head(&self, path: &str, max: usize) -> std::result::Result<Arc<[u8]>, AssetError> {
+        self.note(path);
+        self.store.read_head(path, max)
+    }
+
+    fn version(&self, path: &str) -> Option<u64> {
+        self.note(path);
+        self.store.version(path)
+    }
+}
 
 /// What the compiler builds for `place`; `Err` for a variable font setting and an instance the font does not have.
 pub fn target_of(font: &Font, place: &PreviewPlace) -> std::result::Result<Target, String> {
@@ -67,17 +109,27 @@ pub fn build(font: &Font, target: &Target, options: &Options) -> std::result::Re
     Ok(DrawnFont { bytes: Arc::from(compiled.bytes), glyph_order: compiled.glyph_order })
 }
 
-/// The active document's font at `place`, built once per revision, or why it cannot be built.
+/// The active document's font at `place`, or why it cannot be built. It is built once per revision and state of the
+/// files it draws from.
 pub fn drawn_font(s: &mut Session, place: &PreviewPlace) -> Result<Made> {
     let doc = s.doc()?;
     let key: Key = (doc.id, doc.revision, place.clone());
     let font = Arc::clone(&doc.font);
-    if let Some((_, made)) = s.slot_mut::<Kept>().0.iter().find(|(k, _)| *k == key) {
-        return Ok(made.clone());
+    let store = s.assets();
+    let kept = &mut s.slot_mut::<Kept>().0;
+    if let Some(at) = kept.iter().position(|(k, ..)| *k == key) {
+        let current = kept.get(at).filter(|(_, files, _)| files.iter().all(|(path, version)| store.version(path) == *version));
+        if let Some((.., made)) = current {
+            return Ok(made.clone());
+        }
+        kept.remove(at);
     }
+    let noted = Arc::new(Noted { store, asked: Mutex::default() });
+    let mut options = options(s)?;
+    options.assets = AssetsRef(Some(Arc::clone(&noted) as Arc<dyn AssetStore>));
     let made = match target_of(&font, place) {
         Err(why) => Err(why),
-        Ok(target) => match build(&font, &target, &options(s)?) {
+        Ok(target) => match build(&font, &target, &options) {
             Ok(built) => Ok(Arc::new(built)),
             // A cancelled build says nothing about the font.
             Err(CompileError::Cancelled) => return Err(EngineError::Cancelled),
@@ -88,6 +140,7 @@ pub fn drawn_font(s: &mut Session, place: &PreviewPlace) -> Result<Made> {
     while kept.len() >= MAX_KEPT {
         kept.pop_front();
     }
-    kept.push_back((key, made.clone()));
+    let files = std::mem::take(&mut *noted.asked.lock().unwrap_or_else(PoisonError::into_inner));
+    kept.push_back((key, files, made.clone()));
     Ok(made)
 }
