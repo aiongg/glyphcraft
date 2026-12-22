@@ -476,7 +476,7 @@ fn write_report(files: Option<&(glyphcraft_oracle::report::Report, std::path::Pa
 mod varrun {
     use crate::io::{Failure, Outcome, out};
     use glyphcraft_engine::compile::{self, CompileError};
-    use glyphcraft_engine::interp::{Designspace, InterpError};
+    use glyphcraft_engine::interp::{Designspace, GlyphSources, InterpError, Location};
     use glyphcraft_engine::model::{Font, Target};
     use glyphcraft_oracle::variable::{self, InstanceJob, Space};
     use glyphcraft_oracle::{Hint, Ours, OursError, Settings, SourceReport};
@@ -511,7 +511,16 @@ mod varrun {
                 Some((name, ds.to_external(&ds.instance_location(font, i).ok()?).ok()?.0))
             })
             .collect();
-        Ok(Space { axes, masters, virtual_masters, instances })
+        let mut layers: Vec<Location> = Vec::new();
+        for g in font.glyphs.iter() {
+            for s in GlyphSources::of(font, &ds, &g.name)?.main.into_iter().filter(|s| !s.is_master) {
+                if !layers.contains(&s.location) {
+                    layers.push(s.location);
+                }
+            }
+        }
+        let intermediate = layers.iter().filter_map(|l| Some(ds.to_external(l).ok()?.0)).collect();
+        Ok(Space { axes, masters, virtual_masters, instances, intermediate })
     }
 
     fn options(path: &Path, settings: &Settings, remove_overlap: bool) -> compile::Options {

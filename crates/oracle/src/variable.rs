@@ -2,8 +2,9 @@
 //!
 //! A variable font is compared by what its variation tables give at a set of locations
 //! ([`Space::locations`]): the masters, the virtual masters, the static instances inside the
-//! axis ranges, and the midpoint between each two neighbouring masters on each axis (the other
-//! axes at their defaults). At each location both fonts are read through skrifa:
+//! axis ranges, the midpoint between each two neighbouring masters on each axis (the other
+//! axes at their defaults), and the locations of the glyphs' intermediate layers, for the
+//! outlines, the advances and the marks. At each location both fonts are read through skrifa:
 //!
 //! | Check | What is compared |
 //! |---|---|
@@ -72,6 +73,8 @@ pub enum Kind {
     VirtualMaster,
     Instance,
     Midpoint,
+    /// Where some glyph has an intermediate layer.
+    Intermediate,
 }
 
 impl Kind {
@@ -81,6 +84,7 @@ impl Kind {
             Kind::VirtualMaster => "virtual master",
             Kind::Instance => "instance",
             Kind::Midpoint => "midpoint",
+            Kind::Intermediate => "intermediate layer",
         }
     }
 }
@@ -115,6 +119,8 @@ pub struct Space {
     pub masters: Vec<(String, Vec<f64>)>,
     pub virtual_masters: Vec<(String, Vec<f64>)>,
     pub instances: Vec<(String, Vec<f64>)>,
+    /// The locations of the glyphs' intermediate layers.
+    pub intermediate: Vec<Vec<f64>>,
 }
 
 impl Space {
@@ -162,7 +168,7 @@ impl Space {
     }
 
     /// The locations to evaluate, in order: masters, virtual masters, instances inside the axis
-    /// ranges, midpoints. A location equal to an earlier one is left out. Returns the locations
+    /// ranges, midpoints, intermediate layers. A location equal to an earlier one is left out. Returns the locations
     /// and how many were left out for [`MAX_LOCATIONS`] or for lying outside the axes.
     pub fn locations(&self) -> (Vec<Place>, usize) {
         let mut out: Vec<Place> = Vec::new();
@@ -206,6 +212,9 @@ impl Space {
                     push(&mut out, Kind::Midpoint, "", &c);
                 }
             }
+        }
+        for c in &self.intermediate {
+            push(&mut out, Kind::Intermediate, "", c);
         }
         (out, dropped)
     }
@@ -431,21 +440,23 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
             c.glyphs.get_or_insert_with(GlyphCounts::default).add(&glyphs);
         }
         let to1 = |m: BTreeMap<String, f64>| m.into_iter().map(|(k, v)| (k, [v])).collect::<BTreeMap<_, _>>();
-        if let Some(c) = checks.get_mut(3) {
+        // An intermediate layer changes nothing outside its glyph's outline, advance and anchors.
+        let whole_font = place.kind != Kind::Intermediate;
+        if whole_font && let Some(c) = checks.get_mut(3) {
             compare_maps(c, "delta", &at, &to1(evaluate::mvar(&a.font, ca)), &to1(evaluate::mvar(&b.font, cb)), Some([0.0]));
         }
-        if let Some(c) = checks.get_mut(4) {
+        if whole_font && let Some(c) = checks.get_mut(4) {
             let (x, y) = (evaluate::substitutions(&a.font, ca, &a.names), evaluate::substitutions(&b.font, cb, &b.names));
             for line in x.symmetric_difference(&y) {
                 let (o, t) = if x.contains(line) { ("present", "absent") } else { ("absent", "present") };
                 c.push(format!("{line} at {at}"), o.into(), t.into());
             }
         }
-        let ((ka, cut_a), (kb, cut_b)) = (evaluate::kerning(&a.font, ca, &a.names), evaluate::kerning(&b.font, cb, &b.names));
-        if cut_a || cut_b {
-            cut.insert("kerning");
-        }
-        if let Some(c) = checks.get_mut(5) {
+        if whole_font && let Some(c) = checks.get_mut(5) {
+            let ((ka, cut_a), (kb, cut_b)) = (evaluate::kerning(&a.font, ca, &a.names), evaluate::kerning(&b.font, cb, &b.names));
+            if cut_a || cut_b {
+                cut.insert("kerning");
+            }
             compare_maps(c, "kerning", &at, &ka, &kb, Some([0.0; 4]));
         }
         let ((xa, cut_a), (xb, cut_b)) = (evaluate::attachments(&a.font, ca, &a.names), evaluate::attachments(&b.font, cb, &b.names));
