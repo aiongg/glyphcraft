@@ -302,7 +302,7 @@ fn chosen_fix<'v>(r: &'v Value, chosen: Option<&[&str]>) -> std::result::Result<
     let alternatives = first.get("alternatives").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     std::iter::once(first)
         .chain(alternatives.iter())
-        .find(|f| text(f, "id").is_some_and(|id| list.iter().any(|l| *l == id)))
+        .find(|f| text(f, "id").is_some_and(|id| list.contains(&id)))
         .ok_or_else(|| text(first, "id"))
 }
 

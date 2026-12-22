@@ -88,8 +88,11 @@ fn built(s: &mut Session, p: &Params) -> Result<Option<Built>> {
     form::build(s, spec, tabs, &given, master).map(Some).map_err(|e| p.bad(e))
 }
 
+/// What is wrong with the values given: the field it is about, if one, and the message.
+type FieldErrors = Vec<(Option<String>, String)>;
+
 /// `built` with `values` applied → the dialog and the errors.
-fn checked(s: &mut Session, p: &Params) -> Result<(Built, Vec<(Option<String>, String)>)> {
+fn checked(s: &mut Session, p: &Params) -> Result<(Built, FieldErrors)> {
     let mut d = built(s, p)?.ok_or_else(|| p.bad("no dialog: the result asks no follow-up question, or the command runs without one"))?;
     let values = p.opt_object("values")?;
     if values.is_some_and(|v| v.len() > MAX_VALUES) {

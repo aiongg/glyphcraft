@@ -22,7 +22,7 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -604,7 +604,7 @@ fn write_lines(mut socket: TcpStream, lines: &Receiver<Out>, unsent: &AtomicUsiz
         text.push('\n');
         let written = socket.write_all(text.as_bytes());
         if event {
-            let _ = unsent.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
+            let _ = unsent.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| Some(n.saturating_sub(1)));
         }
         if written.is_err() {
             break;
@@ -1150,8 +1150,8 @@ mod tests {
     fn names_in_doc() -> Vec<String> {
         let doc = include_str!("../../../docs/control-protocol.md");
         let start = doc.find("\n## Without a window").expect("the doc has a \"Without a window\" section");
-        let rest = &doc[start + 1..];
-        let section = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
+        let rest = doc.get(start + 1..).unwrap_or_default();
+        let section = rest.find("\n## ").and_then(|end| rest.get(..end)).unwrap_or(rest);
         let is_name = |w: &str| {
             let family = w.strip_suffix(".*");
             let name = family.unwrap_or(w);

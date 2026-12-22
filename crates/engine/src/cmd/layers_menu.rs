@@ -151,7 +151,7 @@ impl Panel {
     }
 
     fn selected(&self, row: &LayerRow) -> bool {
-        self.selection.iter().any(|id| *id == row.id)
+        self.selection.contains(&row.id)
     }
 }
 

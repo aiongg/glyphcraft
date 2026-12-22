@@ -667,6 +667,7 @@ fn examine_rest(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex
 
 /// Runs the binary checks on each compiled font and the family checks on all of them, with the
 /// target source's project values.
+#[allow(clippy::too_many_arguments)]
 fn examine_binaries(
     bins: &[Bin],
     ids: &[String],
@@ -870,6 +871,12 @@ impl Target {
 
     fn ids(&self) -> Vec<String> {
         (0..self.fonts.len()).map(|i| format!("f{i}")).collect()
+    }
+
+    /// The file whose folder paths in the project values start from: the values are the first source's.
+    fn beside(&self) -> Option<&str> {
+        let first = self.srcs.first().map(|s| s.font).or_else(|| self.bins.first().map(|b| b.font));
+        first.and_then(|i| self.fonts.get(i)).and_then(|f| f.get("path")).and_then(Value::as_str)
     }
 }
 
@@ -1159,10 +1166,7 @@ fn examine_target(t: &mut Target, run: &Run, cap: bool) -> Examined {
         return ex;
     }
     let base = audit::run::Facts { network: run.network, values: values.clone(), ..Default::default() };
-    // The project values are the first source's, so paths in them start from its folder.
-    let first = t.srcs.first().map(|s| s.font).or_else(|| t.bins.first().map(|b| b.font));
-    let beside = first.and_then(|i| t.fonts.get(i)).and_then(|f| f.get("path")).and_then(Value::as_str);
-    examine_binaries(&t.bins, &t.ids(), &t.settings.values, run, &base, &mut ex, &mut raw, beside);
+    examine_binaries(&t.bins, &t.ids(), &t.settings.values, run, &base, &mut ex, &mut raw, t.beside());
     work::advance(1, "binary checks");
     finish(raw, run, &places, &t.settings.ignored, cap, &mut ex);
     t.notes.append(&mut ex.tally.notes);

@@ -547,6 +547,9 @@ pub fn preview_renames(
     Ok(plan_renames(font, data, source, targets, false)?.map(|(planned, _)| planned))
 }
 
+/// The renames planned and the bare names of the list, or why the list cannot be used.
+type RenamePlan = std::result::Result<(Vec<PlannedRename>, Vec<String>), String>;
+
 /// [`preview_renames`], and the list's bare names; `allow_bare` accepts a list that has no
 /// code points.
 fn plan_renames(
@@ -555,7 +558,7 @@ fn plan_renames(
     source: NameSource<'_>,
     targets: Option<&[String]>,
     allow_bare: bool,
-) -> Result<std::result::Result<(Vec<PlannedRename>, Vec<String>), String>> {
+) -> Result<RenamePlan> {
     let names = match read_names(source, allow_bare)? {
         Ok(names) => names,
         Err(e) => return Ok(Err(e)),

@@ -179,7 +179,8 @@ impl Staged {
             Stage::Binary => {
                 let base = self.facts(false);
                 let ids = self.target.ids();
-                examine_binaries(&self.target.bins, &ids, &self.target.settings.values, &self.run, &base, &mut self.ex, &mut self.raw);
+                let beside = self.target.beside();
+                examine_binaries(&self.target.bins, &ids, &self.target.settings.values, &self.run, &base, &mut self.ex, &mut self.raw, beside);
                 self.stage = Stage::Done;
             }
             Stage::Done => {}

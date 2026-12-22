@@ -181,7 +181,7 @@ fn add_property(s: &mut Session, p: &Value) -> Result<Value> {
     let glyph = p.str("glyph")?.to_string();
     let name = match property_name(&p, "name")? {
         Some(name) => name.to_string(),
-        None => s.font()?.glyph(&glyph).map(|g| new_property_name(&g)).ok_or_else(|| no_glyph(&p, &glyph))?,
+        None => s.font()?.glyph(&glyph).map(|g| new_property_name(g)).ok_or_else(|| no_glyph(&p, &glyph))?,
     };
     let min = p.opt_f64("min")?.unwrap_or(DEFAULT_MIN);
     let max = p.opt_f64("max")?.unwrap_or(DEFAULT_MAX);

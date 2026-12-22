@@ -107,7 +107,7 @@ fn layer_display_marks_duplicate_nodes_metric_nodes_and_path_ends() {
     let plain = display(&mut s, "probe");
     let y = plain["lines"].as_array().unwrap().iter().filter_map(|l| l["y"].as_f64()).find(|y| *y > 0.0).unwrap();
     s.edit("paths", |font| {
-        let g = font.glyphs.iter_mut().find(|g| g.name == "probe").unwrap();
+        let mut g = font.glyph_mut("probe").unwrap();
         let l = &mut g.layers[0];
         l.shapes.clear();
         l.shapes.push(Shape::Path(Path::new(true, vec![line(0.0, 0.0), line(0.0, 0.0), line(100.0, 0.0), line(100.0, y)])));
@@ -162,7 +162,7 @@ fn mark_cloud_lists_the_marks_that_attach_at_top() {
         l.anchors.push(Anchor::new("_top", 100.0, 500.0));
         mark.layers.push(l);
         font.glyphs.push(mark);
-        let a = font.glyphs.iter_mut().find(|g| g.name == "a").unwrap();
+        let mut a = font.glyph_mut("a").unwrap();
         a.layers[0].anchors.push(Anchor::new("top", 250.0, 700.0));
         Ok(())
     })

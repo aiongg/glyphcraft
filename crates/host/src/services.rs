@@ -22,7 +22,7 @@ use std::time::Duration;
 use glyphcraft_engine::cmd::external_changes::{DiskChange, changed_on_disk};
 use glyphcraft_engine::extensions::{self, FOLDER_POLL_MS};
 use glyphcraft_engine::recovery::{self, Copies};
-use glyphcraft_engine::settings_file::{Place, SettingsFolder};
+use glyphcraft_engine::settings_file::{Place, SettingsFolder, system_info_dir};
 use glyphcraft_engine::{Session, crash_reports, versions};
 use serde_json::{Value, json};
 
@@ -110,7 +110,7 @@ impl Host {
     /// for a tick from another thread, when a new device asks for External Preview.
     pub fn open(session: &mut Session, options: &Options, wake: Wake) -> (Host, Vec<Notice>) {
         let given = options.settings_dir.as_deref();
-        let mut folder = SettingsFolder::new(Place::locate(given));
+        let mut folder = SettingsFolder::new(Place::locate(given)).with_system_info(system_info_dir());
         if options.dry_run {
             folder = folder.without_writes();
         }

@@ -47,6 +47,7 @@ mod native {
 
     use glyphcraft_compile::Flavour;
     use glyphcraft_compile::var::{self, VarAxes, avar, featvar, fvar, stat};
+    use glyphcraft_compile::woff_metadata::variable_params;
     use glyphcraft_interp::overlay::{Substitutions, overlay_substitutions};
     use glyphcraft_interp::{AxisSpan, Designspace, Location, MAX_OVERLAY_WORK, OverlayRule, RegionBox};
     use glyphcraft_model::{AxisRule, Font};
@@ -172,7 +173,8 @@ mod native {
         let mut outs: Vec<PathBuf> = Vec::new();
         let mut fonts = Vec::with_capacity(picks.len());
         for pick in picks {
-            let built = build(p, input, font, pick.setting, options)?;
+            let mut built = build(p, input, font, pick.setting, options)?;
+            let extras = compile::web_extras(font, &variable_params(font, pick.setting), &options.containers, &mut built.warnings);
             let bytes = glyphcraft_tables::write(&built.font, &WriteOptions { order: TableOrder::Recommended })?;
             let mut files = Vec::with_capacity(options.containers.len());
             for container in &options.containers {
@@ -187,7 +189,7 @@ mod native {
                 if req.no_clobber && out.exists() {
                     return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
                 }
-                let data = container.wrap(&bytes)?;
+                let data = container.wrap(&bytes, &extras)?;
                 staged.push(stage(&out, &data, staged.len())?);
                 let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 files.push(json!({ "name": name, "container": container.name(), "bytes": data.len(), "path": out.display().to_string() }));
@@ -217,7 +219,7 @@ mod native {
         let mut warnings: Vec<String> = ds.warnings().to_vec();
         let masters = designspace_masters(p, input, font, &ds, options.finder)?;
         let cross_axis = avar::cross_axis_mappings(font, &ds, &mut warnings);
-        let instances = fvar::named_instances(font, &ds)?;
+        let instances = fvar::named_instances(font, &ds, &mut warnings)?;
         // The labels a designspace states win over the default master's own table.
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
         let labelled = font.axes.iter().any(|a| !a.labels.is_empty());
