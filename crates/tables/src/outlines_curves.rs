@@ -636,12 +636,12 @@ fn same_contours(a: &[Vec<Pt>], b: &[Vec<Pt>]) -> bool {
 impl Work {
     /// Replaces `gid` with `comps` when they draw its contours; the reason otherwise.
     fn try_componentize(&mut self, gid: usize, mut comps: Vec<Comp>) -> std::result::Result<(), String> {
+        let current = self.draw(gid)?;
         if self.may_overlap(gid)
             && let Some(first) = comps.first_mut()
         {
             first.flags |= OVERLAP_COMPOUND;
         }
-        let current = self.draw(gid)?;
         let mut visits = 0usize;
         let drawn: Outline = self.parts_at(&comps, 0, &mut visits)?.into_iter().flatten().collect();
         if !same_contours(&current, &drawn) {
