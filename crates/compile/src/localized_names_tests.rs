@@ -185,5 +185,7 @@ fn public_font_info_of_the_designspace_then_the_instance_overrides_the_font_s() 
     let variable = records(&build(&f).compiled.bytes);
     assert_eq!(text_of(&variable, 0x409, 9), Some("Setting Designer"));
     assert_eq!(text_of(&variable, 0x409, 8), Some("Root Foundry"));
-    assert_eq!(text_of(&variable, 0x409, 1), Some("Setting Family"));
+    // The setting states no style name, so the designspace's joins the family in the legacy name.
+    let families = [1, 16, 17].map(|id| text_of(&variable, 0x409, id));
+    assert_eq!(families, [Some("Setting Family Root Style"), Some("Setting Family"), Some("Root Style")]);
 }
