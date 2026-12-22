@@ -97,6 +97,8 @@ pub struct Tables {
     flag: Range<usize>,
     /// Alternative names (positions in `alt`) by name.
     alt_index: Vec<u32>,
+    /// Dots in the nice or alternative name that has the most.
+    name_dots: usize,
     /// Records with a stored production name, by that name.
     production_index: Vec<u32>,
     /// (code point, record) by code point.
@@ -225,6 +227,7 @@ impl Tables {
             scrp: range(b"SCRP"),
             flag: range(b"FLAG"),
             alt_index: Vec::new(),
+            name_dots: 0,
             production_index: Vec::new(),
             code_point_index: Vec::new(),
             legacy_index: Vec::new(),
@@ -267,6 +270,9 @@ impl Tables {
         alt_index.sort_by(|a, b| t.column_str(&t.alt, *a as usize).cmp(&t.column_str(&t.alt, *b as usize)).then(a.cmp(b)));
         alt_index.dedup_by(|b, a| t.column_str(&t.alt, *a as usize) == t.column_str(&t.alt, *b as usize));
         t.alt_index = alt_index;
+        let names = (0..count).filter_map(|i| t.record_name(i)).chain((0..t.alt.at.len()).filter_map(|a| t.column_str(&t.alt, a)));
+        let name_dots = names.map(crate::names::dots).max().unwrap_or(0);
+        t.name_dots = name_dots;
         Ok(t)
     }
 
@@ -379,6 +385,11 @@ impl Tables {
     /// The record whose nice name is `name`.
     pub fn find_name(&self, name: &str) -> Option<RecId> {
         Self::search(self.count, name, |i| self.record_name(i).map(std::borrow::Cow::Borrowed))
+    }
+
+    /// How many dots the nice or alternative name with the most of them holds.
+    pub fn name_dots(&self) -> usize {
+        self.name_dots
     }
 
     fn is_han_name(&self, name: &str) -> bool {
