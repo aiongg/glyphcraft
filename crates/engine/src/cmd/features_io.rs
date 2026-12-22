@@ -515,13 +515,20 @@ pub(super) fn entries_of(text: &str) -> std::result::Result<Features, String> {
 
 // ── Adding the entries ────────────────────────────────────────────────────────────────────────
 
-/// `name`, or `name` with the first numeric suffix from 2 that `taken` does not hold.
-fn unique(name: &str, taken: &HashSet<String>) -> String {
+/// `name`, or `name` with the first numeric suffix from 2 that `taken` does not hold. `next` remembers for each name the
+/// suffix to try next (names are only ever added to `taken`), so a file that repeats one name takes one try per entry.
+fn unique(name: &str, taken: &HashSet<String>, next: &mut HashMap<String, usize>) -> String {
     if !taken.contains(name) {
         return name.to_string();
     }
-    // Among taken.len() + 1 suffixes at least one is free.
-    (2..taken.len() + 3).map(|n| format!("{name}{n}")).find(|n| !taken.contains(n)).unwrap_or_else(|| format!("{name}{}", taken.len() + 2))
+    let n = next.entry(name.to_string()).or_insert(2);
+    loop {
+        let candidate = format!("{name}{n}");
+        *n = n.saturating_add(1);
+        if !taken.contains(&candidate) {
+            return candidate;
+        }
+    }
 }
 
 /// `code` with each class reference `@old` that `renames` holds written as `@new`. Comments
@@ -574,8 +581,9 @@ pub(super) fn add_entries(into: &mut Features, mut new: Features) -> Added {
     let mut class_names: HashSet<String> = into.classes.iter().map(|c| c.name.clone()).collect();
     let font_classes = class_names.clone();
     let mut renames: HashMap<String, String> = HashMap::new();
+    let mut next = HashMap::new();
     for c in &mut new.classes {
-        let name = unique(&c.name, &class_names);
+        let name = unique(&c.name, &class_names, &mut next);
         if name != c.name {
             if added.renamed.len() < MAX_REPORTED {
                 added.renamed.push(json!({"kind": "class", "from": c.name, "to": name}));
@@ -590,8 +598,9 @@ pub(super) fn add_entries(into: &mut Features, mut new: Features) -> Added {
         class_names.insert(c.name.clone());
     }
     let mut prefix_names: HashSet<String> = into.prefixes.iter().map(|p| p.name.clone()).collect();
+    let mut next = HashMap::new();
     for p in &mut new.prefixes {
-        let name = unique(&p.name, &prefix_names);
+        let name = unique(&p.name, &prefix_names, &mut next);
         if name != p.name {
             if added.renamed.len() < MAX_REPORTED {
                 added.renamed.push(json!({"kind": "prefix", "from": p.name, "to": name}));
@@ -1036,7 +1045,8 @@ mod tests {
         let code = "sub [@Upper @UpperX] by @Upper.sc; # @Upper\n";
         assert_eq!(rename_classes(code, &renames), "sub [@Upper2 @UpperX] by @Upper.sc; # @Upper\n");
         let taken: HashSet<String> = ["A".to_string(), "A2".to_string()].into();
-        assert_eq!(unique("A", &taken), "A3");
-        assert_eq!(unique("B", &taken), "B");
+        let mut next = HashMap::new();
+        assert_eq!(unique("A", &taken, &mut next), "A3");
+        assert_eq!(unique("B", &taken, &mut next), "B");
     }
 }
