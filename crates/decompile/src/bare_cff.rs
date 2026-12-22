@@ -22,7 +22,7 @@ use skrifa::raw::ps::string::STANDARD_STRINGS;
 use crate::cid::PsCid;
 use crate::type1::{
     FontBudget, Hints, MAX_CHARSTRING_WORK, MAX_FONT_OPS, MAX_FONT_WORK, MAX_GLYPH_OPS, MAX_PS_BYTES, MAX_STACK, MAX_SUBR_DEPTH, PrivateDict, PsFont,
-    PsGlyph, PsKind, PsOp, StemKind, TOO_MANY_OPS, TopDict, be_i32, list, short_number, to_font,
+    PsGlyph, PsKind, PsOp, StemKind, TOO_MANY_OPS, TopDict, be_i32, list, op_cost, short_number, to_font,
 };
 use crate::{DecompileError, Decompiled};
 use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN};
@@ -408,6 +408,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     let codes = encoding(bytes, encoding_at, cid, &names, &strings)?;
 
     let mut failed = Vec::new();
+    let mut random = 0usize;
     for (gid, cs) in charstrings.iter().enumerate() {
         let fd = select.get(gid).copied().unwrap_or(0);
         let p = privates.get(fd).or(privates.first()).ok_or_else(|| bad("the CFF has no Private dict"))?;
@@ -418,7 +419,8 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
         if let Err(e) = result.and(finished) {
             failed.push(format!("{} ({e})", names.get(gid).map_or("?", String::as_str)));
         }
-        budget.charge(run.ops.len().saturating_add(run.declared.len()), run.work)?;
+        budget.charge(op_cost(&run.ops).saturating_add(run.declared.len()), run.work)?;
+        random += usize::from(run.drew_random);
         let width = run.width.map_or(p.default_width, |w| p.nominal_width + w);
         font.glyphs.push(PsGlyph {
             name: names.get(gid).cloned().unwrap_or_default(),
@@ -430,6 +432,9 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     }
     if !failed.is_empty() {
         warnings.push(format!("{} glyphs could not be read in full: {}", failed.len(), list(&failed)));
+    }
+    if random > 0 {
+        warnings.push(format!("{random} glyphs use the random operator: they were read with one fixed set of numbers"));
     }
     Ok(font)
 }
@@ -596,6 +601,9 @@ enum Flow {
 /// Elements of the transient array (the Type 2 limit).
 const TRANSIENT_SIZE: usize = 32;
 
+/// Where `random`'s sequence starts in every glyph; any number but 0.
+const RANDOM_SEED: u32 = 0x9E37_79B9;
+
 struct T2Run<'a> {
     gsubrs: &'a [&'a [u8]],
     subrs: &'a [&'a [u8]],
@@ -615,6 +623,9 @@ struct T2Run<'a> {
     global_coloring: bool,
     /// The transient array `put` and `get` use.
     transient: [f64; TRANSIENT_SIZE],
+    /// The state of `random`'s sequence, and whether the glyph drew from it.
+    random: u32,
+    drew_random: bool,
     ops: Vec<PsOp>,
     work: usize,
 }
@@ -635,6 +646,8 @@ impl<'a> T2Run<'a> {
             counter_settled: false,
             global_coloring: false,
             transient: [0.0; TRANSIENT_SIZE],
+            random: RANDOM_SEED,
+            drew_random: false,
             ops: Vec::new(),
             work: 0,
         }
@@ -1026,6 +1039,17 @@ impl<'a> T2Run<'a> {
             18 => {
                 self.pop()?;
             }
+            23 => {
+                // A number in (0, 1] (TN 5177), from a fixed xorshift sequence that starts
+                // again with each glyph, so a file always opens to the same outlines.
+                let mut r = self.random;
+                r ^= r << 13;
+                r ^= r >> 17;
+                r ^= r << 5;
+                self.random = r;
+                self.drew_random = true;
+                self.push(f64::from((r >> 8) + 1) / f64::from(1u32 << 24))?;
+            }
             26 => {
                 let v = self.pop()?;
                 self.push(if v >= 0.0 { v.sqrt() } else { 0.0 })?;
@@ -1071,7 +1095,7 @@ impl<'a> T2Run<'a> {
                     *py = y;
                 }
                 (self.x, self.y) = (x, y);
-                self.emit(PsOp::Flex(pts, depth))?;
+                self.emit(PsOp::Flex(Box::new(pts), depth))?;
             }
             other => return Err(format!("unsupported operator 12 {other}")),
         }
@@ -1301,6 +1325,22 @@ mod tests {
         };
         assert_eq!(read("/FSType 4 def"), Some(4));
         assert_eq!(read("/OrigFontType /Type1 def"), None);
+    }
+
+    #[test]
+    fn random_gives_the_same_numbers_in_0_to_1_each_time() {
+        // `random 100 mul random 100 mul rmoveto endchar`.
+        let cs = [12, 23, 239, 12, 24, 12, 23, 239, 12, 24, 21, 14];
+        let moved = || {
+            let mut run = T2Run::new(&[], &[]);
+            run.run(&cs, 0).unwrap();
+            assert!(run.drew_random);
+            run.ops
+        };
+        let ops = moved();
+        let [PsOp::Move(x, y)] = ops.as_slice() else { panic!("{ops:?}") };
+        assert!(*x > 0.0 && *x <= 100.0 && *y > 0.0 && *y <= 100.0 && x != y, "{x} {y}");
+        assert_eq!(moved(), ops);
     }
 
     #[test]

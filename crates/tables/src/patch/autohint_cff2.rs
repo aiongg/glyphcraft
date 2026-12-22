@@ -155,6 +155,7 @@ fn read_source(data: &[u8]) -> Result<Source<'_>> {
         return Err(invalid(format!("the FDArray holds {count} Font DICTs")));
     }
     let mut privates = Vec::with_capacity(count);
+    let mut private_bytes = 0;
     for i in 0..count {
         let dict = index.get(i).ok_or_else(|| invalid(format!("Font DICT {i} cannot be read")))?;
         let range = entries(dict, None).take(MAX_DICT_ENTRIES).flatten().find_map(|e| match e {
@@ -165,6 +166,7 @@ fn read_source(data: &[u8]) -> Result<Source<'_>> {
             Some(r) => data.get(r).ok_or_else(|| invalid("a Private DICT lies outside it"))?,
             None => &[][..],
         });
+        crate::limits::charge_private(&mut private_bytes, privates.last().map_or(0, |p| p.len()))?;
     }
     Ok(Source { store, axis_count, regions, lists, privates })
 }

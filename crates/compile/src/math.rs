@@ -18,7 +18,7 @@
 //! Ported from ufo2ft (MIT): `outlineCompiler.py`, `BaseOutlineCompiler.setupTable_MATH`; and
 //! from fontTools (MIT): `otlLib/builder.py`, `buildMathTable` and its helpers.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
 use glyphcraft_model::{Font, Resolved, ResolvedGlyph};
@@ -308,15 +308,19 @@ pub fn stored_constants(data: &glyphcraft_model::UserData) -> Option<Vec<(String
 /// Whether the glyph is an extended shape: the key in its user data, or its name in the list a
 /// UFO's font lib (the master's user data) keeps.
 pub fn is_extended_shape(font: &Font, master: &str, glyph: &str) -> bool {
+    extended_shape_key(font, master, glyph) || listed_extended_shapes(font, master).any(|name| name == glyph)
+}
+
+/// Whether the glyph itself, or its master layer, carries the key.
+fn extended_shape_key(font: &Font, master: &str, glyph: &str) -> bool {
     let Some(g) = font.glyph(glyph) else { return false };
-    g.info.user_data.get(EXTENDED_SHAPE_KEY).is_some()
-        || g.layer(master).is_some_and(|l| l.info.user_data.get(EXTENDED_SHAPE_KEY).is_some())
-        || font
-            .master(master)
-            .ok()
-            .and_then(|m| m.user_data.get(EXTENDED_SHAPE_KEY))
-            .and_then(Value::as_array)
-            .is_some_and(|a| a.items.iter().take(glyphcraft_model::MAX_GLYPHS).any(|v| v.as_str() == Some(glyph)))
+    g.info.user_data.get(EXTENDED_SHAPE_KEY).is_some() || g.layer(master).is_some_and(|l| l.info.user_data.get(EXTENDED_SHAPE_KEY).is_some())
+}
+
+/// The names in the list the master keeps.
+fn listed_extended_shapes<'a>(font: &'a Font, master: &str) -> impl Iterator<Item = &'a str> {
+    let list = font.master(master).ok().and_then(|m| m.user_data.get(EXTENDED_SHAPE_KEY)).and_then(Value::as_array);
+    list.into_iter().flat_map(|a| a.items.iter().take(glyphcraft_model::MAX_GLYPHS)).filter_map(Value::as_str)
 }
 
 /// A glyph's stored variants and assemblies: from its user data, else from its master layer's
@@ -347,9 +351,11 @@ pub(crate) fn plan(font: Option<&Font>, resolved: &Resolved, edits: &ExportEdits
     let master = resolved.master.as_str();
     let stored = font.master(master).ok().and_then(|m| stored_constants(&m.user_data));
     let mut plan = MathPlan { constants: stored.clone().unwrap_or_default().into_iter().collect(), ..Default::default() };
+    // Read once: a search of the list for every glyph grows with both.
+    let listed: HashSet<&str> = listed_extended_shapes(font, master).collect();
     for g in font.glyphs.iter() {
         let Some(exported) = edits.exported_name(&g.name) else { continue };
-        if is_extended_shape(font, master, &g.name) {
+        if listed.contains(g.name.as_str()) || extended_shape_key(font, master, &g.name) {
             plan.extended.insert(exported.to_string());
         }
         let v = stored_variants(font, master, &g.name);

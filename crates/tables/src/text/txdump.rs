@@ -941,6 +941,7 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
         Some(off) if off.0 >= 0.0 => cff_index(data, off.0 as usize, cff2).map(|(v, _)| v).unwrap_or_default(),
         _ => vec![top_dict],
     };
+    let mut private_bytes = 0;
     for (i, fd) in fd_dicts.iter().enumerate().take(256) {
         out.line(&format!("## FontDict[{i}]"))?;
         let fops = if fd.as_ptr() == top_dict.as_ptr() { ops.clone() } else { parse_dict(fd) };
@@ -963,6 +964,7 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
         }
         let (size, off) = (size as usize, off as usize);
         let Some(private) = data.get(off..off.saturating_add(size)) else { continue };
+        crate::limits::charge_private(&mut private_bytes, private.len())?;
         let pops = parse_dict(private);
         let delta = |v: &Vec<Operand>| -> Vec<f64> {
             let mut acc = 0.0;

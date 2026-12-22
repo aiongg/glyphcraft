@@ -737,13 +737,15 @@ struct VarStore {
     axis_count: u16,
     /// Per map entry, the delta set of a number that varies; `None` for one that does not.
     entries: Vec<Option<u32>>,
+    /// Where in `entries` each entry stands, in rising order.
+    places: HashMap<Option<u32>, Vec<usize>>,
     /// Bases already given out, by their entries.
     bases: HashMap<Vec<Option<u32>>, u32>,
 }
 
 impl VarStore {
     fn new(axis_count: u16) -> Self {
-        Self { builder: VariationStoreBuilder::new(axis_count), axis_count, entries: Vec::new(), bases: HashMap::new() }
+        Self { builder: VariationStoreBuilder::new(axis_count), axis_count, entries: Vec::new(), places: HashMap::new(), bases: HashMap::new() }
     }
 
     /// The variation index base of a paint whose numbers are `fields` (each the default's value
@@ -789,16 +791,19 @@ impl VarStore {
         }
         let too_many = || table_error("more than 2^32 variation indices".to_string());
         let n = ids.len();
+        // A run can only start where its rarest entry allows, so only those places are compared.
+        let found =
+            ids.iter().enumerate().map(|(k, id)| (k, self.places.get(id).map_or(&[][..], Vec::as_slice))).min_by_key(|(_, at)| at.len()).and_then(
+                |(k, at)| at.iter().filter_map(|p| p.checked_sub(k)).find(|&i| self.entries.get(i..i.saturating_add(n)) == Some(ids.as_slice())),
+            );
         let len = self.entries.len();
-        let start = if n > 0
-            && let Some(i) = self.entries.windows(n).position(|w| w == ids.as_slice())
-        {
+        let start = if let Some(i) = found {
             i
         } else if let Some(k) = (1..n).rev().find(|&k| k <= len && self.entries.get(len - k..) == ids.get(..k)) {
-            self.entries.extend(ids.iter().skip(k).copied());
+            self.append(ids.get(k..).unwrap_or_default());
             len - k
         } else {
-            self.entries.extend(ids.iter().copied());
+            self.append(&ids);
             len
         };
         let base = u32::try_from(start).map_err(|_| too_many())?;
@@ -807,6 +812,13 @@ impl VarStore {
         }
         self.bases.insert(ids, base);
         Ok(base)
+    }
+
+    fn append(&mut self, more: &[Option<u32>]) {
+        for id in more {
+            self.places.entry(*id).or_default().push(self.entries.len());
+            self.entries.push(*id);
+        }
     }
 
     /// The store and the map; `None` when nothing varies.

@@ -240,11 +240,13 @@ impl<'a> Table<'a> {
         };
 
         let mut privates = Vec::with_capacity(private_refs.len());
+        let mut private_bytes = 0;
         for r in private_refs {
             let (entries, subrs, vsindex) = match r {
                 None => (Vec::new(), Vec::new(), 0),
                 Some((size, at)) => {
                     let bytes = blob(data, at, size)?;
+                    crate::limits::charge_private(&mut private_bytes, bytes.len())?;
                     let entries = parse_dict(bytes, cff2)?;
                     let subrs = match entries.iter().find(|e| e.op == OP_SUBRS).and_then(|e| e.int(0)) {
                         Some(rel) => {
