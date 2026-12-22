@@ -197,6 +197,19 @@ fn a_prefilter_transforms_composites_once_and_locked_components_too() {
     assert_eq!((probe(&fonts[0].1, 'A').x_min, probe(&fonts[0].1, 'B').x_min), (100.0, 200.0));
 }
 
+/// Decompose Glyph leaves a locked component in place; an export decomposes it like any other, as a Filter needs.
+#[test]
+fn an_export_decomposes_a_locked_component() {
+    let mut s = font();
+    run(&mut s, "component.lock", json!({"glyph": "B", "components": [0]}));
+    add_instance(&mut s, "Regular", vec![("Filter", text("Transformations;OffsetX:7;include:B"))]);
+    let (fonts, out) = export(&mut s, json!({"timestamp": 0}));
+    assert_eq!(out["warnings"], json!([]), "{out}");
+    let bytes = instance(&fonts, "Regular");
+    assert!(!is_composite(bytes, 'B'));
+    assert_eq!((probe(bytes, 'A').x_min, probe(bytes, 'B').x_min), (100.0, 107.0));
+}
+
 /// `filter.customParameter.transformations`, `.includeExclude`, `.syntax`: an instance's Filter
 /// strings run in order, each on the glyphs it includes.
 #[test]

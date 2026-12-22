@@ -19,7 +19,7 @@ use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location, Mode
 use glyphcraft_model::{AxisRule, Font, Glyph, Layer, LayerAttrs, LayerSide, Shape};
 use serde_json::{Map, Value, json};
 
-use super::common::{Outcome, in_range, layer_ids, scope};
+use super::common::{LOCKED, Outcome, in_range, layer_ids, scope, skip_locked};
 use super::shared::renumber_hints;
 use super::*;
 use crate::EngineError;
@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Intermediate",
             [],
             None,
-            "{glyph?: name, layer?: id | layers?: [ids of the glyph], allMasters?: bool (default false), glyphs?: [names] (default: the glyph), coordinates: {tag: number | null}} make layers that are not master layers intermediate layers at the given internal coordinates. An axis left out or set to null takes the coordinate of the layer's master. Each coordinate must lie within the range of the masters and virtual masters on its axis, and no layer may land where another layer of the glyph already interpolates from. An alternate layer stays alternate as well. With `allMasters`, each master of the `glyphs` whose own coordinates complete the given ones to a place the glyph has no source at also gets an intermediate layer, a copy of its master layer; `glyph` and `layer` can then be left out. One undo step → {glyph, layer, coordinates: {tag: number | null}, label, layers: [{glyph, layer, label, added: bool}]}; `glyph`, `layer` and `label` are the first's",
+            "{glyph?: name, layer?: id | layers?: [ids of the glyph], allMasters?: bool (default false), glyphs?: [names] (default: the glyph), coordinates: {tag: number | null}} make layers that are not master layers intermediate layers at the given internal coordinates. An axis left out or set to null takes the coordinate of the layer's master. Each coordinate must lie within the range of the masters and virtual masters on its axis, and no layer may land where another layer of the glyph already interpolates from. An alternate layer stays alternate as well. With `allMasters`, each master of the `glyphs` whose own coordinates complete the given ones to a place the glyph has no source at also gets an intermediate layer, a copy of its master layer; `glyph` and `layer` can then be left out. A locked glyph in `glyphs` gets none and is listed in `skipped`; a locked `glyph` whose layers are named is refused. One undo step → {glyph, layer, coordinates: {tag: number | null}, label, layers: [{glyph, layer, label, added: bool}], skipped: [{glyph, reason}]}; `glyph`, `layer` and `label` are the first's",
             has_doc,
             set_intermediate
         )
@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Alternate",
             [],
             None,
-            "{glyph?: name, layer?: id | layers?: [ids of the glyph], allMasters?: bool (default false), glyphs?: [names] (default: the glyph), ranges: {tag: {min?: number | null, max?: number | null}}} make layers alternate layers that replace their masters' layers where every axis lies within its range, both bounds included. A missing or null bound is open; an axis left out has no bounds; `{}` makes the `[]` partner of a master layer that carries a range. Master layers take a range too, but not `{}`. An intermediate layer keeps its coordinates. With `allMasters`, each master of the `glyphs` without a layer of that range at its own place also gets one, a copy of its master layer (with `{}`: each master whose layer carries a range and has no `[]` partner); `glyph` and `layer` can then be left out. One undo step → {glyph, layer, ranges: {tag: {min, max}}, label, layers: [{glyph, layer, label, added: bool}]}; `glyph`, `layer` and `label` are the first's",
+            "{glyph?: name, layer?: id | layers?: [ids of the glyph], allMasters?: bool (default false), glyphs?: [names] (default: the glyph), ranges: {tag: {min?: number | null, max?: number | null}}} make layers alternate layers that replace their masters' layers where every axis lies within its range, both bounds included. A missing or null bound is open; an axis left out has no bounds; `{}` makes the `[]` partner of a master layer that carries a range. Master layers take a range too, but not `{}`. An intermediate layer keeps its coordinates. With `allMasters`, each master of the `glyphs` without a layer of that range at its own place also gets one, a copy of its master layer (with `{}`: each master whose layer carries a range and has no `[]` partner); `glyph` and `layer` can then be left out. A locked glyph in `glyphs` gets none and is listed in `skipped`; a locked `glyph` whose layers are named is refused. One undo step → {glyph, layer, ranges: {tag: {min, max}}, label, layers: [{glyph, layer, label, added: bool}], skipped: [{glyph, reason}]}; `glyph`, `layer` and `label` are the first's",
             has_doc,
             set_alternate
         )
@@ -125,8 +125,11 @@ struct SpecialTargets {
     /// The glyph whose `layers` are named.
     glyph: Option<String>,
     layers: Vec<String>,
-    /// The glyphs whose masters get a layer (`allMasters`); empty without it.
+    /// The glyphs whose masters get a layer (`allMasters`), the locked ones of a `glyphs` list left out; empty without
+    /// it.
     all_masters_of: Vec<String>,
+    /// The entries of those locked glyphs.
+    skipped: Vec<Value>,
 }
 
 /// Reads `glyph` with `layer` or `layers` and, where the command `adds` layers, `allMasters` with `glyphs`. Every layer
@@ -150,15 +153,19 @@ fn special_targets(p: &Params, font: &Font, adds: bool) -> Result<SpecialTargets
             find_layer(p, font, name, id)?;
         }
     }
+    let mut skipped = Vec::new();
     let all_masters_of = if all_masters {
         match p.opt_glyphs("glyphs", font)? {
-            Some(glyphs) => glyphs,
+            Some(mut glyphs) => {
+                skipped = skip_locked(font, &mut glyphs);
+                glyphs
+            }
             None => vec![glyph.clone().ok_or_else(|| p.bad("`glyph` or `glyphs` is required"))?],
         }
     } else {
         Vec::new()
     };
-    Ok(SpecialTargets { glyph, layers, all_masters_of })
+    Ok(SpecialTargets { glyph, layers, all_masters_of, skipped })
 }
 
 fn find_layer<'f>(p: &Params, font: &'f Font, glyph: &str, id: &str) -> Result<(&'f Glyph, &'f Layer)> {
@@ -259,16 +266,18 @@ fn edit_attrs(s: &mut Session, p: &Params, label: &str, changes: Vec<Change>, f:
     })
 }
 
-/// The reply of a set or clear command: the first row's keys, `extra`, and every row.
-fn special_reply(rows: Vec<Value>, extra: Option<(&str, Map<String, Value>)>) -> Value {
+/// The reply of a set or clear command: the first row's keys, every row, and for a set command what it set, under its
+/// key, and the glyphs it skipped.
+fn special_reply(rows: Vec<Value>, set: Option<(&str, Map<String, Value>, Vec<Value>)>) -> Value {
     let mut out = Map::new();
     if let Some(Value::Object(first)) = rows.first() {
         for key in ["glyph", "layer", "label"] {
             out.insert(key.into(), first.get(key).cloned().unwrap_or(Value::Null));
         }
     }
-    if let Some((key, map)) = extra {
+    if let Some((key, map, skipped)) = set {
         out.insert(key.into(), Value::Object(map));
+        out.insert("skipped".into(), Value::Array(skipped));
     }
     out.insert("layers".into(), Value::Array(rows));
     Value::Object(out)
@@ -303,10 +312,10 @@ fn copy_of(p: &Params, g: &Glyph, added: &[Layer], master_layer: &Layer, seed: &
     Ok(layer)
 }
 
-/// Refuses a change that leaves everything as it is.
-fn something_to_do(p: &Params, changes: Vec<Change>) -> Result<Vec<Change>> {
+/// Refuses a change that leaves everything as it is, unless `t` left out locked glyphs, which the reply lists.
+fn something_to_do(p: &Params, t: &SpecialTargets, changes: Vec<Change>) -> Result<Vec<Change>> {
     let changes: Vec<Change> = changes.into_iter().filter(|c| !c.set.is_empty() || !c.add.is_empty()).collect();
-    if changes.is_empty() {
+    if changes.is_empty() && t.skipped.is_empty() {
         return Err(p.bad("every master already has such a layer"));
     }
     Ok(changes)
@@ -345,11 +354,11 @@ fn set_intermediate(s: &mut Session, value: &Value) -> Result<Value> {
         for change in changes.iter_mut().filter(|c| of.contains(c.glyph.as_str())) {
             change.add = intermediates_of_masters(&p, font, &designspace, change, &coords)?;
         }
-        changes = something_to_do(&p, changes)?;
+        changes = something_to_do(&p, &targets, changes)?;
     }
     let echo: Map<String, Value> = font.axes.iter().zip(&coords).map(|(a, c)| (a.tag.clone(), json!(c))).collect();
     let rows = edit_attrs(s, &p, "Intermediate", changes, |layer| layer.info.attrs.coordinates.clone_from(&coords))?;
-    Ok(special_reply(rows, Some(("coordinates", echo))))
+    Ok(special_reply(rows, Some(("coordinates", echo, targets.skipped))))
 }
 
 /// Whether `a` and `b` are the same place.
@@ -549,10 +558,10 @@ fn set_alternate(s: &mut Session, value: &Value) -> Result<Value> {
         for change in changes.iter_mut().filter(|c| of.contains(c.glyph.as_str())) {
             change.add = alternates_of_masters(&p, font, &designspace, change, &rules)?;
         }
-        changes = something_to_do(&p, changes)?;
+        changes = something_to_do(&p, &targets, changes)?;
     }
     let rows = edit_attrs(s, &p, "Alternate", changes, |layer| layer.info.attrs.axis_rules.clone_from(&rules))?;
-    Ok(special_reply(rows, Some(("ranges", echo))))
+    Ok(special_reply(rows, Some(("ranges", echo, targets.skipped))))
 }
 
 /// An alternate layer of `rules` for each master of the glyph of `change` that has none at its own place, the layers
@@ -684,7 +693,7 @@ fn re_interpolate(s: &mut Session, value: &Value) -> Result<Value> {
             if scope.single {
                 return Err(EngineError::Locked(name.clone()));
             }
-            out.skip(name, None, "the glyph is locked");
+            out.skip(name, None, LOCKED);
             continue;
         }
         let mut changed = false;

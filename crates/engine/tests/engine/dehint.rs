@@ -149,9 +149,9 @@ fn in_place_on_a_collection_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A locked glyph that no parameter names is left as it is, with `excludeGlyphs` too.
+/// A locked glyph is left as it is and listed, whether `glyphs` names it or `excludeGlyphs` leaves it in.
 #[test]
-fn excluding_a_glyph_of_a_source_leaves_the_locked_ones_alone() {
+fn removing_hints_from_a_source_leaves_the_locked_glyphs_alone() {
     let dir = temp("locked");
     let mut s = session();
     let nodes = json!([{"x": 100, "y": 0}, {"x": 180, "y": 0}, {"x": 180, "y": 700}, {"x": 100, "y": 700}]);
@@ -166,8 +166,8 @@ fn excluding_a_glyph_of_a_source_leaves_the_locked_ones_alone() {
     let out = dir.join("Out.glyphcraft");
     let r = run(&mut s, "hints.remove", json!({"input": source, "excludeGlyphs": ["j"], "output": out}));
     assert_eq!((&r["glyphsChanged"], &r["locked"]), (&json!(1), &json!(["i"])), "only l loses its stems: {r}");
-    let e = s.execute("hints.remove", &json!({"input": source, "glyphs": ["i"], "output": dir.join("Named.glyphcraft")}));
-    assert!(e.is_err(), "a locked glyph that is named is refused");
+    let r = run(&mut s, "hints.remove", json!({"input": source, "glyphs": ["i", "j"], "output": dir.join("Named.glyphcraft")}));
+    assert_eq!((&r["glyphsChanged"], &r["locked"]), (&json!(1), &json!(["i"])), "only j loses its stems: {r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

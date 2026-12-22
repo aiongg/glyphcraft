@@ -194,7 +194,7 @@ fn a_document_naming_an_untrusted_program_or_file_arguments_runs_nothing() {
 }
 
 #[test]
-fn autohint_tt_run_skips_a_locked_glyph_unless_it_is_named() {
+fn autohint_tt_run_skips_a_locked_glyph_named_or_not() {
     let mut s = session();
     s.edit("lock", |font| {
         font.glyph_mut("l")?.info.locked = true;
@@ -204,7 +204,10 @@ fn autohint_tt_run_skips_a_locked_glyph_unless_it_is_named() {
     let r = run(&mut s, "autohint.tt.run", json!({}));
     assert!(r["skipped"].as_array().unwrap().iter().any(|k| k["glyph"] == "l"), "{r}");
     assert_eq!(hint_count(&s, "l"), 0);
-    assert!(s.execute("autohint.tt.run", &json!({"glyphs": ["l"]})).is_err());
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"]}));
+    assert_eq!(r["skipped"], json!([{"glyph": "l", "reason": "the glyph is locked"}]), "{r}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "a run over locked glyphs changes nothing");
 }
 
 /// A glyph of a script that has zones of its own is hinted against them, not the master's: three

@@ -273,6 +273,19 @@ fn font_compare_glyphs_reports_and_copies_differences_to_the_background() {
     assert!(s.execute("font.compareGlyphs", &json!({ "a": a, "b": b, "what": ["kerning"] })).is_err());
 }
 
+#[test]
+fn font_compare_glyphs_leaves_a_locked_glyph_out_of_the_background_copy() {
+    let (a, b, _) = pair("glyphs-locked");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": a }));
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "font.compareGlyphs", json!({ "a": a, "b": b, "differencesToBackground": true }));
+    assert_eq!(r["copiedToBackground"], json!(0));
+    assert_eq!(r["skipped"], json!([{ "glyph": "A", "reason": "the glyph is locked" }]));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "nothing else differs, so nothing changes");
+}
+
 /// A font with an f_i or f_l ligature, A V kerning of `kern`, and one 12 pixel strike.
 fn layout_version(ligature: &str, kern_value: f64, pixels: u8) -> Font {
     let mut f = Font::new("Layout");

@@ -119,6 +119,19 @@ fn autotrace_image_traces_a_rendered_o_back_within_one_percent_of_its_area() {
 }
 
 #[test]
+fn autotrace_image_leaves_locked_glyphs_out_even_when_they_are_all_there_is() {
+    let dir = folder("locked");
+    let file = png_of(&dir, "bar.png", &Rect::new(10.0, 5.0, 30.0, 15.0).to_path(0.1), 40, 20);
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.addImage", json!({"files": [file], "glyphs": ["A"]}));
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
+    let steps = undo_steps(&s);
+    let r = run(&mut s, "glyph.autotraceImage", json!({"glyphs": ["A"]}));
+    assert_eq!((r["traced"].clone(), r["skipped"][0]["glyph"].clone()), (json!([]), json!("A")), "{r}");
+    assert_eq!(undo_steps(&s), steps, "no undo step");
+}
+
+#[test]
 fn autotrace_image_places_the_outline_where_the_image_is_drawn() {
     let dir = folder("placed");
     let rect = Rect::new(10.0, 5.0, 30.0, 15.0).to_path(0.1);

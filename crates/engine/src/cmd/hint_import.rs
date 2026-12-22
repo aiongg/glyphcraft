@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::Params;
-use crate::{Result, Session};
+use crate::{EngineError, Result, Session};
 
 /// The parameters that hold the imported font-wide programs.
 const TABLE_PARAMS: [&str; 3] = [CVT_TABLE, PREP_TABLE_ASSEMBLY, FPGM_TABLE_ASSEMBLY];
@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Remove Imported TrueType Hinting",
         [],
         None,
-        "{glyphPrograms?: bool (default true), controlValueProgram?: bool (default true), gasp?: bool (default false)} remove the hinting an opened TrueType font brought: with glyphPrograms the imported program of every layer, with controlValueProgram the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, with gasp the gasp Table parameter, each wherever it is set (font, masters, instances); one undo step, none when there is nothing to remove → {glyphs: layers whose program was removed, parameters: parameters removed}",
+        "{glyphPrograms?: bool (default true), controlValueProgram?: bool (default true), gasp?: bool (default false)} remove the hinting an opened TrueType font brought: with glyphPrograms the imported program of every layer, with controlValueProgram the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, with gasp the gasp Table parameter, each wherever it is set (font, masters, instances); a locked glyph with a program refuses the call when controlValueProgram is on, since the program it would keep needs those parameters, and is skipped otherwise; one undo step, none when there is nothing to remove → {glyphs: layers whose program was removed, parameters: parameters removed, skipped: [{glyph, reason}]}",
         has_doc,
         run
     )]
@@ -43,21 +43,34 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.removeImportedHinting", v)?;
     let programs = p.bool_or("glyphPrograms", true)?;
     let mut names: Vec<&str> = Vec::new();
-    if p.bool_or("controlValueProgram", true)? {
+    let font_programs = p.bool_or("controlValueProgram", true)?;
+    if font_programs {
         names.extend(TABLE_PARAMS);
     }
     if p.bool_or("gasp", false)? {
         names.extend(GASP_PARAMS);
     }
     let font = s.font()?;
-    let layers: usize = if programs { glyphs_with_programs(font).iter().map(|(_, n)| n).sum() } else { 0 };
     let params = param_lists(font).map(|list| names.iter().map(|n| list.all(n).count()).sum::<usize>()).sum::<usize>();
+    let mut found = if programs { glyphs_with_programs(font) } else { Vec::new() };
+    let mut skipped = Vec::new();
+    for (i, _) in &found {
+        if let Some(g) = font.glyphs.as_arcs().get(*i).filter(|g| g.info.locked) {
+            // The program a locked glyph would keep runs on the font's cvt, prep and fpgm.
+            if font_programs {
+                return Err(EngineError::Locked(g.name.clone()));
+            }
+            skipped.push(super::common::locked_entry(&g.name));
+        }
+    }
+    found.retain(|(i, _)| font.glyphs.as_arcs().get(*i).is_some_and(|g| !g.info.locked));
+    let layers: usize = found.iter().map(|(_, n)| n).sum();
     if layers == 0 && params == 0 {
-        return Ok(json!({"glyphs": 0, "parameters": 0}));
+        return Ok(json!({"glyphs": 0, "parameters": 0, "skipped": skipped}));
     }
     s.edit("Remove Imported TrueType Hinting", |font| {
         if programs {
-            for (i, _) in glyphs_with_programs(font) {
+            for (i, _) in found {
                 if let Some(mut g) = font.glyphs.get_mut_at(i) {
                     for layer in g.layers.iter_mut() {
                         remove_imported_program(layer);
@@ -73,7 +86,7 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    Ok(json!({"glyphs": layers, "parameters": params}))
+    Ok(json!({"glyphs": layers, "parameters": params, "skipped": skipped}))
 }
 
 /// The font's parameter lists: font, masters, instances.

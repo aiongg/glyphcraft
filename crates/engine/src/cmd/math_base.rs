@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Math Data…",
             ["Font"],
             None,
-            "{master?: id (default: the first master), constants?: {name: number | null} (the MATH specification's constant names, MinConnectorOverlap among them; null removes one), glyphs?: {name: {italicCorrection?: number | null (from the advance width), topAccent?: number | null (from the origin), extendedShape?: bool, kerning?: {topRight?|topLeft?|bottomRight?|bottomLeft?: [[kern, height]] (replaces that corner's points; [] removes them)}, hVariants?: [glyph], vVariants?: [glyph] (the glyph itself may be the first), hAssembly?: [[glyph, flags (1 = extender), startConnector, endConnector]], vAssembly?: … ([] removes a list)}}} sets the data the compiler writes to MATH; keys left out keep their values, and a master without constants gets an empty set so the font has a MATH table → {master, constants: {name: value}, glyphs: {name: {italicCorrection, topAccent, extendedShape, kerning, hVariants, vVariants, hAssembly, vAssembly}}}",
+            "{master?: id (default: the first master), constants?: {name: number | null} (the MATH specification's constant names, MinConnectorOverlap among them; null removes one), glyphs?: {name: {italicCorrection?: number | null (from the advance width), topAccent?: number | null (from the origin), extendedShape?: bool, kerning?: {topRight?|topLeft?|bottomRight?|bottomLeft?: [[kern, height]] (replaces that corner's points; [] removes them)}, hVariants?: [glyph], vVariants?: [glyph] (the glyph itself may be the first), hAssembly?: [[glyph, flags (1 = extender), startConnector, endConnector]], vAssembly?: … ([] removes a list)}}} sets the data the compiler writes to MATH; keys left out keep their values, and a master without constants gets an empty set so the font has a MATH table; a locked glyph is left as it is and listed under skipped → {master, constants: {name: value}, glyphs: {name: {italicCorrection, topAccent, extendedShape, kerning, hVariants, vVariants, hAssembly, vAssembly}}, skipped?: [{glyph, reason}]}",
             has_doc,
             set_math
         ),
@@ -393,12 +393,18 @@ fn set_math(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     let mut edits: Vec<(String, GlyphEdit)> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
     if let Some(obj) = p.opt_object("glyphs")? {
         if obj.len() > MAX_MATH_GLYPHS {
             return Err(p.bad(format!("`glyphs` names {} glyphs; at most {MAX_MATH_GLYPHS} are allowed", obj.len())));
         }
         for (name, value) in obj {
-            edits.push((name.clone(), glyph_edit(&p, font, &master, name, value)?));
+            let edit = glyph_edit(&p, font, &master, name, value)?;
+            if font.glyph(name).is_some_and(|g| g.info.locked) {
+                skipped.push(super::common::locked_entry(name));
+            } else {
+                edits.push((name.clone(), edit));
+            }
         }
     }
     // Nothing to change: no undo step, and a font without math data gains none.
@@ -426,7 +432,9 @@ fn set_math(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let constants: Map<String, Value> = math_constants(font, &master).into_iter().map(|(k, v)| (k, json!(v))).collect();
     let glyphs: Map<String, Value> = edits.iter().filter_map(|(name, _)| Some((name.clone(), glyph_math(font, &master, name)?.to_json()))).collect();
-    Ok(json!({"master": master, "constants": constants, "glyphs": glyphs}))
+    let mut reply = json!({"master": master, "constants": constants, "glyphs": glyphs});
+    super::common::report_locked(&mut reply, skipped);
+    Ok(reply)
 }
 
 // ---------------------------------------------------------------------------------------------

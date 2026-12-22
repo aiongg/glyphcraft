@@ -24,6 +24,7 @@ use std::sync::Arc;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use super::common::{report_locked, skip_locked};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -82,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Glyphs of Two Fonts…",
             [],
             None,
-            "{a: document title | path, b: document title | path, what?: [\"glyphSet\"|\"outlines\"|\"names\"|\"bitmaps\"|\"substitutions\"|\"positioning\"], outlineMatch?: \"exact\"|\"near\", tolerance?: number, acceptInlinedComponents?: bool, differencesToBackground?: bool} compare the glyphs of two fonts (open documents, sources or compiled fonts) by glyph name and matched master: glyphs only one has, glyphs whose outlines or components differ, and glyphs whose code points differ (default: glyphSet, outlines and names). near: coordinates within tolerance (default 1 unit; giving a tolerance means near) count as equal. acceptInlinedComponents: compare the drawn outlines, so components and the same contours drawn in place are equal. differencesToBackground: a must be the active document; each differing outline of b is put into the background of a's layer, as one undo step. bitmaps compares the bitmap strikes (matched by size and depth) glyph by glyph: difference strikeOnlyInA, strikeOnlyInB, onlyInA, onlyInB, pixels or advance. substitutions and positioning compare the compiled layout (a compiled font's own tables, else the font compiled in memory at its default master) as rules per glyph: GSUB single, multiple, alternate and ligature substitutions under their first input glyph (contextual lookups are counted in skippedLookups), and the GPOS pair, mark and cursive rules the layout normaliser prints → {same: bool, onlyInA: [name], onlyInB: [name], outlines: [{glyph, master}], names: [{glyph, a: [codepoint], b: [codepoint]}], bitmaps?: [{glyph, ppem, depth, difference}], substitutions?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], skippedLookups?: number, positioning?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], copiedToBackground?: number}",
+            "{a: document title | path, b: document title | path, what?: [\"glyphSet\"|\"outlines\"|\"names\"|\"bitmaps\"|\"substitutions\"|\"positioning\"], outlineMatch?: \"exact\"|\"near\", tolerance?: number, acceptInlinedComponents?: bool, differencesToBackground?: bool} compare the glyphs of two fonts (open documents, sources or compiled fonts) by glyph name and matched master: glyphs only one has, glyphs whose outlines or components differ, and glyphs whose code points differ (default: glyphSet, outlines and names). near: coordinates within tolerance (default 1 unit; giving a tolerance means near) count as equal. acceptInlinedComponents: compare the drawn outlines, so components and the same contours drawn in place are equal. differencesToBackground: a must be the active document; each differing outline of b is put into the background of a's layer, as one undo step; a locked glyph is skipped. bitmaps compares the bitmap strikes (matched by size and depth) glyph by glyph: difference strikeOnlyInA, strikeOnlyInB, onlyInA, onlyInB, pixels or advance. substitutions and positioning compare the compiled layout (a compiled font's own tables, else the font compiled in memory at its default master) as rules per glyph: GSUB single, multiple, alternate and ligature substitutions under their first input glyph (contextual lookups are counted in skippedLookups), and the GPOS pair, mark and cursive rules the layout normaliser prints → {same: bool, onlyInA: [name], onlyInB: [name], outlines: [{glyph, master}], names: [{glyph, a: [codepoint], b: [codepoint]}], bitmaps?: [{glyph, ppem, depth, difference}], substitutions?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], skippedLookups?: number, positioning?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], copiedToBackground?: number, skipped?: [{glyph, reason}] (glyphs whose background was left)}",
             always,
             compare_glyphs
         ).files(const { &[FileParam::read("a").document(), FileParam::read("b").document()] }),
@@ -400,9 +401,19 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     if to_background {
+        let mut names: Vec<String> = Vec::new();
+        for (glyph, ..) in &report.outlines {
+            if names.last() != Some(glyph) {
+                names.push(glyph.clone());
+            }
+        }
+        let locked = skip_locked(s.font()?, &mut names);
         let copied = s.edit("Compare Glyphs", |font| {
             let mut n = 0usize;
             for (glyph, _, master_a, j, master_b) in &report.outlines {
+                if font.glyph(glyph).is_some_and(|g| g.info.locked) {
+                    continue;
+                }
                 let Some(shapes) = compare::glyph_at(&b, *j).and_then(|g| g.layer(master_b)).map(|l| l.shapes.clone()) else { continue };
                 let Some(mut g) = font.glyphs.get_mut(glyph) else { continue };
                 let Some(layer) = g.layer_mut(master_a) else { continue };
@@ -414,6 +425,7 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
         if let Value::Object(m) = &mut reply {
             m.insert("copiedToBackground".into(), json!(copied));
         }
+        report_locked(&mut reply, locked);
     }
     Ok(reply)
 }

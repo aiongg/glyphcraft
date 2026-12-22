@@ -238,6 +238,7 @@ mod layout_convert;
 mod layout_features;
 mod layout_normalize;
 mod linked_sources;
+mod locked_glyphs;
 mod loss_report;
 mod m6_end_to_end;
 mod m7_end_to_end;
