@@ -303,6 +303,12 @@ fn hostile_fon_files_are_refused_with_a_message() {
     let read_back = read_fon(&fonts_moved).unwrap();
     assert_eq!(read_back.len(), 1);
     assert!(read_back[0].warnings.iter().any(|w| w.contains("font 2")), "{:?}", read_back[0].warnings);
+    // One font past a limit of its own (a cell 2,000 pixels high): the same.
+    let at = |i: usize| usize::from(u16::from_le_bytes([good[i], good[i + 1]]));
+    let first = at(table + 2 + 20 + 8) << at(table);
+    let read_back = read_fon(&patched(first + 88, &2_000u16.to_le_bytes())).unwrap();
+    assert_eq!(read_back.iter().map(|i| i.font.pixel_size).collect::<Vec<_>>(), [10]);
+    assert!(read_back[0].warnings.iter().any(|w| w.contains("font 1") && w.contains("cell height")), "{:?}", read_back[0].warnings);
     // A resource table without its end is bounded.
     let mut endless = good[..table + 2].to_vec();
     for _ in 0..300 {
