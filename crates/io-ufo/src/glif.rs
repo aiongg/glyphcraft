@@ -58,7 +58,7 @@
 //! `NOTICE`), an open contour's `move` point gets no `smooth`; a file's own `smooth` there stays an
 //! attribute of the file (`@smooth`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use glyphcraft_model::{
     Anchor, AnchorInfo, ColorLabel, Component, Extra, Family, Guide, Image, Layer, MAX_COORDINATE, MAX_LAYER_GUIDES, Node, NodeInfo, NodeKind, Path,
@@ -117,6 +117,8 @@ pub struct Glif {
     pub format: u32,
     pub layer: Layer,
     pub style: Style,
+    /// The file has XML comments outside its lib, which are not kept.
+    pub comments: bool,
 }
 
 const ELEMENT_ORDER: [&str; 8] = ["advance", "unicode", "note", "image", "guideline", "anchor", "outline", "lib"];
@@ -214,12 +216,21 @@ pub enum MarkColor<'a> {
     Remove,
 }
 
+/// A colour's components, a label colour's as its text states them.
+fn components(c: &ColorLabel) -> Option<Vec<f64>> {
+    match c {
+        ColorLabel::Rgba(parts) => Some(parts.to_vec()),
+        ColorLabel::Index(i) => LABEL_COLORS.get(usize::from(*i))?.split(',').map(|p| p.parse().ok()).collect(),
+    }
+}
+
 fn patch_mark_color(lib: &mut Dict, want: MarkColor<'_>) {
     let at = lib.entries.iter().position(|(k, _)| k.as_str() == MARK_COLOR);
     let kept = at.and_then(|i| lib.entries.get(i)).and_then(|(_, v)| v.as_str()).and_then(mark_color);
     match (want, at) {
         (MarkColor::Keep, _) => {}
-        (MarkColor::Set(text), _) if kept.is_some() && kept == mark_color(text) => {}
+        // A label colour written with spaces (`0.85, 0.26, 0.06, 1`) is that colour.
+        (MarkColor::Set(text), _) if kept.is_some() && kept.as_ref().and_then(components) == mark_color(text).as_ref().and_then(components) => {}
         (MarkColor::Set(text), Some(i)) => {
             if let Some((_, v)) = lib.entries.get_mut(i) {
                 *v = s(text);
@@ -358,9 +369,10 @@ fn count_spellings(el: &Element, with_dot: &mut usize, without: &mut usize) {
 /// The indentation of a document's first nested line, or two spaces when nothing is nested.
 fn detect_indent(root: &Element) -> String {
     for n in &root.children {
+        // A longer one than any tool writes would multiply with the depth of the lib.
         if let XNode::Text(t) = n
             && t.as_str().contains('\n')
-            && let Some(line) = t.as_str().rsplit('\n').next()
+            && let Some(line) = t.as_str().rsplit('\n').next().filter(|l| l.len() <= 64)
         {
             return line.to_string();
         }
@@ -723,7 +735,17 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
         let items = names.iter().map(|n| s(n)).collect();
         ufo(&mut layer.extra, "order", Value::Array(Array { items, layout: Layout::Compact, ..Default::default() }));
     }
-    Ok(Glif { name, unicodes, note, format, layer, style })
+    let outside = doc.prolog.iter().chain(&doc.epilog).any(|n| matches!(n, XNode::Comment(_)));
+    Ok(Glif { name, unicodes, note, format, layer, style, comments: outside || has_comment(root) })
+}
+
+/// Whether an element has a comment in it, but in a `<lib>`, whose property list keeps its own.
+fn has_comment(el: &Element) -> bool {
+    el.children.iter().any(|n| match n {
+        XNode::Comment(_) => true,
+        XNode::Element(e) => e.name() != "lib" && has_comment(e),
+        _ => false,
+    })
 }
 
 /// An element the model does not read, kept as text under `+<name>`.
@@ -965,12 +987,11 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         }
     }
     let unicode_tags = x.get(Family::Ufo, "<unicode").and_then(Value::as_array);
-    let mut seen = Vec::new();
+    let mut seen = HashSet::new();
     for (i, u) in unicodes.iter().enumerate() {
-        if seen.contains(u) {
+        if !seen.insert(*u) {
             continue;
         }
-        seen.push(*u);
         let mut el = unicode_el(*u);
         apply_source(&mut el, unicode_tags.and_then(|t| t.items.get(i)).and_then(Value::as_str));
         children.push(el);
@@ -1092,14 +1113,11 @@ fn order_children(children: &mut Vec<Element>, x: &Extra) {
     if have != sorted_wanted {
         return;
     }
-    let mut pool: Vec<Option<Element>> = std::mem::take(children).into_iter().map(Some).collect();
-    for w in wanted {
-        if let Some(slot) = pool.iter_mut().find(|p| p.as_ref().is_some_and(|e| e.name() == w))
-            && let Some(item) = slot.take()
-        {
-            children.push(item);
-        }
+    let mut pool: HashMap<String, VecDeque<Element>> = HashMap::new();
+    for e in std::mem::take(children) {
+        pool.entry(e.name().to_string()).or_default().push_back(e);
     }
+    children.extend(wanted.into_iter().filter_map(|w| pool.get_mut(w)?.pop_front()));
 }
 
 fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32) -> Result<Element> {

@@ -29,7 +29,7 @@
 //! value (an unusual order, a malformed value) is kept as a parameter under its UFO name, marked
 //! [`RAW`], and written as it is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
@@ -487,6 +487,7 @@ pub(crate) fn read(info: &Dict, upm: f64) -> Info {
         if bad.is_empty() {
             return built;
         }
+        let known = (raw.len(), records == Records::Fold);
         for key in bad {
             if key == RECORDS && records == Records::Fold {
                 records = Records::Entries;
@@ -500,27 +501,42 @@ pub(crate) fn read(info: &Dict, upm: f64) -> Info {
                 }
             }
         }
+        if known == (raw.len(), records == Records::Fold) {
+            break;
+        }
     }
     // Every key written as it is.
     let params = info.entries.iter().filter(|(k, _)| !ELSEWHERE.contains(&k.as_str())).map(|(k, v)| raw_param(k.as_str(), v)).collect();
     Info { params: Params(params), ..Default::default() }
 }
 
-/// The handled keys whose written value differs from the file's.
+/// The handled keys whose written value differs from the file's (the first, for a key that
+/// repeats, as [`Dict::get`] reads it).
 pub(crate) fn mismatches(info: &Dict, written: &BTreeMap<String, Value>) -> Vec<String> {
     let mut bad: Vec<String> = Vec::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     for (k, v) in &info.entries {
         let k = k.as_str();
-        if !ELSEWHERE.contains(&k) && written.get(k) != Some(v) {
+        if seen.insert(k) && !ELSEWHERE.contains(&k) && written.get(k) != Some(v) {
             bad.push(k.to_string());
         }
     }
-    for k in written.keys() {
-        if info.get(k).is_none() && !bad.contains(k) {
-            bad.push(k.clone());
-        }
-    }
+    bad.extend(written.keys().filter(|k| !seen.contains(k.as_str())).cloned());
     bad
+}
+
+/// `v` with whole numbers, for a key the specification gives integers; `None` when it has no
+/// others.
+fn whole_numbers(kind: Kind, v: &Value) -> Option<Value> {
+    let fraction = |v: &Value| v.as_num().is_some_and(|n| n.as_f64().fract() != 0.0);
+    let round = |v: &Value| v.as_num().map_or_else(|| v.clone(), |n| number(n.as_f64().round()));
+    match (kind, v) {
+        (Kind::Int, v) if fraction(v) => Some(round(v)),
+        (Kind::IntList, Value::Array(a)) if a.items.iter().any(fraction) => {
+            Some(Value::Array(Array { items: a.items.iter().map(round).collect(), ..Default::default() }))
+        }
+        _ => None,
+    }
 }
 
 fn derive(info: &Dict, upm: f64, raw: &[String], records: Records) -> Vec<Item> {
@@ -973,6 +989,14 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
                         _ => v,
                     })
                 };
+                // ufoLib refuses a UFO 3 with a fraction there. A file's own stays.
+                let value = value.map(|v| match kind_of(ufo).and_then(|k| whole_numbers(k, &v)) {
+                    Some(whole) if mine.and_then(|m| m.get(ufo)) != Some(&v) => {
+                        lost.push(format!("{what}: rounded, as `{ufo}` holds whole numbers"));
+                        whole
+                    }
+                    _ => v,
+                });
                 match value {
                     Some(v) => set(&mut out, &mut lost, ufo, v, &what),
                     None => lost.push(format!("{what}: not a value `{ufo}` can hold")),
@@ -1003,9 +1027,27 @@ pub(crate) fn write(info: &Info, upm: f64, mine: Option<&Dict>) -> Written {
         let items = records.iter().map(record_value).collect();
         set(&mut out, &mut lost, RECORDS, Value::Array(Array { items, ..Default::default() }), "localised names");
     }
+    for key in design::replaced(&info.design, &raw_keys) {
+        raw_keys.retain(|k| k != key);
+        out.remove(key);
+        lost.push(format!("`{key}` as the file had it, which the values set since replace"));
+    }
+    // Guides added beside a list the reader could not take follow it.
+    let mut raw_guides: Vec<Value> = Vec::new();
+    if !info.design.guides.is_empty() && raw_keys.iter().any(|k| k == design::GUIDELINES) {
+        raw_keys.retain(|k| k != design::GUIDELINES);
+        if let Some(Value::Array(a)) = out.remove(design::GUIDELINES) {
+            raw_guides = a.items;
+        }
+    }
     let mut typed = Vec::new();
     design::write(&info.design, &raw_keys, mine, &mut typed, &mut lost);
-    for (k, v) in typed {
+    for (k, mut v) in typed {
+        if k == design::GUIDELINES
+            && let Value::Array(a) = &mut v
+        {
+            a.items.splice(0..0, std::mem::take(&mut raw_guides));
+        }
         set(&mut out, &mut lost, &k, v, &format!("`{k}`"));
     }
     if let Some(d) = &info.date {

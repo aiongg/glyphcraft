@@ -31,7 +31,7 @@
 //! own with `<rules>` ([`rules`]), as glyphsLib writes them; the reader turns that form back into
 //! layers when the result writes back the same ([`read`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN};
@@ -77,35 +77,12 @@ struct AxisInfo {
 
 impl AxisInfo {
     fn to_design(&self, user: f64) -> f64 {
-        piecewise(&self.map, user)
+        glyphcraft_model::axes::piecewise_linear_map(user, &self.map)
     }
 
     fn design_default(&self) -> f64 {
         self.to_design(self.user_default)
     }
-}
-
-/// Piecewise-linear interpolation through `(input, output)` points, sorted by input; outside them,
-/// the nearest end's output (as designspaceLib maps).
-fn piecewise(map: &[(f64, f64)], v: f64) -> f64 {
-    let mut pts: Vec<(f64, f64)> = map.to_vec();
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (Some(first), Some(last)) = (pts.first(), pts.last()) else { return v };
-    if v <= first.0 {
-        return first.1;
-    }
-    if v >= last.0 {
-        return last.1;
-    }
-    for w in pts.windows(2) {
-        if let [(x0, y0), (x1, y1)] = w
-            && v >= *x0
-            && v <= *x1
-        {
-            return if x1 == x0 { *y0 } else { y0 + (v - x0) * (y1 - y0) / (x1 - x0) };
-        }
-    }
-    v
 }
 
 fn number(el: &Element, attr: &str) -> Result<Option<f64>> {
@@ -193,21 +170,30 @@ fn source_elements(root: &Element) -> Vec<&Element> {
     root.child("sources").map(|s| s.elements().filter(|e| e.name() == "source").collect()).unwrap_or_default()
 }
 
-/// The master id of each source: its `name`, or `source<n>` where it has none or repeats one.
+/// The master id of each source: its `name`, or `source<n>` where it has none or repeats one, with
+/// the first number from its place on that gives an id no source has.
 fn source_ids(sources: &[&Element]) -> Vec<String> {
-    let mut seen: Vec<String> = Vec::new();
-    sources
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let id = match s.attr("name") {
-                Some(n) if !n.is_empty() && !seen.iter().any(|x| x == n) => n.to_string(),
-                _ => format!("source{i}"),
-            };
-            seen.push(id.clone());
-            id
-        })
-        .collect()
+    let stated: HashSet<&str> = sources.iter().filter_map(|s| s.attr("name")).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::with_capacity(sources.len());
+    let mut next = 0;
+    for (i, s) in sources.iter().enumerate() {
+        let id = match s.attr("name") {
+            Some(n) if !n.is_empty() && !seen.contains(n) => n.to_string(),
+            _ => {
+                next = i.max(next);
+                let mut id = format!("source{next}");
+                while stated.contains(id.as_str()) || seen.contains(&id) {
+                    next += 1;
+                    id = format!("source{next}");
+                }
+                id
+            }
+        };
+        seen.insert(id.clone());
+        out.push(id);
+    }
+    out
 }
 
 /// The `filename` of every source, as written, without repeats, in order: the UFOs to read.
@@ -474,8 +460,8 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         source: Source { format: SourceFormat::Designspace, ufo_version: Some(ufo_version), ..Default::default() },
         family_name: family.clone(),
         units_per_em: ufo::units_per_em(units_per_em)?,
-        version_major: version_major.and_then(|v| u16::try_from(v).ok()).unwrap_or(0),
-        version_minor: version_minor.and_then(|v| u16::try_from(v).ok()).unwrap_or(0),
+        version_major,
+        version_minor,
         axes: Arc::new(model_axes),
         metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
         stems: Arc::new(ufo::stem_defs(stems)),
@@ -875,34 +861,38 @@ pub fn write(font: &Font) -> Result<Written> {
         .or_else(|| glyphcraft_model::axes::origin(font))
         .ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
-    let mut filenames: Vec<String> = Vec::new();
-    let mut file_of: HashMap<&str, String> = HashMap::new();
-    for m in font.masters.iter() {
-        let f = match ds_str(&m.extra, "filename") {
-            Some(f) => f.to_string(),
-            None => ufo_file_name(font, m, &filenames),
-        };
-        if !filenames.contains(&f) {
-            filenames.push(f.clone());
-        }
-        file_of.insert(&m.id, f);
-    }
+    let names = master_files(font);
+    let mut file_of: HashMap<&str, String> = font.masters.iter().map(|m| m.id.as_str()).zip(names.iter().cloned()).collect();
+    let mut seen = HashSet::new();
+    let filenames: Vec<String> = names.iter().filter(|f| seen.insert(f.as_str())).cloned().collect();
+    let mut taken = filenames.clone();
     let mut ufos = BTreeMap::new();
     for f in &filenames {
         let on_file: Vec<&Master> = font.masters.iter().filter(|m| file_of.get(m.id.as_str()) == Some(f)).collect();
-        let mains: Vec<&Master> = on_file.iter().filter(|m| ds_str(&m.extra, "layer").is_none()).copied().collect();
+        let mut mains: Vec<&Master> = on_file.iter().filter(|m| ds_str(&m.extra, "layer").is_none()).copied().collect();
+        if mains.len() > 1 {
+            // The master the document says the UFO is of comes before a copy of it.
+            let read = document_masters(font)?;
+            mains.sort_by_key(|m| !read.contains(&m.id));
+        }
         let Some(main) = mains.first().copied() else {
             return Err(UfoError::Unsupported(format!("`{f}` has only layer sources")));
         };
         let layer_masters: Vec<(&Master, String)> = on_file.iter().filter_map(|m| ds_str(&m.extra, "layer").map(|l| (*m, l.to_string()))).collect();
         let target = Target { master: main, default, layer_masters: layer_masters.clone(), prefix: format!("{f}/"), designspace: true };
         let files = ufo::write_master(font, &target).map_err(|e| prefix_error(f, e))?;
-        // Masters that share a UFO must still agree on what is in it.
+        // Masters share a UFO while they agree on what is in it (a copied master does until one of
+        // the two changes). One that differs gets a UFO of its own, with the shared one's other files.
         for other in mains.iter().skip(1) {
-            let target = Target { master: other, default, layer_masters: layer_masters.clone(), prefix: format!("{f}/"), designspace: true };
-            if ufo::write_master(font, &target).map_err(|e| prefix_error(f, e))? != files {
-                return Err(UfoError::Unsupported(format!("the masters `{}` and `{}` share `{f}` but now differ", main.id, other.id)));
+            let mut target = Target { master: other, default, layer_masters: layer_masters.clone(), prefix: format!("{f}/"), designspace: true };
+            if ufo::write_master(font, &target).map_err(|e| prefix_error(f, e))? == files {
+                continue;
             }
+            let own = ufo_file_name(font, other, &taken);
+            target.layer_masters.clear();
+            ufos.insert(own.clone(), ufo::write_master(font, &target).map_err(|e| prefix_error(&own, e))?);
+            taken.push(own.clone());
+            file_of.insert(&other.id, own);
         }
         ufos.insert(f.clone(), files);
     }
@@ -914,8 +904,32 @@ pub fn write(font: &Font) -> Result<Written> {
     Ok(Written { document, ufos })
 }
 
+/// The ids of the masters the kept document has sources for.
+fn document_masters(font: &Font) -> Result<HashSet<String>> {
+    let Some(text) = ds_str(&font.extra, "document") else { return Ok(HashSet::new()) };
+    let doc = xml::parse(text).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
+    Ok(source_ids(&source_elements(&doc.root)).into_iter().collect())
+}
+
+/// The file name of each master's UFO: the one it was read with, else a new one no other has.
+fn master_files(font: &Font) -> Vec<String> {
+    let mut taken: Vec<String> = font.masters.iter().filter_map(|m| ds_str(&m.extra, "filename")).map(str::to_string).collect();
+    let mut out = Vec::with_capacity(font.masters.len());
+    for m in font.masters.iter() {
+        out.push(match ds_str(&m.extra, "filename") {
+            Some(f) => f.to_string(),
+            None => {
+                let f = ufo_file_name(font, m, &taken);
+                taken.push(f.clone());
+                f
+            }
+        });
+    }
+    out
+}
+
 /// A file name for a master's UFO: `Family-Style.ufo` with only letters, digits, `-` and `_`,
-/// made unique among `taken`.
+/// made unique among `taken`, upper and lower case being the same to many file systems.
 pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
     let clean = |s: &str| s.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect::<String>();
     let family = if font.family_name.is_empty() { "Font".to_string() } else { clean(&font.family_name) };
@@ -923,7 +937,7 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
     let base = format!("{family}-{style}");
     let mut name = format!("{base}.ufo");
     let mut n = 2;
-    while taken.contains(&name) {
+    while taken.iter().any(|t| t.to_lowercase() == name.to_lowercase()) {
         name = format!("{base}-{n}.ufo");
         n += 1;
     }
@@ -944,16 +958,8 @@ pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<
         let Some(source) = font.masters.iter().find(|m| ufo::read_from_ufo(m)).or(font.masters.first()).map(|m| m.id.clone()) else {
             return Vec::new();
         };
-        let mut taken: Vec<String> = Vec::new();
-        for m in font.masters.iter() {
-            let f = ds_str(&m.extra, "filename").map_or_else(|| ufo_file_name(font, m, &taken), str::to_string);
-            let found = m.id == source;
-            taken.push(f);
-            if found {
-                break;
-            }
-        }
-        let Some(name) = taken.pop() else { return Vec::new() };
+        let at = font.masters.iter().position(|m| m.id == source);
+        let Some(name) = at.and_then(|i| master_files(font).into_iter().nth(i)) else { return Vec::new() };
         if let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == source) {
             m.extra.insert(Family::Designspace, "filename", Value::String(name.as_str().into()));
         }
@@ -986,13 +992,22 @@ fn dimension_value(d: &Element, axis: Option<&AxisInfo>) -> Option<f64> {
     x.or_else(|| u.map(|u| axis.map_or(u, |a| a.to_design(u))))
 }
 
-/// Updates a location element under `parent` to `loc` where the model differs.
+/// Updates a location element under `parent` to `loc` where the model differs; `labels` are the
+/// document's, which the parent may name instead.
 /// Without axes nothing is written, and a kept element stays as read.
-fn patch_location(parent: &mut Element, axes: &[AxisInfo], names: &[String], loc: &[f64], unit: &str, level: usize) {
+fn patch_location(
+    parent: &mut Element,
+    axes: &[AxisInfo],
+    labels: &HashMap<String, Vec<f64>>,
+    names: &[String],
+    loc: &[f64],
+    unit: &str,
+    level: usize,
+) {
     if names.is_empty() {
         return;
     }
-    let current = read_location(parent, axes, &HashMap::new()).unwrap_or_default();
+    let current = read_location(parent, axes, labels).unwrap_or_default();
     if current.len() == loc.len() && current.iter().zip(loc).all(|(a, b)| a == b) {
         return;
     }
@@ -1061,7 +1076,8 @@ fn indent_unit(root: &Element) -> String {
         if let XNode::Text(t) = n
             && let Some(line) = t.as_str().rsplit('\n').next()
             && t.as_str().contains('\n')
-            && !line.is_empty()
+            // A longer one than any tool writes would multiply with the depth of the libs.
+            && (1..=64).contains(&line.len())
         {
             return line.to_string();
         }
@@ -1134,13 +1150,23 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     let kept_locations: Vec<Vec<f64>> = source_elements(&doc.root).iter().map(|s| read_location(s, &axes, &labels)).collect::<Result<_>>()?;
     let refs: Vec<&[f64]> = kept_locations.iter().map(Vec::as_slice).collect();
     let maps_changed = doc_mappings(&doc.root, &kept_axes, &refs)?.as_ref() != axes::model_mappings(font);
-    // Axes.
+    // Axes. What names a renamed one (locations, rules, subsets, mappings) follows first, so that
+    // it is not taken for an axis that is gone.
+    let renamed: HashMap<&str, &str> = pairing
+        .iter()
+        .zip(font.axes.iter())
+        .filter_map(|(k, a)| Some((axes.get((*k)?)?.name.as_str(), a.name.as_str())))
+        .filter(|(old, new)| old != new)
+        .collect();
+    if !renamed.is_empty() {
+        rename_axes(&mut doc.root, &renamed);
+    }
     patch_axes(&mut doc.root, font, &pairing, &kept_axes, maps_changed, &unit)?;
     let added: Vec<&str> = pairing.iter().zip(&names).filter(|(p, _)| p.is_none()).map(|(_, n)| n.as_str()).collect();
     let axes = read_axes(&doc.root)?;
     patch_rules(&mut doc.root, font, layers.rules, &unit)?;
     patch_sources(&mut doc.root, font, file_of, layers.braces, &axes, &names, &unit);
-    // Instances and variable fonts: by position.
+    // Instances and variable fonts.
     let labels = read_labels(&doc.root, &axes)?;
     let ctx = instances::Ctx { family: &font.family_name, axes: &axes, labels: &labels, unit: &unit };
     let statics: Vec<&Instance> = font.instances.iter().filter(|i| !is_variable(i)).collect();
@@ -1148,17 +1174,17 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     let kept_statics: Vec<Instance> = static_elements(&doc.root).into_iter().map(|e| instances::read_static(e, &ctx)).collect::<Result<_>>()?;
     let kept_variables: Vec<Instance> = variable_elements(&doc.root).into_iter().map(|e| instances::read_variable(e, &ctx)).collect::<Result<_>>()?;
     if let Some(list) = doc.root.elements_mut().find(|e| e.name() == "instances") {
-        for i in (statics.len()..kept_statics.len()).rev() {
-            remove_child(list, i);
-        }
-        for ((el, model), kept) in list.elements_mut().filter(|e| e.name() == "instance").zip(&statics).zip(&kept_statics) {
-            if kept != *model {
-                instances::patch_static(el, kept, model, font, &axes, &names, &unit)?;
+        let pairing = pair_instances(&kept_statics, &statics);
+        let mut els: Vec<&mut Element> = list.elements_mut().filter(|e| e.name() == "instance").collect();
+        for (model, k) in statics.iter().zip(&pairing) {
+            if let Some(k) = *k
+                && let (Some(el), Some(kept)) = (els.get_mut(k), kept_statics.get(k))
+                && kept != *model
+            {
+                instances::patch_static(el, kept, model, font, &names, &ctx)?;
             }
         }
-        for inst in statics.iter().skip(kept_statics.len()) {
-            append_child(list, instances::static_element(font, inst, &names, &axes), &unit, 1);
-        }
+        arrange(list, "instance", &pairing, &unit, 1, |i| Some(instances::static_element(font, statics.get(i)?, &names, &axes)));
     } else if !statics.is_empty() {
         let mut list = Element::new("instances");
         for inst in &statics {
@@ -1167,17 +1193,17 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
         append_child(&mut doc.root, list, &unit, 0);
     }
     if let Some(list) = doc.root.elements_mut().find(|e| e.name() == "variable-fonts") {
-        for i in (variables.len()..kept_variables.len()).rev() {
-            remove_child(list, i);
-        }
-        for ((el, model), kept) in list.elements_mut().filter(|e| e.name() == "variable-font").zip(&variables).zip(&kept_variables) {
-            if kept != *model {
+        let pairing = pair_instances(&kept_variables, &variables);
+        let mut els: Vec<&mut Element> = list.elements_mut().filter(|e| e.name() == "variable-font").collect();
+        for (model, k) in variables.iter().zip(&pairing) {
+            if let Some(k) = *k
+                && let (Some(el), Some(kept)) = (els.get_mut(k), kept_variables.get(k))
+                && kept != *model
+            {
                 instances::patch_variable(el, kept, model, font, &unit)?;
             }
         }
-        for inst in variables.iter().skip(kept_variables.len()) {
-            append_child(list, instances::variable_element(font, inst, &names), &unit, 1);
-        }
+        arrange(list, "variable-font", &pairing, &unit, 1, |i| Some(instances::variable_element(font, variables.get(i)?, &names)));
     } else if !variables.is_empty() {
         let mut list = Element::new("variable-fonts");
         for inst in &variables {
@@ -1192,6 +1218,18 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     patch_cross_mappings(&mut doc.root, font, &unit)?;
     patch_root_lib(&mut doc.root, font, &unit)?;
     Ok(doc.write())
+}
+
+/// Gives the elements that name an axis its new name.
+fn rename_axes(el: &mut Element, renamed: &HashMap<&str, &str>) {
+    if matches!(el.name(), "dimension" | "condition" | "axis-subset")
+        && let Some(new) = el.attr("name").and_then(|n| renamed.get(n))
+    {
+        el.set_attr("name", *new);
+    }
+    for c in el.elements_mut() {
+        rename_axes(c, renamed);
+    }
 }
 
 /// For each model axis, the kept axis it continues: by name, then by tag, then (when as many are
@@ -1222,9 +1260,65 @@ fn pair_axes(kept: &[AxisInfo], model: &[glyphcraft_model::Axis]) -> Vec<Option<
     pairing
 }
 
-/// The positions among `axes_el`'s child elements of its `<axis>` elements.
-fn axis_positions(axes_el: &Element) -> Vec<usize> {
-    axes_el.elements().enumerate().filter(|(_, e)| e.name() == "axis").map(|(i, _)| i).collect()
+/// For each of the model's instances, the kept one it continues: an equal one, then one of its name
+/// and place, then of its name. The rest go in order (renamed ones), unless the model has fewer:
+/// then only by place, as the others may be the ones taken out.
+fn pair_instances(kept: &[Instance], model: &[&Instance]) -> Vec<Option<usize>> {
+    let mut pairing: Vec<Option<usize>> = vec![None; model.len()];
+    let mut free: Vec<usize> = (0..kept.len()).collect();
+    let mut pair = |same: &dyn Fn(&Instance, &Instance) -> bool| {
+        for (slot, m) in pairing.iter_mut().zip(model).filter(|(s, _)| s.is_none()) {
+            if let Some(at) = free.iter().position(|k| kept.get(*k).is_some_and(|k| same(k, m))) {
+                *slot = Some(free.remove(at));
+            }
+        }
+    };
+    pair(&|k, m| k == m);
+    pair(&|k, m| k.name == m.name && k.location == m.location);
+    pair(&|k, m| k.name == m.name);
+    if model.len() < kept.len() {
+        pair(&|k, m| k.location == m.location);
+    } else {
+        pair(&|_, _| true);
+    }
+    pairing
+}
+
+/// Brings the child elements of `list` called `name` to the model's, whose `pairing` says which
+/// kept one each continues: the others go, the kept ones take the model's order, and `new` makes
+/// the ones that are none, each put after the one before it.
+fn arrange(list: &mut Element, name: &str, pairing: &[Option<usize>], unit: &str, level: usize, new: impl Fn(usize) -> Option<Element>) {
+    fn positions(list: &Element, name: &str) -> Vec<usize> {
+        list.elements().enumerate().filter(|(_, e)| e.name() == name).map(|(i, _)| i).collect()
+    }
+    let continued: HashSet<usize> = pairing.iter().flatten().copied().collect();
+    for (_, at) in positions(list, name).into_iter().enumerate().filter(|(k, _)| !continued.contains(k)).rev() {
+        remove_child(list, at);
+    }
+    // A reordered set is taken out and put back.
+    let order: Vec<usize> = pairing.iter().flatten().copied().collect();
+    let mut survivors: Vec<usize> = order.clone();
+    survivors.sort_unstable();
+    if order != survivors {
+        let moved: Vec<Element> = list.elements().filter(|e| e.name() == name).cloned().collect();
+        for at in positions(list, name).into_iter().rev() {
+            remove_child(list, at);
+        }
+        for (n, k) in order.iter().enumerate() {
+            if let Some(el) = survivors.binary_search(k).ok().and_then(|p| moved.get(p)) {
+                insert_child(list, n, el.clone(), unit, level);
+            }
+        }
+    }
+    for (i, _) in pairing.iter().enumerate().filter(|(_, k)| k.is_none()) {
+        let Some(el) = new(i) else { continue };
+        let positions = positions(list, name);
+        let at = match i.checked_sub(1) {
+            None => positions.first().copied().unwrap_or(0),
+            Some(prev) => positions.get(prev).map_or(usize::MAX, |p| p + 1),
+        };
+        insert_child(list, at, el, unit, level);
+    }
 }
 
 /// Brings the `<axes>` element to the font's axes: kept axes patched, vanished ones removed, new
@@ -1262,38 +1356,7 @@ fn patch_axes(
             patch_axis(el, font, i, axis, was, maps_changed, unit)?;
         }
     }
-    // Axes the model dropped.
-    let positions = axis_positions(axes_el);
-    for k in (0..positions.len()).rev().filter(|k| !pairing.contains(&Some(*k))) {
-        if let Some(at) = positions.get(k) {
-            remove_child(axes_el, *at);
-        }
-    }
-    // The kept axes in the model's order: a reordered set is taken out and put back.
-    let order: Vec<usize> = pairing.iter().flatten().copied().collect();
-    let mut survivors: Vec<usize> = order.clone();
-    survivors.sort_unstable();
-    if order != survivors {
-        let moved: Vec<Element> = axes_el.elements().filter(|e| e.name() == "axis").cloned().collect();
-        for at in axis_positions(axes_el).into_iter().rev() {
-            remove_child(axes_el, at);
-        }
-        for (n, k) in order.iter().enumerate() {
-            let el = survivors.iter().position(|s| s == k).and_then(|p| moved.get(p));
-            if let Some(el) = el {
-                insert_child(axes_el, n, el.clone(), unit, 1);
-            }
-        }
-    }
-    // New axes, in the model's order, each after the axis before it.
-    for (i, _) in pairing.iter().enumerate().filter(|(_, k)| k.is_none()) {
-        let positions = axis_positions(axes_el);
-        let at = match i.checked_sub(1) {
-            None => positions.first().copied().unwrap_or(0),
-            Some(prev) => positions.get(prev).map_or(usize::MAX, |p| p + 1),
-        };
-        insert_child(axes_el, at, axes::axis_element(font, i), unit, 1);
-    }
+    arrange(axes_el, "axis", pairing, unit, 1, |i| Some(axes::axis_element(font, i)));
     Ok(())
 }
 
@@ -1395,8 +1458,12 @@ fn patch_cross_mappings(root: &mut Element, font: &Font, unit: &str) -> Result<(
     }
     let new = want.and_then(|v| axes::cross_mappings_element(font, v));
     let Some(axes_el) = root.elements_mut().find(|e| e.name() == "axes") else { return Ok(()) };
-    let old = axes_el.elements().position(|e| e.name() == "mappings");
-    match (old, new) {
+    let old: Vec<usize> = axes_el.elements().enumerate().filter(|(_, e)| e.name() == "mappings").map(|(i, _)| i).collect();
+    // The font's value is one list: it takes the place of the first group, and the others go.
+    for at in old.iter().skip(1).rev() {
+        remove_child(axes_el, *at);
+    }
+    match (old.first().copied(), new) {
         (Some(i), None) => remove_child(axes_el, i),
         (Some(_), Some(el)) => {
             if let Some(slot) = axes_el.children.iter_mut().find(|n| matches!(n, XNode::Element(e) if e.name() == "mappings")) {
@@ -1486,17 +1553,22 @@ fn patch_sources(
             kinds.remove(i);
         }
     }
+    let no_labels = HashMap::new();
     for (el, kind) in sources.elements_mut().filter(|e| e.name() == "source").zip(&kinds) {
+        let (Kept::Master(id) | Kept::Brace(id, _)) = kind else { continue };
+        if let Some(f) = file_of.get(id.as_str()) {
+            el.set_attr("filename", f);
+        }
         match kind {
             Kept::Master(id) => {
                 if let Some(m) = font.masters.iter().find(|m| &m.id == id) {
-                    patch_location(el, axes, names, &m.location, unit, 2);
+                    patch_location(el, axes, &no_labels, names, &m.location, unit, 2);
                     patch_source_names(el, font, m);
                 }
             }
             Kept::Brace(m, layer) => {
                 if let Some(b) = braces.iter().find(|b| &b.master == m && &b.layer == layer) {
-                    patch_location(el, axes, names, &b.location, unit, 2);
+                    patch_location(el, axes, &no_labels, names, &b.location, unit, 2);
                 }
             }
             Kept::Gone => {}
@@ -1512,9 +1584,29 @@ fn patch_sources(
     // New masters, each with its sparse sources.
     for m in font.masters.iter().filter(|m| !ids.contains(&m.id)) {
         append_child(sources, source_element(font, m, file_of, names), unit, 1);
+        kinds.push(Kept::Master(m.id.clone()));
         for b in braces.iter().filter(|b| b.master == m.id) {
             append_child(sources, sparse::element(b, file_of.get(m.id.as_str()).map_or("", String::as_str), names), unit, 1);
+            kinds.push(Kept::Brace(b.master.clone(), b.layer.clone()));
         }
+    }
+    // The masters' order is the sources'. Where the document has another, each source goes to its
+    // master's place, sparse ones after their master's.
+    let place: HashMap<&str, usize> = font.masters.iter().enumerate().map(|(i, m)| (m.id.as_str(), i)).collect();
+    let main = |k: &Kept| match k {
+        Kept::Master(id) => place.get(id.as_str()).copied(),
+        _ => None,
+    };
+    if !kinds.iter().filter_map(main).is_sorted() {
+        let key = |k: &Kept| match k {
+            Kept::Master(id) => (place.get(id.as_str()).copied(), false),
+            Kept::Brace(id, _) => (place.get(id.as_str()).copied(), true),
+            Kept::Gone => (None, true),
+        };
+        let mut order: Vec<usize> = (0..kinds.len()).collect();
+        order.sort_by_key(|i| kinds.get(*i).map(key));
+        let pairing: Vec<Option<usize>> = order.into_iter().map(Some).collect();
+        arrange(sources, "source", &pairing, unit, 1, |_| None);
     }
 }
 
@@ -1961,6 +2053,204 @@ mod tests {
         assert_eq!(write(&font).unwrap().ufos, ufos);
     }
 
+    /// [`two_masters`] with a second instance, one the model holds nothing of but its name and
+    /// place, and an unmodelled child in the first.
+    fn two_instances() -> (String, BTreeMap<String, Files>) {
+        let (doc, ufos) = two_masters();
+        let doc = doc.replace(
+            "    </instance>\n",
+            "      <glyphs>\n        <glyph name=\"a\" mute=\"1\"/>\n      </glyphs>\n    </instance>\n    <instance name=\"Duo Black\" stylename=\"Black\" location=\"Heavy\"/>\n",
+        );
+        let labels = "  <labels>\n    <label name=\"Heavy\">\n      <location>\n        <dimension name=\"Weight\" uservalue=\"700\"/>\n      </location>\n    </label>\n  </labels>\n  <sources>\n";
+        (doc.replace("  <sources>\n", labels), ufos)
+    }
+
+    #[test]
+    fn an_instance_keeps_its_own_element_when_others_go_or_move() {
+        let (doc, ufos) = two_instances();
+        let font = read(&doc, &ufos).unwrap();
+        assert_eq!(font.instances[1].location, [1000.0], "the label's place");
+        assert_eq!(write(&font).unwrap().document, doc);
+        let mut one = font.clone();
+        Arc::make_mut(&mut one.instances).remove(0);
+        let out = write(&one).unwrap().document;
+        assert!(!out.contains("mute") && out.contains("<instance name=\"Duo Black\" stylename=\"Black\" location=\"Heavy\"/>"), "{out}");
+        let mut moved = font.clone();
+        Arc::make_mut(&mut moved.instances).reverse();
+        let out = write(&moved).unwrap();
+        assert!(out.document.find("Duo Black") < out.document.find("mute"), "{}", out.document);
+        assert_eq!(read(&out.document, &out.ufos).unwrap().instances, moved.instances);
+        // An edit elsewhere in an instance leaves the label it names.
+        let mut renamed = font.clone();
+        Arc::make_mut(&mut renamed.instances)[1].name = "Fat".into();
+        let out = write(&renamed).unwrap().document;
+        assert!(out.contains("stylename=\"Fat\" location=\"Heavy\""), "{out}");
+    }
+
+    #[test]
+    fn the_masters_order_is_saved() {
+        let (doc, ufos) = two_masters();
+        let mut font = read(&doc, &ufos).unwrap();
+        Arc::make_mut(&mut font.masters).reverse();
+        let out = write(&font).unwrap();
+        let back = read(&out.document, &out.ufos).unwrap();
+        assert_eq!(back.masters.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["bold", "light"]);
+        assert_eq!(write(&back).unwrap().document, out.document);
+    }
+
+    #[test]
+    fn a_renamed_axis_is_renamed_wherever_the_document_names_it() {
+        let (doc, ufos) = two_instances();
+        let doc = doc
+            .replace(
+                "  <instances>\n",
+                "  <variable-fonts>\n    <variable-font name=\"VF\">\n      <axis-subsets>\n        <axis-subset name=\"Weight\"/>\n      </axis-subsets>\n    </variable-font>\n  </variable-fonts>\n  <instances>\n",
+            )
+            .replace(
+                "  <labels>\n",
+                "  <rules>\n    <rule name=\"r\">\n      <conditionset>\n        <condition name=\"Weight\" minimum=\"500\" maximum=\"1000\"/>\n      </conditionset>\n      <sub name=\"a\" with=\"b\"/>\n    </rule>\n  </rules>\n  <labels>\n",
+            );
+        let mut font = read(&doc, &ufos).unwrap();
+        assert_eq!(write(&font).unwrap().document, doc);
+        Arc::make_mut(&mut font.axes)[0].name = "Boldness".into();
+        assert_eq!(write(&font).unwrap().document, doc.replace("\"Weight\"", "\"Boldness\""));
+    }
+
+    #[test]
+    fn a_copied_master_gets_its_own_ufo_once_it_differs() {
+        let (doc, ufos) = two_masters();
+        let mut font = read(&doc, &ufos).unwrap();
+        let mut copy = font.masters[1].clone();
+        copy.id = "copy".into();
+        copy.location = vec![800.0];
+        Arc::make_mut(&mut font.masters).insert(0, copy);
+        for i in 0..font.glyphs.len() {
+            let mut g = font.glyphs.get_mut_at(i).unwrap();
+            let mut l = g.layer("bold").unwrap().clone();
+            (l.id, l.master) = ("copy".into(), "copy".into());
+            g.layers.push(l);
+        }
+        font.glyph_mut("a").unwrap().layer_mut("copy").unwrap().width = 777.0;
+        let out = write(&font).unwrap();
+        assert_eq!(out.ufos.len(), 3, "{:?}", out.ufos.keys());
+        assert_eq!((&out.ufos["Duo-Light.ufo"], &out.ufos["Duo-Bold.ufo"]), (&ufos["Duo-Light.ufo"], &ufos["Duo-Bold.ufo"]));
+        let back = read(&out.document, &out.ufos).unwrap();
+        let widths: Vec<f64> = ["copy", "light", "bold"].iter().map(|m| back.glyph("a").unwrap().layer(m).unwrap().width).collect();
+        assert_eq!((widths[0], widths[2]), (777.0, 650.0));
+        assert_eq!(back.masters.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["copy", "light", "bold"]);
+    }
+
+    #[test]
+    fn a_new_master_does_not_take_the_file_of_a_later_one() {
+        let (doc, ufos) = two_masters();
+        let mut font = read(&doc, &ufos).unwrap();
+        let new = Master { id: "new".into(), name: "BOLD".into(), location: vec![400.0], ..Default::default() };
+        Arc::make_mut(&mut font.masters).insert(0, new);
+        for i in 0..font.glyphs.len() {
+            font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("new", 500.0));
+        }
+        let out = write(&font).unwrap();
+        assert_eq!(out.ufos.keys().collect::<Vec<_>>(), ["Duo-BOLD-2.ufo", "Duo-Bold.ufo", "Duo-Light.ufo"]);
+    }
+
+    #[test]
+    fn a_new_place_for_a_masters_ufo_is_written_into_the_document() {
+        let (doc, ufos) = two_masters();
+        let mut font = read(&doc, &ufos).unwrap();
+        for m in Arc::make_mut(&mut font.masters).iter_mut() {
+            let name = format!("masters/{}", ds_str(&m.extra, "filename").unwrap());
+            m.extra.insert(Family::Designspace, "filename", Value::String(name.into()));
+        }
+        let out = write(&font).unwrap();
+        assert_eq!(out.document, doc.replace("filename=\"", "filename=\"masters/"));
+        assert_eq!(read(&out.document, &out.ufos).unwrap().masters.len(), 2);
+    }
+
+    #[test]
+    fn a_source_without_a_name_gets_an_id_no_other_has() {
+        let (doc, ufos) = two_masters();
+        let doc = doc.replace("name=\"light\"", "name=\"source1\"").replace(" name=\"bold\"", "");
+        let font = read(&doc, &ufos).unwrap();
+        assert_eq!(font.masters.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["source1", "source2"]);
+        assert_eq!(write(&font).unwrap().document, doc);
+    }
+
+    /// Edits the dictionary of a property list of one UFO.
+    fn edit_plist(ufos: &mut BTreeMap<String, Files>, ufo: &str, path: &str, edit: impl FnOnce(&mut Dict)) {
+        let files = ufos.get_mut(ufo).unwrap();
+        let mut d = match files.get(path).map(|b| xmlplist::parse(std::str::from_utf8(b).unwrap()).unwrap().root) {
+            Some(Value::Dict(d)) => d,
+            _ => Dict::new(),
+        };
+        edit(&mut d);
+        files.insert(path.into(), ufo::PlistStyle::fonttools().write(&Value::Dict(d)));
+    }
+
+    #[test]
+    fn a_glyph_only_another_source_has_leaves_the_default_sources_lists_alone() {
+        let list = |names: &[&str]| Value::Array(Array { items: names.iter().map(|n| Value::String((*n).into())).collect(), ..Default::default() });
+        let (doc, mut ufos) = two_masters();
+        // `z` is in the bold source alone, which has its own groups too.
+        ufos.get_mut("Duo-Light.ufo").unwrap().remove("glyphs/z.glif").unwrap();
+        edit_plist(&mut ufos, "Duo-Light.ufo", "glyphs/contents.plist", |d| ufo::patch(d, "z", None));
+        edit_plist(&mut ufos, "Duo-Light.ufo", "groups.plist", |d| d.insert("public.kern1.A", list(&["A", "B"])));
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "groups.plist", |d| {
+            d.insert("public.kern1.A", list(&["A"]));
+            d.insert("public.kern1.B", list(&["B"]));
+            d.insert("public.kern1.z", list(&["z"]));
+        });
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "lib.plist", |d| {
+            let mut names = Dict::new();
+            names.insert("z", Value::String("zed".into()));
+            ufo::patch(d, "public.postscriptNames", Some(Value::Dict(names)));
+            ufo::patch(d, "public.skipExportGlyphs", Some(list(&["z"])));
+        });
+        let mut font = read(&doc, &ufos).unwrap();
+        let z = font.glyph("z").unwrap();
+        assert_eq!((z.export, z.info.production.as_deref(), z.kern_groups.right.as_deref()), (false, Some("zed"), Some("z")));
+        assert_eq!(write(&font).unwrap().ufos, ufos);
+
+        // An edit goes to the source that has the glyph.
+        {
+            let mut z = font.glyph_mut("z").unwrap();
+            z.export = true;
+            z.info.production = Some("zee".into());
+            z.kern_groups.right = Some("zz".into());
+        }
+        let out = write(&font).unwrap();
+        assert_eq!(out.ufos["Duo-Light.ufo"], ufos["Duo-Light.ufo"]);
+        let back = read(&out.document, &out.ufos).unwrap();
+        let z = back.glyph("z").unwrap();
+        assert_eq!((z.export, z.info.production.as_deref(), z.kern_groups.right.as_deref()), (true, Some("zee"), Some("zz")));
+    }
+
+    #[test]
+    fn a_new_master_gets_the_fonts_information() {
+        let (doc, mut ufos) = two_masters();
+        for ufo in ["Duo-Light.ufo", "Duo-Bold.ufo"] {
+            edit_plist(&mut ufos, ufo, "fontinfo.plist", |d| {
+                ufo::patch(d, "unitsPerEm", Some(Value::Number(glyphcraft_plist::Number::int(2048))));
+                ufo::patch(d, "openTypeNameDesigner", Some(Value::String("Someone".into())));
+            });
+            edit_plist(&mut ufos, ufo, "groups.plist", |d| {
+                d.insert("public.kern1.A", Value::Array(Array { items: vec![Value::String("A".into())], ..Default::default() }));
+            });
+        }
+        let mut font = read(&doc, &ufos).unwrap();
+        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Mid".into(), location: vec![500.0], ..Default::default() });
+        for i in 0..font.glyphs.len() {
+            font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("mid", 500.0));
+        }
+        let out = write(&font).unwrap();
+        let file = |path: &str| String::from_utf8(out.ufos["Duo-Mid.ufo"][path].clone()).unwrap();
+        let info = file("fontinfo.plist");
+        for value in ["<string>Duo</string>", "<integer>2048</integer>", "<string>Someone</string>", "<string>Mid</string>"] {
+            assert!(info.contains(value), "{value} in {info}");
+        }
+        assert!(file("groups.plist").contains("public.kern1.A"));
+        assert_eq!((&out.ufos["Duo-Light.ufo"], &out.ufos["Duo-Bold.ufo"]), (&ufos["Duo-Light.ufo"], &ufos["Duo-Bold.ufo"]));
+    }
+
     #[test]
     fn each_master_keeps_its_own_glyph_note_colour_and_production_name() {
         use glyphcraft_model::ColorLabel;
@@ -2377,12 +2667,13 @@ mod tests {
     }
 
     #[test]
-    fn maps_are_piecewise_linear() {
-        let m = [(300.0, 0.0), (500.0, 500.0), (700.0, 1000.0)];
-        assert_eq!(piecewise(&m, 400.0), 250.0);
-        assert_eq!(piecewise(&m, 600.0), 750.0);
-        assert_eq!(piecewise(&m, 100.0), 0.0);
-        assert_eq!(piecewise(&[], 5.0), 5.0);
+    fn a_user_location_outside_the_map_goes_on_from_its_end() {
+        // As designspaceLib's `map_forward` does: 800 is 100 beyond the 700 that is 1000.
+        let (doc, ufos) = two_masters();
+        let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"800\""), &ufos).unwrap();
+        assert_eq!(font.masters[1].location, [1100.0]);
+        let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"400\""), &ufos).unwrap();
+        assert_eq!(font.masters[1].location, [250.0]);
     }
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────
@@ -2708,6 +2999,12 @@ mod tests {
         assert!(new.contains("format=\"5.1\"") && new.contains("<mappings>"), "{new}");
         let again = xml::parse(&new).unwrap();
         assert_eq!(axes::read_cross_mappings(&again.root, &font.axes).unwrap().as_ref(), font.info.user_data.get(CROSS_AXIS_MAPPINGS));
+
+        // Every group of mappings is read, as designspaceLib reads them.
+        let two = CROSS_DOC.replacen("      </mapping>\n", "      </mapping>\n    </mappings>\n    <mappings>\n", 1);
+        let (grouped, file_of_two) = document_font(&two);
+        assert_eq!(grouped.info.user_data.get(CROSS_AXIS_MAPPINGS), font.info.user_data.get(CROSS_AXIS_MAPPINGS));
+        assert_eq!(patched(&grouped, &two, &file_of_two), two, "kept as written");
 
         // Removing them from the model removes the element.
         let mut bare = font.clone();
