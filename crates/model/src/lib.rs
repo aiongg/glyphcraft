@@ -35,6 +35,7 @@ mod layer_info;
 pub mod node_width;
 mod order;
 pub mod paint;
+pub mod param_names;
 pub mod param_tables;
 pub mod pinned;
 mod props_cache;

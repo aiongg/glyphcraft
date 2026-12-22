@@ -736,7 +736,7 @@ pub fn assemble(
         flags: info.head_flags
             | Flags::LSB_AT_X_0
             | if tt_hinting.is_some() { Flags::INSTRUCTIONS_MAY_DEPEND_ON_POINT_SIZE | Flags::FORCE_INTEGER_PPEM } else { Flags::empty() },
-        units_per_em: font.units_per_em,
+        units_per_em: info::declared_units_per_em(font, warnings),
         created: date(created),
         modified: date(modified),
         x_min: bounds.x_min,
