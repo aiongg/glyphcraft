@@ -983,7 +983,7 @@ Where no source says, we choose, and each choice is listed in `docs/guesses.md` 
 | `path.sharpenCorner` | moved to the `fidelity` milestone: no written source says what it does, and the tutorial video shows the menu item without running it |
 | Text mode | Edit View and Text Preview shape text through a preview font built by the same compile as `features.compile`; Text Preview orders mixed-direction runs by UAX #9, breaks lines on shaped widths and sets vertical text with `vkrn` and `vrt2`; Edit View keeps one direction per line |
 | Spacing speed | on Inter, the out-of-sync update after an edit to one glyph takes 7.4 ms against a 2 ms target, and the full scan 53.5 ms against 50 ms; the per-edit alignment pass takes 0.24 ms against 2 ms |
-| Kerning | vertical kerning is stored and listed, and not exported, as neither reference compiler writes `vkrn`; vertical origin and vertical width have no commands; 12 metrics-key values in Inter Italic differ from the stored ones by up to 1.4 units, cause not settled |
+| Kerning | vertical kerning is stored, listed and exported as a `vkrn` lookup, which neither reference compiler writes; vertical origin and vertical width have no commands; 12 metrics-key values in Inter Italic differ from the stored ones by up to 1.4 units, cause not settled |
 | Masters | master switcher icons come from M9.20; Show All Masters shows a glyph once per master in one tab (text items keep their own layer; not in saved display strings) |
 | Font View | each automatic composite copies the glyph list, so adding very many composites at once is slow |
 | Export dialog | OTF, UFO, Metrics and Variable Fonts tabs; variable fonts export with TrueType or CFF2 outlines through the dialog, `file.exportVariable` and `glyphcraft-cli compile --variable`; settings kept per document, Export All reusing them, the Export Destination checkbox (M3.39) |
@@ -1181,8 +1181,7 @@ milestone's rows as due a planning pass before they are built (`docs/execution-p
    waits on two upstream pull requests. The suite's craft-next control server authenticates with a token; GlyphCraft's control channel has none. Whether to
    adopt the token protocol (a protocol change and an MCP backend change) is the owner's decision.
 8. **Smaller follow-ups:** an intermediate layer's own TrueType instructions and the variation of TrueType
-   composites with intermediate layers (M10.19, M10.19b); variable values in table blocks (`fea.var.tableValues`:
-   `BASE`, `GDEF` carets, `hhea`, `OS/2`, `vmtx`; fea-rs rejects them); the layout of InterpolateLayout3 (two
+   composites with intermediate layers (M10.19, M10.19b); the layout of InterpolateLayout3 (two
    `.notdef` glyphs), fontc's combinatorial bracket kerning and decreasing-axis tables, and brace sources for
    composites of non-exported brace glyphs (with M9.39).
 9. **The measures not yet run:** the third planning pass's (M1.21's save checks with ufoLib2, designspaceLib and fontmake; the tangent, quadratic and
@@ -1522,8 +1521,7 @@ on, so the engine track, where oracles prove correctness, goes first.
     status definitions.
   - Files: export profiles and glyph artwork; the external-change review; Filter by Encoding
     File, Rename Glyphs by Name List and Compare Fonts in List; PFM and AFM metrics import;
-    UFO 1 (`io-ufo`); EPS outlines (`io-svg`); SFD import (`crates/io-sfd`, not yet reachable
-    from File › Open).
+    UFO 1 (`io-ufo`); EPS outlines (`io-svg`); SFD import (`crates/io-sfd`, opened by File › Open).
   - Automation: the Command Console, the `.fcmacro` format and the Script commands, the
     `glyphcraft://` URL scheme, MCP permissions, prompts, resources, completion and logging.
   Secondary-reference features follow public documentation; each choice of ours is a guess on

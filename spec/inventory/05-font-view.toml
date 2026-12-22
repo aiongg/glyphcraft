@@ -4161,7 +4161,7 @@ label = "Remove Overlap for All Masters"
 menu = ["Path"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs: [names] | glyph: name, keepOpenPaths?: bool} → {glyphs, skipped}"
+params = "{glyphs: [names] | glyph: name, keepOpenPaths?: bool, keepContourOrder?: bool = true} → {glyphs, skipped}"
 area = "path-ops"
 milestone = "M3"
 summary = "The Option-key form of Remove Overlap: applies it to every master layer of the targeted glyphs. An alias of path.removeOverlap over all masters; the label is ours."

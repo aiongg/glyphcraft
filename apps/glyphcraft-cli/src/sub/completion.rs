@@ -4,9 +4,8 @@
 //! The scripts are generated from the subcommand table ([`super::ALL`]), so they offer exactly
 //! what the binary accepts: subcommand names, the actions of multi-action subcommands, every
 //! option (with the `--no-` form of switches) and the enumerated values of options and of the
-//! first positional argument. A subcommand's options come from its option table and, for
-//! subcommands that parse their own arguments, from the option names its usage text shows; an
-//! enumerated value is an alternative of a `a|b|c` group in either. Everything else falls back to
+//! first positional argument. A subcommand's options come from its option table, or from its
+//! spelling list when it parses its own arguments, and from its usage text; an enumerated value is an alternative of a `a|b|c` group in either. Everything else falls back to
 //! the shell's file-name completion. Every subcommand also completes the common options
 //! ([`crate::args::GLOBAL`]) it takes and does not declare itself.
 
@@ -179,6 +178,12 @@ pub(super) fn model(subs: &[Subcommand]) -> Vec<Entry> {
                         },
                     );
                 }
+            }
+            // So do `control`, `mcp` and `oracle`; the usage text adds the values of theirs.
+            let (spellings, valued) = super::own_spellings(sub.name);
+            for spelling in spellings {
+                let Some(long) = spelling.strip_prefix("--") else { continue };
+                merge(&mut entry.opts, Opt { long: Some(long.to_string()), takes_value: valued.contains(spelling), ..Opt::default() });
             }
             scrape_usage(sub.usage, &mut entry);
             entry
@@ -521,6 +526,9 @@ mod tests {
             }
             for opt in usage_options(sub.usage) {
                 assert!(forms.contains(&opt), "{}: {opt} from the usage text", sub.name);
+            }
+            for spelling in super::super::own_spellings(sub.name).0 {
+                assert!(forms.iter().any(|f| f == spelling), "{}: {spelling}", sub.name);
             }
             for action in sub.actions {
                 assert!(entry.words.iter().any(|w| w == action), "{}: action {action}", sub.name);

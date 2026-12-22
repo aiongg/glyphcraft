@@ -1228,7 +1228,7 @@ milestone = "M7"
 summary = "Writes properties of one or several masters in one step; with several masters each given property is set to the same value on all of them, as editing a multi-selection in the Masters tab does."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
+notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` sets values of the font's number definitions by name; a name the font has no number for is refused. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
 guesses = [
   "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
 ]
@@ -3747,7 +3747,7 @@ label = "Step Through Feature Code Matches"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query: string, matchCase?: bool, wholeWord?: bool, regex?: bool, kind, name, index?: integer, code?: string, selection: [start, end], direction: 'next'|'previous', allEntries?: bool}"
+params = "{query: string, matchCase?: bool, wholeWord?: bool, regex?: bool, kind: \"prefix\"|\"class\"|\"feature\", name: string, index?: integer, code?: string, selection: [start, end], direction: 'next'|'previous', allEntries?: bool}"
 area = "features"
 milestone = "M8"
 summary = "Query for other front ends: the match Find Next or Previous goes to, moving on to the next entry that has one in the all-entries scope and wrapping at the end."
@@ -3765,7 +3765,7 @@ label = "Feature Code Gutter Marks"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{kind, name, index?: integer}"
+params = "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?: integer}"
 area = "features"
 milestone = "M8"
 summary = "Query for other front ends: the editor's gutter marks, one per line with diagnostics (error or warning, fixable, first message), from the last compile."

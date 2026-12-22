@@ -196,7 +196,7 @@ milestone = "M3"
 summary = "The export dialog attached to the current document. Each tab is an output kind with its own options; Next… either exports straight away or first asks where to write."
 ref = "Import & Export › Exporting Font Files"
 status = "handbook"
-notes = "Built: the tab switcher with the OTF tab (dialog.exportOtf) and the UFO tab (dialog.exportUfo). Each tab is a dialog of its own command. Switching tabs keeps each tab's values; a tab shown for the first time takes the values of the fields it shares with the tab shown before (the export folder). The Variable Fonts and Metrics tabs wait for their commands (M9, M5). Whether the reference keeps values across tabs is not observed. M2.20: an export the person runs ends in the Export Results window when there is anything but files to report (dialog.exportResults); an export stopped by the font closes the dialog, so the glyphs and the code can be reached."
+notes = "Built: the tab switcher with the OTF tab (dialog.exportOtf) and the UFO tab (dialog.exportUfo). Each tab is a dialog of its own command. Switching tabs keeps each tab's values; a tab shown for the first time takes the values of the fields it shares with the tab shown before (the export folder). The Variable Fonts tab (dialog.exportVariable) runs file.exportVariable and the Metrics tab (dialog.exportMetrics) runs file.exportMetrics. Whether the reference keeps values across tabs is not observed. M2.20: an export the person runs ends in the Export Results window when there is anything but files to report (dialog.exportResults); an export stopped by the font closes the dialog, so the glyphs and the code can be reached."
 
 [[panel]]
 id = "dialog.exportResults"
@@ -1097,7 +1097,7 @@ label = "Metrics…"
 menu = ["File", "Import"]
 shortcut = ""
 kind = "engine"
-params = "{file?: path, master?: id, sourceMaster?: id, importKerning?: bool, importKerningGroups?: bool, importMetrics?: false|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\", keepAlignedComponents?: bool, glyphs?: [names], text?: the contents of a kerning-text or AFM file, sourceDocument?: index of another open document (exactly one of the three), absent: every glyph)}"
+params = "{file?: path, text?: the contents of a kerning-text or AFM file, sourceDocument?: index of another open document (exactly one of the three), master?: id, sourceMaster?: id, importKerning?: bool, importKerningGroups?: bool, importMetrics?: false|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\", keepAlignedComponents?: bool, glyphs?: [names]}"
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Reads spacing and kerning for one master from a metrics file, an AFM file, a Glyphs file or a UFO and applies the parts the user ticks to the open document. Available from Font View. Which options exist depends on the file type (see the two dialogs); sourceMaster for multi-master source files is our addition."
