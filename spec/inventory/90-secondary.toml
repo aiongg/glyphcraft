@@ -4821,6 +4821,7 @@ origin = "fontforge"
 notes = "Documented, not yet observed. One action per call. show returns the sub-font's glyphs in CID order and changes nothing; narrowing Font View to them is the shell's part and not built yet. private sets a sub-font's hinting values in its PrivateDict under the UFO font-info names tx writes there (postscriptBlueValues, postscriptBlueScale, postscriptBlueShift, postscriptBlueFuzz, ExpansionFactor seen in tx 4.0 output). The menu item opens dialog.editCidSubfonts (M7.35), which adds, removes and sets the supplement; show and private have no field in it."
 guesses = [
   "An inserted font's glyphs whose names the font already has get .001, .002… (references inside the inserted font follow), code points the font already uses are dropped, and exporting glyphs take CIDs after the highest; the documentation does not say how name and code point clashes are resolved.",
+  "A font whose units per em differ from the CID-keyed font's is refused as a sub-font, not scaled; inserting a 2048-unit font into a 1000-unit one in the secondary reference would settle it.",
   "An inserted font needs as many masters as the font, matched in order.",
   "Removing a sub-font removes its glyphs, and is refused when glyphs that stay use one of them as a component, or when it is the last sub-font.",
   "A new sub-font is named after the inserted font's family name without spaces, or FD followed by its index for a blank one, with -1, -2… when taken.",
