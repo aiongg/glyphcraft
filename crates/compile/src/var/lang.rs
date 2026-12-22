@@ -1,12 +1,40 @@
 //! Windows language ids of BCP 47 tags, for the translations a designspace states with
 //! `xml:lang`. The table is fontTools' `_WINDOWS_LANGUAGES`
 //! (`ttLib/tables/_n_a_m_e.py`, MIT; see `NOTICE`), with `zh-Hans`, `zh-Hant` and `sr-Latn` added.
+//! A language's id without a region is that of one region (`pt` is Portuguese in Brazil), whose
+//! tag means the same: [`HOME_REGIONS`], from the language ids of the `name` table's specification.
 
 /// The id of the BCP 47 tag `tag`, whatever its case; `None` for a language Windows has no id for.
 pub fn windows_language(tag: &str) -> Option<u16> {
     let tag = tag.trim();
-    BCP47.iter().find(|(t, _)| t.eq_ignore_ascii_case(tag)).map(|(_, id)| *id)
+    let listed = |tag: &str| BCP47.iter().find(|(t, _)| t.eq_ignore_ascii_case(tag)).map(|(_, id)| *id);
+    listed(tag).or_else(|| {
+        let (language, region) = tag.split_once('-')?;
+        let home = HOME_REGIONS.iter().any(|(l, r)| l.eq_ignore_ascii_case(language) && r.eq_ignore_ascii_case(region));
+        if home { listed(language) } else { None }
+    })
 }
+
+/// The region each language of [`BCP47`] without one stands for.
+#[rustfmt::skip]
+const HOME_REGIONS: &[(&str, &str)] = &[
+    ("aeb", "TN"), ("af", "ZA"), ("am", "ET"), ("ar", "EG"), ("arn", "CL"), ("ary", "MA"), ("as", "IN"), ("az", "AZ"),
+    ("ba", "RU"), ("be", "BY"), ("bg", "BG"), ("bn", "BD"), ("bo", "CN"), ("br", "FR"), ("bs", "BA"), ("ca", "ES"),
+    ("co", "FR"), ("cs", "CZ"), ("cy", "GB"), ("da", "DK"), ("de", "DE"), ("dsb", "DE"), ("dv", "MV"), ("el", "GR"),
+    ("en", "US"), ("es", "ES"), ("et", "EE"), ("eu", "ES"), ("fi", "FI"), ("fil", "PH"), ("fo", "FO"), ("fr", "FR"),
+    ("fy", "NL"), ("ga", "IE"), ("gl", "ES"), ("gsw", "FR"), ("gu", "IN"), ("ha", "NG"), ("he", "IL"), ("hi", "IN"),
+    ("hr", "HR"), ("hsb", "DE"), ("hu", "HU"), ("hy", "AM"), ("id", "ID"), ("ig", "NG"), ("ii", "CN"), ("is", "IS"),
+    ("it", "IT"), ("iu", "CA"), ("ja", "JP"), ("ka", "GE"), ("kk", "KZ"), ("kl", "GL"), ("km", "KH"), ("kn", "IN"),
+    ("ko", "KR"), ("kok", "IN"), ("ky", "KG"), ("lb", "LU"), ("lo", "LA"), ("lt", "LT"), ("lv", "LV"), ("mi", "NZ"),
+    ("mk", "MK"), ("ml", "IN"), ("mn", "MN"), ("moh", "CA"), ("mr", "IN"), ("ms", "MY"), ("mt", "MT"), ("nb", "NO"),
+    ("ne", "NP"), ("nl", "NL"), ("nn", "NO"), ("nso", "ZA"), ("oc", "FR"), ("or", "IN"), ("pa", "IN"), ("pl", "PL"),
+    ("prs", "AF"), ("ps", "AF"), ("pt", "BR"), ("qu", "PE"), ("quc", "GT"), ("rm", "CH"), ("ro", "RO"), ("ru", "RU"),
+    ("rw", "RW"), ("sa", "IN"), ("sah", "RU"), ("se", "NO"), ("si", "LK"), ("sk", "SK"), ("sl", "SI"), ("smj", "SE"),
+    ("smn", "FI"), ("sms", "FI"), ("sq", "AL"), ("sr", "RS"), ("sv", "SE"), ("sw", "KE"), ("syr", "SY"), ("ta", "IN"),
+    ("te", "IN"), ("tg", "TJ"), ("th", "TH"), ("tk", "TM"), ("tn", "ZA"), ("tr", "TR"), ("tt", "RU"), ("tzm", "DZ"),
+    ("ug", "CN"), ("uk", "UA"), ("ur", "PK"), ("uz", "UZ"), ("vi", "VN"), ("wo", "SN"), ("xh", "ZA"), ("yo", "NG"),
+    ("zh", "CN"), ("zu", "ZA"),
+];
 
 #[rustfmt::skip]
 const BCP47: &[(&str, u16)] = &[
@@ -228,5 +256,8 @@ mod tests {
         assert_eq!(windows_language("zh-Hans"), Some(0x0804));
         assert_eq!(windows_language("en"), Some(0x0409));
         assert_eq!(windows_language("tlh"), None);
+        // The region a language stands for, and one that has no id of its own.
+        assert_eq!(["de-DE", "en-US", "zh-CN", "pt-PT", "de-AT"].map(windows_language), [0x0407, 0x0409, 0x0804, 0x0816, 0x0C07].map(Some));
+        assert_eq!(["de-NA", "tlh-US"].map(windows_language), [None; 2]);
     }
 }
