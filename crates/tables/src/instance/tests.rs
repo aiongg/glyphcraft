@@ -465,3 +465,101 @@ fn post_versions_3_and_4_are_written_again_as_the_instancer_writes_them() {
         assert_eq!(instantiate(&font, &options).unwrap().get(*b"post").unwrap(), &expected[..], "{limit:?}");
     }
 }
+
+/// A `GSUB` table with one feature, `ss01`, whose user-interface name is `name_id`.
+fn stylistic_set(name_id: u16) -> Vec<u8> {
+    use write_fonts::tables::gsub::{Gsub, SubstitutionLookup};
+    let params = wl::FeatureParams::StylisticSet(wl::StylisticSetParams::new(NameId::new(name_id)));
+    let features = wl::FeatureList::new(vec![wl::FeatureRecord::new(WTag::new(b"ss01"), wl::Feature::new(Some(params), vec![]))]);
+    let scripts = wl::ScriptList::new(vec![wl::ScriptRecord::new(WTag::new(b"DFLT"), wl::Script::new(Some(wl::LangSys::new(vec![0])), vec![]))]);
+    write_fonts::dump_table(&Gsub::new(scripts, features, wl::LookupList::new(Vec::<SubstitutionLookup>::new()))).unwrap()
+}
+
+#[test]
+fn a_name_another_table_uses_outlives_the_named_instance() {
+    // The named instance at 650 and the stylistic set are both called "Medium" (name 257).
+    let mut font = variable_font();
+    font.insert(*b"GSUB", stylistic_set(257));
+    let out = full::full_instance(&font, &[(WGHT, 100.0)]).unwrap();
+    assert_eq!(name_ids(&out), vec![1, 2, 256, 257]);
+    let partial = partial::partial_instance(&font, &[(WGHT, AxisLimit::Range { min: 100.0, default: None, max: 500.0 })]).unwrap();
+    assert_eq!(name_ids(&partial), vec![1, 2, 256, 257]);
+}
+
+#[test]
+fn update_names_keeps_the_typographic_family_on_every_platform() {
+    // Macintosh records, which come first, without a typographic family; Windows records with
+    // one. At 400 no typographic name is left, so names 16 and 17 go on both platforms.
+    let mut font = variable_font();
+    let records: [(u16, u16, u16, u16, &str); 8] = [
+        (1, 0, 0, 1, "Foo Condensed"),
+        (1, 0, 0, 2, "Regular"),
+        (3, 1, 0x409, 1, "Foo Condensed"),
+        (3, 1, 0x409, 2, "Regular"),
+        (3, 1, 0x409, 16, "Foo"),
+        (3, 1, 0x409, 17, "Condensed"),
+        (3, 1, 0x409, 256, "Weight"),
+        (3, 1, 0x409, 257, "Medium"),
+    ];
+    let (mut table, mut strings) = (Vec::new(), Vec::new());
+    for v in [0, 8, 6 + 12 * 8] {
+        be16(&mut table, v);
+    }
+    for (platform, encoding, language, id, text) in records {
+        let bytes: Vec<u8> = if platform == 1 { text.bytes().collect() } else { text.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+        for v in [platform, encoding, language, id, bytes.len() as u16, strings.len() as u16] {
+            be16(&mut table, v);
+        }
+        strings.extend(bytes);
+    }
+    table.extend(strings);
+    font.insert(*b"name", table);
+    let out = instantiate(&font, &with_names(AxisLimit::Pin(400.0))).unwrap();
+    let names = names_of(&out);
+    let family = |text: &str| names.contains(&(1, text.to_string()));
+    assert!(family("Foo") && family("Foo Condensed"), "{names:?}");
+    assert!(names.contains(&(4, "Foo Regular".to_string())), "{names:?}");
+    assert!(!names.iter().any(|(id, _)| *id == 16 || *id == 17), "{names:?}");
+}
+
+#[test]
+fn feature_variation_conditions_of_every_format_are_resolved() {
+    // And(value −20 plus its delta is above 0, Not(wght from 0.5 to 1)), or wght below −0.5.
+    let range = |min: f32, max: f32| wl::Condition::format_1_axis_range(0, F2Dot14::from_f32(min), F2Dot14::from_f32(max));
+    let condition = || {
+        let not = wl::Condition::Format5Negate(wl::ConditionFormat5::new(range(0.5, 1.0)));
+        let and = wl::Condition::Format3And(wl::ConditionFormat3::new(2, vec![wl::Condition::format_2_variable_value(-20, 0), not]));
+        wl::Condition::Format4Or(wl::ConditionFormat4::new(2, vec![and, range(-1.0, -0.5)]))
+    };
+    for (delta, wght, substituted) in [(25.0, 0.25, true), (20.0, 0.25, false), (25.0, 0.75, false), (0.0, -0.75, true), (0.0, 0.0, false)] {
+        let feature = |lookup: u16| wl::Feature::new(None, vec![lookup]);
+        let mut features = wl::FeatureList::new(vec![wl::FeatureRecord::new(WTag::new(b"rvrn"), feature(0))]).into();
+        let subst = wl::FeatureTableSubstitution::new(vec![wl::FeatureTableSubstitutionRecord::new(0, feature(1))]);
+        let record = wl::FeatureVariationRecord::new(Some(wl::ConditionSet::new(vec![condition()])), Some(subst));
+        let mut variations = NullableOffsetMarker::new(Some(wl::FeatureVariations::new(vec![record])));
+        let deltas = ivs::StoreDeltas::from_rows(vec![vec![delta]]);
+        otl::resolve_feature_variations(&mut features, &mut variations, &[wght], Some(&deltas));
+        assert!(variations.is_none());
+        assert_eq!(features.feature_records[0].feature.lookup_list_indices, vec![u16::from(substituted)], "delta {delta} at {wght}");
+    }
+}
+
+#[test]
+fn points_too_far_apart_for_glyf_are_refused() {
+    // Both points fit 16 bits; the step between them does not, and used to wrap round.
+    let line = |reach: f64| {
+        Glyph::Simple(Simple {
+            bbox: [0; 4],
+            end_pts: vec![1],
+            instructions: Vec::new(),
+            flags: vec![1; 2],
+            points: vec![(-reach, 0.0), (reach, 0.0)],
+        })
+    };
+    let (glyf_bytes, loca, long) = glyf::write_glyf(&[line(16_383.0)]).unwrap();
+    let back = glyf::read_glyf(&glyf_bytes, &loca, long, 1).unwrap();
+    let Glyph::Simple(back) = &back[0] else { panic!("a simple glyph") };
+    assert_eq!(back.points[1], (16_383.0, 0.0));
+    let err = glyf::write_glyf(&[line(17_000.0)]).unwrap_err();
+    assert!(matches!(&err, TablesError::Invalid(m) if m.contains("glyph 0") && m.contains("34000")), "{err}");
+}
