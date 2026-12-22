@@ -358,6 +358,7 @@ summary = "Two layers of a glyph can interpolate only when they match in: the nu
 ref = "Interpolation › Outline Compatibility"
 status = "handbook"
 guesses = [
+  "Layers that match as stored are also compared with corners, caps, segment components and brushes fitted as an export fits them, and a difference names one of them: one only that layer has at its place, else one on the differing path. Layers whose stored shapes differ are reported as stored, even where fitting would even them out. Settle with a corner on one master only.",
   "An open path against a closed one with the same nodes is incompatible, images are left out of the shape order, and shapes the model keeps unread match each other. Settle by opening the Master Compatibility view on such layers in the reference app.",
   "Anchors match by their set of names, in any order. Settle by giving two masters the same anchors in a different order and looking for the red indicator.",
 ]
