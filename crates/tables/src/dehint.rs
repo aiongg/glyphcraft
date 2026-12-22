@@ -349,6 +349,10 @@ fn strip_glyph(data: &[u8], gid: usize) -> Result<Option<Vec<u8>>> {
     if data.len() < 10 {
         return Err(cut());
     }
+    // A glyph without contours may end after its header, without an instruction length.
+    if contours == 0 && data.len() < 12 {
+        return Ok(None);
+    }
     if contours >= 0 {
         let contours = contours as usize;
         let at = 10 + 2 * contours;

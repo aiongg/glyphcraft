@@ -18,6 +18,10 @@ pub(crate) const NO_VARIATION: u32 = 0xFFFF_FFFF;
 /// Most deltas the kept rows of one store may hold.
 pub(crate) const MAX_STORE_DELTAS: usize = 1 << 24;
 
+/// Most region indices the subtables of one store may list together. Many offsets can share one
+/// subtable, which is read once per offset.
+pub(crate) const MAX_STORE_COLUMNS: usize = 1 << 24;
+
 /// One item variation data subtable, its rows still encoded.
 struct VarData<'a> {
     regions: Vec<u16>,
@@ -107,6 +111,7 @@ impl<'a> Store<'a> {
             }
         }
         let mut data = Vec::with_capacity(count);
+        let mut columns_left = MAX_STORE_COLUMNS;
         for i in 0..count {
             let at = d.u32_usize(8 + 4 * i)?;
             if at == 0 {
@@ -120,6 +125,9 @@ impl<'a> Store<'a> {
             if word_count > region_count {
                 return Err(d.bad("has an item variation data subtable with more word deltas than regions"));
             }
+            columns_left = columns_left
+                .checked_sub(region_count)
+                .ok_or(TablesError::TooLarge { what: "the region indices of a variation store", limit: MAX_STORE_COLUMNS })?;
             let mut indices = Vec::with_capacity(region_count);
             for r in 0..region_count {
                 let index = d.u16(at + 6 + 2 * r)?;
@@ -227,8 +235,9 @@ impl Store<'_> {
         let mut budget = MAX_STORE_DELTAS;
         let mut data = Vec::with_capacity(self.data.len());
         for d in &self.data {
+            // A row without deltas counts as one.
             budget = budget
-                .checked_sub(d.item_count.saturating_mul(d.regions.len()))
+                .checked_sub(d.item_count.saturating_mul(d.regions.len().max(1)))
                 .ok_or(TablesError::TooLarge { what: "the variation deltas", limit: MAX_STORE_DELTAS })?;
             let items = (0..d.item_count).map(|minor| d.row(minor).unwrap_or_else(|| vec![0; d.regions.len()])).collect();
             data.push(NewData { regions: d.regions.clone(), items });
@@ -452,6 +461,37 @@ mod tests {
             })
             .collect();
         Subset { format: 1, axis_count: axes, regions, data: vec![NewData { regions: (0..count).collect(), items: Vec::new() }] }
+    }
+
+    /// A store of `count` subtable offsets that all point at one subtable: `items` rows over
+    /// `columns` region columns, every one the store's only region.
+    fn shared_subtable(count: u16, items: u16, columns: u16) -> Vec<u8> {
+        let regions_at = 8 + 4 * usize::from(count);
+        let mut b = Vec::new();
+        put_u16(&mut b, 1);
+        put_u32(&mut b, regions_at as u32);
+        put_u16(&mut b, count);
+        for _ in 0..count {
+            put_u32(&mut b, regions_at as u32 + 4);
+        }
+        // No axes, one region; then the subtable without word columns.
+        for v in [0, 1, items, 0, columns] {
+            put_u16(&mut b, v);
+        }
+        b.resize(b.len() + 2 * usize::from(columns) + usize::from(items) * usize::from(columns), 0);
+        b
+    }
+
+    #[test]
+    fn offsets_sharing_one_subtable_are_charged_for_each_copy() {
+        // 65,535 copies of 65,535 region indices would take 8 GB; 65,535 copies of 65,535 rows
+        // without deltas, 100 GB.
+        let Err(err) = Store::read(*b"HVAR", &shared_subtable(0xFFFF, 0, 0xFFFF)) else { panic!("read") };
+        assert!(matches!(err, TablesError::TooLarge { limit: MAX_STORE_COLUMNS, .. }), "{err}");
+        let bytes = shared_subtable(0xFFFF, 0xFFFF, 0);
+        let Err(err) = Store::read(*b"COLR", &bytes).unwrap().whole() else { panic!("copied") };
+        assert!(matches!(err, TablesError::TooLarge { limit: MAX_STORE_DELTAS, .. }), "{err}");
+        assert_eq!(Store::read(*b"HVAR", &shared_subtable(3, 2, 4)).unwrap().whole().unwrap().data.len(), 3);
     }
 
     #[test]

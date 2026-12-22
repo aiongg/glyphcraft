@@ -27,7 +27,7 @@
 //! Limits: [`MAX_CLASSES`] first-glyph classes with a value in one subtable; [`MAX_WORK`] for
 //! the clustering of the whole table. A subtable past either keeps its layout, with a note.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use read_fonts::{FontData, FontRead};
 use write_fonts::OffsetMarker;
@@ -229,18 +229,27 @@ fn sorted_by_name(names: &[String], mut glyphs: Vec<u16>) -> Vec<u16> {
     glyphs
 }
 
+/// Glyph → class; the first range that holds a glyph gives its class, as in `ClassDef::get`,
+/// which searches the ranges one by one.
+fn glyph_classes(cd: &ClassDef) -> BTreeMap<u16, u16> {
+    let mut out = BTreeMap::new();
+    for (g, class) in cd.iter() {
+        out.entry(g.to_u16()).or_insert(class);
+    }
+    out
+}
+
 impl Pairs {
     fn read(f: &PairPosFormat2, names: &[String]) -> std::result::Result<Self, String> {
         let mut class1: HashMap<u16, Vec<u16>> = HashMap::new();
+        let class_of = glyph_classes(&f.class_def1);
         for g in f.coverage.iter() {
-            class1.entry(f.class_def1.get(g)).or_default().push(g.to_u16());
+            class1.entry(class_of.get(&g.to_u16()).copied().unwrap_or(0)).or_default().push(g.to_u16());
         }
         let mut class2: HashMap<u16, Vec<u16>> = HashMap::new();
-        let classified: BTreeSet<GlyphId16> = f.class_def2.iter().map(|(g, _)| g).collect();
-        for g in classified {
-            let c = f.class_def2.get(g);
+        for (g, c) in glyph_classes(&f.class_def2) {
             if c != 0 {
-                class2.entry(c).or_default().push(g.to_u16());
+                class2.entry(c).or_default().push(g);
             }
         }
         let format_of = |r: Option<&Class2Record>, second: bool| r.map(|r| if second { r.value_record2.format() } else { r.value_record1.format() });

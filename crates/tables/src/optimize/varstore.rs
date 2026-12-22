@@ -569,11 +569,12 @@ impl DeviceWalk<'_> {
             (2, 1) => {
                 let (vf1, vf2) = (self.u16(s + 4)?, self.u16(s + 6)?);
                 let sets = usize::from(self.u16(s + 8)?);
+                self.step(sets)?;
                 let size = 2 + 2 * (vf1 & 0xFF).count_ones() as usize + 2 * (vf2 & 0xFF).count_ones() as usize;
                 for i in 0..sets {
                     let Some(set) = self.offset(s, s + 10 + 2 * i)? else { continue };
                     let n = usize::from(self.u16(set)?);
-                    self.step(n.max(1))?;
+                    self.step(n)?;
                     for k in 0..n {
                         let r = set + 2 + size * k;
                         let first = self.value(vf1, set, r + 2)?;
@@ -620,6 +621,7 @@ impl DeviceWalk<'_> {
                 let Some(bases) = self.offset(s, s + 10)? else { return Ok(()) };
                 let n = usize::from(self.u16(bases)?);
                 if kind == 5 {
+                    self.step(n)?;
                     for i in 0..n {
                         let Some(lig) = self.offset(bases, bases + 2 + 2 * i)? else { continue };
                         let comps = usize::from(self.u16(lig)?);

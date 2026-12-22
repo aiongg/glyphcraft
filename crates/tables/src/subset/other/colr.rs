@@ -15,8 +15,9 @@
 //! `CPAL` keeps only the palette entries the subset `COLR` uses (renumbered), unless the font
 //! has an `SVG ` table, which may use any entry; without `COLR` it goes.
 //!
-//! Limits: paint nesting [`MAX_PAINT_DEPTH`], expanded paints [`MAX_COLR_PAINTS`], and the
-//! layer reuse search [`MAX_REUSE_WORK`] (past it, layers are no longer reused).
+//! Limits: paint nesting [`MAX_PAINT_DEPTH`], expanded paints [`MAX_COLR_PAINTS`], version 0
+//! layers [`MAX_COLR_LAYERS`], and the layer reuse search [`MAX_REUSE_WORK`] (past it, layers are
+//! no longer reused).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -28,8 +29,14 @@ use crate::{Result, TablesError};
 
 /// Deepest paint nesting followed.
 pub const MAX_PAINT_DEPTH: usize = 64;
-/// Most paints the expanded trees of one subset may hold.
+/// Most paints the expanded trees of one subset may hold. A color line counts as one more paint
+/// per [`BLOB_BYTES_PER_PAINT`] bytes, since every paint that uses it gets a copy.
 pub const MAX_COLR_PAINTS: usize = 1 << 20;
+/// The bytes of a color line that count as one paint under [`MAX_COLR_PAINTS`].
+const BLOB_BYTES_PER_PAINT: usize = 256;
+/// Most layers the version 0 records of a table may list together. Records can share layers,
+/// which are copied for each.
+pub const MAX_COLR_LAYERS: usize = 1 << 22;
 /// Most slice comparisons the layer reuse search may make in one subset.
 pub const MAX_REUSE_WORK: usize = 1 << 26;
 /// Most layers one `PaintColrLayers` lists.
@@ -104,6 +111,7 @@ impl<'a> Colr<'a> {
         let layer_at = d.u32_usize(8)?;
         let layer_count = usize::from(d.u16(12)?);
         let mut v0 = BTreeMap::new();
+        let mut layers_left = MAX_COLR_LAYERS;
         if base_at != 0 && base_count != 0 {
             for i in 0..base_count {
                 let r = base_at + 6 * i;
@@ -111,6 +119,8 @@ impl<'a> Colr<'a> {
                 if first + n > layer_count {
                     return Err(d.bad("has a color glyph whose layers run past the layer records"));
                 }
+                layers_left =
+                    layers_left.checked_sub(n).ok_or(TablesError::TooLarge { what: "the layers of the COLR base glyphs", limit: MAX_COLR_LAYERS })?;
                 let mut list = Vec::with_capacity(n);
                 for l in first..first + n {
                     list.push((d.u16(layer_at + 4 * l)?, d.u16(layer_at + 4 * l + 2)?));
@@ -221,11 +231,16 @@ pub(crate) struct Expand<'a, 'g> {
 }
 
 impl Expand<'_, '_> {
+    fn spend(&mut self, paints: usize) -> Result<()> {
+        self.left = self.left.checked_sub(paints).ok_or(TablesError::TooLarge { what: "the expanded COLR paints", limit: MAX_COLR_PAINTS })?;
+        Ok(())
+    }
+
     pub fn node(&mut self, at: usize, depth: usize) -> Result<Node> {
         if depth > MAX_PAINT_DEPTH {
             return Err(TablesError::invalid(format!("the 'COLR' table nests paints deeper than {MAX_PAINT_DEPTH}")));
         }
-        self.left = self.left.checked_sub(1).ok_or(TablesError::TooLarge { what: "the expanded COLR paints", limit: MAX_COLR_PAINTS })?;
+        self.spend(1)?;
         let d = self.colr.d;
         let format = d.u8(at)?;
         if format == 1 {
@@ -263,7 +278,9 @@ impl Expand<'_, '_> {
                 Kind::ColorLine | Kind::VarColorLine => {
                     let stop = if *kind == Kind::ColorLine { 6 } else { 10 };
                     let stops = usize::from(d.u16(target + 1)?);
-                    blobs.push((*pos, *kind, d.slice(target, 3 + stop * stops)?.to_vec()));
+                    let line = d.slice(target, 3 + stop * stops)?;
+                    self.spend(line.len() / BLOB_BYTES_PER_PAINT)?;
+                    blobs.push((*pos, *kind, line.to_vec()));
                 }
                 Kind::Affine => blobs.push((*pos, *kind, d.slice(target, 24)?.to_vec())),
                 Kind::VarAffine => blobs.push((*pos, *kind, d.slice(target, 28)?.to_vec())),
@@ -866,7 +883,9 @@ pub(crate) fn prune_cpal(output: &SfntFont, bytes: &[u8], used: Option<&PaletteU
     if used.is_empty() {
         return Ok(None);
     }
-    let mut colors = Vec::with_capacity(4 * palettes * used.len());
+    // Palettes may overlap in the input; the subset writes each on its own.
+    let color_count = to_u16(palettes * used.len(), "the color record count")?;
+    let mut colors = Vec::with_capacity(4 * usize::from(color_count));
     for p in 0..palettes {
         let first = usize::from(d.u16(12 + 2 * p)?);
         for i in used {
@@ -878,7 +897,7 @@ pub(crate) fn prune_cpal(output: &SfntFont, bytes: &[u8], used: Option<&PaletteU
     put_u16(&mut out, version);
     put_u16(&mut out, to_u16(used.len(), "the palette entry count")?);
     put_u16(&mut out, to_u16(palettes, "the palette count")?);
-    put_u16(&mut out, to_u16(palettes * used.len(), "the color record count")?);
+    put_u16(&mut out, color_count);
     put_u32(&mut out, to_u32(header, "the CPAL table")?);
     for p in 0..palettes {
         put_u16(&mut out, to_u16(p * used.len(), "the color record index")?);
