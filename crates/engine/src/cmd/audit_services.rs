@@ -14,7 +14,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
-use glyphcraft_audit::services::{Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph};
+use glyphcraft_audit::services::{
+    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph, UndefinedFeatureGlyph,
+};
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
 use glyphcraft_compile::var::VariableOptions;
 use glyphcraft_compile::{Flavour, Options};
@@ -71,6 +73,14 @@ impl AuditServices for EngineServices {
 
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
         shape_compiled(bytes, request)
+    }
+
+    fn undefined_feature_glyphs(&self, font: &Font) -> std::result::Result<Vec<UndefinedFeatureGlyph>, Unavailable> {
+        let found = glyphcraft_features::glyph_refs::undefined_glyphs(font).map_err(Unavailable::new)?;
+        Ok(found
+            .into_iter()
+            .map(|u| UndefinedFeatureGlyph { glyph: u.name, kind: u.kind, entry: u.entry, line: u.line, not_exported: u.not_exported })
+            .collect())
     }
 
     fn alignment(&self, font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<LayerAlignment, Unavailable> {

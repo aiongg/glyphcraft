@@ -5,17 +5,21 @@
 //!
 //! A compiled font (TrueType or CFF-flavoured sfnt) is changed table by table with
 //! `glyphcraft_tables`. A source is opened, changed with the model's own rename (components,
-//! kerning, groups and the glyph order parameter follow; feature code is reported, not
+//! kerning, groups and the glyph order parameter follow, and the glyph names in feature code are
 //! rewritten) or by moving its glyphs, and saved in its own format. Names a rename list mentions
 //! that the font lacks are reported as `missing`, as a GOADB usually lists more glyphs than one
 //! font has.
 
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::file_io::{InputKind, OutputRequest, output_path, read_input, write_output};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
+use glyphcraft_features::glyph_refs::{Form, Renamer};
+use glyphcraft_model::{Features, GlyphReference};
 use glyphcraft_tables::goadb::{self, Goadb};
 use glyphcraft_tables::rename::{RenameOptions, rename_glyphs};
 use glyphcraft_tables::reorder::{self, ReorderOptions, SortKey};
@@ -31,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyphs in Font",
             [],
             None,
-            "{font: path, face?: int, renames?: {old: new}, goadb?: path, map?: path, reverse?: bool, productionNames?: bool, updateUnicodes?: bool, order?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} renames glyphs of a compiled font (post names and the CFF charset; the glyphs of a CID-keyed font are named cidNNNNN and take new CIDs as names, cidN or /N) or a source (with its components, kerning and groups). A GOADB renames from its second column to its first and is applied before `map` (new name, then old name per line) and `renames`; `reverse` applies the GOADB and map the other way; `productionNames` derives names from code points; `order` also puts the glyphs in the GOADB's order. Fails, writing nothing, when two glyphs would get the same name → {output, renamed: [{from, to}], missing: [names], stillUsed: [{name, place}]}",
+            "{font: path, face?: int, renames?: {old: new}, goadb?: path, map?: path, reverse?: bool, productionNames?: bool, updateUnicodes?: bool, order?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} renames glyphs of a compiled font (post names and the CFF charset; the glyphs of a CID-keyed font are named cidNNNNN and take new CIDs as names, cidN or /N) or a source (with its components, kerning and groups). A GOADB renames from its second column to its first and is applied before `map` (new name, then old name per line) and `renames`; `reverse` applies the GOADB and map the other way; `productionNames` derives names from code points; `order` also puts the glyphs in the GOADB's order. In a source the glyph names of the feature code follow, and `stillUsed` lists the places that may still use an old name. Fails, writing nothing, when two glyphs would get the same name → {output, renamed: [{from, to}], missing: [names], stillUsed: [{name, place}]}",
             always,
             rename
         ).files(const { &[FileParam::read("font"), FileParam::read("goadb"), FileParam::read("map"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -156,7 +160,6 @@ fn rename_source(
     update_unicodes: bool,
     reorder_too: bool,
 ) -> Result<Value> {
-    use std::collections::HashMap;
     let (mut font, _) = crate::io::open(path, None)?;
     let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
     let mut wanted: Vec<(String, String)> = Vec::new();
@@ -190,7 +193,12 @@ fn rename_source(
         }
     }
     let renames: Vec<(String, String)> = names.iter().filter_map(|n| after.get(n).filter(|t| *t != n).map(|t| (n.clone(), t.clone()))).collect();
+    // The model reads feature code as plain text: it renames the font without it, and the code is
+    // rewritten by its own tokens.
+    let features = std::mem::take(&mut font.features);
     let report = glyphcraft_model::rename_glyphs(&mut font, &renames)?;
+    let (features, code_still) = rename_in_features(features, &names, &renames);
+    font.features = features;
     if update_unicodes && let Some(g) = &goadb {
         for e in g.entries.iter().filter(|e| !e.code_points.is_empty()) {
             let name = if reverse { &e.source_name } else { &e.final_name };
@@ -204,16 +212,43 @@ fn rename_source(
         reorder_source(&mut font, &order)?;
     }
     let output = save_source(p, path, &font)?;
-    let still: Vec<Value> = report.still_used.iter().map(|r| json!({"name": r.name, "place": r.place})).collect();
+    let still: Vec<Value> = code_still.iter().chain(&report.still_used).map(|r| json!({"name": r.name, "place": r.place})).collect();
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
     Ok(json!({ "output": output, "renamed": renamed, "missing": missing, "stillUsed": still }))
+}
+
+/// The feature code with `renames` applied to the glyph names it holds, switched-off and
+/// automatic entries included, and the places that may still use an old name. `names` are the
+/// glyph names before the rename.
+fn rename_in_features(features: Arc<Features>, names: &[String], renames: &[(String, String)]) -> (Arc<Features>, Vec<GlyphReference>) {
+    let known: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let map: HashMap<&str, &str> = renames.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let mut still = Vec::new();
+    if map.is_empty() {
+        return (features, still);
+    }
+    let mut renamer = Renamer::new(&known, &map);
+    let mut out = (*features).clone();
+    let lists = [
+        ("prefix", Form::Statements, &mut out.prefixes),
+        ("class", Form::Members, &mut out.classes),
+        ("feature", Form::Statements, &mut out.features),
+    ];
+    for (kind, form, list) in lists {
+        for s in list.iter_mut() {
+            let result = renamer.rewrite(&s.code, form);
+            if let Some(code) = result.code {
+                s.code = code;
+            }
+            still.extend(result.still_used.into_iter().map(|name| GlyphReference { name, place: format!("{kind} `{}`", s.name) }));
+        }
+    }
+    (Arc::new(out), still)
 }
 
 /// Moves the glyphs named in `order` to the front, in that order; the others follow in their
 /// old order. Names the font lacks are skipped.
 fn reorder_source(font: &mut glyphcraft_model::Font, order: &[String]) -> Result<Vec<(usize, usize)>> {
-    use std::collections::HashMap;
-    use std::sync::Arc;
     let index: HashMap<&str, usize> = font.glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
     let mut taken = vec![false; index.len()];
     let mut new_to_old = Vec::with_capacity(taken.len());
