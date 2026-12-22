@@ -218,6 +218,7 @@ mod native_corpus;
 mod nodes;
 mod outline_cleanup;
 mod overlay_fonts;
+mod pair_list;
 mod pathops;
 mod pixel;
 mod plugins;
