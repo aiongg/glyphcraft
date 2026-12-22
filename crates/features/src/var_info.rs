@@ -17,11 +17,60 @@ use glyphcraft_model::Font;
 
 use crate::FeatureError;
 use crate::fea_variable::FeatureAxes;
+use crate::target::TargetValues;
 use crate::var_layout::{VarLayout, VarMaster};
 
 /// Most models built for values over other locations than the masters'; past it, each such
 /// value builds its model again.
 pub const MAX_CACHED_MODELS: usize = 64;
+
+/// The location of a static font of a design with axes, for [`glyphcraft_fea::Instance`].
+pub struct StaticLocation {
+    variations: VariableFeatures,
+    design: Vec<(glyphcraft_fea::Tag, f64)>,
+}
+
+impl StaticLocation {
+    /// The design coordinates `location`, parallel to the axes of `axes` (a missing one is the
+    /// axis origin). `None` without axes, or with axes a variable font cannot have.
+    pub fn new(axes: &FeatureAxes, location: &[f64]) -> Option<Self> {
+        if axes.axes.is_empty() {
+            return None;
+        }
+        let variations = VariableFeatures::for_axes(axes).ok()?;
+        let origins = axes.axes.iter().map(|a| a.internal.default);
+        let design = variations
+            .axes
+            .iter()
+            .zip(origins)
+            .enumerate()
+            .map(|(i, (axis, origin))| (axis.tag, location.get(i).copied().unwrap_or(origin)))
+            .collect();
+        Some(Self { variations, design })
+    }
+
+    /// The location `values`' target is made at.
+    pub fn of_target(values: &dyn TargetValues) -> Option<Self> {
+        Self::new(&values.feature_axes(), &values.location())
+    }
+
+    /// Hashes the axes and the location: what a compile reads of them.
+    pub fn hash(&self, state: &mut impl std::hash::Hasher) {
+        for (axis, (_, at)) in self.variations.axes.iter().zip(&self.design) {
+            state.write(&axis.tag.to_be_bytes());
+            let map = axis.mapping.iter().flat_map(|(user, design)| [*user, *design]);
+            for v in [axis.min, axis.default, axis.max, *at].into_iter().chain(map) {
+                state.write_u64(v.to_bits());
+            }
+            state.write_usize(axis.mapping.len());
+        }
+    }
+
+    /// What a compile of the static font's code takes as its location.
+    pub fn instance(&self) -> glyphcraft_fea::Instance<'_> {
+        glyphcraft_fea::Instance { variations: &self.variations, design: &self.design }
+    }
+}
 
 /// [`FeaVariations`] for a variable font compile.
 pub struct VariableFeatures {
@@ -75,8 +124,8 @@ impl VariableFeatures {
     }
 
     /// The axes of `axes` with the origin as the one master: what a static font made at one
-    /// location of the design reads the variable values of its table blocks with (each value
-    /// through a model of its own locations; H.fea.1).
+    /// location of the design reads the code's variable values and condition sets with (each
+    /// value through a model of its own locations; H.fea.1, P12.layout.1).
     pub fn for_axes(axes: &FeatureAxes) -> Result<Self, FeatureError> {
         let bad = |m: String| FeatureError::Unsupported(format!("the variable feature code cannot be compiled: {m}"));
         let list = axes

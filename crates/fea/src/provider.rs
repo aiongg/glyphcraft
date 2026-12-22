@@ -24,7 +24,7 @@ use write_fonts_052::tables::gsub::Gsub;
 use write_fonts_052::tables::gsub::builders::SingleSubBuilder;
 use write_fonts_052::tables::layout::builders::{CaretValueBuilder, DeviceOrDeltas};
 use write_fonts_052::tables::layout::{
-    Condition as RawCondition, ConditionFormat1, ConditionSet, FeatureVariationRecord, LangSys, LookupFlag, Script,
+    Condition as RawCondition, ConditionFormat1, ConditionSet, FeatureList, FeatureVariationRecord, LangSys, LookupFlag, Script, ScriptList,
 };
 use write_fonts_052::tables::variations::{RegionAxisCoordinates, VariationRegion};
 use write_fonts_052::types::F2Dot14;
@@ -397,28 +397,45 @@ pub(crate) fn drop_claim(gpos: &mut Gpos) {
     if dropped.is_empty() {
         return;
     }
-    let renumber = |i: &mut u16| *i = i.saturating_sub(u16::try_from(dropped.range(..*i).count()).unwrap_or(0));
-    for record in scripts.iter_mut() {
-        for_lang_systems(&mut record.script, |lang| {
-            if lang.required_feature_index != u16::MAX {
-                renumber(&mut lang.required_feature_index);
+    remove_features(&mut gpos.feature_list, &mut gpos.script_list, &dropped);
+    if let Some(variations) = gpos.feature_variations.as_mut() {
+        for record in &mut variations.feature_variation_records {
+            if let Some(table) = record.feature_table_substitution.as_mut() {
+                table.substitutions.iter_mut().for_each(|s| renumber(&mut s.feature_index, &dropped));
             }
-            lang.feature_indices.iter_mut().for_each(renumber);
+        }
+    }
+}
+
+/// Takes the features at the indexes `dropped` out of a table's feature list and out of every
+/// language system.
+pub(crate) fn remove_features(features: &mut FeatureList, scripts: &mut ScriptList, dropped: &BTreeSet<u16>) {
+    if dropped.is_empty() {
+        return;
+    }
+    for record in scripts.script_records.iter_mut() {
+        for_lang_systems(&mut record.script, |lang| {
+            if dropped.contains(&lang.required_feature_index) {
+                lang.required_feature_index = u16::MAX;
+            }
+            if lang.required_feature_index != u16::MAX {
+                renumber(&mut lang.required_feature_index, dropped);
+            }
+            lang.feature_indices.retain(|i| !dropped.contains(i));
+            lang.feature_indices.iter_mut().for_each(|i| renumber(i, dropped));
         });
     }
     let mut index = 0u16;
-    gpos.feature_list.feature_records.retain(|_| {
+    features.feature_records.retain(|_| {
         let keep = !dropped.contains(&index);
         index = index.saturating_add(1);
         keep
     });
-    if let Some(variations) = gpos.feature_variations.as_mut() {
-        for record in &mut variations.feature_variation_records {
-            if let Some(table) = record.feature_table_substitution.as_mut() {
-                table.substitutions.iter_mut().for_each(|s| renumber(&mut s.feature_index));
-            }
-        }
-    }
+}
+
+/// The index feature `i` has once the features at the indexes `dropped` are gone.
+fn renumber(i: &mut u16, dropped: &BTreeSet<u16>) {
+    *i = i.saturating_sub(u16::try_from(dropped.range(..*i).count()).unwrap_or(0));
 }
 
 fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangSys)) {

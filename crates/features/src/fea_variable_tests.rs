@@ -297,3 +297,23 @@ fn masters_missing_number_values_read_zero() {
     assert_eq!(axes.masters[0].numbers, vec![("gap".to_string(), 10.0), ("kern".to_string(), 0.0)]);
     assert_eq!(axes.masters[1].numbers, vec![("gap".to_string(), 30.0), ("kern".to_string(), 4.0)]);
 }
+
+/// P12.layout.1: the standard variable syntax stays as written beside the reference's own.
+#[test]
+fn standard_locations_beside_the_reference_syntax_are_kept() {
+    let plain = axes("plain");
+    let tag = plain.axes[0].tag.clone();
+    for record in [
+        format!("<anchor (<120 20> {tag}=900:<140 60>)>"),
+        format!("<anchor (120 {tag}=1n:140) 20>"),
+        format!("<anchor (120 {tag}=0.5n+:140 {tag}=1n:140) 20>"),
+        "<anchor (<120 20> @bold:<140 60>)>".to_string(),
+        "<0 0 (10 @bold:30) 0>".to_string(),
+        format!("<0 0 (10 {tag}=600d-:30) 0>"),
+    ] {
+        // The second rule makes the pass read the whole text.
+        let code = format!("pos a {record};\npos b 5 ({tag}:900) 7;");
+        let lowered = variable(&code, &plain).unwrap_or_else(|e| panic!("{record}: {e:?}"));
+        assert!(lowered.contains(&record) && !lowered.contains(&format!("({tag}:900)")), "{lowered}");
+    }
+}
