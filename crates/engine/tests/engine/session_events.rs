@@ -1,5 +1,5 @@
 //! The session's event log (`docs/control-protocol.md` § Events): commands, documents opened, saved and closed,
-//! hosts' errors, the `since` window and the ring's limit.
+//! the active document, hosts' errors, the `since` window and the ring's limit.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -26,7 +26,7 @@ fn summary(events: &[Value]) -> Vec<String> {
         .iter()
         .map(|e| match e["kind"].as_str().unwrap() {
             "command" => format!("command {} {}", e["command"].as_str().unwrap(), e["ok"]),
-            "document" => format!("document {} {}", e["action"].as_str().unwrap(), e["title"].as_str().unwrap()),
+            "document" => format!("document {} {}", e["action"].as_str().unwrap(), e["title"].as_str().unwrap_or("-")),
             other => format!("{other} {}", e["message"].as_str().unwrap_or_default()),
         })
         .collect()
@@ -50,6 +50,7 @@ fn commands_and_documents_are_recorded_in_order_and_queries_are_left_out() {
         [
             "command file.new true",
             "document opened Untitled",
+            "document activated Untitled",
             "command glyph.newGlyph true",
             "command file.saveAs true",
             "document saved Ev",
@@ -57,14 +58,17 @@ fn commands_and_documents_are_recorded_in_order_and_queries_are_left_out() {
             "document saved Ev",
             "command file.close true",
             "document closed Ev",
+            "document activated -",
         ]
     );
     let seqs: Vec<u64> = page.events.iter().map(|e| e["seq"].as_u64().unwrap()).collect();
-    assert_eq!(seqs, (1..=9).collect::<Vec<_>>(), "numbered from 1 without gaps");
-    assert_eq!((page.last, page.dropped), (9, false));
-    assert_eq!(page.events[4]["path"], json!(path.display().to_string()));
-    assert_eq!(page.events[4]["document"], page.events[1]["document"], "the same document id throughout");
-    assert!(page.events[7]["revision"].is_null(), "no active document after the close");
+    assert_eq!(seqs, (1..=11).collect::<Vec<_>>(), "numbered from 1 without gaps");
+    assert_eq!((page.last, page.dropped), (11, false));
+    assert_eq!(page.events[5]["path"], json!(path.display().to_string()));
+    assert_eq!(page.events[5]["document"], page.events[1]["document"], "the same document id throughout");
+    assert!(page.events[8]["revision"].is_null(), "no active document after the close");
+    assert!(page.events[10]["document"].is_null(), "none is active after the last one closed");
+    assert_eq!(page.events[10]["previous"], page.events[1]["document"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -131,8 +135,8 @@ fn documents_opened_outside_commands_and_committed_interactions_are_seen() {
     assert!(s.commit().unwrap());
 
     let events = s.events(0).events;
-    assert_eq!(summary(&events), ["document opened Untitled", "command glyph.newGlyph true"]);
-    assert_eq!(events[1]["revision"], json!(s.doc().unwrap().revision));
+    assert_eq!(summary(&events), ["document opened Untitled", "document activated Untitled", "command glyph.newGlyph true"]);
+    assert_eq!(events[2]["revision"], json!(s.doc().unwrap().revision));
 
     // Steps a command runs are its own business: a batch is one event.
     let before = s.events(0).last;
@@ -266,4 +270,45 @@ fn a_reply_that_reads_only_since_is_filtered_as_the_query_asks() {
     assert_eq!(next["events"][0]["command"], "c");
     assert_eq!((next["last"].as_u64(), next["more"].as_bool()), (Some(7), Some(false)));
     assert_eq!(ListQuery::default().filter_reply(json!({"error": "x"})), json!({"error": "x"}));
+}
+
+#[test]
+fn a_change_of_the_active_document_is_an_event() {
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "One"}));
+    let first = s.doc().unwrap().id;
+    run(&mut s, "file.new", json!({"familyName": "Two"}));
+    let second = s.doc().unwrap().id;
+    let events = s.events(0).events;
+    let documents: Vec<(&str, &Value, &Value)> =
+        events.iter().filter(|e| e["kind"] == "document").map(|e| (e["action"].as_str().unwrap(), &e["document"], &e["previous"])).collect();
+    assert_eq!(
+        documents,
+        [
+            ("opened", &json!(first), &Value::Null),
+            ("activated", &json!(first), &Value::Null),
+            ("opened", &json!(second), &Value::Null),
+            ("activated", &json!(second), &json!(first)),
+        ],
+        "{events:?}"
+    );
+
+    let before = s.events(0).last;
+    run(&mut s, "document.showPrevious", json!({}));
+    let events = s.events(before).events;
+    let activated: Vec<&Value> = events.iter().filter(|e| e["action"] == "activated").collect();
+    assert_eq!(activated.len(), 1, "{events:?}");
+    assert_eq!((&activated[0]["document"], &activated[0]["previous"]), (&json!(first), &json!(second)));
+    assert_eq!(activated[0]["title"], json!(s.doc().unwrap().title));
+
+    // Showing the document that is already active changes nothing.
+    let before = s.events(0).last;
+    let index = s.documents().iter().position(|d| d.id == first).unwrap();
+    run(&mut s, "document.activate", json!({"index": index}));
+    assert!(s.events(before).events.iter().all(|e| e["action"] != "activated"));
+
+    // Closing the active document makes the other one active.
+    run(&mut s, "file.close", json!({"discard": true}));
+    let last = s.events(0).events.last().unwrap().clone();
+    assert_eq!((&last["action"], &last["document"], &last["previous"]), (&json!("activated"), &json!(second), &json!(first)));
 }
