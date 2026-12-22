@@ -32,7 +32,6 @@ use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
-#[cfg(not(target_arch = "wasm32"))]
 mod source;
 
 /// Most Font DICTs `fd` or `excludeFd` may list.
