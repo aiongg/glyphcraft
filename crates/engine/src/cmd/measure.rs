@@ -15,8 +15,9 @@
 use std::collections::HashSet;
 
 use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, PathEl, PathSeg, Point, Rect, Shape as _, Vec2};
+use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::placed_x;
-use glyphcraft_model::{Font, Glyph, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, NodeKind, Shape, metric};
+use glyphcraft_model::{Font, Glyph, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, NodeKind, Shape, shown_metrics};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -77,8 +78,13 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn italic_tan(font: &Font, master: &Master) -> f64 {
-    let t = font.metric_pos(master, metric::ITALIC_ANGLE, 0.0).to_radians().tan();
+/// The italic angle `glyph` is measured at in `master`.
+fn italic_angle(font: &Font, master: &Master, glyph: &Glyph, data: &GlyphData) -> f64 {
+    shown_metrics::glyph_italic_angle(font, master, Some(glyph), Some(data)).filter(|a| a.is_finite()).unwrap_or(0.0)
+}
+
+fn italic_tan(angle: f64) -> f64 {
+    let t = angle.to_radians().tan();
     if t.is_finite() { t } else { 0.0 }
 }
 
@@ -510,6 +516,7 @@ pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
     if t.has_lists() {
         return Err(p.bad("takes no target lists: it measures the whole layer"));
     }
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let r = t.resolve(font)?;
     let placed = placements(&p, font)?;
@@ -539,7 +546,8 @@ pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
         }
         _ => return Err(p.bad("give `from` and `to`, or `guide`")),
     };
-    let tan = italic_tan(font, r.master);
+    let angle = italic_angle(font, r.master, r.glyph, &data);
+    let tan = italic_tan(angle);
     let mut shapes = Vec::new();
     let mut budget = MAX_OUTLINE_ELEMENTS;
     let mut truncated = false;
@@ -587,7 +595,7 @@ pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
     let mut out = json!({
         "glyph": r.glyph.name,
         "layer": r.layer.id,
-        "italicAngle": font.metric_pos(r.master, metric::ITALIC_ANGLE, 0.0),
+        "italicAngle": angle,
         "crossings": points,
         "gaps": gaps,
     });
@@ -607,6 +615,7 @@ pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
 fn layer_coordinates(
     font: &Font,
     master: &Master,
+    angle: f64,
     layer: &Layer,
     parts: LayerParts,
     budget: &mut usize,
@@ -616,7 +625,7 @@ fn layer_coordinates(
     if !contours(font, parts, &layer.master, 0, budget, &mut shapes)? {
         return Ok(None);
     }
-    let tan = italic_tan(font, master);
+    let tan = italic_tan(angle);
     let mut points = Vec::new();
     let mut deltas = Vec::new();
     for (si, shape) in parts.shapes.iter().enumerate() {
@@ -640,7 +649,7 @@ fn layer_coordinates(
     let (lines, complete) = overlaps(&shapes, spent);
     let overlapped: Vec<Value> = lines.into_iter().map(|line| json!(line.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>())).collect();
     let mut out = Map::new();
-    out.insert("italicAngle".into(), json!(font.metric_pos(master, metric::ITALIC_ANGLE, 0.0)));
+    out.insert("italicAngle".into(), json!(angle));
     out.insert("points".into(), Value::Array(points));
     out.insert("deltas".into(), Value::Array(deltas));
     out.insert("anchors".into(), Value::Array(anchors));
@@ -657,17 +666,19 @@ fn coordinates(s: &mut Session, p: &Value) -> Result<Value> {
     if t.has_lists() {
         return Err(p.bad("takes no target lists: it lists the whole layer"));
     }
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let r = t.resolve(font)?;
+    let angle = italic_angle(font, r.master, r.glyph, &data);
     let placed = placements(&p, font)?;
     let mut budget = MAX_OUTLINE_ELEMENTS;
     let mut spent = Spent::default();
     // With placements the target is measured as one of them, if it is placed at all.
     let mut out = match &placed {
-        None => layer_coordinates(font, r.master, r.layer, r.parts, &mut budget, &mut spent)?.ok_or_else(|| too_large(&p))?,
+        None => layer_coordinates(font, r.master, angle, r.layer, r.parts, &mut budget, &mut spent)?.ok_or_else(|| too_large(&p))?,
         Some(_) => {
             let mut m = Map::new();
-            m.insert("italicAngle".into(), json!(font.metric_pos(r.master, metric::ITALIC_ANGLE, 0.0)));
+            m.insert("italicAngle".into(), json!(angle));
             m
         }
     };
@@ -676,7 +687,9 @@ fn coordinates(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(list) = placed {
         let mut each = Vec::with_capacity(list.len());
         for pl in &list {
-            let Some(mut one) = layer_coordinates(font, pl.master, pl.layer, pl.parts, &mut budget, &mut spent)? else {
+            let Some(mut one) =
+                layer_coordinates(font, pl.master, italic_angle(font, pl.master, pl.glyph, &data), pl.layer, pl.parts, &mut budget, &mut spent)?
+            else {
                 out.insert("truncated".into(), json!(true));
                 break;
             };

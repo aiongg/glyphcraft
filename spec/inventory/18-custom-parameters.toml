@@ -1206,7 +1206,7 @@ effect = "table-value"
 summary = "Replaces the master's italic angle, in degrees clockwise from vertical; a `script: value` form (for example `cyrillic: 9`) limits it to one script. It feeds post.italicAngle, CFF ItalicAngle, the hhea caret slope and, in OS/2, the horizontal offsets for subscript and superscript."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): an angle above -90 and below 90 degrees, with or without a script prefix. At export the value without a script replaces the master's metric in post, CFF, the hhea caret slope and the OS/2 sub- and superscript x offsets, per master in a variable font; an entry for one script does not reach the tables, and a more specific level's entry for one script leaves a plain one in force. Outlines are not slanted."
+notes = "Checked when added or set (M7.21): an angle above -90 and below 90 degrees, with or without a script prefix. At export the value without a script replaces the master's metric in post, CFF, the hhea caret slope and the OS/2 sub- and superscript x offsets, per master in a variable font; an entry for one script does not reach the tables, and a more specific level's entry for one script leaves a plain one in force. Outlines are not slanted. In the editor the entry for a glyph's script, else the one without a script, else the master's metric is the angle of that glyph (`glyphcraft_model::shown_metrics`): sidebearings, anchor alignment, default anchors, glyph construction, the slant-aware filters, the measurement queries and `guide.displayLines` use it. `font.master.get`, the Master Compatibility checks and AFM export read the master's metric."
 guesses = [
   "Angles of 90 degrees or more either way are refused; the handbook gives no range.",
   "The italic style flags (fsSelection, macStyle) follow the master's metric and the style linking, not the parameter; a regular master with `italicAngle` 9 exported from the reference app settles it.",
@@ -1415,7 +1415,7 @@ effect = "ui"
 summary = "Colour of the Edit View canvas whenever the master carrying the parameter is the active one."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6 (canvas/tokens.rs `master_background`, canvas/paint/background.rs): while its master is the active one and the canvas is drawn light, the canvas is painted in it over the Appearance canvas colour. appearance.resolve applies it headless."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6 (canvas/tokens.rs `master_background`, canvas/paint/background.rs): while its master is the active one and the canvas is drawn light, the canvas is painted in it over the Appearance canvas colour. appearance.resolve applies it headless. `font.master.list` returns it in `colors`."
 guesses = [
   "The background and stroke colours take Master Color's forms (`R,G,B[,A]` or `#RRGGBB[AA]`); the handbook gives no syntax for them, and a value saved by the reference app settles it.",
   "A translucent value is painted over the Appearance canvas colour, so the canvas colour shows through it.",
@@ -1434,7 +1434,7 @@ effect = "ui"
 summary = "Dark-mode counterpart of Master Background Color."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6: used in place of Master Background Color while the canvas is drawn dark (a dark window without Always use Light Mode for Edit View). appearance.resolve applies it headless."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. Built in M14.6: used in place of Master Background Color while the canvas is drawn dark (a dark window without Always use Light Mode for Edit View). appearance.resolve applies it headless. `font.master.list` returns it in `colors`."
 guesses = [
   "A dark canvas without this parameter keeps the Appearance canvas colour and does not fall back to Master Background Color, whose light value would hide the light outline.",
 ]
@@ -1495,7 +1495,7 @@ effect = "ui"
 summary = "With the Select All Layers tool (Shift+V) in use, this master's outlines are drawn in this colour. Display only, never exported."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. `font.master.list` returns it in `colors`."
 
 [[parameter]]
 name = "Master Stroke Color Dark"
@@ -1507,7 +1507,7 @@ effect = "ui"
 summary = "Dark-mode counterpart of Master Stroke Color."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): the forms Master Color takes."
+notes = "Checked when added or set (M7.21): the forms Master Color takes. `font.master.list` returns it in `colors`."
 
 [[parameter]]
 name = "meta Table"

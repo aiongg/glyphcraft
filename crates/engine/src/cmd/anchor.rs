@@ -17,7 +17,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use glyphcraft_components::{MAX_ANCHOR_NAME_LEN, MAX_LAYER_ANCHORS};
 use glyphcraft_geom::{Affine, Point, Vec2, round_to_grid};
-use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape};
+use glyphcraft_model::{Anchor, Font, Layer, LayerSide, MAX_COORDINATE, Shape, shown_metrics};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid, in_range, master_metrics};
@@ -495,7 +495,7 @@ fn align_anchor(font: &mut Font, p: &Params, t: &Targets, name: &str) -> Result<
     let points: Vec<Point> = t.points.iter().filter_map(|(s, n)| r.parts.node(*s, *n).map(|n| n.point())).collect();
     let count = points.len().max(1) as f64;
     let mid = points.iter().fold(Point::ZERO, |sum, q| sum + q.to_vec2() / count);
-    let angle = master_metrics(font, r.master).italic_angle;
+    let angle = shown_metrics::glyph_italic_angle(font, r.master, Some(r.glyph), None).unwrap_or(0.0);
     let lean = if angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE { angle.to_radians().tan() } else { 0.0 };
     let x = round_to_grid(mid.x + (a.y - mid.y) * lean, step);
     if !in_range(x) {
@@ -560,7 +560,7 @@ fn component_origin(font: &Font, base: Option<&Layer>, master: &str) -> Point {
     }
     let Ok(m) = font.master(master) else { return Point::ZERO };
     let metrics = master_metrics(font, m);
-    let angle = metrics.italic_angle;
+    let angle = shown_metrics::glyph_italic_angle(font, m, font.glyph(base).map(|g| &**g), None).unwrap_or(0.0);
     if !(angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE && metrics.x_height.is_finite()) {
         return Point::ZERO;
     }

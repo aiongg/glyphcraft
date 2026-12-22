@@ -163,6 +163,7 @@ One number per font axis places the master in the designspace (`font.master.setA
   degrees clockwise (`fontInfo.metrics.baselineAndSigns`).
 - Italic Angle is read by sidebearing calculation, by anchor alignment between selected nodes and
   by italic-aware transformations (`fontInfo.metrics.italicAngleUses`).
+  A glyph whose script has an `italicAngle` entry is edited and measured at that angle instead.
 - Clicking a metric's name opens an editor for category, name and scope (`fontInfo.metricEditor`).
   The scope is a glyph filter with the smart-filter rule model; the metric line is hidden in glyphs
   outside the scope (`fontInfo.metrics.scopeHidesLine`).

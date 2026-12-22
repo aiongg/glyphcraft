@@ -4,6 +4,8 @@
 //! `shoulderHeight` for a glyph of a Middle Eastern, South Asian or Southeast Asian script. A
 //! replaced line keeps the master's overshoot, so its zone moves with it.
 //!
+//! The italic angle a glyph is edited and measured with is [`glyph_italic_angle`].
+//!
 //! A glyph's script and case are its effective ones: the value it stores, else the one the glyph
 //! data gives for its name and code points, as Font View shows them. The engine's `guide.displayLines`, the
 //! canvas and the tools' snapping all read the lines here with the document's glyph data, so what
@@ -11,8 +13,9 @@
 
 use glyphcraft_glyphdata::{Case, GlyphData};
 
+use crate::param_names::{ITALIC_ANGLE, catalogue_name};
 use crate::plist::Value;
-use crate::{Font, Glyph, MAX_COORDINATE, Master, metric};
+use crate::{Font, Glyph, Layer, MAX_COORDINATE, Master, Params, metric};
 
 /// The kind of the line a `shoulderHeight` parameter puts in place of the x-height.
 pub const SHOULDER_HEIGHT: &str = "shoulder height";
@@ -145,6 +148,57 @@ pub fn param_number(text: &str) -> Option<f64> {
     text.trim().parse::<f64>().ok().filter(|n| n.is_finite() && n.abs() <= MAX_COORDINATE)
 }
 
+/// An `italicAngle` entry for `script` (`None`: an entry without one), the master's before the
+/// font's. An entry that is not an angle between -90 and 90 degrees is passed over.
+fn italic_param(font: &Font, master: &Master, script: Option<&str>) -> Option<f64> {
+    master
+        .params
+        .0
+        .iter()
+        .chain(font.info.params.0.iter())
+        .filter(|p| !p.disabled && catalogue_name(&p.name) == ITALIC_ANGLE)
+        .filter_map(|p| scripted(&p.value))
+        .filter(|(s, _)| s.as_deref() == script)
+        .find_map(|(_, text)| param_number(&text).filter(|a| a.abs() < 90.0))
+}
+
+/// The values of the enabled `italicAngle` entries of `params`, for a cache of measurements to
+/// compare.
+pub fn italic_entries(params: &Params) -> Vec<&Value> {
+    params.0.iter().filter(|p| !p.disabled && catalogue_name(&p.name) == ITALIC_ANGLE).map(|p| &p.value).collect()
+}
+
+/// Whether an `italicAngle` entry of `params` names a script.
+fn has_scripted_angle(params: &Params) -> bool {
+    params.0.iter().any(|p| !p.disabled && catalogue_name(&p.name) == ITALIC_ANGLE && scripted(&p.value).is_some_and(|(s, _)| s.is_some()))
+}
+
+/// The italic angle of `master` for a glyph of `script`, in degrees clockwise: the `italicAngle`
+/// entry for the script, else the one without a script, else the master's metric. `None` when
+/// none of them gives one.
+pub fn italic_angle(font: &Font, master: &Master, script: Option<&str>) -> Option<f64> {
+    script
+        .and_then(|s| italic_param(font, master, Some(s)))
+        .or_else(|| italic_param(font, master, None))
+        .or_else(|| font.metric(master, metric::ITALIC_ANGLE).map(|v| v.pos))
+}
+
+/// [`italic_angle`] for `glyph`. Its script is looked up only when an entry names one.
+pub fn glyph_italic_angle(font: &Font, master: &Master, glyph: Option<&Glyph>, data: Option<&GlyphData>) -> Option<f64> {
+    let wanted = has_scripted_angle(&master.params) || has_scripted_angle(&font.info.params);
+    let script = glyph.filter(|_| wanted).and_then(|g| glyph_script(g, data));
+    italic_angle(font, master, script.as_deref())
+}
+
+/// [`italic_angle`] for the glyph `layer` belongs to, with the built-in glyph data. A layer that
+/// is not one of the font's own (a copy) has no script. The glyphs are searched only when an
+/// entry names a script.
+pub fn layer_italic_angle(font: &Font, master: &Master, layer: &Layer) -> Option<f64> {
+    let wanted = has_scripted_angle(&master.params) || has_scripted_angle(&font.info.params);
+    let glyph = if wanted { font.glyphs.iter().find(|g| g.layers.iter().any(|l| std::ptr::eq(l, layer))) } else { None };
+    glyph_italic_angle(font, master, glyph.map(|g| &**g), None)
+}
+
 /// The metric lines `master` shows for `glyph`, in the font's metric order (the italic angle left
 /// out). In a font without an x-height metric, a shoulder height that applies comes last. `data`
 /// gives the glyph's script and case when it stores none ([`glyph_script`]).
@@ -199,6 +253,8 @@ pub fn shown_pos(lines: &[ShownMetric], kind: &str, default: f64) -> f64 {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
@@ -309,5 +365,38 @@ mod tests {
         // A stored script wins over the glyph data's.
         alpha.info.script = Some("latin".into());
         assert!(!shown_metrics(&font, &master, &alpha, Some(&data)).iter().any(|m| m.from_param));
+    }
+
+    #[test]
+    fn the_italic_angle_is_the_scripts_entry_else_the_plain_one_else_the_metric() {
+        let mut font = Font::new("Test");
+        let master_id = font.masters.first().unwrap().id.clone();
+        let angle = |font: &Font, script: Option<&str>| italic_angle(font, font.master(&master_id).unwrap(), script);
+        assert_eq!(angle(&font, Some("cyrillic")), None, "no metric and no parameter");
+        font.set_metric_pos(&master_id, metric::ITALIC_ANGLE, 4.0).unwrap();
+        assert_eq!(angle(&font, Some("cyrillic")), Some(4.0));
+
+        Arc::make_mut(&mut font.info).params.set("italicAngle", Value::String("cyrillic: 9".into()));
+        assert_eq!(angle(&font, Some("cyrillic")), Some(9.0));
+        assert_eq!(angle(&font, Some("latin")), Some(4.0));
+        assert_eq!(angle(&font, None), Some(4.0));
+
+        // The master's plain entry replaces the metric, not the font's entry for a script.
+        Arc::make_mut(&mut font.masters).first_mut().unwrap().params.set("italicAngle", Value::String("6".into()));
+        assert_eq!(angle(&font, Some("latin")), Some(6.0));
+        assert_eq!(angle(&font, Some("cyrillic")), Some(9.0));
+
+        // An entry that is no angle is passed over.
+        Arc::make_mut(&mut font.info).params.set("italicAngle", Value::String("cyrillic: 90".into()));
+        assert_eq!(angle(&font, Some("cyrillic")), Some(6.0));
+
+        // By glyph and by layer.
+        Arc::make_mut(&mut font.info).params.set("italicAngle", Value::String("cyrillic: 9".into()));
+        font.glyphs.get_mut("A").unwrap().info.script = Some("Cyrillic".into());
+        let master = font.master(&master_id).unwrap();
+        let a = font.glyph("A").unwrap();
+        assert_eq!(glyph_italic_angle(&font, master, Some(a), None), Some(9.0));
+        assert_eq!(layer_italic_angle(&font, master, a.layers.first().unwrap()), Some(9.0));
+        assert_eq!(layer_italic_angle(&font, master, font.glyph("B").unwrap().layers.first().unwrap()), Some(6.0));
     }
 }

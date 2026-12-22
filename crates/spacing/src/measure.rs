@@ -8,10 +8,11 @@
 //! In a master with an italic angle the left and right sidebearings are measured along lines at
 //! that angle, through the point at half the x-height: the outline is slanted back around that
 //! height before its bounds are taken (the handbook: the italic angle feeds the sidebearing
-//! calculation; Inter Italic's stored keys and metrics agree).
+//! calculation; Inter Italic's stored keys and metrics agree). A glyph of a script with its own
+//! `italicAngle` entry is measured at that angle.
 
 use glyphcraft_geom::{Affine, BezPath, Line, ParamCurve, Point, Rect, Shape as _};
-use glyphcraft_model::{Font, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Shape, metric};
+use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Master, Shape, metric, shown_metrics};
 
 use crate::{EvalError, Field};
 
@@ -38,16 +39,21 @@ pub fn outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError> {
     Ok(out)
 }
 
-/// For a layer of a master with an italic angle: the tangent of the angle and the height the
-/// slanted measuring lines are taken through.
+/// For a layer with an italic angle (its master's, or its glyph's script's `italicAngle`): the
+/// tangent of the angle and the height the slanted measuring lines are taken through.
 fn slant(font: &Font, layer: &Layer) -> Option<(f64, f64)> {
-    master_slant(font, &layer.master)
+    let m = font.masters.iter().find(|m| m.id == layer.master)?;
+    slant_of(font, m, shown_metrics::layer_italic_angle(font, m, layer))
 }
 
-/// [`slant`] of the master with the id `master`.
-pub(crate) fn master_slant(font: &Font, master: &str) -> Option<(f64, f64)> {
-    let m = font.masters.iter().find(|m| m.id == master)?;
-    let angle = font.metric_pos(m, metric::ITALIC_ANGLE, 0.0);
+/// [`slant`] with the layer's glyph at hand, which `layer` may be a copy of or interpolated from.
+pub(crate) fn glyph_slant(font: &Font, glyph: &Glyph, layer: &Layer) -> Option<(f64, f64)> {
+    let m = font.masters.iter().find(|m| m.id == layer.master)?;
+    slant_of(font, m, shown_metrics::glyph_italic_angle(font, m, Some(glyph), None))
+}
+
+fn slant_of(font: &Font, m: &Master, angle: Option<f64>) -> Option<(f64, f64)> {
+    let angle = angle.unwrap_or(0.0);
     if !angle.is_finite() || angle == 0.0 || angle.abs() >= 89.0 {
         return None;
     }
@@ -74,7 +80,7 @@ pub fn bounds(font: &Font, layer: &Layer) -> Result<Option<Rect>, EvalError> {
     path_bounds(&measured_outline(font, layer)?)
 }
 
-/// [`bounds`] with the layer's slant ([`master_slant`]) at hand.
+/// [`bounds`] with the layer's slant ([`glyph_slant`]) at hand.
 pub(crate) fn bounds_with(font: &Font, layer: &Layer, slant: Option<(f64, f64)>) -> Result<Option<Rect>, EvalError> {
     path_bounds(&slanted_back(font, layer, slant)?)
 }
@@ -139,15 +145,15 @@ pub fn sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Opti
         return Err(EvalError::Measure("the height is not a number".into()));
     }
     let path = outline(font, layer)?;
-    Ok(at_height(font, layer, &path, y).map(|(first, last)| (first, layer.width - last)))
+    Ok(at_height(&path, y, slant(font, layer)).map(|(first, last)| (first, layer.width - last)))
 }
 
-/// The first and last x where `path`, the outline of `layer`, meets the line at height `y`;
-/// in an italic master, moved along the italic angle to the height the sidebearings are
+/// The first and last x where `path`, a layer's outline, meets the line at height `y`; with the
+/// layer's `slant`, moved along the italic angle to the height the sidebearings are
 /// measured at.
-pub(crate) fn at_height(font: &Font, layer: &Layer, path: &BezPath, y: f64) -> Option<(f64, f64)> {
+pub(crate) fn at_height(path: &BezPath, y: f64, slant: Option<(f64, f64)>) -> Option<(f64, f64)> {
     let (first, last) = crossings(path, y)?;
-    let shift = slant(font, layer).map_or(0.0, |(tan, y0)| tan * (y - y0));
+    let shift = slant.map_or(0.0, |(tan, y0)| tan * (y - y0));
     Some((first - shift, last - shift))
 }
 

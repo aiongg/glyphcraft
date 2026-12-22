@@ -87,7 +87,8 @@ fn a_new_font_has_one_master_called_regular() {
 fn list_and_get_report_each_master_and_null_where_several_differ() {
     let mut s = two_masters();
     let r = run(&mut s, "font.master.list", json!({}));
-    assert_eq!(r["masters"][1], json!({"index": 1, "id": "m02", "name": "Bold", "icon": null, "axes": {"wght": 700.0}}));
+    let none = json!({"color": null, "colorDark": null, "background": null, "backgroundDark": null, "stroke": null, "strokeDark": null});
+    assert_eq!(r["masters"][1], json!({"index": 1, "id": "m02", "name": "Bold", "icon": null, "axes": {"wght": 700.0}, "colors": none}));
 
     let bold = run(&mut s, "font.master.get", json!({"master": "Bold"}));
     assert_eq!(bold["id"], "m02");
@@ -391,4 +392,36 @@ fn removing_a_master_reports_disable_masters_and_pinned_components() {
     run(&mut s, "font.master.duplicate", json!({"masters": ["m02"]}));
     let r = run(&mut s, "font.master.remove", json!({"masters": ["m02"]}));
     assert!(!r["warnings"].to_string().contains("Disable Masters"), "{r}");
+}
+
+#[test]
+fn list_gives_the_colours_each_master_is_displayed_in() {
+    let mut s = two_masters();
+    s.edit("colours", |font| {
+        let bold = &mut Arc::make_mut(&mut font.masters)[1];
+        for (name, value) in [
+            ("Master Color", "255,0,0,128"),
+            ("Master Color Dark", "#00FF00"),
+            ("Master Background Color", "250, 250, 250"),
+            ("Master Background Color Dark", "#14141480"),
+            ("Master Stroke Color", "white"),
+        ] {
+            bold.params.0.push(Param::new(name, Plist::String(Str::new(value))));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.master.list", json!({}));
+    assert_eq!(
+        r["masters"][1]["colors"],
+        json!({
+            "color": [255, 0, 0, 128],
+            "colorDark": [0, 255, 0, 255],
+            "background": [250, 250, 250, 255],
+            "backgroundDark": [20, 20, 20, 128],
+            "stroke": null,
+            "strokeDark": null,
+        })
+    );
+    assert_eq!(r["masters"][0]["colors"]["color"], Value::Null, "the other master sets none");
 }

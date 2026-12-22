@@ -11,6 +11,7 @@ use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Weak};
 
+use glyphcraft_model::shown_metrics::italic_entries;
 use glyphcraft_model::{Axis, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
 use crate::aligned::{alignment_off, derived_field, is_derived_field};
@@ -166,7 +167,8 @@ pub fn scan_glyph_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph)
 /// other edit scans every reader again. A glyph scanned again reuses its own measured metrics
 /// when neither it nor any glyph its components show changed, and the measured bounds of every
 /// layer are kept while its glyph's `Arc` and what it shows stay. A change to the axes, the
-/// masters, the metrics or the units per em, or of the font's Disable Automatic Alignment option,
+/// masters, the metrics or the units per em, or of the font's Disable Automatic Alignment option
+/// or `italicAngle` parameters,
 /// recomputes everything; with interpolation ([`SyncCache::update_with`]) so does a change to the
 /// font info (where the designspace's parameters live) or to whether it interpolates.
 ///
@@ -310,6 +312,8 @@ impl SyncCache {
         let same = self.interpolating == interpolating
             && self.axes.as_ref().is_some_and(|a| Arc::ptr_eq(a, &font.axes))
             && (!interpolating || self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info)))
+            // The font's `italicAngle` entries set the angle sidebearings are measured at.
+            && self.info.as_ref().is_some_and(|i| Arc::ptr_eq(i, &font.info) || italic_entries(&i.params) == italic_entries(&font.info.params))
             && self.masters.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.masters))
             && self.metrics.as_ref().is_some_and(|m| Arc::ptr_eq(m, &font.metrics))
             && self.units_per_em == font.units_per_em
