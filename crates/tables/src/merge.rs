@@ -327,7 +327,7 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     };
     let cff2_fonts = if is_cff2 { Some(cff2::Inputs::read(fonts, &expanded)?) } else { None };
     let sources: Vec<glyphs::Source<'_>> = if is_cff {
-        fonts.iter().zip(&cff_fonts).map(|(f, e)| glyphs::Source::read_cff(f, e.charstrings())).collect::<Result<_>>()?
+        fonts.iter().zip(&cff_fonts).map(|(f, e)| glyphs::Source::read_cff(f, e.keys())).collect::<Result<_>>()?
     } else if let Some(inputs) = &cff2_fonts {
         fonts.iter().enumerate().map(|(i, f)| glyphs::Source::read_cff(f, inputs.keys(i))).collect::<Result<_>>()?
     } else {
@@ -335,7 +335,7 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     };
     let same = |a: (usize, u16), b: (usize, u16)| -> bool {
         match (sources.get(a.0), sources.get(b.0)) {
-            (Some(x), Some(y)) => x.glyph(a.1) == y.glyph(b.1) && x.metric(a.1) == y.metric(b.1) && variations.as_ref().is_none_or(|v| v.same(a, b)),
+            (Some(x), Some(y)) => x.metric(a.1) == y.metric(b.1) && glyphs::same_outline(&sources, variations.as_ref(), a, b),
             _ => false,
         }
     };
@@ -445,7 +445,7 @@ pub fn merge_with_report(fonts: &[SfntFont], options: &MergeOptions) -> Result<M
     match layout {
         LayoutMode::Drop => {}
         LayoutMode::Base => {
-            layout::base(fonts, &plan, &mut out)?;
+            layout::base(fonts, &plan, &drop, axes.is_some(), &mut out, &mut warnings)?;
             base_math::merge(fonts, &[0], &plan, &drop, axes.is_some(), &mut out)?;
         }
         LayoutMode::Merge => {

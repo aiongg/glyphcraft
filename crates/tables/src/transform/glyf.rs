@@ -9,6 +9,33 @@ use crate::{Result, TablesError};
 pub(super) const MAX_COMPONENT_DEPTH: usize = 32;
 /// Most component references visited in all while working out every composite's bounds.
 pub(super) const MAX_COMPONENT_VISITS: usize = 20_000_000;
+/// Most points of the composites together, a component's points counted for every use at every
+/// level: a few bytes of component record can stand for 65,536 points.
+pub(super) const MAX_COMPONENT_POINTS: usize = if usize::BITS >= 64 { 64 << 20 } else { 16 << 20 };
+
+/// Most points one composite glyph may draw. A font states the number in 16 bits.
+const MAX_COMPOSITE_POINTS: usize = 1 << 20;
+
+/// What working out the bounds of every composite may still cost.
+pub(super) struct BoundsBudget {
+    visits: usize,
+    points: usize,
+}
+
+impl BoundsBudget {
+    fn visit(&mut self) -> Result<()> {
+        self.visits = self.visits.checked_sub(1).ok_or_else(|| {
+            TablesError::Invalid(format!("the font's composites refer to components more than {MAX_COMPONENT_VISITS} times in all"))
+        })?;
+        Ok(())
+    }
+
+    fn points(&mut self, n: usize) -> Result<()> {
+        self.points =
+            self.points.checked_sub(n).ok_or(TablesError::TooLarge { what: "the points of the composite glyphs", limit: MAX_COMPONENT_POINTS })?;
+        Ok(())
+    }
+}
 
 const ARG_1_AND_2_ARE_WORDS: u16 = 0x0001;
 const ARGS_ARE_XY_VALUES: u16 = 0x0002;
@@ -321,7 +348,7 @@ fn decode_composite(b: &[u8]) -> std::result::Result<Composite, String> {
 /// The bounds of every glyph (`None` for a glyph without outlines), composites from their
 /// decomposed points, rounded as fontTools rounds them.
 pub(super) fn all_bounds(glyphs: &[Glyph]) -> Result<Vec<Option<[i32; 4]>>> {
-    let mut budget = MAX_COMPONENT_VISITS;
+    let mut budget = BoundsBudget { visits: MAX_COMPONENT_VISITS, points: MAX_COMPONENT_POINTS };
     let mut out = Vec::with_capacity(glyphs.len());
     for g in glyphs {
         out.push(match &g.shape {
@@ -350,7 +377,7 @@ fn int_bounds(points: impl Iterator<Item = (f64, f64)>) -> Option<[i32; 4]> {
 
 /// Appends the glyph's points with every component resolved, as fontTools' `getCoordinates`
 /// resolves them (point matching included).
-fn decomposed(glyphs: &[Glyph], g: &Glyph, depth: usize, budget: &mut usize, out: &mut Vec<(f64, f64)>) -> Result<()> {
+fn decomposed(glyphs: &[Glyph], g: &Glyph, depth: usize, budget: &mut BoundsBudget, out: &mut Vec<(f64, f64)>) -> Result<()> {
     match &g.shape {
         Shape::Empty => Ok(()),
         Shape::Simple(s) => {
@@ -363,14 +390,21 @@ fn decomposed(glyphs: &[Glyph], g: &Glyph, depth: usize, budget: &mut usize, out
             }
             let base = out.len();
             for comp in &c.components {
-                *budget = budget.checked_sub(1).ok_or_else(|| {
-                    TablesError::Invalid(format!("the font's composites refer to components more than {MAX_COMPONENT_VISITS} times in all"))
-                })?;
+                budget.visit()?;
                 let child = glyphs
                     .get(usize::from(comp.glyph))
                     .ok_or_else(|| TablesError::Invalid(format!("a component refers to glyph {}, which does not exist", comp.glyph)))?;
                 let mut pts = Vec::new();
+                if let Shape::Simple(s) = &child.shape {
+                    budget.points(s.points.len())?;
+                }
                 decomposed(glyphs, child, depth + 1, budget, &mut pts)?;
+                if let Shape::Composite(_) = &child.shape {
+                    budget.points(pts.len())?;
+                }
+                if out.len().saturating_add(pts.len()) > MAX_COMPOSITE_POINTS {
+                    return Err(TablesError::TooLarge { what: "the points of a composite glyph", limit: MAX_COMPOSITE_POINTS });
+                }
                 let [xx, yx, xy, yy] = comp.matrix;
                 for p in pts.iter_mut() {
                     *p = (xx * p.0 + xy * p.1, yx * p.0 + yy * p.1);

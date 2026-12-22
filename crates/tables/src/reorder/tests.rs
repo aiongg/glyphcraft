@@ -190,11 +190,13 @@ fn bad_orders_are_refused() {
     let font = built(CompileFlavour::TrueType);
     let n = names::num_glyphs(&font).unwrap();
     assert!(apply_order(font.clone(), &vec![0; n]).is_err(), "a glyph twice");
-    let mut colour = font;
-    colour.insert(*b"COLR", vec![0; 14]);
     let mut order: Vec<u16> = (0..n as u16).collect();
     order.swap(1, 2);
-    assert!(matches!(apply_order(colour, &order), Err(TablesError::Unsupported(_))));
+    for tag in [*b"COLR", *b"Silf"] {
+        let mut indexed = font.clone();
+        indexed.insert(tag, vec![0; 14]);
+        assert!(matches!(apply_order(indexed, &order), Err(TablesError::Unsupported(_))), "a table that indexes glyphs");
+    }
 }
 
 #[test]

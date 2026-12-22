@@ -212,6 +212,25 @@ fn variable_colr_merges_with_joined_palettes_and_stores() {
     }
 }
 
+/// A `CPAL` that counts entries but has no palette: the entries still take their place, so the
+/// next font's colors stay where its color glyphs look for them.
+#[test]
+fn palette_entries_without_a_palette_are_filled() {
+    let mut one = colr_two();
+    let mut empty = Vec::new();
+    for v in [0u16, 2, 0, 0] {
+        be16(&mut empty, v);
+    }
+    be32(&mut empty, 12);
+    one.remove(*b"COLR");
+    one.insert(*b"CPAL", empty);
+    let mut two = colr_one();
+    two.remove(*b"COLR");
+    two.insert(*b"CPAL", cpal(&[&[BLUE]]));
+    let merged = merge(&[one, two], &MergeOptions::default()).unwrap();
+    assert_eq!(merged.get(*b"CPAL").unwrap(), cpal(&[&[[0; 4], [0; 4], BLUE]]).as_slice());
+}
+
 #[test]
 fn colr_of_a_static_result_keeps_the_default_values() {
     let options = MergeOptions { drop_tables: vec![*b"fvar"], ..MergeOptions::default() };

@@ -1614,10 +1614,11 @@ instructions are removed by any transform other than `--upem`.
 anything else and is the PostScript matrix convention, not the font's FontMatrix.
 
 **What `--upem` scales.** Outlines and components, advances and side bearings, vertical metrics in `hhea`,
-`OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including device/variation deltas; `MATH`
-constants; `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF private-dictionary zones and stems,
-`cvt` values; COLR paint coordinates. Values are rounded to integers except in CFF2 and where the format
-stores fractions. TrueType instructions are kept but rarely remain correct, so a warning recommends
+`OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including variation deltas; `MATH`
+values, heights and connector lengths (percentages stay); `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF
+private-dictionary zones and stems and the `FontMatrix` (1 / units per em, written when it is not 0.001);
+`cvt` values. Values are rounded to integers. `COLR`, `VARC`, `SVG`, `JSTF`, `PCLT` and the Apple and Graphite
+tables are kept as they are, and a warning names those the font has. TrueType instructions are kept but rarely remain correct, so a warning recommends
 re-hinting. `maxp` and `head.flags` bit 1 are recalculated as fontTools' `maxp.recalc` does, and
 `post` is written again as scaleUpem writes it (see `instance` for the rule by version).
 
