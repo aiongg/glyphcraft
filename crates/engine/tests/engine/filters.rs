@@ -265,3 +265,44 @@ fn repeat_drops_the_selection_for_an_applied_filter_that_takes_none() {
     assert_eq!(v["glyphs"], json!(["B"]), "{v}");
     assert!(v["repeated"]["params"].get("points").is_none(), "{v}");
 }
+
+/// `path.lockPath`: the lock guards a path against editing, not against filters, and stays on.
+#[test]
+fn filters_change_locked_paths_and_keep_the_lock() {
+    let mut s = fixture();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(400.0, 0.0, 640.0, 500.0)}));
+    run(&mut s, "path.lockPath", json!({"glyph": "A", "shapes": [1]}));
+    let state = |s: &mut Session| -> Vec<(usize, bool)> {
+        let of = |p: &Value| (p["nodes"].as_array().unwrap().len(), p["locked"].as_bool().unwrap());
+        shapes(s, "A").as_array().unwrap().iter().map(of).collect()
+    };
+    assert_eq!(state(&mut s), [(4, false), (4, true)]);
+
+    // The command, and the string an export runs: four rounded corners each.
+    run(&mut s, "filter.roundCorners", json!({"glyph": "A", "radius": 20}));
+    assert_eq!(state(&mut s), [(16, false), (16, true)]);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "filter.apply", json!({"glyph": "A", "string": "RoundCorner;20;0;"}));
+    assert_eq!(state(&mut s), [(16, false), (16, true)]);
+    run(&mut s, "edit.undo", json!({}));
+
+    // A selected node of the locked path: one corner of that path, none of the other.
+    run(&mut s, "filter.roundCorners", json!({"glyph": "A", "radius": 20, "points": [[1, 0]]}));
+    assert_eq!(state(&mut s), [(4, false), (7, true)]);
+}
+
+/// Hatch lines hold no node of the outline they replace: they are locked when all of it was.
+#[test]
+fn paths_a_filter_makes_anew_are_locked_when_every_filtered_path_was() {
+    let mut s = fixture();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(400.0, 0.0, 640.0, 500.0)}));
+    run(&mut s, "path.lockPath", json!({"glyph": "A", "shapes": [1]}));
+    run(&mut s, "path.lockPath", json!({"glyph": "B", "shapes": [0]}));
+    run(&mut s, "filter.hatchOutline", json!({"glyphs": ["A", "B"], "stepWidth": 40, "angle": 0, "offsetPath": false}));
+    for (glyph, locked) in [("A", false), ("B", true)] {
+        let paths = shapes(&mut s, glyph);
+        let paths = paths.as_array().unwrap();
+        assert!(paths.len() > 1 && paths.iter().all(|p| p["closed"] == false), "{glyph} is hatched: {paths:?}");
+        assert!(paths.iter().all(|p| p["locked"] == locked), "{glyph}: {paths:?}");
+    }
+}

@@ -330,3 +330,17 @@ fn a_layer_of_components_alone_is_handled_and_an_aligned_composite_still_fits() 
     assert_eq!(width(&mut s, "loose"), 430.0, "{out}");
     assert_eq!(offsets(&s, "loose"), vec![(0.0, 0.0)]);
 }
+
+/// `path.lockPath`: a locked path changes with the others and keeps its lock, also where Remove Overlap rebuilds it.
+#[test]
+fn stem_filters_change_locked_paths_and_keep_the_lock() {
+    for cleanup in [false, true] {
+        let mut s = fixture();
+        run(&mut s, "path.lockPath", json!({"glyph": "H", "shapes": [0]}));
+        let before = points(&mut s, "H");
+        let out = run(&mut s, "filter.changeWeight", json!({"glyph": "H", "amount": 20, "cleanup": cleanup}));
+        assert_eq!(out["glyphs"], json!(["H"]), "{out}");
+        assert_ne!(points(&mut s, "H"), before);
+        assert_eq!(layer(&mut s, "H")["shapes"][0]["locked"], true, "cleanup {cleanup}");
+    }
+}
