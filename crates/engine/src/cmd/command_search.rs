@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::shortcuts::{Platform, built_in};
 use crate::window_commands::{WINDOW_COMMANDS, WindowSpec};
 
 /// Longest search text, in bytes.
@@ -57,7 +58,7 @@ impl Hit {
 
     fn shortcut(&self) -> Option<&'static str> {
         match self {
-            Hit::Engine(c) => c.shortcut,
+            Hit::Engine(c) => c.shortcut.map(|text| built_in(c.id, text, Platform::here())),
             Hit::Window(c) => c.shortcut,
         }
     }
