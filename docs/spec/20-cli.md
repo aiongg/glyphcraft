@@ -2258,7 +2258,9 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
 - A UFO keeps the hashes of the glyphs it was checked with in `data/com.adobe.type.processedHashMap` (the
   reference's file format and glyph hash; `audit.glyphHashes`). A later run leaves out the glyphs whose hash
   is unchanged and says how many; `--all` examines them again and `--clear-cache` deletes the file. A glyph
-  that was reported and not repaired is not recorded, so it is reported again. Other inputs keep no hashes.
+  that was reported and not repaired is not recorded, so it is reported again. A run with
+  other tests or limits than the default ones examines every glyph and leaves the hashes alone. Other
+  inputs keep no hashes.
 
 Engine commands: `audit.checkOutlines`, `audit.glyphHashes`, `audit.clearCache`.
 
