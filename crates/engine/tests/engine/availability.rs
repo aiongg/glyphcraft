@@ -97,3 +97,15 @@ fn clipboard_rows_and_dialog_commands_are_never_disabled_for_targets() {
         assert_eq!(entry(&mut s, params.clone(), id)["enabled"], true, "{id}");
     }
 }
+
+#[test]
+fn the_switches_are_listed_and_power_nudge_carries_its_setting() {
+    let mut s = session();
+    let out = s.query("commands.availability", &json!({"ids": ["path.togglePowerNudge"]})).unwrap();
+    let switch = |out: &Value, id: &str| out["switches"].as_array().unwrap().iter().find(|w| w["id"] == id).cloned().unwrap();
+    assert_eq!(switch(&out, "view.showNodes"), json!({"id": "view.showNodes"}), "a view switch's state is the window's");
+    assert_eq!(switch(&out, "path.togglePowerNudge")["checked"], false);
+    s.execute("path.togglePowerNudge", &json!({})).unwrap();
+    let out = s.query("commands.availability", &json!({"ids": ["path.togglePowerNudge"]})).unwrap();
+    assert_eq!(switch(&out, "path.togglePowerNudge")["checked"], true);
+}

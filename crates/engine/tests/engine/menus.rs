@@ -72,3 +72,24 @@ fn strike_rows_appear_only_for_a_font_with_strikes() {
     assert_eq!(out["filter"], json!([]));
     assert!(s.query("menus.dynamicRows", &json!({"strike": {"ppem": "x"}})).is_err());
 }
+
+#[test]
+fn targets_fill_macro_and_filter_rows_and_several_layers_make_one_batch() {
+    let mut s = Session::with_document();
+    let macro_at = json!({"format": "glyphcraft.macro", "version": 1, "title": "Top", "description": "", "steps": []});
+    with_macros(&mut s, &[("Top.fcmacro", macro_at)]);
+    install(&mut s, "org.test.flt", "filter");
+    let edited = rows(&mut s, json!({"targets": [{"glyph": "A", "layer": "m01", "points": [[0, 1]]}]}));
+    assert_eq!(edited["script"][0]["params"], json!({"macro": "Top.fcmacro", "glyphs": ["A"], "layers": ["m01"]}));
+    assert_eq!(edited["filter"][0]["params"], json!({"id": "org.test.flt", "glyph": "A", "layer": "m01", "points": [[0, 1]]}));
+
+    let two = rows(&mut s, json!({"targets": [{"glyphs": ["A", "B"], "layer": "m01"}, {"glyphs": ["B", "C"], "layer": "m02"}]}));
+    assert_eq!(two["script"][0]["params"]["glyphs"], json!(["A", "B", "C"]));
+    assert_eq!(two["filter"][0]["command"], "command.batch");
+    assert_eq!(two["filter"][0]["params"]["steps"].as_array().unwrap().len(), 2);
+
+    let none = rows(&mut s, json!({"targets": []}));
+    assert_eq!(none["script"][0]["params"], json!({"macro": "Top.fcmacro"}), "a macro runs without targets");
+    assert_eq!(none["filter"][0]["enabled"], false);
+    assert!(none["filter"][0]["tooltip"].as_str().unwrap().ends_with(": select a glyph first"));
+}
