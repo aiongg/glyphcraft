@@ -455,6 +455,21 @@ pub fn derived_tt_stems(font: &Font, master: &Master) -> Vec<TtStem> {
     out
 }
 
+/// How many TTFZones and TTFStems entries `master` itself states; `None` for a parameter it does
+/// not have. The lists of [`HintSettings`] cannot tell: they are laid out on the main master's.
+pub fn stated_tt_counts(master: &Master) -> [Option<usize>; 2] {
+    [TTF_ZONES, TTF_STEMS].map(|name| master.params.get(name).and_then(Value::as_array).map(|a| a.items.len()))
+}
+
+/// Whether `masters` state different numbers of TTFZones or of TTFStems, so that the values do
+/// not interpolate. A master without the parameter states no number.
+pub fn stated_tt_counts_differ(masters: &[&Master]) -> bool {
+    let counts: Vec<[Option<usize>; 2]> = masters.iter().map(|m| stated_tt_counts(m)).collect();
+    let zones: HashSet<usize> = counts.iter().filter_map(|[zones, _]| *zones).collect();
+    let stems: HashSet<usize> = counts.iter().filter_map(|[_, stems]| *stems).collect();
+    zones.len() > 1 || stems.len() > 1
+}
+
 fn zone_name(def: &MetricDef) -> String {
     if let Some(n) = def.name.as_deref().filter(|n| !n.is_empty()) {
         return n.to_string();

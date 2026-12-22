@@ -9,6 +9,7 @@
 //!   components counted together; images left out), each path the same node count, the same
 //!   node kinds in the same order and the same closedness, each component the same base glyph,
 //!   and the same anchors by count and name. Shapes the model keeps unread match each other.
+//!   A variable font is made of layers whose anchors differ too: [`check_outlines`] leaves them out.
 //! - Main sources are checked against each other; each alternate set against itself; each
 //!   intermediate layer against every master layer (a guess on
 //!   `intermediateLayer.mustBeCompatible`). Compatibility is an equivalence, so a group's layers
@@ -173,12 +174,19 @@ pub struct MasterPairs {
 /// Checks `sources` (one glyph's) within `scope`, the shapes as stored and as an export fits them.
 pub fn check_glyph(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Compat {
     let fitted = font.glyph(&sources.glyph).map(|g| fitted_shapes(font, g)).unwrap_or_default();
-    check_fitted(font, sources, scope, &fitted)
+    check_fitted(font, sources, scope, &fitted, true)
+}
+
+/// [`check_glyph`] on the shapes alone, which is what a variable font needs: an anchor some layer
+/// lacks varies over the layers that have it (`compile.instanceLayoutInterpolation`).
+pub fn check_outlines(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Compat {
+    let fitted = font.glyph(&sources.glyph).map(|g| fitted_shapes(font, g)).unwrap_or_default();
+    check_fitted(font, sources, scope, &fitted, false)
 }
 
 /// [`check_glyph`] on the stored shapes alone, which is what a static instance interpolates.
 pub fn check_stored(font: &Font, sources: &GlyphSources, scope: &MasterPairs) -> Compat {
-    check_fitted(font, sources, scope, &Fitted::new())
+    check_fitted(font, sources, scope, &Fitted::new(), true)
 }
 
 /// The shapes of a glyph's layers with their corners and attachments fitted, by layer id; only the
@@ -189,7 +197,7 @@ pub(crate) fn fitted_shapes(font: &Font, glyph: &Glyph) -> Fitted {
     fitted_glyph(font, glyph).into_iter().filter_map(|(i, shapes)| Some((glyph.layers.get(i)?.id.clone(), shapes))).collect()
 }
 
-fn check_fitted(font: &Font, sources: &GlyphSources, scope: &MasterPairs, fitted: &Fitted) -> Compat {
+fn check_fitted(font: &Font, sources: &GlyphSources, scope: &MasterPairs, fitted: &Fitted, anchors: bool) -> Compat {
     let mut out = Compat { ok: true, ..Compat::default() };
     let Some(glyph) = font.glyph(&sources.glyph) else {
         out.ok = false;
@@ -197,7 +205,7 @@ fn check_fitted(font: &Font, sources: &GlyphSources, scope: &MasterPairs, fitted
     };
     for (layers, complete) in layer_groups(font, glyph, sources, scope) {
         out.ok &= complete;
-        check_group(&glyph.name, &layers, fitted, &mut out);
+        check_group(&glyph.name, &layers, fitted, anchors, &mut out);
     }
     out
 }
@@ -354,14 +362,16 @@ fn outline_shapes(layer: &Layer) -> Vec<&Shape> {
     layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_))).collect()
 }
 
-fn check_group(glyph: &str, layers: &[&Layer], fitted: &Fitted, out: &mut Compat) {
+fn check_group(glyph: &str, layers: &[&Layer], fitted: &Fitted, anchors: bool, out: &mut Compat) {
     if layers.len() < 2 {
         return;
     }
     let shapes: Vec<Vec<&Shape>> = layers.iter().map(|l| outline_shapes(l)).collect();
     let item = |i: usize| layers.get(i).copied().zip(shapes.get(i));
     let differ = |i: usize, j: usize| match (item(i), item(j)) {
-        (Some((a, sa)), Some((b, sb))) => first_difference(a, sa, b, sb).or_else(|| attachment_difference(a, b, fitted)),
+        (Some((a, sa)), Some((b, sb))) => shapes_difference(sa, sb)
+            .or_else(|| if anchors { anchors_difference(a, b) } else { None })
+            .or_else(|| attachment_difference(a, b, fitted)),
         _ => None,
     };
     let mut classes: Vec<Vec<usize>> = Vec::new();
@@ -400,14 +410,16 @@ fn check_group(glyph: &str, layers: &[&Layer], fitted: &Fitted, out: &mut Compat
     }
 }
 
-/// The first difference between layers `a` and `b`, given their outline shapes.
-fn first_difference(a: &Layer, sa: &[&Shape], b: &Layer, sb: &[&Shape]) -> Option<MismatchKind> {
+/// The first difference between two layers' outline shapes.
+fn shapes_difference(sa: &[&Shape], sb: &[&Shape]) -> Option<MismatchKind> {
     if sa.len() != sb.len() {
         return Some(MismatchKind::ShapeCount { a: sa.len(), b: sb.len() });
     }
-    if let Some(kind) = sa.iter().zip(sb).enumerate().find_map(|(shape, (x, y))| shape_difference(shape, x, y)) {
-        return Some(kind);
-    }
+    sa.iter().zip(sb).enumerate().find_map(|(shape, (x, y))| shape_difference(shape, x, y))
+}
+
+/// The first difference between the anchors of layers `a` and `b`.
+fn anchors_difference(a: &Layer, b: &Layer) -> Option<MismatchKind> {
     if a.anchors.len() != b.anchors.len() {
         return Some(MismatchKind::AnchorCount { a: a.anchors.len(), b: b.anchors.len() });
     }
@@ -672,14 +684,24 @@ mod tests {
         l
     }
 
-    fn check_pair(black: Layer) -> Compat {
+    fn pair(black: Layer) -> (Font, GlyphSources) {
         let font = two_masters(vec![glyph("a", vec![base("thin", "thin"), black])]);
         let sources = GlyphSources {
             glyph: "a".into(),
             main: vec![source("thin", "thin", 100.0, true), source("black", "black", 900.0, true)],
             ..GlyphSources::default()
         };
+        (font, sources)
+    }
+
+    fn check_pair(black: Layer) -> Compat {
+        let (font, sources) = pair(black);
         check_glyph(&font, &sources, &both())
+    }
+
+    fn outlines_match(black: &Layer) -> bool {
+        let (font, sources) = pair(black.clone());
+        check_outlines(&font, &sources, &both()).ok
     }
 
     fn line(x: f64, y: f64) -> Node {
@@ -735,11 +757,13 @@ mod tests {
         for (change, kind) in broken {
             let mut black = base("black", "black");
             change(&mut black);
-            let c = check_pair(black);
+            let c = check_pair(black.clone());
             assert!(!c.ok, "{kind:?}");
             let m = c.first_mismatch.first().unwrap();
             assert_eq!((m.layer_a.as_str(), m.layer_b.as_str(), &m.kind), ("thin", "black", &kind));
             assert!(m.to_string().starts_with("layers `thin` and `black` differ: "), "{m}");
+            let anchors = matches!(kind, MismatchKind::AnchorCount { .. } | MismatchKind::AnchorName { .. });
+            assert_eq!(outlines_match(&black), anchors, "{kind:?}");
         }
         // Moving points, anchors and components keeps layers compatible; an image is no shape.
         let mut moved = base("black", "black");

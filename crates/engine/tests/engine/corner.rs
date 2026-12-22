@@ -378,19 +378,19 @@ fn a_duplicate_keeps_the_attachments_whose_nodes_are_copied() {
     assert_eq!(origins(&s), [before, copied].concat());
 }
 
-/// One corner beside a segment of zero length leaves the other fitted, and the layer's display,
+/// A corner whose glyph has a path of one node leaves the other fitted, and the layer's display,
 /// the setter's warning and Decompose of a component that uses the glyph each name it.
 #[test]
 fn one_bad_corner_is_named_and_the_other_stays_fitted() {
     let mut s = session();
     s.edit("fixture", |f| {
-        let host = lines(true, &[(100.0, 0.0), (400.0, 0.0), (400.0, 500.0), (400.0, 500.0), (100.0, 500.0)]);
+        let host = lines(true, &[(100.0, 0.0), (400.0, 0.0), (400.0, 250.0), (400.0, 500.0), (100.0, 500.0)]);
+        f.glyph_mut("_corner.two").unwrap().layer_mut("m01").unwrap().shapes = vec![lines(false, &[(0.0, 30.0)])];
         f.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes = vec![host];
         f.glyph_mut("H").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Component(glyphcraft_model::Component::new("I", 0.0, 0.0))];
         Ok(())
     })
     .unwrap();
-    // Model node 0 (the file's last) is sound; model node 2 has no outgoing length.
     run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one"}));
     let r = run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 2]], "corner": "_corner.two"}));
     assert!(r["warning"].as_str().unwrap().contains("_corner.two"), "{r}");

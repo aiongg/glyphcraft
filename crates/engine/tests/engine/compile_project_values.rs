@@ -155,7 +155,8 @@ fn cff_strings(bytes: &[u8]) -> (Option<String>, Vec<String>) {
     let font = FontRef::new(bytes).unwrap();
     let table = font.table_data(Tag::new(b"CFF ")).unwrap();
     let cff = CffFontRef::new_cff(table.as_bytes(), 0, None).unwrap();
-    let index = cff.strings().unwrap();
+    // The font reader has no strings for a CID-keyed table.
+    let index = font.cff().unwrap().strings();
     let strings = (0..index.count() as usize).filter_map(|i| index.get(i)).map(|s| String::from_utf8_lossy(s).into_owned()).collect();
     (cff.metadata().unwrap().full_name().map(str::to_string), strings)
 }

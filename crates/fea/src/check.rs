@@ -15,9 +15,10 @@
 //! index holds). Each has a test in `rows_tests.rs` or `hotconv_tests.rs`.
 //!
 //! Mistakes fea-rs passes over are refused too: mark attachment classes that overlap (a glyph can
-//! be in one only, and fea-rs picks one at random), a division by zero in a number expression, a
-//! lookup block closed with another name, and a number that `STAT` or the `size` feature cannot
-//! hold.
+//! be in one only, and fea-rs picks one at random), a `markClass` statement behind a rule that uses
+//! its class (which fea-rs compiles without the marks still to come), a division by zero in a
+//! number expression, a lookup block closed with another name, a statement a `size` feature may
+//! not hold, and a number that `STAT` or the `size` feature cannot hold.
 //!
 //! The tree is one tree for all files, so its offsets are not file offsets; a refusal is placed
 //! by finding the statement's text in the files.
@@ -61,6 +62,7 @@ pub(crate) fn tree(root: &Node, glyph_count: usize, limits: &Limits, files: &BTr
         empty_lookups: HashSet::new(),
         positioning_lookups: HashSet::new(),
         class_items: HashMap::new(),
+        used_mark_classes: HashSet::new(),
         attachment_flags: HashSet::new(),
         attachment_classes: Vec::new(),
         lookups: [0; 2],
@@ -101,6 +103,8 @@ struct Walk<'a> {
     positioning_lookups: HashSet<String>,
     /// The glyph items each glyph class and mark class is defined by.
     class_items: HashMap<String, Vec<NodeOrToken>>,
+    /// The classes the attachment rules and lookup flags so far name.
+    used_mark_classes: HashSet<String>,
     /// The text of each `MarkAttachmentType` class met, and the distinct sets of glyphs they name.
     attachment_flags: HashSet<String>,
     attachment_classes: Vec<BTreeSet<String>>,
@@ -135,6 +139,10 @@ impl Walk<'_> {
         }
         if node.kind() == Kind::LookupFlagNode {
             self.mark_attachment(node);
+        }
+        if matches!(node.kind(), Kind::LookupFlagNode | Kind::AnchorMarkNode) {
+            let used = node.iter_tokens().filter(|t| t.kind == Kind::NamedGlyphClass);
+            self.used_mark_classes.extend(used.map(|t| t.text.to_string()));
         }
         match node.kind() {
             Kind::GlyphClassDefNode => return self.class_def(node),
@@ -301,6 +309,11 @@ impl Walk<'_> {
         };
         if items.len() < 2 {
             return;
+        }
+        if self.used_mark_classes.contains(name) {
+            let message =
+                format!("the mark class {name} is used above: write every markClass statement of a class before the first rule that uses it");
+            self.refuse(node, message);
         }
         let size = self.size(glyphs).unwrap_or(0);
         self.add_class_total(node, size);
@@ -606,22 +619,33 @@ impl Walk<'_> {
         product
     }
 
-    /// fea-rs requires menu names exactly when the subfamily identifier is not zero.
+    /// What a `size` feature may hold, each mistake at its statement: one `parameters` statement,
+    /// and menu names exactly when its subfamily identifier is not zero, on which fea-rs panics.
     fn size_feature(&mut self, node: &Node) {
         let is_size = node.iter_children().find(|c| c.kind() == Kind::Tag).and_then(NodeOrToken::token_text) == Some("size");
         if !is_size {
             return;
         }
-        let blocks = || node.iter_children().filter_map(NodeOrToken::as_node);
-        let names = blocks().filter(|n| n.kind() == Kind::SizeMenuNameNode).count();
-        for params in blocks().filter(|n| n.kind() == Kind::ParametersNode) {
-            let subfamily = params.iter_tokens().filter(|t| matches!(t.kind, Kind::Number | Kind::Float)).nth(1);
-            let nonzero = subfamily.is_some_and(|t| t.text.parse::<f64>().is_ok_and(|v| v != 0.0));
-            if nonzero && names == 0 {
-                self.refuse(node, "a `size` feature with a subfamily identifier needs a sizemenuname".into());
-            } else if !nonzero && names > 0 {
-                self.refuse(node, "a `size` feature with subfamily identifier 0 may not have a sizemenuname".into());
+        let mut params: Option<&Node> = None;
+        let mut named = false;
+        for statement in node.iter_children().filter_map(NodeOrToken::as_node) {
+            match statement.kind() {
+                Kind::ParametersNode => {
+                    if params.replace(statement).is_some() {
+                        self.refuse(statement, "a `size` feature has one `parameters` statement only".into());
+                    }
+                }
+                Kind::SizeMenuNameNode => named = true,
+                _ => self.refuse(statement, "a `size` feature holds `parameters` and `sizemenuname` statements only".into()),
             }
+        }
+        let Some(params) = params else { return };
+        let subfamily = params.iter_tokens().filter(|t| matches!(t.kind, Kind::Number | Kind::Float)).nth(1);
+        let nonzero = subfamily.is_some_and(|t| t.text.parse::<f64>().is_ok_and(|v| v != 0.0));
+        if nonzero && !named {
+            self.refuse(params, "a `size` feature with a subfamily identifier needs a sizemenuname".into());
+        } else if !nonzero && named {
+            self.refuse(params, "a `size` feature with subfamily identifier 0 may not have a sizemenuname".into());
         }
     }
 

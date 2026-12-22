@@ -230,7 +230,7 @@ fn merge(opts: &mut Vec<Opt>, opt: Opt) {
 /// `a|b` group after an option (it takes a value), and `a|b` groups on their own (positional
 /// words).
 fn scrape_usage(text: &str, entry: &mut Entry) {
-    let tokens: Vec<&str> = synopsis_lines(text).flat_map(str::split_whitespace).map(clean).collect();
+    let tokens: Vec<&str> = synopsis_lines(text).flat_map(str::split_whitespace).flat_map(alternatives).map(clean).collect();
     for (i, token) in tokens.iter().enumerate() {
         let next = tokens.get(i + 1).copied().unwrap_or("");
         if let Some(body) = token.strip_prefix("--") {
@@ -270,6 +270,12 @@ fn synopsis_lines(text: &str) -> impl Iterator<Item = &str> {
         let l = l.trim_start();
         l.starts_with("glyphcraft-cli ") || l.starts_with('[')
     })
+}
+
+/// The options of a `--a|--b` group, one by one; any other usage token as it is.
+fn alternatives(token: &str) -> impl Iterator<Item = &str> {
+    let group = token.trim_start_matches(['[', '(']).starts_with('-') && token.contains("|-") && !token.contains('=');
+    token.split(move |c: char| group && c == '|')
 }
 
 /// A usage token without the brackets, parentheses, repetition marks and punctuation around it.
@@ -479,7 +485,7 @@ mod tests {
     fn usage_options(text: &str) -> Vec<String> {
         synopsis_lines(text)
             .flat_map(|l| {
-                l.split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '(' | ')' | '=' | ',' | ':' | '`' | '"'))
+                l.split(|c: char| c.is_whitespace() || matches!(c, '[' | ']' | '(' | ')' | '|' | '=' | ',' | ':' | '`' | '"'))
                     .filter(|t| (t.starts_with("--") && valid_long(t.get(2..).unwrap_or("").trim_end_matches('.'))) || short_option(t).is_some())
             })
             .map(|t| t.trim_end_matches('.').to_string())

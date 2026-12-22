@@ -174,9 +174,9 @@ fn normalized_side(font: &Font, designspace: &Designspace, filler: &Location, si
     Ok(any.then_some(out))
 }
 
-/// [`build_avar`] with the cross-axis mappings added as `avar` version 2: a variation store and
-/// its index map, with identity segment maps when every axis's own map is the identity. Without
-/// mappings it is [`build_avar`].
+/// [`build_avar`] with the cross-axis mappings added as `avar` version 2: a variation store and,
+/// where it needs one, its index map, with identity segment maps when every axis's own map is the
+/// identity. Without mappings it is [`build_avar`].
 pub fn build_avar_with(axes: &VarAxes, mappings: &[NormalizedMapping]) -> Result<Option<Avar>, CompileError> {
     let avar = build_avar(axes)?;
     if mappings.is_empty() {
@@ -184,7 +184,7 @@ pub fn build_avar_with(axes: &VarAxes, mappings: &[NormalizedMapping]) -> Result
     }
     let mut avar = avar.unwrap_or_else(|| Avar::new(axes.axes.iter().map(|_| identity_map()).collect()));
     let (store, map) = cross_axis_store(axes.axes.len(), mappings)?;
-    avar.axis_index_map = NullableOffsetMarker::new(Some(map));
+    avar.axis_index_map = NullableOffsetMarker::new(map);
     avar.var_store = NullableOffsetMarker::new(Some(store));
     Ok(Some(avar))
 }
@@ -196,9 +196,10 @@ fn f2_units(v: f64) -> f64 {
 
 /// The variation store and index map of the cross-axis mappings, following fontTools'
 /// `varLib._add_avar`: deltas of `output − input` per axis at each normalized input location,
-/// with the default location added when no mapping starts there. The same computation as the
-/// tables crate's `avar` builder, on coordinates already normalized.
-fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result<(ItemVariationStore, DeltaSetIndexMap), CompileError> {
+/// with the default location added when no mapping starts there. No index map when axis n's deltas
+/// are item n of the first subtable, where a reader looks without one. The same computation as
+/// the tables crate's `avar` builder, on coordinates already normalized.
+fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result<(ItemVariationStore, Option<DeltaSetIndexMap>), CompileError> {
     if mappings.len() > MAX_CROSS_AXIS_MAPPINGS {
         return Err(avar_error(format!("{} cross-axis mappings are more than the {MAX_CROSS_AXIS_MAPPINGS} written", mappings.len())));
     }
@@ -235,11 +236,12 @@ fn cross_axis_store(axis_count: usize, mappings: &[NormalizedMapping]) -> Result
         ids.push(builder.add_deltas(row));
     }
     let (store, remap) = builder.build();
-    let map: DeltaSetIndexMap = ids
+    let indexes: Vec<u32> = ids
         .into_iter()
         .map(|id| remap.get(id).map_or(NO_VARIATION_INDEX, |v| (u32::from(v.delta_set_outer_index) << 16) | u32::from(v.delta_set_inner_index)))
         .collect();
-    Ok((store, map))
+    let implied = indexes.iter().zip(0u32..).all(|(index, axis)| *index == axis);
+    Ok((store, (!implied).then(|| indexes.into_iter().collect())))
 }
 
 /// The regions of the mappings from `inputs` to `outputs` (one location each, the default among

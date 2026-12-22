@@ -153,7 +153,8 @@ fn interpolation_describe_designspace_lists_axes_masters_instances_and_special_l
     assert_eq!(instances[0]["placement"], "inside");
     assert_eq!(instances[1]["name"], "ExtraBlack");
     assert_eq!(instances[1]["placement"], "extrapolated");
-    assert_eq!(d["settings"], json!([{"index": 2, "name": "VF"}]));
+    let range = json!({"minimum": 100.0, "default": 100.0, "maximum": 900.0});
+    assert_eq!(d["settings"], json!([{"index": 2, "name": "VF", "axisSubset": {"wght": range}}]));
     assert_eq!(d["intermediateLayers"], json!(["i"]));
     assert_eq!(d["alternateLayers"], json!(["a"]));
 

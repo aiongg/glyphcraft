@@ -11,7 +11,7 @@
 use glyphcraft_geom::BezPath;
 
 use crate::AutohintError;
-use crate::glyph::GlyphData;
+use crate::glyph::{GlyphData, Pt};
 
 /// The overlap-free glyph, its elements associated with those of `glyph` (`removeOverlap`):
 /// `None` when `without_overlap` draws the same outline as `glyph`. Its coordinates are not
@@ -25,21 +25,32 @@ pub fn associate(glyph: &GlyphData, without_overlap: &[BezPath], loose: bool) ->
     Ok(Some(free))
 }
 
-/// The two glyphs have the same elements with the same on-curve points, whatever the start
-/// point and order of their contours. Coordinates are compared rounded to whole units, since
-/// `glyph` may have been rounded and the overlap-free outline is not.
+/// The two glyphs have the same elements between the same on-curve points, whatever the start
+/// point, direction and order of their contours. Coordinates are compared rounded to whole units,
+/// since `glyph` may have been rounded and the overlap-free outline is not. Equal points alone are
+/// not enough: bars of one height that overlap side by side have the points of their union, which
+/// keeps a point wherever an edge of one ends on an edge of the other.
 ///
 /// The original decides by whether removing overlaps dropped any point of the flattened
 /// outline; the caller passes no overlap-free outline when nothing overlaps, so this only
 /// catches an outline returned unchanged.
 fn same_outline(glyph: &GlyphData, free: &GlyphData) -> bool {
-    let ends = |g: &GlyphData| {
-        let mut v: Vec<(f64, f64, bool)> =
-            g.subpaths.iter().flatten().map(|pe| (pe.e.x.round_ties_even(), pe.e.y.round_ties_even(), pe.is_line)).collect();
-        v.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let elements = |g: &GlyphData| {
+        let whole = |p: Pt| (p.x.round_ties_even(), p.y.round_ties_even());
+        let order = |a: &(f64, f64), b: &(f64, f64)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1));
+        let mut v: Vec<((f64, f64), (f64, f64), bool)> = g
+            .subpaths
+            .iter()
+            .flatten()
+            .map(|pe| {
+                let (s, e) = (whole(pe.s), whole(pe.e));
+                if order(&s, &e).is_gt() { (e, s, pe.is_line) } else { (s, e, pe.is_line) }
+            })
+            .collect();
+        v.sort_by(|a, b| order(&a.0, &b.0).then(order(&a.1, &b.1)).then(a.2.cmp(&b.2)));
         v
     };
-    ends(glyph) == ends(free)
+    elements(glyph) == elements(free)
 }
 
 #[cfg(test)]
@@ -107,5 +118,20 @@ mod tests {
         let gh = hinter("stem", &[contour((100.0, 0.0), &[&[(180.0, 0.0)], &[(180.0, 700.0)], &[(100.0, 700.0)]])], Options::default());
         let same = [contour((180.0, 700.0), &[&[(100.0, 700.0)], &[(100.0, 0.0)], &[(180.0, 0.0)]])];
         assert_eq!(associate(&gh.glyphs.main, &same, false).unwrap(), None);
+        let reversed = [contour((180.0, 700.0), &[&[(180.0, 0.0)], &[(100.0, 0.0)], &[(100.0, 700.0)]])];
+        assert_eq!(associate(&gh.glyphs.main, &reversed, false).unwrap(), None);
+    }
+
+    #[test]
+    fn a_union_with_the_points_of_its_parts_is_another_outline() {
+        let bar = |x: f64| contour((x, 0.0), &[&[(x + 80.0, 0.0)], &[(x + 80.0, 700.0)], &[(x, 700.0)]]);
+        let gh = hinter("bars", &[bar(100.0), bar(140.0)], Options::default());
+        // The edges of each bar end on the top and bottom of the other, so the union has all eight
+        // points.
+        let points = [(140.0, 0.0), (180.0, 0.0), (220.0, 0.0), (220.0, 700.0), (180.0, 700.0), (140.0, 700.0), (100.0, 700.0)];
+        let steps: Vec<&[(f64, f64)]> = points.iter().map(std::slice::from_ref).collect();
+        let union = [contour((100.0, 0.0), &steps)];
+        let free = associate(&gh.glyphs.main, &union, false).unwrap().unwrap();
+        assert!(free.elements().all(|r| free.element(r).is_some_and(|e| matches!(e.association, Some(Some(_))))));
     }
 }

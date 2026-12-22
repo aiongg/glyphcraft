@@ -14,8 +14,9 @@
 //!   features it names, and the feature variations go away; a record with a condition of an
 //!   unknown format or on an axis the font lacks never applies.
 //!
-//! fontTools also joins subtables that a variable build had to split and drops lookups no
-//! feature reaches any more; neither changes what the font does, and neither is done here.
+//! fontTools also joins subtables that a variable build had to split, numbers the glyph classes
+//! of pair subtables again and drops lookups no feature reaches any more; none of this changes
+//! what the font does, and none of it is done here.
 
 use read_fonts::tables::layout::{Condition as ReadCondition, FeatureVariations as ReadVariations};
 use read_fonts::{FontData, FontRead, ReadError};

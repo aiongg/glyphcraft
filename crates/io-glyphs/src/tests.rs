@@ -156,8 +156,9 @@ fn shapes_the_model_cannot_hold_are_kept_as_written() {
     let font = read(&text).unwrap();
     assert!(matches!(font.glyph("A").unwrap().layers[0].shapes[0], Shape::Raw(_)));
     assert_eq!(write(&font).unwrap(), text);
-    // A node list that makes no outline is kept too, not refused.
-    let text = V3.replace("(500,0,l),\n(300,700,l),", "(500,0,o),\n(300,700,l),");
+    // A node list that makes no outline, an open path from a handle, is kept too, not refused.
+    let text = V3.replace("closed = 1;\nnodes = (\n(500,0,l),", "closed = 0;\nnodes = (\n(500,0,o),");
+    assert_ne!(text, V3);
     let font = read(&text).unwrap();
     assert!(matches!(font.glyph("A").unwrap().layers[0].shapes[0], Shape::Raw(_)));
     assert_eq!(write(&font).unwrap(), text);
@@ -839,7 +840,7 @@ fn designspace_axis_data_travels_in_the_font_user_data() {
     });
     assert!(crate::info_losses(&font).is_empty(), "{:?}", crate::info_losses(&font));
     let out = write(&font).unwrap();
-    assert!(out.contains("\"org.glyphcraft.designspace\" = {"), "{out}");
+    assert!(out.contains("\norg.glyphcraft.designspace = {\n"), "{out}");
     let back = read(&out).unwrap();
     assert_eq!(back.axes[0], font.axes[0]);
     assert!(back.info.user_data.get(crate::ds_axes::KEY).is_none(), "taken out of the user data");

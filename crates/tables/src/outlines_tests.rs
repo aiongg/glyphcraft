@@ -286,8 +286,14 @@ fn refusals_and_damaged_glyphs() {
 fn points_too_far_apart_for_a_delta_are_refused() {
     let line = |a: (f64, f64), b: (f64, f64)| vec![vec![Pt { x: a.0, y: a.1, on: true }, Pt { x: b.0, y: b.1, on: true }]];
     assert!(encode_simple(&line((-20_000.0, 0.0), (20_000.0, 5.0)), &[]).unwrap_err().contains("40000 units apart"));
-    assert!(encode_simple(&line((0.0, 16_384.0), (3.0, -16_384.0)), &[]).is_err());
-    assert!(encode_simple(&line((-16_383.0, 0.0), (16_384.0, 0.0)), &[]).is_ok(), "32,767 units fit");
+    assert!(encode_simple(&line((0.0, 16_384.0), (3.0, -16_385.0)), &[]).unwrap_err().contains("32769 units apart"));
+    assert!(encode_simple(&line((-16_384.0, 0.0), (16_384.0, 0.0)), &[]).is_err(), "32,768 units up do not fit");
+    // A delta is a signed 16-bit number: -32,768 to 32,767. Both ends read back as written.
+    for ends in [((-16_383.0, 0.0), (16_384.0, 0.0)), ((0.0, 16_384.0), (3.0, -16_384.0))] {
+        let outline = line(ends.0, ends.1);
+        let Parsed::Simple { outline: back, .. } = parse(&encode_simple(&outline, &[]).unwrap()) else { panic!("simple") };
+        assert_eq!(back, outline);
+    }
 }
 
 #[test]

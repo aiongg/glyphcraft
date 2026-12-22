@@ -528,12 +528,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         bitmap_strikes: Arc::default(),
         extra: Arc::new(extra),
     };
-    // A default source glyphsLib would not find by the masters' names
-    // (and one the variable font would not take, which starts from the first master) is named.
-    if font.masters.len() > 1
-        && (glyphcraft_model::axes::origin_without_parameter(&font).is_some_and(|m| m.id != default_id)
-            || font.masters.first().is_some_and(|m| m.id != default_id))
-    {
+    if names_origin(&font, &default_id) {
         Arc::make_mut(&mut font.info).params.0.push(Param::new(ORIGIN, Value::String(default_id.as_str().into())));
     }
     warnings.extend(crate::shapedata::read(&mut font));
@@ -626,16 +621,31 @@ pub fn instance_names(font: &Font, inst: &Instance) -> InstanceNames {
     }
 }
 
+/// The master whose source is the document's default: the one the document read states, else the
+/// font's origin.
+fn default_master(font: &Font) -> Option<&Master> {
+    let stated = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str);
+    stated.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| glyphcraft_model::axes::origin(font))
+}
+
+/// Whether reading a document whose default source is the master `id` names it in a
+/// `Variable Font Origin` parameter: when glyphsLib would not find it by the masters' names, or
+/// the variable font, which starts from the first master, would not take it.
+fn names_origin(font: &Font, id: &str) -> bool {
+    font.masters.len() > 1
+        && (glyphcraft_model::axes::origin_without_parameter(font).is_some_and(|m| m.id != id) || font.masters.first().is_some_and(|m| m.id != id))
+}
+
 /// What saving `font` as a designspace and its UFOs leaves out of its font information, axes and
 /// instances, one line each.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let maps_back = mappings_come_back(font);
-    let origin_back = font.info.params.get(ORIGIN).and_then(Value::as_str).is_some_and(|id| {
-        let origin = glyphcraft_model::axes::origin(font).map(|m| m.id.as_str());
-        origin == Some(id)
-            && (glyphcraft_model::axes::origin_without_parameter(font).map(|m| m.id.as_str()) != Some(id)
-                || font.masters.first().map(|m| m.id.as_str()) != Some(id))
-    });
+    let origin_back = font
+        .info
+        .params
+        .get(ORIGIN)
+        .and_then(Value::as_str)
+        .is_some_and(|id| glyphcraft_model::axes::origin(font).is_some_and(|m| m.id == id) && names_origin(font, id));
     let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
     let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
     let alternates = rules::alternate_losses(font);
@@ -663,6 +673,12 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     }
     if font.info.params.get(ORIGIN).is_some() && !origin_back {
         out.push(format!("parameter `{ORIGIN}`"));
+    }
+    // The document states its default source, which the reader names where the masters do not give it.
+    if font.info.params.get(ORIGIN).is_none()
+        && let Some(m) = default_master(font).filter(|m| names_origin(font, &m.id))
+    {
+        out.push(format!("the default master `{}` (comes back as `{ORIGIN}`)", m.name));
     }
     let instances: &[Instance] = if carried.instances { &[] } else { font.instances.as_slice() };
     for i in instances {
@@ -919,11 +935,7 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
         Arc::make_mut(&mut lowered.to_mut().info).user_data.0.insert(rules::FEATURE_TAG_KEY, Value::String(tag.as_str().into()));
     }
     let font: &Font = &lowered;
-    let default_id = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str);
-    let default = default_id
-        .and_then(|id| font.masters.iter().find(|m| m.id == id))
-        .or_else(|| glyphcraft_model::axes::origin(font))
-        .ok_or(glyphcraft_model::ModelError::NoMaster)?;
+    let default = default_master(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
     let names = master_files(font);
     let mut file_of: HashMap<&str, String> = font.masters.iter().map(|m| m.id.as_str()).zip(names.iter().cloned()).collect();
@@ -975,8 +987,9 @@ fn document_masters(font: &Font) -> Result<HashSet<String>> {
     Ok(source_ids(&source_elements(&doc.root)).into_iter().collect())
 }
 
-/// The file name of each master's UFO: the one it was read with, else a new one no other has.
-fn master_files(font: &Font) -> Vec<String> {
+/// The file name [`write`] gives each master's UFO: the one it was read with, else a new one no
+/// other has.
+pub fn master_files(font: &Font) -> Vec<String> {
     let mut taken: Vec<String> = font.masters.iter().filter_map(|m| ds_str(&m.extra, "filename")).map(str::to_string).collect();
     let mut out = Vec::with_capacity(font.masters.len());
     for m in font.masters.iter() {
@@ -2779,6 +2792,36 @@ mod tests {
         assert_eq!((vf.name.as_str(), vf.kind.as_deref()), ("Upright", Some("variable")));
         assert_eq!(vf.params.get("fileName").and_then(Value::as_str), Some("DuoVF"), "not the default, Duo-UprightVF");
         assert_eq!(write(&font).unwrap().document, doc);
+    }
+
+    /// A font without a `Variable Font Origin` parameter whose default source is not its first master
+    /// comes back with one, which the loss report says.
+    #[test]
+    fn a_default_master_the_reader_names_is_reported() {
+        let font = |names: [&str; 2]| {
+            let mut f = glyphcraft_model::Font::new("Duo");
+            f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+            let masters = Arc::make_mut(&mut f.masters);
+            masters.push(Master { id: "m02".into(), ..masters[0].clone() });
+            for (m, (name, at)) in masters.iter_mut().zip(names.into_iter().zip([300.0, 400.0])) {
+                m.name = name.into();
+                m.location = vec![at];
+            }
+            for i in 0..f.glyphs.len() {
+                f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
+            }
+            f.source.format = SourceFormat::Designspace;
+            f
+        };
+        let line = |name: &str| format!("the default master `{name}` (comes back as `{ORIGIN}`)");
+        for (names, named) in [(["Light", "Regular"], true), (["Regular", "Bold"], false), (["Light", "Bold"], false)] {
+            let f = font(names);
+            let out = write(&f).unwrap();
+            let back = read(&out.document, &out.ufos).unwrap();
+            assert_eq!(back.info.params.get(ORIGIN).is_some(), named, "{names:?}: {}", out.document);
+            assert_eq!(info_losses(&f).contains(&line(names[1])), named, "{names:?}: {:?}", info_losses(&f));
+            assert!(!info_losses(&back).iter().any(|l| l.contains(ORIGIN)), "{names:?}: it comes back from then on");
+        }
     }
 
     #[test]

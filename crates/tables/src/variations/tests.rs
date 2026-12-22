@@ -362,14 +362,21 @@ fn reverse_takes_the_input_of_a_flat_region_nearest_the_default() {
 
 #[test]
 fn an_impossible_target_is_unreachable_and_a_joint_one_undetermined() {
-    // wght never goes past 0.5.
-    let capped = wght_map_font(&[(-16384, -16384), (0, 0), (16384, 8192)]);
+    // Everywhere, wght moves by −0.5: it never goes past 0.5. (A version 1 map cannot do this: without 1 → 1 it
+    // counts for nothing.)
+    let zero = || RegionAxisCoordinates::new(F2Dot14::ZERO, F2Dot14::ZERO, F2Dot14::ZERO);
+    let mut builder = VariationStoreBuilder::new(2);
+    builder.add_deltas(vec![(VariationRegion::new(vec![zero(), zero()]), -8192)]);
+    let mut avar = Avar::new(vec![segments(&[(-16384, -16384), (0, 0), (16384, 16384)]); 2]);
+    avar.var_store = NullableOffsetMarker::new(Some(builder.build().0));
+    let capped = font_with(Some(write_fonts::dump_table(&avar).unwrap()));
     let r = check_reachable(&capped, &[(WGHT, 1.0)], Space::Normalized, UNIT).unwrap();
     assert_eq!(r.status, Reach::Unreachable);
     assert_eq!(r.error_lower_bound, 0.5);
     assert!(r.input.is_none() && r.error.is_none());
     let found = reverse_coordinates(&capped, &[(WGHT, 1.0)], Space::Normalized, &ReverseOptions::default()).unwrap();
-    assert_eq!((value(&found.normalized, WGHT), found.error), (1.0, 0.5), "reverse gives the nearest");
+    assert_eq!(found.error, 0.5, "reverse gives the nearest");
+    assert!(1.0 - value(&found.normalized, WGHT) < UNIT, "inputs within half a step round to the end: {found:?}");
 
     // Each output of the version 2 font reaches 1 alone, not both at once.
     let font = v2_font();

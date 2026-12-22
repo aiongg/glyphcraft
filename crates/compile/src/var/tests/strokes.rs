@@ -61,6 +61,27 @@ fn light_and_heavy(closed: bool, nodes: Vec<Node>, shared: Pen) -> Font {
     with_s(vec![at(20.0)], vec![at(80.0)])
 }
 
+/// `font` with every layer of `s` drawn ten times as large. A font's points are on whole units,
+/// which moves the edges of a stroke 20 wide by up to 2.5 % of its width: more than the shares of
+/// the area [`covers`] is asked for on curves.
+fn tenfold(mut font: Font) -> Font {
+    let mut g = font.glyph_mut("s").unwrap();
+    for layer in g.layers.iter_mut() {
+        layer.width *= 10.0;
+        for shape in &mut layer.shapes {
+            let Shape::Path(path) = shape else { continue };
+            for node in &mut path.nodes {
+                (node.x, node.y) = (node.x * 10.0, node.y * 10.0);
+            }
+            if let Some(Dimension::Number(width)) = &mut path.info.attrs.stroke_width {
+                *width *= 10.0;
+            }
+        }
+    }
+    drop(g);
+    font
+}
+
 #[derive(Default)]
 struct Drawing(BezPath);
 
@@ -107,12 +128,9 @@ fn static_outline(font: &Font, name: &str, wght: f64) -> BezPath {
 
 /// The area `path` fills under the nonzero rule, by lines one unit apart.
 fn area(path: &BezPath) -> f64 {
-    let mut edges: Vec<(Point, Point)> = Vec::new();
-    for segment in path.segments() {
-        for k in 0..32 {
-            edges.push((segment.eval(f64::from(k) / 32.0), segment.eval(f64::from(k + 1) / 32.0)));
-        }
-    }
+    let mut flat = BezPath::new();
+    glyphcraft_geom::flatten(path, 0.02, |el| flat.push(el));
+    let edges: Vec<(Point, Point)> = flat.segments().map(|s| (s.start(), s.end())).collect();
     let low = edges.iter().map(|e| e.0.y).fold(f64::INFINITY, f64::min).floor();
     let high = edges.iter().map(|e| e.0.y).fold(f64::NEG_INFINITY, f64::max);
     let mut total = 0.0;
@@ -155,7 +173,7 @@ fn refusal(font: &Font) -> String {
 
 #[test]
 fn a_curved_stroke_covers_the_static_instances_at_the_masters_and_between() {
-    let font = light_and_heavy(false, curve(), pen(0.0));
+    let font = tenfold(light_and_heavy(false, curve(), pen(0.0)));
     for flavour in [VarFlavour::TrueType, VarFlavour::Cff2] {
         let v = compile_variable(&font, None, &Options::default(), &VariableOptions { flavour, ..VariableOptions::default() }).unwrap();
         for wght in [100.0, 500.0, 900.0] {
@@ -174,7 +192,7 @@ fn every_join_and_cap_and_a_reversed_path_build_and_cover_their_instances() {
         ..Pen::default()
     }]);
     for shared in pens {
-        let font = light_and_heavy(false, nodes.clone(), shared);
+        let font = tenfold(light_and_heavy(false, nodes.clone(), shared));
         let v = build(&font, None);
         for wght in [100.0, 500.0, 900.0] {
             covers(&v, &font, "s", wght, 0.01);
@@ -218,6 +236,7 @@ fn an_intermediate_layer_and_a_composite_of_a_stroked_glyph_vary() {
         brace.info.attrs.coordinates = vec![Some(500.0)];
         g.layers.push(brace);
     }
+    let mut font = tenfold(font);
     let moved = || vec![Shape::Component(Component::new("s", 50.0, 0.0))];
     font.glyphs.push(glyph("t", 0x74, vec![layer("thin", 800.0, moved()), layer("black", 800.0, moved())]));
     let v = build(&font, None);

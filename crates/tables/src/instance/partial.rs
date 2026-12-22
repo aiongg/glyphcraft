@@ -75,7 +75,7 @@ use super::otl::{self, Fold};
 use super::solver::{AxisRange, Tent, rebase_tent};
 use super::static_tables as st;
 use super::{AxisLimit, InstanceOptions, base, cff2, full, names, ot_round, quantize};
-use crate::limits::{MAX_SFNT, MAX_TUPLE_VARIATIONS};
+use crate::limits::{MAX_LAYOUT_ITEMS, MAX_SFNT, MAX_TUPLE_VARIATIONS};
 use crate::sfnt::{SfntFont, Tag, tag_str};
 use crate::variations::{self, FvarAxis};
 use crate::{Result, TablesError};
@@ -1370,10 +1370,33 @@ fn settle_range(c: &ConditionFormat1, limits: &Limits) -> Result<Settled> {
     Ok(Settled::When(Condition::format_1_axis_range(j, to_f2(lo), to_f2(hi))))
 }
 
+/// Gives every record the substitutions of `restore` for the features it does not substitute itself.
+fn restore_left_out(records: &mut [FeatureVariationRecord], restore: &FeatureTableSubstitution) -> Result<()> {
+    let mut left = MAX_LAYOUT_ITEMS;
+    for rec in records {
+        let mut list = rec.feature_table_substitution.as_ref().map(|s| s.substitutions.clone()).unwrap_or_default();
+        let before = list.len();
+        let named: HashSet<u16> = list.iter().map(|s| s.feature_index).collect();
+        for back in restore.substitutions.iter().filter(|s| !named.contains(&s.feature_index)) {
+            left = left
+                .checked_sub(1 + back.alternate_feature.lookup_list_indices.len())
+                .ok_or(TablesError::TooLarge { what: "the features restored by feature variations", limit: MAX_LAYOUT_ITEMS })?;
+            list.push(back.clone());
+        }
+        if list.len() > before {
+            list.sort_by_key(|s| s.feature_index);
+            rec.feature_table_substitution = NullableOffsetMarker::new(Some(FeatureTableSubstitution::new(list)));
+        }
+    }
+    Ok(())
+}
+
 /// fontTools' `_instantiateFeatureVariations`: conditions renormalised to the new ranges,
 /// conditions on pinned axes settled, records that can no longer hold dropped, the first record
 /// that holds at the new default applied to the features, and a catch-all record (no
-/// conditions) that restores the old features where no kept record holds. A record left with no
+/// conditions) that restores the old features where no kept record holds. A kept record that
+/// leaves out one of those features restores it too; fontTools leaves it with what the new
+/// default shows. A record left with no
 /// condition always holds, so it takes the catch-all's place and the records after it go; when
 /// no record comes before it either, the features it is applied to are enough. `values` is what
 /// `GDEF`'s store gives the conditions that read a value from it.
@@ -1423,12 +1446,11 @@ fn partial_feature_variations(
             break;
         }
     }
-    if applied
-        && !records.is_empty()
-        && !universal
-        && let Some(restore) = defaults
-    {
-        records.push(FeatureVariationRecord::new(Some(ConditionSet::new(Vec::new())), Some(restore)));
+    if let Some(restore) = defaults.filter(|_| !records.is_empty()) {
+        restore_left_out(&mut records, &restore)?;
+        if !universal {
+            records.push(FeatureVariationRecord::new(Some(ConditionSet::new(Vec::new())), Some(restore)));
+        }
     }
     *variations = if records.is_empty() { NullableOffsetMarker::new(None) } else { NullableOffsetMarker::new(Some(FeatureVariations::new(records))) };
     Ok(())

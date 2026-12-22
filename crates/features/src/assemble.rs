@@ -28,7 +28,7 @@
 //! The text around each entry follows glyphsLib's feature builder (`builder/features.py`,
 //! Apache-2.0).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use glyphcraft_fea::{Diagnostic, Limits, MAX_DIAGNOSTICS, MAX_INCLUDE_FILES, Severity, VirtualFiles};
@@ -76,6 +76,49 @@ impl Assembly {
 /// The prefix that holds metamorphosis input (MIF) code for an AAT `morx` table. It is not feature
 /// code, so no assembly includes it.
 pub const MORX_PREFIX: &str = "morx";
+
+/// Where the lines of an assembly's files stand in [`Assembly::expanded_text`].
+pub struct ExpandedLines<'a> {
+    root: &'a str,
+    /// The line, from 1, of each line of the root file; an include's is the first of its file.
+    root_lines: Vec<usize>,
+    /// The number of lines before each included file.
+    before: HashMap<&'a str, usize>,
+}
+
+impl<'a> ExpandedLines<'a> {
+    /// Of `files`, an assembly's, with the code of contextual marks added or not.
+    pub fn new(files: &'a VirtualFiles) -> Self {
+        let mut out = Self { root: files.root(), root_lines: Vec::new(), before: HashMap::new() };
+        let mut before = 0usize;
+        for line in files.root_text().split('\n') {
+            out.root_lines.push(before.saturating_add(1));
+            let included = line.strip_prefix("include(").and_then(|l| l.strip_suffix(");")).and_then(|path| Some((path, files.get(path)?)));
+            if let Some((path, text)) = included {
+                out.before.entry(path).or_insert(before);
+                before = before.saturating_add(line_ends(text));
+            }
+            before = before.saturating_add(1);
+        }
+        out
+    }
+
+    /// The line of the expanded text that holds line `line` (from 1) of `file`; `None` for a file
+    /// that is not in it, such as one an entry includes. Columns are the same in both.
+    pub fn line(&self, file: &str, line: usize) -> Option<usize> {
+        if file == self.root {
+            return self.root_lines.get(line.checked_sub(1)?).copied();
+        }
+        self.before.get(file).map(|before| before.saturating_add(line))
+    }
+}
+
+/// The line ends in `text`, a line feed standing after it: line feeds, and carriage returns
+/// that no line feed follows.
+fn line_ends(text: &str) -> usize {
+    let next = text.bytes().skip(1).chain(std::iter::once(b'\n'));
+    text.bytes().zip(next).filter(|&(b, next)| b == b'\n' || (b == b'\r' && next != b'\n')).count()
+}
 
 /// The virtual file that holds `entry` in every assembly.
 pub fn entry_path(entry: EntryRef) -> String {

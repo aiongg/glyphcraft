@@ -667,6 +667,8 @@ fn order_numbers(infos: &Dict) -> HashMap<&str, HashMap<&str, i64>> {
 /// whether a glyph's own order needs `layerOrderInGlyph` keys.
 pub(crate) struct LayerOrders<'a> {
     masters: HashMap<&'a str, MasterOrder<'a>>,
+    /// The glyphs whose order the files state; those have no use for a colour layer mapping's.
+    stated: HashSet<String>,
 }
 
 struct MasterOrder<'a> {
@@ -692,20 +694,29 @@ impl<'a> LayerOrders<'a> {
             };
             (m.id.as_str(), order)
         });
-        Self { masters: masters.collect() }
+        Self { masters: masters.collect(), stated: ordered_glyphs(font) }
     }
 
     /// Whether the files as read give the glyph's layers back in the model's order. Layers no UFO
-    /// layer holds do not count, nor does the order of master layers, which is the masters', or
-    /// that of two layers whose places the files do not tell.
+    /// layer holds do not count, nor does the order of master layers, which is the masters', that
+    /// of the colour palette layers, which their mapping states, or that of two layers whose
+    /// places the files do not tell.
     fn hold(&self, font: &Font, g: &Glyph) -> bool {
-        struct Found {
+        struct Found<'l> {
+            /// The master of a colour palette layer that the glyph's colour layer mapping lists.
+            mapped: Option<&'l str>,
             master: bool,
             number: Option<i64>,
             unnumbered: i64,
             place: Option<(usize, usize)>,
         }
-        let mut found: Vec<Found> = Vec::with_capacity(g.layers.len());
+        let writes_mapping: HashSet<&str> = g
+            .layers
+            .iter()
+            .filter(|l| l.is_master_layer() && l.info.user_data.get(COLOR_LAYER_MAPPING).is_none())
+            .map(|l| l.master.as_str())
+            .collect();
+        let mut found: Vec<Found<'_>> = Vec::with_capacity(g.layers.len());
         for l in &g.layers {
             let own = self.masters.get(l.master.as_str());
             let master = l.is_master_layer();
@@ -717,7 +728,19 @@ impl<'a> LayerOrders<'a> {
             };
             let number = own.and_then(|o| o.numbers.get(name.as_str())).and_then(|n| n.get(g.name.as_str())).copied();
             let place = own.and_then(|o| if master { Some((o.rank, 0)) } else { o.places.get(name.as_str()).map(|p| (o.rank, p + 1)) });
-            found.push(Found { master, number, unnumbered, place });
+            let mapped = (!master && l.info.attrs.color_palette.is_some() && writes_mapping.contains(l.master.as_str())).then_some(l.master.as_str());
+            found.push(Found { mapped, master, number, unnumbered, place });
+        }
+        // The mapping lists the palette layers in the model's order, and the reader puts them in
+        // that order in the places they have together ([`in_mapping_order`]).
+        if !self.stated.contains(&g.name) {
+            for master in writes_mapping {
+                let mut places: Vec<_> = found.iter().filter(|f| f.mapped == Some(master)).map(|f| f.place).collect();
+                places.sort_unstable_by_key(|p| (p.is_none(), *p));
+                for (f, place) in found.iter_mut().filter(|f| f.mapped == Some(master)).zip(places) {
+                    f.place = place;
+                }
+            }
         }
         // With a number on any layer, those without come last ([`read_layer_infos`]).
         let any = found.iter().any(|f| f.number.is_some());

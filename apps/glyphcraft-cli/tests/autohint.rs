@@ -112,7 +112,8 @@ fn horizontal(line: &Value, glyph: &str) -> Option<u64> {
 }
 
 /// A UFO written as text, as otfautohint reads it: zones at the baseline and at 700, stems of
-/// 80, and `l` and `o` each a stem from x 100 to 180, 0 to 700 high.
+/// 80, and `l` and `o` each a stem from x 100 to 180, 0 to 700 high. The glyph files are laid out as a
+/// save lays them out, so a save that changes no outline changes no byte.
 fn ufo(dir: &Path) -> String {
     let font = dir.join("T.ufo");
     std::fs::create_dir_all(font.join("glyphs")).unwrap();
@@ -139,11 +140,11 @@ fn ufo(dir: &Path) -> String {
     write("glyphs/contents.plist", plist("<dict><key>l</key><string>l.glif</string><key>o</key><string>o.glif</string></dict>"));
     for name in ["l", "o"] {
         let points: String =
-            [(100, 0), (180, 0), (180, 700), (100, 700)].iter().map(|(x, y)| format!("<point x=\"{x}\" y=\"{y}\" type=\"line\"/>")).collect();
+            [(100, 0), (180, 0), (180, 700), (100, 700)].iter().map(|(x, y)| format!("      <point x=\"{x}\" y=\"{y}\" type=\"line\"/>\n")).collect();
         write(
             &format!("glyphs/{name}.glif"),
             format!(
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<glyph name=\"{name}\" format=\"2\"><advance width=\"600\"/><outline><contour>{points}</contour></outline></glyph>\n"
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<glyph name=\"{name}\" format=\"2\">\n  <advance width=\"600\"/>\n  <outline>\n    <contour>\n{points}    </contour>\n  </outline>\n</glyph>\n"
             ),
         );
     }

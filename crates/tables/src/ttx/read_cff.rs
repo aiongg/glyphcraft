@@ -1464,82 +1464,24 @@ fn layout(top: &TopDict, gsubrs: &[Vec<u8>], ctx: &ReadContext, cff2: bool, majo
 
 // ── Bounds ─────────────────────────────────────────────────────────────────────────────────────
 
-/// fontTools' `BoundsPen`: on-curve points, and curve extremes where a control point lies
-/// outside the box so far.
+/// Hands what a charstring draws to the pen that measures it as fontTools' `BoundsPen` does.
 #[derive(Default)]
-struct BoundsSink {
-    bounds: Option<[f64; 4]>,
-    current: (f64, f64),
-}
+struct BoundsSink(glyphcraft_cff::BoundsPen);
 
-impl BoundsSink {
-    fn add(&mut self, x: f64, y: f64) {
-        self.bounds = Some(match self.bounds {
-            None => [x, y, x, y],
-            Some(b) => [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)],
-        });
-    }
-
-    fn inside(&self, x: f64, y: f64) -> bool {
-        self.bounds.is_some_and(|b| b[0] <= x && x <= b[2] && b[1] <= y && y <= b[3])
-    }
-}
-
-fn f(v: Fixed) -> f64 {
-    f64::from(v.to_bits()) / 65536.0
-}
-
-/// The extremes of one coordinate of a cubic segment.
-fn cubic_extremes(p0: f64, p1: f64, p2: f64, p3: f64) -> Vec<f64> {
-    let a = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
-    let b = 2.0 * (p0 - 2.0 * p1 + p2);
-    let c = p1 - p0;
-    let mut ts = Vec::new();
-    if a.abs() < 1e-12 {
-        if b.abs() > 1e-12 {
-            ts.push(-c / b);
-        }
-    } else {
-        let disc = b * b - 4.0 * a * c;
-        if disc >= 0.0 {
-            let r = disc.sqrt();
-            ts.push((-b + r) / (2.0 * a));
-            ts.push((-b - r) / (2.0 * a));
-        }
-    }
-    ts.into_iter()
-        .filter(|t| *t > 0.0 && *t < 1.0)
-        .map(|t| {
-            let mt = 1.0 - t;
-            mt * mt * mt * p0 + 3.0 * mt * mt * t * p1 + 3.0 * mt * t * t * p2 + t * t * t * p3
-        })
-        .collect()
+fn point(x: Fixed, y: Fixed) -> (f64, f64) {
+    let f = |v: Fixed| f64::from(v.to_bits()) / 65536.0;
+    (f(x), f(y))
 }
 
 impl read_fonts::ps::cs::CommandSink for BoundsSink {
     fn move_to(&mut self, x: Fixed, y: Fixed) {
-        self.current = (f(x), f(y));
-        self.add(f(x), f(y));
+        self.0.move_to(point(x, y));
     }
     fn line_to(&mut self, x: Fixed, y: Fixed) {
-        self.current = (f(x), f(y));
-        self.add(f(x), f(y));
+        self.0.line_to(point(x, y));
     }
     fn curve_to(&mut self, cx0: Fixed, cy0: Fixed, cx1: Fixed, cy1: Fixed, x: Fixed, y: Fixed) {
-        let (x0, y0) = self.current;
-        let (c0, c1, p) = ((f(cx0), f(cy0)), (f(cx1), f(cy1)), (f(x), f(y)));
-        self.add(p.0, p.1);
-        if !self.inside(c0.0, c0.1) || !self.inside(c1.0, c1.1) {
-            // fontTools' `calcCubicBounds`: the end points and the extremes in between.
-            self.add(x0, y0);
-            for ex in cubic_extremes(x0, c0.0, c1.0, p.0) {
-                self.add(ex, p.1);
-            }
-            for ey in cubic_extremes(y0, c0.1, c1.1, p.1) {
-                self.add(p.0, ey);
-            }
-        }
-        self.current = p;
+        self.0.curve_to(point(cx0, cy0), point(cx1, cy1), point(x, y));
     }
     fn close(&mut self) {}
 }
@@ -1563,7 +1505,7 @@ pub(crate) fn glyph_bounds_within(data: &[u8], mut work: usize) -> Result<Vec<Op
         let subfont = font.subfont(index, &[]).map_err(cant)?;
         let mut sink = BoundsSink::default();
         charstrings::evaluate(&font, &subfont, gid, &[], &mut sink, &mut work).map_err(|e| charstrings::error(e, cant))?;
-        out.push(sink.bounds);
+        out.push(sink.0.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max]));
     }
     Ok(out)
 }

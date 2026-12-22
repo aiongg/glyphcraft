@@ -51,13 +51,25 @@ const ACCEPTED: &[(&str, &str, &str)] = &[
     (
         "merged SingleMaster",
         "no axis with a range",
-        "font.mergeMasters needs an axis to vary on and two masters; compiling the sources builds the font",
+        "font.mergeMasters needs an axis to vary on and two masters; a static compile of the source builds the font",
     ),
     ("merged TestBASE", "'BASE' tables that differ", "font.mergeMasters does not merge BASE and says so (excludeTables builds the rest)"),
     ("merged TestVariableCOLR", "'COLR' tables that differ", "font.mergeMasters does not merge COLR version 1 and says so"),
     ("merged TestCFF2Input", "CFF2 masters", "font.mergeMasters takes CFF masters, not CFF2 ones, and says so"),
     ("merged TestSparseCFF2VF", "CID-keyed", "font.mergeMasters does not take CID-keyed masters and says so"),
+    (
+        "compiled SingleMaster",
+        "needs two masters and an axis with a range",
+        "a source that cannot vary is refused as a variable font; varLib writes an axis of one value, fontc a static font",
+    ),
+    ("merged Build", STAT_VERSIONS, STAT_1_2),
+    ("merged SparseMasters", STAT_VERSIONS, STAT_1_2),
+    ("merged DropOnCurves", STAT_VERSIONS, STAT_1_2),
+    ("compiled Build", STAT_VERSIONS, STAT_1_2),
+    ("compiled SparseMasters_ufo", STAT_VERSIONS, STAT_1_2),
 ];
+const STAT_VERSIONS: &str = r#"STAT/Version: expected value="0x00010001", found value="0x00010002""#;
+const STAT_1_2: &str = "STAT is version 1.2, as fontc writes it; varLib writes 1.1, and only axis value format 4 tells them apart";
 const PERSIAN: &str = "a language without a Windows id is left out with a warning; fontTools writes it with an ltag table";
 
 /// The compiled masters of the designspaces that name UFOs of `master_ufo`.
@@ -442,6 +454,15 @@ fn with_expected(font: &SfntFont, text: &str, tables: &[Tag]) -> Result<SfntFont
     ttx::import(font, text, &ImportOptions { tables: given, keep_bounds: true }).map_err(|e| format!("the expected dump cannot be imported: {e}"))
 }
 
+/// What tells the versions of two tables apart; `got` is given the version of `want`, so that the rest compares.
+fn version_difference(want: &Element, got: &mut Element) -> Option<String> {
+    let want_version = want.child("Version")?;
+    let version = got.children.iter_mut().find(|c| c.name == "Version")?;
+    let found = first_difference(want_version, version, &format!("{}/", want.name))?;
+    version.attributes.clone_from(&want_version.attributes);
+    Some(found)
+}
+
 /// Everything in which `tables` of `ours` differ from those of `expected`.
 fn table_differences(ours: &SfntFont, expected: &SfntFont, tables: &[Tag]) -> Vec<String> {
     let mut out = Vec::new();
@@ -456,10 +477,15 @@ fn table_differences(ours: &SfntFont, expected: &SfntFont, tables: &[Tag]) -> Ve
                     out.extend(name_differences(&names(&want, 0), &names(&got, 0)));
                     continue;
                 }
-                (Ok(want), Ok(got)) => match first_difference(&want, &got, "") {
-                    Some(difference) => difference,
-                    None => continue,
-                },
+                (Ok(want), Ok(mut got)) => {
+                    if &tag == b"STAT" {
+                        out.extend(version_difference(&want, &mut got));
+                    }
+                    match first_difference(&want, &got, "") {
+                        Some(difference) => difference,
+                        None => continue,
+                    }
+                }
                 (Err(e), _) => format!("{name}: the expected table cannot be dumped: {e}"),
                 (_, Err(e)) => format!("{name}: cannot be dumped: {e}"),
             },

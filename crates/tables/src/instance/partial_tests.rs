@@ -595,6 +595,41 @@ fn a_feature_variation_settled_by_the_pinned_axis_holds_where_the_ones_before_it
 }
 
 #[test]
+fn a_record_that_leaves_out_a_feature_the_new_default_changes_restores_it() {
+    use write_fonts::tables::layout as wl;
+    // wdth from 0.5 swaps lookup 11 into feature 1, else wght from 0.5 lookup 12 into feature 0, else wdth to
+    // −0.5 substitutes nothing. The default moves to wght 700, where the second holds.
+    let font = variable_font(false);
+    let feature = |lookup: u16| wl::Feature::new(None, vec![lookup]);
+    let record = |condition: Condition, subst: Option<(u16, u16)>| {
+        let subst = subst.map(|(f, l)| FeatureTableSubstitution::new(vec![wl::FeatureTableSubstitutionRecord::new(f, feature(l))]));
+        FeatureVariationRecord::new(Some(ConditionSet::new(vec![condition])), subst)
+    };
+    let records =
+        vec![record(between(1, 0.5, 1.0), Some((1, 11))), record(between(0, 0.5, 1.0), Some((0, 12))), record(between(1, -1.0, -0.5), None)];
+    let limit = AxisLimit::Range { min: 400.0, default: Some(700.0), max: 900.0 };
+    let limits = resolve_limits(&font, &[(WGHT, limit)]).unwrap();
+    let mut features = OffsetMarker::new(FeatureList::new(
+        [(b"liga", 0), (b"rvrn", 1)].iter().map(|(tag, l)| wl::FeatureRecord::new(WTag::new(tag), feature(*l))).collect(),
+    ));
+    let mut variations = NullableOffsetMarker::new(Some(FeatureVariations::new(records)));
+    partial_feature_variations(&mut features, &mut variations, &limits, None).unwrap();
+    let applied: Vec<Vec<u16>> = features.feature_records.iter().map(|r| r.feature.lookup_list_indices.clone()).collect();
+    assert_eq!(applied, [[12], [1]]);
+    let got: Vec<Vec<(u16, Vec<u16>)>> = variations
+        .as_ref()
+        .unwrap()
+        .feature_variation_records
+        .iter()
+        .map(|r| {
+            let subst = r.feature_table_substitution.as_ref().unwrap();
+            subst.substitutions.iter().map(|s| (s.feature_index, s.alternate_feature.lookup_list_indices.clone())).collect()
+        })
+        .collect();
+    assert_eq!(got, [vec![(0, vec![0]), (1, vec![11])], vec![(0, vec![12])], vec![(0, vec![0])], vec![(0, vec![0])]]);
+}
+
+#[test]
 fn a_cvar_without_control_values_goes() {
     let mut font = variable_font(false);
     font.insert(*b"cvar", vec![0, 1, 0, 0, 0, 0, 0, 8]);

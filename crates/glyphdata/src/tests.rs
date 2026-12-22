@@ -1,6 +1,6 @@
 //! Behaviour of the database as a whole: the examples of 05-font-view.md § 4 and of its rows.
 
-use crate::{Case, Category, Direction, GlyphData, Source, SubCategory, Via};
+use crate::{Case, Category, Direction, GlyphData, Record, Source, SubCategory, Via};
 
 fn data() -> GlyphData {
     GlyphData::new().unwrap()
@@ -53,6 +53,12 @@ fn suffixes_inherit_and_plain_names_do_not() {
     // The longest known prefix is the base: `po-khmer.below` is a record of its own.
     assert_eq!(d.split_suffix("po-khmer.below.ro"), ("po-khmer.below", Some("ro")));
     assert_eq!(d.lookup("po-khmer.below.ro", &[]).sub_category.map(|c| c.value), Some(SubCategory::Nonspacing));
+    // A custom name may hold more dots than any built-in one.
+    let name = format!("part{}", ".x".repeat(9));
+    let custom = GlyphData::with_custom(vec![vec![Record { name: name.clone(), ..Record::default() }]]).unwrap();
+    let suffixed = format!("{name}.y.z");
+    assert_eq!(custom.split_suffix(&suffixed), (name.as_str(), Some("y.z")));
+    assert_eq!(d.split_suffix(&suffixed).0, "part");
 }
 
 #[test]

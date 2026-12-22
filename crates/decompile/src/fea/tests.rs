@@ -82,7 +82,9 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
         ss01.labels.iter().map(|l| (l.language.as_str(), l.value.as_str())).collect::<Vec<_>>(),
         [("dflt", "Small a and b"), ("DEU", "Kleine a und b")]
     );
-    assert!(!d.warnings.iter().any(|w| w.contains("GSUB") || w.contains("GDEF") || w.contains("feature code")), "{:?}", d.warnings);
+    // Only the attachment whose flag no anchor can give back is reported.
+    let about: Vec<&String> = d.warnings.iter().filter(|w| ["GSUB", "GDEF", "GPOS", "feature code"].iter().any(|t| w.contains(t))).collect();
+    assert!(matches!(about.as_slice(), [w] if w.contains("GPOS lookup 0 (its lookup flag 0x0004")), "{:?}", d.warnings);
 
     // Compiled again: the same lookups, at the same indices, in the same features.
     assert_eq!(summary(&again), summary(&bytes));
@@ -362,10 +364,16 @@ pub(crate) fn variable_source() -> Font {
     f
 }
 
-/// Wght 500 is normalized 0.5 and no master; the value there is not halfway between the masters'.
+/// Wght 500 is normalized 0.5 and no master, as only `b` has an intermediate layer there; the value there is not halfway
+/// between the masters'.
 #[test]
 fn a_value_that_peaks_between_the_masters_keeps_its_value_there() {
     let mut f = variable_source();
+    let mut brace = Layer::new("thin", 380.0);
+    brace.id = "b-500".into();
+    brace.info.attrs.coordinates = vec![Some(500.0)];
+    brace.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 190.0, 700.0))];
+    f.glyph_mut("b").unwrap().layers.push(brace);
     Arc::make_mut(&mut f.features).features.push(entry("ss01", "pos a <0 0 (50 wght=500:75 wght=900:80) 0>;"));
     let bytes = compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
     let d = crate::decompile(&bytes, None).unwrap();

@@ -67,7 +67,7 @@ use skrifa::prelude::{LocationRef, Size};
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
 use skrifa::raw::types::{GlyphId, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
-use skrifa::string::StringId;
+use skrifa::string::{LocalizedString, StringId};
 
 /// Largest uncompressed font accepted, in bytes (WOFF and WOFF2 data is decompressed up to this).
 pub use glyphcraft_container::MAX_SFNT;
@@ -187,12 +187,14 @@ pub fn decompile_glyphs(sfnt: &[u8]) -> Result<Decompiled, DecompileError> {
     read(&font)
 }
 
+/// The first of `ids` with an English string, else the first with any string: a typographic family
+/// name that only another language has does not stand for the English family name.
 fn english(font: &FontRef, ids: &[StringId]) -> Option<String> {
-    ids.iter().find_map(|id| {
-        let mut strings = font.localized_strings(*id);
-        let english = strings.clone().find(|s| s.language().is_some_and(|l| l.starts_with("en")));
-        english.or_else(|| strings.next()).map(|s| s.to_string()).filter(|s| !s.trim().is_empty())
-    })
+    let text = |s: Option<LocalizedString>| s.map(|s| s.to_string()).filter(|s| !s.trim().is_empty());
+    let english = |s: &LocalizedString| s.language().is_some_and(|l| l.starts_with("en"));
+    ids.iter()
+        .find_map(|id| text(font.localized_strings(*id).find(english)))
+        .or_else(|| ids.iter().find_map(|id| text(font.localized_strings(*id).next())))
 }
 
 /// A name the model accepts: control characters removed, at most [`MAX_NAME_LEN`] bytes.

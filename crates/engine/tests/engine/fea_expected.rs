@@ -1,7 +1,8 @@
 //! Feature files compiled and compared with the tables two reference test suites expect of them
-//! (P12.tests.5): fontTools' feaLib files, and fea-rs's own files, valid and invalid. fea-rs
-//! passes its copies, so what is under test is the layer around it (`crates/fea`: the pre-checks,
-//! the lifted statements, the variable values, `BASE`, the names).
+//! (P12.tests.5): fontTools' feaLib files, and fea-rs's own files, valid and invalid. The files are
+//! of a later source than the fea-rs release compiled with, so what is under test is the layer
+//! around it (`crates/fea`: the pre-checks, the lifted statements, what the release compiles in
+//! another way, the variable values, `BASE`, the names).
 //!
 //! The way each file is compiled follows the suites: from fontTools `Tests/feaLib/builder_test.py`
 //! (commit 9d3adb44, MIT License, Copyright (c) 2017 Just van Rossum) the glyph order, read from
@@ -42,12 +43,31 @@ const ACCEPTED: &[(&str, &str, &str, &str)] = &[
         FEALIB,
         "GPOS_2",
         r#"GPOS/FeatureList/FeatureRecord[0]/Feature/LookupListIndex[0]: expected index="0" value="1", found index="0" value="0""#,
-        "fea-rs lists a feature's lookups in order, which changes nothing: lookups apply in lookup order",
+        LOOKUP_ORDER,
+    ),
+    (
+        FEALIB,
+        "identical_feature_lookups",
+        r#"GSUB/FeatureList/FeatureRecord[0]/Feature/LookupListIndex[0]: expected index="0" value="1", found index="0" value="0""#,
+        LOOKUP_ORDER,
+    ),
+    (
+        FEALIB,
+        "STAT_test",
+        "does not compile: ElidedFallbackNameID 3 must name a record",
+        "the code is compiled without the font's own names, which feaLib's test has",
+    ),
+    (
+        FEA_RS,
+        "contextual_ligature_class_conflict",
+        r#"GSUB/LookupList/Lookup[0]/ChainContextSubst[0]: expected index="0" Format="3", found index="0" Format="1""#,
+        "the rules stand in two subtables with the same meaning, so that each has in-line lookups of its own, and the first fits a smaller format",
     ),
     (FEALIB, "bug1196", "name: missing nameID=0 platformID=1 platEncID=1 langID=0xb", MAC_JAPANESE),
     (FEALIB, "bug1196", "name: missing nameID=9 platformID=1 platEncID=1 langID=0xb", MAC_JAPANESE),
     (FEALIB, "spec8c", "name: missing nameID=256 platformID=1 platEncID=1 langID=0xc", MAC_JAPANESE),
 ];
+const LOOKUP_ORDER: &str = "fea-rs lists a feature's lookups in order, which changes nothing: lookups apply in lookup order";
 const MAC_JAPANESE: &str = "fea-rs writes Macintosh names in the Roman encoding only";
 
 /// feaLib's files that fea-rs's run over its copies leaves out, for syntax it lacks or

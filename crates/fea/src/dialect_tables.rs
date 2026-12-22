@@ -1,0 +1,292 @@
+//! What the tables fea-rs builds from the code `dialect.rs` wrote still need: the languages behind
+//! the stand-in tags, the lookups languages take over, in-line alternates, and extension lookups.
+//!
+//! The order in which features are numbered and the extension subtables follow fea-rs's
+//! `src/compile/lookups.rs` (MIT OR Apache-2.0).
+
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use fea_rs::compile::Compilation;
+use write_fonts_052::tables::gpos::{self, Gpos, PositionLookup};
+use write_fonts_052::tables::gsub::{self, AlternateSet, AlternateSubstFormat1, Gsub, MultipleSubstFormat1, SubstitutionLookup};
+use write_fonts_052::tables::layout::{
+    Feature, FeatureList, FeatureRecord, FeatureTableSubstitutionRecord, FeatureVariations, LangSys, LangSysRecord, Lookup, Script, ScriptList,
+    ScriptRecord,
+};
+
+use crate::debug::Raw;
+use crate::dialect::Dialect;
+use crate::resolve::Loaded;
+use crate::{GlyphId16, Tag};
+
+/// The index of a language system without a required feature.
+const NO_FEATURE: u16 = u16::MAX;
+
+/// A feature of a language system as fea-rs orders them: feature, language, script.
+type Key = (Tag, Tag, Tag);
+
+/// The most lookups listed for the language systems that share a statement: each list is written out
+/// for each of them.
+const MAX_LISTED: usize = 1 << 24;
+
+/// What a [`Key`] has: lists of lookups, in any order and with repeats until all are there.
+#[derive(Default)]
+struct Registered {
+    lookups: Vec<u16>,
+    required: bool,
+    /// The records of the feature list it was made from.
+    from: Vec<u16>,
+    added: bool,
+}
+
+impl Registered {
+    fn add(&mut self, other: &Registered, room: &mut usize) -> Result<(), String> {
+        let size = other.lookups.len().saturating_add(other.from.len());
+        *room = room.checked_sub(size).ok_or("its language systems share too many lookups")?;
+        self.lookups.extend(&other.lookups);
+        self.required |= other.required;
+        self.from.extend(&other.from);
+        self.added = true;
+        Ok(())
+    }
+
+    /// Puts what was added in order, each once.
+    fn settle(&mut self) {
+        if self.added {
+            for list in [&mut self.lookups, &mut self.from] {
+                list.sort_unstable();
+                list.dedup();
+            }
+        }
+    }
+}
+
+/// `lookups` in order, each once: a shaper applies them in the order of the lookup list.
+fn union<'a>(lookups: impl IntoIterator<Item = &'a u16>) -> Vec<u16> {
+    lookups.into_iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
+}
+
+impl Dialect {
+    pub(crate) fn finish_gsub(&self, gsub: &mut Gsub) -> Result<(), String> {
+        if self.alternates {
+            gsub.lookup_list.lookups.iter_mut().try_for_each(|lookup| alternates(lookup))?;
+        }
+        self.name_languages(&mut gsub.script_list, &mut gsub.feature_list, gsub.feature_variations.as_mut())
+    }
+
+    pub(crate) fn finish_gpos(&self, gpos: &mut Gpos) -> Result<(), String> {
+        self.name_languages(&mut gpos.script_list, &mut gpos.feature_list, gpos.feature_variations.as_mut())
+    }
+
+    /// Whether `language` is a tag that stands in for others.
+    pub(crate) fn is_stand_in(&self, language: Tag) -> bool {
+        self.languages.contains_key(&language) || self.bases.contains(&language)
+    }
+
+    /// Gives the lookups of each stand-in tag to its languages, beside those they have.
+    fn name_languages(&self, scripts: &mut ScriptList, features: &mut FeatureList, variations: Option<&mut FeatureVariations>) -> Result<(), String> {
+        if self.languages.is_empty() && self.bases.is_empty() {
+            return Ok(());
+        }
+        let mut room = MAX_LISTED;
+        let dflt = Tag::new(b"dflt");
+        let before = std::mem::take(&mut features.feature_records);
+        let mut keys: BTreeMap<Key, Registered> = BTreeMap::new();
+        for record in &scripts.script_records {
+            let script = &record.script;
+            let default = script.default_lang_sys.as_ref().map(|system| (dflt, system)).into_iter();
+            for (language, system) in default.chain(script.lang_sys_records.iter().map(|r| (r.lang_sys_tag, &*r.lang_sys))) {
+                let required = Some(system.required_feature_index).filter(|i| *i != NO_FEATURE);
+                for (index, required) in required.map(|i| (i, true)).into_iter().chain(system.feature_indices.iter().map(|i| (*i, false))) {
+                    let Some(feature) = before.get(usize::from(index)) else { continue };
+                    let found = Registered { lookups: feature.feature.lookup_list_indices.clone(), required, from: vec![index], added: false };
+                    match keys.entry((feature.feature_tag, language, record.script_tag)) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(found);
+                        }
+                        Entry::Occupied(mut entry) => entry.get_mut().add(&found, &mut room)?,
+                    }
+                }
+            }
+        }
+        let stand_in_tags: BTreeSet<Tag> = self.languages.keys().chain(&self.bases).copied().collect();
+        let (stand_ins, mut keys): (BTreeMap<Key, Registered>, BTreeMap<Key, Registered>) =
+            keys.into_iter().partition(|((_, language, _), _)| stand_in_tags.contains(language));
+        for ((feature, tag, script), found) in &stand_ins {
+            for language in self.languages.get(tag).into_iter().flatten() {
+                keys.entry((*feature, *language, *script)).or_default().add(found, &mut room)?;
+            }
+        }
+        // Each once, though the language may be named again and again.
+        for (feature, script, stand_in, language) in self.inherit.iter().collect::<BTreeSet<_>>() {
+            if let Some(base) = stand_ins.get(&(*feature, *stand_in, *script)) {
+                keys.entry((*feature, *language, *script)).or_default().add(base, &mut room)?;
+            }
+        }
+        keys.values_mut().for_each(Registered::settle);
+
+        // A record for each feature and list of lookups, numbered as the keys come to them.
+        let mut numbers: HashMap<(Tag, Vec<u16>), u16> = HashMap::new();
+        let mut made_from: Vec<BTreeSet<u16>> = Vec::new();
+        let mut systems: BTreeMap<Tag, BTreeMap<Tag, LangSys>> = BTreeMap::new();
+        for ((tag, language, script), found) in keys {
+            let number = match numbers.get(&(tag, found.lookups.clone())).copied() {
+                Some(number) => number,
+                None => {
+                    let number = u16::try_from(features.feature_records.len()).ok().filter(|n| *n != NO_FEATURE);
+                    let number = number.ok_or("its language systems have more than 65,535 features")?;
+                    let mut feature = Feature::new(None, found.lookups.clone());
+                    if let Some(old) = found.from.first().and_then(|i| before.get(usize::from(*i))) {
+                        feature.feature_params = old.feature.feature_params.clone();
+                    }
+                    features.feature_records.push(FeatureRecord::new(tag, feature));
+                    made_from.push(BTreeSet::new());
+                    numbers.insert((tag, found.lookups), number);
+                    number
+                }
+            };
+            if let Some(from) = made_from.get_mut(usize::from(number)) {
+                from.extend(&found.from);
+            }
+            let system: &mut LangSys = systems.entry(script).or_default().entry(language).or_default();
+            if found.required {
+                system.required_feature_index = number;
+            } else {
+                system.feature_indices.push(number);
+            }
+        }
+        scripts.script_records = systems
+            .into_iter()
+            .map(|(tag, languages)| {
+                let mut script = Script::default();
+                for (language, system) in languages {
+                    if language == dflt {
+                        script.default_lang_sys.set(system);
+                    } else {
+                        script.lang_sys_records.push(LangSysRecord::new(language, system));
+                    }
+                }
+                ScriptRecord::new(tag, script)
+            })
+            .collect();
+
+        for record in variations.into_iter().flat_map(|v| &mut v.feature_variation_records) {
+            let Some(table) = record.feature_table_substitution.as_mut() else { continue };
+            let varied: HashMap<u16, Vec<u16>> =
+                table.substitutions.iter().map(|s| (s.feature_index, s.alternate_feature.lookup_list_indices.clone())).collect();
+            let lookups = |old: &u16| varied.get(old).or_else(|| before.get(usize::from(*old)).map(|r| &r.feature.lookup_list_indices));
+            table.substitutions = (0u16..)
+                .zip(&made_from)
+                .filter(|(_, from)| from.iter().any(|old| varied.contains_key(old)))
+                .map(|(number, from)| {
+                    FeatureTableSubstitutionRecord::new(number, Feature::new(None, union(from.iter().filter_map(lookups).flatten())))
+                })
+                .collect();
+        }
+        Ok(())
+    }
+
+    /// Makes extension lookups of the lookups with `useExtension` and of the in-line lookups they
+    /// call. `recorded` is what fea-rs says of the lookups it built from the code.
+    pub(crate) fn extend(&self, c: &mut Compilation, recorded: &[Raw]) {
+        let mut entries: Vec<&Raw> = recorded.iter().collect();
+        entries.sort_by_key(|e| (e.gpos, e.index));
+        // The in-line lookups of a contextual lookup follow it, at its place and without a name.
+        let mut around: Option<&Raw> = None;
+        for entry in entries {
+            around = match &entry.name {
+                Some(name) => self.extensions.contains(name).then_some(entry),
+                None => around.filter(|named| named.gpos == entry.gpos && named.place == entry.place),
+            };
+            if around.is_none() {
+                continue;
+            }
+            if entry.gpos {
+                if let Some(lookup) = c.gpos.as_mut().and_then(|t| t.lookup_list.lookups.get_mut(entry.index)) {
+                    let inner = std::mem::take(&mut **lookup);
+                    lookup.set(gpos_extension(inner));
+                }
+            } else if let Some(lookup) = c.gsub.as_mut().and_then(|t| t.lookup_list.lookups.get_mut(entry.index)) {
+                let inner = std::mem::take(&mut **lookup);
+                lookup.set(gsub_extension(inner));
+            }
+        }
+    }
+
+    /// Whether [`Self::extend`] has something to do.
+    pub(crate) fn extends(&self) -> bool {
+        !self.extensions.is_empty()
+    }
+
+    /// The name of the lookup block a lookup is from, by the name fea-rs knows it under.
+    pub(crate) fn lookup_name<'a>(&'a self, name: &'a str) -> &'a str {
+        self.parts.get(name).map_or(name, String::as_str)
+    }
+
+    /// Reads what fea-rs recorded of the lookups, when [`Self::extend`] needs it.
+    pub(crate) fn recorded(&self, c: &Compilation, files: &Loaded) -> Option<Vec<Raw>> {
+        if self.extends() { crate::debug::recorded(c, files) } else { Some(Vec::new()) }
+    }
+}
+
+/// Turns a one-to-many lookup that stands for alternates into one of alternates.
+fn alternates(lookup: &mut SubstitutionLookup) -> Result<(), String> {
+    let SubstitutionLookup::Multiple(multiple) = lookup else { return Ok(()) };
+    // `by .notdef .notdef …`, which nobody writes.
+    let stands_in = |glyphs: &[GlyphId16]| matches!(glyphs, [a, b, _, ..] if *a == GlyphId16::NOTDEF && *b == GlyphId16::NOTDEF);
+    let sequences = || multiple.subtables.iter().flat_map(|t| &t.sequences).map(|s| s.substitute_glyph_ids.as_slice());
+    if !sequences().any(stands_in) {
+        return Ok(());
+    }
+    if !sequences().all(stands_in) {
+        return Err("a contextual lookup has in-line rules with alternates (`from`) and in-line rules that make one glyph several; \
+            put them into two lookups"
+            .into());
+    }
+    let subtables = multiple.subtables.iter().map(|table| {
+        let MultipleSubstFormat1 { coverage, sequences } = &**table;
+        let sets = sequences.iter().map(|s| AlternateSet::new(s.substitute_glyph_ids.iter().skip(2).copied().collect())).collect();
+        AlternateSubstFormat1::new((**coverage).clone(), sets)
+    });
+    let mut out = Lookup::new(multiple.lookup_flag, subtables.collect());
+    out.mark_filtering_set = multiple.mark_filtering_set;
+    *lookup = SubstitutionLookup::Alternate(out);
+    Ok(())
+}
+
+/// `lookup` with each subtable made something else.
+fn rewrap<T, U: Default>(lookup: Lookup<T>, make: impl Fn(T) -> U) -> Lookup<U> {
+    let mut out = Lookup::new(lookup.lookup_flag, lookup.subtables.into_iter().map(|t| make(t.into_inner())).collect());
+    out.mark_filtering_set = lookup.mark_filtering_set;
+    out
+}
+
+fn gsub_extension(lookup: SubstitutionLookup) -> SubstitutionLookup {
+    use gsub::{ExtensionSubstFormat1 as Extension, ExtensionSubtable as Subtable};
+    SubstitutionLookup::Extension(match lookup {
+        SubstitutionLookup::Single(l) => rewrap(l, |t| Subtable::Single(Extension::new(1, t))),
+        SubstitutionLookup::Multiple(l) => rewrap(l, |t| Subtable::Multiple(Extension::new(2, t))),
+        SubstitutionLookup::Alternate(l) => rewrap(l, |t| Subtable::Alternate(Extension::new(3, t))),
+        SubstitutionLookup::Ligature(l) => rewrap(l, |t| Subtable::Ligature(Extension::new(4, t))),
+        SubstitutionLookup::Contextual(l) => rewrap(l, |t| Subtable::Contextual(Extension::new(5, t))),
+        SubstitutionLookup::ChainContextual(l) => rewrap(l, |t| Subtable::ChainContextual(Extension::new(6, t))),
+        SubstitutionLookup::Reverse(l) => rewrap(l, |t| Subtable::Reverse(Extension::new(8, t))),
+        SubstitutionLookup::Extension(l) => l,
+    })
+}
+
+fn gpos_extension(lookup: PositionLookup) -> PositionLookup {
+    use gpos::{ExtensionPosFormat1 as Extension, ExtensionSubtable as Subtable};
+    PositionLookup::Extension(match lookup {
+        PositionLookup::Single(l) => rewrap(l, |t| Subtable::Single(Extension::new(1, t))),
+        PositionLookup::Pair(l) => rewrap(l, |t| Subtable::Pair(Extension::new(2, t))),
+        PositionLookup::Cursive(l) => rewrap(l, |t| Subtable::Cursive(Extension::new(3, t))),
+        PositionLookup::MarkToBase(l) => rewrap(l, |t| Subtable::MarkToBase(Extension::new(4, t))),
+        PositionLookup::MarkToLig(l) => rewrap(l, |t| Subtable::MarkToLig(Extension::new(5, t))),
+        PositionLookup::MarkToMark(l) => rewrap(l, |t| Subtable::MarkToMark(Extension::new(6, t))),
+        PositionLookup::Contextual(l) => rewrap(l, |t| Subtable::Contextual(Extension::new(7, t))),
+        PositionLookup::ChainContextual(l) => rewrap(l, |t| Subtable::ChainContextual(Extension::new(8, t))),
+        PositionLookup::Extension(l) => l,
+    })
+}

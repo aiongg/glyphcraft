@@ -578,6 +578,54 @@ fn a_designspace_saves_its_ufos_and_comes_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A copied master shares its original's UFO until one of them changes; the UFO the save then gives
+/// it is watched like the others, also after a save that failed halfway.
+#[test]
+fn a_ufo_of_its_own_for_a_master_that_shared_one_is_not_saved_over() {
+    let dir = temp("own-ufo");
+    let single = dir.join("Duo.glyphs");
+    std::fs::write(&single, two_masters()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    let ds = dir.join("Duo.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    let copied = run(&mut s, "font.master.duplicate", json!({ "masters": ["m02"] }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["B"], "value": 555, "layer": copied["masters"][0]["id"] }));
+    let own = dir.join("TestSans-Bold-2.ufo");
+    assert!(!own.exists());
+    let refused = |s: &mut Session, why: &str| {
+        let before = tree(&dir);
+        let e = s.execute("file.save", &json!({})).unwrap_err().to_string();
+        assert!(e.contains("changed on disk"), "{why}: {e}");
+        assert_eq!(tree(&dir), before, "{why}");
+    };
+
+    // The copy's UFO is written before the save fails at Regular's.
+    let (regular, aside) = (dir.join("TestSans-Regular.ufo"), dir.join("aside"));
+    std::fs::rename(&regular, &aside).unwrap();
+    std::fs::write(&regular, "a file").unwrap();
+    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+    std::fs::remove_file(&regular).unwrap();
+    std::fs::rename(&aside, &regular).unwrap();
+    assert!(own.join("glyphs/B_.glif").is_file());
+    refused(&mut s, "after a save that failed halfway");
+    run(&mut s, "file.save", json!({ "force": true }));
+    assert_eq!(run(&mut s, "file.save", json!({}))["filesWritten"], 0);
+
+    let info = own.join("fontinfo.plist");
+    let mut changed = std::fs::read(&info).unwrap();
+    changed.extend_from_slice(b"<!-- changed elsewhere -->\n");
+    std::fs::write(&info, &changed).unwrap();
+    refused(&mut s, "changed by another program");
+    std::fs::remove_dir_all(&own).unwrap();
+    refused(&mut s, "deleted by another program");
+    run(&mut s, "file.save", json!({ "force": true }));
+    assert!(info.is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
 #[test]
 fn a_save_into_another_layer_counts_glyphs() {
@@ -648,6 +696,14 @@ fn a_ufo_export_does_not_replace_the_documents_own_ufos() {
         assert!(e.contains("own file"), "{e}");
         assert_eq!(tree(&dir), before);
     }
+    // A change another program makes in one of them is not saved over.
+    let info = dir.join("TestSans-Bold.ufo/fontinfo.plist");
+    let mut changed = std::fs::read(&info).unwrap();
+    changed.extend_from_slice(b"<!-- changed elsewhere -->\n");
+    std::fs::write(&info, &changed).unwrap();
+    let e = s.execute("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("changed on disk"), "{e}");
+    assert_eq!(std::fs::read(&info).unwrap(), changed);
     // One that cannot be written stops the export before the first is.
     let other = dir.join("other");
     std::fs::create_dir_all(&other).unwrap();
@@ -1035,13 +1091,22 @@ fn a_newer_native_file_opens_view_only_and_is_never_written_over() {
     assert!(s.execute("file.saveAs", &json!({ "path": path, "force": true })).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
-    // Recovered work on it stays view-only.
+    // Recovered work on it stays view-only, whether this build or the newer one left the copy.
     let copy = dir.join("copy.glyphcraft");
-    std::fs::write(&copy, &bytes).unwrap();
+    let own = String::from_utf8(bytes.clone()).unwrap().replacen("\"version\": 99", "\"version\": 3", 1).into_bytes();
+    for left in [&own, &bytes] {
+        std::fs::write(&copy, left).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.openRecovered", json!({ "path": copy, "original": path }));
+        assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    // A copy the newer build left of work that had no file is view-only too.
     let mut s = Session::new();
-    run(&mut s, "file.openRecovered", json!({ "path": copy, "original": path }));
-    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let r = run(&mut s, "file.openRecovered", json!({ "path": copy }));
+    assert!(r["warnings"][0].as_str().unwrap().contains("version 99"), "{r}");
+    let e = s.execute("file.saveAs", &json!({ "path": dir.join("kept.glyphcraft") })).unwrap_err().to_string();
+    assert!(e.contains("dropNewer"), "{e}");
 
     // A known key of another shape keeps the refusal.
     let changed = String::from_utf8(bytes).unwrap().replacen("\"units_per_em\": 1000", "\"units_per_em\": {\"x\": 1000}", 1);

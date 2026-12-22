@@ -50,7 +50,8 @@ fn current_and_old_ids_select_the_checks() {
         assert_eq!(selected(json!({"checks": [id]})), [VERSION], "{id}");
     }
     // A part of an id selects every id that holds it, as the reference does.
-    let both = selected(json!({"checks": ["family/vertical_metrics"]}));
+    // The super-family check is in the strict profile, and a selection narrows the profile.
+    let both = selected(json!({"checks": ["family/vertical_metrics"], "profile": "strict"}));
     assert!(both.contains(&"check.family.verticalMetrics".to_string()));
     assert!(both.contains(&"check.family.superfamilyVerticalMetrics".to_string()));
     // Our own ids keep their exact meaning.

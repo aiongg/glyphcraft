@@ -362,7 +362,7 @@ fn check_fix_takes_font_files_and_judges_what_is_left() {
 fn set_gives_project_values() {
     let dir = scratch("values");
     let (_, ttf) = fixtures(&dir);
-    let fs_type = ["check", ttf.as_str(), "--check", "check.tables.fsType", "--fail-on", "warn"];
+    let fs_type = ["check", ttf.as_str(), "--profile", "strict", "--check", "check.tables.fsType", "--fail-on", "warn"];
     let (code, stdout, stderr) = cli(&fs_type);
     assert_eq!(code, 0, "skipped while the value is unset: {stdout} {stderr}");
     // 2 is "restricted licence", which no export of ours sets.
@@ -402,7 +402,7 @@ fn check_interpolation_takes_master_files_in_order() {
     let light = master_ufo(&dir, "Light", 1000, Some(square(100.0)));
     let middle = master_ufo(&dir, "Middle", 1000, Some(backwards));
     let bold = master_ufo(&dir, "Bold", 1000, Some(square(200.0)));
-    let (_, stdout, stderr) = cli(&["check", "interpolation", &light, &middle, &bold, "-g", "A", "--json"]);
+    let (_, stdout, stderr) = cli(&["check", "interpolation", &light, &middle, &bold, "--glyphs", "A", "--json"]);
     let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
     let results = doc["results"].as_array().unwrap();
     assert!(results.iter().any(|r| r.to_string().contains("Middle")), "{doc}");
@@ -416,7 +416,8 @@ fn check_interpolation_takes_master_files_in_order() {
     let without = master_ufo(&dir, "Sparse", 1000, None);
     let (_, stdout, _) = cli(&["check", "interpolation", &light, &without, "--json"]);
     assert!(stdout.contains("check.variations.glyphMissingInMaster"), "{stdout}");
-    let (_, stdout, _) = cli(&["check", "interpolation", &light, &middle, &bold, "-g", "A", "--master", "Light", "--master", "Middle", "--json"]);
+    let (_, stdout, _) =
+        cli(&["check", "interpolation", &light, &middle, &bold, "--glyphs", "A", "--master", "Light", "--master", "Middle", "--json"]);
     let doc: Value = serde_json::from_str(&stdout).unwrap();
     let results = doc["results"].as_array().unwrap();
     assert!(!results.is_empty() && results.iter().all(|r| !r.to_string().contains("Bold")), "{stdout}");
@@ -445,11 +446,11 @@ fn check_interpolation_takes_compiled_masters() {
     // A report is never written over a master.
     let before = std::fs::read(&fonts[0]).unwrap();
     for option in ["-o", "--pdf", "--html"] {
-        let (code, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "-g", "A", option, &fonts[0]]);
+        let (code, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "--glyphs", "A", option, &fonts[0]]);
         assert!(code == 2 || code == 4, "{option}: {code} {stdout} {stderr}");
         assert_eq!(std::fs::read(&fonts[0]).unwrap(), before, "{option}");
     }
-    let (_, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "-g", "A", "--json"]);
+    let (_, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "--glyphs", "A", "--json"]);
     let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
     assert!(doc["results"].as_array().unwrap().iter().any(|r| r["check"] == "check.variations.nodeCount"), "{stdout}");
     std::fs::remove_dir_all(&dir).unwrap();

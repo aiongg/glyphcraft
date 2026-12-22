@@ -122,6 +122,8 @@ struct Custom {
     records: Vec<Record>,
     /// Own names, then alternative names that no own name shadows.
     by_name: HashMap<String, usize>,
+    /// Dots in the name of `by_name` that has the most.
+    name_dots: usize,
     by_code_point: HashMap<u32, usize>,
     /// The first record with each legacy code point.
     by_legacy: HashMap<u32, usize>,
@@ -179,6 +181,7 @@ impl GlyphData {
                 custom.by_legacy.entry(cp).or_insert(i);
             }
         }
+        custom.name_dots = custom.by_name.keys().map(|n| crate::names::dots(n)).max().unwrap_or(0);
         let mut order: Vec<usize> = (0..custom.records.len()).collect();
         order.sort_by_key(|i| rank.get(*i).map(|(l, p)| (std::cmp::Reverse(*l), *p)));
         for i in order {
@@ -452,8 +455,11 @@ impl GlyphData {
     /// is everything before the first dot, unless the name has several dots and a longer prefix
     /// ending at the second, third… dot is a known name.
     pub fn split_suffix<'n>(&self, name: &'n str) -> (&'n str, Option<&'n str>) {
-        if name.len() <= MAX_NAME_BYTES && name.bytes().filter(|b| *b == b'.').count() > 1 {
-            for (idx, _) in name.match_indices('.').skip(1) {
+        if name.len() <= MAX_NAME_BYTES && crate::names::dots(name) > 1 {
+            // A base with more dots than any known name is no known name: a long run of suffixes is
+            // not looked up piece by piece.
+            let most = self.tables.name_dots().max(self.custom.name_dots);
+            for (idx, _) in name.match_indices('.').skip(1).take(most) {
                 if let (Some(base), Some(suffix)) = (name.get(..idx), name.get(idx + 1..))
                     && self.contains_name(base)
                 {

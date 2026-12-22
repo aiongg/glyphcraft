@@ -301,8 +301,11 @@ const OS2_V2: &[Os2Field] = &[
 
 fn os2(element: &Element) -> Result<Vec<u8>> {
     let mut f = fields(element);
-    if let Some(e) = f.get("usMaxContex").copied() {
-        f.insert("usMaxContext", e);
+    // The misspelled names of older dumps, which fontTools still reads.
+    for (old, name) in [("usMaxContex", "usMaxContext"), ("fsFirstCharIndex", "usFirstCharIndex"), ("fsLastCharIndex", "usLastCharIndex")] {
+        if let Some(e) = f.get(old).copied() {
+            f.insert(name, e);
+        }
     }
     let version = field_int(&f, "OS/2", "version")?;
     let mut list: Vec<&Os2Field> = OS2_V0.iter().collect();

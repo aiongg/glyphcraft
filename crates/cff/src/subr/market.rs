@@ -61,6 +61,9 @@ pub(super) struct Cand {
     /// The nearest candidate above it in the tree of repeats, and the nearest live one.
     pub parent: u32,
     pub up: u32,
+    /// For a live candidate, the tokens of the shortest one the dynamic programming looks at
+    /// when it starts here: [`MAX_CANDIDATES_PER_POSITION`] live ones up the tree, or the topmost.
+    pub shortest: u32,
     /// Tokens before its first stack-clearing operator (at most its length).
     pub first_clear: u32,
     /// Index in its INDEX, once placed, and the bias of that INDEX.
@@ -85,6 +88,7 @@ impl Cand {
             enc: (0, 0),
             parent: NONE,
             up: NONE,
+            shortest: 0,
             first_clear: 0,
             position: 0,
             call_bias: 0,
@@ -167,6 +171,7 @@ impl Market<'_> {
         self.enc(c).iter().map(|e| e.1).collect()
     }
 
+    /// Links every candidate to the nearest live one above it, after candidates were dropped.
     fn refresh_up(&mut self) {
         for k in 0..self.order.len() {
             let c = self.order.get(k).copied().unwrap_or(NONE);
@@ -180,6 +185,18 @@ impl Market<'_> {
             };
             if let Some(x) = self.cands.get_mut(c as usize) {
                 x.up = up;
+            }
+        }
+        // At most as many steps for a candidate as encoding one of its tokens takes.
+        for c in 0..self.cands.len() {
+            let Some(mut at) = self.cands.get(c).filter(|x| x.alive) else { continue };
+            for _ in 1..MAX_CANDIDATES_PER_POSITION {
+                let Some(above) = self.cand(at.up) else { break };
+                at = above;
+            }
+            let shortest = at.len;
+            if let Some(x) = self.cands.get_mut(c) {
+                x.shortest = shortest;
             }
         }
     }
@@ -202,6 +219,11 @@ impl Market<'_> {
             // The call pushes the subroutine number.
             if usize::from(depth) < max_stack {
                 let mut c = self.first(self.deep.get(at).copied().unwrap_or(NONE));
+                // In a long run of one repeated segment nearly every position has only candidates
+                // that reach past the end of the sequence.
+                if self.cand(c).is_some_and(|x| x.shortest as usize > len - j) {
+                    c = NONE;
+                }
                 let mut seen = 0usize;
                 while seen < MAX_CANDIDATES_PER_POSITION {
                     let Some(cand) = self.cand(c) else { break };

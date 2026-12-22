@@ -251,17 +251,19 @@ fn the_copied_pre_filter_text_is_what_export_reads() {
     run(&mut s, "path.transformations.copyPreFilterParameter", settings.clone());
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 
-    // What the Transformations command makes of the settings, on a copy.
+    // What the Transformations command makes of the copied text, on a copy. The dialog's own settings scale
+    // about half the advance; a string scales about x = 0, as the export does (`filter.customParameter.transformations`).
     let mut direct = Session::with_document();
     run(&mut direct, "path.addPath", json!({"glyph": "A", "nodes": rect(100.0, 0.0, 500.0, 700.0)}));
-    let mut p = settings.clone();
-    p["glyphs"] = json!(["A"]);
-    run(&mut direct, "path.transformations", p);
+    run(&mut direct, "path.transformations", json!({"glyphs": ["A"], "string": text}));
     let xs: Vec<f64> = match &direct.font().unwrap().glyph("A").unwrap().layers[0].shapes[0] {
         glyphcraft_engine::model::Shape::Path(p) => p.nodes.iter().map(|n| n.x).collect(),
         other => panic!("{other:?}"),
     };
     let (lo, hi) = (xs.iter().cloned().fold(f64::MAX, f64::min), xs.iter().cloned().fold(f64::MIN, f64::max));
+    // Slanted by 10°, scaled to 80 %, then moved by 30.
+    let right = (500.0 + 700.0 * 10f64.to_radians().tan()) * 0.8 + 30.0;
+    assert!((lo - 110.0).abs() < 1e-6 && (hi - right).abs() < 1e-6, "{lo}..{hi}");
 
     // What the export reads from the PreFilter parameter holding the copied text.
     s.edit("parameter", |font| {

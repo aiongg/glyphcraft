@@ -332,7 +332,7 @@ pub fn split_layer_glyphs(
                 whole_palette_layer.map(|slot| slot.braces.iter().map(|b| plain_copy(b, &b.id, &b.master)).collect()).unwrap_or_default();
             glyph.layers = layers.iter().cloned().chain(braces).collect();
             out.glyphs.push(glyph);
-            let compatible = GlyphSources::of(&out, designspace, &name).is_ok_and(|s| glyphcraft_interp::compat::check_glyph(&out, &s, &scope).ok);
+            let compatible = GlyphSources::of(&out, designspace, &name).is_ok_and(|s| glyphcraft_interp::compat::check_outlines(&out, &s, &scope).ok);
             if !compatible {
                 warnings.push(format!(
                     "glyph `{}`: its colour layer glyph `{name}` is not compatible between the masters, so its outline does not vary",
