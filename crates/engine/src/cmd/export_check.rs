@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use glyphcraft_compile::CompileError;
 use glyphcraft_features::params::apply_instance_params;
-use glyphcraft_features::{EntryDiagnostic, EntryKind, MasterValues};
+use glyphcraft_features::{EntryDiagnostic, EntryKind};
 use glyphcraft_interp::{InterpError, Mismatch};
 use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Features, Font, Target};
@@ -387,7 +387,7 @@ impl Subject<'_> {
         let Ok(master) = font.default_master() else { return };
         let raw = json!({});
         let Ok(p) = Params::new("file.exportCheck", &raw) else { return };
-        let Ok(values) = MasterValues::new(font, &self.data, &master.id) else { return };
+        let Ok(values) = glyphcraft_compile::token_values(font, &self.data, &master.id) else { return };
         let cx = CheckContext { glyph_data: self.data.clone(), include_dir: self.path.and_then(super::shared::source_feature_dir) };
         if let Ok(list) = compile_entries(font, &font.features, &master.id, &cx, &values, &p) {
             features(found, font, None, &list);

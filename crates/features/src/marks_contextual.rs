@@ -57,12 +57,12 @@ use write_fonts::types::{GlyphId16, Tag};
 
 use super::sources::{AnchorRef, MarkSources};
 use super::{
-    ABVM, AnchorKind, BLWM, Budget, MARK, MAX_LIGATURE_COMPONENTS, MKMK, MarkLookup, MarkRequest, MarkRules, MarkTags, NAMED_IN_WARNING, Point16,
-    gdef, generate_marks, is_below_mark, listed, read_anchors, split_abvm, tag_of,
+    ABVM, AnchorKind, BLWM, Budget, MARK, MAX_LIGATURE_COMPONENTS, MKMK, MarkInput, MarkLookup, MarkRequest, MarkRules, MarkTags, NAMED_IN_WARNING,
+    Point16, gdef, generate_marks, is_below_mark, listed, read_anchors, split_abvm, tag_of,
 };
 use crate::properties::{DFLT_LANG, DFLT_SCRIPT};
 use crate::source_map::EntryKind;
-use crate::target::MasterValues;
+use crate::target::{AnchorMap, MasterValues};
 use crate::var_layout::VarLayout;
 use crate::{FeatureError, MAX_ENTRY_BYTES, TargetValues};
 
@@ -187,7 +187,15 @@ pub fn for_master(
     }
     let mut requests = vec![*marks];
     requests.extend(variable.iter().flat_map(|v| v.others.iter().copied()));
-    let values: Vec<Option<MasterValues>> = requests.iter().map(|r| data.and_then(|data| MasterValues::new(font, data, r.master).ok())).collect();
+    // Tokens in the contexts read the anchors the mark writer attaches with.
+    let values: Vec<Option<MasterValues>> = requests
+        .iter()
+        .map(|r| {
+            let values = MasterValues::new(font, data?, r.master).ok()?;
+            let input = r.input;
+            Some(values.with_anchors(Box::new(move |master: &str| anchors_by_source(input, master, glyphs))))
+        })
+        .collect();
     let reqs: Vec<ContextualRequest> = requests
         .iter()
         .zip(&values)
@@ -210,6 +218,21 @@ pub fn for_master(
             None
         }
     }
+}
+
+/// The anchors `input` holds for `master`, by source glyph name; `glyphs` pairs each compiled
+/// name with its source name.
+fn anchors_by_source(input: &MarkInput, master: &str, glyphs: &[(&str, &str)]) -> AnchorMap {
+    let sources: HashMap<&str, &str> = glyphs.iter().copied().collect();
+    input
+        .glyphs
+        .iter()
+        .filter_map(|g| {
+            let at = g.anchors.iter().find(|a| a.master == master)?;
+            let source = sources.get(g.name.as_str()).copied().unwrap_or(g.name.as_str());
+            Some((source.to_string(), at.anchors.iter().map(|a| (a.name.clone(), a.x, a.y)).collect()))
+        })
+        .collect()
 }
 
 /// The contextual code of a variable font: `reqs` holds one request per master of `layout`, in

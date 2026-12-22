@@ -652,6 +652,26 @@ impl Expr {
         false
     }
 
+    /// Whether a test of the expression reads the shown layer's anchors (`Env::with_anchors`).
+    pub fn reads_anchors(&self) -> bool {
+        let mut stack = vec![self];
+        while let Some(e) = stack.pop() {
+            match e {
+                Expr::All(v) | Expr::Any(v) => stack.extend(v.iter()),
+                Expr::Not(inner) => stack.push(inner),
+                Expr::Test(t) => {
+                    if matches!(
+                        t.attr,
+                        Attr::Layer(LayerAttr::HasAnchors | LayerAttr::CountOfAnchors | LayerAttr::AnchorX(_) | LayerAttr::AnchorY(_))
+                    ) {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// The class names `name in class(…)` tests read, each once, in the order they appear.
     pub fn classes(&self) -> Vec<&str> {
         let mut out: Vec<&str> = Vec::new();
@@ -950,6 +970,13 @@ impl Test {
             Attr::CountOfPartsSettings => count(g.info.parts.len()),
             Attr::Layer(la) => {
                 let layer = env.shown_layer(g);
+                // The anchors the caller passed for a glyph that has a layer here.
+                let passed = layer.and_then(|_| env.anchors_of(&g.name));
+                let anchor = |n: &str| match passed {
+                    Some(list) => list.iter().find(|(name, ..)| name == n).map(|&(_, x, y)| (x, y)),
+                    None => layer.and_then(|l| l.anchors.iter().find(|a| a.name == n)).map(|a| (a.x, a.y)),
+                };
+                let anchor_count = passed.map_or_else(|| layer.map_or(0, |l| l.anchors.len()), <[_]>::len);
                 let bound = |i: usize| Val::Num(s.bounds(env).and_then(|b| b.get(i).copied()));
                 match la {
                     L::ColorIndex => Val::Num(layer.and_then(|l| colour(l.info.color))),
@@ -960,21 +987,21 @@ impl Test {
                     L::HasHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, None))),
                     L::HasPostScriptHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, Some(HintFamily::PostScript)))),
                     L::HasTrueTypeHints => Val::Bool(layer.is_some_and(|l| hints::layer_has(l, Some(HintFamily::TrueType)))),
-                    L::HasAnchors => Val::Bool(layer.is_some_and(|l| !l.anchors.is_empty())),
+                    L::HasAnchors => Val::Bool(anchor_count > 0),
                     L::HasComponent(n) => {
                         Val::Bool(layer.is_some_and(|l| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if &c.glyph == n))))
                     }
                     L::CountOfPaths => count(layer.map_or(0, paths)),
                     L::CountOfComponents => count(layer.map_or(0, components)),
-                    L::CountOfAnchors => count(layer.map_or(0, |l| l.anchors.len())),
+                    L::CountOfAnchors => count(anchor_count),
                     L::Width => Val::Num(layer.map(|l| l.width)),
                     L::MinX | L::Lsb => bound(0),
                     L::MinY => bound(1),
                     L::MaxX => bound(2),
                     L::MaxY => bound(3),
                     L::Rsb => Val::Num(layer.zip(s.bounds(env)).map(|(l, [_, _, max_x, _])| l.width - max_x)),
-                    L::AnchorX(n) => Val::Num(layer.and_then(|l| l.anchors.iter().find(|a| &a.name == n)).map(|a| a.x)),
-                    L::AnchorY(n) => Val::Num(layer.and_then(|l| l.anchors.iter().find(|a| &a.name == n)).map(|a| a.y)),
+                    L::AnchorX(n) => Val::Num(anchor(n).map(|(x, _)| x)),
+                    L::AnchorY(n) => Val::Num(anchor(n).map(|(_, y)| y)),
                 }
             }
         }
