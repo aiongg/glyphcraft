@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Close",
             ["File"],
             Some("Cmd+W"),
-            "{discard?: bool} close the active document; a document with unsaved changes needs discard: true, unless the user setting user.useVersions is on and the document has a file: closing then saves it first (file.save, which keeps the file's earlier content as a version) and a failed save keeps the document open → {closed: title}",
+            "{discard?: bool | [document id]} close the active document; a document with unsaved changes needs discard: true, or a discard list that names its id (the documents app.closePlan asked about and the person gave up), unless the user setting user.useVersions is on and the document has a file: closing then saves it first (file.save, which keeps the file's earlier content as a version) and a failed save keeps the document open → {closed: title}",
             has_doc,
             close
         ),
@@ -678,11 +678,17 @@ fn saves_on_close(s: &Session) -> bool {
 
 fn close(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.close", p)?;
-    let (modified, name) = {
+    let (modified, name, id) = {
         let doc = s.doc()?;
-        (doc.modified(), doc.title.clone())
+        (doc.modified(), doc.title.clone(), doc.id)
     };
-    if modified && !p.bool_or("discard", false)? {
+    let discard = match p.get("discard") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Array(ids)) => ids.iter().any(|v| v.as_u64() == Some(id)),
+        Some(_) => return Err(p.bad("`discard` is true, false or a list of document ids")),
+    };
+    if modified && !discard {
         // With Use Versions on, closing a document that has a file saves it.
         if !saves_on_close(s) {
             return Err(p.bad(format!("`{name}` has unsaved changes: save it first, or pass discard: true")));
