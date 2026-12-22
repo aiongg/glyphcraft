@@ -268,6 +268,7 @@ pub(crate) fn plan(
     params: &Params,
     glyphs: Vec<ResolvedGlyph>,
     options: &CidOptions,
+    project: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<ResolvedGlyph>, Option<CidPlan>), CompileError> {
     let stored = CidFont::read(font).map_err(|e| cid_error(format!("the CID-keyed data of the font cannot be read: {e}")))?;
@@ -305,7 +306,12 @@ pub(crate) fn plan(
                 CidFont { ros: ros.clone(), font_name: None, cids, subfonts: Vec::new() }
             }
             None => {
-                if !options.is_empty() {
+                // A project compile gives the ids to its Mac Roman subtable (`makeotf::finish`).
+                let mut unused = options.clone();
+                if project {
+                    (unused.mac_script, unused.mac_language) = (None, None);
+                }
+                if !unused.is_empty() {
                     warnings.push("the font is not CID-keyed, so the CMap files and Macintosh cmap ids are not used".into());
                 }
                 return Ok((glyphs, None));

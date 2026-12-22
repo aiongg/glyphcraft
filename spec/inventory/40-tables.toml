@@ -1076,7 +1076,7 @@ notes = "Observed by compiling with makeotf 5.0.1 a UFO holding all 4,281 Adobe 
 id = "compile.cmapSubtables"
 area = "compile"
 milestone = "M2"
-summary = "Default cmap: a format 4 subtable for BMP characters referenced by both the Unicode (0,3) and Windows (3,1) records, plus a format 12 subtable referenced by (0,4) and (3,10) only if any character is above U+FFFF; records are ordered by platform then encoding. makeotf additionally writes a Macintosh platform subtable chosen by script heuristics (-cs/-cl override)."
+summary = "Default cmap: a format 4 subtable for BMP characters referenced by both the Unicode (0,3) and Windows (3,1) records, plus a format 12 subtable referenced by (0,4) and (3,10) only if any character is above U+FFFF; records are ordered by platform then encoding. makeotf additionally writes a Macintosh platform subtable chosen by script heuristics (-cs/-cl override). A project compile of a name-keyed font writes a Mac Roman one, format 0 or 6, with script and language 0 unless -cs/-cl or the project's files give others; an ordinary compile writes none."
 ref = "write-fonts src/tables/cmap.rs (Cmap::from_mappings); AFDKO hotconv/map.cpp, docs/MakeOTFUserGuide.md"
 status = "docs"
 
@@ -1110,7 +1110,7 @@ guesses = ["The stub keeps a format 14 subtable of Unicode Variation Sequences, 
 id = "compile.postVersion"
 area = "compile"
 milestone = "M2"
-summary = "Glyph names: fontc and fontmake write post 2.0 with names for TrueType fonts; fontmake (ufo2ft) and makeotf write 3.0 (no names) for CFF because CFF stores them; buildcff2vf writes 3.0 for CFF2 unless -k asks for format 2 names. Our defaults: 2.0 for TrueType and CFF2, 3.0 for CFF (the names go into the CFF charset). maxp is version 0.5 (glyph count only) in a CFF font. Post Table Type chooses the version of one font (a CFF font with 2 then holds the names twice), before it postFormat for TrueType outlines; Remove post names for webfonts writes 3.0 in WOFF and WOFF2 files, Webfont Only in every file."
+summary = "Glyph names: fontc and fontmake write post 2.0 with names for TrueType fonts; fontmake (ufo2ft) and makeotf write 3.0 (no names) for CFF because CFF stores them; buildcff2vf writes 3.0 for CFF2 unless -k asks for format 2 names. Our defaults: 2.0 for TrueType and CFF2, 3.0 for CFF (the names go into the CFF charset). maxp is version 0.5 (glyph count only) in a CFF font. A release project compile writes 3.0 for TrueType outlines (our choice; makeotf writes 2.0). Post Table Type chooses the version of one font (a CFF font with 2 then holds the names twice), before it postFormat for TrueType outlines; Remove post names for webfonts writes 3.0 in WOFF and WOFF2 files, Webfont Only in every file."
 ref = "fontc fontbe/src/post.rs; ufo2ft outlineCompiler.py (setupTable_post, OutlineOTFCompiler.setupTable_maxp); AFDKO hotconv/post.cpp, python/afdko/buildcff2vf.py (-k), docs/CFF2_Support.md; oracle runs against fontmake 3.12.1 (M2.3b)"
 status = "observed"
 
