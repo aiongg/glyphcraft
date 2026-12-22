@@ -520,7 +520,7 @@ fn a_kerning_key_writes_to_the_master_the_pair_is_kerned_in() {
 }
 
 /// In top-to-bottom text Up and Down with Ctrl and Cmd change the sidebearings above and below, with Alt the kerning
-/// above and below; Cmd with an arrow across the column goes to the ends of the text.
+/// above and below (off macOS Home and End with Cmd are the side below's); Cmd with an arrow across the column goes to the ends of the text.
 #[test]
 fn the_spacing_and_kerning_keys_act_along_the_column_in_top_to_bottom_text() {
     let mut app = text_app();
@@ -536,12 +536,14 @@ fn the_spacing_and_kerning_keys_act_along_the_column_in_top_to_bottom_text() {
     };
     let ctrl = Modifiers { ctrl: true, ..Modifiers::NONE };
     let cmd = Modifiers { cmd: true, ..Modifiers::NONE };
+    // Off macOS Cmd and Ctrl are one key, so there End and Home change the lower side (DEC.4 Q73).
+    let (grow_below, shrink_below) = if cfg!(target_os = "macos") { (Key::Down, Key::Up) } else { (Key::End, Key::Home) };
     let start = sides(&mut app);
     for (k, mods, top, bottom) in [
         (Key::Up, ctrl, 1.0, 0.0),
         (Key::Down, ctrl, -1.0, 0.0),
-        (Key::Down, cmd, 0.0, 1.0),
-        (Key::Up, cmd, 0.0, -1.0),
+        (grow_below, cmd, 0.0, 1.0),
+        (shrink_below, cmd, 0.0, -1.0),
         (Key::Down, Modifiers { shift: true, ..ctrl }, -10.0, 0.0),
     ] {
         let before = sides(&mut app);
@@ -557,8 +559,8 @@ fn the_spacing_and_kerning_keys_act_along_the_column_in_top_to_bottom_text() {
     for (k, mods, above, below) in [
         (Key::Up, Modifiers { alt: true, ..ctrl }, 1.0, 0.0),
         (Key::Down, Modifiers { alt: true, ..ctrl }, -1.0, 0.0),
-        (Key::Down, Modifiers { alt: true, ..cmd }, 0.0, 1.0),
-        (Key::Up, Modifiers { alt: true, ..cmd }, 0.0, -1.0),
+        (grow_below, Modifiers { alt: true, ..cmd }, 0.0, 1.0),
+        (shrink_below, Modifiers { alt: true, ..cmd }, 0.0, -1.0),
     ] {
         let before = (kern(&mut app, "A", "V"), kern(&mut app, "V", "A"));
         key(&mut app, k, mods);
