@@ -506,7 +506,7 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
 /// A table compared by value with its deltas; `None` when neither font has it.
 fn decoded(tag: &str, a: &Side, b: &Side, common: &[(String, GlyphId, GlyphId)]) -> Option<TableResult> {
     let mut check = Check::default();
-    let has = |s: &Side| s.font.table_directory().table_records().iter().any(|r| r.tag().to_string() == tag);
+    let has = |s: &Side| s.font.table_directory().table_records().iter().any(|r| r.tag() == tag);
     let differences = match (has(a), has(b)) {
         (false, false) => return None,
         (true, true) => {

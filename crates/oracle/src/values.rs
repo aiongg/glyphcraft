@@ -111,10 +111,6 @@ pub(crate) enum Value {
 }
 
 impl Value {
-    pub fn text(s: impl Into<String>) -> Self {
-        Value::Text(s.into())
-    }
-
     /// Both values as a report prints them.
     pub fn texts(a: Option<&Value>, b: Option<&Value>) -> (String, String) {
         (Value::show(a, b), Value::show(b, a))

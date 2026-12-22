@@ -78,9 +78,12 @@ fn step_of(arg: &str) -> Option<(&'static str, &'static str, &str)> {
     OFF.iter().find(|(step, _)| *step == name).map(|(step, key)| (*step, *key, value))
 }
 
+/// What [`take_steps`] gives.
+type Steps = (Map<String, Value>, Aside, Vec<String>);
+
 /// What the steps of [`OFF`] on a line ask of the engine, what `--save-options` writes for those
 /// with a value, and the line with each step as a plain switch, which is all the parser reads.
-fn take_steps(args: &[String]) -> Result<(Map<String, Value>, Aside, Vec<String>), Failure> {
+fn take_steps(args: &[String]) -> Result<Steps, Failure> {
     let (mut params, mut aside, mut rest) = (Map::new(), Aside::default(), Vec::with_capacity(args.len()));
     let mut it = args.iter();
     while let Some(a) = it.next() {

@@ -23,7 +23,7 @@ use skrifa::raw::ps::cff::{CffFontRef, Subfont};
 use skrifa::raw::ps::cs::CommandSink;
 use skrifa::raw::tables::variations::ItemVariationStore;
 use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Tag};
-use skrifa::raw::{FontData, FontRead, FontRef, TableProvider};
+use skrifa::raw::{FontData, FontRead, FontRef};
 
 use crate::Difference;
 use crate::values::{Common, Found, Value, Varied, axis_tags, number, region_names};
