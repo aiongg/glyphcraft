@@ -184,6 +184,43 @@ fn align_changes_only_the_named_glyph_and_layer() {
     assert_eq!(nodes(&mut s, "A"), regular_before);
 }
 
+/// Two paths on each of two masters of different widths: Align Horizontal Centers centres them on the named master's
+/// own selection box and leaves the other master alone; run on each master in turn, both masters end up centred.
+#[test]
+fn align_horizontal_centres_on_one_master_and_then_on_all() {
+    let mut s = two_rects();
+    run(&mut s, "font.axes.add", json!({}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let bold = s.font().unwrap().masters[1].id.clone();
+    for r in [rect(0.0, 0.0, 200.0, 100.0), rect(300.0, 50.0, 400.0, 300.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": "A", "layer": bold, "nodes": r}));
+    }
+    let regular_before = nodes(&mut s, "A");
+
+    one_undo_step(&mut s, "transform.alignCenterHorizontal", json!({"glyph": "A", "layer": bold, "shapes": [0, 1]}));
+    let b = nodes_in(&mut s, "A", Some(&bold));
+    assert_eq!((b[0][0].0, b[0][1].0, b[1][0].0, b[1][1].0), (100.0, 300.0, 150.0, 250.0), "both centred on x = 200");
+    assert_eq!((b[0][0].1, b[1][0].1, b[1][2].1), (0.0, 50.0, 300.0), "only x moves");
+    assert_eq!(nodes(&mut s, "A"), regular_before, "the other master's layer does not change");
+
+    let v = run(&mut s, "transform.alignCenterHorizontal", json!({"glyph": "A", "shapes": [0, 1]}));
+    assert_eq!(v["moved"], json!(2));
+    let r = nodes(&mut s, "A");
+    assert_eq!((r[0][0].0, r[0][1].0, r[1][0].0, r[1][1].0), (75.0, 175.0, 100.0, 150.0), "both centred on x = 125");
+    assert_eq!(nodes_in(&mut s, "A", Some(&bold)), b, "the Bold layer keeps its own centre");
+
+    // Centred already: nothing moves on either master.
+    for layer in [None, Some(bold.as_str())] {
+        let mut p = json!({"glyph": "A", "shapes": [0, 1]});
+        if let Some(l) = layer {
+            p["layer"] = json!(l);
+        }
+        let before = fonts(&s);
+        assert_eq!(run(&mut s, "transform.alignCenterHorizontal", p)["moved"], json!(0), "{layer:?}");
+        assert_eq!(fonts(&s), before, "{layer:?}");
+    }
+}
+
 #[test]
 fn align_with_nothing_to_align_changes_nothing() {
     let mut s = two_rects();
