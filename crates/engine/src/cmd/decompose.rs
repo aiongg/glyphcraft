@@ -58,6 +58,15 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(&[TargetKind::Glyphs]),
         cmd!(
+            query "glyph.suggestPartName",
+            "Suggest Part Name",
+            [],
+            None,
+            "{glyph: name} the name glyph.componentFromSelection gives the new glyph when `name` is left out: `_part.` and the glyph's name, with `.001`, `.002`… appended while the name is taken → {name}",
+            has_doc,
+            suggest_part_name
+        ),
+        cmd!(
             "glyph.decomposeGlyphForAllMasters",
             "Decompose Components for All Masters",
             ["Glyph"],
@@ -625,6 +634,16 @@ pub(crate) fn suggested_part_name(font: &Font, glyph: &str) -> String {
         return base;
     }
     (1..=MAX_GLYPHS).map(|n| format!("{base}.{n:03}")).find(|n| font.glyph(n).is_none()).unwrap_or(base)
+}
+
+fn suggest_part_name(s: &mut Session, value: &Value) -> Result<Value> {
+    let p = Params::new("glyph.suggestPartName", value)?;
+    let glyph = p.str("glyph")?;
+    let font = s.font()?;
+    if font.glyph(glyph).is_none() {
+        return Err(p.bad(format!("there is no glyph `{glyph}`")));
+    }
+    Ok(json!({"name": suggested_part_name(font, glyph)}))
 }
 
 /// One master layer split by Component from Selection.

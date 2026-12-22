@@ -1118,7 +1118,7 @@ label = "Add Smart Property"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, name: string, min?: number, max?: number}"
+params = "{glyph: name, name?: string, min?: number, max?: number}"
 area = "components"
 milestone = "M6"
 summary = "Adds a property (a local axis) to a smart glyph: a free-form name plus a minimum and maximum, defaulting to 0 and 100. The minimum must be smaller than the maximum; negative numbers are allowed. In the UI it is the plus button at the bottom left of the Properties tab."
@@ -1176,6 +1176,36 @@ summary = "Records, for one smart layer and one property, whether the layer repr
 ref = "Reusing Shapes › Smart Components › Smart Glyph Layers Settings"
 status = "handbook"
 notes = "Documented, not yet observed. A layer is found by id, else by its palette name; one master may have at most 64 layers with poles (MAX_SMART_POLE_LAYERS)."
+
+[[command]]
+id = "smartGlyph.togglePole"
+label = "Toggle Layer Pole"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id | name, property: name, top: bool}"
+area = "components"
+milestone = "M6"
+summary = "What a click on a layer's Minimum or Maximum checkbox does: ticking an end sets that pole, unticking the end the layer holds clears it. Runs smartGlyph.setLayerPole with the resulting pole."
+ref = "Reusing Shapes › Smart Components › Smart Glyph Layers Settings"
+status = "handbook"
+notes = "Built in H11.small.1 from the dialog's pole_command. Documented, not yet observed."
+own = true
+
+[[command]]
+id = "glyph.suggestPartName"
+label = "Suggest Part Name"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name}"
+area = "components"
+milestone = "M6"
+summary = "Query: the name Component from Selection gives the new glyph when none is given: `_part.` and the glyph's name, numbered while taken."
+ref = "Reusing Shapes › Components › Turning Paths into Components"
+status = "handbook"
+notes = "Built in H11.small.1; the same function glyph.componentFromSelection uses."
+own = true
 
 [[command]]
 id = "smartGlyph.listProperties"
@@ -1244,6 +1274,7 @@ ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
 notes = "Documented, not yet observed. Every control runs one command: the name, minimum and maximum fields `smartGlyph.setProperty`, the plus button `smartGlyph.addProperty`, a minus button `smartGlyph.removeProperty`, the Layers checkboxes `smartGlyph.setLayerPole`. A refused edit changes nothing and shows its message in the status bar."
 guesses = [
+  "`smartGlyph.addProperty` without `name` picks that name itself, so the plus button sends no name.",
   "The plus button names a new property Property, then Property 2, Property 3 and so on, with the range 0 to 100; adding a property in the reference app settles the name.",
   "Each property row has a minus button that removes it, because the handbook names no way to remove a property; the reference app's settings window settles it.",
   "The Layers tab lists every layer of the glyph, master layers in bold and, in a font with several masters, other layers with their master's name; whether the reference app hides backup or other masters' layers settles it.",
