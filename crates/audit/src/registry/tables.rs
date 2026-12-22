@@ -128,7 +128,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         description: "loca has fewer entries than maxp.numGlyphs needs, goes backwards, points past the end of glyf, or leaves data after the last glyph.",
         severity: Fail,
         profile: Opentype,
-        codes: &["loca-too-short", "offsets-decrease", "missing-data", "unreachable-data"],
+        codes: &["loca-too-short", "loca-too-long", "offsets-decrease", "missing-data", "unreachable-data"],
         preconditions: &[TrueTypeOutlines],
         run: Runner::Binary(t::glyf_integrity),
         ..BINARY

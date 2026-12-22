@@ -159,3 +159,55 @@ fn a_folder_of_fonts_in_memory_is_audited() {
     assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn whole_file_commands_take_folders_held_in_memory() {
+    let dir = temp_dir("files-store-folders");
+    let mem = dir.join("mem");
+    let source = mem.join("A.ufo");
+    let mut s = Session::new();
+    run(&mut s, "files.put", json!({"path": &mem, "asFolder": true}));
+    for (rel, bytes) in &ufo_files() {
+        run(&mut s, "files.put", json!({"path": source.join(rel), "data": STANDARD.encode(bytes)}));
+    }
+    let is_ufo = |s: &mut Session, name: &str| listed(s, &mem.join(name)).iter().any(|p| p.ends_with("metainfo.plist"));
+
+    // Each reads the UFO as a source and writes one beside it, in memory too.
+    run(&mut s, "font.transform", json!({"font": &source, "unitsPerEm": 2000, "output": mem.join("Scaled.ufo")}));
+    run(&mut s, "outlines.addExtremes", json!({"input": &source, "output": mem.join("Extremes.ufo")}));
+    run(&mut s, "outlines.convertCurves", json!({"input": &source, "to": "quadratic", "output": mem.join("Quadratic.ufo")}));
+    run(&mut s, "font.subset", json!({"font": &source, "keep": {"glyphs": ["A"]}, "output": mem.join("Subset.ufo")}));
+    for name in ["Scaled.ufo", "Extremes.ufo", "Quadratic.ufo", "Subset.ufo"] {
+        assert!(is_ufo(&mut s, name), "{name}");
+    }
+    let mut t = Session::new();
+    run(&mut t, "file.open", json!({"path": mem.join("Scaled.ufo")}));
+    assert_eq!(t.font().unwrap().units_per_em, 2000);
+
+    // Two folders of compiled fonts are compared name by name.
+    run(&mut s, "file.open", json!({"path": &source}));
+    for name in ["old/Font.ttf", "new/Font.ttf", "new/More.ttf"] {
+        run(&mut s, "file.exportStatic", json!({"destination": mem.join(name), "timestamp": 0}));
+    }
+    let r = run(&mut s, "font.diff", json!({"a": mem.join("old"), "b": mem.join("new")}));
+    assert_eq!((r["pairs"].as_array().unwrap().len(), &r["pairs"][0]["identical"], &r["onlyB"]), (1, &json!(true), &json!(["More.ttf"])), "{r}");
+    let r = run(&mut s, "font.diff", json!({"a": mem.join("old/Font.ttf"), "b": mem.join("new")}));
+    assert_eq!(r["identical"], true, "{r}");
+
+    // A UFO staged as a folder is kept whole, and replaces a longer one without leaving its files.
+    let made = mem.join("Subset.ufo");
+    run(&mut s, "files.put", json!({"path": made.join("glyphs/left_over.glif"), "text": "x"}));
+    run(&mut s, "font.convert", json!({"input": mem.join("old/Font.ttf"), "to": "ufo", "output": &made}));
+    let files = listed(&mut s, &made);
+    assert!(files.iter().any(|p| p.ends_with("metainfo.plist")) && !files.iter().any(|p| p.ends_with("left_over.glif")), "{files:?}");
+    run(&mut t, "file.open", json!({"path": &made}));
+
+    // noClobber sees a file held in memory.
+    let taken = mem.join("new/Font.ttf");
+    let e = s.execute("tables.edit", &json!({"font": mem.join("old/Font.ttf"), "delete": ["name"], "output": &taken, "noClobber": true}));
+    assert!(e.unwrap_err().to_string().contains("noClobber"));
+
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
+    run(&mut s, "files.remove", json!({"path": &mem}));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

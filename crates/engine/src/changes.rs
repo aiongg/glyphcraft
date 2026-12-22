@@ -135,6 +135,13 @@ fn glyph_changes(old: &[Arc<Glyph>], new: &[Arc<Glyph>], out: &mut Changes) {
             out.glyphs_truncated = true;
         }
     };
+    // Most edits keep the names and the order: then nothing needs looking up by name.
+    if old.len() == new.len() && old.iter().zip(new).all(|(o, n)| Arc::ptr_eq(o, n) || o.name == n.name) {
+        for (o, n) in old.iter().zip(new).filter(|(o, n)| !Arc::ptr_eq(o, n) && o != n) {
+            named(&n.name, out);
+        }
+        return;
+    }
     let old_by_name: HashMap<&str, &Arc<Glyph>> = old.iter().map(|g| (g.name.as_str(), g)).collect();
     let new_names: HashSet<&str> = new.iter().map(|g| g.name.as_str()).collect();
     for g in new {
@@ -204,6 +211,13 @@ mod tests {
         new.family_name = "D".into();
         Arc::make_mut(&mut new.kerning);
         assert_eq!(between(&old, &new).areas, ["names"], "an untouched copy of a part is the same part");
+
+        let mut edited = old.clone();
+        for name in ["B", "A"] {
+            edited.glyph_mut(name).unwrap().info.locked = true;
+        }
+        let c = between(&old, &edited);
+        assert_eq!((c.glyphs.as_slice(), c.glyph_order), (["A".to_string(), "B".to_string()].as_slice(), false), "in glyph order");
 
         let mut moved = old.clone();
         let first = moved.glyphs.remove(".notdef");

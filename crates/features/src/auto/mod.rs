@@ -220,6 +220,11 @@ pub trait Generator: Sync {
     /// order.
     fn names(&self) -> &'static [&'static str];
 
+    /// The kind of entry it writes under those names.
+    fn kind(&self) -> EntryKind {
+        EntryKind::Feature
+    }
+
     /// The entries it writes for `cx`; none when the glyphs do not call for them.
     fn generate(&self, cx: &AutoContext) -> Result<Vec<AutoEntry>, FeatureError>;
 }
@@ -300,9 +305,9 @@ fn list(features: &Features, kind: EntryKind) -> &[Snippet] {
     }
 }
 
-/// Every name some generator may write.
-fn known_names() -> HashSet<&'static str> {
-    generators().iter().flat_map(|g| g.names().iter().copied()).collect()
+/// Whether some generator may write an entry of this kind and name.
+pub fn is_generated(kind: EntryKind, name: &str) -> bool {
+    generators().iter().any(|g| g.kind() == kind && g.names().contains(&name))
 }
 
 /// Puts `entry` into `entries` by Update's rules for one entry: an automatic entry of that name
@@ -352,13 +357,12 @@ pub fn update(entries: &Features, cx: &AutoContext) -> Result<UpdateReport, Feat
         }
         generated.extend(generator.generate(cx)?);
     }
-    let known = known_names();
     let mut report = UpdateReport::default();
     let mut merged = entries.clone();
     for kind in [EntryKind::Prefix, EntryKind::Class, EntryKind::Feature] {
         list_mut(&mut merged, kind).retain(|s| {
             let stays = !s.automatic
-                || !known.contains(s.name.as_str())
+                || !is_generated(kind, &s.name)
                 || DERIVED.contains(&s.name.as_str())
                 || generated.iter().any(|e| e.kind == kind && e.name == s.name);
             if !stays && !report.removed.iter().any(|(k, n)| *k == kind && *n == s.name) {
@@ -397,7 +401,7 @@ pub fn update_entry(entries: &Features, entry: EntryRef, cx: &AutoContext) -> Re
     if !snippet.automatic {
         return Err(FeatureError::Unsupported(format!("`{}` is written by hand; Update leaves it alone", snippet.name)));
     }
-    if !known_names().contains(snippet.name.as_str()) {
+    if !is_generated(entry.kind, &snippet.name) {
         return Err(FeatureError::Unsupported(format!("no automatic code is written for `{}`", snippet.name)));
     }
     let report = update(entries, cx)?;

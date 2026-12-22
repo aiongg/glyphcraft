@@ -565,3 +565,30 @@ fn rasteriser_stops_at_its_draw_budget() {
     assert_eq!(r.skipped.len(), 1, "{r:?}");
     assert!(r.skipped[0].reason.contains("stopped before glyph 2 of 4"), "{}", r.skipped[0].reason);
 }
+
+#[test]
+fn sanitiser_takes_layout_tables_without_lists() {
+    let services = NoServices;
+    let empty = || [1u16, 0, 0, 0, 0].iter().flat_map(|v| v.to_be_bytes()).collect::<Vec<u8>>();
+    let (glyf, loca) = glyf_loca(&[Vec::new(), triangle()]);
+    let bytes = sfnt(
+        TRUETYPE,
+        &[
+            (b"head", head()),
+            (b"hhea", hhea(2)),
+            (b"maxp", maxp(2)),
+            (b"hmtx", hmtx(2)),
+            (b"cmap", cmap()),
+            (b"name", name(&[(1, "Test Sans")])),
+            (b"OS/2", os2()),
+            (b"post", post()),
+            (b"glyf", glyf),
+            (b"loca", loca),
+            (b"GSUB", empty()),
+            (b"GPOS", empty()),
+        ],
+    );
+    let ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+    let r = run(&ctx, "check.files.sanitiser");
+    assert!(r.findings.is_empty(), "{:?}", r.findings);
+}

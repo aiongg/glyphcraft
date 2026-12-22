@@ -722,3 +722,24 @@ fn the_sync_tolerance_grows_with_a_width_key_and_the_master_parameter() {
     set_glyph_key(&mut f, "o", Field::Left, "=45");
     assert!(left(&f), "five units off");
 }
+
+/// A key that reads an aligned composite is in a batch after everything that changes the composite's bases; a cycle
+/// through a composite ends in one last batch.
+#[test]
+fn update_batches_break_where_the_composites_are_aligned_again() {
+    let mut f = font();
+    f.add_glyph("n.alt2", vec![], 500.0).unwrap();
+    for l in &mut f.glyph_mut("n.alt2").unwrap().layers {
+        l.shapes = vec![Shape::Component(Component::new("n", 0.0, 0.0))];
+    }
+    set_glyph_key(&mut f, "A", Field::Width, "=n.alt2");
+    set_glyph_key(&mut f, "B", Field::Width, "=A");
+    set_glyph_key(&mut f, "n", Field::Width, "=o");
+    let slot = |g: &str| Slot { glyph: g.into(), layer: "m01".into(), field: Field::Width };
+    let given = [slot("B"), slot("A"), slot("n"), slot("o")];
+    let names =
+        |f: &Font| -> Vec<Vec<String>> { update_batches_with(f, &given, None).iter().map(|b| b.iter().map(|s| s.glyph.clone()).collect()).collect() };
+    assert_eq!(names(&f), [vec!["o", "n"], vec!["A", "B"]]);
+    set_glyph_key(&mut f, "o", Field::Width, "=A");
+    assert_eq!(names(&f), [["B", "A", "n", "o"]], "a cycle keeps the given order");
+}

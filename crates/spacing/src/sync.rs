@@ -13,7 +13,7 @@ use std::sync::{Arc, Weak};
 
 use glyphcraft_model::{Axis, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
-use crate::aligned::{alignment_off, is_derived_field};
+use crate::aligned::{alignment_off, derived_field, is_derived_field};
 use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, effective_key};
 use crate::keys::{Body, Key, Scope, parse_stored};
 use crate::{Field, LayerAt, Referenced, key_master, reference, round_half_up};
@@ -110,6 +110,19 @@ fn check<'a>(
     let Some(actual) = own.metric(ctx, glyph, layer, index, field)? else { return Ok(None) };
     let tolerance = ctx.sync_tolerance(glyph, layer);
     Ok(((round_half_up(actual) - value).abs() > tolerance).then_some(Problem::OutOfSync { value, actual }))
+}
+
+/// Whether the key of `field` on `layer` of `glyph` gives the layer's metric, as the scan judges it: within the layer's
+/// tolerance, and always on a field automatic alignment derives, whose offset keys alignment applies itself. `None`
+/// without a key, or when the key has no value or the layer no such metric.
+pub fn in_sync_with(font: &Font, interp: Option<&dyn LayerAt>, glyph: &Glyph, layer: &Layer, field: Field) -> Option<bool> {
+    let (scope, text) = effective_key(glyph, layer, field)?;
+    if derived_field(font, layer, field) {
+        return Some(true);
+    }
+    let mut ctx = Ctx::new(font).interpolating(interp);
+    ctx.metric(glyph, layer, field).ok().flatten()?;
+    check(&mut ctx, &mut Own::none(), glyph, (0, layer), field, scope, text).ok().map(|problem| problem.is_none())
 }
 
 /// Every key of the font that is out of sync, unlinked or in error, in glyph order.
@@ -508,6 +521,19 @@ pub fn update_order(font: &Font, slots: &[Slot]) -> Vec<Slot> {
 /// [`update_order`], where a key on an intermediate layer that reads a glyph interpolated by
 /// `interp` comes after the metrics in `slots` of every layer of that glyph.
 pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Slot> {
+    order(font, slots, interp, false).concat()
+}
+
+/// [`update_order_with`] in batches, for a caller that aligns the composites again between them. A slot whose key reads
+/// a layer automatic alignment derives ([`crate::aligned`]) is in a batch after the ones that set the sidebearings and
+/// the width of the glyphs that layer shows, so it reads what alignment makes of them. Slots that need no alignment come
+/// in the earliest batch they can, which keeps the batches as few as the longest chain of such reads.
+pub fn update_batches_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>) -> Vec<Vec<Slot>> {
+    order(font, slots, interp, true)
+}
+
+/// The batches of [`update_batches_with`]; one, in the order of [`update_order_with`], without `aligns`.
+fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool) -> Vec<Vec<Slot>> {
     let mut index: HashMap<(&str, &str, Field), usize> = HashMap::new();
     let mut unique: Vec<&Slot> = Vec::new();
     for s in slots {
@@ -519,9 +545,21 @@ pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerA
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); unique.len()];
     let mut waiting: Vec<usize> = vec![0; unique.len()];
     let mut shown: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    let mut derived: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    // The slots that read what alignment sets.
+    let mut reads_aligned = vec![false; unique.len()];
     for (i, s) in unique.iter().enumerate() {
         let Some((r, layers, f)) = reads(font, s, interp.is_some()) else { continue };
         for rl in layers {
+            if aligns && derived_field(font, rl, f) {
+                if let Some(aligned) = reads_aligned.get_mut(i) {
+                    *aligned = true;
+                }
+                let deps = derived.entry((r.name.as_str(), rl.id.as_str())).or_insert_with(|| base_slots(font, rl, &index));
+                for &j in deps.iter() {
+                    wait_for(&mut after, &mut waiting, i, j);
+                }
+            }
             for w in writers(f) {
                 if let Some(&j) = index.get(&(r.name.as_str(), rl.id.as_str(), *w)) {
                     wait_for(&mut after, &mut waiting, i, j);
@@ -559,28 +597,64 @@ pub fn update_order_with(font: &Font, slots: &[Slot], interp: Option<&dyn LayerA
             }
         }
     }
-    let mut ready: BTreeSet<usize> = waiting.iter().enumerate().filter(|(_, n)| **n == 0).map(|(i, _)| i).collect();
+    let is_held = |i: usize| reads_aligned.get(i).copied().unwrap_or(false);
+    // `held` slots wait for the next batch.
+    let (mut held, mut ready): (BTreeSet<usize>, BTreeSet<usize>) =
+        waiting.iter().enumerate().filter(|(_, n)| **n == 0).map(|(i, _)| i).partition(|i| is_held(*i));
     let mut done = vec![false; unique.len()];
-    let mut out = Vec::with_capacity(unique.len());
-    while let Some(i) = ready.pop_first() {
-        if let Some(d) = done.get_mut(i) {
-            *d = true;
-        }
-        if let Some(s) = unique.get(i) {
-            out.push((*s).clone());
-        }
-        for &k in after.get(i).map_or(&[][..], Vec::as_slice) {
-            if let Some(n) = waiting.get_mut(k) {
-                *n = n.saturating_sub(1);
-                if *n == 0 {
-                    ready.insert(k);
+    let mut out = Vec::new();
+    while !ready.is_empty() || !held.is_empty() {
+        let mut batch = Vec::new();
+        while let Some(i) = ready.pop_first() {
+            if let Some(d) = done.get_mut(i) {
+                *d = true;
+            }
+            if let Some(s) = unique.get(i) {
+                batch.push((*s).clone());
+            }
+            for &k in after.get(i).map_or(&[][..], Vec::as_slice) {
+                if let Some(n) = waiting.get_mut(k) {
+                    *n = n.saturating_sub(1);
+                    if *n == 0 {
+                        let next = if is_held(k) { &mut held } else { &mut ready };
+                        next.insert(k);
+                    }
                 }
             }
         }
+        if !batch.is_empty() {
+            out.push(batch);
+        }
+        ready = std::mem::take(&mut held);
     }
-    for (i, s) in unique.iter().enumerate() {
-        if !done.get(i).copied().unwrap_or(true) {
-            out.push((*s).clone());
+    let cyclic: Vec<Slot> = unique.iter().enumerate().filter(|(i, _)| !done.get(*i).copied().unwrap_or(true)).map(|(_, s)| (*s).clone()).collect();
+    if !cyclic.is_empty() {
+        out.push(cyclic);
+    }
+    out
+}
+
+/// The slots in `index` that set the left or right sidebearing or the width of a glyph `layer` shows through components,
+/// at any depth up to [`MAX_COMPONENT_DEPTH`]; each base layer is visited once.
+fn base_slots(font: &Font, layer: &Layer, index: &HashMap<(&str, &str, Field), usize>) -> Vec<usize> {
+    let mut out = Vec::new();
+    let master = layer.master.as_str();
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut stack: Vec<(&Layer, usize)> = vec![(layer, 0)];
+    while let Some((l, depth)) = stack.pop() {
+        for shape in &l.shapes {
+            let Shape::Component(c) = shape else { continue };
+            let Some(base) = font.glyph(&c.glyph) else { continue };
+            let Some(bl) = base.layer(master) else { continue };
+            if !seen.insert(base.name.as_str()) {
+                continue;
+            }
+            out.extend(
+                [Field::Left, Field::Right, Field::Width].iter().filter_map(|f| index.get(&(base.name.as_str(), bl.id.as_str(), *f))).copied(),
+            );
+            if depth < MAX_COMPONENT_DEPTH {
+                stack.push((bl, depth + 1));
+            }
         }
     }
     out

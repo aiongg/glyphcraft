@@ -225,11 +225,14 @@ pub(crate) fn prepare_variable<'f>(
             }
         }
         if !post.is_empty() {
+            // Every source at once: a special layer's components draw the special layers of their bases too.
+            let mut placed = out.into_owned();
+            bake_origin_where(&mut placed, |l| l.is_master_layer() || is_special(l));
+            out = Cow::Owned(placed);
             let drawn = decompose_special_layers(&out, &specials, &mut notes);
             for (master, _) in &specials {
                 crate::work::check()?;
-                let mut placed = out.into_owned();
-                bake_origin(&mut placed, master);
+                let placed = out.into_owned();
                 let decomposed = decompose_master(&placed, master, ctx.data, !disabled, &mut notes);
                 out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
             }
@@ -632,12 +635,13 @@ fn special_layers(font: &Font, master: &str) -> SpecialLayers {
 }
 
 fn is_filtered_special(l: &Layer, master: &str) -> bool {
+    l.master == master && is_special(l) && !l.shapes.is_empty()
+}
+
+/// Whether `l` is an intermediate or alternate layer with outlines.
+fn is_special(l: &Layer) -> bool {
     let a = &l.info.attrs;
-    l.master == master
-        && !l.is_master_layer()
-        && glyphcraft_model::pinned::is_outline_layer(l)
-        && (!a.coordinates.is_empty() || !a.axis_rules.is_empty())
-        && !l.shapes.is_empty()
+    !l.is_master_layer() && glyphcraft_model::pinned::is_outline_layer(l) && (!a.coordinates.is_empty() || !a.axis_rules.is_empty())
 }
 
 /// The shapes of every special layer in `specials` as Filter strings see them, by glyph name and
@@ -764,26 +768,35 @@ fn filter_special_layers(
     Ok(font)
 }
 
-/// Moves the drawing of every master layer of `master` so that its `*origin` anchor lies at (0, 0)
+/// [`bake_origin_where`] for the master layers of `master`.
+fn bake_origin(font: &mut Font, master: &str) {
+    bake_origin_where(font, |l| l.id == master && l.master == master);
+}
+
+/// Moves the drawing of every layer `baked` picks so that its `*origin` anchor lies at (0, 0)
 /// and drops the anchor, as the layer is drawn on export. Filter strings (Transformations) then
 /// act on the drawing as the compiler places it, and not on the anchor that places it. A UFO's
 /// anchor of that name is an ordinary one, as in the compiler.
-fn bake_origin(font: &mut Font, master: &str) {
+fn bake_origin_where(font: &mut Font, baked: impl Fn(&Layer) -> bool) {
     if glyphcraft_model::is_ufo_family(font.source.format) {
         return;
     }
-    let with_origin: Vec<(usize, f64, f64)> = font
-        .glyphs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, g)| {
-            let a = g.layer(master)?.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)?;
-            (a.x.is_finite() && a.y.is_finite() && (a.x != 0.0 || a.y != 0.0)).then_some((i, a.x, a.y))
-        })
-        .collect();
-    for (i, ox, oy) in with_origin {
+    // The glyph and the layer by position, and the anchor.
+    let mut with_origin: Vec<(usize, usize, f64, f64)> = Vec::new();
+    for (i, g) in font.glyphs.iter().enumerate() {
+        for (at, layer) in g.layers.iter().enumerate().filter(|(_, l)| baked(l)) {
+            if let Some(a) = layer.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)
+                && a.x.is_finite()
+                && a.y.is_finite()
+                && (a.x != 0.0 || a.y != 0.0)
+            {
+                with_origin.push((i, at, a.x, a.y));
+            }
+        }
+    }
+    for (i, at, ox, oy) in with_origin {
         let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
-        let Some(layer) = g.layer_mut(master) else { continue };
+        let Some(layer) = g.layers.get_mut(at) else { continue };
         layer.anchors.retain(|a| a.name != glyphcraft_model::ORIGIN_ANCHOR);
         for a in &mut layer.anchors {
             a.x -= ox;

@@ -461,7 +461,7 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
             }
             "StartKernPairs" | "StartKernPairs0" | "EndKernPairs" => other_direction = false,
             "StartKernPairs1" => other_direction = true,
-            "KPX" | "KP" if other_direction => {}
+            "KPX" | "KP" | "KPH" if other_direction => {}
             "KPX" | "KP" => {
                 if doc.pairs.len() >= MAX_PAIRS {
                     return Err(bad(format!("more than {MAX_PAIRS} pairs")));

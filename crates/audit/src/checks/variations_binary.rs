@@ -1027,8 +1027,10 @@ pub(crate) fn stat_ital_axis(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         let message = format!("The ital axis is axis {} of {} in STAT; it should be the last.", index.saturating_add(1), stat.axes.len());
         sink.push(Hit::new("ital-axis-not-last", message).place(at_axis("STAT", "ital")));
     }
-    let Some(value) = stat.values.iter().find(|v| v.axis.is_some_and(|a| usize::from(a) == index)) else { return };
     let (want_value, want_flags) = if italic { (1.0, 0) } else { (0.0, ELIDABLE) };
+    // A font may list both values; the one to check is its own.
+    let mut on_ital = stat.values.iter().filter(|v| v.axis.is_some_and(|a| usize::from(a) == index));
+    let Some(value) = on_ital.clone().find(|v| v.value == Some(want_value)).or_else(|| on_ital.next()) else { return };
     let got = value.value.unwrap_or(f64::NAN);
     if got != want_value {
         let message = format!(
@@ -1065,7 +1067,10 @@ pub(crate) fn stat_italic_naming(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink:
         .filter(|(_, a)| a.tag == "ital" || (allow_slnt && a.tag == "slnt"))
         .filter_map(|(i, _)| u16::try_from(i).ok())
         .collect();
-    let ids: BTreeSet<u16> = stat.values.iter().filter(|v| v.axis_indices().iter().any(|a| !exempt.contains(a))).map(|v| v.name_id).collect();
+    // A value of several axes that sets an exempt one away from its default names the italic: Condensed Italic.
+    let names_italic = |v: &StatValue| v.records.iter().any(|(axis, value)| exempt.contains(axis) && *value != 0.0);
+    let ids: BTreeSet<u16> =
+        stat.values.iter().filter(|v| !names_italic(v) && v.axis_indices().iter().any(|a| !exempt.contains(a))).map(|v| v.name_id).collect();
     let names = Names::read(&ctx.font);
     for id in ids {
         if let Some(text) = names.all(id).find(|n| n.to_lowercase().contains("italic")) {
@@ -1234,7 +1239,11 @@ pub(crate) fn duplexed_axis_reflow(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
         sink.skip("the font has no axis that must keep advances (GRAD, ROND)");
         return;
     }
-    glyph_reflow(ctx, &duplexed, sink);
+    if has_table(&ctx.font, b"gvar") {
+        glyph_reflow(ctx, &duplexed, sink);
+    } else {
+        advance_reflow(ctx, &duplexed, sink);
+    }
     kerning_reflow(ctx, &duplexed, sink);
 }
 
@@ -1283,6 +1292,65 @@ fn glyph_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Sink
         if budget == 0 {
             sink.skip(format!("the check stopped at glyph {gid} of {total}: the glyphs up to it have more than {MAX_GLYPH_DELTAS} deltas"));
             return;
+        }
+    }
+}
+
+/// The glyph part for a font without `gvar` (CFF2 outlines), whose advances vary through `HVAR` alone.
+fn advance_reflow(ctx: &BinaryCtx<'_>, duplexed: &[(usize, &str)], sink: &mut Sink) {
+    let Ok(hvar) = ctx.font.hvar() else {
+        if has_table(&ctx.font, b"HVAR") {
+            sink.skip("the HVAR table cannot be read, so the advances were not tested");
+        }
+        return;
+    };
+    let (Ok(store), mapping) = (hvar.item_variation_store(), hvar.advance_width_mapping()) else {
+        sink.skip("the variation store of the HVAR table cannot be read, so the advances were not tested");
+        return;
+    };
+    let (Ok(regions), Ok(mapping)) = (store.variation_region_list(), mapping.transpose()) else {
+        sink.skip("the HVAR table cannot be read, so the advances were not tested");
+        return;
+    };
+    // The regions that move with each axis.
+    let mut involved: Vec<(&str, BTreeSet<usize>)> = duplexed.iter().map(|(_, tag)| (*tag, BTreeSet::new())).collect();
+    for (ix, region) in regions.variation_regions().iter().enumerate() {
+        let Ok(region) = region else { continue };
+        for ((axis, _), (_, regions)) in duplexed.iter().zip(&mut involved) {
+            if region.region_axes().get(*axis).is_some_and(|t| t.peak_coord().to_bits() != 0) {
+                regions.insert(ix);
+            }
+        }
+    }
+    if involved.iter().all(|(_, regions)| regions.is_empty()) {
+        return;
+    }
+    let namer = GlyphNamer::new(ctx);
+    let total = glyph_count(&ctx.font);
+    let mut budget = MAX_GLYPH_DELTAS;
+    for gid in 0..total {
+        // Without a mapping a glyph's row in the first subtable is its own.
+        let (outer, inner) = match &mapping {
+            Some(map) => match map.get(u32::from(gid)) {
+                Ok(index) => (index.outer, index.inner),
+                Err(_) => continue,
+            },
+            None => (0, gid),
+        };
+        let Some(Ok(data)) = store.item_variation_data().get(usize::from(outer)) else { continue };
+        let indexes = data.region_indexes();
+        if !spend(&mut budget, indexes.len().saturating_add(1)) {
+            sink.skip(format!("the check stopped at glyph {gid} of {total}: the glyphs up to it have more than {MAX_GLYPH_DELTAS} deltas"));
+            return;
+        }
+        let moved: Vec<usize> =
+            data.delta_set(inner).zip(indexes.iter()).filter(|(delta, _)| *delta != 0).map(|(_, region)| usize::from(region.get())).collect();
+        for (tag, regions) in &involved {
+            if moved.iter().any(|r| regions.contains(r)) {
+                let name = namer.get(gid);
+                let message = format!("The advance of {name} changes along the {tag} axis, which must leave text length unchanged.");
+                sink.push(Hit::new("axis-causes-reflow", message).place(Location { glyph: name, ..at_axis("HVAR", tag) }));
+            }
         }
     }
 }
@@ -1441,6 +1509,7 @@ pub(crate) fn static_instantiation(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
         let id = GlyphId::new(u32::from(gid));
         let drawn = match outlines.get(id) {
             Some(glyph) => {
+                budget.charge_units(ctx.charstring_work(u32::from(gid)));
                 let result = glyph.draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen);
                 budget.charge(pen.take(), &result);
                 result.map(|_| ()).map_err(|e| e.to_string())

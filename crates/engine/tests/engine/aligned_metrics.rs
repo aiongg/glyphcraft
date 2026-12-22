@@ -127,6 +127,8 @@ fn spacing_set_on_an_aligned_composite_takes_offsets_only_and_get_derived_metric
     let d = run(&mut s, "spacing.getDerivedMetrics", json!({"glyph": "Aacute"}));
     assert_eq!(d["offsets"], json!({"left": "=+30", "right": "==-5"}));
     assert_eq!(d["width"], json!(625.0));
+    let m = run(&mut s, "spacing.getMetrics", json!({"glyph": "Aacute"}));
+    assert_eq!((&m["keys"]["left"]["inSync"], &m["keys"]["right"]["inSync"]), (&json!(true), &json!(true)), "{m}");
 
     // The offsets are in sync by construction, and Update Metrics keeps them and the glyph.
     let found = run(&mut s, "spacing.listOutOfSyncMetrics", json!({"glyphs": ["Aacute"]}));
@@ -273,4 +275,51 @@ fn file_open_aligns_an_imported_ufo_unless_the_user_setting_disables_it() {
     assert_eq!(r["aligned"], json!(0), "{r}");
     assert_eq!(aacute(&compiled), (1.0, 0.0, 0.0), "the components stay where the font puts them");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `x` reads the width of `Aacute`, which alignment takes from `A`, and `y` that of `xbar`, which it takes from `x`.
+#[test]
+fn update_metrics_settles_keys_that_read_aligned_composites_in_one_run() {
+    let mut s = session();
+    s.edit("keys", |f| {
+        let master = f.masters[0].id.clone();
+        let mut xbar = Glyph::new("xbar");
+        let mut l = Layer::new(&master, 500.0);
+        l.shapes.push(Shape::Component(Component::new("x", 0.0, 0.0)));
+        xbar.layers.push(l);
+        f.glyphs.push(xbar);
+        for (glyph, key) in [("A", "=640"), ("x", "=Aacute"), ("y", "=xbar+10")] {
+            let mut g = f.glyph_mut(glyph).unwrap();
+            g.layers[0].shapes = vec![Shape::Path(Path::rect(20.0, 0.0, 480.0, 500.0))];
+            g.info.metrics_keys.width = Some(key.into());
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "glyph.updateMetrics", json!({}));
+    let width = |s: &Session, name: &str| s.font().unwrap().glyph(name).unwrap().layers[0].width;
+    let got = ["A", "Aacute", "x", "xbar", "y"].map(|g| width(&s, g));
+    assert_eq!(got, [640.0, 640.0, 640.0, 640.0, 650.0], "{r}");
+    assert_eq!(run(&mut s, "spacing.listOutOfSyncMetrics", json!({}))["findings"], json!([]));
+    assert_eq!(run(&mut s, "glyph.updateMetrics", json!({}))["updated"], json!([]), "nothing is left for a second run");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(width(&s, "Aacute"), 600.0, "one undo step");
+}
+
+#[test]
+fn get_metrics_calls_a_key_in_sync_where_the_scan_lists_nothing() {
+    let mut s = session();
+    for (width, in_sync) in [("=601", true), ("=603", false)] {
+        s.edit("keys", |f| {
+            let mut a = f.glyph_mut("A").unwrap();
+            a.info.metrics_keys.left = Some("=20".into());
+            a.info.metrics_keys.width = Some(width.into());
+            Ok(())
+        })
+        .unwrap();
+        let m = run(&mut s, "spacing.getMetrics", json!({"glyph": "A"}));
+        assert_eq!(m["keys"]["width"]["inSync"], json!(in_sync), "{width}: a width key beside a left key may be a unit off");
+        let found = run(&mut s, "spacing.listOutOfSyncMetrics", json!({"glyphs": ["A"]}));
+        assert_eq!(found["findings"].as_array().unwrap().is_empty(), in_sync, "{found}");
+    }
 }
