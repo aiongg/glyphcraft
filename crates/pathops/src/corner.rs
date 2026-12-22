@@ -14,6 +14,9 @@ pub const MAX_RECONNECT_NODES: usize = 1_000;
 /// Two directions closer than this many degrees (or than this to opposite) make no corner to
 /// open or restore.
 const MIN_CORNER_DEGREES: f64 = 1.0;
+/// How far, in units, an open corner's directions may meet past the ends of its segments: the
+/// opened nodes are rounded to the grid.
+const CORNER_SLACK: f64 = 1.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Opened {
@@ -92,8 +95,8 @@ fn corner_pair(ring: &Ring, j: usize, overlap: Vec2, grid: f64) -> Option<(Point
 /// Reconnect Nodes on the on-curve nodes `nodes` (`(contour, node)` addresses) of one layer's
 /// contours. The nodes are paired, nearest first (ties go to the lower addresses). A pair that is
 /// an open corner (two nodes joined by a straight segment, the incoming direction of the first
-/// and the outgoing direction of the second meeting behind them) becomes one corner node where
-/// the two directions meet. Any other pair is rewired: the path that reached one node goes on to
+/// and the outgoing direction of the second meeting behind them, no further away than the two
+/// segments reach) becomes one corner node where the two directions meet. Any other pair is rewired: the path that reached one node goes on to
 /// the other node's place and continues along the other node's path, which joins two contours
 /// into one, or splits one into two, with overlapping corners. Needs an even number of nodes.
 pub fn reconnect_nodes(contours: &[Contour], nodes: &[(usize, usize)], grid: f64) -> Result<Rewired, PathOpError> {
@@ -234,6 +237,12 @@ fn restore_corner(graph: &mut Graph, a: usize, b: usize, grid: f64) -> bool {
     if !(s > 0.0 && u > 0.0) {
         return false;
     }
+    // The sides of a shape that narrows meet too, but beyond the segments: no corner was there.
+    let (Some(room_in), Some(room_out)) = (graph.room_in(n1), graph.room_out(n2)) else { return false };
+    let slack = if grid.is_finite() { grid.max(CORNER_SLACK) } else { CORNER_SLACK };
+    if s > room_in + slack || u > room_out + slack {
+        return false;
+    }
     let corner = round_to_grid(p1 - tin * s, grid);
     if !(corner.x.abs() <= MAX_COORDINATE && corner.y.abs() <= MAX_COORDINATE) {
         return false;
@@ -279,6 +288,17 @@ mod tests {
         let back = reconnect_nodes(std::slice::from_ref(c), &[(0, 1), (0, 2)], 1.0).unwrap();
         assert_eq!(back.contours, vec![square]);
         assert_eq!(back.selection, vec![(0, 1)]);
+    }
+
+    #[test]
+    fn the_foot_of_a_shape_that_narrows_is_no_open_corner() {
+        // The sides of the trapezoid meet at (50, 500), far above its top.
+        let node = |x: f64, y: f64| Node::new(Point::new(x, y), NodeKind::Line);
+        let shape = Contour::new(true, vec![node(0.0, 0.0), node(100.0, 0.0), node(90.0, 100.0), node(10.0, 100.0)]);
+        let (out, pairs) = reconnect_nodes_paired(std::slice::from_ref(&shape), &[(0, 0), (0, 1)], 1.0).unwrap();
+        assert!(!pairs[0].corner);
+        let d = coverage_difference(&bez(std::slice::from_ref(&shape)), &bez(&out.contours)).unwrap();
+        assert!(d.max_pixel < 1e-9, "{d:?}");
     }
 
     #[test]
