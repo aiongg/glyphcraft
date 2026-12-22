@@ -19,6 +19,7 @@
 //! | `Axis Location` (masters, instances) | axis name | – | entry dropped | sorted | renamed |
 //! | `Virtual Master` (font) | axis name | entry at 0 | entry dropped | sorted | renamed |
 //! | `Axis Mappings` (font) | axis tag | – | entry dropped | sorted | retagged |
+//! | cross-axis mappings (font user data) | axis tag | – | tag dropped from both sides; a mapping left without a side goes | – | retagged |
 //!
 //! Locations shorter than the axis list are read with the model's defaults
 //! ([`glyphcraft_model::axes::design_value`]) and written out in full, so an edit never changes
@@ -29,6 +30,7 @@ use std::sync::Arc;
 
 use glyphcraft_fontinfo::target;
 use glyphcraft_model::axes::{AXIS_LOCATION, AXIS_MAPPINGS, VIRTUAL_MASTER, design_value, number_value};
+use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::plist::{Dict, Str, Value as Plist};
 use glyphcraft_model::{Axis, AxisRule, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams};
 use serde_json::{Map, json};
@@ -86,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Axis",
             [],
             None,
-            "{axis: index|tag|name, name?: string, tag?: string, hidden?: bool} change an axis's name, tag (one to four printable ASCII characters) or Hidden flag. A predefined name given without `tag` sets the matching tag. Axis Location and Virtual Master entries follow a new name, Axis Mappings a new tag → {axis: {index, name, tag, hidden}, warnings: [string]}",
+            "{axis: index|tag|name, name?: string, tag?: string, hidden?: bool} change an axis's name, tag (one to four printable ASCII characters) or Hidden flag. A predefined name given without `tag` sets the matching tag. Axis Location and Virtual Master entries follow a new name, Axis Mappings and cross-axis mappings a new tag → {axis: {index, name, tag, hidden}, warnings: [string]}",
             has_doc,
             set
         ),
@@ -95,7 +97,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Axis",
             [],
             None,
-            "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, and its axis parameter entries. An alternate layer left without ranges stays an alternate layer `[]` → {removed: {index, name, tag, hidden}, warnings: [string]}",
+            "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, and its axis parameter and cross-axis mapping entries; a cross-axis mapping whose input or output named only this axis goes. An alternate layer left without ranges stays an alternate layer `[]` → {removed: {index, name, tag, hidden}, warnings: [string]}",
             has_doc,
             remove
         ),
@@ -574,8 +576,62 @@ fn edit_params(params: &ModelParams, edit: &ParamEdit) -> Option<ModelParams> {
     (out != *params).then_some(out)
 }
 
-/// Applies `edit` to the parameters of the font, every master and every instance.
+/// Retags the axis in the font's cross-axis mappings, or drops it from them; a mapping left without
+/// an input or an output goes, and so does an emptied list without a description. Runs after the
+/// axis list has changed: a tag another axis still has stays in the mappings.
+fn rewrite_cross_mappings(font: &mut Font, edit: &ParamEdit) {
+    let (tag, to) = match edit {
+        ParamEdit::Remove { tag, .. } => (*tag, None),
+        ParamEdit::Rename { from_tag, to_tag, .. } if from_tag != to_tag => (*from_tag, Some(*to_tag)),
+        _ => return,
+    };
+    if font.axes.iter().any(|a| a.tag == tag) {
+        return;
+    }
+    let Some(Plist::Dict(mut root)) = font.info.user_data.get(CROSS_AXIS_MAPPINGS).cloned() else { return };
+    let Some(Plist::Array(list)) = root.get_mut("mappings") else { return };
+    let mut touched = false;
+    list.items.retain_mut(|item| {
+        let Plist::Dict(mapping) = item else { return true };
+        let mut emptied = false;
+        for key in ["input", "output"] {
+            let Some(Plist::Dict(side)) = mapping.get_mut(key) else { continue };
+            if side.get(tag).is_none() {
+                continue;
+            }
+            touched = true;
+            match to {
+                Some(to) => {
+                    side.entries.retain(|(k, _)| k.as_str() != to);
+                    for (k, _) in side.entries.iter_mut().filter(|(k, _)| k.as_str() == tag) {
+                        *k = Str::new(to);
+                    }
+                    side.entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+                }
+                None => {
+                    side.entries.retain(|(k, _)| k.as_str() != tag);
+                    emptied |= side.entries.is_empty();
+                }
+            }
+        }
+        !emptied
+    });
+    if !touched {
+        return;
+    }
+    let gone = list.items.is_empty() && root.get("description").is_none();
+    let data = &mut Arc::make_mut(&mut font.info).user_data.0;
+    if !gone {
+        data.insert(CROSS_AXIS_MAPPINGS, Plist::Dict(root));
+    } else if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == CROSS_AXIS_MAPPINGS) {
+        data.remove_at(i);
+    }
+}
+
+/// Applies `edit` to the parameters of the font, every master and every instance, and to the font's
+/// cross-axis mappings.
 fn rewrite_params(font: &mut Font, edit: &ParamEdit) {
+    rewrite_cross_mappings(font, edit);
     if let Some(next) = edit_params(&font.info.params, edit) {
         Arc::make_mut(&mut font.info).params = next;
     }
