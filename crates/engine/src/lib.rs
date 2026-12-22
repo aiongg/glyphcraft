@@ -57,6 +57,7 @@ pub mod spacing_state;
 pub mod text_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
+pub mod window_commands;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -833,7 +834,8 @@ impl Session {
         &mut self.sharing
     }
 
-    /// The window's commands and fixed keys, which the shortcut commands list with the engine's.
+    /// The window's commands and fixed keys, which the shortcut commands list with the engine's. Empty while no window
+    /// has handed them over; the rows of [`window_commands`] stand for them then.
     pub fn window_commands(&self) -> &[shortcuts::WindowCommand] {
         &self.window_commands
     }

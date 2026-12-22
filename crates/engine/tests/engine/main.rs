@@ -295,4 +295,5 @@ mod variations_file;
 mod versions;
 mod vertical_metrics;
 mod view_export;
+mod window_commands;
 mod woff2;

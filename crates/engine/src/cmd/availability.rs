@@ -89,7 +89,7 @@ pub const SWITCHES: &[&str] = &[
 ];
 
 /// The state of switch `id` when the engine holds it: Power Nudge is a user setting. `None` for a view switch.
-fn switch_state(s: &Session, id: &str) -> Option<bool> {
+pub(super) fn switch_state(s: &Session, id: &str) -> Option<bool> {
     match id {
         "path.togglePowerNudge" => Some(s.settings().get_bool(super::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false)),
         _ => None,

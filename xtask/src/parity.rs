@@ -169,6 +169,16 @@ pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
         }
         return Err(format!("{} live command(s) differ from their inventory row: change the code or the row so they agree", drift.len()));
     }
+    let table = window_table_drift();
+    if !table.is_empty() {
+        for d in &table {
+            eprintln!("  {d}");
+        }
+        return Err(format!(
+            "{} window command(s) differ between crates/ui and crates/engine/src/window_commands/table.rs: change one so they agree",
+            table.len()
+        ));
+    }
     // Report only until H5.spec.2 fixes the drift: the gate prints the count, `--params` the list.
     let docs: Vec<(&str, &str)> =
         glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.params)).chain(ui_commands().map(|c| (c.id, c.params))).collect();
@@ -198,6 +208,29 @@ pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
     let commands = inv.rows.iter().filter(|r| r.kind == "command").count();
     println!("parity: {} of {commands} commands live", inv.rows.iter().filter(|r| r.kind == "command" && live.contains(r.key.as_str())).count());
     Ok(())
+}
+
+/// Window commands that belong to the window's own docking, which `glyphcraft_engine::window_commands` leaves out.
+const DOCK_COMMANDS: &[&str] = &["window.togglePanel", "window.resetLayout"];
+
+/// One line per difference between the window's own command tables and the engine's table of window commands.
+fn window_table_drift() -> Vec<String> {
+    use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, find};
+    let mut out = Vec::new();
+    for c in ui_commands().filter(|c| !DOCK_COMMANDS.contains(&c.id)) {
+        let Some(row) = find(c.id) else {
+            out.push(format!("{}: not in the engine's table", c.id));
+            continue;
+        };
+        if (row.label, row.menu, row.shortcut) != (c.label, c.menu, glyphcraft_ui::shell::commands::shown_shortcut(c)) {
+            out.push(format!("{}: another label, menu or shortcut in the engine's table", c.id));
+        }
+        if row.params != c.params {
+            out.push(format!("{}: another params doc in the engine's table", c.id));
+        }
+    }
+    out.extend(WINDOW_COMMANDS.iter().filter(|row| !ui_commands().any(|c| c.id == row.id)).map(|row| format!("{}: not a window command", row.id)));
+    out
 }
 
 /// A top-level key of a params doc: its name and whether it is marked optional (`?`).
