@@ -842,8 +842,12 @@ them. They are kept and written back (`roundtrip.unknownKeysPreserved`), so an o
 the file without losing what the newer one added (`crates/format/src/unknown.rs`).
 
 - **When a key needs a new format version.** A build that adds a key an older build can ignore leaves
-  `version` as it is. A build that changes what the known keys mean raises it, and older builds refuse
-  the file.
+  `version` as it is. A build that changes what the known keys mean raises it.
+- **A higher version.** `file.open` reads the file as far as this build understands it and opens it
+  view-only, with a warning naming both versions; a file that does not parse or check that way is
+  refused. Save As to a `.glyphcraft` file drops the unknown keys and needs `dropNewer`; no save
+  writes over a file of a higher version. Every other reader (commands that take a font path, linked
+  fonts, review of external changes) refuses it.
 - **Reading.** The deserialisers report each key they skip (the `serde_ignored` crate). A file with none
   is read in one pass. Otherwise each skipped key is folded into the `extra` of its object, as an
   entry of the native family: its key is `com.glyphcraft.unknown.` and the path, its value the JSON

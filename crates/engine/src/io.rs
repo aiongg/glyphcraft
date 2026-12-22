@@ -295,7 +295,7 @@ pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<S
 /// [`open`], which sets `native` when the file is a native one, whatever its name and whatever
 /// format its font was first read from ([`Font::source`]).
 pub(crate) fn open_source(path: &Path, face: Option<u32>, native: &mut bool) -> Result<(Font, Vec<String>)> {
-    open_source_reporting(path, face, native, &mut None)
+    open_source_reporting(path, face, native, &mut None, None)
 }
 
 /// [`open_source`], which also sets `metrics_from` to the name of the AFM or PFM file beside a
@@ -305,6 +305,7 @@ pub(crate) fn open_source_reporting(
     face: Option<u32>,
     native: &mut bool,
     metrics_from: &mut Option<String>,
+    mut newer: Option<&mut Option<u32>>,
 ) -> Result<(Font, Vec<String>)> {
     let held = glyphcraft_format::output::held(path).is_some();
     let held_folder = !held && glyphcraft_format::output::held_dir(path);
@@ -335,7 +336,7 @@ pub(crate) fn open_source_reporting(
     }
     if glyphcraft_format::is_compressed(&bytes) {
         *native = true;
-        return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
+        return open_native(&bytes, newer.take());
     }
     if let Some(kind) = glyphcraft_decompile::sniff(&bytes) {
         // A WOFF or WOFF2 is unwrapped once, for the decompiler and for the stored tables. One
@@ -387,9 +388,26 @@ pub(crate) fn open_source_reporting(
     }
     if is_native(body) {
         *native = true;
-        return Ok((glyphcraft_format::load(&bytes)?, Vec::new()));
+        return open_native(&bytes, newer.take());
     }
     Ok(glyphcraft_io_glyphs::read_reporting(text)?)
+}
+
+/// A native file. With `newer`, one of a newer format version is read as far as this build
+/// understands it and `newer` gets that version; without, it is refused.
+fn open_native(bytes: &[u8], newer: Option<&mut Option<u32>>) -> Result<(Font, Vec<String>)> {
+    let Some(newer) = newer else { return Ok((glyphcraft_format::load(bytes)?, Vec::new())) };
+    let (font, mut warnings, version) = glyphcraft_format::load_any_version(bytes)?;
+    if let Some(version) = version {
+        warnings.insert(0, format!("{}; it is view-only: Save As writes another file", newer_than_this(version)));
+    }
+    *newer = version;
+    Ok((font, warnings))
+}
+
+/// What a newer native file is told as, naming both versions.
+pub(crate) fn newer_than_this(version: u32) -> String {
+    format!("the file was written by a newer GlyphCraft (format version {version}; this build reads up to {})", glyphcraft_format::VERSION)
 }
 
 /// Keeps in `font` the tables of the sfnt `sfnt` (a font or a collection) that a compile can copy
