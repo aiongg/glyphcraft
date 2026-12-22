@@ -126,11 +126,15 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     }
     if version == 2 {
         out.extend(v2::property_losses(font));
+        out.extend(v2::design_losses(font));
         out.extend(v2::instance_property_losses(font));
         let labelled = font.features.features.iter().filter(|f| !f.labels.is_empty()).count();
         if labelled > 0 {
             out.push(format!("feature labels ({labelled} features)"));
         }
+    }
+    if version >= 4 {
+        out.extend(font.instances.iter().filter_map(style_name_loss));
     }
     // A designspace's axis data the format has no key for. The range travels while the axis
     // parameters give it back.
@@ -188,15 +192,10 @@ fn into_extra(d: Dict) -> Extra {
 }
 
 /// The prefix of the key under which an object keeps a value as read, when a field holds it
-/// but the writer would lay it out otherwise (a one-line dictionary or list). [`finish`] writes
-/// the value as read while the field still gives it.
+/// but the writer would write it otherwise (a one-line dictionary or list, keys in another order,
+/// quotes a string does not need). [`finish`] writes the value as read while the field still gives
+/// it ([`same_value`]).
 pub const LAYOUT_KEY: &str = "com.glyphcraft.glyphsLayout.";
-
-fn text_in(v: &Value, dialect: Dialect) -> String {
-    let mut out = String::new();
-    openstep::write_value(&mut out, v, dialect);
-    out
-}
 
 /// `extra` without its `.glyphs` entry under `key` when `stale`: a spelling kept beside a field
 /// that no longer gives it, which [`finish`] would otherwise write where the field is left out.
@@ -214,36 +213,47 @@ pub(crate) fn keep_layout(d: &mut Dict, key: &str, source: Value) {
     d.entries.push((format!("{LAYOUT_KEY}{key}").as_str().into(), source));
 }
 
-/// Whether `source`, a value kept for its layout, still stands for `written`: the two give the
-/// same text in every dialect once `written` takes the layout of `source`.
-pub(crate) fn still_laid_out(written: &Value, source: &Value) -> bool {
-    let relaid = relaid(written, source);
-    [Dialect::Glyphs2, Dialect::Glyphs3, Dialect::Glyphs4].into_iter().all(|d| text_in(&relaid, d) == text_in(source, d))
+/// Whether `source`, a value as a file has it, says the same as `written`, the writer's form of
+/// the field read from it: the same dictionary entries in any order, the same list items, and
+/// scalars that read alike whatever their spelling (`"Bold"` for `Bold`, `1.0` for `1`). Version 2
+/// also spells the flags `1` and `0` as strings.
+pub(crate) fn same_value(written: &Value, source: &Value) -> bool {
+    match (written, source) {
+        (Value::Dict(w), Value::Dict(s)) => same_entries(&w.entries, &s.entries),
+        (Value::Array(w), Value::Array(s)) => w.items.len() == s.items.len() && w.items.iter().zip(&s.items).all(|(a, b)| same_value(a, b)),
+        (Value::Number(_), Value::String(_)) | (Value::String(_), Value::Number(_)) => {
+            (is_one(written) && is_one(source)) || (is_zero(written) && is_zero(source))
+        }
+        _ => written == source,
+    }
 }
 
-/// `written` with the layout of `source` wherever the two have the same shape: dictionary
-/// entries and list items matched by position (an entry whose key differs keeps its own
-/// layout, so the texts differ anyway).
-pub(crate) fn relaid(written: &Value, source: &Value) -> Value {
-    match (written, source) {
-        (Value::Dict(w), Value::Dict(s)) => {
-            let entries = w
-                .entries
-                .iter()
-                .enumerate()
-                .map(|(i, (k, v))| {
-                    let same_key = s.entries.get(i).filter(|(sk, _)| sk.as_str() == k.as_str());
-                    (k.clone(), same_key.map_or_else(|| v.clone(), |(_, sv)| relaid(v, sv)))
-                })
-                .collect();
-            Value::Dict(Dict { entries, layout: s.layout, spacing: w.spacing.clone() })
-        }
-        (Value::Array(w), Value::Array(s)) => {
-            let items = w.items.iter().enumerate().map(|(i, v)| s.items.get(i).map_or_else(|| v.clone(), |sv| relaid(v, sv))).collect();
-            Value::Array(Array { items, layout: s.layout, spacing: w.spacing.clone() })
-        }
-        _ => written.clone(),
+/// [`same_value`] for two dictionaries' entries. Entries in the same order are compared in one
+/// pass, others sorted by key.
+fn same_entries(written: &[(Str, Value)], source: &[(Str, Value)]) -> bool {
+    if written.len() != source.len() {
+        return false;
     }
+    let same = |(a, b): (&(Str, Value), &(Str, Value))| a.0 == b.0 && same_value(&a.1, &b.1);
+    if written.iter().zip(source).all(|(a, b)| a.0 == b.0) {
+        return written.iter().zip(source).all(same);
+    }
+    let sorted = |entries: &'_ [(Str, Value)]| -> Vec<usize> {
+        let mut order: Vec<usize> = (0..entries.len()).collect();
+        order.sort_by(|a, b| entries.get(*a).map(|e| e.0.as_str()).cmp(&entries.get(*b).map(|e| e.0.as_str())));
+        order
+    };
+    sorted(written).into_iter().zip(sorted(source)).all(|(a, b)| written.get(a).zip(source.get(b)).is_some_and(same))
+}
+
+/// Whether a flag is on: `1`, which version 2 may also write as the string `"1"`.
+pub(crate) fn is_one(v: &Value) -> bool {
+    matches!(v.as_num(), Some(Num::Int(1))) || v.as_str() == Some("1")
+}
+
+/// Whether a flag is off: `0`, or version 2's string `"0"`.
+pub(crate) fn is_zero(v: &Value) -> bool {
+    matches!(v.as_num(), Some(Num::Int(0))) || v.as_str() == Some("0")
 }
 
 fn as_f64(v: &Value, at: &str) -> Result<f64> {
@@ -286,10 +296,12 @@ fn as_items(v: Value, at: &str) -> Result<Vec<Value>> {
 }
 
 fn as_bool01(v: &Value, at: &str) -> Result<bool> {
-    match as_int(v, at)? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(bad(at, "expected 0 or 1")),
+    if is_one(v) {
+        Ok(true)
+    } else if is_zero(v) {
+        Ok(false)
+    } else {
+        Err(bad(at, "expected 0 or 1"))
     }
 }
 
@@ -301,13 +313,98 @@ fn as_pair(v: &Value, at: &str) -> Result<(f64, f64)> {
     }
 }
 
-/// The family name of a version 4 file, which keeps it among the `properties`: the first value
-/// of `familyNames`.
-fn v4_family_name(props: &glyphcraft_model::Properties) -> Option<String> {
-    match &props.get("familyNames")?.value {
-        PropertyValue::Localized(v) => v.first().map(|l| l.value.clone()),
-        PropertyValue::Single(s) => Some(s.clone()),
+/// Whether the model accepts `s` as a family or master name (its `check_name`).
+pub(crate) fn usable_name(s: &str) -> bool {
+    !s.trim().is_empty() && s.len() <= glyphcraft_model::MAX_NAME_LEN && !s.chars().any(char::is_control)
+}
+
+/// `familyName`, empty when the file has none. A name the model refuses (a line break in it)
+/// stays in `d` as written, so that the file still opens.
+pub(crate) fn take_family_name(d: &mut Dict) -> Result<String> {
+    let Some(v) = take(d, "familyName") else { return Ok(String::new()) };
+    let name = info::text_of(&v).ok_or_else(|| bad("familyName", "expected a string"))?;
+    if name.is_empty() || usable_name(&name) {
+        return Ok(name);
     }
+    d.entries.push(("familyName".into(), v));
+    Ok(String::new())
+}
+
+/// The family name of a version 4 file, which keeps it among the `properties`: the
+/// default-language value of `familyNames`.
+fn v4_family_name(props: &glyphcraft_model::Properties) -> Option<String> {
+    props.value("familyNames").filter(|n| usable_name(n)).map(str::to_string)
+}
+
+/// The instance property that holds the instance's name in version 4, which has no `name` key for
+/// it (`styleNames`, as the reference app saves it).
+const STYLE_NAMES: &str = "styleNames";
+
+/// `properties` with `name` as the default-language value of [`STYLE_NAMES`], added at the
+/// property's sorted place. Unchanged when `name` is empty or the property states a
+/// default-language value of its own, which replaces the name.
+fn with_style_name(properties: &glyphcraft_model::Properties, name: &str) -> glyphcraft_model::Properties {
+    let mut out = properties.clone();
+    if name.is_empty() {
+        return out;
+    }
+    let value = || glyphcraft_model::Localized { language: glyphcraft_model::DEFAULT_LANGUAGE.into(), value: name.into(), extra: Extra::new() };
+    match out.0.iter_mut().find(|p| p.key == STYLE_NAMES) {
+        Some(p) => {
+            let stated = p.default_value() == Some(name);
+            if let PropertyValue::Localized(values) = &mut p.value
+                && !stated
+                && !values.iter().any(|l| l.language == glyphcraft_model::DEFAULT_LANGUAGE)
+            {
+                values.insert(0, value());
+            }
+        }
+        None => {
+            let sorted_after = |p: &glyphcraft_model::Property| p.key.to_lowercase() > STYLE_NAMES.to_lowercase();
+            let at = out.0.iter().position(sorted_after).unwrap_or(out.0.len());
+            let property =
+                glyphcraft_model::Property { key: STYLE_NAMES.into(), value: PropertyValue::Localized(vec![value()]), extra: Extra::new() };
+            out.0.insert(at, property);
+        }
+    }
+    out
+}
+
+/// What version 4 leaves out of an instance's name: all of it when the instance's `styleNames`
+/// states another one.
+fn style_name_loss(i: &Instance) -> Option<String> {
+    if i.name.is_empty() || i.extra.get(Family::Glyphs, "name").is_some() {
+        return None;
+    }
+    let stated = with_style_name(&i.properties, &i.name).value(STYLE_NAMES).map(str::to_string)?;
+    (stated != i.name).then(|| format!("instance `{}`: its name, which its styleNames field replaces with `{stated}`", i.name))
+}
+
+/// A version 4 instance: its name is the default-language value of [`STYLE_NAMES`], taken out of
+/// the property when [`with_style_name`] puts it back the same. A `name` key, which the version
+/// does not have, is read as the name and kept.
+fn read_v4_instance(v: &Value) -> Option<Instance> {
+    let mut i = read_instance(v)?;
+    if let Some(stated) = v.as_dict().and_then(|d| d.get("name")) {
+        i.extra.push(Family::Glyphs, "name", stated.clone());
+        return Some(i);
+    }
+    let Some(name) = i.properties.value(STYLE_NAMES).map(str::to_string) else { return Some(i) };
+    let mut rest = i.properties.clone();
+    if let Some(at) = rest.0.iter().position(|p| p.key == STYLE_NAMES)
+        && let Some(p) = rest.0.get_mut(at)
+        && let PropertyValue::Localized(values) = &mut p.value
+    {
+        values.retain(|l| l.language != glyphcraft_model::DEFAULT_LANGUAGE);
+        if values.is_empty() {
+            rest.0.remove(at);
+        }
+    }
+    if with_style_name(&rest, &name) == i.properties {
+        i.properties = rest;
+    }
+    i.name = name;
+    Some(i)
 }
 
 /// `.appVersion`, when the writer would spell it the same way.
@@ -480,11 +577,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
     let mut font_info = take_font_info(&mut root)?;
     let mut v2_keys = v2_names_as_properties(&root, &mut font_info.properties);
     v2_keys.extend(info::take_v2_settings(v2_settings, &mut font_info.settings));
-    let family_name = if version >= 4 {
-        v4_family_name(&font_info.properties).unwrap_or_default()
-    } else {
-        take(&mut root, "familyName").map(|v| as_string(v, "familyName")).transpose()?.unwrap_or_default()
-    };
+    let family_name = if version >= 4 { v4_family_name(&font_info.properties).unwrap_or_default() } else { take_family_name(&mut root)? };
     let units_per_em = as_u16(&take(&mut root, "unitsPerEm").ok_or_else(|| bad("the file", "no unitsPerEm"))?, "unitsPerEm")?;
     let version_major = take(&mut root, "versionMajor").map(|v| as_u16(&v, "versionMajor")).transpose()?.unwrap_or(0);
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
@@ -493,7 +586,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
     let axes = take_typed_list(&mut root, "axes", read_axis);
-    let instances = take_typed_list(&mut root, "instances", read_instance);
+    let instances = take_typed_list(&mut root, "instances", if version >= 4 { read_v4_instance } else { read_instance });
     let stems = design::take_stem_defs(&mut root);
     let numbers = design::take_number_defs(&mut root);
     let metrics = match take(&mut root, "metrics") {
@@ -705,8 +798,12 @@ fn take_features(d: &mut Dict, tag_key: &'static str) -> Features {
 
 fn read_snippet(v: &Value, name_key: &str) -> Option<Snippet> {
     let mut d = v.as_dict()?.clone();
-    let name = take(&mut d, name_key)?.as_str()?.to_string();
-    let code = take(&mut d, "code")?.as_str()?.to_string();
+    let name = info::text_of(&take(&mut d, name_key)?)?;
+    // Left out when it is empty (the format documents' default).
+    let code = match take(&mut d, "code") {
+        Some(c) => c.as_str()?.to_string(),
+        None => String::new(),
+    };
     let flag = |d: &mut Dict, k: &str| match take(d, k) {
         Some(x) => as_bool01(&x, k).ok(),
         None => Some(false),
@@ -779,8 +876,13 @@ fn take_note(d: &mut Dict) -> String {
     }
 }
 
+/// The font parameter that leaves the edit tabs' display strings out of the file when it is off.
+const WRITE_DISPLAY_STRINGS: &str = "Write DisplayStrings";
+
 fn push_ui_and_note(e: &mut Vec<(Str, Value)>, font: &Font) {
-    if !font.display_strings.is_empty() {
+    // Off, the parameter keeps the strings out of the file (the format documents, DisplayStrings).
+    let off = font.info.params.get(WRITE_DISPLAY_STRINGS).and_then(glyphcraft_model::param_flag) == Some(false);
+    if !font.display_strings.is_empty() && !off {
         e.push(("DisplayStrings".into(), list(font.display_strings.iter().map(|s| string(s)).collect())));
     }
     if !font.note.is_empty() {
@@ -795,8 +897,14 @@ fn numbers(v: &Value) -> Option<Vec<f64>> {
 
 fn read_axis(v: &Value) -> Option<Axis> {
     let mut d = v.as_dict()?.clone();
-    let name = take(&mut d, "name")?.as_str()?.to_string();
-    let tag = take(&mut d, "tag")?.as_str()?.to_string();
+    // Both are empty when left out (the format documents' default); a stated empty one stays as
+    // written.
+    let mut text = |key: &str| match d.get(key) {
+        None => Some(String::new()),
+        Some(v) if v.as_str() == Some("") => Some(String::new()),
+        Some(_) => info::text_of(&take(&mut d, key)?),
+    };
+    let (name, tag) = (text("name")?, text("tag")?);
     let hidden = match take(&mut d, "hidden") {
         Some(h) => as_bool01(&h, "hidden").ok()?,
         None => false,
@@ -828,7 +936,12 @@ fn read_instance(v: &Value) -> Option<Instance> {
 }
 
 fn write_axis(a: &Axis) -> Value {
-    let mut e = vec![("name".into(), string(&a.name)), ("tag".into(), string(&a.tag))];
+    let mut e = Vec::new();
+    for (key, text) in [("name", &a.name), ("tag", &a.tag)] {
+        if !text.is_empty() {
+            e.push((key.into(), string(text)));
+        }
+    }
     if a.hidden {
         e.push(("hidden".into(), int(1)));
     }
@@ -839,9 +952,10 @@ fn write_numbers(n: &[f64], at: &str) -> Result<Value> {
     Ok(list(n.iter().map(|v| num(*v, at)).collect::<Result<_>>()?))
 }
 
-fn write_instance(i: &Instance) -> Result<Value> {
+fn write_instance(i: &Instance, version: u32) -> Result<Value> {
     let mut e = Vec::new();
-    if !i.name.is_empty() {
+    let in_properties = version >= 4 && i.extra.get(Family::Glyphs, "name").is_none();
+    if !i.name.is_empty() && !in_properties {
         e.push(("name".into(), string(&i.name)));
     }
     if !i.location.is_empty() {
@@ -851,7 +965,11 @@ fn write_instance(i: &Instance) -> Result<Value> {
         e.push(("exports".into(), int(0)));
     }
     design::push_instance_fields(&mut e, i)?;
-    info::push_properties(&mut e, &i.properties);
+    if in_properties {
+        info::push_properties(&mut e, &with_style_name(&i.properties, &i.name));
+    } else {
+        info::push_properties(&mut e, &i.properties);
+    }
     info::push_params(&mut e, &i.params);
     info::push_user_data(&mut e, &i.user_data);
     Ok(Value::Dict(finish(e, &i.extra)))
@@ -868,7 +986,12 @@ fn read_metric(v: Value, at: &str) -> Result<MetricDef> {
 fn read_master(v: Value, at: &str) -> Result<Master> {
     let mut d = as_dict(v, at)?;
     let id = opt_string(&mut d, "id", at)?.ok_or_else(|| bad(at, "a master has no id"))?;
-    let name = opt_string(&mut d, "name", at)?.unwrap_or_default();
+    let mut name = opt_string(&mut d, "name", at)?.unwrap_or_default();
+    if !name.is_empty() && !usable_name(&name) {
+        // One the model refuses (a line break in it) stays as written, so that the file still opens.
+        d.entries.push(("name".into(), string(&name)));
+        name.clear();
+    }
     let mut location = Vec::new();
     if let Some(v) = take(&mut d, "axesValues") {
         match numbers(&v) {
@@ -1100,9 +1223,10 @@ fn pair(a: f64, b: f64, at: &str) -> Result<Value> {
 /// The fields' entries plus the extra entries of this family, keys sorted byte-wise. A field
 /// wins over an extra entry with the same key.
 ///
-/// A value kept for its layout ([`LAYOUT_KEY`]) replaces its field's value while the two give
-/// the same text in every dialect, so whichever version is written; once the field is edited
-/// the kept value no longer matches and is left out, and the writer's layout is used.
+/// A value kept for its layout ([`LAYOUT_KEY`]) replaces its field's value while the two say the
+/// same ([`same_value`]), whichever version is written; once the field is edited the kept value no
+/// longer matches and is left out, and the writer's layout is used. A key an object has twice is
+/// written twice, unless a field has it.
 fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
     let kept: HashMap<&str, &Value> = extra
         .iter()
@@ -1113,7 +1237,7 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
         let mut written = Vec::new();
         for (k, v) in &mut entries {
             if let Some((key, source)) = kept.get_key_value(k.as_str())
-                && still_laid_out(v, source)
+                && same_value(v, source)
             {
                 *v = (*source).clone();
                 written.push(*key);
@@ -1121,8 +1245,9 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
         }
         kept::record(&kept, &written);
     }
+    let fields = entries.len();
     for e in extra.of(Family::Glyphs) {
-        if !e.key.as_str().starts_with(LAYOUT_KEY) && !entries.iter().any(|(k, _)| k.as_str() == e.key.as_str()) {
+        if !e.key.as_str().starts_with(LAYOUT_KEY) && !entries.iter().take(fields).any(|(k, _)| k.as_str() == e.key.as_str()) {
             entries.push((e.key.clone(), e.value.clone()));
         }
     }
@@ -1130,10 +1255,8 @@ fn finish(mut entries: Vec<(Str, Value)>, extra: &Extra) -> Dict {
     Dict { entries, layout: Layout::Multiline, ..Default::default() }
 }
 
-/// Writes the family name into a version 4 file's `familyNames` property (its first value),
-/// adding the property when the file has none.
-/// The properties with the family name as the first value of `familyNames` (added first when
-/// there is none).
+/// The properties with the family name as the default-language value of `familyNames` (the first
+/// value when no language is the default one; added first when there is no such property).
 fn sync_v4_family_name(props: &glyphcraft_model::Properties, family: &str) -> glyphcraft_model::Properties {
     let mut props = props.clone();
     if v4_family_name(&props).as_deref() == Some(family) {
@@ -1142,10 +1265,13 @@ fn sync_v4_family_name(props: &glyphcraft_model::Properties, family: &str) -> gl
     let value = || glyphcraft_model::Localized { language: glyphcraft_model::DEFAULT_LANGUAGE.into(), value: family.into(), extra: Extra::new() };
     match props.0.iter_mut().find(|p| p.key == "familyNames") {
         Some(p) => match &mut p.value {
-            PropertyValue::Localized(v) => match v.first_mut() {
-                Some(first) => first.value = family.into(),
-                None => v.push(value()),
-            },
+            PropertyValue::Localized(v) => {
+                let at = v.iter().position(|l| l.language == glyphcraft_model::DEFAULT_LANGUAGE).unwrap_or(0);
+                match v.get_mut(at) {
+                    Some(l) => l.value = family.into(),
+                    None => v.push(value()),
+                }
+            }
             PropertyValue::Single(s) => *s = family.into(),
         },
         None => props
@@ -1197,7 +1323,7 @@ fn write_font(font: &Font, version: u32) -> Result<Dict> {
     push_features(&mut e, font, "tag");
     push_ui_and_note(&mut e, font);
     if !font.instances.is_empty() {
-        e.push(("instances".into(), list(font.instances.iter().map(write_instance).collect::<Result<_>>()?)));
+        e.push(("instances".into(), list(font.instances.iter().map(|i| write_instance(i, version)).collect::<Result<_>>()?)));
     }
     let metrics = lenient::metric_ids(&font.metrics);
     e.push(("fontMaster".into(), list(font.masters.iter().map(|m| write_master(m, &metrics, version)).collect::<Result<_>>()?)));
