@@ -879,8 +879,16 @@ pub fn execute(session: &mut Session, id: &str, params: &Value) -> Result<Value,
         glyphcraft_engine::EngineError::UnknownCommand(_) => Failure::Failed(format!(
             "{e} (if it is a window or view command, it needs the running app: drive it over the control channel or `glyphcraft-cli mcp --connect`)"
         )),
-        other => Failure::Failed(with_causes(&other)),
+        other => engine_failure(&other),
     })
+}
+
+/// The failure an engine error means (`cli.global.exitCodes`): exit status 3 for an input that
+/// could not be read or is not a supported format, else 4. A subcommand that tells usage errors
+/// apart looks for those first.
+pub fn engine_failure(error: &glyphcraft_engine::EngineError) -> Failure {
+    let message = with_causes(error);
+    if error.is_input() { Failure::Input(message) } else { Failure::Failed(message) }
 }
 
 /// Most causes [`with_causes`] follows.

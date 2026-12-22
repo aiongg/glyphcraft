@@ -448,15 +448,15 @@ pub fn linked_font(path: &Path) -> Result<Option<PathBuf>> {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn read_file(path: &Path) -> Result<StoredProject> {
     use std::io::Read as _;
-    let io = |what: &str, e: std::io::Error| EngineError::Io(format!("cannot {what} {}: {e}", path.display()));
+    let io = |what: &str, e: std::io::Error| EngineError::Input(format!("cannot {what} {}: {e}", path.display()));
     let meta = std::fs::metadata(path).map_err(|e| io("open", e))?;
     if !meta.is_file() {
-        return Err(EngineError::Io(format!("cannot open {}: it is not a regular file", path.display())));
+        return Err(EngineError::Input(format!("cannot open {}: it is not a regular file", path.display())));
     }
     let limit = glyphcraft_format::project::MAX_PROJECT_BYTES;
     let mut bytes = Vec::new();
     std::fs::File::open(path).map_err(|e| io("open", e))?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(|e| io("read", e))?;
-    Ok(glyphcraft_format::project::load_project(&bytes)?)
+    glyphcraft_format::project::load_project(&bytes).map_err(|e| EngineError::from(e).reading())
 }
 
 #[cfg(test)]

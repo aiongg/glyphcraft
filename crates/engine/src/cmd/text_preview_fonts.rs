@@ -239,12 +239,12 @@ fn compiled(path: &Path) -> Result<Vec<u8>> {
     let bytes = crate::io::read_file(path)?;
     match glyphcraft_container::sniff(&bytes) {
         Some(_) => Ok(bytes),
-        None => Err(EngineError::Io(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or a collection)", path.display()))),
+        None => Err(EngineError::Input(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or a collection)", path.display()))),
     }
 }
 
 fn unwrapped(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
-    glyphcraft_container::to_sfnt(bytes).map_err(|e| EngineError::Io(e.to_string()))
+    glyphcraft_container::to_sfnt(bytes).map_err(|e| EngineError::Input(e.to_string()))
 }
 
 fn face_count(bytes: &[u8]) -> Result<u32> {

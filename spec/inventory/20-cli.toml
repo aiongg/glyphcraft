@@ -171,6 +171,7 @@ summary = "Exit status: 0 success; 1 the run worked but found something (differe
 ref = "ttx_diff exit codes (0 identical, 2 different); fontTools varLib.interpolatable --quiet"
 status = "inferred"
 own = true
+notes = "An engine error says which it is (EngineError::Input for an input that cannot be read or parsed, compiled fonts included); the command line maps it in one place and reads no message text."
 
 [[behavior]]
 id = "cli.global.logging"

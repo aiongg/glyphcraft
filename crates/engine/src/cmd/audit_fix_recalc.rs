@@ -134,7 +134,7 @@ impl View {
     }
 
     fn font(&self) -> Result<FontRef<'_>> {
-        FontRef::new(&self.bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))
+        FontRef::new(&self.bytes).map_err(|e| EngineError::Input(format!("the font cannot be read: {e}")))
     }
 }
 
@@ -281,7 +281,7 @@ fn int_box(b: [f64; 4]) -> Result<[i16; 4]> {
 /// Each glyph's box: from `glyf` points for TrueType outlines (composites drawn), the exact
 /// curve extent for CFF. `None` for glyphs without an outline.
 fn glyph_boxes(f: &FontRef<'_>) -> Result<Vec<Option<[i16; 4]>>> {
-    let count = f.maxp().map_err(|e| EngineError::Io(format!("the maxp table cannot be read: {e}")))?.num_glyphs();
+    let count = f.maxp().map_err(|e| EngineError::Input(format!("the maxp table cannot be read: {e}")))?.num_glyphs();
     let mut out = Vec::with_capacity(usize::from(count));
     match (f.loca(None), f.glyf()) {
         (Ok(loca), Ok(glyf)) => {
@@ -340,7 +340,7 @@ fn half_up(v: f64) -> f64 {
 }
 
 fn upm(f: &FontRef<'_>) -> Result<f64> {
-    Ok(f64::from(f.head().map_err(|e| EngineError::Io(format!("the head table cannot be read: {e}")))?.units_per_em()))
+    Ok(f64::from(f.head().map_err(|e| EngineError::Input(format!("the head table cannot be read: {e}")))?.units_per_em()))
 }
 
 fn code_points(f: &FontRef<'_>) -> BTreeSet<u32> {
@@ -574,7 +574,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             Ok(out)
         }
         "hhea.caretSlope" => {
-            let angle = f.post().map_err(|e| EngineError::Io(format!("the post table cannot be read: {e}")))?.italic_angle().to_f64();
+            let angle = f.post().map_err(|e| EngineError::Input(format!("the post table cannot be read: {e}")))?.italic_angle().to_f64();
             let upm = upm(&f)?;
             let run = py_round((-angle).to_radians().tan() * upm);
             let rise = if run == 0.0 { 1.0 } else { upm };

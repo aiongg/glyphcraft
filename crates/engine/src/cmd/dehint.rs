@@ -67,7 +67,7 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
     }
     file_io::check_in_place(&file, &request)?;
     let face = face_index(&p, &file.bytes)?;
-    let font = glyphcraft_tables::read(&file.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
 
     let selected = super::glyph_selector::sfnt_selection(&p, &font)?;
     let options = DehintOptions { glyphs: selected, keep_font_hints, hinting_tables, keep_flex, gasp };

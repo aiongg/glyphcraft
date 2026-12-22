@@ -142,7 +142,7 @@ pub(super) fn load(p: &Params<'_>, key: &str, face_key: &str) -> Result<Loaded> 
     };
     let (font, wrap) = match input.kind {
         InputKind::TrueType | InputKind::Cff => {
-            let font = glyphcraft_tables::read(&input.bytes, 0)?;
+            let font = crate::cmd::file_io::input_font(&input.bytes, 0)?;
             plain_face(p, &font)?;
             (font, Wrap::Plain)
         }
@@ -170,7 +170,7 @@ pub(super) fn load(p: &Params<'_>, key: &str, face_key: &str) -> Result<Loaded> 
             (font, Wrap::Collection(fonts, index))
         }
         InputKind::Ttx | InputKind::Other => {
-            return Err(EngineError::Io(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or collection)", path.display())));
+            return Err(EngineError::Input(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or collection)", path.display())));
         }
     };
     Ok(Loaded { path, font, wrap })
@@ -484,7 +484,7 @@ fn tables_regenerate_kern(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("tables.regenerateKern", p)?;
     let loaded = load(&p, "font", "face")?;
     let sfnt = glyphcraft_tables::write(&loaded.font, &WriteOptions { order: TableOrder::Keep })?;
-    let legacy = glyphcraft_decompile::legacy_pairs(&sfnt, glyphcraft_fontinfo::MAX_KERN_PAIRS).map_err(EngineError::Io)?;
+    let legacy = glyphcraft_decompile::legacy_pairs(&sfnt, glyphcraft_fontinfo::MAX_KERN_PAIRS).map_err(EngineError::Input)?;
     if legacy.pairs.is_empty() {
         let why =
             if legacy.unencoded > 0 { "every GPOS kerning pair names a glyph the cmap does not map" } else { "the font has no GPOS pair kerning" };
@@ -553,7 +553,7 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
     let path = PathBuf::from(p.str("font")?);
     let input = file_io::read_input(&path)?;
     if !input.kind.is_font() {
-        return Err(EngineError::Io(format!("{} is not a compiled font", path.display())));
+        return Err(EngineError::Input(format!("{} is not a compiled font", path.display())));
     }
     let count = glyphcraft_tables::sfnt::face_count(&input.bytes)?;
     let faces: Vec<u32> = match p.get("face") {

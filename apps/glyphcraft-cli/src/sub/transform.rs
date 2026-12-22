@@ -9,7 +9,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, keep_inputs, reading, report_errors, stem};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, report_errors, stem};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "transform", summary: "Transform every glyph or change units per em", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -158,7 +158,7 @@ fn run(args: &[String]) -> Outcome {
     let results = batch(fonts, parsed.jobs()?, |font| {
         let mut p = params.clone();
         p.insert("font".into(), json!(font));
-        execute(&mut Session::new(), "font.transform", &Value::Object(p)).map_err(reading)
+        execute(&mut Session::new(), "font.transform", &Value::Object(p))
     })?;
     for (font, result) in fonts.iter().zip(&results) {
         let Ok(result) = result else { continue };

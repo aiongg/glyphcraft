@@ -786,7 +786,7 @@ impl Settings {
 fn font_file_name(p: &Params<'_>, input: &Path) -> Result<String> {
     let file = file_io::read_input(input)?;
     let font = match file.kind {
-        k if k.is_font() => glyphcraft_tables::read(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
+        k if k.is_font() => crate::cmd::file_io::input_font(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
         InputKind::Ttx => import_tree(SfntFont::new(Flavour::TrueType), &super::tables_import::read_dump(input)?, &ImportOptions::default())?,
         _ if PsSource::sniff(&file.bytes).is_some() => read_postscript(&file.bytes)?.font,
         _ => return Err(EngineError::Unsupported("nameBy postscript-name needs a compiled font, TTX, a Type 1 font or a bare CFF table".into())),
@@ -821,9 +821,9 @@ pub(super) fn convert_to(font: &SfntFont, to: &str) -> Result<(Vec<u8>, Vec<Stri
 pub(super) fn goadb_text(path: &Path, limit: usize) -> Result<String> {
     let read = file_io::read_input_up_to(path, limit)?;
     if read.bytes.len() > limit {
-        return Err(EngineError::Io(format!("the GOADB {} is larger than {limit} bytes", path.display())));
+        return Err(EngineError::Input(format!("the GOADB {} is larger than {limit} bytes", path.display())));
     }
-    String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))
+    String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -859,7 +859,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
                 );
             }
             let face = super::dehint::face_index(p, &file.bytes)?;
-            let font = glyphcraft_tables::read(&file.bytes, face)?;
+            let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
             settings.run(p, &font)?
         }
         // TTX text is compiled as the reference compiles it without a font to merge into.

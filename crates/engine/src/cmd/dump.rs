@@ -139,9 +139,9 @@ mod ttx {
 
         let input = read_input(path)?;
         if !input.kind.is_font() {
-            return Err(p.bad(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
+            return Err(EngineError::Input(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
         }
-        let font = glyphcraft_tables::read(&input.bytes, face)?;
+        let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
         let ext = match format {
             DumpFormat::Ttx => "ttx",
             DumpFormat::Json => "json",
@@ -270,8 +270,8 @@ mod views {
     use serde_json::{Value, json};
 
     use super::super::file_io::{OutputRequest, output_path, read_input, write_output};
-    use crate::Result;
     use crate::params::Params;
+    use crate::{EngineError, Result};
 
     /// One item of `tables`: a tag or pseudo-table and its view.
     struct Item {
@@ -401,9 +401,9 @@ mod views {
         let face = p.opt_int("face", 0, 255)?.unwrap_or(0) as u32;
         let input = read_input(path)?;
         if !input.kind.is_font() {
-            return Err(p.bad(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
+            return Err(EngineError::Input(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
         }
-        let font = glyphcraft_tables::read(&input.bytes, face)?;
+        let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
         let base = ViewOptions { table_offsets: table_offsets(&input.bytes, face), ..base };
 
         let mut text = String::new();
@@ -668,9 +668,9 @@ mod extras {
         };
         let read = read_input_up_to(path, MAX_UNICODE_DATA)?;
         if read.bytes.len() > MAX_UNICODE_DATA {
-            return Err(EngineError::Io(format!("{} is larger than {MAX_UNICODE_DATA} bytes", path.display())));
+            return Err(EngineError::Input(format!("{} is larger than {MAX_UNICODE_DATA} bytes", path.display())));
         }
-        let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))?;
+        let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))?;
         let names = UnicodeNames::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))
             .map_err(|e| p.bad(format!("`unicodeData` {}: {e}", path.display())))?;
         Ok(Some(Arc::new(names)))

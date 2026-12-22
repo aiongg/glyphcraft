@@ -62,7 +62,7 @@ pub(super) fn claimed(s: &Session, path: &Path) -> Result<Option<String>> {
     let claiming: Vec<&str> = openers(s).filter(|m| m.plugin.manifest().extensions.contains(&extension)).map(|m| m.plugin.id()).collect();
     let ext = s.extensions();
     let ready: Vec<&str> = claiming.iter().copied().filter(|id| ext.runnable(id, Kind::Format).is_ok()).collect();
-    let refused = |message: String| EngineError::Io(format!("cannot open {}: {message}", path.display()));
+    let refused = |message: String| EngineError::Input(format!("cannot open {}: {message}", path.display()));
     match (ready.as_slice(), claiming.first()) {
         ([id], _) => Ok(Some((*id).to_string())),
         ([], None) => Ok(None),
@@ -104,7 +104,7 @@ fn input(s: &Session, id: &str, path: &Path, given: &Map<String, Value>) -> Resu
 }
 
 fn cannot_open(path: &Path, id: &str, message: &str) -> EngineError {
-    EngineError::Io(format!("cannot open {} with {id}: {message}", path.display()))
+    EngineError::Input(format!("cannot open {} with {id}: {message}", path.display()))
 }
 
 /// The font the module makes of `bytes`, with the reader's warnings; what went wrong is the module's doing.

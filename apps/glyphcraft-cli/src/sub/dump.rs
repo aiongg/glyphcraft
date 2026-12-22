@@ -9,7 +9,7 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, note, out, out_json, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, io_failure, keep_inputs, report_errors, stem};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, report_errors, stem};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "dump", summary: "Dump tables as TTX, JSON, hex or text views", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -176,9 +176,8 @@ fn dump(base: &Map<String, Value>, font: &str, face: &str) -> Outcome {
     params.insert("face".into(), json!(io::face_number(font, face)?));
     params.insert("font".into(), json!(font));
     let result = Session::new().execute("font.dumpTables", &Value::Object(params)).map_err(|e| match e {
-        EngineError::Io(m) => io_failure(m),
         EngineError::BadParams { message, .. } => usage(message),
-        other => Failure::Failed(other.to_string()),
+        other => crate::io::engine_failure(&other),
     })?;
     if let Some(text) = result.get("text").and_then(Value::as_str) {
         out(text.strip_suffix('\n').unwrap_or(text))?;

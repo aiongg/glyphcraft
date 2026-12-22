@@ -92,7 +92,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         return Err(p.bad("the instance of a compiled font always has rounded coordinates"));
     }
     file_io::check_in_place(&input, &req)?;
-    let font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+    let font = crate::cmd::file_io::input_font(&input.bytes, face(&p, &input.bytes)?)?;
     let extension = match (p.opt_str("to")?, input.kind) {
         (None | Some("same"), _) => file_io::plain_extension(input.kind, font.is_cff()),
         (Some("ttf"), InputKind::TrueType) | (Some("otf"), InputKind::Cff) => None,

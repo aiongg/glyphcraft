@@ -12,7 +12,7 @@ use crate::args::{self, OptSpec, OptValue, Parsed};
 use crate::io::{self, Failure, Outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, keep_inputs, reading, report_errors, stem};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, report_errors, stem};
 use super::woff::font_extension;
 
 pub const SUBCOMMAND: Subcommand =
@@ -296,7 +296,7 @@ fn output_extension(parsed: &Parsed, input: &str) -> String {
 /// One `font.subset` run on `input`.
 fn subset_one(parsed: &Parsed, input: &str) -> Result<Value, Failure> {
     let params = params_for(parsed, input)?;
-    execute(&mut Session::new(), "font.subset", &params).map_err(reading)
+    execute(&mut Session::new(), "font.subset", &params)
 }
 
 /// Prints the result of one run.

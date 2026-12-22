@@ -74,6 +74,12 @@ pub fn detect(bytes: &[u8]) -> InputKind {
     if trimmed.starts_with('<') && text.contains("<ttFont") { InputKind::Ttx } else { InputKind::Other }
 }
 
+/// Face `face` of the compiled font in the bytes of an input. A font that cannot be parsed is an
+/// input error.
+pub(crate) fn input_font(bytes: &[u8], face: u32) -> Result<glyphcraft_tables::SfntFont> {
+    glyphcraft_tables::read(bytes, face).map_err(|e| EngineError::from(e).reading())
+}
+
 /// An input file read into memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
@@ -86,7 +92,7 @@ pub struct Input {
 pub fn read_input(path: &Path) -> Result<Input> {
     let input = read_input_up_to(path, MAX_INPUT)?;
     if input.bytes.len() > MAX_INPUT {
-        return Err(EngineError::Io(format!("{} is larger than {MAX_INPUT} bytes", path.display())));
+        return Err(EngineError::Input(format!("{} is larger than {MAX_INPUT} bytes", path.display())));
     }
     Ok(input)
 }
@@ -100,16 +106,16 @@ pub fn read_input_up_to(path: &Path, limit: usize) -> Result<Input> {
         let kind = detect(&bytes);
         return Ok(Input { path: path.to_path_buf(), bytes, kind });
     }
-    let meta = std::fs::metadata(path).map_err(|e| EngineError::Io(format!("cannot open {}: {e}", path.display())))?;
+    let meta = std::fs::metadata(path).map_err(|e| EngineError::Input(format!("cannot open {}: {e}", path.display())))?;
     if !meta.is_file() {
-        return Err(EngineError::Io(format!("cannot open {}: it is not a regular file", path.display())));
+        return Err(EngineError::Input(format!("cannot open {}: it is not a regular file", path.display())));
     }
     let mut bytes = Vec::new();
     let limit = limit.min(MAX_INPUT) as u64;
     // At most one byte past the limit, whatever the file's size claims to be.
     std::fs::File::open(path)
         .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
+        .map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
     let kind = detect(&bytes);
     Ok(Input { path: path.to_path_buf(), bytes, kind })
 }
@@ -199,8 +205,8 @@ fn is_plain_folder(path: &Path) -> bool {
 
 /// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
 pub fn designspace_ufos(path: &Path) -> Result<Vec<String>> {
-    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
-    glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))
+    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
+    glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))
 }
 
 /// Refuses to write the designspace `output` where its UFOs would replace those of the designspace
