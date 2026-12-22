@@ -408,7 +408,11 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         let unicodes: Vec<String> = copy.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
         return Ok(json!({ "glyph": new, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }));
     }
-    let report = s.edit("Rename Glyph", |font| apply_renames(font, &data, &pairs, &by_name))?;
+    let report = s.edit_renaming("Rename Glyph", |font, renames| {
+        let report = apply_renames(font, &data, &pairs, &by_name)?;
+        renames.extend_from_slice(&report.renamed);
+        Ok(report)
+    })?;
     let (_, updated, still_used) = report_json(&report);
     let unicodes: Vec<String> = s.font()?.glyph(&new).map(|g| g.unicodes.iter().map(|c| hex(*c)).collect()).unwrap_or_default();
     Ok(json!({ "glyph": new, "unicodes": unicodes, "updated": updated, "stillUsed": still_used }))
@@ -469,7 +473,11 @@ fn find_and_replace(s: &mut Session, v: &Value) -> Result<Value> {
         let stored = font.glyph(old).map(|g| g.unicodes.clone()).unwrap_or_default();
         codes.insert(new.clone(), renamed_unicodes(&data, old, new, &stored));
     }
-    let report = s.edit("Find and Replace", |font| apply_renames(font, &data, &pairs, &codes))?;
+    let report = s.edit_renaming("Find and Replace", |font, renames| {
+        let report = apply_renames(font, &data, &pairs, &codes)?;
+        renames.extend_from_slice(&report.renamed);
+        Ok(report)
+    })?;
     let (renamed, updated, still_used) = report_json(&report);
     Ok(json!({ "renamed": renamed, "updated": updated, "stillUsed": still_used }))
 }
@@ -511,7 +519,7 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
         }
         finals.push(nice);
     }
-    let report = s.edit("Update Glyph Info", |font| {
+    let report = s.edit_renaming("Update Glyph Info", |font, renames| {
         for name in &names {
             let mut g = font.glyph_mut(name)?;
             if let Some(cps) = codes.get(name)
@@ -532,7 +540,9 @@ fn update_glyph_info(s: &mut Session, v: &Value) -> Result<Value> {
                 info.tidy();
             }
         }
-        apply_renames(font, &data, &pairs, &HashMap::new())
+        let report = apply_renames(font, &data, &pairs, &HashMap::new())?;
+        renames.extend_from_slice(&report.renamed);
+        Ok(report)
     })?;
     let (renamed, updated, still_used) = report_json(&report);
     Ok(json!({ "glyphs": finals, "renamed": renamed, "kept": kept, "updated": updated, "stillUsed": still_used }))
