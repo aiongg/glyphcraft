@@ -1922,6 +1922,8 @@ fn compile_variable_collection(
 
 /// The variable fonts an export of `font` builds: `settings`, each once, or all of them.
 pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usize>>> {
+    let own = glyphcraft_compile::var::with_subspace_settings(font)?;
+    let font = own.as_ref().unwrap_or(font);
     let targets = glyphcraft_compile::var::variable_targets(font);
     let picked: Vec<Option<usize>> = match p.opt_strings("settings")? {
         None => targets,
@@ -1996,7 +1998,8 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     let outside = s.export_outside();
     let doc = s.doc()?;
     source_includes(&mut options, doc.path.as_deref());
-    let font = &doc.font;
+    let own = var::with_subspace_settings(&doc.font)?;
+    let font = own.as_ref().unwrap_or(&doc.font);
     let picked = picked_settings(&p, font)?;
     let glyph_data = match &options.glyph_data.0 {
         Some(data) => data.clone(),
