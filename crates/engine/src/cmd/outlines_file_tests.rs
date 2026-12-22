@@ -75,7 +75,8 @@ fn outlines_repairs_on_a_cff_font() {
 
     let mut session = Session::new();
     let out = dir.join("out.otf");
-    let r = session.execute("outlines.removeOverlaps", &json!({"input": binary, "output": out, "keepUnusedSubroutines": true})).unwrap();
+    let p = json!({"input": binary, "output": out, "keepUnusedSubroutines": true, "timestamp": "keep"});
+    let r = session.execute("outlines.removeOverlaps", &p).unwrap();
     assert_eq!(r["kind"], json!("otf"));
     assert_eq!(r["changed"], json!(["A"]));
     let before = glyphcraft_tables::read(&std::fs::read(&binary).unwrap(), 0).unwrap();
