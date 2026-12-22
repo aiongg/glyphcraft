@@ -229,3 +229,27 @@ fn implied_points_are_tested_at_every_peak_of_the_font() {
     assert_eq!(with(vec![tuple(1.0, 0.0), tuple(0.0, 1.0), tuple(1.0, 1.0)]), 0);
     assert_eq!(support_scalar(&[0.5, 1.0], &[(0.0, 1.0, 1.0), (0.0, 0.0, 0.0)]), 0.5);
 }
+
+#[test]
+fn dropping_the_first_point_keeps_the_overlap_flag() {
+    // Contour 0 alone, starting at its implied on-curve point, which carries the glyph's
+    // overlap flag. Glyph 1 ends after its header, without an instruction length.
+    let s = Simple {
+        bbox: [0, 0, 0, 0, 0, 100, 0, 100],
+        ends: vec![5],
+        instructions: Vec::new(),
+        flags: vec![ON | OVERLAP, 0, 0, ON, 0, 0],
+        points: vec![(50, 0), (100, 0), (100, 100), (50, 100), (0, 100), (0, 0)],
+    };
+    let mut f = sfnt(&[encode_simple(&s).unwrap(), vec![0; 10]]);
+    let r = run(&f, true, DeltaMode::Keep).unwrap();
+    assert_eq!(r.dropped_points, 2);
+    for (t, b) in &r.tables {
+        f.insert(*t, b.clone());
+    }
+    let slices = glyph_slices(&f, 2).unwrap();
+    let Shape::Simple(s) = parse_glyph(slices[0]).unwrap() else { panic!("a simple glyph") };
+    assert_eq!(s.points, [(100, 0), (100, 100), (0, 100), (0, 0)]);
+    assert_eq!(s.flags, [OVERLAP, 0, 0, 0]);
+    assert_eq!(slices[1], [0; 10]);
+}
