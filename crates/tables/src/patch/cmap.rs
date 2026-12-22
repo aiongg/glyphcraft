@@ -8,8 +8,7 @@
 //! left out; a font that has only those is refused, since it would lose every mapping.
 //!
 //! [`set_code_points`] gives glyphs other code points and writes the Unicode subtables the same
-//! way; it copies the other subtables byte for byte. A font without a Unicode subtable (a symbol or Macintosh-only font) is refused: the
-//! rebuilt table would map nothing.
+//! way; it copies the other subtables byte for byte, so it also takes a font that has only those.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -47,6 +46,11 @@ fn invalid(what: impl std::fmt::Display) -> TablesError {
 pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
     let data = font.get(CMAP).ok_or_else(|| missing(CMAP))?;
     let unicode = read_unicode(data)?;
+    if !unicode.present {
+        return Err(TablesError::Unsupported(
+            "rebuilding the cmap of a font without a Unicode subtable: there is no mapping to rebuild it from".into(),
+        ));
+    }
     let mut out = font.clone();
     out.insert(CMAP, write_unicode(&unicode, Vec::new())?);
     Ok(CmapRebuild { font: out, mappings: unicode.map.len(), conflicts: unicode.conflicts })
@@ -120,6 +124,8 @@ struct Unicode {
     map: BTreeMap<u32, u16>,
     conflicts: Vec<CmapConflict>,
     variations: Option<Vec<u8>>,
+    /// Whether there is a Unicode subtable besides the format 14 one.
+    present: bool,
 }
 
 /// The encoding records: platform, encoding and subtable offset.
@@ -143,7 +149,7 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
     let mut slot: HashMap<u32, usize> = HashMap::new();
     let mut variations: Option<Vec<u8>> = None;
     let mut read = 0usize;
-    let mut any_unicode = false;
+    let mut present = false;
     for (platform, encoding, offset) in records {
         if !is_unicode(platform, encoding) {
             continue;
@@ -156,7 +162,7 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
             variations.get_or_insert_with(|| bytes.to_vec());
             continue;
         }
-        any_unicode = true;
+        present = true;
         let sub = read_fonts::tables::cmap::CmapSubtable::read(FontData::new(data.get(at..).ok_or_else(|| invalid("an offset is past the end"))?))
             .map_err(invalid)?;
         for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
@@ -178,12 +184,7 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
             }
         }
     }
-    if !any_unicode {
-        return Err(TablesError::Unsupported(
-            "rebuilding the cmap of a font without a Unicode subtable: there is no mapping to rebuild it from".into(),
-        ));
-    }
-    Ok(Unicode { map, conflicts: conflicts.into_iter().flatten().collect(), variations })
+    Ok(Unicode { map, conflicts: conflicts.into_iter().flatten().collect(), variations, present })
 }
 
 /// The cmap table with the Unicode subtables of `unicode` and the subtables `others`.
