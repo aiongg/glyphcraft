@@ -467,7 +467,7 @@ impl Tables {
 
     /// Whether a record carries this script id.
     pub fn has_script(&self, script: &str) -> bool {
-        self.bytes(&self.scrv).chunks_exact(4).any(|entry| self.str_ref(entry, 0) == Some(script))
+        self.bytes(&self.scrv).as_chunks::<4>().0.iter().any(|entry| self.str_ref(entry, 0) == Some(script))
     }
 
     /// Whether the data's script id is written right to left.

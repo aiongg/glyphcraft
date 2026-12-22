@@ -28,7 +28,7 @@ fn normal(text: &str) -> String {
 
 /// Adds to `found` the check ids of the id-table entries that `keep` accepts, given each entry's id in
 /// compared form and whether it stands for a family of ids.
-fn collect<'a>(found: &mut BTreeSet<&'a str>, keep: impl Fn(&str, bool) -> bool) {
+fn collect(found: &mut BTreeSet<&str>, keep: impl Fn(&str, bool) -> bool) {
     for (reference, check) in pairs(IDS) {
         let (id, family) = reference.strip_suffix('*').map_or((reference, false), |stem| (stem, true));
         if keep(&normal(id), family) {
@@ -43,7 +43,7 @@ fn registered(found: &BTreeSet<&str>) -> Vec<&'static str> {
 }
 
 /// Adds the checks of the current reference id `id`, given in compared form.
-fn add_current<'a>(found: &mut BTreeSet<&'a str>, id: &str) {
+fn add_current(found: &mut BTreeSet<&str>, id: &str) {
     collect(found, |entry, family| if family { id.starts_with(entry) } else { id == entry });
 }
 

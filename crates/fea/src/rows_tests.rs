@@ -2126,8 +2126,7 @@ fn joined_generated_entries_make_one_lookup() {
         filter_set: None,
         rules: GeneratedRules::MarkToBase { marks: vec![(gid(mark), anchor(0, 500))], bases: vec![(gid("a"), anchor(250, 450))] },
     };
-    let mut g = GeneratedLookups::default();
-    g.lookups = vec![entry("top", "acute", false), entry("bottom", "grave", true)];
+    let mut g = GeneratedLookups { lookups: vec![entry("top", "acute", false), entry("bottom", "grave", true)], ..Default::default() };
     g.features.insert(FeatureKey { feature: Tag::new(b"mark"), script: Tag::new(b"DFLT"), language: Tag::new(b"dflt") }, vec![0, 1]);
     assert_eq!(gpos(&compile_with("", &g).unwrap()), [4]);
     // The first entry has nothing to join.
