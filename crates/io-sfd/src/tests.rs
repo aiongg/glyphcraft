@@ -490,3 +490,21 @@ fn sfd_numbered_group_names_fit_the_name_limit() {
     assert!(name.len() <= glyphcraft_model::MAX_NAME_LEN && name.ends_with("_12"), "{name}");
     assert_eq!(build::numbered("T", 2), "T_2");
 }
+
+#[test]
+fn an_italic_angle_leans_the_other_way_round_than_the_files() {
+    use glyphcraft_model::metric;
+    let import = read(&BASIC.replace("ItalicAngle: 0", "ItalicAngle: -12.5"));
+    let font = &import.font;
+    assert_eq!(font.metric_pos(font.default_master().unwrap(), metric::ITALIC_ANGLE, 0.0), 12.5, "right-leaning letters have a positive angle");
+}
+
+#[test]
+fn a_quotation_mark_in_plain_text_does_not_swallow_the_lines_after_it() {
+    let import = read(&BASIC.replace("Copyright: (c) Us", "Copyright: 5\" type").replace("DisplaySize: -24", "DefaultBaseFilename: 5\"font"));
+    let font = &import.font;
+    assert_eq!(font.info.properties.value("copyrights"), Some("5\" type"));
+    assert_eq!((font.version_major, font.version_minor), (2, 500));
+    assert_eq!(font.units_per_em, 1000);
+    assert_eq!(font.glyphs.iter().count(), 3);
+}
