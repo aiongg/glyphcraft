@@ -34,11 +34,10 @@ pub fn item_box(layout: &Layout, index: usize, heights: (f64, f64)) -> Option<Re
     Some(band(layout, p.line, (p.offset, p.offset + p.advance), heights))
 }
 
-/// The glyph item whose advance box, across the line's full height, holds the point (x, y). Only the line
-/// [`Layout::hit`] picks for the point is searched.
+/// The glyph item whose advance box, across the line's full height, holds the point (x, y). Only the line under the
+/// point ([`Layout::line_at`]) is searched.
 pub fn item_at(layout: &Layout, x: f64, y: f64) -> Option<usize> {
-    let line = layout.placed.get(layout.hit(x, y)).or(layout.placed.last())?.line;
-    let items = layout.lines.get(line)?.items.clone();
+    let items = layout.lines.get(layout.line_at(x, y))?.items.clone();
     let full = full_height(layout);
     items.into_iter().find(|&i| {
         layout.placed.get(i).is_some_and(|p| {
@@ -70,13 +69,19 @@ pub fn caret(layout: &Layout, index: usize, (low, high): (f64, f64)) -> [[f64; 2
 }
 
 /// The kerned gaps: for every item with a finite kerning value other than zero, the stretch the kerning adds or takes
-/// before it, across `heights`, and whether the kerning is negative (closes the gap).
+/// between it and the item before it, across `heights`, and whether the kerning is negative (closes the gap). In a run
+/// that reads against the layout's direction the item before stands on the item's far side.
 pub fn kerned(layout: &Layout, heights: (f64, f64)) -> Vec<(Rect, bool)> {
     layout
         .placed
         .iter()
-        .filter(|p| p.kern != 0.0 && p.kern.is_finite())
-        .map(|p| (band(layout, p.line, (p.offset - p.kern, p.offset), heights), p.kern < 0.0))
+        .enumerate()
+        .filter(|(_, p)| p.kern != 0.0 && p.kern.is_finite())
+        .map(|(i, p)| {
+            let far = p.offset + p.advance;
+            let along = if layout.follows_direction(i) { (p.offset - p.kern, p.offset) } else { (far, far + p.kern) };
+            (band(layout, p.line, along, heights), p.kern < 0.0)
+        })
         .collect()
 }
 

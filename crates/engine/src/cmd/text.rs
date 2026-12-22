@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items laid out in another layer of their glyph for this call), bidi?: bool (default false), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped at `width` as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features (editView.setFeature), or with those `features` names (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
+            "{tab?: id (default \"1\"), layout?: bool (default false), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items laid out in another layer of their glyph for this call), bidi?: bool (default: the tab's, off until editView.setWritingDirection turns it on), shaped?: bool (default false), features?: [tags], localized?: {script?: tag, language?: tag}} the tab's text → {tab, items: [glyph name | {placeholder: true} | {lineBreak: true} | {missing: char}], layers?: [layer id | null] (items with their own layer), text (the display string, with /name escapes), cursor, selection: [start, end], current (the glyph after the cursor, which placeholders show), direction, bidi (lines of both directions are on), kerning, layout?: {master, lineHeight, lines: [{start, end, baseline, length}], placed: [{glyph, x, y, advance, kern, line}], levels: [UAX #9 level per item] | null (with `bidi`; null when every item runs in the tab's direction), shaped?: {features: [tags], glyphs: [{item, glyph, x, y}], error: string | null} (with `shaped`)}}. The layout places every item in the master with the tab's direction and kerning mode, lines wrapped at `width` as Edit View wraps them, without the preview features unless `shaped` is set; with `bidi` each line is ordered by the Unicode Bidirectional Algorithm as Text Preview orders it, so a Latin word in right-to-left text keeps its letters in order, each run shaped and kerned in its own direction; top-to-bottom text ignores it. With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active preview features (editView.setFeature), or with those `features` names (a tag the font does not have does nothing) and `localized` turns Localized Forms on for a script and language (default DFLT and dflt), and the master's preview font (the font's `GSUB` as the last feature compile built it) substitutes: a ligature merges its items into the first, which gets the ligature (the others get no glyph and no advance), and a one-to-many substitution gives one item every output glyph. `placed` then holds each item's first glyph, its advance holds all of the item's glyphs, and `shaped.glyphs` lists every drawn glyph in text order with the `item` it came from and its own origin. `shaped.error` says why the text was laid out by character instead (the feature code does not compile); without features `shaped` changes nothing. A tab with no text yet answers an empty text",
             has_doc,
             get_text
         ),
@@ -129,7 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Writing Direction",
             [],
             None,
-            "{tab?: id (default \"1\"), direction: \"ltr\" | \"rtl\" | \"ttb\"} lay the tab's text out left to right, right to left or top to bottom → the text as editView.getText reports it",
+            "{tab?: id (default \"1\"), direction?: \"ltr\" | \"rtl\" | \"ttb\", bidi?: bool} (one of the two at least; the other stays) `direction` lays the tab's text out left to right, right to left or top to bottom; `bidi` (off in a new tab) turns lines of both directions on or off: each line is then ordered by the Unicode Bidirectional Algorithm with the tab's direction as its base, so a Latin word or a number in right-to-left text reads left to right, and every run is shaped and kerned in its own direction, which editView.layout, editView.hit, editView.pointer, editView.key, editView.kerningContext and editView.getText follow. A glyph entered by name counts as its code point, else by its stored direction, else as the glyph its name comes from (alef-ar for alef-ar.fina). Top-to-bottom text ignores `bidi` → the text as editView.getText reports it",
             has_doc,
             set_direction
         ),
@@ -281,9 +281,15 @@ fn step(s: &mut Session, v: &Value, id: &'static str, forward: bool, listed: boo
 
 fn set_direction(s: &mut Session, v: &Value) -> Result<Value> {
     edit(s, v, "editView.setWritingDirection", |p, _, session| {
-        let name = p.opt_str("direction")?.ok_or_else(|| p.bad("`direction` (\"ltr\", \"rtl\" or \"ttb\") is required"))?;
-        session.direction =
-            WritingDirection::from_name(name).ok_or_else(|| p.bad(format!("`direction` must be \"ltr\", \"rtl\" or \"ttb\", got \"{name}\"")))?;
+        let name = p.opt_str("direction")?;
+        if name.is_none() && p.get("bidi").is_none() {
+            return Err(p.bad("give `direction` (\"ltr\", \"rtl\" or \"ttb\"), `bidi` or both"));
+        }
+        if let Some(name) = name {
+            session.direction =
+                WritingDirection::from_name(name).ok_or_else(|| p.bad(format!("`direction` must be \"ltr\", \"rtl\" or \"ttb\", got \"{name}\"")))?;
+        }
+        session.bidi = p.bool_or("bidi", session.bidi)?;
         Ok(())
     })
 }
@@ -338,7 +344,7 @@ fn get_text(s: &mut Session, v: &Value) -> Result<Value> {
         line_width,
         index: index.as_deref(),
         cursive: true,
-        bidi: p.bool_or("bidi", false)?,
+        bidi: p.bool_or("bidi", session.bidi)?,
         shaping,
         ..Default::default()
     };

@@ -27,7 +27,6 @@ use glyphcraft_model::Font;
 use glyphcraft_shaping::{Direction as ShapeDirection, FeatureSetting, ShapeRequest, Tag};
 use glyphcraft_spacing::kerning::Direction;
 
-use crate::bidi;
 use crate::layout::{Layout, Placed};
 use crate::live::Live;
 use crate::shape::PreviewShaper;
@@ -137,11 +136,7 @@ pub fn shape_line_with(
     }
 
     // The items in visual order, left to right.
-    let order: Vec<usize> = match &layout.levels {
-        Some(levels) => bidi::visual_order(range.clone(), levels, rtl),
-        None if rtl => range.clone().rev().collect(),
-        None => range.clone().collect(),
-    };
+    let order = layout.visual_items(line);
     let mut left = vec![0.0f64; cells.len()];
     let mut length = 0.0f64;
     for &i in &order {
