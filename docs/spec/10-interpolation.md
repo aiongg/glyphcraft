@@ -617,6 +617,10 @@ Consequences for the compiler:
   cross-axis mapping that names a pinned axis, or a value a narrowed axis no longer reaches, is
   left out with a warning. A narrowed limit that cuts masters off and has none on it is
   refused: the master it needs is not interpolated.
+- Static instances, interpolated layers, the compatibility check, Match Masters and Show
+  Source Influence also stay inside one sub-space: an instance uses the masters with its
+  discrete values (the default where it states none), a value the axis does not list is
+  refused with the list, and layers in different sub-spaces need not be compatible.
 
 Not mapped with confidence: HOI data (no designspace construct; see open questions), and the
 exact STAT formats the reference emits.

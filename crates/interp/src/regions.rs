@@ -18,8 +18,10 @@ use glyphcraft_model::axes::{self, design_value};
 use glyphcraft_model::plist::{Value, xml};
 use glyphcraft_model::{Axis, AxisRule, Family, Font};
 
-use crate::designspace::{Designspace, same, variable_settings};
+use crate::designspace::{Designspace, Location, same, variable_settings};
 use crate::params;
+use crate::rules::RangeSet;
+use crate::sources::{AlternateSet, GlyphSources, Source};
 use crate::{InterpError, MAX_AXES, MAX_COORDINATE};
 
 /// Most combinations of discrete axis values one font may have.
@@ -92,6 +94,77 @@ pub fn discrete_combinations(font: &Font) -> Result<Vec<Vec<(usize, f64)>>, Inte
             .collect();
     }
     Ok(out)
+}
+
+/// A design location (parallel to [`Font::axes`]) in each sub-space of the discrete axes, in
+/// [`discrete_combinations`]' order: the discrete values, and each other axis's default. One
+/// empty location for a font without discrete axes.
+pub fn sub_space_locations(font: &Font) -> Result<Vec<Vec<f64>>, InterpError> {
+    let combinations = discrete_combinations(font)?;
+    if !has_discrete_axes(font) {
+        return Ok(vec![Vec::new()]);
+    }
+    let maps: Vec<_> = (0..font.axes.len()).map(|i| axes::mapping(font, i)).collect();
+    Ok(combinations
+        .into_iter()
+        .map(|values| {
+            let mut location: Vec<f64> = maps.iter().map(|m| m.to_design(m.default)).collect();
+            for (i, value) in values {
+                if let (Some(slot), Some(map)) = (location.get_mut(i), maps.get(i)) {
+                    *slot = map.to_design(value);
+                }
+            }
+            location
+        })
+        .collect())
+}
+
+/// Whether two design locations (parallel to [`Font::axes`]) are at the same value of every
+/// discrete axis, so what stands at them interpolates.
+pub fn same_sub_space(font: &Font, a: &[f64], b: &[f64]) -> bool {
+    font.axes.iter().enumerate().filter(|(_, axis)| !axis.values.is_empty()).all(|(i, axis)| {
+        let value = |l: &[f64]| l.get(i).copied().unwrap_or_else(|| axes::mapping(font, i).to_design(discrete_default(axis)));
+        same(value(a), value(b))
+    })
+}
+
+/// `sources` and `location`, in the axes of the whole font, as the sub-space the location is in
+/// sees them: that sub-space's designspace, the sources in it, and the location without the
+/// discrete axes. `None` for a font without discrete axes.
+pub(crate) fn in_sub_space(
+    font: &Font,
+    sources: &GlyphSources,
+    location: &Location,
+) -> Result<Option<(Designspace, GlyphSources, Location)>, InterpError> {
+    if !has_discrete_axes(font) {
+        return Ok(None);
+    }
+    let ds = Designspace::for_discrete(font, &location.0)?;
+    let cut = |l: &Location| -> Option<Location> {
+        let inside = l.0.len() == font.axes.len() && ds.pinned().iter().all(|&(i, p)| l.0.get(i).is_some_and(|v| same(*v, p)));
+        inside.then(|| Location(ds.axes().iter().filter_map(|a| l.0.get(a.font_axis).copied()).collect()))
+    };
+    let list = |v: &[Source]| -> Vec<Source> { v.iter().filter_map(|s| Some(Source { location: cut(&s.location)?, ..s.clone() })).collect() };
+    let alternates = sources
+        .alternates
+        .iter()
+        .filter(|set| {
+            ds.pinned().iter().all(|&(i, p)| set.ranges.axes.get(i).is_none_or(|r| r.min.is_none_or(|m| m <= p) && r.max.is_none_or(|m| p <= m)))
+        })
+        .map(|set| AlternateSet {
+            ranges: RangeSet { axes: ds.axes().iter().map(|a| set.ranges.axes.get(a.font_axis).copied().unwrap_or_default()).collect() },
+            sources: list(&set.sources),
+        })
+        .collect();
+    let seen = GlyphSources {
+        glyph: sources.glyph.clone(),
+        main: list(&sources.main),
+        alternates,
+        missing_masters: sources.missing_masters.iter().filter(|id| ds.master(id).is_some()).cloned().collect(),
+        inactive: list(&sources.inactive),
+    };
+    let at = cut(location).ok_or_else(|| refused("the location is not one of the designspace's".to_string()))?;
+    Ok(Some((ds, seen, at)))
 }
 
 /// The limits that keep every discrete axis at its value in the design `location` and every

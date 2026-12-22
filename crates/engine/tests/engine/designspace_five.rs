@@ -206,3 +206,36 @@ versionMinor = 0;
     assert_eq!(ranges, vec![(400.0, 400.0, 900.0)]);
     assert!(parsed.gvar().is_ok());
 }
+
+fn run(session: &mut glyphcraft_engine::Session, id: &str, params: serde_json::Value) -> serde_json::Value {
+    session.execute(id, &params).unwrap_or_else(|e| panic!("{id}: {e}"))
+}
+
+#[test]
+fn instances_and_checks_stay_inside_a_sub_space() {
+    let font = read("");
+    // The italic instance interpolates the italic masters, though the uprights differ from them.
+    let italic = font.instances.iter().position(|i| i.name == "Medium Italic").unwrap();
+    let options = glyphcraft_interp::instance::options_for(&font, italic).unwrap();
+    let cut = glyphcraft_interp::instance::instance_font(&font, italic, &options).unwrap();
+    let a = cut.glyph("A").unwrap().layer(&cut.masters[0].id).unwrap();
+    // Weight 400 between the italics at 300 (advance 410) and 700 (advance 610).
+    assert!((a.width - 460.0).abs() < 1e-6, "{}", a.width);
+
+    let mut session = glyphcraft_engine::Session::new();
+    session.add_document(font.clone(), None).unwrap();
+    let check = run(&mut session, "interpolation.checkCompatibility", serde_json::json!({}));
+    assert_eq!(check["incompatible"], serde_json::json!([]), "{check}");
+    let described = run(&mut session, "interpolation.describeDesignspace", serde_json::json!({}));
+    let spaces = described["subSpaces"].as_array().unwrap();
+    assert_eq!(spaces.len(), 2);
+    assert_eq!(spaces[1]["values"]["ital"], 1.0);
+    assert_eq!(spaces[1]["masters"].as_array().unwrap().len(), 3);
+
+    // Half italic is no value of the axis.
+    let mut half = font.clone();
+    let at = std::sync::Arc::make_mut(&mut half.instances).get_mut(italic).unwrap();
+    at.location[2] = 0.5;
+    let refused = glyphcraft_interp::instance::instance_font(&half, italic, &options).unwrap_err().to_string();
+    assert!(refused.contains("0.5") && refused.contains("0, 1"), "{refused}");
+}
