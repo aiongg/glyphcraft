@@ -71,7 +71,6 @@ mod features_io;
 pub mod features_targets;
 mod file;
 mod file_picker;
-#[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
 mod files_store;
 pub mod filter;
