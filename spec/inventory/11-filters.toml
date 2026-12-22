@@ -624,7 +624,7 @@ milestone = "M5"
 summary = "Sets a new advance width, or new left and/or right sidebearings, on the selected glyph layers. Passing width selects width mode; otherwise each of lsb and rsb that is present is changed, absolutely or (relative) as a delta. width does not combine with lsb or rsb."
 ref = "Filters › Built-in Filters › Transformations › Transform Metrics"
 status = "handbook"
-notes = "Documented, not yet observed. The outline, components, anchors, local guides, annotations, the placed image and the background move together; hints stay. With `glyphs`, a locked glyph or one without the layer is skipped and listed, as for the other whole-layer commands."
+notes = "Documented, not yet observed. The outline, components, anchors, local guides, annotations, the placed image and the background move together; hints stay. With `glyphs`, a locked glyph or one without the layer is skipped and listed, as for the other whole-layer commands. When a composite and a glyph it uses are changed together, the component's offset leaves out the move its base makes itself."
 guesses = [
   "Shifts and new widths are rounded to the font's grid, so an absolute sidebearing measured with a fraction lands within half a grid step of the entered value; watching the reference app on a glyph with a fractional extremum would settle it.",
   "In sidebearing mode a layer without an outline is skipped and listed, because it has no sidebearings to set; running the dialog on the space glyph in the reference app would settle it.",

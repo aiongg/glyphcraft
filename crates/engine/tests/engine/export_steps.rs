@@ -174,6 +174,29 @@ fn a_prefilter_moves_points_before_decomposition() {
     assert!(matches!(&a.shapes[0], Shape::Path(p) if p.nodes[0].x == 100.0));
 }
 
+/// A PreFilter on every glyph moves a composite with its base once, and a component's lock does
+/// not keep a filter from moving it.
+#[test]
+fn a_prefilter_transforms_composites_once_and_locked_components_too() {
+    let mut s = font();
+    add_param(&mut s, false, "PreFilter", text("Transformations;OffsetX:100"));
+    let (fonts, out) = export(&mut s, json!({"timestamp": 0}));
+    assert_eq!(out["warnings"], json!([]), "{out}");
+    assert_eq!((probe(&fonts[0].1, 'A').x_min, probe(&fonts[0].1, 'B').x_min), (200.0, 200.0));
+
+    let mut s = font();
+    s.edit("lock", |font| {
+        if let Some(Shape::Component(c)) = font.glyph_mut("B")?.layers[0].shapes.first_mut() {
+            c.info.locked = true;
+        }
+        Ok(())
+    })
+    .unwrap();
+    add_param(&mut s, false, "PreFilter", text("Transformations;OffsetX:100;include:B"));
+    let (fonts, _) = export(&mut s, json!({"timestamp": 0}));
+    assert_eq!((probe(&fonts[0].1, 'A').x_min, probe(&fonts[0].1, 'B').x_min), (100.0, 200.0));
+}
+
 /// `filter.customParameter.transformations`, `.includeExclude`, `.syntax`: an instance's Filter
 /// strings run in order, each on the glyphs it includes.
 #[test]

@@ -1038,7 +1038,7 @@ milestone = "M3"
 summary = "Palette transformations apply to points, paths, components, anchors, guides and placed images alike."
 ref = "Palette › Transformations"
 status = "handbook"
-notes = "M3.24: the align buttons move guides and annotations too (crates/engine/src/cmd/transform.rs, align_units); test align_buttons_move_guides_and_annotations."
+notes = "M3.24: the align buttons move guides and annotations too (crates/engine/src/cmd/transform.rs, align_units); test align_buttons_move_guides_and_annotations. A locked component, anchor or guide named in the target lists refuses the transformation, as it refuses a move, and so does turning a guide whose angle is locked; a whole layer leaves its locked components and anchors where they are. When a composite and a glyph it uses are transformed together (`glyphs`), each is transformed once: the component's placement leaves out what its base already shows."
 guesses = [
   "An aligned guide counts as the point it passes through, and keeps its angle; an annotation counts as its position.",
 ]
