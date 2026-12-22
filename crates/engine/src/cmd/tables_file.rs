@@ -329,13 +329,15 @@ fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBu
     let out_dir = p.opt_str("outputDir")?.map(PathBuf::from);
     let no_clobber = p.bool_or("noClobber", false)?;
     let mut planned = Vec::new();
+    let font = file_io::resolved(&loaded.path);
     for (tag, file) in items {
         let Some(data) = loaded.font.get(*tag) else {
             warnings.push(format!("the font has no '{}' table", tag_text(*tag)));
             continue;
         };
         let path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
-        if path == loaded.path {
+        // Resolved: another spelling of the font's path, or a link to it, is the font too.
+        if file_io::resolved(&path) == font {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
         }
         if no_clobber && glyphcraft_format::output::exists(&path) {
