@@ -431,6 +431,8 @@ fn export_all_lists_the_instances_ignore_out_of_bounds_leaves_out() {
     let skipped = doc["skipped"].as_array().unwrap();
     assert_eq!(skipped.len(), 1, "{out}");
     assert_eq!(skipped[0]["instance"], "Ultra");
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    assert_eq!((&check["skipped"], &check["files"]), (&doc["skipped"], &json!(1)), "the check says the same: {check}");
 
     s.edit("only ultra", |font| {
         Arc::make_mut(&mut font.instances).retain(|i| i.name == "Ultra");
