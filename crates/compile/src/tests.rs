@@ -2332,3 +2332,117 @@ fn variable_pos_values_are_resolved_at_a_static_instance() {
         assert_eq!(eval.value(dflt, gid("A"), gid("T")), at, "{target:?}");
     }
 }
+
+/// The bytes of one table of a compiled font.
+fn table_bytes(out: &Compiled, tag: &[u8; 4]) -> Option<Vec<u8>> {
+    let font = FontRef::new(&out.bytes).unwrap();
+    font.table_data(skrifa::raw::types::Tag::new(tag)).map(|d| d.as_bytes().to_vec())
+}
+
+#[test]
+fn every_other_spelling_compiles_as_the_catalogue_name_does() {
+    use glyphcraft_model::param_names::VALUE_PARAM_ALIASES;
+    let value = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    // A font in which each parameter shows: blue values for the hinting numbers, and the other
+    // two vertical metrics for the third.
+    let base = |tested: &str| {
+        let mut f = sample();
+        param(&mut f, "postscriptBlueValues", value("(-10, 0, 700, 710)"));
+        if tested.starts_with("vheaVert") {
+            for other in ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().filter(|n| **n != tested) {
+                param(&mut f, other, value("431"));
+            }
+        }
+        f
+    };
+    for (name, others) in VALUE_PARAM_ALIASES {
+        let stated = match *name {
+            "blueScale" => "0.05",
+            "blueShift" => "3",
+            "blueFuzz" => "0",
+            "fsType" => "(2)",
+            "panose" => "(2, 11, 5, 3, 4, 5, 6, 7, 8, 9)",
+            "unicodeRanges" => "(2, 9)",
+            "codePageRanges" => "(1251)",
+            "isFixedPitch" => "1",
+            _ => "913",
+        };
+        let with = |spelling: &str| {
+            let mut f = base(name);
+            param(&mut f, spelling, value(stated));
+            compile_otf(&f).bytes
+        };
+        let short = with(name);
+        assert_ne!(short, compile_otf(&base(name)).bytes, "{name} shows in the font");
+        for other in *others {
+            assert_eq!(with(other), short, "{other} reads as {name}");
+        }
+    }
+}
+
+#[test]
+fn a_more_specific_level_wins_in_any_spelling() {
+    let mut f = sample();
+    int_param(&mut f, "typoAscender", 900);
+    int_param(&mut f, "openTypeOS2TypoDescender", -100);
+    int_param(&mut f, "typoDescender", -300);
+    Arc::make_mut(&mut f.instances).push(glyphcraft_model::Instance { name: "Display".into(), ..Default::default() });
+    let number = |v: i64| glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(v));
+    Arc::make_mut(&mut f.instances)[0].params.0.push(glyphcraft_model::Param::new("openTypeOS2TypoAscender", number(950)));
+    master_param(&mut f, 0, "openTypeHheaAscender", number(870));
+    int_param(&mut f, "hheaAscender", 820);
+    let out = compile(&f, &Target::Instance(0), Flavour::TrueType, &Options::default()).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    let os2 = font.os2().unwrap();
+    assert_eq!(os2.s_typo_ascender(), 950, "the instance's long name over the font's short one");
+    assert_eq!(os2.s_typo_descender(), -300, "within one list the short name wins");
+    assert_eq!(font.hhea().unwrap().ascender().to_i16(), 870, "the master's long name over the font's short one");
+}
+
+#[test]
+fn units_per_em_changes_the_declared_value_only() {
+    let plain = sample();
+    let mut declared = sample();
+    int_param(&mut declared, "unitsPerEm", 2048);
+    let (before, after) = (compile_sample(&plain), compile_sample(&declared));
+    assert_eq!(FontRef::new(&after.bytes).unwrap().head().unwrap().units_per_em(), 2048);
+    for tag in [b"hmtx", b"hhea", b"glyf", b"OS/2", b"post"] {
+        assert_eq!(table_bytes(&after, tag), table_bytes(&before, tag), "{}", String::from_utf8_lossy(tag));
+    }
+    // The CFF FontMatrix states it too.
+    assert_ne!(table_bytes(&compile_otf(&declared), b"CFF "), table_bytes(&compile_otf(&plain), b"CFF "));
+
+    let mut bad = sample();
+    int_param(&mut bad, "unitsPerEm", 8);
+    let out = compile_sample(&bad);
+    assert_eq!(FontRef::new(&out.bytes).unwrap().head().unwrap().units_per_em(), 1000);
+    assert!(out.warnings.iter().any(|w| w.contains("unitsPerEm")), "{:?}", out.warnings);
+}
+
+#[test]
+fn the_italic_angle_parameter_replaces_the_angle_the_tables_state() {
+    let text = |s: &str| glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(s));
+    let mut f = sample();
+    param(&mut f, "italicAngle", text("9"));
+    let out = compile_sample(&f);
+    let font = FontRef::new(&out.bytes).unwrap();
+    assert_eq!(font.post().unwrap().italic_angle().to_f64(), -9.0);
+    assert_eq!(font.hhea().unwrap().caret_slope_run(), 158);
+    let os2 = font.os2().unwrap();
+    assert_eq!((os2.y_subscript_x_offset(), os2.y_superscript_x_offset()), (-12, 55));
+    assert_eq!(table_bytes(&out, b"glyf"), table_bytes(&compile_sample(&sample()), b"glyf"), "outlines are not slanted");
+    assert_ne!(table_bytes(&compile_otf(&f), b"CFF "), table_bytes(&compile_otf(&sample()), b"CFF "));
+
+    // An entry for one script does not reach the tables, nor take the place of the plain one.
+    let mut scripted = sample();
+    param(&mut scripted, "italicAngle", text("5"));
+    master_param(&mut scripted, 0, "italicAngle", text("cyrillic: 9"));
+    let out = compile_sample(&scripted);
+    assert_eq!(FontRef::new(&out.bytes).unwrap().post().unwrap().italic_angle().to_f64(), -5.0);
+
+    let mut bad = sample();
+    param(&mut bad, "italicAngle", text("95"));
+    let out = compile_sample(&bad);
+    assert_eq!(FontRef::new(&out.bytes).unwrap().post().unwrap().italic_angle().to_f64(), 0.0);
+    assert!(out.warnings.iter().any(|w| w.contains("italicAngle")), "{:?}", out.warnings);
+}

@@ -13,7 +13,8 @@ keys and are spelled exactly as in the reference; GlyphCraft must read and write
   on the font at export (`customParameters.nameCaseConvention`).
 - UFO-derived names are accepted with or without their keyword prefix: `description` and
   `openTypeNameDescription`, `blueScale` and `postscriptBlueScale`
-  (`customParameters.shortAndLongNames`).
+  (`customParameters.shortAndLongNames`). At export a more specific level wins in either spelling;
+  within one list the short name does.
 - Scope column: F font, M master, I instance, as stated by the appendix entry itself. `?` means the
   entry does not say; settle it from the Font Info chapter or by observation.
 - Table field column: stated by the source unless marked otherwise. `-` means none or not stated.
