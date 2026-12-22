@@ -201,13 +201,13 @@ kind = "engine"
 params = "{scope: 'font'|'master'|'instance', targets?: [id|name|index], check?: [{key: string, kind?: 'field'|'param', value}]}"
 area = "font-info"
 milestone = "M7"
-summary = "Returns the rows of the Font, Masters or Exports tab as the tab shows them: the built-in fields, the added fields and the custom parameters, each with the editor its value takes (check box, number, text, lines, menu with its choices, menu of several, master, axis, dictionary, text per language, dialog, feature code, summary), whether the selected targets disagree on it, which targets hold it, the warnings under it and why the stored value would be refused. The Masters tab adds the axes coordinates, the metrics and alignment zones, the stems and the number values, each with a mixed flag; the Exports tab adds the axes coordinates."
+summary = "Returns the rows of the Font, Masters or Exports tab as the tab shows them: the built-in fields, the added fields and the custom parameters, each with the editor its value takes (check box, number, text, lines, menu with its choices, menu of several, master, axis, dictionary, text per language, dialog, feature code, summary), whether the selected targets disagree on it, which targets hold it, the warnings under it (for a built-in field, the cautions of font.info.set and font.instance.set) and why the stored value would be refused; a master menu names the master's id and a menu of several lists the items it has on. The Masters tab lists the master name and the parameters, no added fields, and adds the axes coordinates, the metrics (labelled by name, else by category) and alignment zones, the stems and the number values, each with a mixed flag; the Exports tab adds the axes coordinates."
 ref = "Font Info"
 status = "inferred"
 notes = "Headless form of the window's row models (H3.q.6): the editor kinds follow the catalogue's value kinds and the parameter rows' `values`; the font adds the axis tags and master ids a menu lists. A row the targets disagree on has a null value; `check` answers what a candidate value would be refused with, using the same checks as font.info.set and font.customParameters.set."
 guesses = [
   "Without `targets`, the Masters and Exports tabs read the first master or instance, as the tab does with nothing selected.",
-  "The Exports tab's Bold, Italic and Link Style rows read the static entries only, and Active reads every entry; a variable font setting has none of the first three.",
+  "The Exports tab's weight and width classes, axes coordinates, Bold, Italic and Link Style read the static entries only and do not show when the first selected entry is a variable font setting, whose name field is labelled Name; Active and the name read every entry.",
 ]
 
 [[command]]
