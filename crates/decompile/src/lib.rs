@@ -354,11 +354,15 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .to_vec();
     if metrics.italic_angle != 0.0 {
         defs.push(MetricDef::new(metric::ITALIC_ANGLE));
-        values.push(MetricValue { pos: f64::from(metrics.italic_angle), over: 0.0 });
+        // `post` counts counter-clockwise; the metric is positive for a slant to the right. Five
+        // decimals are what a 16.16 number holds.
+        values.push(MetricValue { pos: -(f64::from(metrics.italic_angle) * 1e5).round() / 1e5, over: 0.0 });
     }
     let revision = head.font_revision().to_f64();
-    let version_major = revision.trunc().clamp(0.0, f64::from(u16::MAX)) as u16;
-    let version_minor = ((revision.fract() * 1000.0).round()).clamp(0.0, f64::from(u16::MAX)) as u16;
+    // Whole thousandths, so 1.9999 is 2.000 and not 1.1000.
+    let thousandths = (revision * 1000.0).round().max(0.0);
+    let version_major = (thousandths / 1000.0).floor().min(f64::from(u16::MAX)) as u16;
+    let version_minor = (thousandths % 1000.0) as u16;
 
     // The glyph order, as the reference records it for an opened binary.
     let mut extra = glyphcraft_model::Extra::new();
@@ -407,9 +411,13 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         style: &style,
         major: version_major,
         minor: version_minor,
-        ascender: f64::from(ascent),
-        descender: f64::from(descent),
-        units_per_em,
+        measures: info::Basis {
+            units_per_em: f64::from(units_per_em),
+            ascender: f64::from(ascent),
+            descender: f64::from(descent),
+            x_height: f64::from(metrics.x_height.unwrap_or(0.0)),
+            italic_angle: f64::from(metrics.italic_angle),
+        },
     };
     let mut info = info::read(font, &basics, &mut warnings);
     if let Some(v) = &vertical {
