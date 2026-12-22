@@ -17,6 +17,10 @@
 //! - kerning, mark and cursive lookups emptied in `GPOS`, and the ligature carets and variation
 //!   store removed from `GDEF`: the layout normaliser compares them instead
 //!   ([`crate::normalize`]), as the pseudo-tables `GPOS=normalized` and `GDEF=normalized`;
+//! - the variation index of every other `GPOS` value (single positioning, the lookups of
+//!   contextual rules) written as the deltas it names, by region: the two compilers number
+//!   the store's delta sets their own way. fontc's tool leaves the indices, and so does not see
+//!   that the deltas behind them differ;
 //! - `GDEF` mark glyph sets sorted by their glyphs, and the mark filtering sets that point at
 //!   them renumbered;
 //! - the on-curve flag of one-point contours ignored;
@@ -27,7 +31,10 @@
 //! With `no_hints`, glyph instructions and the hinting fields of `maxp` are left out too; with
 //! `no_version`, `head.fontRevision` and name IDs 3 and 5.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+use read_fonts::tables::gdef::Gdef;
+use read_fonts::{FontData, FontRead};
 
 use crate::limits::MAX_TTX_DEPTH;
 use crate::sfnt::{SfntFont, Tag};
@@ -53,6 +60,120 @@ struct Side {
     /// New index of each `GDEF` mark glyph set, by old index.
     mark_sets: HashMap<String, String>,
     has_name_25: bool,
+    deltas: DeltaSets,
+}
+
+/// The delta sets of a font's `GDEF` variation store, as the text a comparison prints.
+#[derive(Debug, Default)]
+struct DeltaSets {
+    /// Each region's axes, as `start,peak,end` in F2Dot14 units, axes it leaves alone left out.
+    regions: Vec<String>,
+    /// Per outer index: the regions and the rows.
+    data: Vec<(Vec<usize>, Vec<Vec<i32>>)>,
+}
+
+/// Most deltas of a store the comparison reads.
+const MAX_READ_DELTAS: usize = 1 << 24;
+/// Most deltas it prints.
+const MAX_PRINTED_DELTAS: usize = 1 << 20;
+
+impl DeltaSets {
+    fn read(font: &SfntFont) -> Result<Self> {
+        let Some(bytes) = font.get(*b"GDEF") else { return Ok(DeltaSets::default()) };
+        let damaged = |e: read_fonts::ReadError| TablesError::invalid(format!("the variation store of 'GDEF' cannot be read: {e}"));
+        let gdef = Gdef::read(FontData::new(bytes)).map_err(damaged)?;
+        let Some(store) = gdef.item_var_store() else { return Ok(DeltaSets::default()) };
+        let store = store.map_err(damaged)?;
+        let list = store.variation_region_list().map_err(damaged)?;
+        let mut left = MAX_READ_DELTAS;
+        let mut take = |n: usize| -> Result<()> {
+            left = left.checked_sub(n).ok_or(TablesError::TooLarge { what: "the deltas of the 'GDEF' variation store", limit: MAX_READ_DELTAS })?;
+            Ok(())
+        };
+        let mut regions = Vec::new();
+        for region in list.variation_regions().iter() {
+            let region = region.map_err(damaged)?;
+            take(region.region_axes().len().max(1))?;
+            let mut axes = Vec::new();
+            for (i, a) in region.region_axes().iter().enumerate() {
+                let (start, peak, end) = (a.start_coord().to_bits(), a.peak_coord().to_bits(), a.end_coord().to_bits());
+                if peak != 0 {
+                    axes.push(format!("{i}:{start},{peak},{end}"));
+                }
+            }
+            regions.push(axes.join(" "));
+        }
+        let mut data = Vec::new();
+        for i in 0..usize::from(store.item_variation_data_count()) {
+            // A null subtable has no rows.
+            let Some(Ok(sub)) = store.item_variation_data().get(i) else {
+                data.push((Vec::new(), Vec::new()));
+                continue;
+            };
+            let columns: Vec<usize> = sub.region_indexes().iter().map(|r| usize::from(r.get())).collect();
+            take(columns.len().max(1).saturating_mul(usize::from(sub.item_count()).max(1)))?;
+            let rows = (0..sub.item_count()).map(|inner| sub.delta_set(inner).collect()).collect();
+            data.push((columns, rows));
+        }
+        Ok(DeltaSets { regions, data })
+    }
+
+    /// The deltas of one index that are not 0, by region; empty for an index without any.
+    fn text(&self, outer: usize, inner: usize) -> Vec<(String, String)> {
+        let Some((columns, rows)) = self.data.get(outer) else { return Vec::new() };
+        let Some(row) = rows.get(inner) else { return Vec::new() };
+        let mut sums: BTreeMap<&str, i64> = BTreeMap::new();
+        for (column, delta) in columns.iter().zip(row) {
+            if let Some(region) = self.regions.get(*column) {
+                *sums.entry(region.as_str()).or_default() += i64::from(*delta);
+            }
+        }
+        sums.into_iter().filter(|(_, d)| *d != 0).map(|(r, d)| (r.to_string(), d.to_string())).collect()
+    }
+
+    /// Writes each variation index below `e` as the deltas it names, and takes out one that names
+    /// none.
+    fn resolve(&self, e: &mut Element, depth: usize, left: &mut usize) -> Result<()> {
+        if depth > MAX_TREE_DEPTH {
+            return Err(TablesError::TooLarge { what: "the element nesting", limit: MAX_TREE_DEPTH });
+        }
+        let mut failed = None;
+        e.children.retain_mut(|c| {
+            let Some((outer, inner)) = variation_index(c) else {
+                if failed.is_none() {
+                    failed = self.resolve(c, depth + 1, left).err();
+                }
+                return true;
+            };
+            let deltas = self.text(outer, inner);
+            match left.checked_sub(deltas.len()) {
+                Some(n) => *left = n,
+                None => {
+                    failed.get_or_insert(TablesError::TooLarge { what: "the deltas a diff prints", limit: MAX_PRINTED_DELTAS });
+                    return false;
+                }
+            }
+            c.children = deltas
+                .into_iter()
+                .map(|(region, value)| Element {
+                    name: "Delta".into(),
+                    attributes: vec![("region".into(), region), ("value".into(), value)],
+                    ..Element::default()
+                })
+                .collect();
+            !c.children.is_empty()
+        });
+        failed.map_or(Ok(()), Err)
+    }
+}
+
+/// The outer and inner index of a device element that is a variation index.
+fn variation_index(e: &Element) -> Option<(usize, usize)> {
+    let value = |name: &str| e.child(name)?.attribute("value")?.parse::<usize>().ok();
+    if value("DeltaFormat")? != 0x8000 {
+        return None;
+    }
+    Some((value("StartSize")?, value("EndSize")?))
 }
 
 /// The settings and the per-font data of one comparison.
@@ -104,6 +225,8 @@ impl Context {
                     }
                 } else {
                     each_named(t, "Lookup", 0, &mut empty_normalized_lookup)?;
+                    let mut left = MAX_PRINTED_DELTAS;
+                    side.deltas.resolve(t, 0, &mut left)?;
                 }
             }
             b"fvar" => {
@@ -195,7 +318,7 @@ impl Context {
 
 /// The name strings, mark glyph set order and name ID 25 presence of one font.
 fn side(font: &SfntFont) -> Result<Side> {
-    let mut side = Side::default();
+    let mut side = Side { deltas: DeltaSets::read(font)?, ..Side::default() };
     if font.get(*b"name").is_some() {
         let names = table_tree(font, *b"name")?;
         for r in names.children.iter().filter(|c| c.name == "namerecord") {

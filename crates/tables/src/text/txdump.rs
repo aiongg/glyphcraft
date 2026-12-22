@@ -22,6 +22,7 @@
 //! - Medium detail wraps the path tokens into lines of at most 78 characters, each token
 //!   preceded by a space.
 
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use read_fonts::TableProvider;
@@ -32,6 +33,7 @@ use read_fonts::tables::glyf::{Anchor, Glyph};
 use read_fonts::types::{Fixed, GlyphId};
 
 use super::{GlyphDetail, Out, ViewOptions};
+use crate::charstrings;
 use crate::convert::cff_table::Seac;
 use crate::features::Provider;
 use crate::limits::{MAX_GLYPHS, MAX_LOOKUP_NESTING, MAX_TTX_CMAP_ENTRIES};
@@ -240,6 +242,8 @@ struct Source<'a> {
     /// First Unicode code point of each glyph.
     codes: Vec<Option<u32>>,
     widths: Vec<Option<u16>>,
+    /// What the CFF charstrings may still run.
+    charstring_work: Cell<usize>,
 }
 
 impl<'a> Source<'a> {
@@ -296,7 +300,7 @@ impl<'a> Source<'a> {
                 *w = hmtx.advance(GlyphId::new(gid as u32));
             }
         }
-        Ok(Self { font, count, names, codes, widths })
+        Ok(Self { font, count, names, codes, widths, charstring_work: Cell::new(charstrings::MAX_CHARSTRING_WORK) })
     }
 
     fn name(&self, gid: usize) -> String {
@@ -399,7 +403,10 @@ impl<'a> Source<'a> {
         let fd = cff.subfont_index(id).unwrap_or(0);
         let sub = cff.subfont(fd, &[]).map_err(bad)?;
         let mut sink = Recorder::default();
-        let width = cff.evaluate_charstring(&sub, id, &[], &mut sink).map_err(bad)?;
+        let mut left = self.charstring_work.get();
+        let ran = charstrings::evaluate(&cff, &sub, id, &[], &mut sink, &mut left);
+        self.charstring_work.set(left);
+        let width = ran.map_err(|e| charstrings::error(e, bad))?;
         if sink.overflow {
             return Err(TablesError::TooLarge { what: "the path operators of one glyph", limit: MAX_GLYPH_OPS });
         }

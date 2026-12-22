@@ -145,5 +145,8 @@ pub const MAX_DIFF_HEX: usize = 64 << 10;
 /// Largest VOLT, FontDame or feature-code input, in bytes.
 pub const MAX_FEATURE_SOURCE: usize = 64 << 20;
 
+/// Most lines and tab-separated fields, counted together, one FontDame file may hold.
+pub const MAX_FONTDAME_FIELDS: usize = 1 << 23;
+
 /// Most nodes `tables show` builds for one call.
 pub const MAX_SHOW_NODES: usize = 1_000_000;

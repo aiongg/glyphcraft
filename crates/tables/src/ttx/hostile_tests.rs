@@ -121,6 +121,37 @@ fn single_byte_macintosh_names_are_read_and_written() {
 }
 
 #[test]
+fn east_asian_names_are_read_and_written() {
+    // platformID, platEncID, the text and its bytes as CPython encodes them.
+    let names: [(u16, u16, &str, &[u8]); 7] = [
+        // A wave dash and a half-width katakana, which has one byte.
+        (3, 2, "源ノ角 ｱ〜", &[0x8C, 0xB9, 0x83, 0x6D, 0x8A, 0x70, 0x20, 0xB1, 0x81, 0x60]),
+        (3, 3, "思源―・", &[0xCB, 0xBC, 0xD4, 0xB4, 0xA1, 0xAA, 0xA1, 0xA4]),
+        // Two characters with two codes each.
+        (3, 4, "思源／十", &[0xAB, 0xE4, 0xB7, 0xBD, 0xA2, 0x41, 0xA4, 0x51]),
+        (3, 5, "본고딕€", &[0xBA, 0xBB, 0xB0, 0xED, 0xB5, 0xF1, 0xA2, 0xE6]),
+        (3, 6, "본고딕 ㄱ", &[0xA5, 0xA5, 0x89, 0xA1, 0x97, 0xA2, 0x20, 0x88, 0x41]),
+        (1, 1, "源©", &[0x8C, 0xB9, 0xFD]),
+        (1, 25, "思ü", &[0xCB, 0xBC, 0x80]),
+    ];
+    for (platform, encoding, text, bytes) in names {
+        let body = format!(
+            "<name><namerecord nameID=\"1\" platformID=\"{platform}\" platEncID=\"{encoding}\" langID=\"0x0\" unicode=\"True\">{text}</namerecord></name>"
+        );
+        let font = read(&document(&body)).unwrap();
+        assert_eq!(&font.get(*b"name").unwrap()[18..], bytes, "{text}");
+        assert!(dump(&font, &DumpOptions::default()).unwrap().contains(&format!("\n      {text}\n")), "{text}");
+    }
+    // A character the encoding lacks is refused; a lead byte alone is dumped as it is.
+    let record = |attributes: &str, text: &str| {
+        format!("<name><namerecord nameID=\"1\" platformID=\"3\" platEncID=\"2\" langID=\"0x0\" {attributes}>{text}</namerecord></name>")
+    };
+    assert!(read(&document(&record("unicode=\"True\"", "본"))).is_err());
+    let cut = read(&document(&record("unicode=\"False\"", "&#140;"))).unwrap();
+    assert!(dump(&cut, &DumpOptions::default()).unwrap().contains("unicode=\"False\""));
+}
+
+#[test]
 fn a_glyph_order_that_repeats_a_large_glyph_is_refused() {
     // 65,535 glyphs of 32 KB would take two gigabytes.
     let code = "00".repeat(32_000);

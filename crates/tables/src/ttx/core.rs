@@ -12,6 +12,7 @@
 //! Asian encoding are written as escaped bytes when they hold non-ASCII bytes.
 
 pub(crate) mod cmap;
+mod east_asian;
 mod glyf;
 pub(crate) use glyf::write_split as write_glyf_split;
 pub(crate) mod name;

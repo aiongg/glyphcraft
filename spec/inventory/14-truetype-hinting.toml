@@ -1408,6 +1408,7 @@ milestone = "M10"
 summary = "Context-menu item on a Stem instruction that swaps its originating and target points."
 ref = "TrueType Hinting › Stem (S)"
 status = "handbook"
+guesses = ["A Stem whose target an earlier instruction touched and whose origin none did, as Reverse can leave, is compiled from the target: the touched point stays and the origin moves to the stem's width from it; what the reference app does is not documented."]
 notes = "M10.6, crates/engine/src/cmd/hint_tt.rs: swaps origin and target of Stem instructions, without checking the touched state; reversing a member dissolves its triple hint (guess on hint.tt.makeTripleHint). The canvas context menu offers it in the instruction section a right-click on a badge opens while the Instructor is active; a badge that is not selected becomes the selection first, and the item is greyed out unless only Stem instructions are selected (crates/ui/src/app/context_menu). Documented, not yet observed."
 
 [[command]]

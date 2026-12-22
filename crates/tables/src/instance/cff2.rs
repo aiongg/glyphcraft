@@ -51,6 +51,7 @@ use read_fonts::tables::variations::ItemVariationStore as ReadStore;
 use read_fonts::{FontData, FontRead};
 
 use super::ot_round;
+use crate::charstrings;
 use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT};
 use crate::metrics::{Contour, Pt, Seg, exact_bounds};
 use crate::sfnt::SfntFont;
@@ -1478,13 +1479,15 @@ pub(crate) fn glyph_bounds(table: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
     use read_fonts::types::GlyphId;
     let cff = CffFontRef::new(table, 0, None).map_err(|e| invalid(format!("the CFF data cannot be read: {e}")))?;
     let n = cff.num_glyphs() as usize;
+    let mut work = charstrings::MAX_CHARSTRING_WORK;
     let mut out = Vec::with_capacity(n.min(MAX_GLYPHS));
     for gid in 0..n.min(MAX_GLYPHS) {
         let id = GlyphId::new(gid as u32);
         let fd = cff.subfont_index(id).unwrap_or(0);
         let sub = cff.subfont(fd, &[]).map_err(|e| invalid(format!("the font dictionary of glyph {gid} cannot be read: {e}")))?;
         let mut sink = BoundsSink::default();
-        cff.evaluate_charstring(&sub, id, &[], &mut sink).map_err(|e| invalid(format!("the charstring of glyph {gid} cannot be read: {e}")))?;
+        charstrings::evaluate(&cff, &sub, id, &[], &mut sink, &mut work)
+            .map_err(|e| charstrings::error(e, |e| invalid(format!("the charstring of glyph {gid} cannot be read: {e}"))))?;
         sink.close();
         out.push(match (exact_bounds(&sink.contours), sink.moves) {
             (Some([x0, y0, x1, y1]), Some([mx0, my0, mx1, my1])) => Some([x0.min(mx0), y0.min(my0), x1.max(mx1), y1.max(my1)]),

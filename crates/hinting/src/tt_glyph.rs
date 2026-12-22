@@ -17,6 +17,7 @@
 //! | Snap, named zone the point lies outside | [`FN_ZONE_DISTANCE`] |
 //! | Snap, no zone or horizontal | [`FN_POINT_ROUND`] with the rounding mode (No rounding touches the point) |
 //! | Stem | an untouched origin first: [`FN_ZONE_SNAP`] in a zone, else rounded; then [`FN_STEM`] |
+//! | Stem from an untouched origin to a touched target | [`FN_STEM`] with the two points exchanged |
 //! | Shift | `SRP1`, `SHP[1]`, then [`FN_POINT_ROUND`] unless No rounding |
 //! | Interpolate | `SRP1`, `SRP2`, `IP`, then [`FN_POINT_ROUND`] unless No rounding |
 //! | Delta | [`FN_POINT_DELTA`] per cell of the delta column, at its place in the list |
@@ -322,6 +323,11 @@ impl Compiler<'_, '_> {
             }
             TtKind::Stem { stem, .. } => {
                 let Some(origin) = first else { return Ok(None) };
+                // The point an earlier instruction placed stays, and the other is moved to the
+                // stem's width from it, whichever of them the instruction names first.
+                let untouched = t.origin.is_some_and(|o| !self.touched.is_touched(&o, d));
+                let turned = untouched && self.touched.is_touched(&t.target, d);
+                let (origin, target) = if turned { (target, origin) } else { (origin, target) };
                 let auto = self.cx.auto_stems && *stem == StemRef::Auto;
                 let stem = self.stem_for(i, stem, origin, target, d);
                 let vertical_stem = stem.and_then(|k| self.cx.settings.tt_stems.get(k)).is_some_and(|s| !s.horizontal);
@@ -329,7 +335,7 @@ impl Compiler<'_, '_> {
                     return Ok(None);
                 }
                 self.set_axis(d);
-                if t.origin.is_some_and(|o| !self.touched.is_touched(&o, d)) {
+                if untouched && !turned {
                     match self.zone_at(origin, d) {
                         Some(z) => self.moved(origin, d, |c| c.zone_call(origin, z, FN_ZONE_SNAP)),
                         None => self.moved(origin, d, |c| match c.cx.hinting_range.filter(|_| auto) {

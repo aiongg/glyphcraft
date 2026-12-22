@@ -201,6 +201,49 @@ fn kern_font(pair: PairPos) -> SfntFont {
     ])
 }
 
+/// A single positioning of `A` whose advance varies by delta set `inner` of a `GDEF` store with
+/// the delta sets `rows`, over one region.
+fn single_font(rows: &[i16], inner: u16) -> SfntFont {
+    use write_fonts::tables::gdef::Gdef;
+    use write_fonts::tables::gpos::SinglePos;
+    use write_fonts::tables::layout::DeviceOrVariationIndex;
+    use write_fonts::tables::variations::{ItemVariationData, ItemVariationStore, RegionAxisCoordinates, VariationRegion, VariationRegionList};
+    use write_fonts::types::F2Dot14;
+    let f2 = F2Dot14::from_f32;
+    let region = VariationRegion::new(vec![RegionAxisCoordinates::new(f2(0.0), f2(1.0), f2(1.0))]);
+    let deltas: Vec<u8> = rows.iter().flat_map(|d| d.to_be_bytes()).collect();
+    let data = ItemVariationData::new(rows.len() as u16, 1, vec![0], deltas);
+    let mut gdef = Gdef::new(None, None, None, None);
+    gdef.item_var_store = Some(ItemVariationStore::new(VariationRegionList::new(1, vec![region]), vec![Some(data)])).into();
+    let value = ValueRecord::new().with_x_advance(10).with_x_advance_device(DeviceOrVariationIndex::variation_index(0, inner));
+    let subtable = SinglePos::format_1(CoverageTable::format_1(vec![g(1)]), value);
+    let lookups = PositionLookupList::new(vec![PositionLookup::Single(Lookup::new(LookupFlag::empty(), vec![subtable]))]);
+    let features = FeatureList::new(vec![FeatureRecord::new(RTag::new(b"cpsp"), Feature::new(None, vec![0]))]);
+    let scripts = ScriptList::new(vec![ScriptRecord::new(RTag::new(b"DFLT"), Script::new(Some(LangSys::new(vec![0])), vec![]))]);
+    font(vec![
+        (b"maxp", dump(&write_fonts::tables::maxp::Maxp::new(3))),
+        (b"post", dump(&write_fonts::tables::post::Post::new_v2([".notdef", "A", "V"]))),
+        (b"GDEF", dump(&gdef)),
+        (b"GPOS", dump(&Gpos::new(scripts, features, lookups))),
+    ])
+}
+
+#[test]
+fn compiler_normalisation_compares_the_deltas_of_other_positioning_values() {
+    let gpos = |a: &SfntFont, b: &SfntFont| {
+        let diffs = diff(a, b, &with(DiffMode::NormalizeCompiler)).unwrap();
+        entry(&diffs, "GPOS").clone()
+    };
+    let font = single_font(&[25, 700], 0);
+    let numbered_otherwise = gpos(&font, &single_font(&[700, 25], 1));
+    assert_eq!(numbered_otherwise.status, DiffStatus::Same, "{:#?}", numbered_otherwise.lines);
+    // The `GPOS` tables are equal; the delta they name is not.
+    let changed = gpos(&font, &single_font(&[30, 700], 0));
+    assert_eq!((changed.status, changed.bytes_equal), (DiffStatus::Different, true));
+    assert!(changed.lines.iter().any(|l| l.starts_with('-') && l.contains("\"25\"")), "{:#?}", changed.lines);
+    assert!(changed.lines.iter().any(|l| l.starts_with('+') && l.contains("\"30\"")), "{:#?}", changed.lines);
+}
+
 #[test]
 fn compiler_normalisation_compares_kerning_through_the_normaliser() {
     let adv = |x: i16| ValueRecord::new().with_x_advance(x);

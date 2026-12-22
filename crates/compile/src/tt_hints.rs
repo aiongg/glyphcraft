@@ -591,7 +591,7 @@ fn hinting_with(
         let instructions: &[glyphcraft_hinting::TtInstruction] = match &auto {
             Some(auto) => {
                 let Some(e) = exported(built, &[], prepared, options.remove_overlap && !variable) else { continue };
-                let control = per_glyph.get(g.name.as_str()).unwrap_or(&no_control);
+                let control = per_glyph.get(source_name).unwrap_or(&no_control);
                 let input = AutoGlyph {
                     glyph: &g.name,
                     layer: built,
