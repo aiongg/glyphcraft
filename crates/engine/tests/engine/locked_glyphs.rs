@@ -316,6 +316,39 @@ fn a_locked_target_keeps_its_place_in_the_pairing_of_a_paste() {
     assert_eq!(glyph(&s, "B").layers[0].width, 720.0, "B takes the second copied glyph");
 }
 
+/// Runs that issue one command per `glyph` leave the locked glyph out and list it.
+#[test]
+fn a_menu_item_and_a_components_cell_leave_the_locked_glyph() {
+    let (mut s, [first, _]) = session();
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
+    // The default visibility flips the first glyph the run can change.
+    let r = run(&mut s, "layers.toggleVisibility", json!({"glyphs": ["A", "B"], "layer": first}));
+    let again = run(&mut s, "layers.toggleVisibility", json!({"glyphs": ["A", "B"], "layer": first}));
+    assert_ne!(r["visible"], again["visible"], "{r} {again}");
+    let a = glyph(&s, "A");
+    let r = run(&mut s, "fontView.setCell", json!({"glyphs": ["A", "B"], "column": "components", "text": "O"}));
+    assert!(lists_locked(&r, "A") && glyph(&s, "A") == a, "{r}");
+    assert!(s.execute("spaceCenter.setValue", &json!({"glyph": "A", "row": "width", "text": "500"})).is_err());
+}
+
+/// A merge from a file leaves a locked glyph and takes the other changes.
+#[test]
+fn a_merge_from_a_file_leaves_the_locked_glyph() {
+    let (mut s, _) = session();
+    let path = temp_dir("locked-merge").join("theirs.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let mut theirs = Session::new();
+    run(&mut theirs, "file.open", json!({"path": path}));
+    run(&mut theirs, "spacing.setWidth", json!({"glyphs": ["A", "B"], "value": 910}));
+    run(&mut theirs, "file.save", json!({}));
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
+    let a = glyph(&s, "A");
+    let r = run(&mut s, "document.mergeFromFile", json!({"path": path, "take": "all"}));
+    assert!(lists_locked(&r, "A"), "{r}");
+    assert!(glyph(&s, "A").layers == a.layers, "{r}");
+    assert_eq!(glyph(&s, "B").layers[0].width, 910.0, "{r}");
+}
+
 /// A fix that runs one command over the font reports each locked glyph that command left out, once.
 #[test]
 fn a_font_wide_audit_fix_lists_the_locked_glyphs() {
