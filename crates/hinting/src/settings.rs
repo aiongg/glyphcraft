@@ -57,6 +57,10 @@ pub const AUTOHINT: &str = "Autohint";
 pub const DISABLE_AUTOHINTING_FOR_GLYPHS: &str = "Disable autohinting for glyphs";
 pub const EXPORT_POSTSCRIPT_HINTS: &str = "Export PostScript Hints";
 pub const EXPORT_TRUETYPE_HINTS: &str = "Export TrueType Hints";
+pub const PS_AUTOHINT_ALL: &str = "PostScript Autohint All";
+pub const PS_AUTOHINT_FONT_INFO: &str = "PostScript Autohint Font Info";
+pub const PS_AUTOHINT_MAX_SEGMENTS: &str = "PostScript Autohint Max Segments";
+pub const PS_AUTOHINT_NO_FLEX: &str = "PostScript Autohint No Flex";
 pub const TTF_ZONES: &str = "TTFZones";
 pub const TTF_STEMS: &str = "TTFStems";
 pub const TTF_BLUE_FUZZ: &str = "TTFBlueFuzz";
@@ -181,6 +185,12 @@ pub struct HintSettings {
     pub tt_dont_preserve_diagonals: bool,
     pub ignore_vertical_hints: bool,
     pub export_tt_hints: bool,
+    /// PostScript autohinting at export: no flex, a glyph's hand hints replaced, the most segments
+    /// in one direction, and otfautohint's fontinfo text of override sets.
+    pub ps_autohint_no_flex: bool,
+    pub ps_autohint_all: bool,
+    pub ps_autohint_max_segments: Option<usize>,
+    pub ps_autohint_font_info: Option<String>,
     /// TTFAutohint options and control instructions as stored (parsed by [`crate::tt_auto`] and
     /// [`crate::control`]); the binary path (desktop only).
     pub tt_autohint_options: Option<String>,
@@ -277,6 +287,15 @@ impl HintSettings {
             tt_dont_preserve_diagonals: scope.flag(TTF_DONT_PRESERVE_DIAGONALS)?.unwrap_or(false),
             ignore_vertical_hints: scope.flag(IGNORE_VERTICAL_HINTS)?.unwrap_or(false),
             export_tt_hints: scope.flag(EXPORT_TRUETYPE_HINTS)?.unwrap_or(true),
+            ps_autohint_no_flex: scope.flag(PS_AUTOHINT_NO_FLEX)?.unwrap_or(false),
+            ps_autohint_all: scope.flag(PS_AUTOHINT_ALL)?.unwrap_or(false),
+            ps_autohint_max_segments: match scope.number_of(&[PS_AUTOHINT_MAX_SEGMENTS])? {
+                // The cast saturates; the autohinter caps the limit itself.
+                Some(n) if n >= 1.0 => Some(n as usize),
+                Some(_) => return Err(bad_param(PS_AUTOHINT_MAX_SEGMENTS, "it is not 1 or more")),
+                None => None,
+            },
+            ps_autohint_font_info: scope.text(PS_AUTOHINT_FONT_INFO)?,
             tt_autohint_options: scope.text(TTF_AUTOHINT_OPTIONS)?,
             tt_autohint_control: scope.text(TTF_AUTOHINT_CONTROL_INSTRUCTIONS)?,
             tt_autohint_binary: scope.text(TTF_AUTOHINT_BINARY_PATH)?,

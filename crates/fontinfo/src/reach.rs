@@ -170,9 +170,20 @@ const GROUPS: &[(&[&str], Reach)] = &[
         both(Use::Merged),
     ),
     (
-        &["blueFuzz", "blueScale", "blueShift", "Disable Subroutines", "Export PostScript Hints", "Family Alignment Zones"],
+        &[
+            "blueFuzz",
+            "blueScale",
+            "blueShift",
+            "Disable Subroutines",
+            "Export PostScript Hints",
+            "Family Alignment Zones",
+            "PostScript Autohint All",
+            "PostScript Autohint Max Segments",
+        ],
         when(both(Use::Merged), POSTSCRIPT),
     ),
+    (&["PostScript Autohint No Flex"], when(split(Use::Merged, Use::NoEffect("a variable font's hints have no flex")), POSTSCRIPT)),
+    (&["PostScript Autohint Font Info"], when(split(Use::Merged, Use::Unsupported("override sets are not read in a variable font")), POSTSCRIPT)),
     (
         &[
             "cvt Table",

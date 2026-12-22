@@ -539,6 +539,10 @@ pub(crate) fn build(
     }
     let autohint = settings.as_ref().is_some_and(|s| s.autohint.unwrap_or(hinting.autohint));
     let mut dict_warnings = Vec::new();
+    if settings.as_ref().is_some_and(|s| s.ps_autohint_font_info.is_some()) {
+        let name = glyphcraft_hinting::settings::PS_AUTOHINT_FONT_INFO;
+        warnings.push(format!("`{name}` was not applied: override sets are not read in a CID-keyed font"));
+    }
     let dicts: Vec<Option<glyphcraft_autohint::FdDict>> = font_dicts
         .iter()
         .map(|fd| {
@@ -568,7 +572,9 @@ pub(crate) fn build(
         let fd = planned.copied().filter(|fd| *fd < font_dicts.len()).unwrap_or(0);
         let hints = match (source, &settings) {
             (Some(source), Some(settings)) if !hinting.strip => {
-                cff_hints::glyph_hints(source, settings, g, &mut path, whole, dicts.get(fd).and_then(Option::as_ref), autohint, warnings)?
+                let options = cff_hints::export_options(settings);
+                let dict = dicts.get(fd).and_then(Option::as_ref);
+                cff_hints::glyph_hints(source, settings, g, &mut path, whole, dict, autohint, &options, warnings)?
             }
             _ => None,
         };
