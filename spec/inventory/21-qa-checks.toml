@@ -4149,7 +4149,7 @@ milestone = "M12"
 summary = "Shortcut for the master-compatibility checks of the variations group on a multi-master source, a designspace, a variable font or a list of static files. Defaults: tolerance 0.95, kinkiness 0.5. Results are ordered by problem severity; `showAll` also lists glyphs without problems."
 ref = "fontTools varLib.interpolatable (--glyphs, --tolerance, --kinkiness, --ignore-missing, --show-all, --name)"
 status = "docs"
-notes = "Built in M12.44 as one audit.run of the nine compatibility checks of the reference's problem types (overweight stays out: it is opt-in in the strict profile), with results in the reference's problem-type order and no result cap. A tolerance of 10 or more is read as a percentage. `masters` keeps only results whose compared masters are all listed. Several master files given at once are refused: give a designspace or a multi-master source."
+notes = "Built in M12.44 as one audit.run of the nine compatibility checks of the reference's problem types (overweight stays out: it is opt-in in the strict profile), with results in the reference's problem-type order and no result cap. A tolerance of 10 or more is read as a percentage. `masters` keeps only results whose compared masters are all listed. Several single-master files are joined in the order given; `target.masters` of the result lists them, and a report is never written over one."
 guesses = ["`showAll` lists the glyphs without problems in `glyphsWithoutProblems` instead of one line per glyph as the reference prints; its JSON output would settle the shape."]
 
 [[command]]
