@@ -23,7 +23,7 @@ const MAX_NAME_TEXT: usize = 16 << 20;
 /// What [`clean_name_records`] does besides the white space.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NameOptions {
-    /// Remove the Macintosh-platform records.
+    /// Remove the Macintosh-platform records, unless the font has no others.
     pub drop_mac: bool,
 }
 
@@ -188,12 +188,13 @@ pub fn clean_name_records(font: &SfntFont, options: &NameOptions) -> Result<Name
     let data = font.get(NAME).ok_or_else(|| missing(NAME))?;
     let (format, records, tags) = parse(data)?;
     let before = records.len();
+    let drop_mac = options.drop_mac && records.iter().any(|r| r.platform != 1);
     // Each record that stays, and whether its text changed.
     let mut kept: Vec<(Record, bool)> = Vec::with_capacity(records.len());
     let mut keys: HashSet<(u16, u16, u16, u16)> = HashSet::with_capacity(records.len());
     for mut r in records {
         let mut changed = false;
-        if options.drop_mac && r.platform == 1 {
+        if drop_mac && r.platform == 1 {
             continue;
         }
         if let Some(text) = &r.text {

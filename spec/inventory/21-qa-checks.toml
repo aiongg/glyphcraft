@@ -4838,7 +4838,7 @@ summary = "Trims and collapses white space in name records, removes empty and re
 ref = "Our design; docs/spec/21-qa.md § 5 (fix cleanNameRecords)"
 status = "inferred"
 own = true
-notes = "The audit fix cleanNameRecords runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: line breaks count as white space; records in an encoding other than UTF-16 or Mac Roman keep their bytes; the language-tag records of format 1 are kept."
+notes = "The audit fix cleanNameRecords runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: line breaks count as white space; records in an encoding other than UTF-16 or Mac Roman keep their bytes; the language-tag records of format 1 are kept; a font whose only names are Macintosh records keeps them."
 guesses = ["The PostScript name records take the CFF font name when the font has one, else the Windows English record; a reference fixer's choice on a font whose names disagree would settle it."]
 
 [[command]]
@@ -4854,7 +4854,7 @@ summary = "Rebuilds the cmap subtables from one mapping: the union of the existi
 ref = "Our design; docs/spec/21-qa.md § 5 (fix rebuildCmap)"
 status = "inferred"
 own = true
-notes = "The audit fix rebuildCmap runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: the subtables written are (0, 3) and (3, 1) format 4, and (0, 4) and (3, 10) format 12 when needed; format 14 is copied as (0, 5). A mapping whose format 4 subtable would pass 65,535 bytes is refused, and so is a font with no Unicode subtable (a symbol or Macintosh cmap only), which would lose every mapping."
+notes = "The audit fix rebuildCmap runs it on compiled fonts; added by the M12 spec pass. Built in M12.61: the subtables written are (0, 3) and (3, 1) format 4, and (0, 4) and (3, 10) format 12 when needed; format 14 is copied as (0, 5). A mapping whose format 4 subtable would pass 65,535 bytes is refused, and so is a font with no Unicode subtable (a symbol or Macintosh cmap only), which would lose every mapping, and so is a font without a Unicode subtable (symbol or Macintosh only), whose rebuilt table would map nothing."
 guesses = ["Macintosh and other non-Unicode subtables are left out of the rebuilt table, as current compilers write it; a reference fixer's output on a font with a Mac Roman subtable would settle it."]
 
 [[command]]

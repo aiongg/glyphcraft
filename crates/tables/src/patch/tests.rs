@@ -113,6 +113,39 @@ fn set_code_points_replaces_the_code_points_of_the_named_glyphs_only() {
 }
 
 #[test]
+fn rebuild_cmap_fits_a_large_font_whose_glyph_order_breaks_now_and_then() {
+    // 40,000 consecutive code points; the glyph ids skip one every 100, so one run holds 400
+    // stretches. A single glyph array for the run would take 80,000 bytes.
+    let glyph = |i: u32| 1 + i + i / 100;
+    let cmap = WCmap::from_mappings((0..40_000u32).map(|i| (char::from_u32(0x3400 + i).unwrap(), GlyphId::new(glyph(i))))).unwrap();
+    let r = rebuild_cmap(&with(vec![(b"cmap", dump(&cmap))])).unwrap();
+    let got = mappings(&r.font);
+    assert!(got[0].2.iter().copied().eq((0..40_000u32).map(|i| (0x3400 + i, glyph(i)))), "every code point keeps its glyph");
+    assert!(r.font.get(*b"cmap").unwrap().len() < 8_000);
+
+    // Short stretches between scattered glyphs share the array; long ones stand alone.
+    let glyphs = [9u16, 7, 20, 21, 22, 5, 30, 31, 32, 33, 34, 35, 36, 37, 38, 3, 40, 41, 42, 43, 44];
+    let map: std::collections::BTreeMap<u32, u16> = glyphs.iter().enumerate().map(|(i, g)| (0x100 + i as u32, *g)).collect();
+    let cmap = WCmap::from_mappings(map.iter().map(|(c, g)| (char::from_u32(*c).unwrap(), GlyphId::new(u32::from(*g))))).unwrap();
+    let r = rebuild_cmap(&with(vec![(b"cmap", dump(&cmap))])).unwrap();
+    let want: Vec<(u32, u32)> = map.iter().map(|(c, g)| (*c, u32::from(*g))).collect();
+    assert_eq!(mappings(&r.font)[0].2, want);
+}
+
+#[test]
+fn rebuild_cmap_refuses_a_font_without_a_unicode_subtable() {
+    let full = WCmap::from_mappings([('A', GlyphId::new(1))]).unwrap();
+    let mut cmap = dump(&full);
+    // Every record becomes (3, 0), the symbol encoding.
+    let records = usize::from(u16::from_be_bytes([cmap[2], cmap[3]]));
+    for i in 0..records {
+        cmap[4 + 8 * i..8 + 8 * i].copy_from_slice(&[0, 3, 0, 0]);
+    }
+    let result = rebuild_cmap(&with(vec![(b"cmap", cmap)]));
+    assert!(matches!(result, Err(TablesError::Unsupported(_))), "{result:?}");
+}
+
+#[test]
 fn rebuild_cmap_reports_many_conflicts_in_linear_time() {
     // Two format 12 subtables over the same 262,136 code points, one glyph apart: every code
     // point conflicts, which a rescan of the report per conflict could not finish.
@@ -184,6 +217,14 @@ fn clean_name_records_trims_drops_and_agrees() {
     );
     let keep_mac = clean_name_records(&font, &NameOptions { drop_mac: false }).unwrap();
     assert_eq!(names(&keep_mac.font).first(), Some(&(1, 1, "Mac Family".into())));
+}
+
+#[test]
+fn a_font_with_only_macintosh_names_keeps_them() {
+    let font = name_font(vec![(1, 0, 0, 1, " Mac Family"), (1, 0, 0, 6, "MacFamily")]);
+    let r = clean_name_records(&font, &NameOptions::default()).unwrap();
+    assert_eq!((r.removed, r.changed), (0, 1));
+    assert_eq!(names(&r.font), [(1, 1, "Mac Family".into()), (1, 6, "MacFamily".into())]);
 }
 
 fn fvar_font(instances: Vec<(u16, f64, Option<u16>)>) -> SfntFont {

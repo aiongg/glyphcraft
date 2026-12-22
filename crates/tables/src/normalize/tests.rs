@@ -218,6 +218,48 @@ fn class_kerning_that_describes_too_many_pairs_is_refused() {
 }
 
 #[test]
+fn mark_attachment_that_describes_too_many_pairs_is_refused() {
+    let (marks, bases) = (400u16, 300u16);
+    let ids = |from: u16, n: u16| CoverageTable::format_1((from..from + n).map(g).collect());
+    let mark_base = MarkBasePosFormat1::new(
+        ids(1, marks),
+        ids(1000, bases),
+        MarkArray::new((0..marks).map(|_| MarkRecord::new(0, anchor(100, 500))).collect()),
+        BaseArray::new((0..bases).map(|_| BaseRecord::new(vec![Some(anchor(300, 700))])).collect()),
+    );
+    let lookups = PositionLookupList::new(vec![PositionLookup::MarkToBase(Lookup::new(LookupFlag::empty(), vec![mark_base]))]);
+    let features = FeatureList::new(vec![feature(b"mark", vec![0])]);
+    let scripts = ScriptList::new(vec![ScriptRecord::new(Tag::new(b"DFLT"), Script::new(Some(LangSys::new(vec![0])), vec![]))]);
+    let font = font(vec![(b"GPOS", dump(&Gpos::new(scripts, features, lookups)))]);
+    let result = normalize(&font, &NormalizeOptions::default());
+    assert!(matches!(result, Err(TablesError::TooLarge { what: "the flattened mark positioning rules", .. })), "{result:?}");
+}
+
+#[test]
+fn a_cmap_subtable_many_records_share_is_read_once() {
+    // 65,535 Unicode records at one format 12 subtable of 65,536 code points.
+    let records = 65_535u16;
+    let at = 4 + 8 * u32::from(records);
+    let mut cmap = vec![0u8, 0];
+    cmap.extend_from_slice(&records.to_be_bytes());
+    for _ in 0..records {
+        cmap.extend_from_slice(&[0, 0, 0, 4]);
+        cmap.extend_from_slice(&at.to_be_bytes());
+    }
+    cmap.extend_from_slice(&[0, 12, 0, 0]);
+    for v in [28u32, 0, 1, 0, 0xFFFF, 0] {
+        cmap.extend_from_slice(&v.to_be_bytes());
+    }
+    let mut font = SfntFont::new(Flavour::TrueType);
+    font.insert(*b"maxp", dump(&write_fonts::tables::maxp::Maxp::new(100)));
+    font.insert(*b"cmap", cmap);
+    let started = std::time::Instant::now();
+    let names = names::NameMap::from_font(&Provider { font: &font }).unwrap();
+    assert!(started.elapsed().as_secs() < 30);
+    assert_eq!(names.get(g(0x41)), "A");
+}
+
+#[test]
 fn damaged_layout_tables_fail_with_a_message() {
     // A GPOS header whose lists point past the end, and a truncated one.
     for gpos in [vec![0, 1, 0, 0, 0xFF, 0xF0, 0xFF, 0xF0, 0xFF, 0xF0], vec![0, 1, 0]] {

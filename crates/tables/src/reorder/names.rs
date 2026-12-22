@@ -40,7 +40,8 @@ fn fallback_names(n: usize) -> Vec<String> {
     (0..n).map(|g| if g == 0 { ".notdef".to_string() } else { format!("glyph{g:05}") }).collect()
 }
 
-fn unique(names: Vec<String>) -> Vec<String> {
+/// `names` with `#1`, `#2`… appended to repeated ones, skipping names the font already has.
+pub(crate) fn unique(names: Vec<String>) -> Vec<String> {
     let mut seen: HashSet<String> = HashSet::with_capacity(names.len());
     let mut counts: HashMap<String, usize> = HashMap::new();
     names
