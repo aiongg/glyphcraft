@@ -9,7 +9,7 @@ use std::borrow::Cow;
 
 use glyphcraft_model::{Font, PropertyValue, Resolved, Target};
 
-use crate::{CompileError, Flavour, Options, fill_glyph_data, info, names, order, preflight};
+use crate::{CompileError, Flavour, Options, fill_glyph_data, info, names, preflight};
 
 /// A compile, described.
 #[derive(Clone, Debug, PartialEq)]
@@ -62,7 +62,8 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
     crate::export_params::without_subset_lists(&mut resolved, options.subset);
     let edits = crate::export_params::apply(font, &mut resolved, &mut warnings)?;
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
-    let glyphs = order::final_order(glyphs, &resolved, flavour, &mut warnings)?;
+    let keyed = font.filter(|_| flavour == Flavour::Cff);
+    let (glyphs, _) = crate::cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
     let glyphs = match font {
         Some(font) if flavour == Flavour::Cff => crate::cid::plan(font, &resolved.params, glyphs, &options.cid, &mut warnings)?.0,
         _ => glyphs,

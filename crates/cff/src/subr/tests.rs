@@ -410,6 +410,34 @@ fn a_full_cjk_font_subroutinises() {
     assert!(after < before);
 }
 
+/// A `CFF ` charstring ends at 65,535 bytes; a `CFF2` one goes on (AFDKO bug 444: 71,057 bytes).
+#[test]
+fn a_cff2_charstring_may_pass_the_cff_length() {
+    // `28 hi lo` operands: seven bytes a line.
+    let long = |bytes: usize| -> Vec<u8> {
+        let mut code: Vec<u8> = (0..bytes / 7).flat_map(|i| [28, 4, (i % 251) as u8, 28, 5, (i % 241) as u8, 5]).collect();
+        // `0 hlineto` fills up the rest, two bytes each.
+        code.extend(std::iter::repeat_n([139u8, 6], (bytes - code.len()) / 2).flatten());
+        code
+    };
+    let set = |cff2: bool, code: Vec<u8>| CharstringSet {
+        cff2,
+        charstrings: vec![code],
+        max_stack: if cff2 { CFF2_DEFAULT_STACK } else { CFF_STACK },
+        ..CharstringSet::default()
+    };
+    for bytes in [65_534, 65_536, 71_056] {
+        let two = set(true, long(bytes));
+        assert_eq!(two.charstrings[0].len(), bytes);
+        let sub = subroutinize(&two, &SubrOptions::default()).unwrap();
+        assert_eq!(desubroutinize(&sub).unwrap().charstrings, two.charstrings, "{bytes} bytes");
+        let mut code = long(bytes);
+        code.push(14);
+        assert_eq!(desubroutinize(&set(false, code)).is_ok(), bytes < MAX_CHARSTRING, "CFF, {bytes} bytes");
+    }
+    assert!(matches!(desubroutinize(&set(true, long(MAX_CFF2_CHARSTRING + 14))), Err(SubrError::TooLarge { limit: MAX_CFF2_CHARSTRING, .. })));
+}
+
 /// Charstrings made of one repeated segment, and subroutines that call each other, finish with a
 /// result that expands to the input, or with a message, in a short time.
 #[test]

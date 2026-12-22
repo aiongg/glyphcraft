@@ -36,7 +36,7 @@ use read_fonts::{FontData, FontRead};
 use super::autohint_cff::{
     CffAutohint, CffAutohintOptions, CffHinted, CffSkipped, MAX_DICT_ENTRIES, MAX_FONT_DICTS, from_subr, read_private, round_stems, write_table,
 };
-use crate::limits::{MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY};
+use crate::limits::{MAX_CFF2_STACK, MAX_CHARSTRING_MEMORY, max_charstring};
 use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
 
@@ -448,7 +448,7 @@ pub fn autohint_cff2(
         // Specialised first; one generic operator per segment when that does not read back the same.
         let encoded = |generic: bool| -> std::result::Result<Vec<u8>, String> {
             match encode_cff2_charstring(&out, glyph.regions, default_vsindex, generic) {
-                Ok(Some((bytes, _))) if bytes.len() > MAX_CHARSTRING => Err("the hinted charstring is longer than a charstring may be".into()),
+                Ok(Some((bytes, _))) if bytes.len() > max_charstring(true) => Err("the hinted charstring is longer than a charstring may be".into()),
                 Ok(Some((_, stack))) if stack > flat.max_stack => {
                     Err(format!("its blended stems need {stack} operands on the stack; the table allows {}", flat.max_stack))
                 }

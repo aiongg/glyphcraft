@@ -124,7 +124,7 @@ pub(crate) fn build(
                 (Some(source), Some(settings)) if !hinting.strip => cff_hints::glyph_hints(source, settings, g, &mut path, dict, autohint, warnings)?,
                 _ => None,
             };
-            Ok(cff::Glyph { name: name.clone(), advance: g.width, path, hints })
+            Ok(cff::Glyph { name: name.clone(), advance: crate::charstring_advance(g.width), path, hints })
         },
         warnings,
     )?;

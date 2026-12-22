@@ -13,6 +13,9 @@
 //! The first counter mask's reading follows `c/shared/t2cstr.cpp` of AFDKO (Apache License 2.0,
 //! Copyright Adobe).
 
+use skrifa::GlyphId;
+use skrifa::raw::FontData;
+use skrifa::raw::ps::cff::charset::Charset;
 use skrifa::raw::ps::string::STANDARD_STRINGS;
 
 use crate::type1::{
@@ -399,9 +402,13 @@ fn glyph_names(data: &[u8], at: f64, count: usize, cid: bool, strings: &Strings)
     let short = || bad("the charset runs past the end of the data");
     let mut ids = vec![0usize];
     if at <= 2.0 {
-        // Predefined charsets: ISOAdobe maps glyph ids to the same string ids; the expert ones are
-        // not carried, so their glyphs get numbered names.
-        ids = (0..count).map(|g| if at == 0.0 { g } else { usize::MAX }).collect();
+        // Predefined charsets: 0 ISOAdobe, 1 Expert, 2 Expert Subset. A glyph past the end of one has
+        // no string id and gets a numbered name.
+        let glyphs = u32::try_from(count).unwrap_or(u32::MAX);
+        let charset = Charset::new(FontData::new(data), at.max(0.0) as usize, glyphs);
+        ids = (0..glyphs)
+            .map(|g| charset.as_ref().and_then(|c| c.string_id(GlyphId::new(g))).map_or(usize::MAX, |sid| usize::from(sid.to_u16())))
+            .collect();
     } else {
         let at = offset_in(data, at, "charset")?;
         let format = *data.get(at).ok_or_else(short)?;

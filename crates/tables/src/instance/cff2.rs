@@ -51,7 +51,7 @@ use read_fonts::tables::variations::ItemVariationStore as ReadStore;
 use read_fonts::{FontData, FontRead};
 
 use super::ot_round;
-use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT};
+use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT, max_charstring};
 use crate::metrics::{Contour, Pt, Seg, exact_bounds};
 use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
@@ -416,7 +416,7 @@ impl Table {
             regions: region_counts.clone(),
             max_stack: stack_limit,
         };
-        // An expanded glyph may pass the 65,535 bytes a charstring holds: its instance resolves
+        // An expanded glyph may pass the bytes a charstring holds: its instance resolves
         // the blends and is checked as it is written. Its operators and items are charged to
         // `limit` as they are read.
         let mut expander = Expander::with_limits(&set, MAX_OPS_PER_TABLE, limit).map_err(cff)?;
@@ -438,10 +438,8 @@ impl Table {
                 items: &mut items,
                 budget: &mut budget,
             };
+            // Numbers left after the last operator draw nothing: `tx` reads past them.
             run.run(&cs).map_err(|e| in_glyph(e, gid))?;
-            if !run.stack.is_empty() {
-                return Err(in_glyph(invalid("operands are left at the end of the charstring"), gid));
-            }
             ops_total = ops_total.saturating_add(run.ops);
             if ops_total > MAX_OPS_PER_TABLE {
                 return Err(TablesError::TooLarge { what: "the operators of the CFF2 charstrings", limit: MAX_OPS_PER_TABLE });
@@ -766,8 +764,8 @@ impl Table {
             write_operands(&args, k, style, "a charstring", &mut out).map_err(|e| operands_err(e, self.stack_limit))?;
             put_op(&mut out, c.op);
             out.extend_from_slice(c.mask);
-            if out.len() > MAX_CHARSTRING {
-                return Err(TablesError::TooLarge { what: "a charstring without subroutines", limit: MAX_CHARSTRING });
+            if out.len() > max_charstring(true) {
+                return Err(TablesError::TooLarge { what: "a charstring without subroutines", limit: max_charstring(true) });
             }
         }
         Ok(out)
