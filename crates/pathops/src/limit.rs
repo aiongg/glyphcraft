@@ -1,13 +1,14 @@
 //! Running one operation with a time limit (docs/plans/M3.md › M3.6, rule 8).
 //!
-//! The boolean engine can loop forever on rare inputs. Two kinds are avoided before they start
-//! ([`crate::prepare`] turns straight curves into lines, [`crate::binary`] checks the engine's
-//! windings and retries with the input turned); a third, in the engine's sweep, is not (the
-//! ignored test `tangent_curves_at_a_horizontal_line_finish`). Callers where no person waits for
-//! one glyph (batch commands, export) run each glyph's operation through [`run_with_time_limit`]:
-//! on native targets it runs on a worker thread, and a glyph that takes longer than the limit is
-//! reported and left as it was. Such a worker cannot be stopped, and the sweep's loop allocates
-//! as it runs. The browser has no threads, so there the operation runs inline without a limit.
+//! The published boolean engine loops forever on rare inputs. Two kinds are avoided before they
+//! start ([`crate::prepare`] turns straight curves into lines, [`crate::binary`] checks the engine's
+//! windings and retries with the input turned); the engine's sweep itself has a step limit in our
+//! copy (`vendor/linesweeper`), on every target. An operation can still be slow on a large input,
+//! so callers where no person waits for one glyph (batch commands, export) run each glyph's
+//! operation through [`run_with_time_limit`]: on native targets it runs on a worker thread, and a
+//! glyph that takes longer than the limit is reported and left as it was. Such a worker cannot be
+//! stopped; it runs on until its operation ends. The browser has no threads, so there the
+//! operation runs inline without a time limit.
 
 use std::any::Any;
 use std::fmt;
@@ -15,7 +16,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::Duration;
 
 /// How long one layer's operation may run before it is abandoned. The slowest layer of the
-/// corpus takes under a millisecond; the boolean engine's endless loops never finish.
+/// corpus takes under a millisecond.
 pub const TIME_LIMIT: Duration = Duration::from_secs(5);
 
 /// Why an operation run with a time limit gave no result.
