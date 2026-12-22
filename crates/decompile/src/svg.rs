@@ -7,8 +7,9 @@
 //!   content placed as an svg layer expects it: the document's user space has the baseline at
 //!   y = 0 and grows downward, and the layer's file space has its bottom left at the layer's
 //!   origin. The file is a `units_per_em` square that moves the content down by that much, with
-//!   the layer's image transform the identity. The root element's own attributes (a `viewBox`,
-//!   which the table's renderers ignore) are not kept; its children are.
+//!   the layer's image transform the identity. Of the root element, the namespace declarations and
+//!   the attributes that style its children are kept; its size, position and `viewBox`, which the
+//!   table's renderers ignore, are not.
 //! - A document shared by a range of glyphs holds one `glyph<id>` element for each. A glyph's
 //!   file keeps its own element and drops the others, so the layer draws only that glyph.
 //! - Documents made from paints come back as svg layers too: no paint is recovered. Exporting the
@@ -45,6 +46,10 @@ struct Record {
 /// A document, parsed once for all the glyphs its record covers.
 struct Parsed {
     text: String,
+    /// The root's namespace declarations and inherited attributes, as text for a start tag: the
+    /// first go on the file's root, the second on the group around the content.
+    namespaces: String,
+    attributes: String,
     /// The root element's content, from its first child to its last.
     content: Range<usize>,
     /// The outermost elements whose id is `glyph<number>`, in document order.
@@ -95,7 +100,7 @@ fn text(data: &[u8], r: &Record) -> Result<String, String> {
 
 fn parse(text: String) -> Result<Parsed, String> {
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
-    let (content, glyphs) = {
+    let (content, glyphs, namespaces, attributes) = {
         let xml = roxmltree::Document::parse_with_options(&text, options).map_err(|e| e.to_string())?;
         let root = xml.root_element();
         if root.tag_name().name() != "svg" {
@@ -117,9 +122,43 @@ fn parse(text: String) -> Result<Parsed, String> {
             covered = range.end;
             glyphs.push((number, range));
         }
-        (content, glyphs)
+        let mut namespaces = String::new();
+        for ns in root.namespaces() {
+            // `svg` elements without a prefix, `xlink` and `xml` are declared already.
+            if let Some(prefix) = ns.name().filter(|p| !matches!(*p, "xml" | "xlink")) {
+                namespaces.push_str(&format!(" xmlns:{prefix}=\"{}\"", escape(ns.uri())));
+            }
+        }
+        let mut attributes = String::new();
+        for a in root.attributes().filter(|a| a.namespace().is_none() && !ROOT_ONLY.contains(&a.name())) {
+            attributes.push_str(&format!(" {}=\"{}\"", a.name(), escape(a.value())));
+        }
+        (content, glyphs, namespaces, attributes)
     };
-    Ok(Parsed { text, content, glyphs })
+    Ok(Parsed { text, namespaces, attributes, content, glyphs })
+}
+
+/// Attributes of a root `svg` element that say nothing about its children. A `transform` is left
+/// out too: SVG 1.1 has none there.
+const ROOT_ONLY: &[&str] = &[
+    "id",
+    "version",
+    "baseProfile",
+    "x",
+    "y",
+    "width",
+    "height",
+    "viewBox",
+    "preserveAspectRatio",
+    "zoomAndPan",
+    "contentScriptType",
+    "contentStyleType",
+    "transform",
+];
+
+/// `s` as the text of an attribute in double quotes.
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;").replace(['\n', '\r', '\t'], " ")
 }
 
 impl Parsed {
@@ -128,7 +167,8 @@ impl Parsed {
     fn file(&self, gid: u16, upm: u16, shared: bool) -> String {
         let u = upm;
         let mut out = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{u}" height="{u}" viewBox="0 0 {u} {u}"><g transform="translate(0 {u})">"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"{} width="{u}" height="{u}" viewBox="0 0 {u} {u}"><g transform="translate(0 {u})"{}>"#,
+            self.namespaces, self.attributes
         );
         let mut at = self.content.start;
         if shared {
