@@ -39,19 +39,21 @@ fn contours_without_on_curve_points_close_on_the_implied_start_and_one_point_dra
 
 #[test]
 fn blended_private_values_print_their_defaults() {
-    let operands = |v: &[f64]| v.iter().map(|x| Operand(*x)).collect::<Vec<_>>();
+    /// The numbers, then the operator.
+    fn entry(numbers: &[i16], operator: &[u8]) -> Vec<u8> {
+        numbers.iter().map(|n| (n + 139) as u8).chain(operator.iter().copied()).collect()
+    }
     // Two regions in variation data 0, one in 1. BlueValues -10 10 with deltas, then StdHW 50 of data 1.
-    let entries = vec![
-        (23, operands(&[-10.0, 10.0, 1.0, 2.0, 3.0, 4.0, 2.0])),
-        (6, Vec::new()),
-        (22, operands(&[1.0])),
-        (23, operands(&[50.0, 7.0, 1.0])),
-        (10, Vec::new()),
-        (11, operands(&[80.0])),
+    let private = [
+        entry(&[-10, 10, 1, 2, 3, 4, 2], &[23, 6]),
+        entry(&[1], &[22]),
+        entry(&[50, 7, 1], &[23, 10]),
+        entry(&[80], &[11]),
         // More values than the stack holds.
-        (23, operands(&[1.0, 9.0])),
-        (1210, Vec::new()),
-    ];
-    let got: Vec<(u16, Vec<f64>)> = at_default(entries, &[2, 1]).into_iter().map(|(op, v)| (op, v.iter().map(|o| o.0).collect())).collect();
+        entry(&[1, 9], &[23, 12, 10]),
+    ]
+    .concat();
+    let entries = parse_private_at_default(&private, &[2, 1]);
+    let got: Vec<(u16, Vec<f64>)> = entries.into_iter().map(|(op, v)| (op, v.iter().map(|o| o.0).collect())).collect();
     assert_eq!(got, [(6, vec![-10.0, 10.0]), (22, vec![1.0]), (10, vec![50.0]), (11, vec![80.0]), (1210, vec![])]);
 }
