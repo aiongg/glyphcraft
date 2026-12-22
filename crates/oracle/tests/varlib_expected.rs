@@ -91,29 +91,29 @@ const fn merge(name: &'static str, finder: &'static str, expected: &'static str,
 
 const MERGES: &[Merge] = &[
     merge("Build", TTF, "BuildMain", WHOLE),
-    merge("BuildReuseNameId2", TTF, "BuildReuseNameId2", &[*b"fvar"]),
-    merge("BuildAvarSingleAxis", TTF, "BuildAvarSingleAxis", &[*b"avar"]),
-    merge("BuildAvarIdentityMaps", TTF, "BuildAvarIdentityMaps", &[*b"avar"]),
-    merge("BuildAvarEmptyAxis", TTF, "BuildAvarEmptyAxis", &[*b"avar"]),
-    merge("BuildAvar2", TTF, "BuildAvar2", &[*b"avar"]),
-    merge("BuildGvarCompositeExplicitDelta", TTF, "BuildGvarCompositeExplicitDelta", &[*b"gvar"]),
-    merge("FeatureVars", TTF, "FeatureVars", &[*b"fvar", *b"GSUB"]),
-    merge("FeatureVarsCustomTag", TTF, "FeatureVarsCustomTag", &[*b"fvar", *b"GSUB"]),
-    merge("FeatureVarsWholeRange", TTF, "FeatureVarsWholeRange", &[*b"fvar", *b"GSUB"]),
-    merge("FeatureVarsWholeRangeEmpty", TTF, "FeatureVarsWholeRange", &[*b"fvar", *b"GSUB"]),
-    merge("SingleMaster", TTF, "SingleMaster", &[*b"GDEF", *b"HVAR", *b"MVAR", *b"STAT", *b"fvar", *b"cvar", *b"gvar", *b"name"]),
+    merge("BuildReuseNameId2", TTF, "BuildReuseNameId2", const { &[*b"fvar"] }),
+    merge("BuildAvarSingleAxis", TTF, "BuildAvarSingleAxis", const { &[*b"avar"] }),
+    merge("BuildAvarIdentityMaps", TTF, "BuildAvarIdentityMaps", const { &[*b"avar"] }),
+    merge("BuildAvarEmptyAxis", TTF, "BuildAvarEmptyAxis", const { &[*b"avar"] }),
+    merge("BuildAvar2", TTF, "BuildAvar2", const { &[*b"avar"] }),
+    merge("BuildGvarCompositeExplicitDelta", TTF, "BuildGvarCompositeExplicitDelta", const { &[*b"gvar"] }),
+    merge("FeatureVars", TTF, "FeatureVars", const { &[*b"fvar", *b"GSUB"] }),
+    merge("FeatureVarsCustomTag", TTF, "FeatureVarsCustomTag", const { &[*b"fvar", *b"GSUB"] }),
+    merge("FeatureVarsWholeRange", TTF, "FeatureVarsWholeRange", const { &[*b"fvar", *b"GSUB"] }),
+    merge("FeatureVarsWholeRangeEmpty", TTF, "FeatureVarsWholeRange", const { &[*b"fvar", *b"GSUB"] }),
+    merge("SingleMaster", TTF, "SingleMaster", const { &[*b"GDEF", *b"HVAR", *b"MVAR", *b"STAT", *b"fvar", *b"cvar", *b"gvar", *b"name"] }),
     merge("SparseMasters", HERE, "SparseMasters", WHOLE),
-    merge("InconsistentUseMyMetrics", HERE, "InconsistentUseMyMetrics-VF", &[*b"hmtx", *b"glyf", *b"fvar", *b"HVAR"]),
+    merge("InconsistentUseMyMetrics", HERE, "InconsistentUseMyMetrics-VF", const { &[*b"hmtx", *b"glyf", *b"fvar", *b"HVAR"] }),
     merge("DropOnCurves", "{dirname}/../master_ttx_drop_oncurves/{stem}.ttx", "DropOnCurves", WHOLE),
-    merge("TestCFF2", HERE, "BuildTestCFF2", &[*b"fvar", *b"CFF2"]),
-    merge("TestCFF2Input", HERE, "BuildTestCFF2", &[*b"fvar", *b"CFF2"]),
-    merge("TestNonMarkingCFF2", HERE, "TestNonMarkingCFF2", &[*b"CFF2"]),
-    merge("TestSparseCFF2VF", HERE, "TestSparseCFF2VF", &[*b"fvar", *b"CFF2"]),
-    merge("SparseCFF2", HERE, "SparseCFF2-VF", &[*b"CFF2", *b"fvar", *b"hmtx", *b"HVAR"]),
-    merge("TestVVAR", HERE, "TestVVAR", &[*b"VVAR"]),
-    merge("test_vpal", HERE, "test_vpal", &[*b"GPOS"]),
-    merge("TestBASE", HERE, "TestBASE", &[*b"BASE"]),
-    merge("TestVariableCOLR", HERE, "TestVariableCOLR-VF", &[*b"fvar", *b"glyf", *b"COLR", *b"CPAL"]),
+    merge("TestCFF2", HERE, "BuildTestCFF2", const { &[*b"fvar", *b"CFF2"] }),
+    merge("TestCFF2Input", HERE, "BuildTestCFF2", const { &[*b"fvar", *b"CFF2"] }),
+    merge("TestNonMarkingCFF2", HERE, "TestNonMarkingCFF2", const { &[*b"CFF2"] }),
+    merge("TestSparseCFF2VF", HERE, "TestSparseCFF2VF", const { &[*b"fvar", *b"CFF2"] }),
+    merge("SparseCFF2", HERE, "SparseCFF2-VF", const { &[*b"CFF2", *b"fvar", *b"hmtx", *b"HVAR"] }),
+    merge("TestVVAR", HERE, "TestVVAR", const { &[*b"VVAR"] }),
+    merge("test_vpal", HERE, "test_vpal", const { &[*b"GPOS"] }),
+    merge("TestBASE", HERE, "TestBASE", const { &[*b"BASE"] }),
+    merge("TestVariableCOLR", HERE, "TestVariableCOLR-VF", const { &[*b"fvar", *b"glyf", *b"COLR", *b"CPAL"] }),
 ];
 
 /// Designspaces the suite refuses too, with a part of our message.
@@ -185,11 +185,11 @@ const SOURCES: &[Source] = &[
 ];
 
 const fn avar(name: &'static str) -> Source {
-    Source { name, expected: name, base: "TestFamily3-Regular", dumps: &[*b"avar"], checks: &[], drift: &[] }
+    Source { name, expected: name, base: "TestFamily3-Regular", dumps: const { &[*b"avar"] }, checks: &[], drift: &[] }
 }
 
 const fn rules(name: &'static str, expected: &'static str) -> Source {
-    Source { name, expected, base: "TestFamily-Master1", dumps: &[*b"fvar"], checks: &["GSUB variations"], drift: &[] }
+    Source { name, expected, base: "TestFamily-Master1", dumps: const { &[*b"fvar"] }, checks: &["GSUB variations"], drift: &[] }
 }
 
 // ── Files ──────────────────────────────────────────────────────────────────────────────────────

@@ -480,9 +480,12 @@ fn number(p: &args::Parsed, opt: &str) -> Result<Option<f64>, Failure> {
     }
 }
 
+/// The thresholds of the checks (`config`) and the project values (`values`).
+type Settings = (Map<String, Value>, Map<String, Value>);
+
 /// `--set` entries: `CHECK.NAME=VALUE` overrides a threshold (the name is the part after the
 /// last dot), `NAME=VALUE` gives a project value. Returns `config` and `values`.
-fn settings(sets: &[String]) -> Result<(Map<String, Value>, Map<String, Value>), Failure> {
+fn settings(sets: &[String]) -> Result<Settings, Failure> {
     let mut config: Map<String, Value> = Map::new();
     let mut values: Map<String, Value> = Map::new();
     let bad = |item: &str| usage(format!("--set takes CHECK.NAME=VALUE or NAME=VALUE, not {item}"));

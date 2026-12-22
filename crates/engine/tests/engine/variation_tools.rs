@@ -170,7 +170,7 @@ fn set_master_locations_moves_every_other_design_coordinate_of_the_font() {
         l.shapes.push(Shape::Component(pinned.clone()));
         j.layers.push(l);
     }
-    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(f.glyph("I").unwrap().clone()), Arc::new(j)]);
+    f.glyphs = GlyphTable::from_glyphs(vec![f.glyph("I").unwrap().clone(), Arc::new(j)]);
     let mut s = session(f);
     run(&mut s, "font.setCrossAxisMappings", json!({"mappings": [{"input": {"wght": 160}, "output": {"wght": 100}}]}));
     let before = s.doc().unwrap().font.clone();

@@ -4,7 +4,7 @@
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
-use crate::args::{self, OptSpec, Parsed};
+use crate::args::{self, OptSpec};
 use crate::io::{Failure, Outcome, batch, batch_outcome, execute, note, out, out_json_line, usage, warn};
 
 use super::Subcommand;
