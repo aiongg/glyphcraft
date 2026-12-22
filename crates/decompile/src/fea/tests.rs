@@ -325,7 +325,7 @@ fn a_kern_entry_turned_back_on_kerns_each_pair_once() {
 }
 
 /// Thin (wght 100) and Black (900) with the glyphs the variable feature code below names.
-fn variable_source() -> Font {
+pub(crate) fn variable_source() -> Font {
     let mut f = Font::new("Variable Code");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     f.masters = Arc::new(vec![

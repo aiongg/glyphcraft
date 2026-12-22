@@ -299,11 +299,11 @@ fn a_reopened_variable_font_compiles_to_the_same_outlines_and_advances() {
 }
 
 /// One region of an `avar` version 2 store, `(start, peak, end)` per axis, and its delta.
-type RegionDelta = (Vec<(f64, f64, f64)>, i32);
+pub(crate) type RegionDelta = (Vec<(f64, f64, f64)>, i32);
 
 /// The static font given `axes` (tag, minimum, default, maximum), an `avar` map per axis and a
 /// variation store with one row of deltas (in F2Dot14 units) per axis.
-fn avar2_font(axes: &[(&[u8; 4], f64, f64, f64)], maps: &[&[(f64, f64)]], rows: &[Vec<RegionDelta>]) -> Vec<u8> {
+pub(crate) fn avar2_font(axes: &[(&[u8; 4], f64, f64, f64)], maps: &[&[(f64, f64)]], rows: &[Vec<RegionDelta>]) -> Vec<u8> {
     use write_fonts::NullableOffsetMarker;
     use write_fonts::tables::variations::ivs_builder::VariationStoreBuilder;
     use write_fonts::tables::variations::{DeltaSetIndexMap, RegionAxisCoordinates, VariationRegion};

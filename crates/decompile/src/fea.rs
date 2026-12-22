@@ -873,4 +873,4 @@ pub fn layout_summary(bytes: &[u8], names: &[String], exclude: &[&str]) -> Resul
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
