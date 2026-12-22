@@ -386,7 +386,10 @@ fn set_builtin(font: &mut Font, scope: Scope, i: usize, key: &str, text: &str, w
             let date = fields::date_seconds(text).and_then(fields::date_text).ok_or_else(|| format!("`{key}` is not a date"))?;
             Arc::make_mut(&mut font.info).date = Some(date);
         }
-        (Scope::Master, "name") => Arc::make_mut(&mut font.masters).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string(),
+        (Scope::Master, "name") => {
+            font.masters.get(i).ok_or_else(missing)?;
+            warnings.extend(super::master_refs::rename(font, i, text.trim()));
+        }
         (Scope::Instance, "name") => {
             Arc::make_mut(&mut font.instances).get_mut(i).ok_or_else(missing)?.name = text.trim().to_string();
             let font: &Font = font;

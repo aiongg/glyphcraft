@@ -43,6 +43,7 @@ guesses = [
   "The axes reorder in a list of their own above the axes' fields; reordering axes in the reference app's Font Info settles where it happens.",
   "Reordering permutes every master, instance, virtual master and special-layer coordinate list with the axes, so no location changes; settle by dragging axes in the reference app's Font Info, if it allows it.",
   "The entries of Axis Location, Virtual Master and Axis Mappings are put in the new axis order too; settle by reordering axes in a font with those parameters in the reference app and saving.",
+  "The values of Local Interpolation, one per axis in axis order, move with their axes. An axis without a value that now comes before one with a value gets the export's own coordinate; a font's Local Interpolation whose exports differ there is copied to each export that used it. Settle by reordering axes in a font with that parameter in the reference app and saving.",
   "`order` takes axis indexes as well as tags, so a font with two axes of one tag can be reordered; Font Info sends indexes. A tag two axes share is refused.",
 ]
 observe = [
@@ -318,7 +319,7 @@ milestone = "M9"
 summary = "A Disable Masters parameter on a variable font setting lists master names separated by a comma and a space; those masters contribute nothing to that export, giving a variable font over a subset of the designspace."
 ref = "Interpolation › Setting up Instances › Subsetting the Designspace"
 status = "handbook"
-notes = "Neither oracle reads Disable Masters (fontc 1.0.0, glyphsLib 6.15.0); the measure builds the oracle from a copy of the source without those masters (docs/plans/M9.md § 5). The value is read as a list of names or as one text of names separated by commas."
+notes = "Neither oracle reads Disable Masters (fontc 1.0.0, glyphsLib 6.15.0); the measure builds the oracle from a copy of the source without those masters (docs/plans/M9.md § 5). The value is read as a list of names or as one text of names separated by commas. Renaming a master renames it in the list (`font.master.set`); removing one leaves its name and `font.master.remove` reports it."
 observe = [
   "In F1 (two masters), add Disable Masters naming Black on a variable font setting and export it: read `fvar` and note the axis range and named instances.",
 ]
