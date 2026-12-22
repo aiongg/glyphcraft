@@ -226,8 +226,8 @@ impl Default for SubrOptions {
 pub enum SubrError {
     /// The table or a charstring is malformed.
     Invalid(String),
-    /// Valid, but uses something this module does not handle (arithmetic operators, several
-    /// fonts in one table).
+    /// Valid, but uses something this module does not handle (arithmetic operators other than
+    /// `div`, several fonts in one table).
     Unsupported(String),
     /// An input or the work it needs is beyond one of the limits.
     TooLarge { what: &'static str, limit: usize },
