@@ -15,7 +15,7 @@
 //!    neighbour only when it lies at the end of the range its two touched neighbours span, and a
 //!    node next to a slanted line moves along that line.
 //! 2. Vertical Stem for every horizontal stem the PostScript autohinter finds (its `hstem`
-//!    list, ghosts left out, hint substitution off so no two stems overlap): between the
+//!    list, ghosts left out; stems of different parts of the glyph may overlap): between the
 //!    on-curve nodes on its two edges that lie closest together across, from the edge already
 //!    touched to the other. Stems with a touched edge go first; when none is left, the lowest
 //!    stem starts from its bottom edge, which the compiler rounds.
@@ -984,19 +984,25 @@ pub struct MeasuredZones {
     /// The master's own zones at the start of the settings' list; [`prepare_settings`] appends the
     /// scripts' after them.
     pub own_zones: usize,
+    /// The places those zones had among all the master's zones, before some were left out.
+    kept: Vec<usize>,
+    /// How many zones the master has, the ones left out included.
+    listed: usize,
     /// What the control instructions' style lines could not do.
     pub warnings: Vec<String>,
 }
 
 impl MeasuredZones {
-    /// The family zones of an autohinted build: `family` with the zones appended to `settings`
-    /// after the master's own, which are their own family zones, when there is one family zone for
-    /// each of the master's. Else `family`, which then does not apply ([`crate::CvtLayout`]).
-    pub fn family_zones(&self, mut family: Vec<TtZone>, settings: &HintSettings) -> Vec<TtZone> {
-        if !family.is_empty() && family.len() == self.own_zones {
-            family.extend(settings.tt_zones.iter().skip(self.own_zones).cloned());
+    /// The family zones of an autohinted build, one for each zone of `settings`: those of `family` for
+    /// the master's zones that were kept, then the zones appended after them, which are their own
+    /// family zones. `family` holds one zone for each of the master's; with another count it comes
+    /// back as given and does not apply ([`prepare_settings_with`] reports that).
+    pub fn family_zones(&self, family: Vec<TtZone>, settings: &HintSettings) -> Vec<TtZone> {
+        if family.is_empty() || family.len() != self.listed {
+            return family;
         }
-        family
+        let kept = self.kept.iter().filter_map(|k| family.get(*k));
+        kept.chain(settings.tt_zones.iter().skip(self.own_zones)).cloned().collect()
     }
 }
 
@@ -1006,13 +1012,14 @@ impl MeasuredZones {
 /// C, Q or S has. A zone that holds the top of a letter of the other list stays, since ttfautohint
 /// measures a zone at that height (a font whose capitals are as tall as its x-height).
 pub fn drop_unmeasured_zones(font: &Font, settings: &mut HintSettings) -> MeasuredZones {
-    let fuzz = settings.tt_blue_fuzz;
-    drop_zones(font, settings, [false, false], fuzz)
+    let gone = unmeasured_zones(font, settings, [false, false]);
+    drop_zones(settings, gone)
 }
 
-/// [`drop_unmeasured_zones`], with the `xHeight` and `capHeight` zones that hold a height of
-/// another script's letters (`holds`) kept; `fuzz` widens the zones.
-fn drop_zones(font: &Font, settings: &mut HintSettings, holds: [bool; 2], fuzz: f64) -> MeasuredZones {
+/// The zones [`drop_unmeasured_zones`] leaves out of `settings`, and whether the font draws a letter of
+/// the x-height zone. The `xHeight` and `capHeight` zones that hold a height of another script's
+/// letters (`holds`) stay.
+fn unmeasured_zones(font: &Font, settings: &HintSettings, holds: [bool; 2]) -> (Vec<String>, bool) {
     let tops = |letters: &[char]| -> Vec<f64> {
         font.glyphs
             .iter()
@@ -1022,7 +1029,7 @@ fn drop_zones(font: &Font, settings: &mut HintSettings, holds: [bool; 2], fuzz: 
             .collect()
     };
     let (lower, upper) = (tops(&X_HEIGHT_LETTERS), tops(&CAP_HEIGHT_LETTERS));
-    let fuzz = if fuzz.is_finite() { fuzz.max(0.0) } else { 0.0 };
+    let fuzz = if settings.tt_blue_fuzz.is_finite() { settings.tt_blue_fuzz.max(0.0) } else { 0.0 };
     let mut gone = Vec::new();
     let lists = [("xHeight", &lower, &upper), ("capHeight", &upper, &lower)];
     for ((name, own, other), held) in lists.into_iter().zip(holds) {
@@ -1032,16 +1039,23 @@ fn drop_zones(font: &Font, settings: &mut HintSettings, holds: [bool; 2], fuzz: 
             gone.push(name.to_string());
         }
     }
-    settings.tt_zones.retain(|z| !gone.contains(&z.name));
-    MeasuredZones { left_out: gone, x_height: !lower.is_empty(), styles: Styles::default(), own_zones: settings.tt_zones.len(), warnings: Vec::new() }
+    (gone, !lower.is_empty())
+}
+
+fn drop_zones(settings: &mut HintSettings, (left_out, x_height): (Vec<String>, bool)) -> MeasuredZones {
+    let listed = settings.tt_zones.len();
+    let kept: Vec<usize> = settings.tt_zones.iter().enumerate().filter(|(_, z)| !left_out.contains(&z.name)).map(|(k, _)| k).collect();
+    settings.tt_zones.retain(|z| !left_out.contains(&z.name));
+    MeasuredZones { left_out, x_height, styles: Styles::default(), own_zones: kept.len(), kept, listed, warnings: Vec::new() }
 }
 
 /// Prepares `settings` for an autohinted build: leaves out the zones without letters
 /// ([`drop_unmeasured_zones`]; a letter of a script that shares the zone counts too), appends the
 /// zones measured on the letters of the other scripts ([`crate::tt_styles`]) and, when the master has
-/// no horizontal TT stem, adds one of the standard width ([`standard_stem`]). Which letters a zone
-/// holds is decided with the main master's TTFBlueFuzz, so every master of a variable font gets the
-/// same entries.
+/// no horizontal TT stem, adds one of the standard width ([`standard_stem`]). Which zones stay is
+/// decided on the main master's letters with its zones and TTFBlueFuzz, so every master of a
+/// variable font gets the same entries. Family zones that are not one for each of the master's
+/// zones are switched off, with a warning.
 pub fn prepare_settings(font: &Font, settings: &mut HintSettings, options: &TtAutohintOptions) -> MeasuredZones {
     prepare_settings_with(font, settings, options, &ControlInstructions::default())
 }
@@ -1055,7 +1069,21 @@ pub fn prepare_settings_with(font: &Font, settings: &mut HintSettings, options: 
     };
     let (zones, fuzz) = main.as_ref().map_or((&settings.tt_zones, settings.tt_blue_fuzz), |m| (&m.tt_zones, m.tt_blue_fuzz));
     let scripts = measure_scripts(font, settings, zones, fuzz);
-    let mut measured = drop_zones(font, settings, scripts.holds, fuzz);
+    let gone = unmeasured_zones(font, main.as_ref().unwrap_or(&*settings), scripts.holds);
+    let mut measured = drop_zones(settings, gone);
+    // Checked here, since the count the font programs compare with is that of the zones that stay.
+    if settings.tt_family_zones_threshold.is_some()
+        && let Ok(family) = crate::settings::family_tt_zones(font)
+        && !family.is_empty()
+        && family.len() != measured.listed
+    {
+        settings.tt_family_zones_threshold = None;
+        measured.warnings.push(format!(
+            "the font has {} family TT zones and the master {} TT zones; family zones are left out",
+            family.len(),
+            measured.listed
+        ));
+    }
     measured.x_height |= scripts.x_height;
     measured.styles = scripts.styles;
     measured.styles.shift(settings.tt_zones.len());
@@ -1128,6 +1156,7 @@ pub struct AutoGlyph<'a> {
     pub zones: Option<&'a [usize]>,
     pub stems: Option<&'a [usize]>,
     pub options: &'a TtAutohintOptions,
+    /// The instructions of this glyph ([`ControlInstructions::by_glyph`]); others are passed over.
     pub control: &'a ControlInstructions,
     /// The exported point numbers, which control instructions address; `None`: points count
     /// the layer's nodes, paths in order.
@@ -1176,6 +1205,7 @@ pub fn autohint_tt(
     let zones = measured.styles.zones_of(group, &settings.tt_zones_for(font, glyph));
     let stems = measured.styles.stems_of(group, settings, settings.tt_stems_for(font, glyph));
     let column = font.master(&settings.main_master).ok().map(|m| delta_column_key(&m.location));
+    let control = control.by_glyph(font, &mut Vec::new()).remove(glyph).unwrap_or_default();
     let input = AutoGlyph {
         glyph,
         layer,
@@ -1183,7 +1213,7 @@ pub fn autohint_tt(
         zones: Some(&zones),
         stems: Some(&stems),
         options,
-        control,
+        control: &control,
         points: None,
         delta_column: column.as_deref(),
     };
@@ -1280,6 +1310,9 @@ pub fn autohint_glyph(input: &AutoGlyph) -> Result<AutoHints, HintingError> {
     let widest = settings
         .tt_stems
         .iter()
+        .enumerate()
+        .filter(|(i, _)| input.stems.is_none_or(|own| own.contains(i)))
+        .map(|(_, s)| s)
         .filter(|s| s.horizontal && s.size.is_finite())
         .map(|s| s.size)
         .chain(stems.0.iter().map(|(lo, hi)| hi - lo))
@@ -1309,7 +1342,7 @@ pub fn autohint_glyph(input: &AutoGlyph) -> Result<AutoHints, HintingError> {
 
     // 4. The `touch` corrections.
     list.extend(control.deltas(input.delta_column, &mut out.warnings));
-    out.shifts = control.after_iup;
+    out.shifts = control.after_iup();
     if list.len() > crate::MAX_LAYER_HINTS {
         return Err(HintingError::LimitExceeded { what: "instructions on a layer", limit: crate::MAX_LAYER_HINTS });
     }
@@ -1478,7 +1511,7 @@ fn ps_stems(input: &AutoGlyph, zones: &[(f64, f64, bool)], warnings: &mut Vec<St
         warnings.push(format!("glyph `{}`: its zones and stems cannot be used for the stem analysis", input.glyph));
         return StemEdges::default();
     };
-    let options = PsOptions { no_flex: true, no_hint_sub: true, allow_no_blues: true, explicit_glyphs: true, ..PsOptions::default() };
+    let options = PsOptions { no_flex: true, allow_no_blues: true, explicit_glyphs: true, ..PsOptions::default() };
     let hints = match hint_glyph(&HintInput { name: input.glyph, contours: &contours, without_overlap: None, dict: &dict, options: &options }) {
         Ok(h) => h,
         Err(e) => {
@@ -1546,11 +1579,14 @@ struct GlyphControl {
     /// (node, segment start, segment end) of each `left` and `right` point: its x plus the
     /// offsets, font units, start not after end.
     segments: Vec<(NodeRef, f64, f64)>,
-    /// (node, PPMs, y shift in pixels) of each `touch` correction, in text order.
-    touch: Vec<(NodeRef, Vec<u16>, f64)>,
-    /// The corrections written after IUP: `point` shifts and the x shifts of `touch`.
-    after_iup: Vec<PointShift>,
+    /// The x and y shift in pixels of each `point` correction, by node and size.
+    point: Corrections,
+    /// The same of each `touch` correction.
+    touch: Corrections,
 }
+
+/// Corrections by node and size: a later one for the same node and size replaces the earlier.
+type Corrections = BTreeMap<NodeRef, BTreeMap<u16, (f64, f64)>>;
 
 impl GlyphControl {
     fn new(input: &AutoGlyph, paths: &[Vec<Pt>], warnings: &mut Vec<String>) -> Self {
@@ -1583,10 +1619,20 @@ impl GlyphControl {
                 }
             }
             match &line.kind {
-                ControlKind::NoDir => out.nodir.extend(nodes.iter().map(|p| p.r)),
+                // A point has one direction, or none: the last line that names it decides.
+                ControlKind::NoDir => {
+                    out.nodir.extend(nodes.iter().map(|p| p.r));
+                    let nodir = &out.nodir;
+                    out.segments.retain(|(r, _, _)| !nodir.contains(r));
+                }
                 ControlKind::Left { left_offset, right_offset } | ControlKind::Right { left_offset, right_offset } => {
                     let (a, b) = (f64::from(*left_offset.min(right_offset)), f64::from(*left_offset.max(right_offset)));
                     for p in nodes {
+                        out.nodir.remove(&p.r);
+                        if let Some(earlier) = out.segments.iter_mut().find(|s| s.0 == p.r) {
+                            *earlier = (p.r, p.x + a, p.x + b);
+                            continue;
+                        }
                         if out.segments.len() >= MAX_CONTROL_SEGMENTS {
                             warnings.push(format!(
                                 "control instructions, line {}: glyph `{}` has more than {MAX_CONTROL_SEGMENTS} left and right points; the rest were left out",
@@ -1597,8 +1643,7 @@ impl GlyphControl {
                         out.segments.push((p.r, p.x + a, p.x + b));
                     }
                 }
-                // Each node holds its own copy of the sizes, once for a `touch` and once for each
-                // axis of a `point`.
+                // Each node holds its shifts at each of the sizes, one for each axis.
                 ControlKind::Touch { .. } | ControlKind::Point { .. }
                     if !take_cells(&mut cells_left, nodes.len().saturating_mul(line.ppems.len().max(1)).saturating_mul(2)) =>
                 {
@@ -1610,17 +1655,22 @@ impl GlyphControl {
                         over = true;
                     }
                 }
-                ControlKind::Touch { x_shift, y_shift } => {
-                    for p in &nodes {
-                        out.touch.push((p.r, line.ppems.clone(), *y_shift));
-                    }
-                    out.after_iup.extend(shifts(&nodes, Direction::Horizontal, *x_shift, &line.ppems));
-                }
-                ControlKind::Point { x_shift, y_shift } => {
-                    out.after_iup.extend(shifts(&nodes, Direction::Horizontal, *x_shift, &line.ppems));
-                    out.after_iup.extend(shifts(&nodes, Direction::Vertical, *y_shift, &line.ppems));
-                }
+                ControlKind::Touch { x_shift, y_shift } => correct(&mut out.touch, &nodes, &line.ppems, (*x_shift, *y_shift)),
+                ControlKind::Point { x_shift, y_shift } => correct(&mut out.point, &nodes, &line.ppems, (*x_shift, *y_shift)),
             }
+        }
+        out
+    }
+
+    /// The corrections written after IUP: `point` shifts and the x shifts of `touch`.
+    fn after_iup(&self) -> Vec<PointShift> {
+        let mut out = Vec::new();
+        for (&node, cells) in &self.point {
+            out.extend(shifts(node, Direction::Horizontal, cells.iter().map(|(p, s)| (*p, s.0))));
+            out.extend(shifts(node, Direction::Vertical, cells.iter().map(|(p, s)| (*p, s.1))));
+        }
+        for (&node, cells) in &self.touch {
+            out.extend(shifts(node, Direction::Horizontal, cells.iter().map(|(p, s)| (*p, s.0))));
         }
         out
     }
@@ -1635,17 +1685,27 @@ impl GlyphControl {
             return Vec::new();
         };
         let mut per_node: BTreeMap<NodeRef, BTreeMap<u16, DeltaDir>> = BTreeMap::new();
-        for (r, ppems, shift) in &self.touch {
-            if shift.abs() < MIN_DELTA_SHIFT {
-                continue;
-            }
-            let dir = if *shift > 0.0 { DeltaDir::Up } else { DeltaDir::Down };
-            let cells = per_node.entry(*r).or_default();
-            for p in ppems.iter().filter(|p| (1..=crate::MAX_DELTA_PPM).contains(*p)) {
-                cells.insert(*p, dir);
+        let mut small = false;
+        for (r, sizes) in &self.touch {
+            for (&ppm, &(_, shift)) in sizes.iter().filter(|(p, _)| (1..=crate::MAX_DELTA_PPM).contains(*p)) {
+                if shift.abs() < MIN_DELTA_SHIFT {
+                    small |= shift != 0.0;
+                    continue;
+                }
+                per_node.entry(*r).or_default().insert(ppm, if shift > 0.0 { DeltaDir::Up } else { DeltaDir::Down });
             }
         }
+        if small {
+            warnings.push("control instructions: `touch` moves a point by whole pixels, so its y shifts under half a pixel were left out".into());
+        }
         delta_instructions(per_node, column)
+    }
+}
+
+/// Sets the shifts of `nodes` at each of `ppems`.
+fn correct(list: &mut Corrections, nodes: &[Pt], ppems: &[u16], shift: (f64, f64)) {
+    for p in nodes {
+        list.entry(p.r).or_default().extend(ppems.iter().map(|ppm| (*ppm, shift)));
     }
 }
 
@@ -1663,14 +1723,17 @@ fn delta_instructions(per_node: BTreeMap<NodeRef, BTreeMap<u16, DeltaDir>>, colu
         .collect()
 }
 
-/// The shifts of `nodes` along one axis, in eighths of a pixel; none for a shift that rounds to 0.
-fn shifts(nodes: &[Pt], direction: Direction, pixels: f64, ppems: &[u16]) -> Vec<PointShift> {
-    let eighths = if pixels.is_finite() { (pixels.clamp(-1.0, 1.0) * 8.0).round() as i32 } else { 0 };
-    if eighths == 0 {
-        return Vec::new();
+/// The shifts of `node` along one axis, in eighths of a pixel, the sizes with one shift together;
+/// none for a shift that rounds to 0. `cells`: size and shift in pixels.
+fn shifts(node: NodeRef, direction: Direction, cells: impl Iterator<Item = (u16, f64)>) -> Vec<PointShift> {
+    let mut by_amount: BTreeMap<i32, Vec<u16>> = BTreeMap::new();
+    for (ppm, pixels) in cells.filter(|(p, _)| (1..=crate::MAX_DELTA_PPM).contains(p)) {
+        let eighths = if pixels.is_finite() { (pixels.clamp(-1.0, 1.0) * 8.0).round() as i32 } else { 0 };
+        if eighths != 0 {
+            by_amount.entry(eighths * 8).or_default().push(ppm);
+        }
     }
-    let ppems: Vec<u16> = ppems.iter().copied().filter(|p| (1..=crate::MAX_DELTA_PPM).contains(p)).collect();
-    nodes.iter().map(|p| PointShift { node: p.r, direction, ppems: ppems.clone(), amount: eighths * 8 }).collect()
+    by_amount.into_iter().map(|(amount, ppems)| PointShift { node, direction, ppems, amount }).collect()
 }
 
 /// Takes `n` from `left`; `false` (and nothing left) when there is not enough.
@@ -1865,6 +1928,25 @@ mod tests {
     }
 
     #[test]
+    fn a_later_control_line_for_a_point_replaces_the_earlier_one() {
+        let (font, settings) = slab_and_wedge();
+        let tip = NodeRef::new(1, 1);
+        let h = hints_for(&font, &settings, "x point 5 xshift 0.25 yshift 0.5 @ 12-13; x point 5 yshift 0.25 @ 12");
+        let shifts: Vec<(Direction, i32, &[u16])> = h.shifts.iter().map(|s| (s.direction, s.amount, s.ppems.as_slice())).collect();
+        assert_eq!(shifts, [(Direction::Horizontal, 16, &[13][..]), (Direction::Vertical, 16, &[12][..]), (Direction::Vertical, 32, &[13][..])]);
+        // A touch taken back, and one too small for a whole pixel, which is reported.
+        let h = hints_for(&font, &settings, "x touch 5 yshift 1 @ 12\nx touch 5 yshift 0 @ 12");
+        assert!(on(&h.instructions, tip).is_empty() && h.warnings.is_empty(), "{h:?}");
+        let h = hints_for(&font, &settings, "x touch 5 yshift 0.25 @ 12");
+        assert!(on(&h.instructions, tip).is_empty() && h.warnings.len() == 1, "{h:?}");
+        // The direction of a point after `nodir`, and the last of two directions.
+        let h = hints_for(&font, &settings, "x nodir 5\nx right 5 (-60, 0)\nx left 5");
+        let t = on(&h.instructions, tip);
+        assert_eq!(t.len(), 1, "{:?}", h.instructions);
+        assert_eq!(t[0].kind, TtKind::Snap { zone: ZoneRef::NoZone });
+    }
+
+    #[test]
     fn corrections_past_the_cell_budget_are_left_out_with_a_warning() {
         // 300 lines moving all seven points at 255 sizes: about a million point and size cells.
         let (font, settings) = slab_and_wedge();
@@ -1943,6 +2025,48 @@ mod tests {
         let measured = drop_unmeasured_zones(&font, &mut settings);
         assert_eq!((measured.left_out, measured.x_height), (vec!["capHeight".to_string()], true));
         assert!(settings.tt_zones.iter().any(|z| z.name == "xHeight"));
+    }
+
+    /// A font of capitals has no use for the xHeight zone; the family zones of the other zones stay
+    /// theirs. Family zones of another count are switched off, even when the zone left out makes the
+    /// counts equal.
+    #[test]
+    fn family_zones_stay_with_their_zones_when_a_zone_is_left_out() {
+        use glyphcraft_model::plist::{Array, Dict, Number, Value};
+        let mut font = one_letter("H", 700.0);
+        let plain = HintSettings::for_master(&font, "m01").unwrap();
+        // One family zone per zone of the master, 7 units above it.
+        let entry = |z: &TtZone| {
+            let mut d = Dict::new();
+            d.insert("name", Value::String(z.name.as_str().into()));
+            d.insert("position", Value::Number(Number::int(z.position as i64 + 7)));
+            d.insert("size", Value::Number(Number::int(z.size as i64)));
+            Value::Dict(d)
+        };
+        let prepared = |font: &mut Font, entries: Vec<Value>| {
+            let list = Value::Array(Array { items: entries, ..Default::default() });
+            let params = &mut std::sync::Arc::make_mut(&mut font.info).params;
+            params.set(crate::settings::TTF_ZONES, list);
+            params.set(crate::settings::TTF_FAMILY_ZONES_THRESHOLD, Value::Number(Number::int(20)));
+            let mut settings = HintSettings::for_master(font, "m01").unwrap();
+            let measured = prepare_settings(font, &mut settings, &TtAutohintOptions::default());
+            let family = measured.family_zones(crate::settings::family_tt_zones(font).unwrap(), &settings);
+            (measured, settings, family)
+        };
+        let all: Vec<Value> = plain.tt_zones.iter().map(entry).collect();
+        let (measured, settings, family) = prepared(&mut font, all.clone());
+        assert_eq!(measured.left_out, ["xHeight"]);
+        assert_eq!(family.len(), settings.tt_zones.len());
+        for (f, z) in family.iter().zip(&settings.tt_zones) {
+            assert_eq!((&f.name, f.position), (&z.name, z.position + 7.0));
+        }
+        assert_eq!(crate::CvtLayout::new(&settings, &family).unwrap().family.len(), family.len());
+        assert!(measured.warnings.is_empty(), "{:?}", measured.warnings);
+
+        let (measured, settings, family) = prepared(&mut font, all.into_iter().skip(1).collect());
+        assert_eq!(family.len(), settings.tt_zones.len(), "the counts meet, but the zones do not");
+        assert!(crate::CvtLayout::new(&settings, &family).unwrap().family.is_empty());
+        assert_eq!(measured.warnings.len(), 1, "{:?}", measured.warnings);
     }
 
     #[test]
