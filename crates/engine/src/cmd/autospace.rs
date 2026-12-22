@@ -36,6 +36,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_components::ComponentIndex;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
@@ -136,6 +137,21 @@ fn to_grid(font: &Font, v: f64) -> f64 {
 
 fn check_width(w: f64) -> std::result::Result<(), String> {
     if WIDTH_RANGE.contains(&w) { Ok(()) } else { Err(format!("the width would be {w}, outside {} to {}", WIDTH_RANGE.start(), WIDTH_RANGE.end())) }
+}
+
+/// `names` with every composite after the glyphs of `names` it is built from. Moving a base glyph's outline moves it in
+/// its composites too, so a composite placed by hand is measured once its bases stand where they will stay.
+fn bases_first(font: &Font, names: Vec<String>) -> Vec<String> {
+    let mut last = ComponentIndex::new(font).dependents(names.iter().map(String::as_str));
+    {
+        let given: HashSet<&str> = names.iter().map(String::as_str).collect();
+        last.retain(|n| given.contains(n.as_str()));
+    }
+    if last.is_empty() {
+        return names;
+    }
+    let late: HashSet<&str> = last.iter().map(String::as_str).collect();
+    names.iter().filter(|n| !late.contains(n.as_str())).cloned().chain(last.iter().cloned()).collect()
 }
 
 // ── Auto Space ─────────────────────────────────────────────────────────────────────────────────
@@ -450,8 +466,6 @@ fn fit(sides: &[(f64, f64)]) -> Option<(f64, f64)> {
 
 /// One layer's new spacing: move the contents by `shift`, then set the width.
 struct Plan {
-    glyph: String,
-    layer: String,
     shift: f64,
     width: f64,
     left: f64,
@@ -560,7 +574,7 @@ fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpaci
     let shift = left - current.0;
     let width = l.width + shift + (right - current.1);
     check_width(width)?;
-    Ok(Plan { glyph: g.name.clone(), layer: l.id.clone(), shift, width, left, right, classes })
+    Ok(Plan { shift, width, left, right, classes })
 }
 
 fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
@@ -575,8 +589,8 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let masters = master_ids(&p, font)?;
     // The group of each glyph, looked up once for every master.
-    let glyphs: Vec<(&Glyph, bool)> = names.iter().filter_map(|n| font.glyph(n)).map(|g| (g.as_ref(), is_capital(g, &data))).collect();
-    let mut plans = Vec::new();
+    let glyphs: Vec<(String, bool)> =
+        bases_first(font, names).into_iter().filter_map(|n| font.glyph(&n).map(|g| is_capital(g, &data)).map(|capital| (n, capital))).collect();
     let mut skipped = Vec::new();
     let mut models = Map::new();
     let mut areas = Map::new();
@@ -588,67 +602,70 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
             list.push(name.clone());
         }
     }
-    for id in &masters {
-        let m = font.master(id)?;
-        if let Some(source) = spacing::metrics_source(font, id)
-            && source.id != *id
-        {
-            skip(&mut skipped, None, Some(id), format!("master `{}` takes its widths from master `{}`", m.name, source.name));
-            continue;
-        }
-        let ms = MasterSpacing::new(font, m, &opts, &references, &mut skipped).map_err(|e| p.bad(e))?;
-        if let (Some(model), Some([lower, upper])) = (ms.model(), &ms.models) {
-            models.insert(id.clone(), json!(model.name()));
-            areas.insert(id.clone(), json!({"lowercase": lower.area(), "capitals": upper.area()}));
-            if let (Some(l), Some(u)) = (lower.weight(), upper.weight()) {
-                weights.insert(id.clone(), json!({"lowercase": l, "capitals": u}));
-            }
-        }
-        for (g, capital) in &glyphs {
-            crate::work::check()?;
-            if g.info.locked {
-                skip(&mut skipped, Some(&g.name), Some(id), "the glyph is locked");
-                continue;
-            }
-            let Some(l) = g.layers.iter().find(|l| l.id == *id) else {
-                skip(&mut skipped, Some(&g.name), Some(id), "the glyph has no layer for this master");
-                continue;
-            };
-            match plan_layer(font, g, l, *capital, &ms, &opts) {
-                Ok(plan) => plans.push(plan),
-                Err(reason) => skip(&mut skipped, Some(&g.name), Some(id), reason),
-            }
-        }
-    }
     let mut values: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut classes: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut changed = Vec::new();
-    let mut seen = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::new();
     s.edit("Auto Space", |font| {
         let both = BothGuides::of(font);
-        for plan in &plans {
-            values.entry(plan.glyph.clone()).or_default().insert(plan.layer.clone(), json!({"left": plan.left, "right": plan.right}));
-            let [left, right] = &plan.classes;
-            if left.is_some() || right.is_some() {
-                let mut taken = Map::new();
-                for (side, class) in [("left", left), ("right", right)] {
-                    if let Some(class) = class {
-                        taken.insert(side.into(), json!(class));
-                    }
-                }
-                classes.entry(plan.glyph.clone()).or_default().insert(plan.layer.clone(), Value::Object(taken));
-            }
-            let mut gm = font.glyph_mut(&plan.glyph)?;
-            let Some(l) = gm.layers.iter_mut().find(|l| l.id == plan.layer) else { continue };
-            if plan.shift == 0.0 && plan.width == l.width {
+        for id in &masters {
+            let m = font.master(id)?;
+            if let Some(source) = spacing::metrics_source(font, id)
+                && source.id != *id
+            {
+                skip(&mut skipped, None, Some(id), format!("master `{}` takes its widths from master `{}`", m.name, source.name));
                 continue;
             }
-            let before = l.width + plan.shift;
-            shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{}`: {e}", plan.glyph)))?;
-            l.width = plan.width;
-            follow_width(l, before, both);
-            if seen.insert(plan.glyph.as_str()) {
-                changed.push(plan.glyph.clone());
+            // The controls are measured before any layer of this master moves.
+            let ms = MasterSpacing::new(font, m, &opts, &references, &mut skipped).map_err(|e| p.bad(e))?;
+            if let (Some(model), Some([lower, upper])) = (ms.model(), &ms.models) {
+                models.insert(id.clone(), json!(model.name()));
+                areas.insert(id.clone(), json!({"lowercase": lower.area(), "capitals": upper.area()}));
+                if let (Some(l), Some(u)) = (lower.weight(), upper.weight()) {
+                    weights.insert(id.clone(), json!({"lowercase": l, "capitals": u}));
+                }
+            }
+            for (name, capital) in &glyphs {
+                crate::work::check()?;
+                let Some(g) = font.glyph(name) else { continue };
+                if g.info.locked {
+                    skip(&mut skipped, Some(name), Some(id), "the glyph is locked");
+                    continue;
+                }
+                let Some(l) = g.layers.iter().find(|l| l.id == *id) else {
+                    skip(&mut skipped, Some(name), Some(id), "the glyph has no layer for this master");
+                    continue;
+                };
+                let plan = match plan_layer(font, g, l, *capital, &ms, &opts) {
+                    Ok(plan) => plan,
+                    Err(reason) => {
+                        skip(&mut skipped, Some(name), Some(id), reason);
+                        continue;
+                    }
+                };
+                values.entry(name.clone()).or_default().insert(id.clone(), json!({"left": plan.left, "right": plan.right}));
+                let [left, right] = &plan.classes;
+                if left.is_some() || right.is_some() {
+                    let mut taken = Map::new();
+                    for (side, class) in [("left", left), ("right", right)] {
+                        if let Some(class) = class {
+                            taken.insert(side.into(), json!(class));
+                        }
+                    }
+                    classes.entry(name.clone()).or_default().insert(id.clone(), Value::Object(taken));
+                }
+                if plan.shift == 0.0 && plan.width == l.width {
+                    continue;
+                }
+                let mut gm = font.glyph_mut(name)?;
+                let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
+                let before = l.width + plan.shift;
+                shift_with_right_edge(l, plan.shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                l.width = plan.width;
+                follow_width(l, before, both);
+                if seen.insert(name.as_str()) {
+                    changed.push(name.clone());
+                }
             }
         }
         Ok(())
@@ -680,52 +697,52 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
     let font = s.font()?;
     let scope = common::scope(&p, font)?;
     let share = left_share(&p)?;
-    let mut plans: Vec<(String, String, f64, f64, f64)> = Vec::new();
+    let names = bases_first(font, scope.glyphs);
     let mut skipped = Vec::new();
-    for name in &scope.glyphs {
-        let Some(g) = font.glyph(name) else { continue };
-        if g.info.locked {
-            if scope.single {
-                return Err(EngineError::Locked(name.clone()));
-            }
-            skip(&mut skipped, Some(name), None, "the glyph is locked");
-            continue;
-        }
-        for id in &scope.layers {
-            let Some(l) = g.layers.iter().find(|l| l.id == *id) else {
-                if scope.single {
-                    return Err(p.bad(format!("glyph `{name}` has no layer `{id}`")));
-                }
-                skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
-                continue;
-            };
-            if spacing::derives_metrics(font, l) {
-                skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
-                continue;
-            }
-            let lsb = spacing::metric(font, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-            let rsb = spacing::metric(font, l, Field::Right).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-            let (Some(lsb), Some(rsb)) = (lsb, rsb) else {
-                skip(&mut skipped, Some(name), Some(id), "the layer is empty");
-                continue;
-            };
-            let left = to_grid(font, (lsb + rsb) * share);
-            plans.push((name.clone(), id.clone(), left - lsb, left, lsb + rsb - left));
-        }
-    }
     let mut values: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
     let mut changed: Vec<String> = Vec::new();
     s.edit("Center in Width", |font| {
         let both = BothGuides::of(font);
-        for (name, id, shift, left, right) in &plans {
-            values.entry(name.clone()).or_default().insert(id.clone(), json!({"left": left, "right": right}));
-            if *shift == 0.0 {
+        for name in &names {
+            crate::work::check()?;
+            let Some(g) = font.glyph(name) else { continue };
+            if g.info.locked {
+                if scope.single {
+                    return Err(EngineError::Locked(name.clone()));
+                }
+                skip(&mut skipped, Some(name), None, "the glyph is locked");
                 continue;
             }
-            let mut gm = font.glyph_mut(name)?;
-            let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
-            shift_layer(l, *shift, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-            if !changed.contains(name) {
+            let mut moved = false;
+            for id in &scope.layers {
+                let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else {
+                    if scope.single {
+                        return Err(p.bad(format!("glyph `{name}` has no layer `{id}`")));
+                    }
+                    skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
+                    continue;
+                };
+                if spacing::derives_metrics(font, l) {
+                    skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
+                    continue;
+                }
+                let lsb = spacing::metric(font, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let rsb = spacing::metric(font, l, Field::Right).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let (Some(lsb), Some(rsb)) = (lsb, rsb) else {
+                    skip(&mut skipped, Some(name), Some(id), "the layer is empty");
+                    continue;
+                };
+                let left = to_grid(font, (lsb + rsb) * share);
+                values.entry(name.clone()).or_default().insert(id.clone(), json!({"left": left, "right": lsb + rsb - left}));
+                if left == lsb {
+                    continue;
+                }
+                let mut gm = font.glyph_mut(name)?;
+                let Some(l) = gm.layers.iter_mut().find(|l| l.id == *id) else { continue };
+                shift_layer(l, left - lsb, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                moved = true;
+            }
+            if moved {
                 changed.push(name.clone());
             }
         }
@@ -761,6 +778,11 @@ impl What {
             What::Rsb => Some(Field::Right),
             What::VerticalAdvance => None,
         }
+    }
+
+    /// The field whose metrics key a copied value replaces.
+    fn key_field(self) -> Field {
+        self.field().unwrap_or(Field::VertWidth)
     }
 }
 
@@ -860,6 +882,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     if to.is_empty() {
         return Err(p.bad("`to` is empty"));
     }
+    let to = bases_first(font, to);
     let horizontal = what.iter().any(|w| *w != What::VerticalAdvance);
     let sides = what.iter().any(|w| matches!(w, What::Lsb | What::Rsb));
     let mut skipped = Vec::new();
@@ -898,9 +921,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                     };
                     let mut gm = font.glyph_mut(name)?;
                     let g: &mut Glyph = &mut gm;
-                    if let Some(field) = w.field() {
-                        clear_key(g, id, field);
-                    }
+                    clear_key(g, id, w.key_field());
                     let Some(l) = g.layers.iter_mut().find(|l| l.id == *id) else { continue };
                     let moved = match w {
                         What::Width => check_width(*value).map(|()| {
