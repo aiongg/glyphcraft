@@ -143,3 +143,19 @@ fn a_feature_file_in_memory_imports_with_its_includes() {
     assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_folder_of_fonts_in_memory_is_audited() {
+    let dir = temp_dir("files-store-audit");
+    let folder = dir.join("fonts");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    run(&mut s, "files.put", json!({"path": &folder, "asFolder": true}));
+    run(&mut s, "file.exportStatic", json!({"destination": folder.join("One.ttf"), "timestamp": 0}));
+    run(&mut s, "files.put", json!({"path": folder.join("notes.txt"), "text": "not a font"}));
+    let r = run(&mut s, "audit.run", json!({"target": &folder, "scope": ["binary"]}));
+    assert_eq!(r["target"]["fonts"].as_array().map(Vec::len), Some(1), "{r}");
+    run(&mut s, "files.remove", json!({"path": &folder}));
+    assert!(std::fs::read_dir(&dir).unwrap().next().is_none(), "nothing reached the disk");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
