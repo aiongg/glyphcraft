@@ -3,7 +3,8 @@
 //! from (the Start Window's chooser).
 //!
 //! The languages are the main exemplar characters of the Unicode CLDR locales, with the
-//! single-character uppercase form of each lowercase letter added, grouped under the glyph
+//! single-character uppercase form of each lowercase letter added, and the exemplar strings of
+//! several characters (a letter with its combining marks, a digraph), grouped under the glyph
 //! database's script ids. The glyph sets are the Google Fonts glyph sets. `cargo xtask glyphsets
 //! --generate` compiles both into `data/sets.bin` (sources and licences: `xtask/glyphsets.toml`,
 //! `ASSETS.md`, `NOTICE`); it is decoded once, on first use.
@@ -15,7 +16,7 @@
 //! |---|---|
 //! | `SETV` | u16: the layout version of the other sections, [`SETS_VERSION`] |
 //! | `META` | UTF-8 text, `key=value` lines: the sources |
-//! | `LANG` | u32 count, then per language: id, English name, script id (strings), u32 character count, the code points ascending as LEB128 deltas (the first from 0) |
+//! | `LANG` | u32 count, then per language: id, English name, script id (strings), u32 character count, the code points ascending as LEB128 deltas (the first from 0), u32 sequence count, the sequences ascending (strings) |
 //! | `GLYF` | u32 count, then per glyph: name (string), code point (u24, `FFFFFF` none) |
 //! | `GSET` | u32 count, then per set: id, name, script id (strings), flags (u8, bit 0: picked by default), u32 glyph count, that many u16 indexes into `GLYF` |
 //!
@@ -28,11 +29,13 @@ use crate::Error;
 use crate::blob::{Payload, u8_at, u16_at, u24_at, u32_at};
 
 /// The layout version of the sections; the reader refuses others.
-pub const SETS_VERSION: u16 = 1;
+pub const SETS_VERSION: u16 = 2;
 /// Most languages the reader accepts.
 pub const MAX_LANGUAGES: usize = 4096;
 /// Most characters one language may list.
 pub const MAX_LANGUAGE_CHARACTERS: usize = 65_536;
+/// Most sequences one language may list.
+pub const MAX_LANGUAGE_SEQUENCES: usize = 4096;
 /// Most distinct glyphs all glyph sets together may hold (they are indexed by u16).
 pub const MAX_SET_GLYPHS: usize = 65_535;
 /// Most glyph sets the reader accepts.
@@ -56,6 +59,9 @@ pub struct Language {
     pub script: String,
     /// The code points, ascending, each once.
     pub characters: Vec<u32>,
+    /// The exemplars of several characters (`ẹ́`, `dž`) with their uppercase forms, ascending,
+    /// each once. Every one of their characters is in `characters`.
+    pub sequences: Vec<String>,
 }
 
 /// A glyph of a glyph set: its name in the source and its code point, if it has one.
@@ -252,7 +258,12 @@ fn read_languages(bytes: &[u8]) -> Result<Vec<Language>, Error> {
             characters.push(cp);
             prev = Some(cp);
         }
-        out.push(Language { id, name, script, characters });
+        let count = r.count(MAX_LANGUAGE_SEQUENCES, 1, "sequences of one language")?;
+        let mut sequences = Vec::with_capacity(count);
+        for _ in 0..count {
+            sequences.push(r.string()?);
+        }
+        out.push(Language { id, name, script, characters, sequences });
     }
     r.done()?;
     Ok(out)
@@ -355,6 +366,10 @@ impl Sets {
                 push_varint(&mut lang, cp - prev.unwrap_or(0));
                 prev = Some(cp);
             }
+            push_count(&mut lang, l.sequences.len(), MAX_LANGUAGE_SEQUENCES, "sequences of one language")?;
+            for s in &l.sequences {
+                push_string(&mut lang, s, "sequence")?;
+            }
         }
 
         let mut index: HashMap<&SetGlyph, u16> = HashMap::new();
@@ -420,8 +435,20 @@ mod tests {
         Sets {
             meta: "cldr=test\n".into(),
             languages: vec![
-                Language { id: "de".into(), name: "German".into(), script: "latin".into(), characters: vec![0x41, 0x61, 0xC4, 0xE4, 0x1E9E] },
-                Language { id: "sr-Latn".into(), name: "Serbian (Latin)".into(), script: "latin".into(), characters: vec![0x10FFFF] },
+                Language {
+                    id: "de".into(),
+                    name: "German".into(),
+                    script: "latin".into(),
+                    characters: vec![0x41, 0x61, 0xC4, 0xE4, 0x1E9E],
+                    sequences: vec!["a\u{308}".into()],
+                },
+                Language {
+                    id: "sr-Latn".into(),
+                    name: "Serbian (Latin)".into(),
+                    script: "latin".into(),
+                    characters: vec![0x10FFFF],
+                    sequences: Vec::new(),
+                },
             ],
             glyph_sets: vec![
                 GlyphSet { id: "latin-kernel".into(), name: "Latin Kernel".into(), script: "latin".into(), default: false, glyphs: vec![a.clone()] },
@@ -466,6 +493,7 @@ mod tests {
             assert!(german.characters.contains(&(c as u32)), "German needs {c}");
         }
         assert_eq!(language("ja").script, "han");
+        assert!(language("yo").sequences.iter().any(|s| s == "\u{1EB9}\u{301}"), "Yoruba writes e with dot below and acute");
         let core = sets.glyph_set("latin-core").unwrap();
         assert!(core.default && core.script == "latin");
         for c in ('A'..='Z').chain('a'..='z') {

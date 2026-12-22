@@ -49,7 +49,8 @@ fn write(dir: &Path, name: &str, doc: &Value) {
     std::fs::write(dir.join("tests").join(name), doc.to_string()).unwrap();
 }
 
-fn audit(s: &mut Session, p: Value) -> Vec<(String, String)> {
+fn audit(s: &mut Session, mut p: Value) -> Vec<(String, String)> {
+    p["profile"] = json!("strict");
     let r = run(s, "audit.run", p);
     r["results"].as_array().unwrap().iter().map(|f| (f["code"].as_str().unwrap().to_string(), f["message"].as_str().unwrap().to_string())).collect()
 }
