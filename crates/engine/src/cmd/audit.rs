@@ -116,6 +116,9 @@ const NOT_OUTLINE_STEPS: [&str; 9] = [
     "updateMetrics",
     "zeroMarkWidths",
 ];
+/// The layer steps whose commands go by the font's alignment setting: alignment itself, and the metrics keys, which do
+/// not set the metrics of an aligned composite. Neither moves a component the step does not name.
+const READS_ALIGNMENT: [&str; 2] = ["realignComponents", "updateMetrics"];
 /// Why a layer's outline steps are left out under `safeOnly`.
 const HAS_COMPONENTS: &str = "the layer has components: its outline fixes need safeOnly: false";
 /// Most levels of nested components `audit.fix` decomposes before it unites a composite.
@@ -1913,6 +1916,57 @@ struct FixReport {
     backups: Vec<Value>,
     skipped: Vec<Value>,
     planned: Vec<Value>,
+    /// The glyph and layer of each composite `realignComponents` aligned.
+    realigned: Vec<(String, String)>,
+}
+
+/// Marks a document of `audit.fix` on a file whose components stay where the file states them: automatic alignment is
+/// off in its font, and as the file has it (the value here) only while the checks select what to fix and the steps of
+/// [`READS_ALIGNMENT`] run.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+pub(super) struct StatedPositions(pub(super) Option<bool>);
+
+/// Gives the font of a document marked [`StatedPositions`] the file's own alignment setting (`own`), or turns alignment
+/// off. Other documents stay as they are.
+fn alignment_of_file(s: &mut Session, own: bool) -> Result<()> {
+    let doc = s.doc_mut()?;
+    let Some(&StatedPositions(stated)) = doc.ext::<StatedPositions>() else { return Ok(()) };
+    let want = if own { stated } else { Some(true) };
+    if doc.font.info.settings.disables_automatic_alignment != want {
+        let font = Arc::make_mut(&mut doc.font);
+        Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = want;
+    }
+    Ok(())
+}
+
+/// Aligns the composites `realignComponents` aligned once more, in a document marked [`StatedPositions`]: a later fix may
+/// have changed a glyph they use, and nothing else moves them there.
+fn follow_realigned(s: &mut Session, realigned: &[(String, String)]) -> Result<()> {
+    if realigned.is_empty() || s.doc()?.ext::<StatedPositions>().is_none() {
+        return Ok(());
+    }
+    alignment_of_file(s, true)?;
+    // A composite of composites settles one level a pass.
+    for _ in 0..MAX_DECOMPOSE_LEVELS {
+        work::check()?;
+        let font = s.font()?;
+        // One that cannot be aligned any more stays where its own step put it.
+        let moved: Vec<(&(String, String), Layer)> =
+            realigned.iter().filter_map(|at| Some((at, glyphcraft_components::align::align_layer(font, &at.0, &at.1).ok()??))).collect();
+        if moved.is_empty() {
+            break;
+        }
+        s.edit(FIX_LABEL, |font| {
+            for ((glyph, layer), aligned) in moved {
+                let mut edited = font.glyph_mut(glyph)?;
+                if let Some(place) = edited.layers.iter_mut().find(|l| l.id == *layer) {
+                    *place = aligned;
+                }
+            }
+            Ok(())
+        })?;
+    }
+    alignment_of_file(s, false)
 }
 
 impl FixReport {
@@ -1955,6 +2009,7 @@ fn fix(s: &mut Session, v: &Value) -> Result<Value> {
         Some("none") => false,
         Some(_) => return Err(p.bad("`keepOriginal` must be \"backupLayer\" or \"none\"")),
     };
+    alignment_of_file(s, true)?;
     let mut report = FixReport::default();
     let mut info = InfoFixes::new();
     let mut steps = font_steps::Selected::default();
@@ -2014,12 +2069,14 @@ fn fix(s: &mut Session, v: &Value) -> Result<Value> {
         (ctx.grid_step, ctx.main_curve, ctx.variable)
     };
     let how = How { safe_only, dry, backup, facts };
+    alignment_of_file(s, false)?;
     s.one_step(FIX_LABEL, |s| {
         fix_info(s, &info, &how, &mut report)?;
         font_steps::run_steps(s, &run, &steps, &font_steps::DATA_STEPS, &how, &mut report)?;
         for group in &groups {
             fix_layer(s, &run, group, &how, &mut report)?;
         }
+        follow_realigned(s, &report.realigned)?;
         font_steps::run_steps(s, &run, &steps, &font_steps::LATE_STEPS, &how, &mut report)?;
         Ok(())
     })?;
@@ -2419,6 +2476,7 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
                 continue;
             }
             let Some(command) = checks.iter().find_map(|c| c.fix.and_then(|f| f.command)) else { continue };
+            alignment_of_file(s, READS_ALIGNMENT.contains(fix))?;
             // Overlaps of a composite are between outlines it does not own: its components are
             // decomposed, then the outlines united. Locked components stay and are listed.
             if !safe_only && *fix == "removeOverlap" {
@@ -2510,6 +2568,7 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
         report.skip(Some(g), Some(l), None, None, format!("the fix failed and the layer was left as it was: {e}"));
         return Ok(());
     }
+    alignment_of_file(s, false)?;
     let unchanged = match (find_layer(&before, g, l), find_layer(s.font()?, g, l)) {
         (Some((_, a)), Some((_, b))) => a == b,
         _ => false,
@@ -2521,6 +2580,9 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
     report_held(s.font()?, g, l, &held, report);
     if unchanged {
         return Ok(());
+    }
+    if seen.contains("realignComponents") {
+        report.realigned.push((g.to_string(), l.to_string()));
     }
     report.applied.extend(steps);
     if let Some(id) = made_backup {
