@@ -273,6 +273,8 @@ fn a_build_never_replaces_what_it_reads_and_says_when_two_sources_share_a_file()
     let fea_s = fea.to_str().unwrap();
     assert_eq!(cli(&["compile", src, "--features", fea_s, "--debug-feature-file", fea_s, "--output-dir", out_s]).0, 2);
     assert!(std::fs::read_to_string(&fea).unwrap().starts_with("feature liga"));
+    let debug = dir.join("debug.fea");
+    assert_eq!(cli(&["compile", src, src, "--debug-feature-file", debug.to_str().unwrap(), "--output-dir", out_s]).0, 2, "one file for two");
     // -o names a font file: any other name would make a folder.
     let odd = dir.join("Font.tmp");
     assert_eq!(cli(&["compile", src, "-o", odd.to_str().unwrap()]).0, 2);
