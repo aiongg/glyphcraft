@@ -7,11 +7,17 @@
 //! | head | `checksumAdjustment`, `created`, `modified`; `indexToLocFormat` (an offset size) |
 //! | hhea, vhea | `numberOfHMetrics`, `numberOfLongVerMetrics` (how many advances are spelt out; `hmtx` and `vmtx` compare the values) |
 //! | hmtx, vmtx | compared as advance and side bearing per glyph, by glyph name |
-//! | name | compared as a set of records; the compiler's own stamp at the end of the version string (ID 5: `;fontc …`, `;GlyphCraft …`) on either side; IDs 256 and up (feature and variation names) left out |
-//! | cmap | compared as code point → glyph name mappings over all Unicode subtables, plus the list of subtables and the variation sequences |
-//! | glyf, CFF | outlines drawn and compared within half a unit, start points free; for `glyf` also each glyph's kind (empty, simple, composite), components, flags, bounds and instructions. With overlaps removed on both sides ([`Outlines::Coverage`]), outlines that differ are compared by rendered coverage, and a simple glyph whose outline is coverage-equal is not compared by contour count or bounds |
+//! | name | compared as a set of records; the compiler's own stamp at the end of the version string (ID 5: `;fontc …`, `;GlyphCraft …`) on either side; IDs 256 and up left out here (features' names are compared with `GSUB` and `GPOS`, axis and instance names by the variable run) |
+//! | cmap | compared as code point → glyph name mappings over all Unicode subtables, then subtable by subtable, plus the list of subtables and the variation sequences |
+//! | glyf, CFF | outlines drawn and compared within half a unit, start points free; for `glyf` also each glyph's kind (empty, simple, composite), components, flags, bounds and instructions (the overlap flag only between static fonts). With overlaps removed on both sides ([`Outlines::Coverage`]), outlines that differ are compared by rendered coverage, and a simple glyph whose outline is coverage-equal is not compared by contour count or bounds; contours that run the other way stay a difference |
 //! | loca | offsets: compared through `glyf` |
 //! | maxp, OS/2, post | field by field |
+//! | GSUB, GPOS, GDEF, BASE | compared as feature code, lookup by lookup ([`crate::layout`]); kerning pairs that stand in other subtables are compared by what they give |
+//! | kern, JSTF, MATH | compared as their XML dumps |
+//! | meta | the reserved field of the header |
+//! | fvar, gvar, avar, HVAR, VVAR, MVAR, STAT, cvar, CFF2 | skipped when the reference is variable: `variable` compares them. `STAT` of a static font is compared record by record |
+//! | DSIG | skipped |
+//! | others | compared as bytes |
 //!
 //! Glyphs are matched by name. When the two fonts have as many glyphs and a glyph's name is only in
 //! one of them, it is matched with the other font's glyph of the same id if that glyph's name is
@@ -39,13 +45,12 @@ const MAX_MAPPINGS: usize = 0x11_0000;
 /// Most glyph names listed in a source-reading finding.
 const MAX_LISTED: usize = 10;
 
-/// The tables GlyphCraft writes in M2, in report order.
+/// The tables every font has, first in a report, in this order.
 pub const CORE: &[&str] = &["head", "hhea", "maxp", "OS/2", "hmtx", "cmap", "name", "post", "glyf", "loca", "CFF ", "vhea", "vmtx"];
-/// Layout tables.
-pub const LAYOUT: &[&str] = &["GSUB", "GPOS", "GDEF", "kern", "BASE", "JSTF", "MATH"];
-/// The layout tables compared lookup by lookup ([`crate::layout`]); the others are skipped.
-pub const COMPARED_LAYOUT: &[&str] = &["GSUB", "GPOS", "GDEF"];
-/// Variation tables: the static comparison skips them; `variable` compares them at locations.
+/// The layout tables compared as feature code ([`crate::layout`]).
+pub const LAYOUT: &[&str] = &["GSUB", "GPOS", "GDEF", "BASE"];
+/// Variation tables: the static comparison skips them against a variable reference; `variable`
+/// compares them at locations.
 pub const VARIATION: &[&str] = &["fvar", "gvar", "avar", "HVAR", "VVAR", "MVAR", "STAT", "cvar", "CFF2"];
 
 /// How outlines are compared.
@@ -213,8 +218,8 @@ pub fn compare_opts(ours: &[u8], theirs: &[u8], options: &CompareOptions) -> Res
     }
 
     // Source reading: glyph set and order.
-    let only_a: Vec<&String> = a.names.iter().filter(|n| !b.by_name.contains_key(*n)).collect();
-    let only_b: Vec<&String> = b.names.iter().filter(|n| !a.by_name.contains_key(*n)).collect();
+    let only_a: Vec<&str> = a.names.iter().filter(|n| !b.by_name.contains_key(*n)).map(String::as_str).collect();
+    let only_b: Vec<&str> = b.names.iter().filter(|n| !a.by_name.contains_key(*n)).map(String::as_str).collect();
     if !only_a.is_empty() || !only_b.is_empty() {
         out.source_reading.push(Finding {
             kind: FindingKind::GlyphSet,
@@ -249,8 +254,9 @@ pub fn compare_opts(ours: &[u8], theirs: &[u8], options: &CompareOptions) -> Res
     Ok(out)
 }
 
-fn list(names: &[&String]) -> String {
-    let mut s: Vec<&str> = names.iter().take(MAX_LISTED).map(|n| n.as_str()).collect();
+/// The first names of a list, for a message.
+pub(crate) fn list(names: &[&str]) -> String {
+    let mut s: Vec<&str> = names.iter().take(MAX_LISTED).copied().collect();
     if names.len() > MAX_LISTED {
         s.push("…");
     }
@@ -281,40 +287,30 @@ fn table(
     in_b: bool,
     options: &CompareOptions,
 ) -> TableResult {
-    if COMPARED_LAYOUT.contains(&tag) {
-        match (in_a, in_b) {
-            (true, false) => return result(tag, false, vec![diff("table", "present", "absent")], None),
-            (false, true) => return result(tag, false, vec![diff("table", "absent", "present")], None),
-            _ => {}
-        }
-        let same = a.table(tag) == b.table(tag);
-        let rename: BTreeMap<String, String> = renamed.iter().map(|(_, ours, theirs)| (theirs.clone(), ours.clone())).collect();
-        let alternates: BTreeSet<String> = b.names.iter().filter(|n| n.contains(".BRACKET.") && !a.by_name.contains_key(*n)).cloned().collect();
-        return match crate::layout::compare(tag, a.bytes, b.bytes, &rename, &alternates, options.extensions) {
-            Ok(differences) => result(tag, same, differences, Some("compared lookup by lookup as feature code".to_string())),
-            Err(e) => skipped(tag, &format!("cannot be decompiled: {e}")),
-        };
-    }
-    if LAYOUT.contains(&tag) {
-        return skipped(tag, "layout table: not compared");
-    }
-    if VARIATION.contains(&tag) {
-        return skipped(tag, "variation table: compared by the variable run (--variable)");
-    }
     if tag == "DSIG" {
         return skipped(tag, "signature: not compared");
     }
-    let has_outlines = |t: &BTreeSet<String>| t.contains("glyf") || t.contains("CFF ");
-    if !(in_a && in_b) && (tag == "glyf" || tag == "loca" || tag == "CFF ") && has_outlines(&a.tags()) && has_outlines(&b.tags()) {
-        return skipped(tag, "the two fonts have different outline flavours");
+    if VARIATION.contains(&tag) && variable(b) {
+        return skipped(tag, "variation table: compared by the variable run (--variable)");
     }
     match (in_a, in_b) {
         (true, false) => return result(tag, false, vec![diff("table", "present", "absent")], None),
-        (false, true) if CORE.contains(&tag) => return result(tag, false, vec![diff("table", "absent", "present")], None),
-        (false, true) => return skipped(tag, "not written by GlyphCraft yet (outside M2's core tables)"),
+        (false, true) => return result(tag, false, vec![diff("table", "absent", "present")], None),
         _ => {}
     }
-    let (Some(raw_a), Some(raw_b)) = (a.table(tag), b.table(tag)) else { return skipped(tag, "cannot be read") };
+    let (raw_a, raw_b) = match (a.table(tag), b.table(tag)) {
+        (Some(x), Some(y)) => (x, y),
+        (x, y) => {
+            let state = |t: Option<&[u8]>| if t.is_some() { "readable" } else { "outside the file" };
+            return result(tag, false, vec![diff("table", state(x), state(y))], None);
+        }
+    };
+    if LAYOUT.contains(&tag) {
+        return layout(a, b, renamed, tag, raw_a == raw_b, options);
+    }
+    if tag == "STAT" {
+        return crate::variable::compare_stat(&a.font, &b.font);
+    }
     let same_bytes = raw_a == raw_b;
     let mut glyphs = None;
     let (diffs, note) = match tag {
@@ -332,7 +328,7 @@ fn table(
             let (d, g) = glyf(a, b, common, options);
             glyphs = Some(g);
             let mut notes: Vec<String> = Vec::new();
-            if variable_reference(b) {
+            if variable(b) {
                 notes.push("the reference is variable: USE_MY_METRICS is not compared".into());
             }
             notes.extend(off_by_one_note(&g));
@@ -346,10 +342,9 @@ fn table(
             (d, Some(notes.join("; ")))
         }
         "loca" => (Vec::new(), Some("offsets: compared through glyf".to_string())),
-        _ => {
-            let d = if same_bytes { Vec::new() } else { vec![diff("bytes", format!("{} bytes", raw_a.len()), format!("{} bytes", raw_b.len()))] };
-            (d, Some("compared as bytes".to_string()))
-        }
+        "kern" | "JSTF" | "MATH" => (dumped(a, b, tag), Some("compared as its XML dump".to_string())),
+        "meta" => (meta(raw_a, raw_b), Some("the header's reserved field is not compared".to_string())),
+        _ => (bytes(raw_a, raw_b), Some("compared as bytes".to_string())),
     };
     let identical = same_bytes || (tag == "head" && head_bytes_equal(raw_a, raw_b));
     let mut out = result(tag, identical, diffs, note);
@@ -358,6 +353,164 @@ fn table(
     }
     out.glyphs = glyphs;
     out
+}
+
+fn bytes(a: &[u8], b: &[u8]) -> Vec<Difference> {
+    if a == b { Vec::new() } else { vec![diff("bytes", format!("{} bytes", a.len()), format!("{} bytes", b.len()))] }
+}
+
+/// `meta` with the header's third field, which is reserved, set to zero: fontTools writes the
+/// offset of the data there, the format says 0.
+fn meta(a: &[u8], b: &[u8]) -> Vec<Difference> {
+    let blank = |t: &[u8]| {
+        let mut t = t.to_vec();
+        t.iter_mut().skip(8).take(4).for_each(|byte| *byte = 0);
+        t
+    };
+    bytes(&blank(a), &blank(b))
+}
+
+/// A layout table both fonts have, compared as feature code. Where kerning pairs stand in other
+/// subtables or another order, what each pair gets is compared too.
+fn layout(a: &Side, b: &Side, renamed: &[(u32, String, String)], tag: &str, same: bool, options: &CompareOptions) -> TableResult {
+    let rename: BTreeMap<String, String> = renamed.iter().map(|(_, ours, theirs)| (theirs.clone(), ours.clone())).collect();
+    let alternates: BTreeSet<String> = b.names.iter().filter(|n| n.contains(".BRACKET.") && !a.by_name.contains_key(*n)).cloned().collect();
+    let mut notes = vec!["compared as feature code".to_string()];
+    let mut differences = match crate::layout::compare(tag, a.bytes, b.bytes, &rename, &alternates, options.extensions) {
+        Ok(c) => {
+            let mut d = c.differences;
+            if c.pairs_regrouped {
+                match pair_kerning(a, b, &alternates) {
+                    Some(more) => d.extend(more),
+                    None => notes.push("the order of the kerning pairs is not compared: too many".to_string()),
+                }
+            }
+            d
+        }
+        // The same bytes are the same table, whatever keeps it from being read.
+        Err(e) if same => {
+            notes.push(format!("cannot be decompiled: {}", e.ours.or(e.theirs).unwrap_or_default()));
+            Vec::new()
+        }
+        Err(e) => {
+            let state = |m: Option<String>| m.map(|m| format!("cannot be decompiled: {m}")).unwrap_or_else(|| "readable".into());
+            vec![diff("table", state(e.ours), state(e.theirs))]
+        }
+    };
+    differences.extend(feature_names(a, b, tag));
+    result(tag, same, differences, Some(notes.join("; ")))
+}
+
+/// What each kerning pair gets in the two fonts, all lookups together; `None` when a font has too
+/// many pairs to list. Pairs with a glyph of `left_out` are not compared.
+fn pair_kerning(a: &Side, b: &Side, left_out: &BTreeSet<String>) -> Option<Vec<Difference>> {
+    let read = |s: &Side| {
+        let names: crate::evaluate::Names = s.names.iter().enumerate().filter_map(|(i, n)| Some((u32::try_from(i).ok()?, n.clone()))).collect();
+        let (pairs, cut) = crate::evaluate::kerning(&s.font, &[], &names);
+        (!cut).then_some(pairs)
+    };
+    let (x, y) = (read(a)?, read(b)?);
+    let keys: BTreeSet<&String> = x.keys().chain(y.keys()).filter(|k| !k.split(' ').any(|g| left_out.contains(g))).collect();
+    let mut out = Vec::new();
+    for k in keys {
+        let (p, q) = (x.get(k).copied().unwrap_or_default(), y.get(k).copied().unwrap_or_default());
+        if p != q {
+            out.push(diff(format!("pair {k} kerning"), format!("{p:?}"), format!("{q:?}")));
+        }
+    }
+    Some(out)
+}
+
+/// Most features, and most named parameters of one, whose names are read.
+const MAX_FEATURES: usize = 10_000;
+const MAX_PARAMETERS: u16 = 1_000;
+
+/// The names features show in menus (stylistic sets, character variants, the `size` feature), with
+/// the characters a character variant covers: feature tag → each distinct set of parameters.
+fn feature_parameters(s: &Side, tag: &str) -> BTreeMap<String, BTreeSet<String>> {
+    use skrifa::raw::tables::layout::FeatureParams;
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let list = if tag == "GSUB" { s.font.gsub().and_then(|t| t.feature_list()) } else { s.font.gpos().and_then(|t| t.feature_list()) };
+    let Ok(list) = list else { return out };
+    for record in list.feature_records().iter().take(MAX_FEATURES) {
+        let Some(params) = record.feature(list.offset_data()).ok().and_then(|f| f.feature_params()) else { continue };
+        let text = match params {
+            Ok(FeatureParams::StylisticSet(p)) => name_texts(s, p.ui_name_id().to_u16()),
+            Ok(FeatureParams::Size(p)) => name_texts(s, p.name_entry()),
+            Ok(FeatureParams::CharacterVariant(p)) => {
+                let mut parts = vec![
+                    format!("label {}", name_texts(s, p.feat_ui_label_name_id().to_u16())),
+                    format!("tooltip {}", name_texts(s, p.feat_ui_tooltip_text_name_id().to_u16())),
+                    format!("sample {}", name_texts(s, p.sample_text_name_id().to_u16())),
+                ];
+                let first = p.first_param_ui_label_name_id().to_u16();
+                for k in 0..p.num_named_parameters().min(MAX_PARAMETERS) {
+                    parts.push(format!("parameter {}", name_texts(s, first.saturating_add(k))));
+                }
+                parts.extend(p.character().iter().map(|c| format!("U+{:04X}", c.get().to_u32())));
+                parts.join("; ")
+            }
+            Err(e) => format!("unreadable: {e}"),
+        };
+        out.entry(tag_text(record.feature_tag())).or_default().insert(text);
+    }
+    out
+}
+
+/// Every record of name `id`, as `platform/encoding/language text`; nothing for the id 0, which
+/// stands for no name here.
+fn name_texts(s: &Side, id: u16) -> String {
+    let Some(name) = s.font.name().ok().filter(|_| id != 0) else { return String::new() };
+    let data = name.string_data();
+    let mut out: Vec<String> = name
+        .name_record()
+        .iter()
+        .filter(|r| r.name_id().to_u16() == id)
+        .map(|r| {
+            let text = r.string(data).map(|t| t.chars().collect::<String>()).unwrap_or_else(|_| "<unreadable>".into());
+            format!("{}/{}/{:#06x} {text}", r.platform_id(), r.encoding_id(), r.language_id())
+        })
+        .collect();
+    out.sort();
+    out.join(", ")
+}
+
+fn feature_names(a: &Side, b: &Side, tag: &str) -> Vec<Difference> {
+    if tag != "GSUB" && tag != "GPOS" {
+        return Vec::new();
+    }
+    let (x, y) = (feature_parameters(a, tag), feature_parameters(b, tag));
+    let keys: BTreeSet<&String> = x.keys().chain(y.keys()).collect();
+    let show =
+        |v: Option<&BTreeSet<String>>| v.map(|v| v.iter().map(String::as_str).collect::<Vec<_>>().join(" | ")).unwrap_or_else(|| "absent".into());
+    keys.into_iter().filter(|k| x.get(*k) != y.get(*k)).map(|k| diff(format!("feature {k} names"), show(x.get(k)), show(y.get(k)))).collect()
+}
+
+/// A table compared as its XML dump, which names glyphs and leaves out offsets: the first line
+/// that differs.
+fn dumped(a: &Side, b: &Side, tag: &str) -> Vec<Difference> {
+    use glyphcraft_tables::{sfnt, ttx};
+    let text = |s: &Side| -> Result<String, String> {
+        let font = sfnt::read(s.bytes, 0).map_err(|e| e.to_string())?;
+        let options = ttx::DumpOptions { tables: vec![tag_of(tag).to_be_bytes()], no_version: true, strict: true, ..ttx::DumpOptions::default() };
+        ttx::dump(&font, &options).map_err(|e| e.to_string())
+    };
+    match (text(a), text(b)) {
+        (Ok(x), Ok(y)) => {
+            let (mut p, mut q) = (x.lines().map(str::trim), y.lines().map(str::trim));
+            loop {
+                match (p.next(), q.next()) {
+                    (None, None) => return Vec::new(),
+                    (l, r) if l == r => {}
+                    (l, r) => return vec![diff("content", l.unwrap_or("nothing more"), r.unwrap_or("nothing more"))],
+                }
+            }
+        }
+        (x, y) => {
+            let state = |r: Result<String, String>| r.err().map(|e| format!("unreadable: {e}")).unwrap_or_else(|| "readable".into());
+            vec![diff("content", state(x), state(y))]
+        }
+    }
 }
 
 fn result(tag: &str, identical: bool, mut differences: Vec<Difference>, note: Option<String>) -> TableResult {
@@ -648,6 +801,8 @@ fn name(a: &Side, b: &Side) -> (Vec<Difference>, Option<String>) {
 struct CmapData {
     subtables: Vec<String>,
     map: BTreeMap<u32, String>,
+    /// Each subtable's own mappings, by `platform/encoding`, the variation sequences left out.
+    each: BTreeMap<String, BTreeMap<u32, GlyphId>>,
     uvs: BTreeSet<(u32, u32, String)>,
     conflicts: Vec<u32>,
 }
@@ -656,7 +811,7 @@ fn cmap_data(s: &Side) -> Option<CmapData> {
     use skrifa::raw::tables::cmap::{CmapSubtable, MapVariant};
     let cmap = s.font.cmap().ok()?;
     let data = cmap.offset_data();
-    let mut out = CmapData { subtables: Vec::new(), map: BTreeMap::new(), uvs: BTreeSet::new(), conflicts: Vec::new() };
+    let mut out = CmapData { subtables: Vec::new(), map: BTreeMap::new(), each: BTreeMap::new(), uvs: BTreeSet::new(), conflicts: Vec::new() };
     for rec in cmap.encoding_records() {
         let (p, e) = (rec.platform_id() as u16, rec.encoding_id());
         let Ok(sub) = rec.subtable(data) else {
@@ -665,29 +820,30 @@ fn cmap_data(s: &Side) -> Option<CmapData> {
         };
         out.subtables.push(format!("{p}/{e} format {}", sub.format()));
         let unicode = p == 0 || (p == 3 && (e == 1 || e == 10));
-        match sub {
-            CmapSubtable::Format14(uvs) => {
-                for (cp, selector, variant) in uvs.iter().take(MAX_MAPPINGS) {
-                    let target = match variant {
-                        MapVariant::UseDefault => "default".to_string(),
-                        MapVariant::Variant(gid) => s.name(gid),
-                    };
-                    out.uvs.insert((cp, selector, target));
+        if let CmapSubtable::Format14(uvs) = sub {
+            for (cp, selector, variant) in uvs.iter().take(MAX_MAPPINGS) {
+                let target = match variant {
+                    MapVariant::UseDefault => "default".to_string(),
+                    MapVariant::Variant(gid) => s.name(gid),
+                };
+                out.uvs.insert((cp, selector, target));
+            }
+            continue;
+        }
+        let own = out.each.entry(format!("{p}/{e}")).or_default();
+        for (cp, gid) in sub.iter().take(MAX_MAPPINGS) {
+            own.insert(cp, gid);
+            if !unicode {
+                continue;
+            }
+            let name = s.name(gid);
+            match out.map.get(&cp) {
+                Some(prev) if *prev != name => out.conflicts.push(cp),
+                Some(_) => {}
+                None => {
+                    out.map.insert(cp, name);
                 }
             }
-            sub if unicode => {
-                for (cp, gid) in sub.iter().take(MAX_MAPPINGS) {
-                    let name = s.name(gid);
-                    match out.map.get(&cp) {
-                        Some(prev) if *prev != name => out.conflicts.push(cp),
-                        Some(_) => {}
-                        None => {
-                            out.map.insert(cp, name);
-                        }
-                    }
-                }
-            }
-            _ => {}
         }
     }
     out.subtables.sort();
@@ -703,15 +859,24 @@ fn cmap(a: &Side, b: &Side) -> Vec<Difference> {
     if !x.conflicts.is_empty() || !y.conflicts.is_empty() {
         out.push(diff("cmap subtables disagree", format!("{} code points", x.conflicts.len()), format!("{} code points", y.conflicts.len())));
     }
+    let show = |name: Option<String>| name.unwrap_or_else(|| "unmapped".into());
     let cps: BTreeSet<&u32> = x.map.keys().chain(y.map.keys()).collect();
     for cp in cps {
         let (gx, gy) = (x.map.get(cp), y.map.get(cp));
         if gx != gy {
-            out.push(diff(
-                format!("cmap U+{cp:04X}"),
-                gx.cloned().unwrap_or_else(|| "unmapped".into()),
-                gy.cloned().unwrap_or_else(|| "unmapped".into()),
-            ));
+            out.push(diff(format!("cmap U+{cp:04X}"), show(gx.cloned()), show(gy.cloned())));
+        }
+    }
+    // One subtable may lack what another has: each one both fonts have, but for the code points
+    // reported above.
+    for (key, mx) in &x.each {
+        let Some(my) = y.each.get(key) else { continue };
+        let codes: BTreeSet<&u32> = mx.keys().chain(my.keys()).collect();
+        for code in codes {
+            let (gx, gy) = (mx.get(code).map(|g| a.name(*g)), my.get(code).map(|g| b.name(*g)));
+            if gx != gy && x.map.get(code) == y.map.get(code) {
+                out.push(diff(format!("cmap {key} {code:#06x}"), show(gx), show(gy)));
+            }
         }
     }
     for v in x.uvs.symmetric_difference(&y.uvs) {
@@ -742,30 +907,38 @@ fn hmtx(a: &Side, b: &Side, common: &Common) -> Vec<Difference> {
     out
 }
 
-/// Whether `s` is a variable font. fontc never sets `USE_MY_METRICS` in one (the flag is safe
-/// only when every master's advances agree), and the static builds it is compared with do.
-fn variable_reference(s: &Side) -> bool {
+/// Whether `s` is a variable font.
+fn variable(s: &Side) -> bool {
     s.font.fvar().is_ok()
 }
 
-/// A glyf entry's structure, as text that compares equal when the structures are equal.
-/// `USE_MY_METRICS` is left out with `use_my_metrics` false.
-fn glyf_structure(s: &Side, gid: GlyphId, use_my_metrics: bool) -> Result<(String, String, String), String> {
+/// Which flags [`glyf_structure`] reads.
+#[derive(Clone, Copy)]
+struct GlyfFlags {
+    /// `USE_MY_METRICS` of components. fontc never sets it in a variable font (it is safe only
+    /// when every master's advances agree), and the static builds it is compared with do.
+    use_my_metrics: bool,
+    /// The overlap flag of simple glyphs, which GlyphCraft sets in every variable font and the
+    /// references in none.
+    overlap: bool,
+}
+
+/// A glyf entry's kind, bounds and instructions; the texts are equal when the structures are.
+fn glyf_structure(s: &Side, gid: GlyphId, flags: GlyfFlags) -> Result<(String, String, Vec<u8>), String> {
     let glyf = s.font.glyf().map_err(|e| e.to_string())?;
     let loca = s.font.loca(None).map_err(|e| e.to_string())?;
     match loca.get(gid, &glyf) {
         None => Err("unreadable".into()),
-        Some(LocaGlyph::Empty) => Ok(("empty".into(), String::new(), String::new())),
+        Some(LocaGlyph::Empty) => Ok(("empty".into(), String::new(), Vec::new())),
         Some(LocaGlyph::Glyph(g)) => {
             let bounds = format!("{} {} {} {}", g.x_min(), g.y_min(), g.x_max(), g.y_max());
             match g {
-                RawGlyph::Simple(simple) => Ok((
-                    format!("simple, {} contours", simple.number_of_contours()),
-                    bounds,
-                    format!("{} instruction bytes", simple.instructions().len()),
-                )),
+                RawGlyph::Simple(simple) => {
+                    let overlap = if flags.overlap && simple.has_overlapping_contours() { ", overlap flag" } else { "" };
+                    Ok((format!("simple, {} contours{overlap}", simple.number_of_contours()), bounds, simple.instructions().to_vec()))
+                }
                 RawGlyph::Composite(c) => {
-                    let metrics = if use_my_metrics { CompositeGlyphFlags::USE_MY_METRICS } else { CompositeGlyphFlags::empty() };
+                    let metrics = if flags.use_my_metrics { CompositeGlyphFlags::USE_MY_METRICS } else { CompositeGlyphFlags::empty() };
                     let keep = metrics
                         | CompositeGlyphFlags::ROUND_XY_TO_GRID
                         | CompositeGlyphFlags::OVERLAP_COMPOUND
@@ -789,8 +962,7 @@ fn glyf_structure(s: &Side, gid: GlyphId, use_my_metrics: bool) -> Result<(Strin
                             format!("{} {anchor}{matrix}{flags}", s.name(comp.glyph.into()))
                         })
                         .collect();
-                    let instructions = c.instructions().map(<[u8]>::len).unwrap_or(0);
-                    Ok((format!("composite of {}", parts.join(", ")), bounds, format!("{instructions} instruction bytes")))
+                    Ok((format!("composite of {}", parts.join(", ")), bounds, c.instructions().map(<[u8]>::to_vec).unwrap_or_default()))
                 }
             }
         }
@@ -804,7 +976,7 @@ fn off_by_one_note(g: &GlyphCounts) -> Option<String> {
 fn glyf(a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> (Vec<Difference>, GlyphCounts) {
     let mut out = Vec::new();
     let mut counts = GlyphCounts::default();
-    let use_my_metrics = !variable_reference(b);
+    let flags = GlyfFlags { use_my_metrics: !variable(b), overlap: !variable(a) && !variable(b) };
     let matches = outline_matches("glyf", a, b, common, options);
     for ((name, ga, gb), outline) in common.iter().zip(matches) {
         counts.count(&outline);
@@ -812,9 +984,9 @@ fn glyf(a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> (Vec<D
         // extreme points a little differently; the coverage says whether the shape is the same.
         let same_shape = outline == OutlineMatch::CoverageEqual;
         let off_by_one = outline == OutlineMatch::OffByOne;
-        match (glyf_structure(a, *ga, use_my_metrics), glyf_structure(b, *gb, use_my_metrics)) {
+        match (glyf_structure(a, *ga, flags), glyf_structure(b, *gb, flags)) {
             (Ok(x), Ok(y)) => {
-                let both_simple = x.0.starts_with("simple") && y.0.starts_with("simple");
+                let both_simple = x.0.starts_with("simple") && y.0.starts_with("simple") && x.0.contains("overlap") == y.0.contains("overlap");
                 if x.0 != y.0 && !(same_shape && both_simple) {
                     // Bounds and instructions of glyphs of different kinds say nothing more.
                     out.push(diff(format!("glyf {name} structure"), x.0, y.0));
@@ -823,7 +995,9 @@ fn glyf(a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> (Vec<D
                         out.push(diff(format!("glyf {name} bounds"), x.1, y.1));
                     }
                     if x.2 != y.2 {
-                        out.push(diff(format!("glyf {name} instructions"), x.2, y.2));
+                        let at = x.2.iter().zip(&y.2).take_while(|(p, q)| p == q).count();
+                        let show = |code: &[u8]| format!("{} instruction bytes, the first difference at byte {at}", code.len());
+                        out.push(diff(format!("glyf {name} instructions"), show(&x.2), show(&y.2)));
                     }
                 }
             }
@@ -931,6 +1105,9 @@ fn outline_match(table: &str, name: &str, a: &Side, ga: GlyphId, b: &Side, gb: G
                     let off_by_ones = if near { outline::off_by_ones(&x, &y) } else { None };
                     let result = match outlines {
                         Outlines::Coverage => match outline::coverage_equal(&x, &y) {
+                            Ok(c) if c.equal && outline::runs_backwards(&x, &y) => {
+                                OutlineMatch::Different(diff(key, format!("the same coverage, but contours run the other way ({ours})"), theirs))
+                            }
                             Ok(c) if c.equal => OutlineMatch::CoverageEqual,
                             Ok(c) => OutlineMatch::Different(diff(
                                 key,

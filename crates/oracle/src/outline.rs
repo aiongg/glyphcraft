@@ -5,7 +5,7 @@
 //! packing, point order inside a contour (the start point) and composites against flattened
 //! copies all draw the same segments.
 
-use glyphcraft_geom::{BezPath, Point};
+use glyphcraft_geom::{BezPath, Point, Shape};
 use glyphcraft_pathops::coverage_difference;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
@@ -260,6 +260,16 @@ pub fn coverage_equal(ours: &Outline, theirs: &Outline) -> Result<Coverage, Stri
     let d = coverage_difference(&to_paths(theirs), &to_paths(ours)).map_err(|e| e.to_string())?;
     let share = if d.ink > 0.0 { d.total / d.ink } else { d.total };
     Ok(Coverage { equal: d.within(COVERAGE_PIXEL, COVERAGE_SHARE), max_pixel: d.max_pixel, share })
+}
+
+/// Whether contours of two coverage-equal outlines run in opposite directions, which the fill does
+/// not show: the contours enclose the same area in all, but with other signs.
+pub fn runs_backwards(ours: &Outline, theirs: &Outline) -> bool {
+    let areas = |o: &Outline| to_paths(o).iter().map(Shape::area).fold((0.0, 0.0), |(net, all): (f64, f64), a| (net + a, all + a.abs()));
+    let ((net_a, all_a), (net_b, all_b)) = (areas(ours), areas(theirs));
+    // Coverage-equal outlines may differ in area by the share of the ink their coverage may.
+    let tolerance = 2.0 * COVERAGE_SHARE * all_b.max(1.0);
+    (all_a - all_b).abs() <= tolerance && (net_a - net_b).abs() > tolerance
 }
 
 /// How two outlines' coverage compared.

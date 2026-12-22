@@ -3,8 +3,9 @@
 //! `crates/oracle/allow.toml` is built in. An entry names a table and one or more difference
 //! keys (`key`, and more in `keys`; a `*` in a key matches any run of characters, so
 //! `hmtx * advance` matches every glyph's advance), and optionally the oracle and one or more
-//! parts of the source path it applies to (`source`, `sources`: any of them) and the two values
-//! it applies to (`ours`, `theirs`: patterns with `*` as in keys). A table whose every difference
+//! parts of the source path it applies to (`source`, `sources`: any of them), the two values
+//! it applies to (`ours`, `theirs`: patterns with `*` as in keys), how far apart two numbers may
+//! be (`within`), and whether it leaves out static instances (`masters_only`). A table whose every difference
 //! is allowed is reported as "allowed", with the reasons.
 
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,13 @@ pub struct Entry {
     /// The reference's value, as the report prints it; any value when absent.
     #[serde(default)]
     pub theirs: Option<String>,
+    /// The two values are numbers at most this far apart.
+    #[serde(default)]
+    pub within: Option<f64>,
+    /// The entry leaves out the static instances of a source, which are labelled `<source> ›
+    /// <instance>`.
+    #[serde(default)]
+    pub masters_only: bool,
     pub reason: String,
 }
 
@@ -83,7 +91,20 @@ impl AllowList {
                 && (any_source || e.source.iter().chain(&e.sources).any(|s| source.contains(s.as_str())))
                 && e.ours.as_deref().is_none_or(|p| key_matches(p, &d.ours))
                 && e.theirs.as_deref().is_none_or(|p| key_matches(p, &d.theirs))
+                && e.within.is_none_or(|most| close(&d.ours, &d.theirs, most))
+                && !(e.masters_only && source.contains(INSTANCE_MARK))
         })
+    }
+}
+
+/// What stands between a source and its instance in a label.
+const INSTANCE_MARK: &str = " › ";
+
+/// Are both texts numbers, at most `most` apart?
+fn close(ours: &str, theirs: &str, most: f64) -> bool {
+    match (ours.parse::<f64>(), theirs.parse::<f64>()) {
+        (Ok(a), Ok(b)) => (a - b).abs() <= most,
+        _ => false,
     }
 }
 
@@ -117,6 +138,22 @@ mod tests {
         assert!(list.find("fontmake", "s", "head", &d("0", "1.5")).is_some());
         assert!(list.find("fontmake", "s", "head", &d("2", "1")).is_none());
         assert!(list.find("fontmake", "s", "head", &d("0", "2")).is_none());
+    }
+
+    #[test]
+    fn a_distance_and_masters_only_narrow_an_entry() {
+        let list = AllowList::parse(
+            "[[allow]]\ntable = \"maxp\"\nkey = \"maxp.maxPoints\"\nwithin = 8.0\nreason = \"r\"\n\n[[allow]]\ntable = \"OS/2\"\nkey = \"OS/2.usWeightClass\"\nmasters_only = true\nreason = \"r\"\n",
+        )
+        .unwrap();
+        let find = |source: &str, table: &str, key: &str, ours: &str, theirs: &str| {
+            list.find("fontmake", source, table, &Difference { key: key.into(), ours: ours.into(), theirs: theirs.into() }).is_some()
+        };
+        assert!(find("a.glyphs", "maxp", "maxp.maxPoints", "96", "100"));
+        assert!(!find("a.glyphs", "maxp", "maxp.maxPoints", "96", "400"));
+        assert!(!find("a.glyphs", "maxp", "maxp.maxPoints", "96", "absent"));
+        assert!(find("a.glyphs", "OS/2", "OS/2.usWeightClass", "700", "400"));
+        assert!(!find("a.glyphs › Bold", "OS/2", "OS/2.usWeightClass", "700", "400"));
     }
 
     #[test]

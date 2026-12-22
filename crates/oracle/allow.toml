@@ -3,7 +3,10 @@
 # Each entry: `table` (tag, trailing spaces dropped), `key` (a difference key as the report prints
 # it; a `*` matches any run of characters) and more keys in `keys`, optional `oracle` ("fontc",
 # "fontmake"), `source` and `sources` (parts of the source path; any of them), `ours` and `theirs`
-# (the two values as the report prints them, with `*` as in keys), and the `reason`.
+# "fontmake"), `source` and `sources` (parts of the source path; any of them), `ours` and `theirs`
+# (the two values as the report prints them, with `*` as in keys), `within` (the two values are
+# numbers at most this far apart), `masters_only` (not for the static instances of a source), and
+# the `reason`.
 # A difference that GlyphCraft is meant to fix is not listed here: it stays "different" until the
 # compiler matches. Every entry names the package that removes it, where one does.
 
@@ -336,6 +339,7 @@ key = "OS/2.usWeightClass"
 oracle = "fontmake"
 sources = [".glyphs"]
 theirs = "400"
+masters_only = true
 reason = "glyphsLib gives a master's UFO no weight class, so ufo2ft writes its default 400; fontc takes the class from the master's location on the weight axis (GlyphCraft follows fontc)."
 
 [[allow]]
@@ -344,6 +348,7 @@ key = "OS/2.usWidthClass"
 oracle = "fontmake"
 sources = [".glyphs"]
 theirs = "5"
+masters_only = true
 reason = "As for the weight class: ufo2ft's default 5 for a master's UFO; fontc takes the class from the master's location on the width axis (GlyphCraft follows fontc)."
 
 [[allow]]
@@ -370,8 +375,8 @@ reason = "The source's `openTypeHeadFlags` leaves out bit 1 (left side bearings 
 
 [[allow]]
 table = "OS/2"
-key = "OS/2.s*"
-keys = ["OS/2.usWin*", "OS/2.yStrikeoutPosition"]
+key = "OS/2.sTypo*"
+keys = ["OS/2.sxHeight", "OS/2.sCapHeight", "OS/2.usWin*", "OS/2.yStrikeoutPosition"]
 sources = ["/ItalicItalic.glyphs", "/MasterNameNotExactlyItalic.glyphs", "/MasterNames-Italic.glyphs", "/An-Italic.glyphs"]
 oracle = "fontmake"
 reason = "A master without a value for a metric (a version 2 master lacking one another master has, or a master with no metric values): glyphsLib reads it as 0, fontc as the format's default (GlyphCraft follows fontc)."
@@ -408,8 +413,8 @@ reason = "Follows from the metrics a version 2 master lacks (see OS/2 and head).
 
 [[allow]]
 table = "OS/2"
-key = "OS/2.s*"
-keys = ["OS/2.usWin*", "OS/2.yStrikeoutPosition"]
+key = "OS/2.sTypo*"
+keys = ["OS/2.sxHeight", "OS/2.sCapHeight", "OS/2.usWin*", "OS/2.yStrikeoutPosition"]
 sources = ["/LocalizedNames.glyphs"]
 oracle = "fontmake"
 reason = "A version 3 master with metric values but a font without metric definitions: glyphsLib assigns the values to the metrics in another order than fontc (GlyphCraft follows fontc)."
@@ -507,10 +512,12 @@ reason = "The source sets the vertical line gap to 0; fontmake writes 1000, font
 
 [[allow]]
 table = "meta"
-key = "bytes"
+key = "table"
 oracle = "fontmake"
-sources = ["/MetaTable.ufo", "/MetaTable.glyphs"]
-reason = "The third field of the meta header is reserved and should be 0: fontc writes 0, fontTools the offset of the data (GlyphCraft follows fontc). The data maps and their text are the same."
+sources = ["/EmptyMetaTable.glyphs"]
+ours = "absent"
+theirs = "present"
+reason = "The meta Table parameter lists no data map: fontmake writes the table's header alone, fontc no table (GlyphCraft follows fontc)."
 
 # --- Overlap removal (M3.7) ----------------------------------------------------------------------
 # fontmake removes overlaps with booleanOperations, GlyphCraft with its own engine. Both give the
@@ -534,6 +541,7 @@ reason = "Overlap removal: an intersection point that falls near a half unit is 
 table = "maxp"
 key = "maxp.maxPoints"
 oracle = "fontmake"
+within = 8.0
 reason = "Overlap removal: the two engines leave different numbers of points where contours merge (GlyphCraft keeps a point on a straight line where two contours met, docs/plans/M3.md › M3.6, rule 7), so the largest point count of a glyph can differ by a few points."
 
 # --- Anchor propagation beside a ufo2ft filter list (M8.7b) -------------------------------------
