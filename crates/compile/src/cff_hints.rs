@@ -19,6 +19,10 @@
 //! defaults: what otfautohint gives on the unhinted font. Its stems, hint masks, counter masks
 //! and flex are written as it gives them; a result the charstring cannot hold leaves the glyph
 //! unhinted, with a warning.
+//!
+//! The autohinter takes the inside of counter-clockwise contours for ink. A glyph of an opened
+//! compiled font whose outline runs clockwise ([`clockwise`]) is hinted with its contours turned
+//! ([`turned`]), and its masks and flex are moved to the outline as it is exported ([`turn_back`]).
 //! Where its masks go in the charstring follows otfautohint's charstring writer (AFDKO 5.0.1
 //! `otfautohint/glyphData.py`, Apache-2.0, Copyright 2021 Adobe; see `NOTICE`).
 //!
@@ -35,7 +39,7 @@ use glyphcraft_geom::Shape as _;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_hinting::ps::ps_hint_layer;
 use glyphcraft_hinting::{HintSettings, PsHintKind, ps_hints};
-use glyphcraft_model::{Font, Layer, ResolvedGlyph, Target};
+use glyphcraft_model::{Font, Layer, ResolvedGlyph, SourceFormat, Target};
 use glyphcraft_pathops::{TIME_LIMIT, run_with_time_limit};
 
 use crate::cff::ROUND_TOLERANCE;
@@ -144,10 +148,11 @@ pub fn glyph_hints(
     if let Some(mut manual) = manual {
         // Hand hints none of which can be written: no autohinting, only flex.
         if manual.is_empty() {
-            return Ok(dict.and_then(|dict| flex_alone(&glyph.name, path, whole, dict, options)));
+            return Ok(dict.and_then(|dict| flex_alone(font, &glyph.name, path, whole, dict, options)));
         }
         if let Some(dict) = dict {
-            let found = autohinted(&glyph.name, path, dict, options, &mut Vec::new()).map(|h| h.flex).unwrap_or_default();
+            let turn = clockwise(font, path) == Some(true);
+            let found = autohinted_turned(&glyph.name, path, turn, dict, options, &mut Vec::new()).map(|h| h.flex).unwrap_or_default();
             manual.flex = found.into_iter().filter(|f| !manual.masks.iter().any(|(op, _)| *op == f + 1)).collect();
             if manual.validate(&glyph.name, path).is_err() {
                 manual.flex.clear();
@@ -157,10 +162,11 @@ pub fn glyph_hints(
     }
     let Some(dict) = dict else { return Ok(None) };
     if !autohinting {
-        return Ok(flex_alone(&glyph.name, path, whole, dict, options));
+        return Ok(flex_alone(font, &glyph.name, path, whole, dict, options));
     }
     let (drawn, starts) = charstring_path_mapped(path);
-    let mut hints = autohinted(&glyph.name, &drawn, dict, options, warnings);
+    let turn = clockwise(font, &drawn) == Some(true);
+    let mut hints = autohinted_turned(&glyph.name, &drawn, turn, dict, options, warnings);
     if let Some(found) = &mut hints {
         if whole {
             *path = drawn;
@@ -193,16 +199,22 @@ fn place_on_steps(hints: &mut CharstringHints, starts: &[usize], path: &[PathOp]
 }
 
 /// The flex of a glyph that gets no stem hints; `None`, with no warning, when there is none. With
-/// `whole` coordinates and any flex, `path` is rewritten as the charstring draws it.
-fn flex_alone(name: &str, path: &mut Vec<PathOp>, whole: bool, dict: &FdDict, options: &Options) -> Option<CharstringHints> {
+/// `whole` coordinates and any flex, `path` is rewritten as the charstring draws it. `font` is the
+/// source the glyph comes from.
+fn flex_alone(font: &Font, name: &str, path: &mut Vec<PathOp>, whole: bool, dict: &FdDict, options: &Options) -> Option<CharstringHints> {
     // Flex is two curves in a row: most glyphs need no run of the autohinter.
     if options.no_flex || !path.windows(2).any(|pair| matches!(pair, [PathOp::CurveTo(..), PathOp::CurveTo(..)])) {
         return None;
     }
     let (drawn, steps) = charstring_path_mapped(path);
-    let (contours, starts) = contours(&drawn);
+    let other_way = (clockwise(font, &drawn) == Some(true)).then(|| turned(&drawn));
+    let hinted = other_way.as_ref().map_or(drawn.as_slice(), |(path, _)| path.as_slice());
+    let (contours, starts) = contours(hinted);
     let found = hint_glyph(&HintInput { name, contours: &contours, without_overlap: None, dict, options }).ok()?;
-    let mut hints = CharstringHints { flex: charstring_hints(&found, &starts, drawn.len()).flex, ..CharstringHints::default() };
+    let mut hints = CharstringHints { flex: charstring_hints(&found, &starts, hinted.len()).flex, ..CharstringHints::default() };
+    if let Some((_, from)) = &other_way {
+        turn_back(&mut hints, &drawn, from);
+    }
     let drawn = if whole {
         drawn
     } else {
@@ -293,12 +305,115 @@ fn end(op: &PathOp) -> (f64, f64) {
     }
 }
 
+/// Whether the outline `path` of a glyph of `font` is hinted with its contours turned: `font` was
+/// opened from a compiled font, which keeps the contours as that font draws them, and the signed
+/// areas of the contours add up to less than nothing, as TrueType draws ink. The space between two
+/// such edges is a counter to the autohinter, not a stem. `None` for such a font's outline that
+/// covers no area, which leaves the decision to the glyph's next master: the masters of a glyph
+/// are turned together or not at all, so that their contours keep matching.
+pub fn clockwise(font: &Font, path: &[PathOp]) -> Option<bool> {
+    if font.source.format != SourceFormat::Binary {
+        return Some(false);
+    }
+    let area: f64 = contours(path).0.iter().map(|c| c.area()).sum();
+    (area != 0.0).then_some(area < 0.0)
+}
+
+/// `path` with each contour drawn the other way round, starting at its last point, and, per step
+/// of the result, the step of `path` it draws. The contours keep their order and their movetos
+/// their places; turned twice, a path is itself again.
+pub fn turned(path: &[PathOp]) -> (Vec<PathOp>, Vec<usize>) {
+    let (mut out, mut from) = (Vec::with_capacity(path.len()), Vec::with_capacity(path.len()));
+    let mut at = 0usize;
+    while let Some(first) = path.get(at) {
+        let drawn = path.iter().skip(at + 1).take_while(|op| !matches!(op, PathOp::MoveTo(_))).count();
+        let steps = path.get(at..=at + drawn).unwrap_or_default();
+        out.push(PathOp::MoveTo(end(steps.last().unwrap_or(first))));
+        from.push(at);
+        for (i, pair) in steps.windows(2).enumerate().rev() {
+            let [before, step] = pair else { continue };
+            out.push(match *step {
+                PathOp::CurveTo(a, b, _) => PathOp::CurveTo(b, a, end(before)),
+                PathOp::MoveTo(_) | PathOp::LineTo(_) => PathOp::LineTo(end(before)),
+            });
+            from.push(at + i + 1);
+        }
+        at += drawn + 1;
+    }
+    (out, from)
+}
+
+/// Moves the masks and the flex of `hints`, made for a path [`turned`] from `path` (`from`), to the
+/// steps of `path`. Every step is drawn under the mask it had, so a mask starts where that
+/// changes along `path`, and a contour's moveto takes the mask of the step after it. A flex names the
+/// first of its two curves, which is the second one of the turned path.
+pub fn turn_back(hints: &mut CharstringHints, path: &[PathOp], from: &[usize]) {
+    let masks = std::mem::take(&mut hints.masks);
+    if !masks.is_empty() {
+        // Per step of `path`, the mask in force there, as an index in `masks`.
+        let mut under = vec![0usize; from.len()];
+        let mut current = 0usize;
+        for (i, &step) in from.iter().enumerate() {
+            while masks.get(current + 1).is_some_and(|(op, _)| *op <= i) {
+                current += 1;
+            }
+            if let Some(slot) = under.get_mut(step) {
+                *slot = current;
+            }
+        }
+        let is_move = |i: usize| matches!(path.get(i), None | Some(PathOp::MoveTo(_)));
+        for (step, own) in under.iter().enumerate() {
+            let at = match is_move(step) {
+                // Nothing is drawn from here.
+                true if is_move(step + 1) => continue,
+                true => under.get(step + 1).unwrap_or(own),
+                false => own,
+            };
+            let Some((_, mask)) = masks.get(*at) else { continue };
+            if hints.masks.last().is_none_or(|(_, last)| last != mask) {
+                // The first mask applies from the start.
+                let op = if hints.masks.is_empty() { 0 } else { step };
+                hints.masks.push((op, mask.clone()));
+            }
+        }
+    }
+    hints.flex = hints.flex.iter().filter_map(|f| from.get(f.checked_add(1)?).copied()).collect();
+    hints.flex.sort_unstable();
+}
+
+/// [`autohinted`], with the contours of `path` turned for the autohinter when `turn` says so
+/// ([`clockwise`]). The hints are those of `path` as it is.
+fn autohinted_turned(
+    name: &str,
+    path: &[PathOp],
+    turn: bool,
+    dict: &FdDict,
+    options: &Options,
+    warnings: &mut Vec<String>,
+) -> Option<CharstringHints> {
+    if !turn {
+        return autohinted(name, path, dict, options, warnings);
+    }
+    let (other_way, from) = turned(path);
+    let mut hints = autohinted(name, &other_way, dict, options, warnings)?;
+    turn_back(&mut hints, path, &from);
+    Some(hints)
+}
+
 /// [`autohinted`] on `path` as the static charstring draws it ([`charstring_path_mapped`]), with
 /// each mask moved before the first step of `path` that the drawn step it names was made from, so
-/// that it names a step of `path`. Flex is left out: it names curves of the drawn path.
-pub fn autohinted_on_steps(name: &str, path: &[PathOp], dict: &FdDict, options: &Options, warnings: &mut Vec<String>) -> Option<CharstringHints> {
+/// that it names a step of `path`. `turn`: the contours are turned for the autohinter
+/// ([`clockwise`]). Flex is left out: it names curves of the drawn path.
+pub fn autohinted_on_steps(
+    name: &str,
+    path: &[PathOp],
+    turn: bool,
+    dict: &FdDict,
+    options: &Options,
+    warnings: &mut Vec<String>,
+) -> Option<CharstringHints> {
     let (drawn, starts) = charstring_path_mapped(path);
-    let mut hints = autohinted(name, &drawn, dict, options, warnings)?;
+    let mut hints = autohinted_turned(name, &drawn, turn, dict, options, warnings)?;
     hints.flex.clear();
     place_on_steps(&mut hints, &starts, path);
     Some(hints)
@@ -774,7 +889,7 @@ mod tests {
         let mut warnings = Vec::new();
         let direct = autohinted("boxes", &clean, &dict, &Options::default(), &mut warnings).unwrap();
         assert!(direct.masks.len() >= 2, "the overlap needs hint replacement: {direct:?}");
-        let moved = autohinted_on_steps("boxes", &split, &dict, &Options::default(), &mut warnings).unwrap();
+        let moved = autohinted_on_steps("boxes", &split, false, &dict, &Options::default(), &mut warnings).unwrap();
         assert_eq!((&moved.h_stems, &moved.v_stems), (&direct.h_stems, &direct.v_stems));
         let expected: Vec<(usize, Mask)> = direct.masks.iter().map(|(op, m)| (starts[*op], m.clone())).collect();
         assert_eq!(moved.masks, expected);
@@ -857,6 +972,106 @@ mod tests {
         assert_eq!((hints.flex, drawn.as_slice()), (vec![4], dip.as_slice()));
         let (hints, drawn) = run(&dip, true, false);
         assert_eq!((hints.flex, drawn.len()), (vec![3], 5));
+    }
+
+    #[test]
+    fn a_clockwise_outline_of_an_opened_font_gets_the_hints_of_its_counter_clockwise_twin() {
+        use PathOp::{CurveTo, LineTo, MoveTo};
+        let zones = ZoneSet {
+            blue_values: vec![Zone { bottom: -10.0, top: 0.0, ..Default::default() }, Zone { bottom: 700.0, top: 710.0, ..Default::default() }],
+            blue_fuzz: 1.0,
+            ..Default::default()
+        };
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let source = Font::new("Drawn");
+        let mut opened = Font::new("Opened");
+        opened.source.format = SourceFormat::Binary;
+        let run = |font: &Font, path: &[PathOp], whole: bool, autohint: bool| {
+            let settings = HintSettings::for_master(font, "m01").unwrap();
+            let mut drawn = path.to_vec();
+            let (glyph, options) = (ResolvedGlyph::new("made", 600.0), export_options(&settings));
+            let mut warnings = Vec::new();
+            let hints = glyph_hints(font, &settings, &glyph, &mut drawn, whole, Some(&dict), autohint, &options, &mut warnings).unwrap();
+            assert!(warnings.is_empty(), "{warnings:?}");
+            (hints, drawn)
+        };
+
+        // Hint replacement: two boxes whose horizontal stems overlap (0..80 and 40..120), and one
+        // contour that steps from 300..380 up to 340..420.
+        let step = vec![
+            MoveTo((0.0, 300.0)),
+            LineTo((300.0, 300.0)),
+            LineTo((300.0, 340.0)),
+            LineTo((600.0, 340.0)),
+            LineTo((600.0, 420.0)),
+            LineTo((250.0, 420.0)),
+            LineTo((250.0, 380.0)),
+            LineTo((0.0, 380.0)),
+        ];
+        let ink = [rect(0.0, 0.0, 200.0, 80.0), rect(400.0, 40.0, 600.0, 120.0), step].concat();
+        let (other_way, from) = turned(&ink);
+        assert_eq!(other_way[..4], [MoveTo((0.0, 80.0)), LineTo((200.0, 80.0)), LineTo((200.0, 0.0)), LineTo((0.0, 0.0))]);
+        assert_eq!(from[..5], [0, 3, 2, 1, 4]);
+        assert_eq!(turned(&other_way).0, ink);
+        let expected = run(&source, &ink, true, true).0.unwrap();
+        assert!(expected.masks.len() >= 2, "the overlaps need hint replacement: {expected:?}");
+        let (hints, drawn) = run(&opened, &other_way, true, true);
+        let hints = hints.unwrap();
+        assert_eq!(drawn, other_way, "the outline keeps its direction");
+        assert_eq!((&hints.h_stems, &hints.v_stems), (&expected.h_stems, &expected.v_stems));
+        assert_eq!(hints.masks[0].0, 0);
+        let under = |h: &CharstringHints, op: usize| h.masks.iter().rev().find(|(at, _)| *at <= op).unwrap().1.clone();
+        for (op, &twin) in from.iter().enumerate().filter(|(op, _)| !matches!(other_way[*op], MoveTo(_))) {
+            assert_eq!(under(&hints, op), under(&expected, twin), "step {op}: {hints:?} {expected:?}");
+        }
+        // A source drawn clockwise is hinted as it is drawn, as the reference hints it; an opened font
+        // drawn counter-clockwise needs no turning.
+        assert_ne!(run(&source, &other_way, true, true).0, Some(hints));
+        assert_eq!(run(&opened, &ink, true, true).0, Some(expected));
+        assert_eq!(clockwise(&opened, &[MoveTo((0.0, 0.0)), LineTo((100.0, 0.0))]), None, "no area");
+
+        // Flex: a box whose top is a shallow dip of two curves. The turned box starts with the dip;
+        // its bottom is drawn in two lines, which whole units join.
+        let dip = [
+            MoveTo((0.25, 100.0)),
+            CurveTo((100.25, 95.0), (200.25, 95.0), (300.25, 95.0)),
+            CurveTo((400.25, 95.0), (500.25, 95.0), (600.25, 100.0)),
+            LineTo((600.25, 0.0)),
+            LineTo((300.25, 0.0)),
+            LineTo((0.25, 0.0)),
+        ];
+        for (autohint, whole, steps) in [(false, true, 5), (false, false, 6), (true, true, 5), (true, false, 6)] {
+            let (hints, drawn) = run(&opened, &dip, whole, autohint);
+            let hints = hints.unwrap();
+            assert_eq!((hints.flex.as_slice(), drawn.len()), (&[1][..], steps), "autohint {autohint}, whole {whole}");
+            assert_eq!(hints.h_stems.is_empty(), !autohint);
+        }
+        assert_eq!(run(&source, &dip, true, false).0, None);
+    }
+
+    #[test]
+    fn masks_and_flex_are_moved_to_the_steps_they_draw() {
+        use PathOp::{CurveTo, LineTo, MoveTo};
+        let curve = |x: f64| CurveTo((x, 1.0), (x + 1.0, 1.0), (x + 2.0, 0.0));
+        // A moveto that draws nothing, a contour with a flex at steps 3 and 4, and a second contour.
+        let path = [
+            MoveTo((9.0, 9.0)),
+            MoveTo((0.0, 0.0)),
+            LineTo((1.0, 0.0)),
+            curve(1.0),
+            curve(3.0),
+            MoveTo((0.0, 5.0)),
+            LineTo((1.0, 5.0)),
+            LineTo((1.0, 6.0)),
+        ];
+        let (_, from) = turned(&path);
+        assert_eq!(from, [0, 1, 4, 3, 2, 5, 7, 6]);
+        let mask = |on: usize| Mask { h: (0..4).map(|i| i == on).collect(), v: Vec::new() };
+        let mut hints = CharstringHints { flex: vec![2], masks: vec![(0, mask(0)), (4, mask(1)), (5, mask(2)), (7, mask(3))], ..Default::default() };
+        turn_back(&mut hints, &path, &from);
+        // The line at step 2 had mask 1 and the curves mask 0; step 7 had mask 2 and step 6 mask 3.
+        assert_eq!(hints.masks, vec![(0, mask(1)), (3, mask(0)), (5, mask(3)), (7, mask(2))]);
+        assert_eq!(hints.flex, vec![3]);
     }
 
     #[test]

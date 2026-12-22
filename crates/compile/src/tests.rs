@@ -2370,6 +2370,51 @@ mod ps_hints_export {
         assert!(hints.is_none_or(|h| h.flex.is_empty()));
     }
 
+    /// The contours of an opened TrueType font run clockwise around the ink.
+    #[test]
+    fn a_font_opened_from_truetype_is_autohinted_by_its_ink() {
+        use glyphcraft_model::{Node, NodeKind};
+        let autohint = Options { hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
+        let export = |shapes: Vec<Path>, options: &Options| {
+            let mut f = to_autohint();
+            f.source.format = glyphcraft_model::SourceFormat::Binary;
+            let turned = |mut p: Path| {
+                p.reverse();
+                Shape::Path(p)
+            };
+            f.glyph_mut("I").unwrap().layers[0].shapes = shapes.into_iter().map(turned).collect();
+            compile(&f, &Target::Master("m01".into()), Flavour::Cff, options).unwrap()
+        };
+        let out = export(vec![Path::rect(100.0, 0.0, 180.0, 700.0)], &autohint);
+        assert_eq!(stems(&out, "I").v, vec![(100, 180)]);
+
+        // Two boxes whose stems overlap in height need hint replacement.
+        let out = export(vec![Path::rect(0.0, 0.0, 200.0, 80.0), Path::rect(400.0, 40.0, 600.0, 120.0)], &autohint);
+        let s = stems(&out, "I");
+        assert!(s.h.len() >= 2 && s.masks >= 2, "{s:?} {:?}", out.warnings);
+
+        // A box whose top is a shallow dip of two curves takes flex, with Autohint on and off.
+        let n = Node::new;
+        let dip = Path::new(
+            true,
+            vec![
+                n(0.0, 0.0, NodeKind::Line),
+                n(600.0, 0.0, NodeKind::Line),
+                n(600.0, 100.0, NodeKind::Line),
+                n(500.0, 95.0, NodeKind::OffCurve),
+                n(400.0, 95.0, NodeKind::OffCurve),
+                n(300.0, 95.0, NodeKind::Curve),
+                n(200.0, 95.0, NodeKind::OffCurve),
+                n(100.0, 95.0, NodeKind::OffCurve),
+                n(0.0, 100.0, NodeKind::Curve),
+            ],
+        );
+        for options in [&autohint, &Options::default()] {
+            let out = export(vec![dip.clone()], options);
+            assert!(charstring_has_flex(&out, "I"), "{:?}", out.warnings);
+        }
+    }
+
     /// Flex needs no hinting: the exporter adds it wherever the outline qualifies.
     #[test]
     fn a_cupped_serif_exported_with_autohint_off_has_flex() {

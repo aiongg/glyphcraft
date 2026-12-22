@@ -320,7 +320,8 @@ enum Together {
 /// dictionary each): the origin decides the stems and masks, and each other source gets the
 /// same stems, found on its own outline by point correspondence, in the same order
 /// ([`glyphcraft_autohint::hint_masters`]). The paths are hinted as drawn, coordinates rounded,
-/// so masks name their steps directly.
+/// so masks name their steps directly; with `turn` their contours are turned for the autohinter
+/// ([`crate::cff_hints::clockwise`]) and the masks moved back to the paths as they are.
 ///
 /// Unless `options` turn overlap handling off, the stems are found on each source's outline with
 /// its overlaps removed and placed on the path as it is; when they cannot be removed in every
@@ -328,13 +329,26 @@ enum Together {
 fn autohinted_together(
     name: &str,
     paths: &[Vec<PathOp>],
+    turn: bool,
     dicts: &[&FdDict],
     options: &glyphcraft_autohint::Options,
     warnings: &mut Vec<String>,
     info: &mut Vec<String>,
 ) -> Together {
     let rounded: Vec<Vec<PathOp>> = paths.iter().map(|p| p.iter().map(round_op).collect()).collect();
-    let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = rounded.iter().map(|p| crate::cff_hints::contours(p)).collect();
+    // The paths as the autohinter reads them, and, when they are turned, the step each step draws.
+    let (hinted, from): (Vec<Vec<PathOp>>, Vec<Option<Vec<usize>>>) = rounded
+        .iter()
+        .map(|p| {
+            if turn {
+                let (path, from) = crate::cff_hints::turned(p);
+                (path, Some(from))
+            } else {
+                (p.clone(), None)
+            }
+        })
+        .unzip();
+    let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = hinted.iter().map(|p| crate::cff_hints::contours(p)).collect();
     let own: Vec<&[BezPath]> = drawn.iter().map(|(contours, _)| contours.as_slice()).collect();
     // As the autohinter decides: the glyphs asked for, else those hinted in several masters, where
     // a source that draws nothing does not count.
@@ -360,9 +374,13 @@ fn autohinted_together(
         return Together::Unhinted;
     }
     let mut out = Vec::with_capacity(results.len());
-    for ((hints, (_, starts)), path) in results.iter().zip(&drawn).zip(&rounded) {
+    for (((hints, (_, starts)), path), from) in results.iter().zip(&drawn).zip(&rounded).zip(&from) {
+        // A turned path has as many steps as the path it was made from.
         let mut h = crate::cff_hints::charstring_hints(hints, starts, path.len());
         h.flex.clear();
+        if let Some(from) = from {
+            crate::cff_hints::turn_back(&mut h, path, from);
+        }
         let writable = |s: &[StemHint]| glyphcraft_cff::writable_stems(s, crate::cff::ROUND_TOLERANCE).into_iter().all(|ok| ok);
         let checked = h.validate(name, path).map_err(|e| e.to_string()).and_then(|()| {
             if writable(&h.h_stems) && writable(&h.v_stems) { Ok(()) } else { Err("a stem lies beyond the numbers a charstring can hold".into()) }
@@ -385,6 +403,7 @@ fn autohinted_together(
 /// masters. Returns one set of hints per master, `None` when the autohinter finds no stems, or why
 /// the glyph cannot be hinted. A glyph hinted with its overlaps because they cannot be removed
 /// adds a warning to `warnings`, and the autohinter's near-miss reports for the origin go to `info`.
+/// The contours are hinted in the direction the table draws them, as otfautohint does.
 pub fn autohint_masters(
     name: &str,
     paths: &[Vec<PathOp>],
@@ -394,7 +413,7 @@ pub fn autohint_masters(
     info: &mut Vec<String>,
 ) -> Result<Option<Vec<CharstringHints>>, String> {
     let options = glyphcraft_autohint::Options { no_flex: true, ..options.clone() };
-    match autohinted_together(name, paths, dicts, &options, warnings, info) {
+    match autohinted_together(name, paths, false, dicts, &options, warnings, info) {
         Together::Hinted(list) => Ok(Some(list)),
         Together::Unhinted => Ok(None),
         Together::Unwritable(why) => Err(why),
@@ -445,10 +464,12 @@ fn glyph_hints(
             _ => None,
         })
         .collect();
+    // One decision for all sources, so that their contours keep matching.
+    let turn = ops.iter().find_map(|path| crate::cff_hints::clockwise(ctx.font, path)).unwrap_or(false);
     // Autohinted sources are hinted together, so that they share one structure.
     let mut together = None;
     if plans.len() > 1 && dicts.len() == plans.len() {
-        match autohinted_together(name, ops, &dicts, &cff2_autohint_options(ctx), &mut notes, &mut Vec::new()) {
+        match autohinted_together(name, ops, turn, &dicts, &cff2_autohint_options(ctx), &mut notes, &mut Vec::new()) {
             Together::Hinted(list) => together = Some(list),
             Together::Unhinted => {
                 push_unique(warnings, notes);
@@ -471,7 +492,7 @@ fn glyph_hints(
             .zip(ops)
             .map(|(p, path)| match p {
                 Plan::Manual(h) => Some(h),
-                Plan::Auto(dict) => crate::cff_hints::autohinted_on_steps(name, path, dict, &cff2_autohint_options(ctx), &mut notes),
+                Plan::Auto(dict) => crate::cff_hints::autohinted_on_steps(name, path, turn, dict, &cff2_autohint_options(ctx), &mut notes),
                 Plan::Unhinted => None,
             })
             .collect(),
