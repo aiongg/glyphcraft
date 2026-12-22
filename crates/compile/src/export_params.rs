@@ -230,18 +230,11 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
     Ok(edits)
 }
 
-/// The source names of the glyphs a compile of `font` at `target` exports: the export flags after
-/// Export Glyphs, Keep Glyphs and Remove Glyphs, read and applied as the compile applies them
-/// (Keep and Remove only with `options.subset`). For checks that run on the source before the
-/// compile, such as the variable font's compatibility gate. The lists' warnings are left to the
-/// compile, which reports them.
-pub fn exported_source_names(font: &Font, target: &Target, options: &crate::Options) -> Result<HashSet<String>, CompileError> {
-    let (sources, resolved) = exported_set(font, font.resolve(target)?, options)?;
-    Ok(sources.into_iter().zip(&resolved.glyphs).filter(|(_, g)| g.export).map(|(source, _)| source).collect())
-}
-
-/// `resolved` with the lists applied as [`exported_source_names`] says, and the source name of each
-/// of its glyphs. `font` answers the queries that read the source.
+/// `resolved` with Export Glyphs, Keep Glyphs and Remove Glyphs read and applied as the compile
+/// applies them (Keep and Remove only with `options.subset`), and the source name of each of its
+/// glyphs. `font` answers the queries that read the source. For checks that run before the compile,
+/// such as those for incompatible glyphs. The lists' warnings are left to the compile, which
+/// reports them.
 pub(crate) fn exported_set(font: &Font, mut resolved: Resolved, options: &crate::Options) -> Result<(Vec<String>, Resolved), CompileError> {
     let mut warnings = Vec::new();
     crate::fill_glyph_data(&mut resolved, options, &mut warnings);

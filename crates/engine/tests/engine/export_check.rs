@@ -136,6 +136,44 @@ fn the_check_and_the_export_agree_about_a_removed_incompatible_glyph() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An incompatible glyph whose own export flag is off stops the static and the variable export, and
+/// the checks of both name it, once an exported glyph draws it; with `strict: false` the skipped
+/// instance names it. Until then it stops nothing.
+#[test]
+fn an_incompatible_glyph_that_does_not_export_stops_an_export_that_draws_it() {
+    use glyphcraft_engine::model::{Component, Shape};
+    let dir = temp("hidden");
+    let mut s = two_masters(&dir, true);
+    s.edit("Hide A", |font| {
+        font.glyph_mut("A")?.export = false;
+        font.add_glyph("B", vec![0x42], 500.0)?;
+        Ok(())
+    })
+    .unwrap();
+    for tab in ["otf", "variable"] {
+        let check = run(&mut s, "file.exportCheck", json!({ "tab": tab }));
+        assert_eq!(check["ok"], json!(true), "{tab}: {check}");
+    }
+    s.edit("Use A", |font| {
+        for layer in &mut font.glyph_mut("B")?.layers {
+            layer.shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    for (command, tab) in [("file.exportStatic", "otf"), ("file.exportVariable", "variable")] {
+        let check = run(&mut s, "file.exportCheck", json!({ "tab": tab }));
+        assert_eq!((kinds(&check["errors"]), &check["errors"][0]["glyph"]), (vec!["incompatible"], &json!("A")), "{tab}: {check}");
+        let error = s.execute(command, &json!({ "destination": dir.join(tab), "timestamp": 0 })).unwrap_err();
+        assert!(error.to_string().contains("`A`") || error.to_string().contains(": A"), "{command}: {error}");
+        assert!(!dir.join(tab).exists(), "{command} wrote something");
+    }
+    let reply = run(&mut s, "file.exportStatic", json!({ "destination": dir.join("lenient"), "strict": false, "timestamp": 0 }));
+    let skipped = &reply["skipped"][0];
+    assert_eq!((&skipped["instance"], &skipped["glyphs"][0]["glyph"]), (&json!("Medium"), &json!("A")), "{reply}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// With `strict: false` an instance that cannot be interpolated is skipped with its reason and the
 /// glyph that keeps it from being; the fonts at the masters are written, and the check says so
 /// before.

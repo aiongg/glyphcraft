@@ -262,6 +262,21 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
+/// Anchors that differ in a glyph that is only drawn in others stop nothing; outlines that differ do.
+#[test]
+fn the_gate_compares_the_outlines_of_a_component_that_does_not_export() {
+    let mut f = two_masters();
+    f.glyph_mut("o").unwrap().export = false;
+    for l in &mut f.glyph_mut("d").unwrap().layers {
+        l.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+    }
+    f.glyph_mut("o").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new("top", 100.0, 700.0));
+    build(&f, None);
+    f.glyph_mut("o").unwrap().layers[1].shapes.push(rect(10.0));
+    let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
+    assert!(matches!(&err, CompileError::Incompatible(names) if names == "o"), "{err}");
+}
+
 #[test]
 fn advance_deltas_past_16_bits_are_refused() {
     let mut f = two_masters();

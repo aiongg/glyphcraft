@@ -119,3 +119,91 @@ fn feature_code_that_reads_or_names_a_glyph_left_out_stops_the_instance() {
     let e = made(&coded("sub a by o;"), &Options::default()).unwrap_err();
     assert!(matches!(e, CompileError::Features(_)), "{e}");
 }
+
+/// [`font`] with the export flag of `o` off and `params` added.
+fn hidden(params: &[Param]) -> Font {
+    let mut f = font();
+    f.glyph_mut("o").unwrap().export = false;
+    Arc::make_mut(&mut f.info).params.0.extend(params.iter().cloned());
+    f
+}
+
+/// The static instance, the variable font and both of their checks agree about a glyph whose own
+/// export flag is off: it stops them when it reaches the output, and only then.
+#[test]
+fn an_incompatible_glyph_that_does_not_export_stops_what_it_reaches() {
+    let export = |items: &[&str]| list("Export Glyphs", items);
+    let keep = |items: &[&str]| list("Keep Glyphs", items);
+    let remove = |items: &[&str]| list("Remove Glyphs", items);
+    let variable = |f: &Font| crate::var::compile_variable(f, None, &Options::default(), &crate::var::VariableOptions::default());
+    let listed = |f: &Font| crate::var::incompatible_glyphs(f, None).unwrap().into_iter().map(|(g, _)| g).collect::<Vec<_>>();
+
+    for (case, params) in [
+        ("nothing uses it", vec![remove(&["c", "d"])]),
+        ("Keep Glyphs exports nothing by itself", vec![keep(&["a", "o"])]),
+        ("added, then not kept", vec![export(&["o"]), keep(&["a"])]),
+        ("added, then removed", vec![export(&["o"]), remove(&["o", "c", "d"])]),
+        ("its components are dropped", vec![remove(&["export=0"])]),
+    ] {
+        let f = hidden(&params);
+        assert_made(&f, case);
+        assert!(listed(&f).is_empty(), "{case}");
+        variable(&f).unwrap_or_else(|e| panic!("{case}: {e}"));
+    }
+    for (case, params) in [
+        ("added by Export Glyphs", vec![export(&["o"]), remove(&["c", "d"])]),
+        ("added by a query about the masters", vec![export(&["mastersCompatible=0"]), remove(&["c", "d"])]),
+        ("added and kept", vec![export(&["o"]), keep(&["a", "o"])]),
+        ("a component", vec![remove(&["d"])]),
+        ("a component of a component", vec![remove(&["c"])]),
+    ] {
+        let f = hidden(&params);
+        assert_refused(&f, &Options::default(), case);
+        assert_eq!(listed(&f), ["o"], "{case}");
+        let e = variable(&f).err().unwrap_or_else(|| panic!("{case}: the variable font was built"));
+        assert!(matches!(&e, CompileError::Incompatible(names) if names == "o"), "{case}: {e}");
+    }
+}
+
+#[test]
+fn a_token_that_reads_an_incompatible_glyph_that_does_not_export_stops_the_instance() {
+    let mut coded = hidden(&[list("Remove Glyphs", &["c", "d"])]);
+    coded.features = Arc::new(Features {
+        features: vec![Snippet { name: "ss01".into(), code: "pos a ${o:width};".into(), ..Snippet::default() }],
+        ..Features::default()
+    });
+    assert_refused(&coded, &Options::default(), "feature code");
+    let named = hidden(&[list("Remove Glyphs", &["c", "d"]), Param::new("description", Value::String("{{{o:width}}} wide".into()))]);
+    assert_refused(&named, &Options::default(), "a name");
+}
+
+/// A component pinned to one master draws the same in every master, so its glyph is not interpolated.
+#[test]
+fn a_pinned_component_does_not_need_its_glyph_interpolated() {
+    let mut f = hidden(&[]);
+    for layer in &mut f.glyph_mut("c").unwrap().layers {
+        let Shape::Component(c) = &mut layer.shapes[0] else { panic!("no component") };
+        c.info.master_id = Some("thin".into());
+    }
+    assert_made(&f, "pinned");
+    assert!(crate::var::incompatible_glyphs(&f, None).unwrap().is_empty());
+}
+
+#[test]
+fn an_instance_on_a_master_takes_the_masters_drawing() {
+    let mut f = hidden(&[list("Export Glyphs", &["o"])]);
+    Arc::make_mut(&mut f.instances)[0].location = vec![100.0];
+    let order = made(&f, &Options::default()).unwrap();
+    assert!(["o", "c", "d"].iter().all(|name| order.iter().any(|g| g == name)), "{order:?}");
+    assert!(incompatible_at(&f, &Target::Instance(0), &Options::default()).unwrap().is_empty());
+}
+
+/// The document of Generate Instances holds every glyph, so a glyph that does not export takes its
+/// nearest layer there, with a note.
+#[test]
+fn an_instance_document_keeps_an_incompatible_glyph_that_does_not_export() {
+    let options = glyphcraft_interp::InterpOptions::default();
+    let (out, notes) = crate::hinted_instance_font(&hidden(&[]), 0, &options).unwrap();
+    assert!(out.glyph("o").is_some() && notes.iter().any(|n| n.contains("`o`")), "{notes:?}");
+    assert!(crate::hinted_instance_font(&font(), 0, &options).is_err(), "an exporting one is refused");
+}
