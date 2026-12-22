@@ -474,8 +474,8 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         source: Source { format: SourceFormat::Designspace, ufo_version: Some(ufo_version), ..Default::default() },
         family_name: family.clone(),
         units_per_em: ufo::units_per_em(units_per_em)?,
-        version_major: version_major.and_then(|v| u16::try_from(v).ok()).unwrap_or(0),
-        version_minor: version_minor.and_then(|v| u16::try_from(v).ok()).unwrap_or(0),
+        version_major,
+        version_minor,
         axes: Arc::new(model_axes),
         metrics: Arc::new(kinds.iter().map(|k| MetricDef::new(k)).collect()),
         stems: Arc::new(ufo::stem_defs(stems)),
@@ -1953,6 +1953,82 @@ mod tests {
         let font = read(&doc, &ufos).unwrap();
         assert_eq!(font.glyph("a").unwrap().unicodes, [0x61]);
         assert_eq!(write(&font).unwrap().ufos, ufos);
+    }
+
+    /// Edits the dictionary of a property list of one UFO.
+    fn edit_plist(ufos: &mut BTreeMap<String, Files>, ufo: &str, path: &str, edit: impl FnOnce(&mut Dict)) {
+        let files = ufos.get_mut(ufo).unwrap();
+        let mut d = match files.get(path).map(|b| xmlplist::parse(std::str::from_utf8(b).unwrap()).unwrap().root) {
+            Some(Value::Dict(d)) => d,
+            _ => Dict::new(),
+        };
+        edit(&mut d);
+        files.insert(path.into(), ufo::PlistStyle::fonttools().write(&Value::Dict(d)));
+    }
+
+    #[test]
+    fn a_glyph_only_another_source_has_leaves_the_default_sources_lists_alone() {
+        let list = |names: &[&str]| Value::Array(Array { items: names.iter().map(|n| Value::String((*n).into())).collect(), ..Default::default() });
+        let (doc, mut ufos) = two_masters();
+        // `z` is in the bold source alone, which has its own groups too.
+        ufos.get_mut("Duo-Light.ufo").unwrap().remove("glyphs/z.glif").unwrap();
+        edit_plist(&mut ufos, "Duo-Light.ufo", "glyphs/contents.plist", |d| ufo::patch(d, "z", None));
+        edit_plist(&mut ufos, "Duo-Light.ufo", "groups.plist", |d| d.insert("public.kern1.A", list(&["A", "B"])));
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "groups.plist", |d| {
+            d.insert("public.kern1.A", list(&["A"]));
+            d.insert("public.kern1.B", list(&["B"]));
+            d.insert("public.kern1.z", list(&["z"]));
+        });
+        edit_plist(&mut ufos, "Duo-Bold.ufo", "lib.plist", |d| {
+            let mut names = Dict::new();
+            names.insert("z", Value::String("zed".into()));
+            ufo::patch(d, "public.postscriptNames", Some(Value::Dict(names)));
+            ufo::patch(d, "public.skipExportGlyphs", Some(list(&["z"])));
+        });
+        let mut font = read(&doc, &ufos).unwrap();
+        let z = font.glyph("z").unwrap();
+        assert_eq!((z.export, z.info.production.as_deref(), z.kern_groups.right.as_deref()), (false, Some("zed"), Some("z")));
+        assert_eq!(write(&font).unwrap().ufos, ufos);
+
+        // An edit goes to the source that has the glyph.
+        {
+            let mut z = font.glyph_mut("z").unwrap();
+            z.export = true;
+            z.info.production = Some("zee".into());
+            z.kern_groups.right = Some("zz".into());
+        }
+        let out = write(&font).unwrap();
+        assert_eq!(out.ufos["Duo-Light.ufo"], ufos["Duo-Light.ufo"]);
+        let back = read(&out.document, &out.ufos).unwrap();
+        let z = back.glyph("z").unwrap();
+        assert_eq!((z.export, z.info.production.as_deref(), z.kern_groups.right.as_deref()), (true, Some("zee"), Some("zz")));
+    }
+
+    #[test]
+    fn a_new_master_gets_the_fonts_information() {
+        let (doc, mut ufos) = two_masters();
+        for ufo in ["Duo-Light.ufo", "Duo-Bold.ufo"] {
+            edit_plist(&mut ufos, ufo, "fontinfo.plist", |d| {
+                ufo::patch(d, "unitsPerEm", Some(Value::Number(glyphcraft_plist::Number::int(2048))));
+                ufo::patch(d, "openTypeNameDesigner", Some(Value::String("Someone".into())));
+            });
+            edit_plist(&mut ufos, ufo, "groups.plist", |d| {
+                d.insert("public.kern1.A", Value::Array(Array { items: vec![Value::String("A".into())], ..Default::default() }));
+            });
+        }
+        let mut font = read(&doc, &ufos).unwrap();
+        Arc::make_mut(&mut font.masters).push(Master { id: "mid".into(), name: "Mid".into(), location: vec![500.0], ..Default::default() });
+        for i in 0..font.glyphs.len() {
+            font.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("mid", 500.0));
+        }
+        let out = write(&font).unwrap();
+        let file = |path: &str| String::from_utf8(out.ufos["Duo-Mid.ufo"][path].clone()).unwrap();
+        let info = file("fontinfo.plist");
+        for value in ["<string>Duo</string>", "<integer>2048</integer>", "<string>Someone</string>", "<string>Mid</string>"] {
+            assert!(info.contains(value), "{value} in {info}");
+        }
+        assert!(file("groups.plist").contains("public.kern1.A"));
+        assert_eq!((&out.ufos["Duo-Light.ufo"], &out.ufos["Duo-Bold.ufo"]), (&ufos["Duo-Light.ufo"], &ufos["Duo-Bold.ufo"]));
     }
 
     #[test]

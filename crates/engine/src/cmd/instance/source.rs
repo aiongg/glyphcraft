@@ -604,8 +604,12 @@ fn finish(
     let master = masters.first_mut().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
     glyphcraft_model::strip_instance_info(&mut master.properties, &mut master.params, lone);
     // The instance lists only the layers its glyphs use, not the ones the default source lists
-    // without having them on disk.
+    // without having them on disk or without glyphs.
     master.extra.remove(glyphcraft_model::Family::Ufo, "missingLayers");
+    if let Some(PValue::Dict(mut contents)) = master.extra.remove(glyphcraft_model::Family::Ufo, "contents") {
+        contents.entries.retain(|(_, v)| v.as_dict().is_none_or(|d| !d.is_empty()));
+        master.extra.insert(glyphcraft_model::Family::Ufo, "contents", PValue::Dict(contents));
+    }
     if !lone {
         // Before the class is set from the location below.
         let class = ["weightClass", "openTypeOS2WeightClass"]
