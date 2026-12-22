@@ -369,3 +369,139 @@ fn component_depth_is_worked_out_once_per_glyph() {
     ]));
     assert_eq!(cycle.depths(), vec![0, 2 * MAX_COMPONENT_DEPTH, 2 * MAX_COMPONENT_DEPTH]);
 }
+
+/// Sets bits on the first point flag of a simple glyph without instructions.
+fn with_first_flag(mut bytes: Vec<u8>, bits: u8) -> Vec<u8> {
+    let contours = usize::from(u16_at(&bytes, 0).unwrap());
+    bytes[12 + 2 * contours] |= bits;
+    bytes
+}
+
+#[test]
+fn steps_past_16_bits_are_refused_instead_of_wrapping() {
+    // Every point is inside the 16-bit range; the first step is 50,000 units.
+    let far = vec![Pt { x: -25_000.0, y: 0.0, on: true }, Pt { x: 25_000.0, y: 0.0, on: true }, Pt { x: 0.0, y: 10.0, on: true }];
+    let Err(why) = encode_simple(&[far], &[]) else { panic!("the step was written") };
+    assert!(why.contains("50000 units apart"), "{why}");
+}
+
+#[test]
+fn rewritten_glyphs_keep_the_overlap_mark() {
+    let overlapping = with_first_flag(encode_simple(&[square(1.0, 0.0, 100.0), square(51.0, 50.0, 100.0)], &[]).unwrap(), OVERLAP_SIMPLE);
+    let plain = encode_simple(&[square(1.0, 0.0, 100.0)], &[]).unwrap();
+    let marked = Comp { flags: OVERLAP_COMPOUND, ..offset(2, 0.0, 0.0) };
+    let font = font_with(vec![
+        (".notdef", Vec::new()),
+        ("O", overlapping),
+        ("P", plain),
+        ("Q", composite(&[offset(1, 0.0, 0.0)], [0; 4])),
+        ("R", composite(&[marked, offset(2, 50.0, 0.0)], [0; 4])),
+        ("S", composite(&[offset(2, 0.0, 0.0)], [0; 4])),
+    ]);
+    let marks = |options: OutlineOptions| -> Vec<bool> {
+        let w = read_back(&repair(&font, &options).unwrap().font);
+        w.glyphs.iter().skip(1).map(|g| matches!(g.parsed, Parsed::Simple { overlap: true, .. })).collect()
+    };
+    let round = OutlineOptions { grid: 10.0, ..OutlineOptions::new(OutlineAction::Round) };
+    assert_eq!(marks(round), [true, false, false, false, false]);
+    let reverse = OutlineOptions { winding: Winding::Reverse, ..OutlineOptions::new(OutlineAction::CorrectDirection) };
+    assert_eq!(marks(reverse), [true, false, false, false, false]);
+    assert_eq!(marks(OutlineOptions::new(OutlineAction::Decompose)), [true, false, true, true, false]);
+    let merged = OutlineOptions { glyphs: vec!["O".into()], ..OutlineOptions::new(OutlineAction::RemoveOverlaps) };
+    assert_eq!(marks(merged), [false; 5], "a merged glyph has no overlaps left");
+}
+
+#[test]
+fn flattening_keeps_only_metrics_both_levels_hand_up() {
+    let base = encode_simple(&[square(0.0, 0.0, 100.0)], &[]).unwrap();
+    let own = |gid: u16, flags: u16| Comp { flags, ..offset(gid, 0.0, 0.0) };
+    let font = font_with(vec![
+        (".notdef", Vec::new()),
+        ("base", base),
+        ("mid", composite(&[own(1, OVERLAP_COMPOUND)], [0; 4])),
+        ("midOwn", composite(&[own(1, USE_MY_METRICS)], [0; 4])),
+        // `mid` has its own advance: its metrics are not those of `base`.
+        ("top", composite(&[own(2, USE_MY_METRICS)], [0; 4])),
+        ("topOwn", composite(&[own(3, USE_MY_METRICS)], [0; 4])),
+    ]);
+    let options = OutlineOptions { nested_only: true, ..OutlineOptions::new(OutlineAction::Decompose) };
+    let w = read_back(&repair(&font, &options).unwrap().font);
+    let flags = |gid: usize| match &w.glyphs[gid].parsed {
+        Parsed::Composite { comps, .. } => (comps[0].gid, comps[0].flags & (USE_MY_METRICS | OVERLAP_COMPOUND)),
+        other => panic!("glyph {gid} is not a composite: {other:?}"),
+    };
+    assert_eq!(flags(4), (1, OVERLAP_COMPOUND));
+    assert_eq!(flags(5), (1, USE_MY_METRICS));
+}
+
+#[test]
+fn cubic_glyphs_are_refused_not_read_as_quadratic() {
+    // An off-curve pair of a cubic curve: the first point flag is on the curve, so mark both
+    // off-curve flags. The deltas differ, so no flag repeats.
+    let glyph = vec![
+        Pt { x: 0.0, y: 0.0, on: true },
+        Pt { x: 10.0, y: 300.0, on: false },
+        Pt { x: 400.0, y: 310.0, on: false },
+        Pt { x: 410.0, y: 0.0, on: true },
+    ];
+    let mut bytes = encode_simple(&[glyph], &[]).unwrap();
+    for flag in &mut bytes[15..17] {
+        *flag |= CUBIC_POINT;
+    }
+    let font = font_with(vec![(".notdef", Vec::new()), ("c", bytes), ("d", composite(&[offset(1, 0.0, 0.0)], [0; 4]))]);
+    for action in
+        [OutlineAction::RemoveOverlaps, OutlineAction::CorrectDirection, OutlineAction::AddExtremes, OutlineAction::Round, OutlineAction::Decompose]
+    {
+        let Err(e) = repair(&font, &OutlineOptions { grid: 7.0, ..OutlineOptions::new(action) }) else { panic!("{action:?} changed a cubic glyph") };
+        assert!(e.to_string().contains("cubic"), "{action:?}: {e}");
+    }
+}
+
+#[test]
+fn a_changed_advance_past_the_shared_ones_is_written() {
+    // Three glyphs share the last stored advance, 603; only the middle one is rounded.
+    let mut font = oracle_font();
+    let count = 7u16;
+    let mut hmtx = Vec::new();
+    for v in [600u16, 0, 600, 0, 600, 0, 603, 0] {
+        hmtx.extend_from_slice(&v.to_be_bytes());
+    }
+    hmtx.extend_from_slice(&[0; 6]);
+    font.insert(*b"hmtx", hmtx);
+    let mut hhea = font.get(*b"hhea").unwrap().to_vec();
+    hhea[34..36].copy_from_slice(&4u16.to_be_bytes());
+    font.insert(*b"hhea", hhea);
+    let options = OutlineOptions { grid: 10.0, glyphs: vec!["E".into()], ..OutlineOptions::new(OutlineAction::Round) };
+    let report = repair_report(&font, &options).unwrap();
+    let w = read_back(&report.result.font);
+    let advances: Vec<u16> = w.metrics.iter().map(|m| m.0).collect();
+    assert_eq!(advances, [600, 600, 600, 603, 603, 600, 603]);
+    let hmtx = report.result.font.get(*b"hmtx").unwrap();
+    assert_eq!(hmtx.len(), usize::from(count) * 4, "no bytes of the old table are left behind it");
+}
+
+#[test]
+fn the_top_side_bearing_follows_the_bounds() {
+    let arch = vec![Pt { x: 0.0, y: 0.0, on: true }, Pt { x: 100.0, y: 200.0, on: false }, Pt { x: 200.0, y: 0.0, on: true }];
+    let mut font = font_with(vec![(".notdef", Vec::new()), ("arch", encode_simple(&[arch], &[]).unwrap())]);
+    let mut vhea = vec![0u8; 36];
+    vhea[34..36].copy_from_slice(&1u16.to_be_bytes());
+    font.insert(*b"vhea", vhea);
+    // One long metric, then the second glyph's top side bearing, 680: its origin is at 880.
+    font.insert(*b"vmtx", [1000u16, 0, 680].iter().flat_map(|v| v.to_be_bytes()).collect());
+    let out = repair(&font, &OutlineOptions::new(OutlineAction::AddExtremes)).unwrap().font;
+    let vmtx = out.get(*b"vmtx").unwrap();
+    assert_eq!((u16_at(vmtx, 0), i16_at(vmtx, 2), i16_at(vmtx, 4)), (Some(1000), Some(0), Some(780)));
+}
+
+#[test]
+fn a_font_of_dense_glyphs_cannot_fill_memory() {
+    // One glyph of 65,535 points takes a few hundred bytes.
+    let point = Pt { x: 0.0, y: 0.0, on: true };
+    let dense = encode_simple(&[vec![point; MAX_GLYPH_POINTS]], &[]).unwrap();
+    assert!(dense.len() < 1_000);
+    let names: Vec<String> = (0..20).map(|i| format!("g{i}")).collect();
+    let glyphs: Vec<(&str, Vec<u8>)> = names.iter().map(|n| (n.as_str(), dense.clone())).collect();
+    let result = repair(&font_with(glyphs), &OutlineOptions { glyphs: vec!["g1".into()], ..OutlineOptions::new(OutlineAction::Round) });
+    assert_eq!(result, Err(TablesError::TooLarge { what: "the number of points in the font's glyphs", limit: MAX_FONT_POINTS }));
+}
