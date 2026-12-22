@@ -15,7 +15,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::lift::{Kind, Tok, anonymous_block, next_token, word};
-use crate::resolve::{Loaded, View, check_nesting, include_statements, parent, resolve};
+use crate::resolve::{Loaded, View, byte_order_mark, check_nesting, include_statements, parent, resolve};
 use crate::{Diagnostic, GlyphOrder, Limits, Severity};
 
 /// The files of one compile with the code put in place.
@@ -124,11 +124,12 @@ impl Splicer<'_> {
     fn file(&mut self, path: &str, blocks: &mut Vec<bool>, depth: usize, out: &mut Output) -> Result<(), Diagnostic> {
         let Some(text) = self.files.get(path).cloned() else { return Ok(()) };
         let bytes = text.as_bytes();
-        // What of the text is in `out`, and the first token of the statement being read.
-        let mut copied = 0usize;
+        let mut pos = byte_order_mark(&text);
+        // What of the text is in `out`, and the first token of the statement being read. The mark of
+        // a file put into another is left out: one is only skipped at the start of a file.
+        let mut copied = if depth > 1 { pos } else { 0 };
         let mut first: Option<Tok> = None;
         let mut brackets = 0usize;
-        let mut pos = 0usize;
         while let Some(tok) = next_token(bytes, pos) {
             pos = tok.end.max(pos + 1);
             match tok.kind {
@@ -202,6 +203,14 @@ impl Splicer<'_> {
         let bytes = text.as_bytes();
         let following = |at: usize| next_token(bytes, at).filter(|t| t.kind == Kind::Word);
         let whole = word(text, tok);
+        // Outside brackets there are no ranges: the hyphen of `pos \1 \2 -20;` is a minus sign.
+        if !in_class {
+            let (first, end) = match whole.split_once('-') {
+                Some((a, b)) if !b.starts_with('\\') => (a, tok.start.saturating_add(a.len())),
+                _ => (whole, tok.end),
+            };
+            return Ok((end, cid_number(first).and_then(|cid| self.order.cid_name(cid)).map(written)));
+        }
         // `\1`, `\1-\3`, `\1- \3`, `\1 -\3` and `\1 - \3`.
         let (first, last, end) = match whole.split_once('-') {
             Some((a, "")) => match following(tok.end) {
@@ -222,7 +231,7 @@ impl Splicer<'_> {
         let Some(last) = last else {
             return Ok((end, self.order.cid_name(first).map(written)));
         };
-        let Some(last) = cid_number(last).filter(|last| in_class && *last > first) else { return Ok((end, None)) };
+        let Some(last) = cid_number(last).filter(|last| *last > first) else { return Ok((end, None)) };
         let mut names = String::new();
         let mut found = 0usize;
         for name in self.order.cid_names(first..=last) {
