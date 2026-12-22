@@ -40,6 +40,10 @@ Other clients take the same command in their configuration:
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
 | `list_events` | `{since?, kinds?, document?, limit?}` | `{events, last, dropped, more}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests; only the `kinds` named, only events about the `document` with that id, at most `limit` (1 to 1,000; `more: true` says the page was cut and `last` is its last event). Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
 | `run_queries` | `{queries: [{command, params?}]}` | up to 64 read-only queries from one state, in order: `{revision, document, results: [{ok: true, result} \| {ok: false, error}]}`, where `document` is the active document's index and `revision` its revision. A failing query, one the server's restrictions refuse, or a command that changes something fails in its own result; the others still run |
+| `interaction_begin` | `{label}` | headless only: starts a live preview on the active document, as a dialog or a drag does; `label` names the undo step. Every interaction tool's reply holds `running`, `label`, and the active document's index and `revision` |
+| `interaction_preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction_begin`, replacing the previous preview, with no undo step: `{result}`. The restrictions check the command as for `run_command` |
+| `interaction_commit` | `{}` | keeps the last preview as one undo step: `{changed}` |
+| `interaction_cancel` | `{}` | puts the font back as it was at `interaction_begin`. A read-only server neither lists nor runs the interaction tools; attached to the app they answer that the window drives its own previews (`docs/control-protocol.md`, Live previews without a window) |
 
 ### Task tools
 
