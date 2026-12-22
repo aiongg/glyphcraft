@@ -146,6 +146,9 @@ add formats (`open.compiledFormats`).
 - GlyphCraft: edits run in a view-only document and only Save is refused; the title and a bar over the
   document say so, and the bar counts the warnings of the open (`file.openReport` lists them). A font
   collection of several fonts asks which to open; each opens as its own document.
+- Without a window, `file.questions` gives what a person is asked before Open, Save, Save As and
+  Export UFO, with the params each answer runs; `document.openReport` gives what a document opened
+  with; `file.changedOnDisk` lists documents whose files changed.
 - Glyph order is stored as a `glyphOrder` custom parameter on the font
   (`open.recordsGlyphOrder`).
 - Glyph names are converted to the built-in scheme unless the setting Keep Glyph Names from

@@ -774,6 +774,48 @@ ref = "GlyphCraft addition"
 status = "docs"
 
 [[command]]
+id = "file.questions"
+label = "Questions Before a File Command"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object}"
+area = "import-export"
+milestone = "M1"
+summary = "What a person is asked before the command runs: a file changed on disk, data the format leaves out, or which members of a font collection to open; each answer with the params to run."
+ref = "GlyphCraft design"
+status = "docs"
+guesses = [
+  "Each question's answers add to the params given, and the host asks again until no question is left; a Save of a changed file that also loses data is asked both.",
+]
+
+[[command]]
+id = "document.openReport"
+label = "Document Open Warnings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{document?: number}"
+area = "import-export"
+milestone = "M1"
+summary = "The warnings a document opened with, whether it is view-only, and whether a save has made the warnings obsolete."
+ref = "GlyphCraft design"
+status = "docs"
+
+[[command]]
+id = "file.changedOnDisk"
+label = "Files Changed on Disk"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "import-export"
+milestone = "M13"
+summary = "The open documents whose files changed since they were last read or written, by their stamps alone."
+ref = "GlyphCraft design"
+status = "docs"
+
+[[command]]
 id = "file.openFolder"
 label = "Open Folder…"
 menu = ["File"]
@@ -814,7 +856,7 @@ milestone = "M1"
 summary = "Opening a compiled font is a reconstruction, not a faithful load: some hinting data and some OpenType tables are dropped, so re-exporting never reproduces the original binary. Sources are the preferred starting point."
 ref = "Import & Export › Opening Font Files"
 status = "handbook"
-notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender). Colour bitmaps of sbix open as iColor layers (color.open.compiledColorTables). MATH comes back as source data: constants (and MinConnectorOverlap) in the default master's user data under com.nagwa.MATHPlugin.constants, extended shapes and size variants and assemblies in glyph user data (com.nagwa.MATHPlugin.extendedShape, .variants), italic correction, top accent and math kerning as the math.ic, math.ta and math.tr1/tl1/br1/bl1… anchors, so the export writes the same table; the advances of variants and parts are measured from the glyphs again, and device or variation tables are not read (a variable font's MATH keeps its default values, with a warning). meta comes back as the meta Table parameter (dlng and slng as text, other tags as hexadecimal text, which the export leaves out with a warning). CFF FamilyBlues and FamilyOtherBlues come back as the Family Alignment Zones parameter."
+notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the document keeps them (document.openReport, which also says whether it is view-only and whether a save has made them obsolete), the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender). Colour bitmaps of sbix open as iColor layers (color.open.compiledColorTables). MATH comes back as source data: constants (and MinConnectorOverlap) in the default master's user data under com.nagwa.MATHPlugin.constants, extended shapes and size variants and assemblies in glyph user data (com.nagwa.MATHPlugin.extendedShape, .variants), italic correction, top accent and math kerning as the math.ic, math.ta and math.tr1/tl1/br1/bl1… anchors, so the export writes the same table; the advances of variants and parts are measured from the glyphs again, and device or variation tables are not read (a variable font's MATH keeps its default values, with a warning). meta comes back as the meta Table parameter (dlng and slng as text, other tags as hexadecimal text, which the export leaves out with a warning). CFF FamilyBlues and FamilyOtherBlues come back as the Family Alignment Zones parameter."
 guesses = ["An opened MATH table puts an italic correction, top accent and kerning anchors at the glyph's top (the table has no height for them; the last kern value of a corner has none either), keeps zero constants out of the constants dictionary, and gives an assembly's italic correction to the anchor of its last part, where the compiler reads it.", "An opened meta table stores the data of tags other than dlng and slng as lowercase hexadecimal text in the meta Table parameter. Mark, mark-to-mark, mark-to-ligature and cursive attachment come back as anchors (`open.reconstructsFeatures`)."]
 
 [[behavior]]

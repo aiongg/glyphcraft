@@ -16,7 +16,7 @@
 //! `force: true`: saving would overwrite what the other program wrote.
 //!
 //! Watching ([`changed_on_disk`]) compares stamps only (file count, sizes, newest modification
-//! time) and reads no file. The shell calls it when its window regains focus.
+//! time) and reads no file. The shell calls it when its window regains focus; `file.changedOnDisk` answers with it.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};

@@ -8,6 +8,9 @@ file.close
 file.openRecent
 file.recentDocuments
 file.lossReport
+file.questions
+document.openReport
+file.changedOnDisk
 file.exportStatic
 file.exportAll
 file.exportCheck
