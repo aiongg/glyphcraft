@@ -196,7 +196,7 @@ fn an_encoded_substitute_glyph_stays_a_glyph_and_its_record_stays_code() {
     d.font.glyph_mut("a.BRACKET.varAlt01").unwrap().unicodes = vec![0xE000];
     let mut alternates = plan(&font, &d);
     assert!(alternates.is_empty(), "{alternates:?}");
-    crate::fea::import(&font, &mut d, &mut alternates);
+    crate::fea::import(&font, &mut d, &mut alternates, &mut Default::default());
     apply(alternates, &mut d);
     for name in ["a.BRACKET.varAlt01", "d.BRACKET.varAlt01"] {
         assert!(d.font.glyph(name).is_some(), "{name} stays");

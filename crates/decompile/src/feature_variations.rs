@@ -381,8 +381,9 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
     }
 }
 
-/// Drops `gone` from the kerning and from the glyph order recorded at open time.
-fn forget_glyphs(font: &mut Font, gone: &HashSet<&str>) {
+/// Drops `gone`, glyphs already taken out of the document, from the kerning and from the glyph
+/// order recorded at open time.
+pub(crate) fn forget_glyphs(font: &mut Font, gone: &HashSet<&str>) {
     if !font.kerning.is_empty() {
         let kerning = Arc::make_mut(&mut font.kerning);
         for table in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical] {
