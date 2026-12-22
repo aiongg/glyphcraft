@@ -492,3 +492,33 @@ fn two_axes_with_one_tag_are_edited_by_index_and_a_shared_tag_is_refused() {
     let out = run(&mut s, "font.instance.placement", json!({}));
     assert_eq!(out["instances"][0]["outside"], json!(["wght", "wght"]), "{out}");
 }
+
+/// Cross-axis mappings name axes by tag: they follow a new tag, and lose a removed axis.
+#[test]
+fn cross_axis_mappings_follow_a_new_tag_and_lose_a_removed_axis() {
+    use glyphcraft_engine::cmd::cross_axis::mappings;
+    let mut s = two_axes();
+    run(
+        &mut s,
+        "font.setCrossAxisMappings",
+        json!({"mappings": [
+            {"input": {"wght": 700, "wdth": 75}, "output": {"wght": 650}, "description": "both"},
+            {"input": {"wght": 550}, "output": {"wdth": 90}},
+        ]}),
+    );
+    run(&mut s, "font.axes.set", json!({"axis": "wdth", "tag": "WIDE"}));
+    assert_eq!(
+        mappings(font(&s)).to_json()["mappings"],
+        json!([
+            {"description": "both", "input": {"wght": 700.0, "WIDE": 75.0}, "output": {"wght": 650.0}},
+            {"input": {"wght": 550.0}, "output": {"WIDE": 90.0}},
+        ])
+    );
+    run(&mut s, "font.axes.remove", json!({"axis": "WIDE"}));
+    // An axis that takes the tag later does not bring the old entries back.
+    run(&mut s, "font.axes.add", json!({"name": "Wide", "tag": "WIDE"}));
+    let left = json!([{"description": "both", "input": {"wght": 700.0}, "output": {"wght": 650.0}}]);
+    assert_eq!(mappings(font(&s)).to_json()["mappings"], left);
+    run(&mut s, "font.axes.remove", json!({"axis": "wght"}));
+    assert!(font(&s).info.user_data.get(glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS).is_none(), "no mapping is left");
+}
