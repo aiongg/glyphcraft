@@ -42,13 +42,9 @@ fn master_place(m: &Master) -> Location {
     Location { master: Some(m.id.clone()), ..Location::default() }
 }
 
-/// The default master: the one a designspace names, else the origin master.
+/// The default master: that of the designspace the font is or would be.
 fn find_default_master(font: &Font) -> Option<&Master> {
-    font.extra
-        .get(Family::Designspace, "defaultSource")
-        .and_then(Value::as_str)
-        .and_then(|id| font.masters.iter().find(|m| m.id == id))
-        .or_else(|| axes::origin(font))
+    axes::default_source(font)
 }
 
 /// `check.sources.designspaceLoads`: the document parses, lists sources, and each opens.

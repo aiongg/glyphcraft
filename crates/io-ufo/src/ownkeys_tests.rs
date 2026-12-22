@@ -332,16 +332,149 @@ fn the_older_origin_parameter_follows_the_default_source_of_an_edited_designspac
     assert_eq!((older(&back).as_deref(), back.masters[0].name.as_str()), (Some("Book"), "Book"));
 }
 
-/// Set in an opened designspace, whose default source stays, the parameter keeps the master it names.
+/// What happens to a designspace: the user edits the open font, saves it or opens the files; another
+/// tool edits the files.
+#[derive(Clone, Copy, Debug)]
+enum Step {
+    Set(&'static str, &'static str),
+    Clear(&'static str),
+    Save,
+    Open,
+    /// Another tool puts the axis's default at this value.
+    ToolDefault(&'static str),
+    /// Another tool adds a source, Medium at 550, with none of our keys.
+    ToolAdds,
+    /// Another tool takes out the source with this name.
+    ToolRemoves(&'static str),
+}
+
+/// The place in `document` of the value of the only axis's `default`.
+fn default_at(document: &str) -> std::ops::Range<usize> {
+    let start = document.find(" default=\"").unwrap() + " default=\"".len();
+    start..start + document[start..].find('"').unwrap()
+}
+
+/// The names of the UFOs with an entry of the font's own data.
+fn holders(ufos: &BTreeMap<String, Files>) -> Vec<String> {
+    let holds = |f: &Files| f.contains_key("lib.plist") && FONT_KEYS.iter().any(|k| s(f, "lib.plist").contains(&format!("<key>{k}</key>")));
+    ufos.iter().filter(|(_, f)| holds(f)).map(|(name, _)| name.clone()).collect()
+}
+
+/// [`with_older_origin_at`] without that parameter, with font data only our own keys hold.
+fn with_font_data() -> Font {
+    let mut f = with_older_origin_at("Regular");
+    let info = Arc::make_mut(&mut f.info);
+    info.params.0 = vec![param("Filter", "\"RemoveOverlap\"")];
+    info.settings.grid_length = Some(4.0);
+    info.date = Some("2026-10-08 12:00:00 +0200".into());
+    let own = PropertyValue::Localized(vec![Localized { language: "XYZ".into(), value: "no id".into(), extra: Default::default() }]);
+    info.properties.0.push(Property { key: "ownNames".into(), value: own, extra: Default::default() });
+    f
+}
+
+/// The origin parameter the user set last, or the default source another tool chose since, is what
+/// the saved file says and what the next opening shows; the font's data is found in whichever
+/// source holds it, and a save leaves it in the default source alone.
 #[test]
-fn the_older_origin_parameter_may_name_another_master_than_the_default_source() {
-    const OLDER: &str = glyphcraft_model::axes::ORIGIN_BY_NAME;
-    let out = designspace::write(&with_older_origin_at("Regular")).unwrap();
-    let mut font = designspace::read(&out.document, &out.ufos).unwrap();
-    Arc::make_mut(&mut font.info).params.set(OLDER, text("Dark"));
-    let out = designspace::write(&font).unwrap();
-    let back = designspace::read(&out.document, &out.ufos).unwrap();
-    assert_eq!(back.info.params.get(OLDER).and_then(Value::as_str), Some("Dark"));
+fn the_default_source_and_the_font_data_survive_edits_here_and_in_other_tools() {
+    use Step::*;
+    const OLDER: &str = ORIGIN_BY_NAME;
+    // The name, the steps before the last save and opening, and then the origin parameter, the older
+    // one and the axis's default. Regular (m01) is at 400, Dark (m02) at 700; the names give Regular.
+    type Case = (&'static str, &'static [Step], Option<&'static str>, Option<&'static str>, &'static str);
+    let cases: [Case; 17] = [
+        ("nothing set", &[], None, None, "400"),
+        ("new, set", &[Set(ORIGIN, "m02")], Some("m02"), None, "700"),
+        ("new, set to what the names give", &[Set(ORIGIN, "m01")], Some("m01"), None, "400"),
+        ("new, set by name", &[Set(ORIGIN, "Dark")], Some("Dark"), None, "700"),
+        ("new, set to no master", &[Set(ORIGIN, "gone")], Some("gone"), None, "400"),
+        ("opened, set", &[Save, Open, Set(ORIGIN, "m02")], Some("m02"), None, "700"),
+        ("opened, changed", &[Set(ORIGIN, "m02"), Save, Open, Set(ORIGIN, "m01")], Some("m01"), None, "400"),
+        ("opened, cleared", &[Set(ORIGIN, "m02"), Save, Open, Clear(ORIGIN)], None, None, "400"),
+        ("changed after a save", &[Save, Open, Set(ORIGIN, "m02"), Save, Set(ORIGIN, "m01")], Some("m01"), None, "400"),
+        ("opened, older one set", &[Save, Open, Set(OLDER, "Dark")], None, Some("Dark"), "700"),
+        ("opened, older one cleared", &[Set(OLDER, "Dark"), Save, Open, Clear(OLDER)], None, None, "400"),
+        ("moved by a tool", &[Save, ToolDefault("700"), Open], Some("m02"), None, "700"),
+        ("set, moved by a tool", &[Set(ORIGIN, "m02"), Save, ToolDefault("400"), Open], Some("m01"), None, "400"),
+        ("moved by a tool, set", &[Save, ToolDefault("700"), Open, Set(ORIGIN, "m01")], Some("m01"), None, "400"),
+        ("moved to an added source", &[Save, ToolAdds, ToolDefault("550"), Open], Some("m03"), None, "550"),
+        ("source removed", &[Set(ORIGIN, "m01"), Save, ToolRemoves("m02"), Open], Some("m01"), None, "400"),
+        (
+            "moved, added, saved, the first holder removed",
+            &[Set(ORIGIN, "m02"), Save, ToolDefault("400"), ToolAdds, Open, Save, ToolRemoves("m02"), Open],
+            Some("m01"),
+            None,
+            "400",
+        ),
+    ];
+    let data = |f: &Font| {
+        let filter = f.info.params.get("Filter").and_then(Value::as_str).map(str::to_string);
+        (filter, f.info.settings.grid_length, f.info.date.clone(), f.info.properties.clone())
+    };
+    let set = |f: &Font, name: &str| f.info.params.get(name).and_then(Value::as_str).map(str::to_string);
+    for (name, steps, origin, older, default) in cases {
+        let mut font = with_font_data();
+        let want = data(&font);
+        let (mut document, mut ufos) = (String::new(), BTreeMap::new());
+        for step in steps.iter().copied().chain([Save, Open]) {
+            match step {
+                Set(p, v) => Arc::make_mut(&mut font.info).params.set(p, text(v)),
+                Clear(p) => assert_eq!(Arc::make_mut(&mut font.info).params.remove(p), 1, "{name}"),
+                Save => {
+                    let out = designspace::write(&font).unwrap();
+                    (document, ufos) = (out.document, out.ufos);
+                    let style = match &document[default_at(&document)] {
+                        "400" => "Regular",
+                        "550" => "Medium",
+                        "700" => "Dark",
+                        other => panic!("{name}: the default {other}"),
+                    };
+                    assert_eq!(holders(&ufos), [back_file(&ufos, style)], "{name}: one copy, in the default source");
+                }
+                Open => font = designspace::read(&document, &ufos).unwrap(),
+                ToolDefault(v) => document.replace_range(default_at(&document), v),
+                ToolAdds => {
+                    let mut medium = Font::new("Duo");
+                    Arc::make_mut(&mut medium.masters)[0].name = "Medium".into();
+                    ufos.insert("Medium.ufo".into(), ufo::write(&medium).unwrap());
+                    let source = "<source filename=\"Medium.ufo\" name=\"m03\" stylename=\"Medium\"><location>\
+                                  <dimension name=\"Weight\" xvalue=\"550\"/></location></source></sources>";
+                    document = document.replacen("</sources>", source, 1);
+                }
+                ToolRemoves(id) => {
+                    let at = document.find(&format!(" name=\"{id}\"")).unwrap();
+                    let (start, end) = (document[..at].rfind("<source ").unwrap(), at + document[at..].find("</source>").unwrap());
+                    document.replace_range(start..end + "</source>".len(), "");
+                }
+            }
+        }
+        assert_eq!((set(&font, ORIGIN).as_deref(), set(&font, OLDER).as_deref()), (origin, older), "{name}");
+        assert_eq!(&document[default_at(&document)], default, "{name}: {document}");
+        assert_eq!(data(&font), want, "{name}");
+        let losses = designspace::info_losses(&font);
+        assert!(!losses.iter().any(|l| l.contains("Font Origin")), "{name}: {losses:?}");
+        let again = designspace::write(&font).unwrap();
+        assert_eq!((again.document, again.ufos), (document, ufos), "{name}: saved again unedited, it is the same");
+    }
+}
+
+/// Sources that each hold font data, as UFOs exported one by one do: the default source's is the
+/// font's, and what the others say otherwise is reported.
+#[test]
+fn of_several_copies_of_the_font_data_the_default_sources_is_used() {
+    let out = designspace::write(&with_font_data()).unwrap();
+    let (regular, dark) = (back_file(&out.ufos, "Regular"), back_file(&out.ufos, "Dark"));
+    for (grid, warned) in [("4", false), ("9", true)] {
+        let mut ufos = out.ufos.clone();
+        let from = "<key>gridLength</key>\n      <integer>4</integer>";
+        let copy = replaced(&ufos[&regular], "lib.plist", from, &from.replace('4', grid));
+        ufos.get_mut(&dark).unwrap().insert("lib.plist".into(), copy["lib.plist"].clone());
+        assert_eq!(holders(&ufos).len(), 2);
+        let (font, warnings) = designspace::read_reporting(&out.document, &ufos).unwrap();
+        assert_eq!(font.info.settings.grid_length, Some(4.0));
+        assert_eq!(warnings.iter().any(|w| w.contains("`Dark`")), warned, "{warnings:?}");
+        assert_eq!(holders(&designspace::write(&font).unwrap().ufos), [regular.clone()]);
+    }
 }
 
 #[test]
