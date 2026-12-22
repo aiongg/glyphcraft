@@ -433,6 +433,7 @@ mod tests {
                 "run_command",
                 "inspect_document",
                 "list_events",
+                "run_queries",
                 "open_font",
                 "draw_path",
                 "set_metrics",
@@ -448,7 +449,7 @@ mod tests {
 
         let (mut s, _) = attached(Policy::unrestricted(), None);
         let all = names(&mut s);
-        assert_eq!(all.len(), 4 + crate::tasks::NAMES.len() + TOOLS.len());
+        assert_eq!(all.len(), 5 + crate::tasks::NAMES.len() + TOOLS.len());
         assert!(
             ["screenshot", "render", "elements", "pointer", "click", "set", "key", "text", "menu", "dialog_confirm"]
                 .iter()

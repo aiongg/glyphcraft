@@ -84,15 +84,21 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 ```
 
 `glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
-It answers `engine.execute`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
+It answers `engine.execute`, `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
 `events.subscribe`, `events.unsubscribe` ([pushed events](#pushed-events)), `control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
 it. `--read-only`, `--allow`, `--deny` and the two root flags are those of
-[`mcp`](mcp.md#permissions) and apply to `engine.execute` and `engine.commands`. Requests run one at a time;
+[`mcp`](mcp.md#permissions) and apply to `engine.execute`, `engine.queries` and `engine.commands`. Requests run one at a time;
 `control.cancel` on another connection stops a running command, as for the window. There is no
 authentication. Code: `crates/mcp/src/control.rs`.
+
+`engine.queries {queries: [{command, params?}]}` runs up to 64 read-only queries in one request, from one state, so
+a panel reads everything it shows in one round trip: `{revision, document, results: [{ok: true, result} | {ok:
+false, error}]}`, one result per query in order; `document` is the active document's index and `revision` its
+revision. A command that changes something, an unknown id or a query the restrictions refuse fails in its own
+result and the others still run. MCP's `run_queries` tool takes the same.
 
 ## Methods today
 
