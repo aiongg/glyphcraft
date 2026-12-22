@@ -377,6 +377,60 @@ fn a_both_referenced_guide_is_where_its_number_says() {
     }
 }
 
+/// `dimensions.fieldsFollowScript`: a glyph that stores no script gets the fields of the script the glyph data gives.
+#[test]
+fn dimension_fields_follow_the_glyph_datas_script() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "beh-ar"}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "alpha"}));
+    run(&mut s, "dimensions.setValue", json!({"key": "nV", "value": 90}));
+    run(&mut s, "dimensions.setValue", json!({"key": "arBar", "value": 50}));
+    s.edit("no stored script", |font| {
+        for name in ["A", "B", "beh-ar", "alpha"] {
+            font.glyph_mut(name)?.info.script = None;
+        }
+        font.glyph_mut("B")?.info.script = Some("arabic".into());
+        Ok(())
+    })
+    .unwrap();
+    for (glyph, script, field, values) in [
+        ("A", "latin", Some("nV"), json!({"nV": 90.0})),
+        ("beh-ar", "arabic", Some("arBar"), json!({"arBar": 50.0})),
+        // The stored script wins over the glyph data's.
+        ("B", "arabic", Some("arBar"), json!({"arBar": 50.0})),
+        // A script without known fields gets every value.
+        ("alpha", "greek", None, json!({"nV": 90.0, "arBar": 50.0})),
+    ] {
+        let r = run(&mut s, "dimensions.getValues", json!({"glyph": glyph}));
+        assert_eq!((&r["script"], &r["values"]), (&json!(script), &values), "{glyph}");
+        assert_eq!(r["fields"].as_array().is_some_and(|f| f.iter().any(|k| k.as_str() == field)), field.is_some(), "{glyph}: {r}");
+    }
+}
+
+/// `shoulderHeight` and `smallCapHeight` take the x-height's place, overshoot included, in the glyphs they are for.
+#[test]
+fn shoulder_and_small_cap_heights_replace_the_x_height() {
+    let mut s = Session::with_document();
+    for name in ["beh-ar", "a.sc"] {
+        run(&mut s, "glyph.newGlyph", json!({"name": name}));
+    }
+    s.edit("setup", |font| {
+        let m = Arc::make_mut(&mut font.masters).first_mut().unwrap();
+        m.params.set("shoulderHeight", PValue::String("620".into()));
+        m.params.set("smallCapHeight", PValue::String("540".into()));
+        Ok(())
+    })
+    .unwrap();
+    for (glyph, kind, y, source) in
+        [("beh-ar", "shoulder height", 620.0, "parameter"), ("a.sc", metric::X_HEIGHT, 540.0, "parameter"), ("a", metric::X_HEIGHT, 500.0, "master")]
+    {
+        let r = run(&mut s, "guide.displayLines", json!({"glyph": glyph}));
+        let lines: Vec<&Value> =
+            r["metrics"].as_array().unwrap().iter().filter(|m| m["kind"] == metric::X_HEIGHT || m["kind"] == "shoulder height").collect();
+        assert_eq!(lines, [&json!({"kind": kind, "y": y, "overshoot": 16.0, "source": source})], "{glyph}");
+    }
+}
+
 #[test]
 fn dimensions_are_noted_per_master() {
     let mut s = Session::with_document();

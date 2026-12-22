@@ -438,6 +438,9 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
             match mi.and_then(|mi| g.layers.get(mi).cloned()) {
                 Some(old) => {
                     restored.info.name = old.info.name.clone();
+                    // The layer's role (a smart glyph's poles, colour settings) belongs to the master layer; a backup
+                    // has none.
+                    restored.info.attrs = old.info.attrs.clone();
                     restored.info.visible = old.info.visible;
                     let mut kept = old;
                     kept.id = backup.clone();
