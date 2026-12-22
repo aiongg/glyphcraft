@@ -656,6 +656,41 @@ fn zone(name: String, m: &Measured) -> TtZone {
     TtZone { name, position: flat, size: if size == 0.0 { one } else { size }, ..TtZone::default() }
 }
 
+/// The letters the Latin zones are measured on ([`measured_zones`]): the name of the zone, its
+/// side and the letters that end there. The x-height and cap-height letters are those the
+/// ttfautohint manual lists.
+const LATIN_ZONES: [(&str, bool, &[char]); 5] = [
+    ("baseline", false, &['H', 'E', 'Z', 'O', 'C', 'S', 'x', 'z', 'o', 'e', 's', 'c', 'n', 'r']),
+    ("xHeight", true, &['u', 'v', 'x', 'z', 'o', 'e', 's', 'c']),
+    ("capHeight", true, &['T', 'H', 'E', 'Z', 'O', 'C', 'Q', 'S']),
+    ("ascender", true, &['b', 'd', 'f', 'h', 'k', 'l']),
+    ("descender", false, &['g', 'j', 'p', 'q', 'y']),
+];
+
+/// The TT zones of a font that states none, such as a compiled one: the baseline, x-height, cap
+/// height, ascender and descender of its Latin letters on `master`, each from the median flat edge
+/// to the median round edge of the largest cluster of its letters. A zone without a drawn letter
+/// is left out, and so is one whose edges lie in an earlier zone of its side (ascenders as tall as
+/// the capitals). [`crate::prepare_settings`] adds the zones of the other scripts.
+pub fn measured_zones(font: &Font, master: &str) -> Vec<TtZone> {
+    let mut out: Vec<TtZone> = Vec::new();
+    for (name, top, list) in LATIN_ZONES {
+        let names: Vec<&String> = list
+            .iter()
+            .filter_map(|c| font.glyphs.iter().find(|g| g.unicodes.contains(&u32::from(*c))))
+            .filter(|g| g.layer(master).is_some_and(|l| !l.shapes.is_empty()))
+            .map(|g| &g.name)
+            .collect();
+        let Some(largest) = clusters(font, master, &names, top).into_iter().max_by_key(|c| c.letters.len()) else { continue };
+        let Some(at) = edges(font, master, &largest.letters, top) else { continue };
+        let measured = Measured { top, main: at, here: at, letters: largest.letters.len(), class: Class::Caseless };
+        if held(&out, 0.0, &measured).is_none() {
+            out.push(zone(name.to_string(), &measured));
+        }
+    }
+    out
+}
+
 /// What [`measure_scripts`] adds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ScriptZones {
@@ -720,7 +755,7 @@ pub(crate) fn measure_scripts(font: &Font, settings: &HintSettings, main_zones: 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::indexing_slicing, clippy::panic)]
 mod tests {
-    use glyphcraft_model::{Path, Shape};
+    use glyphcraft_model::{Node, NodeKind, Path, Shape};
 
     use super::*;
     use crate::tt_testfont as tt;
@@ -744,6 +779,42 @@ mod tests {
             font.glyph_mut(&name).unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 450.0, *height))];
         }
         font
+    }
+
+    #[test]
+    fn latin_zones_are_measured_on_the_letters_that_end_there() {
+        let ends =
+            |font: &Font| -> Vec<(String, f64, f64)> { measured_zones(font, "m01").into_iter().map(|z| (z.name, z.position, z.size)).collect() };
+        let zone = |name: &str, position: f64, size: f64| (name.to_string(), position, size);
+        assert!(ends(&Font::new("Empty")).is_empty(), "no letter is drawn");
+
+        // Flat letters give zones one unit high; `z` is an outlier the cluster leaves out.
+        let font = boxes(&[('x', 500.0), ('v', 500.0), ('z', 600.0), ('H', 700.0), ('l', 740.0)]);
+        assert_eq!(
+            ends(&font),
+            [zone("baseline", 0.0, -1.0), zone("xHeight", 500.0, 1.0), zone("capHeight", 700.0, 1.0), zone("ascender", 740.0, 1.0)]
+        );
+
+        // A round letter gives the overshoot; ascenders as tall as the capitals share their zone.
+        let mut font = boxes(&[('x', 500.0), ('o', 0.0), ('H', 700.0), ('l', 700.0), ('p', 500.0)]);
+        let off = |x, y| Node::new(x, y, NodeKind::OffCurve);
+        let on = |x, y| Node::new(x, y, NodeKind::QCurve);
+        let ring = vec![
+            off(500.0, -12.0),
+            on(500.0, 250.0),
+            off(500.0, 512.0),
+            on(250.0, 512.0),
+            off(0.0, 512.0),
+            on(0.0, 250.0),
+            off(0.0, -12.0),
+            on(250.0, -12.0),
+        ];
+        font.glyph_mut("o").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::new(true, ring))];
+        font.glyph_mut("p").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::rect(50.0, -210.0, 450.0, 500.0))];
+        assert_eq!(
+            ends(&font),
+            [zone("baseline", 0.0, -12.0), zone("xHeight", 500.0, 12.0), zone("capHeight", 700.0, 1.0), zone("descender", -210.0, -1.0)]
+        );
     }
 
     fn name_of(font: &Font, c: char) -> String {

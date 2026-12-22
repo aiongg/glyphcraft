@@ -2139,11 +2139,14 @@ the other inputs so that all masters have the same stems in the same order, as C
 CFF2 variable font can be hinted directly; stems whose order changes between masters are removed unless
 `--keep-conflicts`.
 
-**TrueType.** For a TrueType font the command dispatches `autohint.tt.run`; only `-o`, `--glyphs`,
-`--tt-options` and `--tt-control` apply.
+**TrueType.** With `--tt-options` or `--tt-control`, or when the first input is a compiled TrueType
+font, the TrueType autohinter runs: `autohint.tt.run` on a source, `autohint.tt.runFont` on a compiled
+font. The options of the PostScript autohinter are refused then. A compiled static font is hinted on
+its own points and keeps its other tables; every glyph selected is hinted again, whatever `--all` says.
+A variable TrueType font is refused, except with `--report-only`.
 
-Engine commands: `autohint.ps.run`, `autohint.ps.listFdDicts`, `autohint.tt.run` (defined with the
-hinting inventories).
+Engine commands: `autohint.ps.run`, `autohint.ps.runFont`, `autohint.ps.listFdDicts`, `autohint.tt.run`,
+`autohint.tt.runFont` (defined with the hinting inventories).
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|

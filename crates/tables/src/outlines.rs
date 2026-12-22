@@ -204,6 +204,23 @@ pub fn repair_report(font: &SfntFont, options: &OutlineOptions) -> Result<Outlin
     })
 }
 
+/// Decomposes the composites among the glyphs `gids` of a static TrueType font, as
+/// [`OutlineAction::Decompose`] does. A composite that cannot be drawn is left as it was and
+/// reported.
+pub fn decompose_glyphs(font: &SfntFont, gids: &[usize]) -> Result<(SfntFont, Vec<GlyphFailure>)> {
+    if font.get(*b"glyf").is_none() {
+        return Err(TablesError::MissingTable("glyf".into()));
+    }
+    if font.get(*b"gvar").is_some() {
+        return Err(TablesError::Unsupported("changing the outlines of a variable font: instantiate it first".into()));
+    }
+    let options = OutlineOptions { ignore_errors: true, ..OutlineOptions::new(OutlineAction::Decompose) };
+    let mut work = Work::read(font)?;
+    let mut report = Report::default();
+    work.decompose(gids, &options, &mut report)?;
+    Ok((work.finish(font)?, report.failed))
+}
+
 fn check_options(o: &OutlineOptions) -> Result<()> {
     let bad = |m: &str| Err(TablesError::BadOptions(m.into()));
     if !(o.min_area.is_finite() && (0.0..=MAX_MIN_AREA).contains(&o.min_area)) {

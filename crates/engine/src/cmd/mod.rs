@@ -19,6 +19,7 @@ mod autohint_font;
 mod autohint_reference;
 mod autohint_report;
 mod autohint_tt;
+mod autohint_tt_font;
 mod availability;
 mod axes;
 mod axis_refs;
@@ -602,6 +603,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     hint_preview::specs,
     autohint::specs,
     autohint_tt::specs,
+    autohint_tt_font::specs,
     autohint_report::specs,
     autohint_font::specs,
     autohint_reference::specs,
