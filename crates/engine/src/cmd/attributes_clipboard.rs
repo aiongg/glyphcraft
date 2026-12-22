@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Attributes",
             ["Edit"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], glyphs?: [names], text: string (from edit.copyAttributes)} with copied tags and `glyphs`, adds the tags to every glyph in `glyphs` (those it has stay; no `points` or `shapes`) → {glyphs, kind: \"tags\", changed: count of glyphs that gained a tag, tags}. Otherwise gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colours, gradient and shadows on a full-colour layer only), a node's type to every on-curve node in `points`, with its name when it has one. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection}",
+            "{glyph?: name (needed for a copied path or node), layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], glyphs?: [names], text: string (from edit.copyAttributes)} with copied tags and `glyphs`, adds the tags to every glyph in `glyphs` (those it has stay; no `points` or `shapes`) → {glyphs, kind: \"tags\", changed: count of glyphs that gained a tag, tags}. Otherwise gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colours, gradient and shadows on a full-colour layer only), a node's type to every on-curve node in `points`, with its name when it has one. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection}",
             has_doc,
             paste
         )
