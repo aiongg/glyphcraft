@@ -12,7 +12,7 @@ use glyphcraft_textlayout::{Charmap, KerningMode, Layout, Text, kerning_master};
 use glyphcraft_tools::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use super::edit_view_layout::{chosen_master, item_layer, lay_out_tab};
+use super::edit_view_layout::{apply_layers, chosen_master, item_layer, lay_out_tab};
 use super::text::tab;
 use super::*;
 use crate::params::Params;
@@ -200,7 +200,10 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
             match shortcut_key(direction, key).and_then(|k| text_mode_command(&custom, k, m)) {
                 Some(id) => {
                     let master = chosen_master(&p, &font)?.id.clone();
-                    let params = shortcut_params(&font, &master, &session, id).map_err(|e| p.bad(e))?;
+                    // The items as the call shows them: `layers` picks the layer a key spaces or kerns in.
+                    let mut shown = session.clone();
+                    apply_layers(&p, &font, &mut shown.text)?;
+                    let params = shortcut_params(&font, &master, &shown, id).map_err(|e| p.bad(e))?;
                     let result = s.execute(id, &params)?;
                     command = Some(json!({"id": id, "params": params, "result": result}));
                 }
