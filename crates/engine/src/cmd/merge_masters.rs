@@ -221,12 +221,17 @@ mod native {
             None => Designspace::new(font),
         }
         .map_err(bad)?;
-        let axes = VarAxes::from_designspace(&ds)?;
+        let mut axes = VarAxes::from_designspace(&ds)?;
         if !axes.axes.iter().any(|a| a.min < a.max) {
             return Err(p.bad("the designspace has no axis with a range"));
         }
         check_default(p, font, &ds)?;
         let mut warnings: Vec<String> = ds.warnings().to_vec();
+        for (axis, info) in axes.axes.iter_mut().zip(ds.axes()) {
+            if let Some(source) = font.axes.get(info.font_axis) {
+                axis.translations = var::names::translations(&source.label_names, &mut warnings);
+            }
+        }
         let masters = designspace_masters(p, input, font, &ds, options.finder)?;
         let cff = masters.iter().any(|m| m.font.get(*b"glyf").is_none() && m.font.get(*b"CFF ").is_some());
         if options.format.is_some_and(|f| (f == Flavour::Cff) != cff) {

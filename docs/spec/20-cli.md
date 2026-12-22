@@ -289,7 +289,8 @@ source's file name, relative to the designspace's folder. A source that is a lay
 the name fontmake gives it.
 
 - The default master is copied. `fvar`, `avar` and the named instances come from the designspace; `STAT` from its
-  axis labels, else the default master's own table, else the axes without values.
+  axis labels, else the default master's own table, else the axes without values. Axis names come with their
+  translations; a language without a Windows id is left out, with a warning.
 - `gvar`, `HVAR`, `VVAR` and `MVAR` vary each glyph and each metric between the masters that have it. A glyph without
   an outline, an advance of 65,535 and an underline value of −32,768 mean "not in this master", as fontmake writes
   sparse masters.
