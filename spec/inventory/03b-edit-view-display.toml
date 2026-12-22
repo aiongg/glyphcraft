@@ -1648,7 +1648,7 @@ milestone = "M5"
 summary = "Opens the list of stored sample strings; choosing one with a click or the arrow keys puts it into the Edit View text. Whether it replaces the whole text or inserts at the cursor is not stated."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13 (`dialogs/sample_strings.rs`): `index` counts the strings of all groups in order; the two characters `\\n` become a line break. Documented, not yet observed."
+notes = "Built in M5.13 (`dialogs/sample_strings.rs`): `index` counts the strings of all groups in order; the two characters `\\n` become a line break. Headless: `editView.setSampleText`. Documented, not yet observed."
 guesses = [
   "Choosing a sample string replaces the whole text of the tab; the handbook says the string goes into the text without saying where.",
 ]
@@ -1665,10 +1665,10 @@ milestone = "M5"
 summary = "Switches the Edit View text to the sample string after the current one without opening the list. No default shortcut; one can be assigned in the settings."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13. Documented, not yet observed."
+notes = "Built in M5.13. Headless: `editView.stepSampleText`. Documented, not yet observed."
 guesses = [
   "Next and Previous wrap around at the ends of the list.",
-  "Next and Previous step through the strings of all groups as one list, from the string chosen last in any tab; with none chosen yet, Next takes the first string and Previous the last.",
+  "Next and Previous step through the strings of all groups as one list, from the string chosen last in any tab (headless: in the tab the command names); with none chosen yet, or one the settings no longer hold, Next takes the first string and Previous the last.",
 ]
 
 [[command]]
@@ -1683,7 +1683,7 @@ milestone = "M5"
 summary = "Switches the Edit View text to the sample string before the current one without opening the list. No default shortcut; one can be assigned in the settings."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13; wraps around as Next does. Documented, not yet observed."
+notes = "Built in M5.13; wraps around as Next does. Headless: `editView.stepSampleText {forward: false}`. Documented, not yet observed."
 
 [[panel]]
 id = "editView.sampleStrings"
@@ -1699,7 +1699,7 @@ milestone = "M5"
 summary = "Chooser for stored sample strings. Unpinned it behaves as a transient picker; pinned it stays open so strings can be switched repeatedly."
 ref = "Edit View › Entering Text › Sample Strings"
 status = "handbook"
-notes = "Built in M5.13 (`dialogs/sample_strings.rs`): each group's name heads its strings; the string chosen last is highlighted. Each string's group shows in a column beside it, and a Choose button puts the selected string in and closes the window. Documented, not yet observed."
+notes = "Built in M5.13 (`dialogs/sample_strings.rs`): each group's name heads its strings; the string chosen last is highlighted. Each string's group shows in a column beside it, and a Choose button puts the selected string in and closes the window. Headless, `settings.listSampleStrings` gives the list and `editView.setSampleText` puts a string into a tab. Documented, not yet observed."
 guesses = [
   "Up and Down put the previous or next string into the text at once and keep the window open; a click closes it unless it is pinned; Return and Escape close it.",
 ]
@@ -1771,7 +1771,7 @@ milestone = "M5"
 summary = "The texts of the open Edit View tabs are stored in the document as its display strings, one string per tab, with a glyph that has no character written as `/name`. Opening a document opens its tabs again from them."
 ref = "GlyphsSDK file-format specification, versions 3 and 4 › DisplayStrings (UIState.plist in a package)"
 status = "docs"
-notes = "The owner's decision (docs/plans/M5.md § 7 question 4): opening a document opens one tab per stored string, and saving writes the open tabs in tab order. When the `Write DisplayStrings` custom parameter is false, saving writes none, as the reference does. The string format is built in M5.6 (`textlayout::parse`, `Text::to_display_string`): a space after `/name` ends the name and is dropped, as the handbook describes sample strings; the 45 display strings of the 21 corpus sources that have them read and write back unchanged. Built in M5.7a: File › Open opens the tabs, Save and Save As write the open tabs first, without an undo step and without marking the document modified. In `crates/ui` (`shell/tabs/upkeep.rs`) the same: File › Open and a URL that opens a file add one tab per string behind Font View, and Save and Save As write the open tabs of the active document first. Headless, `document.setDisplayStrings` sets the strings and `document.displayStrings` reads them; the .glyphs and package writers leave them out when `Write DisplayStrings` is off."
+notes = "The owner's decision (docs/plans/M5.md § 7 question 4): opening a document opens one tab per stored string, and saving writes the open tabs in tab order. When the `Write DisplayStrings` custom parameter is false, saving writes none, as the reference does. The string format is built in M5.6 (`textlayout::parse`, `Text::to_display_string`): a space after `/name` ends the name and is dropped, as the handbook describes sample strings; the 45 display strings of the 21 corpus sources that have them read and write back unchanged. Built in M5.7a: File › Open opens the tabs, Save and Save As write the open tabs first, without an undo step and without marking the document modified. In `crates/ui` (`shell/tabs/upkeep.rs`) the same: File › Open and a URL that opens a file add one tab per string behind Font View, and Save and Save As write the open tabs of the active document first. Headless, `document.setDisplayStrings` sets the strings and `document.displayStrings` reads them; the .glyphs and package writers leave them out when `Write DisplayStrings` is off. `editView.openDisplayStrings` makes a text tab from each string and `editView.storeDisplayStrings` writes the tabs' texts back; opening or saving a file does neither by itself. Items of the engine's text tabs follow glyphs: a renamed glyph shows under its new name, whatever command, batch, script, merge or Revert to Saved renamed it, a removed glyph's items go, and undo and redo give the names back but no removed items. A tab left without items stays, empty (the window closes its own)."
 guesses = [
   "Changing a tab's text is not an undo step and does not mark the document modified; no source says, and the window's edited mark after typing in a tab of the reference app settles it.",
   "A `/` with an empty name is the slash character, and a glyph is written as the character it was typed as only while the font still maps that character to it; saving such a string in the reference app settles it.",
@@ -3373,3 +3373,63 @@ guesses = [
   "The switch is a pop-up in the Text Preview window with no menu item; nothing in the reference app settles a place.",
   "font names a file by its file name rather than its PostScript name, since two files of a folder can share a PostScript name.",
 ]
+
+[[command]]
+id = "editView.setSampleText"
+label = "Set Sample Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, index?: integer, text?: string}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command replacing a tab's whole text with a sample string, given by its place among the strings of all groups or as a string; backslash and n in it are a line break. The tab remembers it as the string chosen last."
+ref = "Edit View › Entering Text › Sample Strings"
+status = "inferred"
+own = true
+notes = "The headless form of `edit.selectSampleText`, which opens the window's list."
+
+[[command]]
+id = "editView.stepSampleText"
+label = "Step Sample Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, forward?: bool}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command replacing a tab's whole text with the sample string after or before the one the tab took last, through all groups in order and around the ends."
+ref = "Edit View › Entering Text › Sample Strings"
+status = "inferred"
+own = true
+notes = "The headless form of `edit.selectNextSampleString` and `edit.selectPreviousSampleString`; their guesses hold here."
+
+[[command]]
+id = "editView.openDisplayStrings"
+label = "Open Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {tabs: [{tab, string}], warnings}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command making one text tab from each display string the document stores, after the tabs that exist, with a warning for each string that was cut or could not be read."
+ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
+status = "inferred"
+own = true
+notes = "Ported from the window's `shell/tabs/upkeep.rs` (`tabs_from_display_strings`), whose limits and warnings it shares; the guesses are in `text.displayStrings`. Running it twice makes the tabs twice."
+
+[[command]]
+id = "editView.storeDisplayStrings"
+label = "Store Display Strings"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tabs?: [id]} → {strings, changed, written}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command replacing the document's display strings with the texts of its text tabs, without an undo step; with Write DisplayStrings off the document is left with none."
+ref = "GlyphsSDK file-format specification › DisplayStrings; GlyphCraft design"
+status = "inferred"
+own = true
+notes = "Stores at most 16 MB over all tabs. A stored string that opened no tab, because it could not be read, is not kept."

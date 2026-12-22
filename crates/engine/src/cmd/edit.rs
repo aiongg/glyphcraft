@@ -9,7 +9,8 @@ use glyphcraft_model::Font;
 
 use crate::changes;
 use crate::params::Params;
-use crate::{DocState, EngineError, HistoryEntry};
+use crate::text_session::follow_glyphs;
+use crate::{DocState, EngineError, HistoryEntry, glyph_renames};
 
 /// Most steps one `edit.undo`, `edit.redo` or `edit.history` call takes or lists.
 const MAX_STEPS: i64 = 1_000;
@@ -92,9 +93,21 @@ fn travel(doc: &mut DocState, n: usize, redoing: bool) -> Vec<Arc<str>> {
         let Some(step) = popped else { break };
         let font = crate::assets::rebased(step.font, step.path.as_deref(), doc.path.as_deref(), ufo);
         let current = std::mem::replace(&mut doc.font, font);
+        if redoing {
+            follow_glyphs(doc, &current, &step.renames);
+        } else {
+            follow_glyphs(doc, &current, &glyph_renames::reversed(&step.renames));
+        }
         // The step's size counts against the font that now replaces it, as when it was first recorded.
-        let approx_bytes = crate::unshared_bytes(&current, &doc.font);
-        let entry = HistoryEntry { label: step.label.clone(), font: current, path: doc.path.clone(), revision: doc.revision, approx_bytes };
+        let approx_bytes = crate::unshared_bytes(&current, &doc.font).saturating_add(glyph_renames::approx_bytes(&step.renames));
+        let entry = HistoryEntry {
+            label: step.label.clone(),
+            font: current,
+            path: doc.path.clone(),
+            revision: doc.revision,
+            renames: step.renames,
+            approx_bytes,
+        };
         if redoing {
             doc.history.undo.push(entry);
         } else {

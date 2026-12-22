@@ -122,6 +122,31 @@ fn merging_two_of_three_changes_is_one_undo_step() {
 }
 
 #[test]
+fn a_merged_rename_is_followed_by_the_text_tabs() {
+    let d = dir("rename");
+    let path = d.join("sample.glyphcraft");
+    let mut s = Session::new();
+    s.add_document(Font::new("Sample"), None).unwrap();
+    // The comparison pairs a renamed glyph by its outline.
+    let triangle = json!([{"x": 0, "y": 0, "type": "line"}, {"x": 90, "y": 0, "type": "line"}, {"x": 0, "y": 70, "type": "line"}]);
+    run(&mut s, "path.addPath", json!({ "glyph": "A", "nodes": triangle }));
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    let mut other = Session::new();
+    run(&mut other, "file.open", json!({ "path": path }));
+    run(&mut other, "glyph.rename", json!({ "glyph": "A", "newName": "A.file" }));
+    run(&mut other, "file.save", json!({}));
+
+    run(&mut s, "editView.setText", json!({ "text": "AB" }));
+    let items = |s: &mut Session| run(s, "editView.getText", json!({}))["items"].clone();
+    run(&mut s, "document.mergeFromFile", json!({ "path": path, "take": "all" }));
+    assert!(s.font().unwrap().glyph("A").is_none());
+    assert_eq!(items(&mut s), json!(["A.file", "B"]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(items(&mut s), json!(["A", "B"]));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
 fn a_stale_change_id_refuses_the_merge_and_changes_nothing() {
     let d = dir("stale");
     let path = d.join("sample.glyphcraft");

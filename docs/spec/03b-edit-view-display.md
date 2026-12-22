@@ -253,6 +253,21 @@ form.
 or arrow keys; a pin keeps it open (`sampleStrings.togglePinned`).
 `edit.selectNextSampleString` and `edit.selectPreviousSampleString` (Edit > Other) cycle without
 the list and have no default shortcut.
+Headless, `editView.setSampleText` puts a string into a tab and `editView.stepSampleText` goes to
+the next or previous one. Each tab remembers its last string by its text, so stepping goes on from
+it when the settings' list has changed around it.
+
+**Display strings.** A document stores the texts of its tabs (`text.displayStrings`). Headless,
+`editView.openDisplayStrings` makes one tab per stored string and `editView.storeDisplayStrings`
+writes the tabs back; neither is an undo step.
+
+**Renamed and removed glyphs.** The engine's text tabs follow every edit that renames or removes
+glyphs, at the edit itself, so the next step of a batch already finds the new names. An edit that
+renames reports its renames (`Session::edit_renaming`) and the undo step keeps them, because two
+fonts compared by name cannot tell a swap of two names from two changed glyphs. Undo and redo
+rename the items back and forth; items of a removed glyph do not come back. A changed file taken
+in with `file.reviewExternalChanges` does not say what was renamed, so there a renamed glyph
+counts as removed.
 
 ### Text Preview window
 
