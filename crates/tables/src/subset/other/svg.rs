@@ -345,6 +345,78 @@ fn glyph_number(id: &[u8]) -> Option<u32> {
     trimmed.parse().ok()
 }
 
+/// The glyph number and length in bytes of the `glyph<N>` that `text` starts with, written as a
+/// renderer looks it up: no leading zero, and no further name character after it.
+fn glyph_name(text: &[u8]) -> Option<(u32, usize)> {
+    let digits = text.strip_prefix(b"glyph")?;
+    let len = digits.iter().take_while(|b| b.is_ascii_digit()).count();
+    let number = digits.get(..len)?;
+    let ends = digits.get(len).is_none_or(|b| !(b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':') || *b >= 0x80));
+    if !ends || (len > 1 && number.starts_with(b"0")) {
+        return None;
+    }
+    Some((std::str::from_utf8(number).ok()?.parse().ok()?, 5 + len))
+}
+
+/// The document `src` with the ids `glyph<N>` and every `#glyph<N>` in an attribute or a `style`
+/// element renumbered by `map` (`None` keeps the number); everything else keeps its bytes.
+/// `None` when nothing changes. Character references are not decoded. OpenType documents may
+/// not refer to other files, so each `#glyph<N>` names an element of `src`.
+pub(crate) fn renumber_glyphs(src: &[u8], map: &dyn Fn(u32) -> Option<u32>) -> Result<Option<Vec<u8>>> {
+    let doc = Doc::parse(Cow::Borrowed(src))?;
+    // The numbers that change: (start, end, new number), in document order.
+    let mut edits: Vec<(usize, usize, u32)> = Vec::new();
+    let mut edit = |at: usize, name: &[u8]| {
+        if let Some((old, len)) = glyph_name(name)
+            && let Some(new) = map(old)
+            && new != old
+        {
+            edits.push((at + 5, at + len, new));
+        }
+    };
+    let references = |range: (usize, usize), edit: &mut dyn FnMut(usize, &[u8])| {
+        let text = doc.text(range);
+        for (i, _) in text.iter().enumerate().filter(|(_, b)| **b == b'#') {
+            edit(range.0 + i + 1, text.get(i + 1..).unwrap_or_default());
+        }
+    };
+    for (node, _) in &doc.nodes {
+        let XNode::Elem(e) = node else { continue };
+        for (name, value) in &e.attrs {
+            if doc.text(*name) == b"id" {
+                let id = doc.text(*value);
+                if glyph_name(id).is_some_and(|(_, len)| len == id.len()) {
+                    edit(value.0, id);
+                }
+            } else {
+                references(*value, &mut edit);
+            }
+        }
+        let tag = doc.name(e);
+        if tag == b"style" || tag.ends_with(b":style") {
+            for c in &e.children {
+                if let Some((XNode::Text, range)) = doc.nodes.get(*c) {
+                    references(*range, &mut edit);
+                }
+            }
+        }
+    }
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    // The text of a style element is read before the elements inside it.
+    edits.sort_unstable();
+    let mut out = Vec::with_capacity(src.len() + edits.len());
+    let mut at = 0;
+    for (start, end, new) in edits {
+        out.extend_from_slice(doc.text((at, start)));
+        out.extend_from_slice(new.to_string().as_bytes());
+        at = end;
+    }
+    out.extend_from_slice(doc.text((at, src.len())));
+    Ok(Some(out))
+}
+
 /// Writes `SVG ` subset to the kept glyphs; `None` when no document is left.
 pub(crate) fn subset(plan: &Plan, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
     let d = Data::new(*b"SVG ", bytes);
@@ -481,14 +553,14 @@ pub(crate) fn subset(plan: &Plan, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
 
 // ── gzip (RFC 1952) ──
 
-use glyphcraft_container::gzip::MAGIC as GZIP_MAGIC;
-pub(super) use glyphcraft_container::gzip::gzip;
+pub(crate) use glyphcraft_container::gzip::MAGIC as GZIP_MAGIC;
+pub(crate) use glyphcraft_container::gzip::gzip;
 #[cfg(test)]
 pub(super) use glyphcraft_container::gzip::{crc_table, crc32};
 
 /// The data of the gzip stream `src`, at most `left` bytes (`limit` is the table's whole
 /// budget, for the message).
-fn gunzip(src: &[u8], left: usize, limit: usize) -> Result<Vec<u8>> {
+pub(crate) fn gunzip(src: &[u8], left: usize, limit: usize) -> Result<Vec<u8>> {
     glyphcraft_container::gzip::gunzip(src, left).map_err(|e| match e {
         GunzipError::TooLarge => TablesError::TooLarge { what: "the inflated SVG documents", limit },
         GunzipError::Invalid(what) => TablesError::invalid(format!("a gzip-compressed SVG document cannot be read: {what}")),

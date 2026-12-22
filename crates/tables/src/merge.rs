@@ -40,7 +40,7 @@
 //! with the map header's PostScript name and language group, and with the hint values of
 //! another font ([`MergeOptions::hint_dict_from`]).
 
-mod base_math;
+pub(crate) mod base_math;
 mod cff;
 mod cff2;
 mod cid;

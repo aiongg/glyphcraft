@@ -6,13 +6,16 @@
 //! and (3, 10) when a code point lies beyond the Basic Multilingual Plane, and the format 14
 //! variation sequences (0, 5) copied byte for byte. Other subtables (Macintosh, symbol) are
 //! left out.
+//!
+//! [`set_code_points`] gives glyphs other code points and writes the Unicode subtables the same
+//! way; it copies the other subtables byte for byte.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use read_fonts::tables::cmap::Cmap;
 use read_fonts::{FontData, FontRead};
 
-use super::{be_u32, missing};
+use super::{PatchOptions, PatchValue, be_u16, be_u32, missing, patch_table};
 use crate::limits::{MAX_CODE_POINTS, MAX_TTX_CMAP_ENTRIES};
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
@@ -42,9 +45,94 @@ fn invalid(what: impl std::fmt::Display) -> TablesError {
 /// The font with its cmap rebuilt.
 pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
     let data = font.get(CMAP).ok_or_else(|| missing(CMAP))?;
+    let unicode = read_unicode(data)?;
+    let mut out = font.clone();
+    out.insert(CMAP, write_unicode(&unicode, Vec::new())?);
+    Ok(CmapRebuild { font: out, mappings: unicode.map.len(), conflicts: unicode.conflicts })
+}
+
+/// The font with other code points for some glyphs: each glyph of `changes` loses the ones it
+/// had and gets those listed with it. A code point another glyph had moves to the listed one.
+/// The first and last character index of `OS/2` follow. A code point listed for two glyphs, and
+/// one for glyph 0, is refused.
+pub fn set_code_points(font: &SfntFont, changes: &[(u16, Vec<u32>)]) -> Result<SfntFont> {
+    let data = font.get(CMAP).ok_or_else(|| missing(CMAP))?;
+    let glyphs = crate::reorder::names::num_glyphs(font)?;
+    let mut unicode = read_unicode(data)?;
+    let mut set: BTreeMap<u32, u16> = BTreeMap::new();
+    for (glyph, code_points) in changes {
+        if usize::from(*glyph) >= glyphs {
+            return Err(TablesError::BadOptions(format!("the font has no glyph {glyph}")));
+        }
+        for cp in code_points {
+            if *glyph == 0 {
+                return Err(TablesError::BadOptions(format!("U+{cp:04X} cannot be given to glyph 0 (.notdef)")));
+            }
+            // U+FFFF ends a format 4 subtable.
+            if *cp == 0xFFFF || char::from_u32(*cp).is_none() {
+                return Err(TablesError::BadOptions(format!("U+{cp:04X} is not a code point a font can map")));
+            }
+            if set.insert(*cp, *glyph).is_some_and(|other| other != *glyph) {
+                return Err(TablesError::BadOptions(format!("U+{cp:04X} is given to two glyphs")));
+            }
+        }
+    }
+    let changed: HashSet<u16> = changes.iter().map(|(g, _)| *g).collect();
+    let mut map = unicode.map.clone();
+    map.retain(|_, g| !changed.contains(g));
+    map.extend(set);
+    if map == unicode.map {
+        return Ok(font.clone());
+    }
+    unicode.map = map;
+
+    let mut others: Vec<(u16, u16, &[u8])> = Vec::new();
+    for (platform, encoding, offset) in encodings(data)? {
+        if is_unicode(platform, encoding) {
+            continue;
+        }
+        let at = usize::try_from(offset).map_err(invalid)?;
+        let cut = || invalid("a subtable is cut off");
+        let len = match be_u16(data, at).ok_or_else(cut)? {
+            0 | 2 | 4 | 6 => be_u16(data, at.saturating_add(2)).map(usize::from),
+            8 | 10 | 12 | 13 => be_u32(data, at.saturating_add(4)).and_then(|l| usize::try_from(l).ok()),
+            f => return Err(invalid(format!("a subtable has format {f}"))),
+        };
+        others.push((platform, encoding, data.get(at..at.saturating_add(len.ok_or_else(cut)?)).ok_or_else(cut)?));
+    }
+    let mut out = font.clone();
+    out.insert(CMAP, write_unicode(&unicode, others)?);
+    if out.get(*b"OS/2").is_none() {
+        return Ok(out);
+    }
+    let index = |cp: Option<&u32>| PatchValue::Number(f64::from(cp.copied().unwrap_or(0).min(0xFFFF)));
+    let fields = vec![
+        ("usFirstCharIndex".to_string(), index(unicode.map.keys().next())),
+        ("usLastCharIndex".to_string(), index(unicode.map.keys().next_back())),
+    ];
+    patch_table(&out, &PatchOptions { table: *b"OS/2", fields })
+}
+
+/// What the Unicode subtables hold: the mapping, the code points they disagree on, and the
+/// format 14 subtable.
+struct Unicode {
+    map: BTreeMap<u32, u16>,
+    conflicts: Vec<CmapConflict>,
+    variations: Option<Vec<u8>>,
+}
+
+/// The encoding records: platform, encoding and subtable offset.
+fn encodings(data: &[u8]) -> Result<Vec<(u16, u16, u32)>> {
     let cmap = Cmap::read(FontData::new(data)).map_err(invalid)?;
-    let mut records: Vec<(u16, u16, u32)> =
-        cmap.encoding_records().iter().map(|r| (r.platform_id() as u16, r.encoding_id(), r.subtable_offset().to_u32())).collect();
+    Ok(cmap.encoding_records().iter().map(|r| (r.platform_id() as u16, r.encoding_id(), r.subtable_offset().to_u32())).collect())
+}
+
+fn is_unicode(platform: u16, encoding: u16) -> bool {
+    platform == 0 || (platform == 3 && matches!(encoding, 1 | 10))
+}
+
+fn read_unicode(data: &[u8]) -> Result<Unicode> {
+    let mut records = encodings(data)?;
     // Platform 0 first, so platform 3 overrides it.
     records.sort_by_key(|(p, e, _)| (u16::from(*p == 3), *e));
     let mut map: BTreeMap<u32, u16> = BTreeMap::new();
@@ -55,8 +143,7 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
     let mut variations: Option<Vec<u8>> = None;
     let mut read = 0usize;
     for (platform, encoding, offset) in records {
-        let unicode = platform == 0 || (platform == 3 && matches!(encoding, 1 | 10));
-        if !unicode {
+        if !is_unicode(platform, encoding) {
             continue;
         }
         let at = usize::try_from(offset).map_err(invalid)?;
@@ -88,24 +175,29 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
             }
         }
     }
-    let format4 = format_4(&map)?;
+    Ok(Unicode { map, conflicts: conflicts.into_iter().flatten().collect(), variations })
+}
+
+/// The cmap table with the Unicode subtables of `unicode` and the subtables `others`.
+fn write_unicode(unicode: &Unicode, others: Vec<(u16, u16, &[u8])>) -> Result<Vec<u8>> {
+    let Unicode { map, variations, .. } = unicode;
+    let format4 = format_4(map)?;
     let beyond = map.keys().any(|cp| *cp > 0xFFFF);
-    let format12 = if beyond { Some(format_12(&map)?) } else { None };
-    let mut subtables: Vec<(u16, u16, &[u8])> = vec![(0, 3, &format4)];
+    let format12 = if beyond { Some(format_12(map)?) } else { None };
+    let mut subtables = others;
+    subtables.push((0, 3, &format4));
     if let Some(f12) = &format12 {
         subtables.push((0, 4, f12));
     }
-    if let Some(f14) = &variations {
+    if let Some(f14) = variations {
         subtables.push((0, 5, f14));
     }
     subtables.push((3, 1, &format4));
     if let Some(f12) = &format12 {
         subtables.push((3, 10, f12));
     }
-    let table = assemble(&subtables)?;
-    let mut out = font.clone();
-    out.insert(CMAP, table);
-    Ok(CmapRebuild { font: out, mappings: map.len(), conflicts: conflicts.into_iter().flatten().collect() })
+    subtables.sort_by_key(|(platform, encoding, _)| (*platform, *encoding));
+    assemble(&subtables)
 }
 
 /// The cmap table holding these subtables; identical subtables are stored once.
