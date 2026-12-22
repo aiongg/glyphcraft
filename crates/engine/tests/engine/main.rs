@@ -304,3 +304,4 @@ mod vertical_metrics;
 mod view_export;
 mod window_commands;
 mod woff2;
+mod woff_metadata;

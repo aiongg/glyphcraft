@@ -324,6 +324,10 @@ milestone = "M1"
 summary = "Unwraps the zlib-compressed table directory to the sfnt inside and then proceeds as `ttf.open` or `otf.open`. The metadata XML block and private data block are kept as opaque attachments so a later export can put them back."
 ref = "W3C WOFF 1.0; UFO 3 fontinfo.plist › WOFF Data"
 status = "docs"
+notes = "Both blocks are kept in the document (the font's binary extra data) for WOFF and WOFF2, each up to 16 MiB; a larger one is dropped with a warning. A native file holds them; a save as .glyphs or UFO does not."
+guesses = [
+  "The header's major and minor version of an opened web font are not kept: an export without woffMajorVersion or woffMinorVersion writes the font's version; a re-export by the reference app of a web font with another header version would settle it.",
+]
 
 [[format]]
 id = "woff2.open"
@@ -425,6 +429,10 @@ milestone = "M2"
 summary = "Wraps a compiled TTF or OTF table by table with zlib compression. Optional extended metadata comes from the WOFF fields of the font info when present; a private data block is written only when one was imported."
 ref = "Import & Export › OpenType Export › File Format; W3C WOFF 1.0; UFO 3 fontinfo.plist › WOFF Data"
 status = "handbook"
+notes = "The metadata XML is written from the woffMetadata* font information (a UFO's fontinfo keys, or parameters of the same names), else it is the block of the opened web font; the two are not merged. woffMajorVersion and woffMinorVersion set the header's version. A value of the wrong shape is left out with a warning. font.convert and subsetting a compiled font read no font information."
+guesses = [
+  "Webfont Only leaves the metadata block out and keeps the private data block; an export by the reference app of a web font with both blocks and Webfont Only would settle it.",
+]
 
 [[format]]
 id = "woff2.export"
@@ -438,6 +446,7 @@ milestone = "M2"
 summary = "Wraps a compiled TTF or OTF with the WOFF2 table transforms and Brotli compression. Needs a pure-Rust Brotli encoder; the fontations crates in our reference set contain no WOFF2 writer, so the container code is ours."
 ref = "Import & Export › OpenType Export › File Format; W3C WOFF 2.0"
 status = "handbook"
+notes = "Metadata and private data as in woff.export."
 
 # ───────────────────────────── Feature code ─────────────────────────────
 
