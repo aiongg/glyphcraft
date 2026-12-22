@@ -17,8 +17,6 @@ const USAGE: &str = "\
   glyphcraft-cli proof FONT|SOURCE... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
 ";
 
-/// Largest `--glyphs-file`, in bytes.
-const MAX_GLYPHS_FILE: usize = 16 << 20;
 /// Most sizes a `--sizes` range expands to.
 const MAX_SIZES: usize = 64;
 
@@ -31,9 +29,9 @@ const OPTIONS: &[OptSpec] = &[
         "palette | outline | palette+outline | digi | boxes | hints | waterfall | compare | synopsis | features | cmap | vorg | text",
     ),
     OptSpec::value("format", "FORMAT", "pdf", "pdf | svg | html; svg writes one file per page"),
-    OptSpec::value("glyphs", "SELECTOR", "", "glyph names and ranges (a-b, a..b) to show, comma-separated; default all"),
-    OptSpec::value("glyphs-file", "FILE", "", "a file of glyph names and ranges to show"),
-    OptSpec::value("exclude-glyphs", "SELECTOR", "", "glyph names and ranges to leave out"),
+    OptSpec::value("glyphs", "SELECTOR", "", "glyphs to show: names, glyph ids, /CID, U+XXXX, ranges (a-b, a..b), re:PATTERN, *; default all"),
+    OptSpec::value("glyphs-file", "FILE", "", "a file of glyphs to show, in the same form, with # comments"),
+    OptSpec::value("exclude-glyphs", "SELECTOR", "", "glyphs to leave out"),
     OptSpec::value("glyphs-per-page", "N", "", "scale glyphs so that N fit on a page (palette and boxes 156, palette+outline 320, hints 4, digi 1)"),
     OptSpec::value("size", "PT", "", "glyph size in points; overrides --glyphs-per-page"),
     OptSpec::list("sizes", "LIST", "", "waterfall sizes in points; ranges such as 8-12 accepted; default 36,24,20,18,16,14,12,10,9,8,7,6"),
@@ -284,7 +282,7 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
     }
     let mut glyphs: Vec<String> = parsed.value("glyphs").map(|v| vec![v.to_string()]).unwrap_or_default();
     if let Some(file) = parsed.value("glyphs-file").filter(|v| !v.is_empty()) {
-        glyphs.extend(glyphs_file(file)?);
+        glyphs.extend(super::glyph_list_file(file)?);
     }
     if !glyphs.is_empty() {
         p.insert("glyphs".into(), json!(glyphs));
@@ -419,22 +417,6 @@ fn sizes(items: &[String]) -> Result<Vec<f64>, Failure> {
         }
     }
     Ok(out)
-}
-
-/// Glyph names and ranges from a file: separated by white space or commas, `#` starts a comment.
-fn glyphs_file(path: &str) -> Result<Vec<String>, Failure> {
-    let bytes = io::read_input(path)?;
-    if bytes.len() > MAX_GLYPHS_FILE {
-        return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPHS_FILE} bytes")));
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(text
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or_default())
-        .flat_map(|l| l.split([',', ' ', '\t']))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect())
 }
 
 #[cfg(test)]

@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::glyph_selector::{Rules, names_in, unknown_warnings};
 use glyphcraft_engine::format::output;
 use glyphcraft_engine::io::SaveFormat;
 use serde_json::{Map, Value, json};
@@ -54,8 +55,6 @@ const USAGE: &str = "\
 
 /// Largest glyph list, fontinfo or control-instruction file read, in bytes.
 pub(super) const MAX_TEXT_FILE: usize = 16 << 20;
-/// Most unresolved glyph selector entries reported one by one.
-const MAX_SELECTOR_WARNINGS: usize = 20;
 /// The file of override sets the reference reads from the folder of each font.
 const FONTINFO_FILE_NAME: &str = "fontinfo";
 /// Inserted between the input's name and its extension when no output is named.
@@ -79,8 +78,8 @@ const POSTSCRIPT_OPTIONS: [&str; 11] = [
 
 /// The options, as data (M12.39).
 const OPTIONS: &[OptSpec] = &[
-    OptSpec::list("glyphs", "SELECTOR", "", "hint only these glyphs: names, indexes, /CIDs and A-B ranges").short('g'),
-    OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to hint from FILE (comma or whitespace separated)"),
+    OptSpec::list("glyphs", "SELECTOR", "", "hint only these glyphs: names, glyph ids, /CID, U+XXXX, ranges (A-B, A..B), re:PATTERN, *").short('g'),
+    OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to hint from FILE, separated by commas or white space, with # comments"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "hint every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to hint from FILE"),
     OptSpec::switch(
@@ -1060,12 +1059,6 @@ fn number(v: &Value) -> String {
     }
 }
 
-/// The comma- or whitespace-separated entries of a glyph list file.
-fn read_entries(path: &str) -> Result<Vec<String>, Failure> {
-    let text = read_text(path)?;
-    Ok(text.split(|c: char| c == ',' || c.is_whitespace()).filter(|s| !s.is_empty()).map(str::to_string).collect())
-}
-
 /// A text file named by an option, at most [`MAX_TEXT_FILE`] bytes.
 pub(super) fn read_text(path: &str) -> Result<String, Failure> {
     let bytes = io::read_input(path)?;
@@ -1102,7 +1095,7 @@ impl Selection {
         let exclude = name.starts_with("exclude");
         let entries = match name {
             "glyphs" | "exclude-glyphs" => parsed.list(name).to_vec(),
-            _ => read_entries(parsed.value(name).unwrap_or_default())?,
+            _ => super::glyph_list_file(parsed.value(name).unwrap_or_default())?,
         };
         Ok(Some(Selection { exclude, entries }))
     }
@@ -1111,101 +1104,25 @@ impl Selection {
     /// exclude each other, see [`refuse_overlap_conflicts`]).
     pub(super) fn overlaps(parsed: &Parsed) -> Result<Option<Selection>, Failure> {
         let entries = match parsed.value("overlaps-file") {
-            Some(file) => read_entries(file)?,
+            Some(file) => super::glyph_list_file(file)?,
             None if !parsed.list("overlap-glyphs").is_empty() => parsed.list("overlap-glyphs").to_vec(),
             None => return Ok(None),
         };
         Ok(Some(Selection { exclude: false, entries }))
     }
 
-    /// The parameter (`glyphs` or `excludeGlyphs`) and the glyph names the selection resolves
-    /// to in the open document, in the order given, without repeats. Entries the font cannot
-    /// resolve are reported and left out.
+    /// The parameter (`glyphs` or `excludeGlyphs`) and the glyph names the selection resolves to
+    /// in the open document, in glyph order. Entries the font cannot resolve are reported and
+    /// left out, as the reference does.
     pub(super) fn resolve(&self, session: &mut Session, input: &str) -> Result<(&'static str, Vec<String>), Failure> {
-        let listed = execute(session, "font.listGlyphs", &json!({}))?;
-        let order: Vec<String> = listed
-            .get("glyphs")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(|g| g.get("name").and_then(Value::as_str).map(str::to_string))
-            .collect();
-        let (names, unresolved) = resolve_entries(&self.entries, &order);
-        for warning in unresolved.iter().take(MAX_SELECTOR_WARNINGS) {
+        let font = session.font().map_err(|e| Failure::Failed(format!("{input}: {e}")))?;
+        let entries: Vec<&str> = self.entries.iter().map(String::as_str).collect();
+        let (names, unknown) = names_in(font, &entries, Rules::WARN.with_name_ranges()).map_err(|e| usage(format!("the glyph selection: {e}")))?;
+        for warning in unknown_warnings(&unknown) {
             warn(&format!("{input}: {warning}"));
-        }
-        if unresolved.len() > MAX_SELECTOR_WARNINGS {
-            warn(&format!("{input}: {} more glyph selector entries not in the font", unresolved.len() - MAX_SELECTOR_WARNINGS));
         }
         Ok((if self.exclude { "excludeGlyphs" } else { "glyphs" }, names))
     }
-}
-
-/// Resolves selector entries against the glyph order: the names, and a warning per entry that
-/// names nothing.
-fn resolve_entries(entries: &[String], order: &[String]) -> (Vec<String>, Vec<String>) {
-    let index: HashMap<&str, usize> = order.iter().enumerate().rev().map(|(i, n)| (n.as_str(), i)).collect();
-    let mut seen = vec![false; order.len()];
-    let mut names = Vec::new();
-    let mut warnings = Vec::new();
-    for entry in entries.iter().map(|e| e.trim()).filter(|e| !e.is_empty()) {
-        match resolve_entry(entry, order, &index) {
-            Ok(gids) => {
-                for gid in gids {
-                    if let (Some(flag), Some(name)) = (seen.get_mut(gid), order.get(gid))
-                        && !*flag
-                    {
-                        *flag = true;
-                        names.push(name.clone());
-                    }
-                }
-            }
-            Err(w) => warnings.push(w),
-        }
-    }
-    (names, warnings)
-}
-
-/// The glyph indexes one entry stands for.
-fn resolve_entry(entry: &str, order: &[String], index: &HashMap<&str, usize>) -> Result<Vec<usize>, String> {
-    let spec = match entry.split('-').collect::<Vec<_>>().as_slice() {
-        [one] => cid_name(one),
-        [a, b] if !a.is_empty() && !b.is_empty() => format!("{}-{}", cid_name(a), cid_name(b)),
-        _ => entry.to_string(),
-    };
-    let gid = |s: &str| -> Option<usize> {
-        if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
-            s.parse::<usize>().ok().filter(|&g| g < order.len())
-        } else {
-            index.get(s).copied()
-        }
-    };
-    if let Some(g) = gid(&spec) {
-        return Ok(vec![g]);
-    }
-    let parts: Vec<&str> = spec.split('-').collect();
-    match parts.as_slice() {
-        [_] => Err(format!("glyph `{entry}` is not in the font")),
-        [a, b] => match (gid(a), gid(b)) {
-            // A range written backwards is empty, as the reference reads it.
-            (Some(x), Some(y)) => Ok((x..=y).collect()),
-            _ => Err(format!("glyph range `{entry}` names a glyph that is not in the font")),
-        },
-        _ => Err(format!("glyph range `{entry}` has too many hyphens")),
-    }
-}
-
-/// `/N` and short `cidN` as the CID glyph name `cid0000N`; CID 0 is `.notdef`.
-fn cid_name(token: &str) -> String {
-    let digits = match token.strip_prefix('/') {
-        Some(d) => d,
-        None => match token.strip_prefix("cid") {
-            Some(d) if token.len() < 8 => d,
-            _ => return token.to_string(),
-        },
-    };
-    let name = format!("cid{digits:0>5}");
-    if name == "cid00000" { ".notdef".to_string() } else { name }
 }
 
 #[cfg(test)]
@@ -1217,15 +1134,20 @@ mod tests {
     }
 
     #[test]
-    fn selectors_resolve_names_indexes_ranges_and_cids() {
-        let order = strings(&[".notdef", "a", "b", "c", "a-b", "cid00012"]);
-        let (names, warnings) = resolve_entries(&strings(&["2", "a-b", "a-c", "/12", "/0", "zz", "x-y", "c-a", "a"]), &order);
-        // `a-b` exists as a name, so it is that glyph; `a-c` is a range; repeats are dropped.
-        assert_eq!(names, strings(&["b", "a-b", "a", "c", "cid00012", ".notdef"]));
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        let (names, warnings) = resolve_entries(&strings(&["9", "a-b-c"]), &order);
-        assert!(names.is_empty());
-        assert_eq!(warnings.len(), 2, "an index past the end and a double hyphen are warnings");
+    fn selections_resolve_in_glyph_order_and_leave_out_what_the_font_lacks() {
+        let mut session = Session::new();
+        execute(&mut session, "file.new", &json!({})).unwrap();
+        for name in ["A-B", "cid00012"] {
+            execute(&mut session, "glyph.newGlyph", &json!({"name": name})).unwrap();
+        }
+        let selection = |exclude, list: &[&str]| Selection { exclude, entries: strings(list) };
+        let (key, names) = selection(false, &["D", "A-C", "A-B", "/12", "/0", "zz", "zz-y", "U+0045", "D"]).resolve(&mut session, "in").unwrap();
+        assert_eq!(key, "glyphs");
+        let mut found = names.clone();
+        found.sort();
+        assert_eq!(found, strings(&[".notdef", "A", "A-B", "B", "C", "D", "E", "cid00012"]), "each once: {names:?}");
+        assert_eq!(selection(true, &["zz"]).resolve(&mut session, "in").unwrap(), ("excludeGlyphs", Vec::new()));
+        assert_eq!(selection(false, &["re:("]).resolve(&mut session, "in").unwrap_err().exit_code(), 2);
     }
 
     #[test]

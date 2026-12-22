@@ -19,6 +19,7 @@ use glyphcraft_tables::metrics::{self, MetricsOptions, MetricsReport, TextOption
 use glyphcraft_tables::sfnt::{self, SfntFont};
 
 use super::file_io::{self, OutputRequest};
+use super::glyph_selector::{Lists, Roster, Rules};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -78,14 +79,7 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
             .map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(|| p.bad("`fd` must be a list of font dictionary numbers")))
             .collect::<Result<Vec<_>>>()?,
     };
-    let options = MetricsOptions {
-        glyphs: selector(&p, "glyphs")?,
-        exclude_glyphs: selector(&p, "excludeGlyphs")?,
-        fd,
-        kerning: p.bool_or("kerning", false)?,
-        statistics,
-        control_box,
-    };
+    let mut options = MetricsOptions { glyphs: None, fd, kerning: p.bool_or("kerning", false)?, statistics, control_box };
     let limits = location(&p)?;
     let output = OutputRequest::from_params(&p)?;
     if output.in_place || output.output_dir.is_some() {
@@ -108,6 +102,12 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
     } else {
         glyphcraft_tables::instance::instantiate(&font, &InstanceOptions { limits, ..InstanceOptions::default() })?
     };
+    let lists = Lists::read(&p)?.without_empty();
+    if !lists.is_none() {
+        let roster = Roster::of_sfnt(metrics::reported_names(&font)?, &font, &lists.all())?;
+        let picked = lists.choose(&p, &roster, Rules::REFUSE, |gid| gid == 0)?;
+        options.glyphs = picked.map(|picked| picked.glyphs.into_iter().filter_map(|g| u32::try_from(g).ok()).collect());
+    }
     let measured = metrics::report(&font, &options)?;
     let measured = if per_1000 { measured.rescaled(1000.0) } else { measured };
 
@@ -153,16 +153,6 @@ fn compile_source(_: &Path) -> Result<SfntFont> {
     Err(EngineError::Unsupported("reading a source by path in the browser".into()))
 }
 
-/// A glyph selector: one glyph-list string, or a list of them.
-fn selector(p: &Params<'_>, key: &str) -> Result<Vec<String>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::String(s)) => Ok(vec![s.clone()]),
-        Some(Value::Array(_)) => Ok(p.strings(key)?.into_iter().map(str::to_string).collect()),
-        Some(_) => Err(p.bad(format!("`{key}` must be a glyph list: a string or a list of strings"))),
-    }
-}
-
 /// `location` as pinned axes, by four-letter tag.
 fn location(p: &Params<'_>) -> Result<Vec<(glyphcraft_tables::Tag, AxisLimit)>> {
     let Some(map) = p.opt_object("location")? else { return Ok(Vec::new()) };
@@ -183,7 +173,7 @@ fn read_face(p: &Params<'_>, bytes: &[u8]) -> Result<SfntFont> {
     match p.get("face") {
         None | Some(Value::Null) => Ok(sfnt::read(bytes, 0)?),
         Some(Value::String(name)) => {
-            let probe = MetricsOptions { glyphs: vec!["0".into()], ..MetricsOptions::default() };
+            let probe = MetricsOptions { glyphs: Some([0].into()), ..MetricsOptions::default() };
             for face in 0..sfnt::face_count(bytes)? {
                 let font = sfnt::read(bytes, face)?;
                 if metrics::report(&font, &probe).is_ok_and(|r| &r.info.postscript_name == name) {

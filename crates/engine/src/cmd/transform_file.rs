@@ -33,8 +33,8 @@ use crate::{EngineError, Result, Session};
 #[cfg(not(target_arch = "wasm32"))]
 mod source;
 
-/// Most names one glyph list may hold.
-const MAX_GLYPH_NAMES: usize = 65_536;
+/// Most Font DICTs `fd` or `excludeFd` may list.
+const MAX_FONT_DICTS: usize = 65_536;
 
 /// The commands of this module.
 pub fn specs() -> Vec<CommandSpec> {
@@ -43,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Transform Font",
         [],
         None,
-        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: [names], excludeGlyphs?: [names], fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source (no fd, excludeFd or to; a glyph table names glyphs, not CIDs) takes the matrix on every layer of the selected glyphs: points, components (a base transformed too is not transformed twice), anchors, guides and advances; kerning scales and master guides move when the whole font is transformed; PostScript hints stay under a shift or positive scale, other hints are removed; master metrics and zones stay; locked glyphs are skipped, or refused when named; then unitsPerEm as font.info.scaleToUnitsPerEm. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
+        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source (no fd, excludeFd or to; a glyph table names glyphs, not CIDs) takes the matrix on every layer of the selected glyphs: points, components (a base transformed too is not transformed twice), anchors, guides and advances; kerning scales and master guides move when the whole font is transformed; PostScript hints stay under a shift or positive scale, other hints are removed; master metrics and zones stay; locked glyphs are skipped, or refused when named; then unitsPerEm as font.info.scaleToUnitsPerEm. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
         always,
         transform_font
     )
@@ -75,7 +75,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
     file_io::check_in_place(&file, &request)?;
     let face = super::dehint::face_index(&p, &file.bytes)?;
     let font = glyphcraft_tables::read(&file.bytes, face)?;
-    options.glyphs = selection(&p, &font)?;
+    options.glyphs = super::glyph_selector::sfnt_selection(&p, &font)?;
     if let Some(entries) = &table {
         options.per_glyph = Some(table_settings(&p, &font, entries)?);
     }
@@ -204,21 +204,13 @@ fn options(p: &Params<'_>) -> Result<TransformOptions> {
 /// A list of Font DICT indexes.
 fn fd_list(p: &Params<'_>, key: &str) -> Result<Option<BTreeSet<u16>>> {
     let Some(list) = p.opt_array(key)? else { return Ok(None) };
-    if list.len() > MAX_GLYPH_NAMES {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_GLYPH_NAMES} Font DICTs")));
+    if list.len() > MAX_FONT_DICTS {
+        return Err(p.bad(format!("`{key}` lists more than {MAX_FONT_DICTS} Font DICTs")));
     }
     list.iter()
         .map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(|| p.bad(format!("`{key}` must list Font DICT indexes from 0 to 65,535"))))
         .collect::<Result<BTreeSet<u16>>>()
         .map(Some)
-}
-
-fn names(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
-    let Some(list) = p.opt_strings(key)? else { return Ok(None) };
-    if list.len() > MAX_GLYPH_NAMES {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_GLYPH_NAMES} names")));
-    }
-    Ok(Some(list.into_iter().map(str::to_string).collect()))
 }
 
 /// Each glyph name of a font with its glyph id (the first glyph when names repeat).
@@ -239,30 +231,6 @@ fn glyph_ids_by_name(sfnt: &glyphcraft_tables::SfntFont) -> Result<HashMap<Strin
 /// The number of glyphs `maxp` gives.
 fn glyph_count(font: &glyphcraft_tables::SfntFont) -> usize {
     font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)))
-}
-
-/// The glyph ids `glyphs` and `excludeGlyphs` name; `None` when neither is given.
-fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Option<BTreeSet<u16>>> {
-    let include = names(p, "glyphs")?;
-    let exclude = names(p, "excludeGlyphs")?;
-    if include.is_none() && exclude.is_none() {
-        return Ok(None);
-    }
-    let by_name = glyph_ids_by_name(sfnt)?;
-    let resolve = |list: &[String]| -> Result<BTreeSet<u16>> {
-        list.iter().map(|n| by_name.get(n).copied().ok_or_else(|| p.bad(format!("the font has no glyph named `{n}`")))).collect()
-    };
-    let mut set = match &include {
-        Some(list) => resolve(list)?,
-        // By number: several glyphs may have one name.
-        None => (0..glyph_count(sfnt)).filter_map(|g| u16::try_from(g).ok()).collect(),
-    };
-    if let Some(list) = &exclude {
-        for g in resolve(list)? {
-            set.remove(&g);
-        }
-    }
-    Ok(Some(set))
 }
 
 /// The entries of `glyphTable`: the lines of the file it names, or the entries it lists inline.
