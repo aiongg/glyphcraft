@@ -144,6 +144,39 @@ fn expand_into(
     Ok(false)
 }
 
+/// Deepest nesting of tables and arrays in a parameter file.
+const MAX_PARAMS_DEPTH: usize = 64;
+
+/// The parameter object in `file`: TOML when its extension is `.toml`, else JSON. A TOML date or
+/// time becomes its text, since JSON has none.
+pub fn read_params(file: &str) -> Result<serde_json::Value, Failure> {
+    let text = read_small(file)?;
+    if !is_toml(file) {
+        return serde_json::from_str(&text).map_err(|e| usage(format!("{file} is not valid JSON: {e}")));
+    }
+    let table: toml::Table = toml::from_str(&text).map_err(|e| usage(format!("{file} is not valid TOML: {}", e.message())))?;
+    json_of(&toml::Value::Table(table), 0).map_err(|why| usage(format!("{file}: {why}")))
+}
+
+/// `value` as JSON.
+fn json_of(value: &toml::Value, depth: usize) -> Result<serde_json::Value, String> {
+    use serde_json::Value;
+    if depth > MAX_PARAMS_DEPTH {
+        return Err(format!("nested more than {MAX_PARAMS_DEPTH} deep"));
+    }
+    Ok(match value {
+        toml::Value::String(s) => Value::String(s.clone()),
+        toml::Value::Integer(i) => Value::from(*i),
+        toml::Value::Float(f) => Value::Number(serde_json::Number::from_f64(*f).ok_or("a number that is not finite")?),
+        toml::Value::Boolean(b) => Value::Bool(*b),
+        toml::Value::Datetime(d) => Value::String(d.to_string()),
+        toml::Value::Array(items) => Value::Array(items.iter().map(|v| json_of(v, depth.saturating_add(1))).collect::<Result<Vec<_>, String>>()?),
+        toml::Value::Table(table) => {
+            Value::Object(table.iter().map(|(k, v)| Ok((k.clone(), json_of(v, depth.saturating_add(1))?))).collect::<Result<_, String>>()?)
+        }
+    })
+}
+
 /// Writes `table` to `file`, where `--options` reads it back.
 pub fn save(file: &str, table: &toml::Table) -> Result<(), Failure> {
     let text = toml::to_string(table).map_err(|e| Failure::Failed(format!("cannot write {file}: {e}")))?;
@@ -177,6 +210,29 @@ mod tests {
         assert_eq!(tail, ["in.ttf", "--units", "9"]);
         std::fs::write(&file, "nosuch = 1\n").unwrap();
         assert_eq!(expand(&line, &shape, &|a| a == "--units").unwrap_err().exit_code(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_parameter_file_is_json_or_toml() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-params-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let toml_file = dir.join("p.toml");
+        std::fs::write(
+            &toml_file,
+            "name = \"A.alt\"\nwidth = 500\nscale = 1.5\nhidden = true\nwhen = 2026-01-02\n[origin]\nx = 1\n[[steps]]\nid = \"a\"\n",
+        )
+        .unwrap();
+        let value = read_params(toml_file.to_str().unwrap()).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({"name": "A.alt", "width": 500, "scale": 1.5, "hidden": true, "when": "2026-01-02", "origin": {"x": 1}, "steps": [{"id": "a"}]})
+        );
+        let json_file = dir.join("p.json");
+        std::fs::write(&json_file, "{\"name\": \"B\"}").unwrap();
+        assert_eq!(read_params(json_file.to_str().unwrap()).unwrap(), serde_json::json!({"name": "B"}));
+        std::fs::write(&toml_file, "name = \n").unwrap();
+        assert_eq!(read_params(toml_file.to_str().unwrap()).unwrap_err().exit_code(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -2,21 +2,41 @@
 //! read from a script file.
 
 use super::Subcommand;
+use super::run_session::{self, Host};
 use crate::io::{self, Failure, Outcome, execute, open, out, usage};
-use crate::{args, user_settings};
+use crate::{args, options_file, user_settings};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::file_access::AutomationRoots;
+use glyphcraft_mcp::Headless;
 use serde_json::{Value, json};
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "run", summary: "Run engine commands headless on a source", usage: USAGE, options: &[], actions: &[], run };
 
 const USAGE: &str = "\
-  glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]...
-                    [--script FILE]... [--keep-going] [--save [FILE]] [--export FILE]...
-                    [--settings-dir DIR]
+  glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
+                    [--script FILE]... [--keep-going] [--undo-group LABEL] [--session]
+                    [--automation-read-root DIR] [--automation-write-root DIR]
+                    [--save [FILE]] [--export FILE]... [--settings-dir DIR]
       Headless batch: open FILE (a source) or start a new font, run the steps in order and print
       one JSON result line per engine command. --params - reads the parameters from standard
-      input; --params-file reads them from a JSON file.
+      input; --params-file reads them from a JSON file, or from a TOML file when its name ends
+      in .toml.
+      --in is repeatable: every file opens, the last one is the document the steps run on, and
+      document.activate switches.
+      --undo-group LABEL runs all the engine steps as one command.batch: one undo step labelled
+      LABEL, and when a step fails none of them takes effect. It cannot be combined with
+      --keep-going or with subcommand lines in a script.
+      --session reads requests from standard input after the steps, one JSON line each, and
+      answers each on standard output with the same id: {\"id\": 1, \"method\":
+      \"engine.execute\", \"params\": {\"command\": ID, \"params\": {...}}} as on the control
+      channel (docs/control-protocol.md), or {\"id\": 1, \"command\": ID, \"params\": {...}}. The
+      documents stay open between requests; end of input ends the session. Then --save and
+      --export apply. --automation-read-root and --automation-write-root confine the files the
+      requests read and write, as for `control`.
       --script FILE adds the steps of a file, one per line: `ID {JSON}` runs an engine command on
       the open document, `glyphcraft-cli SUBCOMMAND ARGS...` runs a subcommand on its own (not run
       or mcp). Blank lines and lines starting with # are skipped.
@@ -30,8 +50,25 @@ const USAGE: &str = "\
 ";
 
 /// The option spellings of `run`, which reads its own arguments.
-const SPELLINGS: &[&str] =
-    &["--help", "--in", "--cmd", "--params", "--params-file", "--script", "--keep-going", "--save", "--export", "--settings-dir"];
+const SPELLINGS: &[&str] = &[
+    "--help",
+    "--in",
+    "--cmd",
+    "--params",
+    "--params-file",
+    "--script",
+    "--keep-going",
+    "--undo-group",
+    "--session",
+    "--automation-read-root",
+    "--automation-write-root",
+    "--save",
+    "--export",
+    "--settings-dir",
+];
+
+/// Label of the undo step of `--undo-group` when it is given as the empty string.
+const DEFAULT_UNDO_LABEL: &str = "Run";
 
 /// Most steps one script file holds.
 pub const MAX_SCRIPT_STEPS: usize = 10_000;
@@ -50,20 +87,28 @@ type Planned = (Option<String>, Step);
 
 fn run(args: &[String]) -> Outcome {
     let args = args::take_globals(args, SPELLINGS)?;
-    let mut input = None;
+    let mut inputs: Vec<String> = Vec::new();
     let mut steps: Vec<Planned> = Vec::new();
     // The `--cmd` step that a `--params` would set.
     let mut last_cmd: Option<usize> = None;
     let mut save: Option<Option<String>> = None;
     let mut exports = Vec::new();
     let mut keep_going = false;
+    let mut undo_group: Option<String> = None;
+    let mut session = false;
+    let (mut read_root, mut write_root): (Option<String>, Option<String>) = (None, None);
     let mut settings_dir: Option<String> = None;
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
         let arg = args::spell_long(SPELLINGS, arg)?;
-        match arg.as_str() {
+        // The roots also come as `--flag=DIR`.
+        let (flag, inline) = match arg.split_once('=') {
+            Some((f, v)) if f.starts_with("--automation-") => (f, Some(v.to_string())),
+            _ => (arg.as_str(), None),
+        };
+        match flag {
             "-h" | "--help" => return out(&super::help(&SUBCOMMAND)),
-            "--in" => input = Some(it.next().ok_or_else(|| usage("--in needs a file"))?.clone()),
+            "--in" => inputs.push(it.next().ok_or_else(|| usage("--in needs a file"))?.clone()),
             "--cmd" => {
                 let id = it.next().ok_or_else(|| usage("--cmd needs a command id"))?.clone();
                 last_cmd = Some(steps.len());
@@ -81,8 +126,7 @@ fn run(args: &[String]) -> Outcome {
             }
             "--params-file" => {
                 let path = it.next().ok_or_else(|| usage("--params-file needs a file"))?;
-                let text = args::read_small(path)?;
-                let value = serde_json::from_str(&text).map_err(|e| usage(format!("{path} is not valid JSON: {e}")))?;
+                let value = options_file::read_params(path)?;
                 set_params(&mut steps, last_cmd, value, "--params-file")?;
             }
             "--script" => {
@@ -91,33 +135,69 @@ fn run(args: &[String]) -> Outcome {
                 last_cmd = None;
             }
             "--keep-going" => keep_going = true,
+            "--undo-group" => {
+                let label = it.next().ok_or_else(|| usage("--undo-group needs a label"))?;
+                undo_group = Some(if label.is_empty() { DEFAULT_UNDO_LABEL.to_string() } else { label.clone() });
+            }
+            "--session" => session = true,
+            "--automation-read-root" | "--automation-write-root" => {
+                let dir = inline.or_else(|| it.next().cloned()).ok_or_else(|| usage(format!("{flag} needs a folder")))?;
+                let slot = if flag == "--automation-read-root" { &mut read_root } else { &mut write_root };
+                if slot.replace(dir).is_some() {
+                    return Err(usage(format!("{flag} is given twice: it takes one folder")));
+                }
+            }
             "--save" => save = Some(it.next_if(|next| !next.starts_with("--")).cloned()),
             "--export" => exports.push(it.next().ok_or_else(|| usage("--export needs a file"))?.clone()),
             "--settings-dir" => settings_dir = Some(it.next().ok_or_else(|| usage("--settings-dir needs a folder"))?.clone()),
             other => return Err(usage(format!("unknown run option `{other}`"))),
         }
     }
-    let mut session = Session::new();
+    if undo_group.is_some() {
+        if keep_going {
+            return Err(usage("--undo-group keeps nothing when a step fails; it cannot be combined with --keep-going"));
+        }
+        if let Some((origin, _)) = steps.iter().find(|(_, step)| matches!(step, Step::Cli(_))) {
+            let place = origin.as_deref().unwrap_or("a step");
+            return Err(usage(format!("{place}: --undo-group groups engine commands; a subcommand line cannot be part of it")));
+        }
+    }
+    if !session && (read_root.is_some() || write_root.is_some()) {
+        return Err(usage("--automation-read-root and --automation-write-root confine the requests of --session"));
+    }
+    let roots = AutomationRoots::new(read_root.as_deref().map(Path::new), write_root.as_deref().map(Path::new)).map_err(Failure::Failed)?;
+    if let Some(roots) = &roots {
+        io::note(&roots.describe());
+    }
+    // The session is shared so that --session can serve requests on it and the run can still save it.
+    let host: Host = Rc::new(RefCell::new(Headless::new()));
     // Before the document opens, so the user's glyph data names its glyphs.
-    let mut folder = user_settings::open(&mut session, settings_dir.as_deref());
-    let result = run_steps(&mut session, input.as_deref(), &steps, keep_going, save, exports);
-    user_settings::save(&mut folder, &session);
+    let mut folder = user_settings::open(&mut host.borrow_mut().0, settings_dir.as_deref());
+    let will_write = save.is_some() || !exports.is_empty();
+    let result = (|| {
+        run_steps(&mut host.borrow_mut().0, &inputs, &steps, keep_going, undo_group.as_deref(), will_write)?;
+        if session {
+            run_session::serve(&host, roots)?;
+        }
+        finish(&mut host.borrow_mut().0, save, exports)
+    })();
+    user_settings::save(&mut folder, &host.borrow().0);
     result
 }
 
-/// Opens `input` (else a new font) in `session`, runs the steps, then saves and exports.
-fn run_steps(
-    session: &mut Session,
-    input: Option<&str>,
-    steps: &[Planned],
-    keep_going: bool,
-    save: Option<Option<String>>,
-    exports: Vec<String>,
-) -> Outcome {
-    match input {
-        Some(path) => open(session, path)?,
-        None => execute(session, "file.new", &json!({}))?,
-    };
+/// Opens `inputs` (else a new font) in `session` and runs the steps on the last one opened. With
+/// `undo_group` the engine steps are one `command.batch` of that label. `will_write` says whether a
+/// save or export follows, for the message of a run that failed.
+fn run_steps(session: &mut Session, inputs: &[String], steps: &[Planned], keep_going: bool, undo_group: Option<&str>, will_write: bool) -> Outcome {
+    if inputs.is_empty() {
+        execute(session, "file.new", &json!({}))?;
+    }
+    for path in inputs {
+        open(session, path)?;
+    }
+    if let Some(label) = undo_group {
+        return run_group(session, steps, label);
+    }
     let total = steps.len();
     let mut done = 0usize;
     let mut failed = 0usize;
@@ -148,13 +228,39 @@ fn run_steps(
         return Err(Failure::Partial(format!("step {} of {total} failed after {done} succeeded", n.saturating_add(1))));
     }
     if failed > 0 {
-        let skipped = if save.is_some() || !exports.is_empty() { "; nothing was saved or exported" } else { "" };
+        let skipped = if will_write { "; nothing was saved or exported" } else { "" };
         return Err(if done == 0 {
             Failure::Failed(format!("all {total} steps failed{skipped}"))
         } else {
             Failure::Partial(format!("{failed} of {total} steps failed{skipped}"))
         });
     }
+    Ok(())
+}
+
+/// Runs the engine `steps` as one `command.batch` and prints one result line per step. When a step
+/// fails the batch takes none of them.
+fn run_group(session: &mut Session, steps: &[Planned], label: &str) -> Outcome {
+    let mut batch = Vec::with_capacity(steps.len());
+    for (_, step) in steps {
+        if let Step::Engine { id, params } = step {
+            batch.push(json!({"command": id, "params": params}));
+        }
+    }
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let result = execute(session, "command.batch", &json!({"label": label, "steps": batch}))
+        .map_err(|failure| prefixed(failure, "the steps were undone, nothing was kept: "))?;
+    let results = result.get("results").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    for (step, result) in batch.iter().zip(results) {
+        out(&json!({"command": step.get("command"), "result": result}).to_string())?;
+    }
+    Ok(())
+}
+
+/// Saves and exports the document after a run whose steps all succeeded.
+fn finish(session: &mut Session, save: Option<Option<String>>, exports: Vec<String>) -> Outcome {
     if let Some(path) = save {
         let result = execute(session, "file.save", &io::save_params(json!({"path": path})))?;
         out(&json!({"command": "file.save", "result": result}).to_string())?;
