@@ -2,9 +2,9 @@
 //! parameter is on: the master's kerning with groups expanded into glyph pairs, exceptions first,
 //! renamed and removed glyphs ([`ExportEdits`]) followed.
 //!
-//! Only the master's left-to-right kerning is written. Each glyph pair gets the value that
-//! applies to it (an exception overrides its groups' pair), rounded; pairs whose value is 0 are
-//! left out. Stored pairs are expanded in lookup order (glyph–glyph, glyph–group, group–glyph,
+//! Only the master's left-to-right kerning is written, a UFO master's by the groups of its own
+//! file. Each glyph pair gets the value that applies to it (an exception overrides its groups'
+//! pair), rounded; pairs whose value is 0 are left out. Stored pairs are expanded in lookup order (glyph–glyph, glyph–group, group–glyph,
 //! group–group), so when the table is full the exceptions are the pairs that stay.
 //!
 //! A subtable holds at most [`glyphcraft_fontinfo::MAX_KERN_SUBTABLE_PAIRS`] pairs (its 16-bit
@@ -17,6 +17,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_fontinfo::{MAX_KERN_PAIRS, MAX_KERN_SUBTABLE_PAIRS};
+use glyphcraft_interp::kern_groups::{KernGroups, own_kern_groups};
 use glyphcraft_model::{Font, Resolved, ResolvedGlyph, param_flag, side_group};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, facing};
 
@@ -65,7 +66,12 @@ pub fn build(
 /// `order` holds the exported names; `edits` maps the source's names to them.
 pub(crate) fn pairs(font: &Font, master: &str, order: &[&str], edits: &ExportEdits, warnings: &mut Vec<String>) -> BTreeMap<(u16, u16), i16> {
     let mut out = BTreeMap::new();
-    let index = KernIndex::new(font);
+    let mut index = KernIndex::new(font);
+    // A UFO master may pair by groups of its own (`compile.kernGroupReconciliation`).
+    let own = index.table(Direction::Ltr, master).ok().and_then(|table| own_kern_groups(font, table.master()));
+    if let Some(own) = own {
+        index = KernIndex::new(&with_groups(font, &own));
+    }
     let Ok(table) = index.table(Direction::Ltr, master) else {
         return out;
     };
@@ -127,6 +133,18 @@ pub(crate) fn pairs(font: &Font, master: &str, order: &[&str], edits: &ExportEdi
         warnings.push(format!(
             "expanding the kerning groups takes more than {MAX_EXPANSION_WORK} steps: the kern table holds the pairs found before that"
         ));
+    }
+    out
+}
+
+/// `font` with the horizontal kerning groups `own` in place of the glyphs'.
+fn with_groups(font: &Font, own: &KernGroups) -> Font {
+    let mut out = font.clone();
+    for i in 0..out.glyphs.len() {
+        let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
+        let (right, left) = (own.first.get(&g.name).cloned(), own.second.get(&g.name).cloned());
+        g.kern_groups.right = right;
+        g.kern_groups.left = left;
     }
     out
 }
@@ -349,6 +367,35 @@ mod tests {
         let want: BTreeMap<(u16, u16), i16> = [((1, 3), -50), ((2, 4), -60)].into();
         assert_eq!(got, want);
         assert!(warnings.is_empty(), "{warnings:?}");
+    }
+
+    #[test]
+    fn a_ufo_master_s_pairs_use_the_groups_of_its_own_file() {
+        use glyphcraft_model::plist::{Array, Dict};
+        // `Aacute` is in the group of `A` in the second master's file only.
+        let mut f = Font::new("Kern Table Sans");
+        f.add_glyph("Aacute", vec![0xC1], 600.0).unwrap();
+        group(&mut f, "A", GroupSide::Right, "A");
+        group(&mut f, "V", GroupSide::Left, "V");
+        let masters = Arc::make_mut(&mut f.masters);
+        let mut bold = masters[0].clone();
+        bold.id = "m02".into();
+        bold.name = "Bold".into();
+        masters.push(bold);
+        for (master, first) in masters.iter_mut().zip([&["A"][..], &["A", "Aacute"][..]]) {
+            let mut groups = Dict::new();
+            for (name, members) in [("public.kern1.A", first), ("public.kern2.V", &["V"][..])] {
+                let items = members.iter().map(|m| Value::String((*m).into())).collect();
+                groups.insert(name, Value::Array(Array { items, ..Default::default() }));
+            }
+            master.extra.push(glyphcraft_model::Family::Ufo, "groups.plist", Value::Dict(groups));
+        }
+        let kerning = Arc::make_mut(&mut f.kerning);
+        kerning.ltr.set("m01", "@MMK_L_A", "@MMK_R_V", -50.0);
+        kerning.ltr.set("m02", "@MMK_L_A", "@MMK_R_V", -70.0);
+        let of = |master: &str| pairs(&f, master, &["A", "Aacute", "V"], &ExportEdits::default(), &mut Vec::new());
+        assert_eq!(of("m01"), BTreeMap::from([((0, 2), -50)]));
+        assert_eq!(of("m02"), BTreeMap::from([((0, 2), -70), ((1, 2), -70)]));
     }
 
     #[test]
