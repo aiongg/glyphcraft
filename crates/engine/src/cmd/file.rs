@@ -395,6 +395,7 @@ const MAX_KNOWN: usize = 4_096;
 
 /// The files and UFOs the document wrote, or had as its own before a save, the newest first. A master taken out, saved
 /// and brought back by undo gets its UFO back through them.
+#[derive(Clone)]
 struct KnownFiles(Vec<KnownFile>);
 
 #[derive(Clone)]
@@ -420,6 +421,23 @@ fn remember_files(doc: &mut crate::DocState, paths: &[std::path::PathBuf], expor
     files.extend(before.into_iter().filter(|known| !seen.contains(&known.path)));
     files.truncate(MAX_KNOWN);
     doc.set_ext(KnownFiles(files));
+}
+
+/// Hands what the documents `after` a command that failed know of the files it wrote to the documents `before` it, which
+/// come back: the files stay, and the next save has to tell them from another program's.
+pub(crate) fn keep_file_notes(after: &[crate::DocState], before: &mut [crate::DocState]) {
+    for doc in before {
+        let Some(failed) = after.iter().find(|d| d.id == doc.id) else { continue };
+        if let Some(known) = failed.ext::<KnownFiles>() {
+            doc.set_ext(known.clone());
+        }
+        // Their names are relative to the document's folder.
+        if failed.path == doc.path
+            && let Some(ufos) = failed.ext::<crate::WrittenUfos>()
+        {
+            doc.set_ext(crate::WrittenUfos(ufos.0.clone()));
+        }
+    }
 }
 
 /// The remembered files nothing changed since; with `exported` only those an export wrote.
@@ -527,11 +545,12 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     let begun = not_of_others(&targets, &own);
     let version_note = keep_version(s, &path, written);
     // The images first: a document written without them would name files that are not there.
-    crate::image_carry::write(&writes)?;
+    let mut carried = io::Created::default();
     let mut ufos = save.ufos();
-    let mut saved = match save.write(&path) {
+    let mut saved = match crate::image_carry::write(&writes, &mut carried).and_then(|()| save.write(&path)) {
         Ok(saved) => saved,
         Err(e) => {
+            carried.remove();
             // A save that failed halfway may have written some of them: the next one asks before it
             // writes over them, as over the document's other files.
             let doc = s.doc_mut()?;
@@ -1141,10 +1160,12 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
         crate::io::refuse_unread(&targets, &kept, crate::io::OR_FORCE)?;
     }
     let begun = not_of_others(&targets, &kept);
-    glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
-    let mut exported = match crate::io::export_ufos(&named, &masters, &destination, images) {
+    let mut created = crate::io::Created::default();
+    let folder = created.folder(&destination);
+    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &masters, &destination, images)) {
         Ok(exported) => exported,
         Err(e) => {
+            created.remove();
             remember_files(s.doc_mut()?, &begun, true);
             return Err(e);
         }

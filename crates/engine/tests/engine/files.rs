@@ -843,6 +843,29 @@ fn a_save_that_failed_after_its_ufos_can_be_tried_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A Save As that fails inside a new UFO leaves nothing in its place, so the next one there needs no force.
+#[test]
+fn a_ufo_that_could_not_be_written_whole_does_not_stop_the_next_try() {
+    let dir = temp("half-ufo");
+    let plain = dir.join("Plain.ufo");
+    run(&mut Session::with_document(), "file.saveAs", json!({ "path": plain }));
+    // An archive can hold a file whose name no file system here takes.
+    let mut files = tree(&plain);
+    files.insert(format!("data/{}", "x".repeat(300)), b"kept".to_vec());
+    let archive = dir.join("Long.ufoz");
+    std::fs::write(&archive, glyphcraft_io_ufo::zip::write_ufoz(&files, "Long.ufo").unwrap()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": archive }));
+    let before = tree(&dir);
+    let out = dir.join("Out.ufo");
+    assert!(s.execute("file.saveAs", &json!({ "path": out })).is_err());
+    assert!(!out.exists() && tree(&dir) == before);
+    assert_eq!(s.doc().unwrap().path.as_deref(), Some(archive.as_path()));
+    run(&mut Session::with_document(), "file.saveAs", json!({ "path": out }));
+    assert!(out.join("metainfo.plist").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Two sources that reach one UFO by two spellings are saved while both have the same data for it, and refused, with
 /// every file as it was, once they differ.
 #[test]
