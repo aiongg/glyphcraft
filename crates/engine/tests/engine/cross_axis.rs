@@ -336,3 +336,62 @@ fn variable_export_writes_cross_axis_mappings_as_avar_version_2() {
     // The default location stays put.
     close(mapped(300.0, 100.0), [0.0, 0.0]);
 }
+
+/// The measure of reading `avar` version 2: export, open, compile again, and both fonts map
+/// every location alike.
+#[test]
+fn opening_an_exported_variable_font_reads_the_cross_axis_mappings_back() {
+    use glyphcraft_engine::compile::{Options, var::VariableOptions, var::compile_variable};
+    use glyphcraft_tables::variations::{Space, map_coordinates};
+
+    // An outline that varies on both axes: an opened font has the masters its outlines vary at.
+    let mut source = exportable_font();
+    for (i, (right, width)) in [(500.0, 600.0), (560.0, 700.0), (400.0, 480.0)].into_iter().enumerate() {
+        let mut g = source.glyph_mut("A").unwrap();
+        g.layers[i].shapes = vec![Shape::Path(Path::rect(60.0, 0.0, right, 700.0))];
+        g.layers[i].width = width;
+    }
+    let mut s = Session::new();
+    s.add_document(source, None).unwrap();
+    run(
+        &mut s,
+        "font.setCrossAxisMappings",
+        json!({"mappings": [
+            {"input": {"wght": 700}, "output": {"wdth": 87.5}},
+            {"input": {"wght": 550}, "output": {"wght": 520, "wdth": 90}},
+            {"input": {"wdth": 75}, "output": {"wght": 430}},
+        ]}),
+    );
+    let bytes = export_variable(&mut s, "back");
+    let path = std::env::temp_dir().join(format!("glyphcraft-cross-axis-back-{}.ttf", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let mut opened = Session::new();
+    run(&mut opened, "file.open", json!({"path": path}));
+    std::fs::remove_file(&path).unwrap();
+    let font = opened.font().unwrap();
+
+    // An opened font's design coordinates are its user range (Weight 300 to 700), so design 550
+    // of the source (halfway) is 500, 520 is 460 and 430 is 340.
+    let mut got = mappings(font).mappings;
+    got.sort_by(|a, b| a.input.partial_cmp(&b.input).unwrap());
+    let want: [(&[(&str, f64)], &[(&str, f64)]); 3] =
+        [(&[("wdth", 75.0)], &[("wght", 340.0)]), (&[("wght", 500.0)], &[("wght", 460.0), ("wdth", 90.0)]), (&[("wght", 700.0)], &[("wdth", 87.5)])];
+    let alike = |got: &[(String, f64)], want: &[(&str, f64)]| {
+        got.len() == want.len() && got.iter().zip(want).all(|((t, v), (tag, w))| t == tag && (v - w).abs() < 0.05)
+    };
+    assert_eq!(got.len(), 3, "{got:?}");
+    for (g, (input, output)) in got.iter().zip(want) {
+        assert!(alike(&g.input, input) && alike(&g.output, output), "{got:?}");
+    }
+
+    let again = compile_variable(font, None, &Options::default(), &VariableOptions::default()).unwrap().compiled.bytes;
+    let (first, second) = (glyphcraft_tables::read(&bytes, 0).unwrap(), glyphcraft_tables::read(&again, 0).unwrap());
+    for wght in [300.0, 350.0, 500.0, 610.0, 700.0] {
+        for wdth in [75.0, 82.0, 100.0] {
+            let at = [vec![(*b"wght", wght), (*b"wdth", wdth)]];
+            let one = map_coordinates(&first, &at, Space::User).unwrap().remove(0).mapped;
+            let two = map_coordinates(&second, &at, Space::User).unwrap().remove(0).mapped;
+            assert!(one.iter().zip(&two).all(|(a, b)| a.0 == b.0 && (a.1 - b.1).abs() < 3.0 / 16384.0), "at {wght}, {wdth}: {one:?} and {two:?}");
+        }
+    }
+}
