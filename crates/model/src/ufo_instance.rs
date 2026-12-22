@@ -48,9 +48,16 @@ pub fn shared_panose(font: &Font, default_has: bool) -> Option<Value> {
         .then(|| Value::Array(Array { items: shared.into_iter().map(|d| Value::Number(Number::int(d))).collect(), ..Default::default() }))
 }
 
-/// Whether `master`'s `fontinfo.plist`, as read, states `key`.
-fn file_has(master: &Master, key: &str) -> bool {
+/// Whether `master`'s `fontinfo.plist`, as read, states `key`; false for a master that was not
+/// read from a UFO.
+pub fn file_has(master: &Master, key: &str) -> bool {
     master.extra.get(Family::Ufo, FONTINFO).and_then(Value::as_dict).is_some_and(|d| d.get(key).is_some())
+}
+
+/// Whether `master` holds what a UFO states: `font` is a UFO or a designspace, or it was one
+/// before it was saved in the native format, which keeps the `fontinfo.plist` as read.
+pub fn read_from_ufo(font: &Font, master: &Master) -> bool {
+    crate::is_ufo_family(font.source.format) || master.extra.get(Family::Ufo, FONTINFO).is_some()
 }
 
 /// glyphsLib's defaults an instance of `font` whose master is `master` takes: each (parameter,

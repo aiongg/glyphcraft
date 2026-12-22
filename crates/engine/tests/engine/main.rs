@@ -71,6 +71,7 @@ mod compile_extras;
 mod compile_features;
 mod compile_outlines;
 mod compile_project;
+mod compile_project_values;
 mod component_describe;
 mod component_edits;
 mod component_instance;
