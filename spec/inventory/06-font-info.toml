@@ -673,7 +673,7 @@ ref = "Font Info › Font › Units per Em"
 status = "handbook"
 notes = "Documented, not yet observed. The same scaling serves the Scale to UPM parameter at export (M7 plan § 4: M7.4)."
 guesses = [
-  "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like); metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.",
+  "Scaling by new/old covers every layer of every glyph (paths, component offsets but not component scales, anchors, guides, hints, backgrounds, special layers), the advance widths and vertical metrics, master metric positions and zone sizes, stems, kerning, global guides, and the custom parameters whose catalogue entry is measured in units (typoAscender, hheaAscender, winAscent, underlinePosition and the like; a value for one script such as `greek: 705` keeps its script); metrics keys, italic angles and percentages are kept; the reference app on a font holding all of these settles the list.",
   "Scaled coordinates are rounded to the font's grid (none when the grid spacing is 0), and a scale that would put a coordinate beyond ±32768 is refused; the reference app settles the rounding.",
   "A placed image keeps its place over the scaled outline (its position is scaled and its own scale multiplied by the factor), stroke widths and the positions and widths of hints not attached to nodes are scaled, and named number values are kept; the reference app on a font holding these settles it.",
   "Shapes the model keeps as stored (shape groups, quartic, Hobby and spiral paths) are scaled in their stored form: the first two numbers of each node, `pos`, the offset of `transform`, numeric stroke widths and the same keys in nested shapes; one whose data does not read keeps its size and is named in the warnings. The reference app on a font with a quartic path and a shape group settles it.",
@@ -2437,7 +2437,7 @@ ref = "Font Info › Exports › Style Linking"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.7 (test over the compiled name tables of two linked instances). The message comes from glyphcraft_fontinfo::warnings (M7.23): the linking commands return it, and font.instance.list, font.instance.get and font.info.get list it under `warnings` with field styleLinking, for the Exports tab to show under Style Linking. The Exports tab names the style-linked family, the exports linked in it and the entries that take the same style (M7.32)."
 guesses = [
-  "font.instance.setStyleLinking and font.instance.set link anyway but warn when the base instance named in the same file exports under another family name (its familyNames field); a base in another file is not checked. Linking two instances with different familyNames in the reference app settles whether it warns.",
+  "font.instance.setStyleLinking and font.instance.set link anyway but warn when every instance of the base's name in the same file exports under another family name (its familyNames field); a base in another file is not checked. Linking two instances with different familyNames in the reference app settles whether it warns.",
 ]
 
 [[behavior]]
