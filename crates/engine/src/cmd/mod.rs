@@ -218,6 +218,7 @@ mod metrics_report;
 mod optimize;
 mod outlines_file;
 pub mod proof;
+mod proof_input;
 mod proof_print;
 mod sources;
 mod subset;

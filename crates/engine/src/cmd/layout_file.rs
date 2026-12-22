@@ -86,7 +86,7 @@ fn normalize(_: &mut Session, p: &Value) -> Result<Value> {
 
 /// The face of a collection whose full name (name ID 4) or PostScript name (name ID 6) is
 /// `name`; a number given as text is the face number.
-fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str) -> Result<u32> {
+pub(super) fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str) -> Result<u32> {
     if let Ok(index) = name.parse::<u32>() {
         return Ok(index);
     }

@@ -328,27 +328,48 @@ fn synopsis_cell(w: f64, h: f64, n: usize) -> Result<f64, ProofError> {
 
 /// The `cmap` sheet: every code point that maps to one of the glyphs to show, in code-point
 /// order, as its glyph with advance ticks and the label `name@gid code`. A glyph mapped from
-/// several code points appears once for each.
+/// several code points appears once for each. With `cmap_subtables`, each subtable starts its own
+/// pages under a heading with its platform, encoding and format, and its codes are the subtable's
+/// own (not Unicode where the encoding is not).
 pub(crate) fn cmap(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, d: &Display, gids: &[u32], size: f64) -> Result<(), ProofError> {
     let selected: HashSet<u32> = gids.iter().copied().collect();
-    let entries: Vec<(u32, u32)> = face.mappings.iter().copied().filter(|(_, gid)| selected.contains(gid)).collect();
-    if entries.is_empty() {
+    let shown = |m: &[(u32, u32)]| m.iter().copied().filter(|(_, gid)| selected.contains(gid)).collect::<Vec<_>>();
+    let sections: Vec<(Option<String>, Vec<(u32, u32)>)> = if options.cmap_subtables {
+        face.cmap_subtables()
+            .iter()
+            .map(|t| (Some(format!("platform {}, encoding {}, format {}", t.platform, t.encoding, t.format)), shown(&t.mappings)))
+            .collect()
+    } else {
+        vec![(None, shown(&face.mappings))]
+    };
+    if sections.iter().all(|(_, entries)| entries.is_empty()) {
         return Err(ProofError::BadOptions("none of the glyphs to show is mapped in cmap".into()));
     }
     let mut glyphs = Glyphs::new(doc);
-    let mut flow = Flow::new(face, options.page_size, size, true);
-    for (cp, gid) in entries {
-        let index = glyphs.get(face, doc, gid)?;
-        let Some(g) = doc.glyphs.get(index) else { continue };
-        let label = glyph_label(d, g, Some(cp));
-        let width = flow.cell(g.outline.advance);
-        let origin = flow.place(doc, width)?;
-        draw_glyph(face, doc, d, index, origin, flow.scale, &mut flow.items);
-        if let Some(text) = label {
-            flow.label(origin, text, d.meta_colour);
+    for (heading, entries) in sections.into_iter().filter(|(_, entries)| !entries.is_empty()) {
+        let mut flow = Flow::new(face, options.page_size, size, true);
+        if let Some(text) = heading {
+            flow.heading(doc, text, size * 0.45, Ink::Rgb(d.meta_colour))?;
         }
+        for (cp, gid) in entries {
+            let index = glyphs.get(face, doc, gid)?;
+            let Some(g) = doc.glyphs.get(index) else { continue };
+            let label = glyph_label(d, g, (!options.decimal_codes).then_some(cp));
+            // A decimal code is appended here; `glyph_label` writes hexadecimal.
+            let label = match label {
+                Some(text) if options.decimal_codes && d.numeric_labels => Some(format!("{text} {cp}")),
+                other => other,
+            };
+            let width = flow.cell(g.outline.advance);
+            let origin = flow.place(doc, width)?;
+            draw_glyph(face, doc, d, index, origin, flow.scale, &mut flow.items);
+            if let Some(text) = label {
+                flow.label(origin, text, d.meta_colour);
+            }
+        }
+        flow.finish(doc)?;
     }
-    flow.finish(doc)
+    Ok(())
 }
 
 /// The vertical-origin sheet: each glyph in its vertical em box, from its vertical origin down

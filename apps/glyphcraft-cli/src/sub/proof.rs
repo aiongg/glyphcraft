@@ -13,7 +13,7 @@ use super::Subcommand;
 pub const SUBCOMMAND: Subcommand = Subcommand { name: "proof", summary: "Make proof sheets", usage: USAGE, options: OPTIONS, actions: &[], run };
 
 const USAGE: &str = "\
-  glyphcraft-cli proof FONT... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
+  glyphcraft-cli proof FONT|SOURCE... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
 ";
 
 /// Largest `--glyphs-file`, in bytes.
@@ -39,7 +39,9 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("sort", "ORDER", "gid", "gid | name | unicode | lookup (features: rules in the font's order)"),
     OptSpec::value("text", "STRING", "", "text for the text and waterfall layouts and the HTML sample"),
     OptSpec::list("features", "TAG,...", "", "features the features layout shows; '*' for all (default)"),
-    OptSpec::list("location", "AXIS=VALUE", "", "proof a variable font at this location"),
+    OptSpec::list("location", "AXIS=VALUE", "", "proof a variable font or a source with axes at this location"),
+    OptSpec::value("master", "NAME", "", "the master of a source to proof, by id or name (default the default master)"),
+    OptSpec::value("instance", "NAME", "", "the static instance of a source to proof"),
     OptSpec::value("page-size", "WxH", "612x792", "page size in points"),
     OptSpec::value("metrics", "h|v|both", "", "side bearings boxes, hints and digi print: horizontal, vertical or both"),
     OptSpec::value(
@@ -57,6 +59,9 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::list("margins", "T,R,B,L", "", "page margins in points, top, right, bottom, left (default 36 on every side)"),
     OptSpec::value("cid-layout", "FILE", "", "a file with one page per line of glyph names, CIDs and CID ranges (100-120), for CID-keyed fonts"),
     OptSpec::value("error-log", "FILE", "", "leave out glyphs the font lacks instead of failing, and list them in this file"),
+    OptSpec::value("glyph-notes", "FILE", "", "digi layout: lines of a glyph name with words to print under it and x,y points to mark on it"),
+    OptSpec::switch("per-subtable", false, "cmap layout: list each cmap subtable on its own"),
+    OptSpec::value("codes", "hex|decimal", "", "cmap layout: print code points in hexadecimal (default) or decimal"),
     OptSpec::list("point-labels", "LIST", "", "what point labels hold: index, type, position (default all three)"),
     OptSpec::switch("open", false, "print the path of each file written, even with --quiet; never starts a viewer"),
     OptSpec::switch("black", false, "draw in black and grey only, for printing"),
@@ -71,7 +76,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("set", "NAME=VALUE", "", "set a drawing parameter; repeatable; --list-settings lists them"),
     OptSpec::value("panel", "N", "", "with the digi layout, the copy (0 left, 1 right) the --set, --show and --hide options after it change"),
     OptSpec::switch("list-settings", false, "print every drawing parameter with its default and meaning, and exit"),
-    OptSpec::value("face", "N", "", "the font of a collection to proof"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection to proof, by number or full or PostScript name"),
     OptSpec::value("output", "OUT", "", "the output file (one font only)").short('o'),
     OptSpec::value("output-dir", "DIR", "", "write proofs into this folder"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing file"),
@@ -156,6 +161,9 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
         ("output", "output"),
         ("output-dir", "outputDir"),
         ("metrics", "metrics"),
+        ("master", "master"),
+        ("instance", "instance"),
+        ("codes", "codes"),
     ] {
         if let Some(v) = parsed.value(option).filter(|v| !v.is_empty()) {
             p.insert(key.into(), json!(v));
@@ -174,8 +182,9 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
     if let Some(n) = number("size")? {
         p.insert("size".into(), json!(n));
     }
-    if let Some(n) = number("face")? {
-        p.insert("face".into(), json!(n));
+    if let Some(v) = parsed.value("face").filter(|v| !v.is_empty()) {
+        // A number is a face's position in the collection; anything else is its name.
+        p.insert("face".into(), v.parse::<u32>().map_or_else(|_| json!(v), |n| json!(n)));
     }
     match parsed.value("baseline").filter(|v| !v.is_empty()) {
         Some(v) if v.eq_ignore_ascii_case("base") => {
@@ -214,7 +223,10 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
             _ => return Err(usage("--scale takes SX or SX,SY".to_string())),
         };
     }
-    for (option, key) in [("cid-layout", "cidLayout"), ("error-log", "errorLog")] {
+    if parsed.switch("per-subtable") {
+        p.insert("perSubtable".into(), json!(true));
+    }
+    for (option, key) in [("cid-layout", "cidLayout"), ("error-log", "errorLog"), ("glyph-notes", "glyphNotes")] {
         if let Some(v) = parsed.value(option).filter(|v| !v.is_empty()) {
             p.insert(key.into(), json!(v));
         }
@@ -458,6 +470,22 @@ mod tests {
         assert_eq!(taken.panels[0].hide, ["handles"]);
         let parsed = args::parse(OPTIONS, &taken.rest).unwrap();
         assert_eq!(params(&parsed).unwrap()["header"], false);
+    }
+
+    #[test]
+    fn source_and_cmap_options_become_font_proof_parameters() {
+        let args: Vec<String> =
+            ["A.ufo", "--master", "Bold", "--glyph-notes", "n.txt", "--per-subtable", "--codes", "decimal", "--face", "Vary-Bold"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect();
+        let p = params(&args::parse(OPTIONS, &args).unwrap()).unwrap();
+        assert_eq!((p["master"].as_str(), p["glyphNotes"].as_str()), (Some("Bold"), Some("n.txt")));
+        assert_eq!((p["perSubtable"].as_bool(), p["codes"].as_str()), (Some(true), Some("decimal")));
+        assert_eq!(p["face"], "Vary-Bold");
+        let second: Vec<String> = ["a.ttc", "--face", "1", "--instance", "Light"].iter().map(|s| s.to_string()).collect();
+        let p = params(&args::parse(OPTIONS, &second).unwrap()).unwrap();
+        assert_eq!((p["face"].as_u64(), p["instance"].as_str()), (Some(1), Some("Light")));
     }
 
     #[test]
