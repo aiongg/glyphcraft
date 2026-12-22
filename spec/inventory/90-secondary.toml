@@ -1726,7 +1726,7 @@ label = "Auto Space"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom', model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
+params = "{glyphs?, masters?: [id], method?: 'optical' | 'tight' | 'custom' (default: spacing.autoSpaceMethod), model?: 'classes' | 'area', references?: [names], step?: number, depth?: number, area?: number, separation?: number, percentOfUpm?: number, min?: number, max?: number, beam?: number}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Computes left and right sidebearings for the given glyphs from their shapes. Method optical judges the side profiles, tight sets both to zero, custom sets a percentage of the em; parts flagged as non-spacing are ignored (FontLab key: semicolon). FontForge's Auto Width does the same per script with a target separation plus minimum and maximum bearings, and warns against running it on glyphs built from references."
@@ -1742,7 +1742,7 @@ guesses = [
   "Model `area`: the distance from the advance edge to the extreme plus a weight times the clipped profile's mean depth over the rows with ink equals `area`. The depth defaults to 10% of the x-height. Area and weight are calibrated on the control glyphs as they stand: a least-squares line through their sides, white outside the extreme against mean depth, gives the weight as its slope (held between 0 and 2) and the area as its value at depth 0. With only straight controls the weight is 1; `area` replaces the area and keeps the weight.",
   "Capitals and figures (case upper or category Number) use the cap-height band, everything else the x-height band.",
   "Without `glyphs`, every exported letter and figure is spaced; without `masters`, every master. Masters that take their widths from another are skipped.",
-  "Sidebearings are rounded to whole units, then held between `min` and `max`. Method custom defaults to 5% of the em.",
+  "Sidebearings are rounded to whole units, then held between `min` and `max`. Method custom defaults to the setting spacing.autoSpacePercent, 5% of the em unless set.",
   "A side whose field holds a metrics key keeps its value, and a layer with a width key or under automatic alignment is skipped, so keys stay in sync. FontLab's page does not say what auto-spacing does with its own metrics expressions.",
   "`beam` applies to tight and custom: both sidebearings are measured where the outline meets the beam. Optical refuses it, as the profiles cover the whole band.",
 ]
@@ -1769,7 +1769,26 @@ summary = "Default method for Auto Space, with the percentage of the em used by 
 ref = "FontLab 8 What's new › Metrics & kerning › Metrics (Autospace method)"
 status = "docs"
 origin = "fontlab"
-notes = "The models of method optical (`classes`, `area`) are parameters of `spacing.autoSpace`, not values of this setting (docs/plans/M13.md § \"M13.20b\")."
+notes = "The models of method optical (`classes`, `area`) are parameters of `spacing.autoSpace`, not values of this setting (docs/plans/M13.md § \"M13.20b\"). GlyphCraft: the user setting spacing.autoSpaceMethod, with the custom method's percentage in spacing.autoSpacePercent; a call's `method` and `percentOfUpm` take precedence."
+guesses = [
+  "The default method is optical. A call that names optical-only parameters (`model`, `references`) or `beam` without `method` is judged against the stored method and refused if they do not fit it, not switched to another method.",
+]
+
+[[setting]]
+id = "spacing.autoSpacePercent"
+label = "Auto Space Percentage"
+section = "Spacing"
+kind = "number"
+values = "-100 to 100"
+area = "spacing-kerning"
+milestone = "M14"
+summary = "Sidebearing that Auto Space's custom method sets on both sides, as a percentage of the em."
+ref = "FontLab 8 What's new › Metrics & kerning › Metrics (Autospace method)"
+status = "docs"
+origin = "fontlab"
+guesses = [
+  "The default is 5% and the range -100 to 100, the same as the `percentOfUpm` parameter of `spacing.autoSpace`.",
+]
 
 [[command]]
 id = "view.showMetricsBeam"
