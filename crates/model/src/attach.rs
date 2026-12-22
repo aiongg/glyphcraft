@@ -55,7 +55,7 @@
 use glyphcraft_geom::{Affine, CubicBez, ParamCurve, ParamCurveNearest, Point, QuadBez, Shape as _, Vec2};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
-use crate::corner::{CORNER_HINT, CornerAlignment};
+use crate::corner::{ADDED_NODE_COST, CORNER_HINT, CornerAlignment, reading_cost};
 use crate::{Family, Font, Glyph, Hint, Layer, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape, in_range};
 
 /// The hint type of a cap component.
@@ -77,7 +77,8 @@ const SAMPLES_PER_PIECE: usize = 64;
 /// Largest cap scale, in either direction, as a factor (100 is 10,000 %), stored or computed by
 /// Fit.
 pub const MAX_CAP_SCALE: f64 = 100.0;
-/// Most node moves fitting the attachments of one layer may cost: each fit rebuilds its host path.
+/// Most node moves fitting the attachments of one layer may cost: each fit rebuilds its host path, and
+/// an added node counts as many moves (as for [`crate::corner::MAX_CORNER_WORK`]).
 pub const MAX_ATTACH_WORK: usize = 50_000_000;
 /// The `options` bit that turns Fit on; the low bits hold the alignment.
 pub const CAP_FIT_BIT: i64 = 8;
@@ -243,6 +244,21 @@ pub fn is_attachment(hint: &Hint) -> bool {
     matches!(hint.kind(), Some(CAP_HINT | SEGMENT_HINT | BRUSH_HINT))
 }
 
+/// What a corner, cap, segment component or brush hint uses: its kind in messages and replies
+/// (`corner`, `cap`, `segment` or `brush`) and the glyph it names. `None` for a hint of another kind
+/// and for one that names no glyph; the hint's other keys are not read.
+pub fn used_glyph(hint: &Hint) -> Option<(&'static str, &str)> {
+    let kind = match hint.kind()? {
+        CORNER_HINT => "corner",
+        CAP_HINT => "cap",
+        SEGMENT_HINT => "segment",
+        BRUSH_HINT => "brush",
+        _ => return None,
+    };
+    let name = hint.value.as_dict()?.get("name")?.as_str().filter(|n| !n.is_empty())?;
+    Some((kind, name))
+}
+
 /// Whether `name` is a cap glyph's name: `_cap.` and at least one more character.
 pub fn is_cap_name(name: &str) -> bool {
     name.len() > CAP_PREFIX.len() && name.starts_with(CAP_PREFIX)
@@ -400,6 +416,7 @@ pub fn decompose_attachments(font: &Font, layer: &Layer, indices: &[usize]) -> R
     for (_, item) in &items {
         let err = |message: String| bad(item.name(), message);
         let glyph = font.glyph(item.name()).ok_or_else(|| err(format!("there is no such {} glyph", item.noun())))?;
+        charge(&mut work, reading_cost(glyph)).map_err(err)?;
         let (shape, node) = item.origin();
         let Some(&(closed, len)) = old.get(shape) else { return Err(err(format!("there is no path at shape index {shape}"))) };
         let (Some(Shape::Path(path)), Some(path_ids)) = (shapes.get_mut(shape), ids.get_mut(shape)) else {
@@ -798,10 +815,8 @@ fn fit_cap_into(
     let (Some(start), Some(end)) = (placed.first().cloned(), placed.last().cloned()) else { return Err("the cap glyph's path is empty".into()) };
     let middle = placed.get(1..placed.len() - 1).unwrap_or_default();
     let added = placed.len();
-    *work = work.saturating_add(len).saturating_add(added);
-    if *work > MAX_ATTACH_WORK {
-        return Err("the layer's caps would take too much work to fit".into());
-    }
+    let others: usize = cap.others.iter().map(|p| p.nodes.len()).sum();
+    charge(work, len.saturating_add(added.saturating_add(others).saturating_mul(ADDED_NODE_COST)))?;
     if len.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
         return Err(format!("the path with its caps has more than {MAX_OUTLINE_ELEMENTS} nodes"));
     }
@@ -865,11 +880,7 @@ fn fit_cap_into(
         if !placed.nodes.iter().all(|n| in_range(n.x) && in_range(n.y)) {
             return Err("a path of the cap glyph lies beyond the coordinate limit".into());
         }
-        *work = work.saturating_add(placed.nodes.len());
         others.push(placed);
-    }
-    if *work > MAX_ATTACH_WORK {
-        return Err("the layer's caps would take too much work to fit".into());
     }
     Ok(others)
 }
@@ -1104,7 +1115,7 @@ fn host_segment(path: &Path, ids: &[Option<usize>], end: usize, noun: &str) -> R
     Ok((a, b, HostCurve::new(&pts, end_node.kind == NodeKind::Curve)?))
 }
 
-/// Adds the cost of moving `nodes` nodes to `work`; refuses past [`MAX_ATTACH_WORK`].
+/// Adds the cost of `nodes` node moves to `work`; refuses past [`MAX_ATTACH_WORK`].
 fn charge(work: &mut usize, nodes: usize) -> Result<(), String> {
     *work = work.saturating_add(nodes);
     if *work > MAX_ATTACH_WORK {
@@ -1131,7 +1142,7 @@ fn fit_segment_into(path: &mut Path, ids: &mut Vec<Option<usize>>, glyph: &Strok
     let (a, b, host) = host_segment(path, ids, end, "segment component")?;
     let len = path.nodes.len();
     let added = glyph.path.nodes.len();
-    charge(work, len.saturating_add(added))?;
+    charge(work, len.saturating_add(added.saturating_mul(ADDED_NODE_COST)))?;
     let removed = if b > a { b - a + 1 } else { len - a + b + 1 };
     if (len - removed).saturating_add(added) > MAX_OUTLINE_ELEMENTS {
         return Err(format!("the path with its segment components has more than {MAX_OUTLINE_ELEMENTS} nodes"));
@@ -1174,7 +1185,7 @@ fn fit_segment_into(path: &mut Path, ids: &mut Vec<Option<usize>>, glyph: &Strok
 /// `end`; the path itself does not change.
 fn brush_path(path: &Path, ids: &[Option<usize>], glyph: &StrokeGlyph, end: usize, work: &mut usize) -> Result<Path, String> {
     let (_, _, host) = host_segment(path, ids, end, "brush")?;
-    charge(work, glyph.path.nodes.len())?;
+    charge(work, glyph.path.nodes.len().saturating_mul(ADDED_NODE_COST))?;
     let mut out = glyph.path.clone();
     let mut nodes = Vec::with_capacity(glyph.path.nodes.len());
     for n in &glyph.path.nodes {

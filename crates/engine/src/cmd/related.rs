@@ -4,7 +4,8 @@
 //!
 //! - Show Dependencies walks the reverse component index level by level, so a glyph used
 //!   through other composites is listed with its depth and the glyph it reaches it through.
-//!   Each glyph is visited once, which makes the walk linear and safe on cyclic fonts. The
+//!   Each glyph is visited once, which makes the walk linear and safe on cyclic fonts. The glyphs
+//!   that use it as a corner, cap, segment component or brush are listed beside them. The
 //!   substitution half compiles the font's feature code in memory and walks the `GSUB`
 //!   single, multiple, alternate and ligature rules the same way: a rule leads from each of its
 //!   input glyphs to each of its output glyphs. When the font does not compile, the answer holds
@@ -19,8 +20,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
-use glyphcraft_components::ComponentIndex;
 use glyphcraft_components::align::{self, AlignMode};
+use glyphcraft_components::{AttachmentIndex, ComponentIndex};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Component, Font, Layer, Shape, Transform};
 use serde_json::{Map, Value, json};
@@ -49,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Dependencies",
             ["Glyph"],
             None,
-            "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. `substitutions` compiles the font's feature code in memory and lists the glyphs the glyph's substitutions lead to: through a single, multiple, alternate or ligature rule that has the glyph among its inputs (depth 1), or through the glyphs those lead to (depth 2 and more), `via` naming the glyph a substitution starts from and `feature` its feature tag; contextual lookups are counted in `skippedLookups`. At most 1000 glyphs are listed. When the feature code does not compile, `substitutions` is null and `note` says why (`kind: \"substitutions\"` alone answers the same way) → {glyph, kind, components?: [{glyph, depth, via}], substitutions?: [{glyph, depth, via, feature}] | null, skippedLookups?, truncated?, note?}",
+            "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. `attachments`, listed with them, names the glyphs that use the glyph as a corner, cap, segment component or brush, in font order, once for each `kind` (corner, cap, segment or brush). `substitutions` compiles the font's feature code in memory and lists the glyphs the glyph's substitutions lead to: through a single, multiple, alternate or ligature rule that has the glyph among its inputs (depth 1), or through the glyphs those lead to (depth 2 and more), `via` naming the glyph a substitution starts from and `feature` its feature tag; contextual lookups are counted in `skippedLookups`. At most 1000 glyphs are listed. When the feature code does not compile, `substitutions` is null and `note` says why (`kind: \"substitutions\"` alone answers the same way) → {glyph, kind, components?: [{glyph, depth, via}], attachments?: [{glyph, kind}], substitutions?: [{glyph, depth, via, feature}] | null, skippedLookups?, truncated?, note?}",
             has_doc,
             list_dependencies
         )
@@ -199,6 +200,9 @@ fn list_dependencies(s: &mut Session, v: &Value) -> Result<Value> {
         let list: Vec<Value> =
             component_dependents(&index, glyph).into_iter().map(|d| json!({"glyph": d.glyph, "depth": d.depth, "via": d.via})).collect();
         out.insert("components".into(), Value::Array(list));
+        let attachments = AttachmentIndex::new(font);
+        let list: Vec<Value> = attachments.direct_users(glyph).iter().map(|u| json!({"glyph": u.glyph, "kind": u.kind})).collect();
+        out.insert("attachments".into(), Value::Array(list));
     }
     if substitutions {
         match substitution_dependents(font, glyph) {

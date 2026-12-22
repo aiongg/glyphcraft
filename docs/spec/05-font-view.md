@@ -218,7 +218,9 @@ glyph in Edit View, or the Text-tool selection. Sequence:
 1. Confirmation (`dialog.removeGlyph`): *Remove* or *Cancel*.
 2. If a doomed glyph is used as a component elsewhere, the same dialog adds *Decompose*, which
    becomes the default button. *Remove* deletes the glyph and every component that points at it.
-   *Decompose* first converts those components to outlines, then deletes.
+   *Decompose* first converts those components to outlines, then deletes. GlyphCraft gives the same
+   choice for a glyph used as a corner, cap, segment component or brush: *Remove* drops those,
+   *Decompose* fits them into their paths.
 3. If metrics keys in surviving glyphs point at a doomed glyph (`dialog.removeGlyphMetricsKeys`):
    *Remove* dissolves those keys; *Cancel* keeps them dangling. A dangling key is shown in
    turquoise and is repaired by re-pointing it, replacing it with a number, or recreating the glyph.
