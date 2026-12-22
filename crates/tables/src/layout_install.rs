@@ -333,6 +333,18 @@ pub(crate) fn add_english_names(existing: Option<&[u8]>, names: &[(u16, String)]
     write_name(&records, &tags)
 }
 
+/// The `name` table `existing` with `names` (name id, Windows language id, text) added as Windows
+/// records.
+pub(crate) fn add_translated_names(existing: &[u8], names: &[(u16, u16, String)]) -> Result<Vec<u8>> {
+    let (mut records, tags) = name_records(existing, "font's name table")?;
+    for (name_id, language, text) in names {
+        let bytes = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
+        records.push(NameRecord { platform: 3, encoding: 1, language: *language, name_id: *name_id, bytes });
+    }
+    records.sort();
+    write_name(&records, &tags)
+}
+
 /// A `name` table: version 0, or 1 when there are language tags. Equal strings are stored once, as
 /// fontTools stores them.
 fn write_name<'a>(records: &'a [NameRecord], tags: &'a [Vec<u8>]) -> Result<Vec<u8>> {
