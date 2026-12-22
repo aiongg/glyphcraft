@@ -4203,7 +4203,7 @@ status = "handbook"
 notes = "It can run for all masters from Font View (4.0 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html), build 3842)."
 guesses = [
   "New off-curve points are rounded to the grid.",
-  "With allMasters, master layers with the same node structure are converted together (one spline length for all), so they stay compatible.",
+  "With allMasters, the master layers with contours are converted together (one spline length for all) when their contours have the same node structure, so they stay compatible; components and layers without contours do not count.",
 ]
 observe = [
   "Convert a curve with the grid spacing at 1 and read the off-curve coordinates.",

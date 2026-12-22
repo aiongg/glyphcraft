@@ -127,7 +127,10 @@ convert curves.
    replaced by the composite of its shapes (`compositing.shapesCombineInOrder`): strokes
    expanded, masks applied in shape order. Details in § 3.8.
 3. **Curves** (TrueType only). Cubic to quadratic at 0.001 em tolerance (`compile.cu2quTolerance`),
-   all masters converted together segment by segment (`compile.cu2quAcrossMasters`). The
+   all masters converted together segment by segment (`compile.cu2quAcrossMasters`). The splines are
+   kurbo's, as in fontc, and equal fontTools' to the last bit, except where the two handles of a
+   curve are parallel to within rounding error: fontTools then always splits the curve, and kurbo
+   may use one quadratic that is within the tolerance too. The
    `keep-quad` mode converts nothing and refuses a glyph with a cubic curve; `mixed` (cubic only
    where one quadratic curve is not enough) and `keep-cubic` write cubic curves into `glyf`, with
    `head.glyphDataFormat` 1 (`compile.ttfCurveModes`). On-curve points halfway between two off-curve points are left out,
