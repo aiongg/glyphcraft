@@ -457,7 +457,7 @@ fn renumber(i: &mut u16, dropped: &BTreeSet<u16>) {
     *i = i.saturating_sub(u16::try_from(dropped.range(..*i).count()).unwrap_or(0));
 }
 
-fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangSys)) {
+pub(crate) fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangSys)) {
     if let Some(lang) = script.default_lang_sys.as_mut() {
         f(lang);
     }
