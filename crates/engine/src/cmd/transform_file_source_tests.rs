@@ -228,6 +228,34 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Dropping `A` turns `B` into outlines; `C`, which uses `B`, stays where the UFO puts it.
+#[test]
+fn a_glyph_table_keeps_the_component_offsets_a_ufo_states() {
+    let dir = scratch("table-ufo");
+    let mut font = Session::with_document().font().unwrap().clone();
+    font.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, 200.0, 700.0))];
+    font.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component::new("A", 30.0, 40.0))];
+    font.glyph_mut("C").unwrap().layers[0].shapes = vec![Shape::Component(Component::new("B", 10.0, 20.0))];
+    let (input, out) = (dir.join("in.ufo"), dir.join("out.ufo"));
+    for path in [&input, &out] {
+        let _ = std::fs::remove_dir_all(path);
+    }
+    crate::io::save(&font, &input, crate::io::SaveFormat::Ufo).unwrap();
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "B", "output": "B", "x": 0, "y": 0},
+        {"source": "C", "output": "C", "x": 0, "y": 0}
+    ]);
+    run(&input, &out, json!({"glyphTable": table})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    let shapes = |glyph: &str| after.glyph(glyph).unwrap().layers[0].shapes.clone();
+    assert!(matches!(shapes("B").as_slice(), [Shape::Path(_)]), "{:?}", shapes("B"));
+    let c = component(&after.glyph("C").unwrap().layers[0]);
+    assert_eq!((c[4], c[5]), (10.0, 20.0));
+    assert_ne!(after.info.settings.disables_automatic_alignment, Some(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_source_moves_guides_by_what_they_count_from() {
     let dir = scratch("guides");

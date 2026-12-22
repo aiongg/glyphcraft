@@ -396,12 +396,14 @@ fn kerning(ctx: &Ctx<'_>, font: &mut Font, m: [f64; 6], widths: Widths, whole: b
 fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
     let listed: BTreeSet<&str> = entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect();
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
+    let settings = font.info.settings.clone();
     let mut session = Session::new();
-    session.push_document(font, None);
+    session.push_document(crate::cmd::shared::with_stated_positions(font), None);
     if !unlisted.is_empty() {
         session.execute("glyph.removeGlyph", &json!({"glyphs": unlisted, "components": "decompose", "metricsKeys": "dissolve"}))?;
     }
     let mut font = session.font()?.clone();
+    std::sync::Arc::make_mut(&mut font.info).settings = settings;
     // All at once, so that glyphs can take each other's names.
     let renames: Vec<(String, String)> = entries
         .iter()
