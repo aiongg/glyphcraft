@@ -21,6 +21,7 @@
 //! | Cursivy: the optical correction of a slanted outline | [`cursivy`] |
 //! | Coverage comparison | [`coverage_difference`] |
 //! | Stroke outlines | [`stroke_outline`] |
+//! | Cubic segments as quadratic splines | [`make_quadratic`] |
 //! | A layer's shapes in order: strokes expanded, masks applied | [`composite`] |
 //! | One operation on a worker thread with a time limit | [`run_with_time_limit`] |
 //!
@@ -45,6 +46,7 @@ mod limit;
 mod mask;
 pub mod matcher;
 mod open_corners;
+mod quadratic;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
@@ -75,6 +77,7 @@ pub use mask::{LayerShape, MAX_MASKS, MaskMode, composite};
 pub use open_corners::{
     MAX_CORNER_WORK, OpenCorner, erase_invisible_corners, erase_invisible_corners_in, erase_invisible_corners_within, find_open_corners,
 };
+pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,

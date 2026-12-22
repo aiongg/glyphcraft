@@ -14,7 +14,9 @@ use glyphcraft_geom::{BezPath, Point, Vec2, round_point};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Dimension, Family, Layer, LayerSide, Node, NodeKind, Path, Shape, ShapeAttrs};
-use glyphcraft_pathops::{Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, SMOOTH_MAX_DEGREES, contours_from_bez};
+use glyphcraft_pathops::{
+    Cap, CapAxis, Join, MAX_STROKE_WIDTH, MaskMode, PathOpError, QUADRATIC_TOLERANCE, SMOOTH_MAX_DEGREES, contours_from_bez, make_quadratic,
+};
 use serde_json::{Value, json};
 
 use super::common::{Scope, each_layer, grid, scope};
@@ -415,9 +417,10 @@ struct Expansion {
 }
 
 /// Replaces the stroked paths of `shapes` (every one, or those at `only`) by the outlines of their
-/// strokes, rounded to `grid`. Nothing changes when it fails; with `only`, an index that is not a
-/// stroked path fails.
-fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64) -> std::result::Result<Expansion, String> {
+/// strokes, rounded to `grid`. The outlines take the curve type of `shapes`, or with no curve
+/// among them quadratic when `font_quadratic`. Nothing changes when it fails; with `only`, an
+/// index that is not a stroked path fails.
+fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64, font_quadratic: bool) -> std::result::Result<Expansion, String> {
     if let Some(only) = only {
         for &i in only {
             match shapes.get(i) {
@@ -427,6 +430,7 @@ fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64) -> 
             }
         }
     }
+    let quadratic = glyphcraft_model::curve_type::quadratic_curves(shapes).unwrap_or(font_quadratic);
     let mut expanded: HashMap<usize, Vec<Path>> = HashMap::new();
     for (i, shape) in shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
@@ -435,7 +439,7 @@ fn expand_shapes(shapes: &mut Vec<Shape>, only: Option<&[usize]>, grid: f64) -> 
         }
         let Some(style) = stroke_style(&path.info.attrs)? else { continue };
         let outline = glyphcraft_compile::thickness::stroke_path(path, &style).map_err(|e| format!("shape {i}: {e}"))?;
-        expanded.insert(i, to_paths(&outline, path, grid));
+        expanded.insert(i, to_paths(&outline, path, grid, quadratic).map_err(|e| format!("shape {i}: {e}"))?);
     }
     if expanded.is_empty() {
         return Ok(Expansion::default());
@@ -470,6 +474,7 @@ fn expand_side(
     side: LayerSide,
     only: Option<&[usize]>,
     grid: f64,
+    font_quadratic: bool,
     glyph: &str,
     done: &mut Renumbered,
 ) -> std::result::Result<Vec<usize>, String> {
@@ -479,7 +484,7 @@ fn expand_side(
     };
     let stroked = layer.parts(side).shapes.iter().any(|sh| matches!(sh, Shape::Path(p) if is_stroked(p)));
     let before = (has_hints && stroked).then(|| layer.clone());
-    let e = expand_shapes(layer.parts_mut(side).shapes, only, grid)?;
+    let e = expand_shapes(layer.parts_mut(side).shapes, only, grid, font_quadratic)?;
     if e.new.is_empty() {
         return Ok(e.new);
     }
@@ -501,42 +506,44 @@ fn node_kind(k: glyphcraft_pathops::NodeKind) -> NodeKind {
     }
 }
 
-/// Stroke outlines as model paths with `template`'s attributes minus the stroke. Points are
-/// rounded to `grid`; a line node that lands on the node before it goes, and so does a contour
-/// left with fewer than three nodes.
-fn to_paths(outline: &[BezPath], template: &Path, grid: f64) -> Vec<Path> {
+/// Stroke outlines as model paths with `template`'s attributes minus the stroke, their cubics
+/// rewritten as quadratic splines when `quadratic`. Points are rounded to `grid`; a line node
+/// that lands on the node before it goes, and so does a contour left with fewer than three nodes.
+fn to_paths(outline: &[BezPath], template: &Path, grid: f64, quadratic: bool) -> std::result::Result<Vec<Path>, PathOpError> {
     let mut info = template.info.clone();
     clear_stroke(&mut info.attrs);
     info.tidy();
-    let mut out = Vec::new();
-    for bez in outline {
-        for contour in contours_from_bez(bez) {
-            let mut nodes: Vec<Node> = Vec::with_capacity(contour.nodes.len());
-            for n in &contour.nodes {
-                let at = round_point(n.point, grid);
-                let node = Node::new(at.x, at.y, node_kind(n.kind));
-                let repeats = node.kind == NodeKind::Line && nodes.last().is_some_and(|prev| prev.on_curve() && prev.point() == at);
-                if !repeats {
-                    nodes.push(node);
-                }
-            }
-            if contour.closed
-                && nodes.len() > 1
-                && nodes.last().is_some_and(|l| l.kind == NodeKind::Line)
-                && nodes.first().is_some_and(|f| f.on_curve() && Some(f.point()) == nodes.last().map(Node::point))
-            {
-                nodes.pop();
-            }
-            if nodes.len() < 3 {
-                continue;
-            }
-            mark_smooth(&mut nodes, contour.closed);
-            let mut path = Path::new(contour.closed, nodes);
-            path.info = info.clone();
-            out.push(path);
-        }
+    let mut contours: Vec<_> = outline.iter().flat_map(contours_from_bez).collect();
+    if quadratic {
+        contours = make_quadratic(contours, QUADRATIC_TOLERANCE, 0.0)?;
     }
-    out
+    let mut out = Vec::new();
+    for contour in contours {
+        let mut nodes: Vec<Node> = Vec::with_capacity(contour.nodes.len());
+        for n in &contour.nodes {
+            let at = round_point(n.point, grid);
+            let node = Node::new(at.x, at.y, node_kind(n.kind));
+            let repeats = node.kind == NodeKind::Line && nodes.last().is_some_and(|prev| prev.on_curve() && prev.point() == at);
+            if !repeats {
+                nodes.push(node);
+            }
+        }
+        if contour.closed
+            && nodes.len() > 1
+            && nodes.last().is_some_and(|l| l.kind == NodeKind::Line)
+            && nodes.first().is_some_and(|f| f.on_curve() && Some(f.point()) == nodes.last().map(Node::point))
+        {
+            nodes.pop();
+        }
+        if nodes.len() < 3 {
+            continue;
+        }
+        mark_smooth(&mut nodes, contour.closed);
+        let mut path = Path::new(contour.closed, nodes);
+        path.info = info.clone();
+        out.push(path);
+    }
+    Ok(out)
 }
 
 /// Marks on-curve nodes smooth where a handle leaves them in the direction the path arrives in
@@ -573,6 +580,7 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new(ID, value)?;
     let font = s.font()?;
     let step = grid(font);
+    let font_quadratic = font.draws_quadratic();
     if p.get("glyphs").is_some() {
         if let Some(k) = ["shapes", "side"].iter().find(|k| p.get(k).is_some()) {
             return Err(p.bad(format!("`{k}` goes with one `glyph`; with `glyphs` every stroked path is expanded")));
@@ -581,7 +589,7 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
         let (out, done) = s.edit("Expand Outline", |font| {
             let mut done = Renumbered::default();
             let out = each_layer(font, &sc, ID, |name, layer| {
-                Ok(match expand_side(layer, LayerSide::Foreground, None, step, name, &mut done) {
+                Ok(match expand_side(layer, LayerSide::Foreground, None, step, font_quadratic, name, &mut done) {
                     Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
                     Ok(_) => None,
                     Err(e) => Some(e),
@@ -601,7 +609,7 @@ fn expand_outline(s: &mut Session, value: &Value) -> Result<Value> {
     let (new, done) = s.edit("Expand Outline", |font| {
         let mut done = Renumbered::default();
         let new = t.edit_layer(font, |layer| {
-            let new = expand_side(layer, t.side, only.as_deref(), step, &t.glyph, &mut done).map_err(&bad)?;
+            let new = expand_side(layer, t.side, only.as_deref(), step, font_quadratic, &t.glyph, &mut done).map_err(&bad)?;
             if new.is_empty() {
                 return Err(bad("the layer has no stroked path".into()));
             }
@@ -624,6 +632,7 @@ fn expand_outline_all_masters(s: &mut Session, value: &Value) -> Result<Value> {
     }
     let font = s.font()?;
     let step = grid(font);
+    let font_quadratic = font.draws_quadratic();
     let mut sc: Scope = scope(&p, font)?;
     sc.layers = font.masters.iter().map(|m| m.id.clone()).collect();
     let only: Option<Vec<usize>> = match p.opt_array("shapes")? {
@@ -634,7 +643,7 @@ fn expand_outline_all_masters(s: &mut Session, value: &Value) -> Result<Value> {
     let (out, done) = s.edit("Expand Outline for All Masters", |font| {
         let mut done = Renumbered::default();
         let out = each_layer(font, &sc, ID, |name, layer| {
-            Ok(match expand_side(layer, LayerSide::Foreground, only.as_deref(), step, name, &mut done) {
+            Ok(match expand_side(layer, LayerSide::Foreground, only.as_deref(), step, font_quadratic, name, &mut done) {
                 Ok(v) if v.is_empty() => Some("the layer has no stroked path".into()),
                 Ok(_) => None,
                 Err(e) => Some(e),
