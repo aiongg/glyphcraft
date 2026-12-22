@@ -122,6 +122,10 @@ pub(crate) struct Dialect {
     pub(crate) required: BTreeSet<(Tag, Tag, Tag)>,
     /// How the names of the lookups that are never applied begin.
     pub(crate) apart: Option<String>,
+    /// The language systems the code declares.
+    pub(crate) declared: BTreeSet<System>,
+    /// The script of the first of them, by script and language; `None` when there are none.
+    pub(crate) first_script: Option<Tag>,
     /// The names of the lookup blocks with `useExtension`.
     pub(crate) extensions: HashSet<String>,
     /// The code has in-line alternates: one-to-many substitutions that begin with glyph 0 twice.
@@ -179,6 +183,8 @@ pub(crate) fn settle(
             pass.out.own.insert(stand_in, feature);
         }
     }
+    pass.out.declared = survey.systems.declared.keys().copied().collect();
+    pass.out.first_script = pass.out.declared.first().map(|(script, _)| *script);
     rewrites.retain(|(_, edits)| !edits.is_empty());
     if pass.errors.is_empty() { Ok((rewrites, pass.out)) } else { Err(pass.errors) }
 }

@@ -867,6 +867,135 @@ fn a_script_only_a_condition_names_has_the_default_rules_where_only_generated_su
     }
 }
 
+/// Each language system with the rules of the static font at every weight, for code whose conditions
+/// name languages.
+#[test]
+fn a_language_only_a_condition_names_has_the_default_languages_rules_outside_it() {
+    let liga = "feature liga { sub e by f; } liga;";
+    let codes = [
+        // With default rules in the feature and without.
+        format!("feature ccmp {{ sub c by d; condition 600 < wght; script latn; language TRK; sub a by b; }} ccmp; {liga}"),
+        format!("feature ccmp {{ condition 600 < wght; script latn; language TRK; sub a by b; }} ccmp; {liga}"),
+        // Before any script statement.
+        format!("feature ccmp {{ sub c by d; condition 600 < wght; language TRK; sub a by b; }} ccmp; {liga}"),
+        // Several languages in one statement.
+        format!("feature ccmp {{ sub c by d; condition 600 < wght; script latn; language AZE TRK; sub a by b; }} ccmp; {liga}"),
+        // Another feature has the language everywhere.
+        "feature ccmp { sub c by d; condition 600 < wght; script latn; language TRK; sub a by b; } ccmp; \
+         feature liga { sub e by f; script latn; language TRK; sub d by e; } liga;"
+            .to_string(),
+        // The feature names it outside the condition, where it has no rules for it.
+        format!("feature ccmp {{ script latn; language TRK; condition 600 < wght; sub a by b; }} ccmp; {liga}"),
+        // A second condition, around the one that names the language and past its end.
+        format!(
+            "feature ccmp {{ sub c by d; condition 500 < wght; sub b by a; \
+             condition 600 < wght < 800; script latn; language TRK; sub a by b; }} ccmp; {liga}"
+        ),
+        // Conditions of two features name it.
+        "feature ccmp { sub c by d; condition 500 < wght < 700; script latn; language TRK; sub a by b; } ccmp; \
+         feature liga { sub e by f; condition 600 < wght < 800; script latn; language TRK; sub b by c; } liga;"
+            .to_string(),
+        // The language is declared, and so has the first rules of each feature everywhere.
+        format!("languagesystem latn TRK;\nfeature ccmp {{ sub c by d; condition 600 < wght; script latn; language TRK; sub a by b; }} ccmp; {liga}"),
+    ];
+    let axes = weight();
+    for body in codes {
+        let code = format!("{SYSTEMS}{body}");
+        let varied = overlaid(&code, None).unwrap_or_else(|e| panic!("{code}\n{e:?}")).gsub.unwrap_or_default();
+        for wght in SAMPLES {
+            let plain = gsub(&at(&code, &axes, &[wght]), false, None);
+            for script in [b"DFLT", b"latn"] {
+                for language in [b"dflt", b"AZE ", b"TRK "] {
+                    assert_eq!(
+                        rules(&varied, script, language, normalized(wght)),
+                        rules(&plain, script, language, 0),
+                        "{body} at {wght}: {script:?} {language:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_language_only_a_condition_names_has_the_default_languages_positioning_outside_it() {
+    let code = format!(
+        "{SYSTEMS}feature kern {{ pos a 10; condition 600 < wght < 800; script latn; language TRK; pos b 20; }} kern; \
+         feature cpsp {{ pos c 40; }} cpsp;"
+    );
+    let varied = overlaid(&code, None).unwrap().gpos.unwrap_or_default();
+    for wght in SAMPLES {
+        let files = VirtualFiles::new("features.fea", &at(&code, &weight(), &[wght])).unwrap();
+        let order = GlyphOrder::new(GLYPHS.iter().map(|g| g.to_string()).collect()).unwrap();
+        let plain = glyphcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap().gpos.unwrap_or_default();
+        for language in [b"dflt", b"TRK "] {
+            assert_eq!(advances(&varied, b"latn", language, normalized(wght)), advances(&plain, b"latn", language, 0), "{wght}: {language:?}");
+        }
+    }
+}
+
+/// Generated substitutions are for every language, and don't stand for rules of the code.
+#[test]
+fn a_language_only_a_condition_names_keeps_the_generated_substitutions() {
+    use glyphcraft_fea::{Condition, FeatureVariation, GeneratedLookups, GlyphId16};
+    let wght = Tag::new(b"wght");
+    let generated = GeneratedLookups {
+        feature_variations: vec![FeatureVariation {
+            tag: Tag::new(b"rvrn"),
+            conditions: vec![Condition { axis: wght, min: 0.55, max: 1.0 }],
+            substitutions: vec![(GlyphId16::new(2), GlyphId16::new(3))],
+        }],
+        axes: vec![wght],
+        ..GeneratedLookups::default()
+    };
+    let code = format!(
+        "{SYSTEMS}feature ccmp {{ sub c by d; condition 600 < wght < 800; script latn; language TRK; sub a by b; }} ccmp; \
+         feature liga {{ sub e by f; }} liga;"
+    );
+    let varied = overlaid(&code, Some(&generated)).unwrap().gsub.unwrap_or_default();
+    let wanted = [
+        (450.0, vec![(0, 3, 4), (0, 5, 6)]),
+        (650.0, vec![(0, 1, 2), (0, 3, 4)]),
+        (750.0, vec![(0, 1, 2), (0, 2, 3), (0, 3, 4)]),
+        (850.0, vec![(0, 2, 3), (0, 3, 4), (0, 5, 6)]),
+    ];
+    for (at, want) in wanted {
+        assert_eq!(rules(&varied, b"latn", b"TRK ", normalized(at)).into_iter().collect::<Vec<_>>(), want, "at {at}");
+    }
+}
+
+/// Other code of the feature that names the language, or may, has its rules for it kept.
+#[test]
+fn a_language_that_other_code_of_the_feature_names_keeps_its_rules_outside_the_condition() {
+    let block = "feature ccmp { sub c by d; condition 600 < wght < 800; script latn; language TRK; sub a by b; } ccmp;";
+    let languages = |code: &str| {
+        let mut syntax = VariableSyntax::new(weight(), LowerTarget::Variable);
+        syntax.lower(code).unwrap();
+        syntax.conditions().into_iter().flat_map(|block| block.languages).collect::<Vec<_>>()
+    };
+    let trk = glyphcraft_fea::ConditionLanguage { script: Some(Tag::new(b"latn")), language: Tag::new(b"TRK "), regions: vec![0] };
+    assert_eq!(languages(block), std::slice::from_ref(&trk));
+    assert_eq!(languages(&format!("{block} feature liga {{ script latn; language TRK; sub e by f; }} liga;")), std::slice::from_ref(&trk));
+    assert_eq!(languages(&format!("{block} feature ccmp {{ script grek; language TRK; sub e by f; }} ccmp;")), [trk]);
+    let others = [
+        "feature ccmp { script latn; language AZE TRK; sub e by f; } ccmp;",
+        "feature ccmp { language TRK; sub e by f; } ccmp;",
+        "feature ccmp { condition 700 < wght; sub b by c; condition; script latn; language TRK; sub e by f; } ccmp;",
+        "feature ccmp { include(more.fea); } ccmp;",
+        "include(more.fea);",
+        "conditionset heavy { wght 700 900; } heavy; variation ccmp heavy { script latn; language TRK; sub e by f; } ccmp;",
+    ];
+    for other in others {
+        assert!(languages(&format!("{block}\n{other}")).is_empty(), "{other}");
+        assert!(languages(&format!("{other}\n{block}")).is_empty(), "{other}");
+    }
+    let varied = overlaid(&format!("{SYSTEMS}{block}\nfeature ccmp {{ script latn; language TRK; sub e by f; }} ccmp;"), None).unwrap();
+    let varied = varied.gsub.unwrap_or_default();
+    for wght in SAMPLES {
+        assert!(rules(&varied, b"latn", b"TRK ", normalized(wght)).contains(&(0, 5, 6)), "at {wght}");
+    }
+}
+
 /// A hundred intervals that each overlap all the others cut the axis into 5,050.
 #[test]
 fn too_many_overlaps_are_refused_with_the_features() {
