@@ -210,7 +210,13 @@ fn cells(p: &Params, spacing: f64) -> Result<Vec<Cell>> {
                     Ok((x, y))
                 })
                 .collect::<Result<Vec<(f64, f64)>>>()?;
-            crossed(p, &points, spacing)?
+            let cells = crossed(p, &points, spacing)?;
+            // A position near the range's edge can lie in a cell whose corner is beyond it.
+            let outside = |v: i64| (v as f64 * spacing).abs() > MAX_COORDINATE;
+            if let Some((c, r)) = cells.iter().find(|(c, r)| outside(*c) || outside(*r)) {
+                return Err(p.bad(format!("`stroke` crosses cell [{c}, {r}], whose corner lies outside ±{MAX_COORDINATE}")));
+            }
+            cells
         }
     };
     let mut seen = HashSet::new();
@@ -359,6 +365,15 @@ mod tests {
         let v = json!({});
         let p = Params::new("pixel.setPixels", &v).unwrap();
         crossed(&p, points, 10.0).unwrap()
+    }
+
+    #[test]
+    fn a_stroke_into_a_cell_cornered_outside_the_range_is_refused() {
+        // With spacing 3 the cell under x = -MAX_COORDINATE starts two units further left.
+        let v = json!({"stroke": [[-MAX_COORDINATE, 0.0]]});
+        let p = Params::new("pixel.setPixels", &v).unwrap();
+        assert!(cells(&p, 3.0).is_err());
+        assert_eq!(cells(&p, 10.0).unwrap().len(), 1);
     }
 
     #[test]

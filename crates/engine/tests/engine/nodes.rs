@@ -473,6 +473,25 @@ fn all_masters_forms_match_by_address_and_skip_what_differs() {
     assert_eq!(r["reversed"], json!(4));
     let second = run(&mut s, "layer.inspect", json!({"glyph": "A", "layer": "m02"}));
     assert_eq!(second["shapes"][0]["nodes"][1]["y"], json!(100.0), "reversed: up the left side first");
+
+    // A layer without one of the named shapes is left alone, the shapes it has included.
+    add(&mut s, "A", rect(200.0, 0.0, 300.0, 100.0), true);
+    let r = run(&mut s, "path.reverseContoursForAllMasters", json!({"glyph": "A", "shapes": [0, 1]}));
+    assert_eq!((r["reversed"].clone(), r["skipped"][0]["layer"].clone()), (json!(2), json!("m02")));
+    assert_eq!(run(&mut s, "layer.inspect", json!({"glyph": "A", "layer": "m02"}))["shapes"], second["shapes"]);
+}
+
+#[test]
+fn a_contour_without_on_curve_nodes_reverses_and_refuses_to_break() {
+    let mut s = Session::with_document();
+    let blob: Vec<Value> = [(0, 0), (100, 0), (100, 100), (0, 100)].iter().map(|(x, y)| json!({"x": x, "y": y, "type": "offcurve"})).collect();
+    add(&mut s, "A", json!(blob), true);
+    let r = run(&mut s, "path.reverseContours", json!({"glyph": "A"}));
+    assert_eq!(r["reversed"], json!(1));
+    assert_eq!(xy(&nodes(&mut s, "A", 0)), [(0.0, 0.0), (0.0, 100.0), (100.0, 100.0), (100.0, 0.0)]);
+    let before = snapshot(&s);
+    assert!(s.execute("path.deleteAndBreak", &json!({"glyph": "A", "segments": [[0, 1]]})).is_err(), "it has no segment to remove");
+    assert_eq!(snapshot(&s), before);
 }
 
 #[test]
@@ -601,6 +620,13 @@ fn info_box_queries_and_set_position() {
     run(&mut s, "selection.setPosition", json!({"glyph": "A", "points": [[0, 2]], "x": 300}));
     assert_eq!(xy(&nodes(&mut s, "A", 0))[2], (300.0, 125.0));
     assert!(s.execute("selection.setPosition", &json!({"glyph": "A", "points": all})).is_err(), "no x or y");
+
+    // A path of one node is where its node is.
+    add(&mut s, "B", line(&[(100.0, 200.0)]), false);
+    let r = run(&mut s, "selection.getInfo", json!({"glyph": "B", "points": [[0, 0]]}));
+    assert_eq!((r["x"].as_f64(), r["y"].as_f64()), (Some(100.0), Some(200.0)));
+    run(&mut s, "selection.setPosition", json!({"glyph": "B", "shapes": [0], "x": 300}));
+    assert_eq!(xy(&nodes(&mut s, "B", 0)), [(300.0, 200.0)]);
     assert!(s.execute("selection.getInfo", &json!({"glyph": "A", "points": all, "referencePoint": "middle"})).is_err());
 }
 

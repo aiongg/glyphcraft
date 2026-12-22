@@ -23,6 +23,7 @@ use glyphcraft_pathops::stems::{Stem, StemDirection, StemOptions, detect_stems};
 use serde_json::{Map, Value, json};
 
 use super::common::{grid, in_range};
+use super::metric_defs::HintLists;
 use super::*;
 use crate::params::{GuideScope, Params, TargetKind, Targets, kind};
 
@@ -86,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Stem Width",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stem: index (in `autometer.measure`'s stems with the same minWidth and maxWidth), width?: units | by?: units | snap?: true, minWidth?: units = 20, maxWidth?: units = 250} give one stem a new width: `width` sets it (at least 1), `by` adds to it (within ±2000), `snap` sets it to the nearest of the master's stem values of its direction. The nodes on both edges move apart or together by half the change each, their handles with them; a horizontal stem's edge on the baseline, x-height, cap height, ascender or descender stays and the other edge takes the whole change. Moved points land on the font's grid. Refused when the stem's edges are not carried by nodes of the side's paths (a component's stem, a round stem without a node at its extreme) → {glyph, layer, stem, was, width, moved: number of nodes moved}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", stem: index (in `autometer.measure`'s stems with the same minWidth and maxWidth), width?: units | by?: units | snap?: true, minWidth?: units = 20, maxWidth?: units = 250} give one stem a new width: `width` sets it (at least 1), `by` adds to it (within ±2000), `snap` sets it to the nearest of the master's stem values of its direction. The nodes on both edges move apart or together by half the change each, their handles with them; a horizontal stem's edge on the baseline, x-height, cap height, ascender or descender stays and the other edge takes the whole change. Moved points land on the font's grid; the result's `width` is the one the stem then has. Refused when the stem's edges are not carried by nodes of the side's paths (a component's stem, a round stem without a node at its extreme) → {glyph, layer, stem, was, width, moved: number of nodes moved}",
             has_doc,
             set_stem_width
         )
@@ -96,7 +97,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Recalculate Measurements",
             ["Font"],
             None,
-            "{masters?: [id | name] (default: every master), fields?: [\"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\" | \"xOvershoot\" | \"capOvershoot\" | \"baselineOvershoot\" | \"verticalStems\" | \"horizontalStems\"] (default: all)} measure design values from each master's outlines and write them into the master: the x-height from the top of x (else z, v, w), the cap height from H (else I, E, T), the ascender from d (else h, l, k, b), the descender from the bottom of p (else q); the overshoots (the metrics' zones) from o (x-height and baseline) and O (cap height); the first vertical and horizontal stem values from the most frequent straight stem width in n, m, h, l, i, u (vertical) and e, t, f, z (horizontal), the second ones from H, I, N, L, E (vertical) and H, E, F, T, L, Z (horizontal). A field whose glyphs are empty, or a stem value the font defines no stem for, is skipped and listed. All masters change in one undo step; refused when nothing could be measured → {masters: [{master, values: {field: number}}], skipped: [{master, field, reason}]}",
+            "{masters?: [id | name] (default: every master), fields?: [\"xHeight\" | \"capHeight\" | \"ascender\" | \"descender\" | \"xOvershoot\" | \"capOvershoot\" | \"baselineOvershoot\" | \"verticalStems\" | \"horizontalStems\"] (default: all)} measure design values from each master's outlines and write them into the master: the x-height from the top of x (else z, v, w), the cap height from H (else I, E, T), the ascender from d (else h, l, k, b), the descender from the bottom of p (else q); the overshoots (the metrics' zones) from o (x-height and baseline) and O (cap height); the first vertical and horizontal stem values from the most frequent straight stem width in n, m, h, l, i, u (vertical) and e, t, f, z (horizontal), the second ones from H, I, N, L, E (vertical) and H, E, F, T, L, Z (horizontal). A field whose glyphs are empty, or one the font defines no metric or stem for, is skipped and listed. All masters change in one undo step; refused when nothing could be measured → {masters: [{master, values: {field: number}}], skipped: [{master, field, reason}]}",
             has_doc,
             recalculate
         ),
@@ -651,6 +652,14 @@ pub fn quick_measure_parts(font: &Font, master: &str, parts: &LayerParts, at: Po
 
 // ── autometer.setStemWidth ──────────────────────────────────────────────────────────────────────
 
+/// Where the node `(shape, node)` of the side's paths lies.
+fn node_at(parts: &LayerParts, (shape, node): (usize, usize)) -> Option<Point> {
+    match parts.shapes.get(shape)? {
+        Shape::Path(path) => path.nodes.get(node).map(Node::point),
+        _ => None,
+    }
+}
+
 fn snap(v: f64, grid: f64) -> f64 {
     if grid > 0.0 { (v / grid).round() * grid } else { v }
 }
@@ -666,7 +675,7 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
     let index = usize::try_from(index).map_err(|_| p.bad("`stem` is out of range"))?;
     let font = s.font()?;
     let step = grid(font);
-    let (moves, was, width) = {
+    let (moves, was, width, ends, across) = {
         let r = t.resolve(font)?;
         let outline = side_outline(font, &r.parts, &r.layer.master).map_err(|e| p.bad(e))?;
         let found = stems_of(&outline, range);
@@ -689,6 +698,8 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let change = width - was;
         let sides = [edge_nodes(&r.parts, &stem.first), edge_nodes(&r.parts, &stem.second)];
+        let ends: Vec<((usize, usize), Point)> =
+            sides.iter().filter_map(|list| list.first().and_then(|key| Some((*key, node_at(&r.parts, *key)?)))).collect();
         if sides.iter().any(Vec::is_empty) {
             return Err(p.bad(
                 "no nodes of the layer's paths carry this stem's edges (it may come from a component, or a curve without a node at its extreme)",
@@ -717,7 +728,7 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
                 *moves.entry(key).or_insert(Vec2::ZERO) += by;
             }
         }
-        (moves, was, width)
+        (moves, was, width, ends, n)
     };
     let moved = moves.len();
     let label = "Set Stem Width";
@@ -767,6 +778,11 @@ fn set_stem_width(s: &mut Session, v: &Value) -> Result<Value> {
             Ok((t.glyph.clone(), id))
         })
     })?;
+    // The grid may round the edges off the width asked for: report the one the stem has.
+    let font = s.font()?;
+    let r = t.resolve(font)?;
+    let shift = |end: Option<&((usize, usize), Point)>| end.and_then(|(key, from)| Some((node_at(&r.parts, *key)? - *from).dot(across)));
+    let width = shift(ends.first()).zip(shift(ends.get(1))).map_or(width, |(first, second)| was + second - first);
     Ok(json!({"glyph": glyph, "layer": layer, "stem": index, "was": round2(was), "width": round2(width), "moved": moved}))
 }
 
@@ -863,6 +879,10 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
             if !wants(field) {
                 continue;
             }
+            if font.metric(m, kind_name).is_none() {
+                skip(field, &format!("the font has no plain {kind_name} metric"));
+                continue;
+            }
             match first_bounds(font, &m.id, names) {
                 Some((bottom, high)) => {
                     let v = (if top { high } else { bottom }).round();
@@ -941,6 +961,7 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
         report.push(json!({"master": master, "values": values}));
     }
     s.edit("Recalculate Measurements", |font| {
+        let hints = HintLists::of(font);
         for (master, list) in &writes {
             for (_, w) in list {
                 match w {
@@ -968,7 +989,7 @@ fn recalculate(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
-        Ok(())
+        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
     })?;
     Ok(json!({"masters": report, "skipped": skipped}))
 }

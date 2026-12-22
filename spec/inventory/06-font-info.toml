@@ -1189,7 +1189,7 @@ milestone = "M7"
 summary = "Writes properties of one or several masters in one step; with several masters each given property is set to the same value on all of them, as editing a multi-selection in the Masters tab does."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master."
+notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
 guesses = [
   "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
 ]
@@ -1591,7 +1591,7 @@ milestone = "M7"
 summary = "Deletes a metric definition and its values from every master, through the row's minus button or Cmd+Delete. Whether built-in metrics such as Baseline can be removed is not stated."
 ref = "Font Info"
 status = "inferred"
-notes = "M7 plan § 4: M7.6."
+notes = "M7 plan § 4: M7.6. TrueType instructions name a master's default zones by their place in the list: instructions on a later zone are re-pointed, those on the removed one turn to Auto, as they do when a zone's size becomes 0 (font.master.setMetric, font.master.set, font.recalculateMeasurements)."
 guesses = [
   "Every metric can be removed, Baseline and Italic Angle included, and its values go from every master; the reference app settles whether the built-in metrics can be deleted.",
 ]
@@ -1775,7 +1775,7 @@ milestone = "M7"
 summary = "Deletes a stem definition and its values in every master, through the row's minus button or Cmd+Delete."
 ref = "Font Info"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.6."
+notes = "Documented, not yet observed. M7 plan § 4: M7.6. TrueType instructions on a later stem are re-pointed, those on the removed one turn to Auto."
 
 [[command]]
 id = "font.master.setStem"
