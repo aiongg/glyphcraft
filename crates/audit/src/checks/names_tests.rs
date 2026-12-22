@@ -315,6 +315,20 @@ fn cff_names_are_compared_with_the_name_table() {
     let other = tables(cff("ExampleSans-Bold", "Example Sans Bold"));
     assert_eq!(codes("check.names.postScriptNameConsistency", &other), vec!["ps-cff-name-mismatch"]);
     assert_eq!(run("check.names.fullNameStartsWithFamily", &other), vec![("cff-full-name", Severity::Info)]);
+    // The message shows a cut copy: every record repeats it, and a CFF name can be megabytes long.
+    let bytes = tables(cff(&"N".repeat(250), "Example Sans Regular"));
+    let ctx = BinaryCtx::new("f0", &bytes, 0, &NoServices).unwrap();
+    let report = audit_binary(&ctx, &[find("check.names.postScriptNameConsistency").unwrap()], &Config::default());
+    assert_eq!(report.findings.len(), 1);
+    assert!(!report.findings[0].message.contains(&"N".repeat(201)));
+}
+
+#[test]
+fn italic_names_read_past_records_in_other_encodings() {
+    // A Japanese Macintosh record, which we do not decode, comes first in the table.
+    let mut recs: Vec<Rec> = vec![(1, 1, 11, 1, "?".to_string())];
+    recs.extend(records(vec![win(1, "Example Sans Italic"), win(2, "Italic")], &[]));
+    assert_eq!(codes("check.names.italicNames", &font(&recs, 1.001, 0x01)), vec!["bad-familyname"]);
 }
 
 #[test]
@@ -336,6 +350,11 @@ fn variable_font_names_are_measured_per_instance_and_stat_combination() {
     );
     let mut tables = vec![(b"name", name_table(&recs)), (b"head", head(1.001, 0)), (b"OS/2", os2(0x40)), (b"fvar", fvar()), (b"STAT", stat())];
     assert_eq!(codes("check.names.familyAndStyleLength", &sfnt(tables.clone())), vec!["familyname-plus-stat-entries-too-long"]);
+    // Every STAT style name elidable: a family name of 31 characters is within the limit.
+    let elided = records(vec![win(1, &"F".repeat(31)), win(4, &"F".repeat(31)), win(258, "Regular"), win(259, "Regular")], &[]);
+    let mut limit = tables.clone();
+    limit[0] = (b"name", name_table(&elided));
+    assert!(codes("check.names.familyAndStyleLength", &sfnt(limit)).is_empty());
     let short = records(vec![win(1, "Example"), win(4, "Example Regular"), win(258, "Extra Condensed"), win(259, "Regular")], &[]);
     tables[0] = (b"name", name_table(&short));
     assert!(codes("check.names.familyAndStyleLength", &sfnt(tables)).is_empty());
@@ -361,6 +380,23 @@ fn hostile_name_tables_are_bounded() {
     let ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
     let report = audit_binary(&ctx, &names, &Config::default());
     assert!(report.skipped.iter().any(|s| s.check == "check.names.emptyRecords"), "the text budget is reported");
+
+    // Twenty family names of 60,000 bytes with 2,000 instance names: 40,000 pairs to join.
+    let mut table = Vec::new();
+    be16(&mut table, 0);
+    be16(&mut table, 2_020);
+    be16(&mut table, 6 + 12 * 2_020);
+    for i in 0..2_020u16 {
+        let (id, len, at) = if i < 20 { (1, 60_000, 0) } else { (256, 2, 60_000) };
+        for v in [3, 1, i, id, len, at] {
+            be16(&mut table, v);
+        }
+    }
+    table.extend("A".repeat(30_001).encode_utf16().flat_map(u16::to_be_bytes));
+    let bytes = sfnt(vec![(b"name", table), (b"fvar", fvar())]);
+    let ctx = BinaryCtx::new("f0", &bytes, 0, &services).unwrap();
+    let report = audit_binary(&ctx, &[find("check.names.familyAndStyleLength").unwrap()], &Config::default());
+    assert_eq!(report.skipped.len(), 1, "the instance name budget is reported");
 
     // A record count with no records behind it, and a font with no name table.
     for bytes in [sfnt(vec![(b"name", vec![0, 0, 0, 10, 0, 126])]), sfnt(vec![(b"head", head(1.0, 0))])] {

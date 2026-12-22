@@ -11,6 +11,7 @@
 //! written here. See `NOTICE`. Each check's row in `spec/inventory/21-qa-checks.toml` says where
 //! this port departs from its sources.
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Point, Rect};
@@ -40,6 +41,8 @@ const OTTO: u32 = 0x4F54_544F;
 const TRUETYPE: u32 = 0x0001_0000;
 /// Most cmap mappings one check reads: one per Unicode code point.
 const MAX_CMAP_MAPPINGS: usize = 0x11_0000;
+/// Mappings the format 12 check reads over all cmap subtables of one font.
+const MAX_CMAP_WORK: usize = 3 * MAX_CMAP_MAPPINGS;
 /// Most cmap encoding records read.
 const MAX_CMAP_RECORDS: usize = 256;
 /// Most script, language-system and feature records walked in one layout table.
@@ -66,12 +69,16 @@ const MAX_COORDINATE: f64 = 32_766.0;
 const MAX_COMPONENT_DEPTH: usize = 32;
 /// STAT axis values read.
 const MAX_AXIS_VALUES: usize = 65_535;
+/// Axis references of format 4 STAT axis values read, over all values.
+const MAX_STAT_REFERENCES: usize = 1_000_000;
+/// BASE coordinates read over all scripts of both axes.
+const MAX_BASE_COORDS: usize = 1_000_000;
 /// Code points one message lists.
 const MAX_LISTED: usize = 20;
 /// A font with more code points than this in the CJK blocks is a CJK font (FontBakery's rule).
 const CJK_MIN_CODE_POINTS: usize = 150;
-/// Bytes of a meta entry shown in a message.
-const MAX_META_TEXT: usize = 200;
+/// Bytes of a meta entry or CFF string shown in a message.
+const MAX_SHOWN_BYTES: usize = 200;
 
 /// The CJK blocks FontBakery counts (its `CJK_UNICODE_RANGES`).
 const CJK_RANGES: &[(u32, u32)] = &[
@@ -140,6 +147,12 @@ fn text(tag: [u8; 4]) -> String {
     tags::tag_text(tag)
 }
 
+/// Font data as a message shows it: at most [`MAX_SHOWN_BYTES`] of it.
+pub(crate) fn shown_text(raw: &[u8]) -> String {
+    let shown = String::from_utf8_lossy(raw.get(..MAX_SHOWN_BYTES).unwrap_or(raw)).into_owned();
+    if raw.len() > MAX_SHOWN_BYTES { format!("{shown}…") } else { shown }
+}
+
 /// The location of a table.
 fn table_at(tag: [u8; 4]) -> Location {
     Location { table: Some(text(tag)), ..Location::default() }
@@ -157,22 +170,25 @@ pub(crate) fn field(ctx: &BinaryCtx<'_>, table: &str, name: &str) -> Location {
     }
 }
 
-/// Names glyphs for findings: the source glyph, else the font's own name for it.
+/// Names glyphs for findings: the source glyph, else the font's own name for it. The font's names
+/// are read in one pass when the first is needed: looking one up by glyph id walks every `post`
+/// string before it.
 struct Namer<'a> {
     ctx: &'a BinaryCtx<'a>,
-    names: skrifa::GlyphNames<'a>,
+    names: OnceCell<Vec<String>>,
 }
 
 impl<'a> Namer<'a> {
     fn new(ctx: &'a BinaryCtx<'a>) -> Self {
-        Self { ctx, names: ctx.font.glyph_names() }
+        Self { ctx, names: OnceCell::new() }
     }
 
     fn name(&self, gid: u32) -> String {
         if let Some(name) = self.ctx.source.and_then(|s| s.glyph(gid)) {
             return name.to_string();
         }
-        self.names.get(GlyphId::new(gid)).map(|n| n.as_str().to_string()).unwrap_or_else(|| format!("glyph {gid}"))
+        let names = self.names.get_or_init(|| self.ctx.font.glyph_names().iter().map(|(_, n)| n.as_str().to_string()).collect());
+        names.get(gid as usize).cloned().unwrap_or_else(|| format!("glyph {gid}"))
     }
 }
 
@@ -317,12 +333,14 @@ const UNWANTED: [(&[u8; 4], &str); 15] = [
     (b"Debg", "a compiler's debugging data"),
 ];
 
-/// Feature tags and (script, language system) tags beginning with `zz` in one layout table.
-fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureList<'_>, ReadError>) -> (BTreeSet<[u8; 4]>, BTreeSet<[u8; 4]>) {
+/// Feature tags and language system tags beginning with `zz` in one layout table, and whether
+/// every record was read.
+fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureList<'_>, ReadError>) -> (BTreeSet<[u8; 4]>, BTreeSet<[u8; 4]>, bool) {
     let zz = |t: [u8; 4]| t.starts_with(b"zz");
     let mut feats = BTreeSet::new();
     let mut systems = BTreeSet::new();
     let mut seen = 0usize;
+    let mut complete = true;
     if let Ok(features) = features {
         for rec in features.feature_records().iter().take(MAX_LAYOUT_RECORDS) {
             seen = seen.saturating_add(1);
@@ -338,6 +356,7 @@ fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureL
             for lr in script.lang_sys_records() {
                 seen = seen.saturating_add(1);
                 if seen > MAX_LAYOUT_RECORDS {
+                    complete = false;
                     break 'walk;
                 }
                 let tag = lr.lang_sys_tag().to_be_bytes();
@@ -347,7 +366,7 @@ fn zz_tags(scripts: Result<ScriptList<'_>, ReadError>, features: Result<FeatureL
             }
         }
     }
-    (feats, systems)
+    (feats, systems, complete)
 }
 
 /// `check.tables.unwantedTables` (FontBakery `unwanted_tables`, `vtt_volt_data`).
@@ -364,7 +383,10 @@ pub(crate) fn unwanted_tables(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
     ];
     for (table, lists) in layouts {
         let Ok((scripts, features)) = lists else { continue };
-        let (feats, systems) = zz_tags(scripts, features);
+        let (feats, systems, complete) = zz_tags(scripts, features);
+        if !complete {
+            sink.skip(format!("the {table} table has more than {MAX_LAYOUT_RECORDS} script and language system records"));
+        }
         for tag in feats {
             let msg = format!("The {table} feature '{}' is a layout tool's working feature and should not ship.", text(tag));
             let place = Location { table: Some(table.to_string()), feature: Some(text(tag)), ..Location::default() };
@@ -546,8 +568,17 @@ fn cmap_subtables<'a>(ctx: &BinaryCtx<'a>) -> Result<Vec<CmapRecord<'a>>, String
         .collect())
 }
 
-fn mapped(sub: &CmapSubtable<'_>) -> BTreeSet<u32> {
-    sub.iter().take(MAX_CMAP_MAPPINGS).filter(|(_, g)| g.to_u32() != 0).map(|(cp, _)| cp).collect()
+/// The code points a subtable maps to a glyph other than `.notdef`, charging `left` for each
+/// mapping read. `None` when `left` runs out.
+fn mapped(sub: &CmapSubtable<'_>, left: &mut usize) -> Option<BTreeSet<u32>> {
+    let mut out = BTreeSet::new();
+    for (cp, g) in sub.iter().take(MAX_CMAP_MAPPINGS) {
+        *left = left.checked_sub(1)?;
+        if g.to_u32() != 0 {
+            out.insert(cp);
+        }
+    }
+    Some(out)
 }
 
 /// `check.tables.cmapFormat12` (FontBakery `cmap/format_12`). A format 12 subtable earns its
@@ -573,9 +604,17 @@ pub(crate) fn cmap_format_12(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
         );
         return;
     };
-    let bmp = mapped(four);
+    let mut left = MAX_CMAP_WORK;
+    let over = || format!("the cmap subtables hold more than {MAX_CMAP_WORK} mappings");
+    let Some(bmp) = mapped(four, &mut left) else {
+        sink.skip(over());
+        return;
+    };
     for (platform, encoding, sub) in twelves {
-        let full = mapped(sub);
+        let Some(full) = mapped(sub, &mut left) else {
+            sink.skip(over());
+            return;
+        };
         let at = || Location { platform: Some(platform), ..place() };
         if !full.iter().any(|cp| *cp > 0xFFFF) {
             let msg = format!(
@@ -632,8 +671,8 @@ pub(crate) fn cmap_subtables_check(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &m
 // ---------------------------------------------------------------------------------------------
 
 /// The style of a compiled font for checks that judge its style bits: italic when name ID 2 or 17
-/// contains "Italic"; bold when name ID 2 begins with "Bold", or, in a variable font, when the
-/// default weight is 700. `None` without a name ID 2.
+/// contains "Italic" or "Oblique" (OS/2 has one bit for both); bold when name ID 2 begins with
+/// "Bold", or, in a variable font, when the default weight is 700. `None` without a name ID 2.
 struct Style {
     name: String,
     bold: bool,
@@ -643,7 +682,8 @@ struct Style {
 fn style(font: &FontRef<'_>) -> Option<Style> {
     let subfamily = name_string(font, 2)?;
     let typographic = name_string(font, 17);
-    let italic = subfamily.contains("Italic") || typographic.as_deref().is_some_and(|t| t.contains("Italic"));
+    let slanted = |s: &str| s.contains("Italic") || s.contains("Oblique");
+    let italic = slanted(&subfamily) || typographic.as_deref().is_some_and(slanted);
     let bold = subfamily.starts_with("Bold") || default_weight(font).is_some_and(|w| w == 700.0);
     Some(Style { name: typographic.unwrap_or(subfamily), bold, italic })
 }
@@ -813,7 +853,7 @@ fn expected_weight(font: &FontRef<'_>) -> Option<(String, Option<&'static [u16]>
     for prefix in ["Semi ", "Ultra ", "Extra "] {
         s = s.replace(prefix, prefix.trim_end());
     }
-    let weight = if s == "Italic" {
+    let weight = if s == "Italic" || s == "Oblique" {
         "Regular".to_string()
     } else if let Some(rest) = s.strip_suffix("Italic").or_else(|| s.strip_suffix("Oblique")) {
         rest.trim_end().to_string()
@@ -1354,7 +1394,7 @@ pub(crate) fn cff_ascii_strings(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut 
         match bytes {
             None => sink.push(Hit::new("cannot-decode", format!("The CFF {key} string cannot be found in the string table.")).place(place)),
             Some(b) if !b.is_ascii() => {
-                let shown = String::from_utf8_lossy(b);
+                let shown = shown_text(b);
                 sink.push(Hit::new("not-ascii", format!("The CFF {key} '{shown}' has characters outside ASCII.")).place(place));
             }
             Some(_) => {}
@@ -1436,8 +1476,10 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
     };
     let tolerance = params.get(&BASE_TOLERANCE);
     let upem = ctx.font.head().ok().map(|h| f64::from(h.units_per_em()));
-    let cap_height = ctx.font.os2().ok().and_then(|o| o.s_cap_height()).map(f64::from);
+    // Fonts without capitals store 0.
+    let cap_height = ctx.font.os2().ok().and_then(|o| o.s_cap_height()).filter(|c| *c > 0).map(f64::from);
     let ideo_offset = upem.zip(cap_height).map(|(u, c)| -(u - c) / 2.0);
+    let mut left = MAX_BASE_COORDS;
     for (axis_name, axis) in [("HorizAxis", base.horiz_axis()), ("VertAxis", base.vert_axis())] {
         let Some(axis) = axis else { continue };
         let unreadable =
@@ -1503,6 +1545,12 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
                 sink.push(Hit::new("coord-count-mismatch", msg).place(script_place()));
                 continue;
             }
+            // Many script records can share one list of coordinates.
+            let Some(rest) = left.checked_sub(usize::from(values.base_coord_count())) else {
+                sink.skip(format!("the scripts of the BASE table have more than {MAX_BASE_COORDS} coordinates"));
+                return;
+            };
+            left = rest;
             let default = usize::from(values.default_baseline_index());
             for (i, coord) in values.base_coords().iter().enumerate() {
                 let Ok(coord) = coord else {
@@ -1526,7 +1574,8 @@ pub(crate) fn base_table(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Si
                     }
                 } else if &tag == b"ideo"
                     && let Some(wanted) = ideo_offset
-                    && (c - wanted).abs() > tolerance
+                    // Coordinates are whole units, so half a unit is as close as an odd difference gets.
+                    && (c - wanted).abs() > tolerance.max(0.5)
                 {
                     let msg = format!(
                         "The ideographic baseline of script '{}' in the BASE {axis_name} is {}; {} centres the cap height in the em box.",
@@ -1563,8 +1612,7 @@ pub(crate) fn meta_script_lang_tags(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &
             let start = r.data_offset().to_u32() as usize;
             let end = start.saturating_add(r.data_length() as usize);
             let raw = bytes.get(start..end.min(bytes.len())).unwrap_or_default();
-            let shown = String::from_utf8_lossy(raw.get(..raw.len().min(MAX_META_TEXT)).unwrap_or_default()).into_owned();
-            if raw.len() > MAX_META_TEXT { format!("{shown}…") } else { shown }
+            shown_text(raw)
         })
     };
     for (tag, missing, present, what) in [
@@ -1605,12 +1653,21 @@ pub(crate) fn stat_in_statics(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Si
         let n = counts.entry(i).or_default();
         *n = n.saturating_add(1);
     };
+    let mut left = MAX_STAT_REFERENCES;
     for value in values.axis_values().iter().take(MAX_AXIS_VALUES) {
         match value {
             Ok(AxisValue::Format1(v)) => count(v.axis_index()),
             Ok(AxisValue::Format2(v)) => count(v.axis_index()),
             Ok(AxisValue::Format3(v)) => count(v.axis_index()),
-            Ok(AxisValue::Format4(v)) => v.axis_values().iter().for_each(|r| count(r.axis_index())),
+            Ok(AxisValue::Format4(v)) => {
+                // Many axis values can share one table.
+                let Some(rest) = left.checked_sub(v.axis_values().len()) else {
+                    sink.skip(format!("the STAT axis values refer to axes more than {MAX_STAT_REFERENCES} times"));
+                    break;
+                };
+                left = rest;
+                v.axis_values().iter().for_each(|r| count(r.axis_index()));
+            }
             Err(_) => {}
         }
     }
