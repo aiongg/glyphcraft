@@ -5,7 +5,7 @@
 //!
 //! | Target | Lands on |
 //! |---|---|
-//! | a node or handle of the background | that point (nodes before handles) |
+//! | a node, anchor or handle of the background, also of its components | that point (handles last) |
 //! | a guide line that crosses another, a metric line or a sidebearing near the point | the crossing |
 //! | a guide line | the nearest point of the line |
 //!
@@ -19,7 +19,7 @@
 //! [`crate::snap::snap`], after guides.
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{Guide, Shape, guide_data};
+use glyphcraft_model::{Guide, guide_data};
 
 use crate::geometry::{direction, dist, finite};
 use crate::scene::Scene;
@@ -70,25 +70,20 @@ impl Line {
     }
 }
 
-/// The nearest node, then the nearest handle, of the background's paths within `tol` font units
-/// of `p`. Background components are left out: their points are not drawn as nodes.
+/// The nearest node or anchor, then the nearest handle, of the background within `tol` font
+/// units of `p` ([`Scene::background_points`]).
 pub fn background(scene: &Scene, p: Point, tol: f64) -> Option<Snap> {
-    let bg = scene.layer.info.background.as_ref()?;
     for want_on_curve in [true, false] {
         let mut best: Option<(f64, Point)> = None;
-        for shape in &bg.shapes {
-            let Shape::Path(path) = shape else { continue };
-            for node in path.nodes.iter().filter(|n| n.on_curve() == want_on_curve) {
-                let q = node.point();
-                let d = dist(p, q);
-                if finite(q) && d <= tol && best.is_none_or(|b| d < b.0) {
-                    best = Some((d, q));
-                }
+        for q in scene.background_points(want_on_curve) {
+            let d = dist(p, q);
+            if finite(q) && d <= tol && best.is_none_or(|b| d < b.0) {
+                best = Some((d, q));
             }
         }
         if let Some((_, q)) = best {
             let kind = if want_on_curve { SnapKind::Node } else { SnapKind::Handle };
-            return Some(Snap { point: q, kind: Some(kind), node: None, marker: Some(q), lines: Vec::new() });
+            return Some(Snap { point: q, kind: Some(kind), node: None, marker: Some(q), lines: Vec::new(), held: [true; 2] });
         }
     }
     None
@@ -182,6 +177,13 @@ pub fn guides(scene: &Scene, view: &View, p: Point, distance: f64) -> Option<Sna
         }
     }
     let point = crossing.map_or(foot, |(_, q)| q);
+    // A point on a horizontal or vertical line alone may still slide along it.
+    let (dx, dy) = guide.line.dir;
+    let held = match crossing {
+        None if dy == 0.0 => [false, true],
+        None if dx == 0.0 => [true, false],
+        _ => [true; 2],
+    };
     let lines = guide.marker.filter(|m| dist(*m, point) > 0.0).map(|m| vec![(m, point)]).unwrap_or_default();
-    Some(Snap { point, kind: Some(SnapKind::Guide), node: None, marker: Some(point), lines })
+    Some(Snap { point, kind: Some(SnapKind::Guide), node: None, marker: Some(point), lines, held })
 }

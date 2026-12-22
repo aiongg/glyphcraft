@@ -128,7 +128,7 @@ pub fn refine(scene: &Scene, view: &View, dragged: Dragged<'_>, target: Point, s
         return snapped;
     }
     match suggest(scene, view, dragged, target, tol) {
-        Some(f) => Snap { point: f.point, kind: Some(SnapKind::Align), node: None, marker: Some(f.point), lines: f.lines },
+        Some(f) => Snap { point: f.point, kind: Some(SnapKind::Align), node: None, marker: Some(f.point), lines: f.lines, held: [true; 2] },
         None => snapped,
     }
 }

@@ -1029,3 +1029,130 @@ fn alt_on_a_curve_segment_reshapes_it() {
     assert_eq!(line.id, "selection.move");
     assert_eq!(line.params["duplicate"], json!(true));
 }
+
+/// Shape 0: the two nodes the tests drag, (10,10) and (60,80). Shape 1: two nodes that stay,
+/// (300,183) and (63,600).
+fn magnetic_layer() -> Layer {
+    let mut layer = Layer::new("m01", 1000.0);
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(10.0, 10.0), on(60.0, 80.0)])));
+    layer.shapes.push(Shape::Path(Path::new(false, vec![on(300.0, 183.0), on(63.0, 600.0)])));
+    layer
+}
+
+/// Drags the two nodes of shape 0 by its first one to `to`: the offset and the overlays.
+fn magnetic_drag(scene: &Scene, to: (f64, f64), mods: Modifiers) -> ((f64, f64), Vec<Overlay>) {
+    let selection = points(&[(0, 0), (0, 1)]);
+    let cx = Context { scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+    let mut t = SelectTool::default();
+    let _ = t.pointer(&cx, &ev(Down, 10.0, 10.0, NONE));
+    let _ = t.pointer(&cx, &ev(Drag, 40.0, 40.0, mods));
+    let out = t.pointer(&cx, &ev(Drag, to.0, to.1, mods));
+    let p = out
+        .actions
+        .iter()
+        .find_map(|a| match a {
+            Action::Preview { invocation } => Some(invocation.params.clone()),
+            _ => None,
+        })
+        .unwrap();
+    ((p["dx"].as_f64().unwrap(), p["dy"].as_f64().unwrap()), t.overlays())
+}
+
+fn snap_line(from: (f64, f64), to: (f64, f64)) -> Overlay {
+    Overlay::Line { kind: OverlayKind::SnapLine, from: Point::new(from.0, from.1), to: Point::new(to.0, to.1) }
+}
+
+#[test]
+fn another_dragged_node_lines_up_and_each_axis_takes_its_own() {
+    let mut layer = magnetic_layer();
+    // Only (300,183) stays: the second node, at (61,181), pulls y.
+    layer.shapes[1] = Shape::Path(Path::new(false, vec![on(300.0, 183.0)]));
+    let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), NONE);
+    assert_eq!(offset, (1.0, 103.0));
+    assert!(overlays.contains(&snap_line((11.0, 183.0), (300.0, 183.0))), "{overlays:?}");
+
+    // With (63,600) too, x comes from it and y still from (300,183), and both show.
+    let layer = magnetic_layer();
+    let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), NONE);
+    assert_eq!(offset, (3.0, 103.0));
+    assert!(overlays.contains(&snap_line((13.0, 183.0), (300.0, 183.0))), "{overlays:?}");
+    assert!(overlays.contains(&snap_line((63.0, 113.0), (63.0, 600.0))), "{overlays:?}");
+
+    // Ctrl turns it off.
+    let (offset, overlays) = magnetic_drag(&Scene::new("A", "m01", &layer), (11.0, 111.0), Modifiers::CTRL);
+    assert_eq!(offset, (1.0, 101.0));
+    assert!(!overlays.iter().any(|o| matches!(o, Overlay::Line { .. })));
+
+    // The dragged nodes' own places pull nothing.
+    let mut alone = magnetic_layer();
+    alone.shapes[1] = Shape::Path(Path::new(false, vec![on(300.0, 183.0)]));
+    let (offset, _) = magnetic_drag(&Scene::new("A", "m01", &alone), (12.0, 11.0), NONE);
+    assert_eq!(offset, (2.0, 1.0));
+
+    // Held horizontal by Shift, x alone is filled: the second node, at x 298, goes to 300.
+    let (offset, _) = magnetic_drag(&Scene::new("A", "m01", &layer), (248.0, 14.0), Modifiers::SHIFT);
+    assert_eq!(offset, (240.0, 0.0));
+}
+
+fn triangle(at: (f64, f64)) -> BezPath {
+    let mut path = BezPath::new();
+    path.move_to(at);
+    path.line_to((at.0 + 100.0, at.1 + 30.0));
+    path.line_to((at.0 + 40.0, at.1 + 90.0));
+    path.close_path();
+    path
+}
+
+#[test]
+fn a_dragged_node_lines_up_with_a_components_node() {
+    let mut layer = magnetic_layer();
+    layer.shapes.truncate(1);
+    let mut scene = Scene::new("A", "m01", &layer);
+    scene.add_component(1, &triangle((400.0, 183.0)), false);
+    let (offset, _) = magnetic_drag(&scene, (11.0, 111.0), NONE);
+    assert_eq!(offset, (1.0, 103.0));
+}
+
+#[test]
+fn background_components_and_anchors_are_targets_while_the_background_shows() {
+    let mut font = Font::new("Test");
+    font.glyph_mut("B").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
+    {
+        let mut glyph = font.glyph_mut("A").unwrap();
+        let layer = glyph.layer_mut("m01").unwrap();
+        let mut background = layer.info.background.take().unwrap_or_default();
+        background.shapes.push(Shape::Component(Component::new("B", 207.0, 13.0)));
+        background.anchors.push(Anchor::new("top", 41.0, 233.0));
+        layer.info.background = Some(background);
+    }
+    let mut scene = Scene::from_font(&font, "A", None).unwrap();
+    let view = View::default();
+    for (near, on_it) in [((208.0, 112.0), (207.0, 113.0)), ((42.0, 232.0), (41.0, 233.0))] {
+        let near = Point::new(near.0, near.1);
+        let on_it = Point::new(on_it.0, on_it.1);
+        scene.background_shown = true;
+        let s = snap(&scene, &view, near, &Moving::default(), 4.0);
+        assert_eq!((s.kind, s.point), (Some(SnapKind::Node), on_it));
+        scene.background_shown = false;
+        assert_ne!(snap(&scene, &view, near, &Moving::default(), 4.0).point, on_it);
+    }
+}
+
+#[test]
+fn two_thousand_dragged_nodes_find_the_one_match_among_ten_thousand() {
+    let mut layer = Layer::new("m01", 600.0);
+    let line = |from: f64, count: u32| (0..count).map(|i| on(from + 20.0 * f64::from(i), from + 20.0 * f64::from(i))).collect::<Vec<_>>();
+    layer.shapes.push(Shape::Path(Path::new(false, line(0.0, 2000))));
+    let mut stay = line(1_000_000.0, 10_000);
+    // 3 units above the last dragged node.
+    stay.push(on(-5000.0, 39_983.0));
+    layer.shapes.push(Shape::Path(Path::new(false, stay)));
+    let scene = Scene::new("A", "m01", &layer);
+    let selection = Selection::from_items([Item::Shape(0)]);
+    let moving = Moving::from_selection(&scene, &selection);
+    let magnetic = crate::magnetic::Magnetic::new(&scene, &selection, &moving, Point::ZERO, false);
+    let mut s = crate::snap::Snap::none(Point::ZERO);
+    magnetic.apply(&mut s, Point::ZERO, None, 4.0);
+    assert_eq!(s.point, Point::new(0.0, 3.0));
+    assert!(s.lines.len() <= crate::magnetic::MAX_MAGNETIC_LINES);
+}
