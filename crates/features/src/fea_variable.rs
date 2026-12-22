@@ -1095,18 +1095,29 @@ fn has_keyword(record: &str) -> bool {
     })
 }
 
-/// Whether `record` already holds a standard variable value (`wght=400:10`).
+/// Whether `record` already holds a standard variable value: a location, then a number or a
+/// record of them (`wght=400:10`, `wght=1n:10`, `wght=600d+,wdth=80:<10 20>`, `@bold:10`).
 fn has_standard_location(record: &str) -> bool {
     let b = record.as_bytes();
     (0..b.len()).any(|i| {
+        // Only a named location has an `@` in a value record or anchor.
+        if b.get(i) == Some(&b'@') {
+            return true;
+        }
         let Some(tag) = tag_end(b, i) else { return false };
         let eq = skip_ws(b, tag);
         if b.get(eq) != Some(&b'=') {
             return false;
         }
-        let Some(end) = number_end(b, skip_ws(b, eq.saturating_add(1))) else { return false };
-        let colon = skip_ws(b, end);
-        b.get(colon) == Some(&b':') && number_end(b, colon.saturating_add(1)).is_some()
+        let Some(mut end) = number_end(b, skip_ws(b, eq.saturating_add(1))) else { return false };
+        if b.get(end).is_some_and(|c| matches!(c, b'u' | b'd' | b'n')) {
+            end = end.saturating_add(1);
+            if b.get(end).is_some_and(|c| matches!(c, b'+' | b'-')) {
+                end = end.saturating_add(1);
+            }
+        }
+        // A comma goes on to the location's next axis.
+        matches!(b.get(skip_ws(b, end)), Some(b':' | b','))
     })
 }
 

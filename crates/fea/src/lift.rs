@@ -21,8 +21,15 @@
 //! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
 //! | `pos x base a <anchor 250 450> mark @TOP' y;`, `pos x cursive a' <anchor 0 0> <anchor 500 0> y;` (H2.ot.3) | a named lookup holding the attachment rule without its context goes in before the enclosing block, and the rule becomes `pos x a @TOP' lookup inline_attachment_1 y;` |
 //!
-//! Line breaks stay where they are and all but the `except`, in-line attachment and device caret
-//! rewrites keep the text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
+//! Before those, [`Lifter::variable_values`] rewrites the variable values outside table blocks
+//! (P12.layout.1; `fea.var.scalar` and the rows beside it): a static font made at a location of
+//! the design ([`Scope`]) gets each as its value there, which leaves fea-rs plain numbers; a
+//! variable font gets a value per location (`(<1 2 3 4> wght=900:<5 6 7 8>)`,
+//! `<anchor (<1 2> wght=900:<3 4>)>`) as a variable value per component, a `locationDef` name as
+//! its location and a nudged coordinate (`wght=600n+`) as the normalised one it stands for.
+//!
+//! Line breaks stay where they are, except inside a rewritten variable value, and all but the
+//! `except`, in-line attachment, device caret and variable value rewrites keep the text's length; [`Lifted::source`] takes a place in the rewritten text back to the file.
 //!
 //! Each file is read by itself (fea-rs reads an include statement outside every block or in a
 //! feature block only, so no table block goes over into another file), once and without
@@ -36,7 +43,8 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::resolve::{Loaded, skip_comment, skip_string};
-use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Metric, MetricsValues, Os2Values, Severity, Tag};
+use crate::variations::Info;
+use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Location, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
 const MAX_STATEMENT_TOKENS: usize = 65_536;
@@ -66,7 +74,9 @@ const MAX_INLINE_LOOKUPS: usize = 16_384;
 /// The code without the statements, and what they said.
 pub(crate) struct Lifted {
     pub(crate) files: Loaded,
-    /// Per file whose text changed: where, in order.
+    /// Per file whose variable values were rewritten, which happens first: where, in order.
+    values: HashMap<String, Vec<Placed>>,
+    /// Per file whose text the statements changed after that: where, in order.
     edits: HashMap<String, Vec<Placed>>,
     hhea: MetricsValues,
     vhea: MetricsValues,
@@ -99,8 +109,28 @@ pub(crate) struct Scalar {
     pub(crate) values: Vec<(Coordinates, i16)>,
 }
 
-/// A location as written: a coordinate per axis, with its unit.
-pub(crate) type Coordinates = Vec<(Tag, f64, Unit)>;
+/// A location as written: a coordinate per axis.
+pub(crate) type Coordinates = Vec<Coordinate>;
+
+/// One axis of a location as written.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Coordinate {
+    pub(crate) tag: Tag,
+    pub(crate) value: f64,
+    pub(crate) unit: Unit,
+    /// The F2Dot14 steps the normalised position moves by: 1 for `+` after the unit, -1 for `-`
+    /// (`fea.var.locationNudge`).
+    pub(crate) nudge: i8,
+}
+
+/// What the variable values outside table blocks are read with.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Scope<'a> {
+    /// The design's axes; `None` for a font without axes, whose variable values fea-rs refuses.
+    pub(crate) info: Option<&'a Info<'a>>,
+    /// For a static font: its normalised location, at which each value is taken.
+    pub(crate) at: Option<&'a Location>,
+}
 
 /// Where a variable value of a table block goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,22 +215,43 @@ struct Device {
     deltas: Vec<i8>,
 }
 
-/// One rewrite: `out` of the rewritten text stands for `source` of the file.
+/// One rewrite: `out` of the rewritten text stands for `source` of the text it was made from.
 struct Placed {
     out: Range<usize>,
     source: Range<usize>,
 }
 
+/// The place `pos` of a rewritten text has in the text `edits` (in order) rewrote.
+fn source_of(edits: &[Placed], pos: usize) -> usize {
+    let before = edits.partition_point(|e| e.out.start <= pos);
+    let Some(edit) = before.checked_sub(1).and_then(|i| edits.get(i)) else { return pos };
+    match pos.checked_sub(edit.out.end) {
+        Some(after) => edit.source.end.saturating_add(after),
+        None => edit.source.start.saturating_add(pos.saturating_sub(edit.out.start)).min(edit.source.end),
+    }
+}
+
+/// `text` with `edits` made, which are in order and do not overlap, and where each went.
+fn rewrite(text: &str, edits: Vec<Edit>) -> (String, Vec<Placed>) {
+    let mut rewritten = String::with_capacity(text.len());
+    let mut placed = Vec::with_capacity(edits.len());
+    let mut copied = 0usize;
+    for edit in edits {
+        rewritten.push_str(text.get(copied..edit.range.start).unwrap_or(""));
+        let start = rewritten.len();
+        rewritten.push_str(&edit.with);
+        copied = edit.range.end.max(copied);
+        placed.push(Placed { out: start..rewritten.len(), source: edit.range });
+    }
+    rewritten.push_str(text.get(copied..).unwrap_or(""));
+    (rewritten, placed)
+}
+
 impl Lifted {
     /// The byte offset in `file` as written of `pos` in its rewritten text.
     pub(crate) fn source(&self, file: &str, pos: usize) -> usize {
-        let Some(edits) = self.edits.get(file) else { return pos };
-        let before = edits.partition_point(|e| e.out.start <= pos);
-        let Some(edit) = before.checked_sub(1).and_then(|i| edits.get(i)) else { return pos };
-        match pos.checked_sub(edit.out.end) {
-            Some(after) => edit.source.end.saturating_add(after),
-            None => edit.source.start.saturating_add(pos.saturating_sub(edit.out.start)).min(edit.source.end),
-        }
+        let pos = self.edits.get(file).map_or(pos, |edits| source_of(edits, pos));
+        self.values.get(file).map_or(pos, |edits| source_of(edits, pos))
     }
 
     /// A message about the rewritten text as one about the file.
@@ -352,53 +403,70 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
     OS2_FIELDS.iter().find(|(name, _)| *name == keyword).map(|(_, field)| field(values))
 }
 
-/// `files` without the statements of this module. Errors name the files as written.
-pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Result<Lifted, Vec<Diagnostic>> {
-    let mut lifter = Lifter {
-        files,
-        order,
-        texts: BTreeMap::new(),
-        placeholders: None,
-        locations: HashMap::new(),
-        max_messages: limits.diagnostics.max(1),
-        errors: Vec::new(),
-        inline_lookups: 0,
-        out: Lifted {
-            files: files.clone(),
-            edits: HashMap::new(),
-            hhea: MetricsValues::default(),
-            vhea: MetricsValues::default(),
-            os2: Os2Values::default(),
-            vmtx: Vec::new(),
-            vmtx_count: 0,
-            carets: HashMap::new(),
-            variables: Vec::new(),
-            anonymous: Vec::new(),
-            warnings: Vec::new(),
-            anonymous_warnings: Vec::new(),
-        },
-    };
-    if files.values().any(|text| MARKERS.iter().any(|m| text.contains(m))) {
+/// `files` without the statements of this module, their variable values read with `scope`.
+/// Errors name the files as written.
+pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
+    let marked = files.values().any(|text| MARKERS.iter().any(|m| text.contains(m)));
+    let mut lifter = Lifter::new(files, order, limits, HashMap::new());
+    let mut values: HashMap<String, Vec<Placed>> = HashMap::new();
+    if marked {
         for (path, text) in files.iter().filter(|(_, text)| text.contains("locationDef")) {
             lifter.location_defs(path, text);
         }
-        for (path, text) in files.iter() {
-            lifter.file(path, text);
+        for (path, text) in files.iter().filter(|(_, text)| text.contains('(')) {
+            let edits = lifter.variable_values(path, text, scope);
+            if !edits.is_empty() {
+                let (rewritten, placed) = rewrite(text, edits);
+                lifter.texts.insert(path.clone(), Arc::from(rewritten));
+                values.insert(path.clone(), placed);
+            }
         }
     }
     if !lifter.errors.is_empty() {
         return Err(lifter.errors);
     }
-    let Lifter { texts, mut out, .. } = lifter;
-    if !texts.is_empty() {
-        let mut rewritten: BTreeMap<String, Arc<str>> = (**files).clone();
-        rewritten.extend(texts);
-        if rewritten.values().fold(0usize, |n, t| n.saturating_add(t.len())) > limits.text_bytes {
-            return Err(vec![Diagnostic::request(Severity::Error, format!("the feature code is larger than {} bytes", limits.text_bytes))]);
+    let Lifter { texts, locations, .. } = lifter;
+    let files = &with_texts(files, texts, limits)?;
+
+    let mut lifter = Lifter::new(files, order, limits, locations);
+    if marked {
+        for (path, text) in files.iter() {
+            lifter.file(path, text);
         }
-        out.files = Arc::new(rewritten);
     }
+    // The statements were read in the text with its values rewritten.
+    let place = |file: &str, span: &mut Range<usize>| {
+        if let Some(edits) = values.get(file) {
+            let start = source_of(edits, span.start);
+            *span = start..source_of(edits, span.end).max(start);
+        }
+    };
+    let Lifter { texts, mut errors, mut out, .. } = lifter;
+    for d in errors.iter_mut().chain(&mut out.warnings).chain(&mut out.anonymous_warnings) {
+        place(&d.file, &mut d.span);
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    for variable in &mut out.variables {
+        place(&variable.file, &mut variable.span);
+    }
+    out.files = with_texts(files, texts, limits)?;
+    out.values = values;
     Ok(out)
+}
+
+/// `files` with `texts` in place of the files of the same path.
+fn with_texts(files: &Loaded, texts: BTreeMap<String, Arc<str>>, limits: &Limits) -> Result<Loaded, Vec<Diagnostic>> {
+    if texts.is_empty() {
+        return Ok(files.clone());
+    }
+    let mut rewritten: BTreeMap<String, Arc<str>> = (**files).clone();
+    rewritten.extend(texts);
+    if rewritten.values().fold(0usize, |n, t| n.saturating_add(t.len())) > limits.text_bytes {
+        return Err(vec![Diagnostic::request(Severity::Error, format!("the feature code is larger than {} bytes", limits.text_bytes))]);
+    }
+    Ok(Arc::new(rewritten))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -577,6 +645,8 @@ struct Lifter<'a> {
     /// The `locationDef` names met so far, each with its location as written.
     locations: HashMap<String, String>,
     max_messages: usize,
+    /// Most bytes the code may come to.
+    text_bytes: usize,
     errors: Vec<Diagnostic>,
     /// The lookups made for in-line contextual attachment rules so far.
     inline_lookups: usize,
@@ -592,6 +662,37 @@ struct File<'a> {
     outer: Option<usize>,
     /// The `lookupflag` statement in force in each open block, as written; empty for none.
     flags: Vec<String>,
+}
+
+impl<'a> Lifter<'a> {
+    fn new(files: &'a Loaded, order: &'a GlyphOrder, limits: &Limits, locations: HashMap<String, String>) -> Self {
+        Self {
+            files,
+            order,
+            texts: BTreeMap::new(),
+            placeholders: None,
+            locations,
+            max_messages: limits.diagnostics.max(1),
+            text_bytes: limits.text_bytes,
+            errors: Vec::new(),
+            inline_lookups: 0,
+            out: Lifted {
+                files: files.clone(),
+                values: HashMap::new(),
+                edits: HashMap::new(),
+                hhea: MetricsValues::default(),
+                vhea: MetricsValues::default(),
+                os2: Os2Values::default(),
+                vmtx: Vec::new(),
+                vmtx_count: 0,
+                carets: HashMap::new(),
+                variables: Vec::new(),
+                anonymous: Vec::new(),
+                warnings: Vec::new(),
+                anonymous_warnings: Vec::new(),
+            },
+        }
+    }
 }
 
 impl Lifter<'_> {
@@ -617,17 +718,7 @@ impl Lifter<'_> {
         if edits.is_empty() {
             return;
         }
-        let mut rewritten = String::with_capacity(text.len());
-        let mut placed = Vec::with_capacity(edits.len());
-        let mut copied = 0usize;
-        for edit in edits {
-            rewritten.push_str(text.get(copied..edit.range.start).unwrap_or(""));
-            let start = rewritten.len();
-            rewritten.push_str(&edit.with);
-            copied = edit.range.end.max(copied);
-            placed.push(Placed { out: start..rewritten.len(), source: edit.range });
-        }
-        rewritten.push_str(text.get(copied..).unwrap_or(""));
+        let (rewritten, placed) = rewrite(text, edits);
         self.texts.insert(path.to_string(), Arc::from(rewritten));
         self.out.edits.insert(path.to_string(), placed);
     }
@@ -818,7 +909,6 @@ impl Lifter<'_> {
             ("pos" | "position", None) if self.inline_attachment(file, rest, span.clone()) => {}
             ("pos" | "position", None) if self.bare_value_record(file, rest) => {}
             ("nameid", Some(Table::Name)) if self.reserved_name_id(file, rest, span.clone()) => self.remove(file, span),
-            _ if !self.locations.is_empty() => self.expand_locations(file, tokens),
             _ => {}
         }
     }
@@ -1031,17 +1121,96 @@ impl Lifter<'_> {
         }
     }
 
-    /// Writes each `@name:` of a named location in the statement's variable values as the
-    /// location, for fea-rs to read.
-    fn expand_locations(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
-        for tok in tokens.iter().filter(|t| t.kind == Kind::Word) {
-            let text = word(file.text, *tok);
-            let Some((name, _)) = text.strip_prefix('@').and_then(|t| t.split_once(':')) else { continue };
-            if let Some(location) = self.locations.get(name) {
-                let end = tok.start.saturating_add(1).saturating_add(name.len());
-                file.edits.push(Edit { range: tok.start..end, with: location.clone() });
+    /// The rewrites of the variable values of one file outside its table blocks, in order: in a
+    /// static font each value's number at the font's location, in a variable font the forms
+    /// fea-rs does not read (see the module text). A value fea-rs reads as written stays.
+    fn variable_values(&mut self, path: &str, text: &str, scope: Scope) -> Vec<Edit> {
+        let bytes = text.as_bytes();
+        let mut edits = Vec::new();
+        let mut written = 0usize;
+        // Per open block: whether it is a table block or inside one.
+        let mut tables: Vec<bool> = Vec::new();
+        // The statement so far: its first two tokens, how many there are, and the last two.
+        let mut head: [Option<Tok>; 2] = [None; 2];
+        let mut count = 0usize;
+        let mut last: [Option<Tok>; 2] = [None; 2];
+        let is_word = |tok: Option<Tok>, names: &[&str]| tok.is_some_and(|t| names.contains(&word(text, t)));
+        let mut pos = 0usize;
+        while let Some(tok) = next_token(bytes, pos) {
+            pos = tok.end.max(pos + 1);
+            let in_table = tables.last().copied().unwrap_or(false);
+            match tok.kind {
+                Kind::Punct(b'{') => {
+                    let anonymous = head[0].filter(|t| tables.is_empty() && is_word(Some(*t), &["anon", "anonymous"]));
+                    if let Some(span) = anonymous.and_then(|t| anonymous_block(text, t.start)) {
+                        pos = span.end.max(pos);
+                    } else {
+                        tables.push(in_table || (count == 2 && is_word(head[0], &["table"])));
+                    }
+                    (head, count, last) = ([None; 2], 0, [None; 2]);
+                    continue;
+                }
+                Kind::Punct(b'}') => {
+                    tables.pop();
+                    (head, count, last) = ([None; 2], 0, [None; 2]);
+                    continue;
+                }
+                Kind::Punct(b';') => {
+                    (head, count, last) = ([None; 2], 0, [None; 2]);
+                    continue;
+                }
+                Kind::Word if word(text, tok) == "include" && next_token(bytes, tok.end).is_some_and(|t| t.is(b'(')) => {
+                    let Some(len) = bytes.get(tok.end..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { break };
+                    pos = tok.end.saturating_add(len).saturating_add(1);
+                    continue;
+                }
+                Kind::Punct(b'(') if !in_table => {
+                    // One that is not closed, or holds another, is left to fea-rs, which refuses it.
+                    if let Some((inner, end)) = parenthesised(bytes, tok.end) {
+                        pos = end;
+                        let anchor = is_word(last[1], &["anchor"]) && last[0].is_some_and(|t| t.is(b'<'));
+                        let per_location = if anchor || is_word(head[0], &["anchorDef"]) { 2 } else { 4 };
+                        match self.variable_value(text, &inner, per_location, scope) {
+                            Ok(Some(with)) => {
+                                // A short name can stand for a long location.
+                                written = written.saturating_add(with.len());
+                                if written > self.text_bytes {
+                                    self.error(path, tok.start..end, format!("the variable values come to more than {} bytes", self.text_bytes));
+                                    return edits;
+                                }
+                                edits.push(Edit { range: tok.start..end, with });
+                            }
+                            Ok(None) => {}
+                            Err(why) => self.error(path, tok.start..end, why),
+                        }
+                    }
+                }
+                _ => {}
             }
+            if let Some(slot) = head.get_mut(count) {
+                *slot = Some(tok);
+            }
+            count = count.saturating_add(1);
+            last = [last[1], Some(tok)];
         }
+        edits
+    }
+
+    /// What the variable value of the tokens inside its parentheses is written as; `None` to
+    /// leave it as it is. A value per location has `per_location` numbers at each.
+    fn variable_value(&self, text: &str, inner: &[Tok], per_location: usize, scope: Scope) -> Result<Option<String>, String> {
+        let records = inner.iter().any(|t| t.is(b'<'));
+        let named_or_nudged = inner.iter().any(|t| {
+            let coordinate = word(text, *t).split(':').next().unwrap_or("");
+            coordinate.starts_with('@') || coordinate.ends_with(['+', '-'])
+        });
+        if !records && !named_or_nudged && scope.at.is_none() {
+            return Ok(None);
+        }
+        let scalars =
+            if records { parse_records(text, inner, per_location, &self.locations)? } else { vec![parse_scalar(text, inner, &self.locations)?] };
+        let written = scalars.iter().map(|s| write_scalar(s, records, scope)).collect::<Result<Vec<_>, _>>()?.join(" ");
+        Ok(Some(if records && per_location == 4 { format!("<{written}>") } else { written }))
     }
 
     /// The `locationDef` statements outside every block of one file.
@@ -1222,6 +1391,115 @@ impl Lifter<'_> {
 
 const SCALAR_FORM: &str = "a variable value is written `(default axis=coordinate:value …)`, as in `(40 wght=900:60)`";
 
+/// The tokens from `pos` up to the closing parenthesis, and the place after it. `None` when the
+/// statement ends or another parenthesis opens first, or there are too many.
+fn parenthesised(bytes: &[u8], mut pos: usize) -> Option<(Vec<Tok>, usize)> {
+    let mut tokens = Vec::new();
+    while let Some(tok) = next_token(bytes, pos) {
+        pos = tok.end.max(pos + 1);
+        match tok.kind {
+            Kind::Punct(b')') => return Some((tokens, tok.end)),
+            Kind::Punct(b'(' | b';' | b'{' | b'}') => return None,
+            _ if tokens.len() < MAX_STATEMENT_TOKENS => tokens.push(tok),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// The components of a value given whole at each location, `<1 2> wght=900:<3 4>` with `size`
+/// numbers in each pair of angle brackets: one variable value per component.
+fn parse_records(text: &str, tokens: &[Tok], size: usize, names: &HashMap<String, String>) -> Result<Vec<Scalar>, String> {
+    let form = || {
+        if size == 2 {
+            "an anchor given per location is written `(<x y> axis=coordinate:<x y> …)`, as in `<anchor (<120 -20> wght=900:<140 -20>)>`".to_string()
+        } else {
+            "a value record given per location is written `(<a b c d> axis=coordinate:<a b c d> …)`, as in `(<0 0 20 0> wght=900:<0 0 30 0>)`"
+                .to_string()
+        }
+    };
+    let mut scalars = vec![Scalar::default(); size];
+    let mut location = String::new();
+    let mut count = 0usize;
+    let mut rest = tokens;
+    while let Some((tok, after)) = rest.split_first() {
+        rest = after;
+        match tok.kind {
+            Kind::Word => location.push_str(word(text, *tok)),
+            Kind::Punct(b @ (b'=' | b',')) => location.push(char::from(b)),
+            Kind::Punct(b'<') => {
+                let close = after.iter().position(|t| t.is(b'>')).ok_or_else(form)?;
+                let numbers = after.get(..close).filter(|n| n.len() == size).ok_or_else(form)?;
+                rest = after.get(close.saturating_add(1)..).unwrap_or(&[]);
+                if count >= MAX_SCALAR_LOCATIONS {
+                    return Err(format!("a variable value may list at most {MAX_SCALAR_LOCATIONS} locations"));
+                }
+                let coordinates = match location.strip_suffix(':') {
+                    Some(location) => parse_location(location, names)?,
+                    None if !location.is_empty() => return Err(form()),
+                    None if scalars.first().is_some_and(|s| s.values.iter().any(|(l, _)| l.is_empty())) => {
+                        return Err("a variable value gives its default value twice".into());
+                    }
+                    None => Vec::new(),
+                };
+                for (scalar, number) in scalars.iter_mut().zip(numbers) {
+                    let value = word(text, *number).parse::<i64>().map_err(|_| form())?;
+                    let value = i16::try_from(value).map_err(|_| format!("the value {value} is outside -32768 to 32767"))?;
+                    scalar.values.push((coordinates.clone(), value));
+                }
+                location.clear();
+                count = count.saturating_add(1);
+            }
+            _ => return Err(form()),
+        }
+    }
+    if count == 0 || !location.is_empty() {
+        return Err(form());
+    }
+    Ok(scalars)
+}
+
+/// `scalar` for fea-rs to read: its number at the location of a static font, else a variable
+/// value. A `component` of a value per location that is the same everywhere is a plain number.
+fn write_scalar(scalar: &Scalar, component: bool, scope: Scope) -> Result<String, String> {
+    if let Some((info, at)) = scope.info.zip(scope.at) {
+        return Ok(info.resolve_scalar(scalar)?.at(&at.0).to_string());
+    }
+    if let Some(info) = scope.info.filter(|_| component)
+        && let Some((_, value)) = scalar.values.first()
+        && scalar.values.iter().all(|(_, v)| v == value)
+    {
+        // Which refuses what a variable value may not be, as fea-rs does for the others.
+        info.resolve_scalar(scalar)?;
+        return Ok(value.to_string());
+    }
+    let mut values = Vec::with_capacity(scalar.values.len());
+    for (location, value) in &scalar.values {
+        if location.is_empty() {
+            values.push(value.to_string());
+            continue;
+        }
+        let mut axes = Vec::with_capacity(location.len());
+        for c in location {
+            let (at, unit) = match scope.info.filter(|_| c.nudge != 0) {
+                Some(info) => (info.normalize(c)?, "n"),
+                None => (
+                    c.value,
+                    match c.unit {
+                        Unit::User => "u",
+                        Unit::Design => "d",
+                        Unit::Normalized => "n",
+                    },
+                ),
+            };
+            // Adding zero makes a negative zero a plain one.
+            axes.push(format!("{}={}{unit}", c.tag.to_string().trim_end(), at + 0.0));
+        }
+        values.push(format!("{}:{value}", axes.join(",")));
+    }
+    Ok(format!("({})", values.join(" ")))
+}
+
 /// The variable value of the tokens inside its parentheses. `names` are the `locationDef`
 /// locations.
 fn parse_scalar(text: &str, tokens: &[Tok], names: &HashMap<String, String>) -> Result<Scalar, String> {
@@ -1270,7 +1548,7 @@ fn parse_scalar(text: &str, tokens: &[Tok], names: &HashMap<String, String>) -> 
 
 /// `wght=200,wdth=80d` or `@name`, as coordinates.
 fn parse_location(text: &str, names: &HashMap<String, String>) -> Result<Coordinates, String> {
-    const FORM: &str = "a location is written `axis=coordinate`, separated by commas, as in `wght=200,wdth=80`; a coordinate may end in `u` (user), `d` (design) or `n` (normalised)";
+    const FORM: &str = "a location is written `axis=coordinate`, separated by commas, as in `wght=200,wdth=80`; a coordinate may end in `u` (user), `d` (design) or `n` (normalised), and then in `+` or `-` for the next step up or down";
     let text = match text.strip_prefix('@') {
         Some(name) => {
             names.get(name).map(String::as_str).ok_or_else(|| format!("no location is named `@{name}`; name it with `locationDef` first"))?
@@ -1280,6 +1558,11 @@ fn parse_location(text: &str, names: &HashMap<String, String>) -> Result<Coordin
     let mut out: Coordinates = Vec::new();
     for item in text.split(',') {
         let (tag, coordinate) = item.split_once('=').ok_or(FORM)?;
+        let (coordinate, nudge) = match coordinate.strip_suffix(['+', '-']) {
+            // After a unit only.
+            Some(stripped) if stripped.ends_with(['n', 'd', 'u']) => (stripped, if coordinate.ends_with('+') { 1 } else { -1 }),
+            _ => (coordinate, 0),
+        };
         let (number, unit) = match coordinate.as_bytes().last() {
             Some(b'n') => (coordinate.strip_suffix('n'), Unit::Normalized),
             Some(b'd') => (coordinate.strip_suffix('d'), Unit::Design),
@@ -1288,10 +1571,13 @@ fn parse_location(text: &str, names: &HashMap<String, String>) -> Result<Coordin
         };
         let value = number.and_then(|n| n.parse::<f64>().ok()).filter(|v| v.is_finite()).ok_or(FORM)?;
         let tag = axis_tag(tag).ok_or_else(|| format!("`{tag}` is not an axis tag"))?;
-        if out.iter().any(|(t, _, _)| *t == tag) {
+        if out.iter().any(|c| c.tag == tag) {
             return Err(format!("the location gives the axis `{tag}` twice"));
         }
-        out.push((tag, value, unit));
+        if out.len() >= crate::MAX_AXES {
+            return Err(format!("a location may give at most {} axes", crate::MAX_AXES));
+        }
+        out.push(Coordinate { tag, value, unit, nudge });
     }
     Ok(out)
 }
@@ -1410,7 +1696,7 @@ mod tests {
 
     fn lifted(code: &str) -> Lifted {
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
-        lift(&files, &GlyphOrder::default(), &Limits::default()).unwrap_or_else(|d| panic!("{d:?}"))
+        lift(&files, &GlyphOrder::default(), &Limits::default(), Scope::default()).unwrap_or_else(|d| panic!("{d:?}"))
     }
 
     #[test]
@@ -1460,11 +1746,11 @@ mod tests {
             "\"x rsub",
         ] {
             let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
-            let _ = lift(&files, &GlyphOrder::default(), &Limits::default());
+            let _ = lift(&files, &GlyphOrder::default(), &Limits::default(), Scope::default());
         }
         let many = "anon a { } ".repeat(50_000);
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(many.as_str()))]));
-        assert!(lift(&files, &GlyphOrder::default(), &Limits::default()).is_ok());
+        assert!(lift(&files, &GlyphOrder::default(), &Limits::default(), Scope::default()).is_ok());
     }
 }
 

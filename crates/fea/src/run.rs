@@ -14,9 +14,11 @@ use fea_rs::typed::{self, AstNode};
 use fea_rs::{DiagnosticSet, GlyphMap, Kind, Node, NodeOrToken, Opts, ParseTree};
 use write_fonts_052::tables::gdef::GlyphClassDef;
 use write_fonts_052::tables::layout::{ClassDef, FeatureList, ScriptList};
+use write_fonts_052::types::F2Dot14;
 
 use crate::debug::Positions;
-use crate::lift::Lifted;
+use crate::feature_variations::{settle_gpos, settle_gsub};
+use crate::lift::{Lifted, Scope};
 use crate::provider::{self, Provider};
 use crate::resolve::{self, Loaded, MapResolver};
 use crate::var_values::Resolved;
@@ -39,6 +41,10 @@ struct Job<'a> {
     names: &'a [String],
     generated: Option<&'a GeneratedLookups>,
     variations: Option<&'a dyn FeaVariations>,
+    /// The axes of the design a static font is made from, for the code's condition sets.
+    design: Option<&'a dyn FeaVariations>,
+    /// For a static font: its location as a normalised coordinate per axis.
+    fixed: Option<Vec<F2Dot14>>,
     first_name_id: u16,
     gpos: bool,
     lookup_per_rule_type: bool,
@@ -79,7 +85,21 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         provider::check(generated, req.glyph_order.len(), limits.rules, limits.ligature_components).map_err(|d| vec![d])?;
     }
     let (root, files) = resolve::load(req.files, &limits)?;
-    let mut lifted = crate::lift::lift(&files, req.glyph_order, &limits)?;
+    // A static font whose axes cannot be used compiles as one without axes: only code with
+    // variable syntax needs them, and its errors then name the reason.
+    let is_static = req.variations.is_none() && req.generated.is_none_or(|g| g.axes.is_empty());
+    let (info, unusable) = match (req.variations, req.instance) {
+        (Some(variations), _) => (Info::new(Some(variations), &[]).map_err(|d| vec![d])?, None),
+        (None, Some(instance)) if is_static => match Info::new(Some(instance.variations), &[]) {
+            Ok(info) => (info, None),
+            Err(why) => (None, Some(why)),
+        },
+        _ => (None, None),
+    };
+    let instance = req.instance.filter(|_| is_static && info.is_some());
+    let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
+    let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
+    let mut lifted = crate::lift::lift(&files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
     // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
     // refusal of its variable values to the compile.
     let unresolved = mode == Mode::FirstPass || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
@@ -99,6 +119,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         names: req.glyph_order.names(),
         generated: req.generated,
         variations: req.variations,
+        design: instance.map(|i| i.variations),
+        fixed,
         first_name_id: req.first_name_id,
         gpos: req.gpos,
         lookup_per_rule_type: req.lookup_per_rule_type,
@@ -129,7 +151,10 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
             first.warnings = placed(std::mem::take(&mut first.warnings));
             Ok(Output::FirstPass(first))
         }
-        Err(found) => Err(placed(found)),
+        Err(mut found) => {
+            found.extend(unusable.filter(|_| found.iter().any(|d| d.message.contains("variable font"))));
+            Err(placed(found))
+        }
     }
 }
 
@@ -160,7 +185,7 @@ impl Job<'_> {
             .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
         let (tree, mut messages) = self.parse(&self.files, &glyph_map, max)?;
         let generated_axes = self.generated.map_or(&[][..], |g| g.axes.as_slice());
-        let info = Info::new(self.variations, generated_axes).map_err(|d| vec![d])?;
+        let info = Info::new(self.variations.or(self.design), generated_axes).map_err(|d| vec![d])?;
         if let Some(info) = &info
             && !generated_axes.is_empty()
             && info.tags() != generated_axes
@@ -249,7 +274,9 @@ impl Job<'_> {
     ) -> Result<Output, Vec<Diagnostic>> {
         match self.mode {
             Mode::Validate => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
-            Mode::FirstPass => return first_pass(tree, glyph_map, info, max, messages, convert).map(|f| Output::FirstPass(Box::new(f))),
+            Mode::FirstPass => {
+                return first_pass(tree, glyph_map, info, max, messages, convert, self.fixed.as_deref()).map(|f| Output::FirstPass(Box::new(f)));
+            }
             Mode::Build => {}
         }
         let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups);
@@ -289,6 +316,10 @@ impl Job<'_> {
         }
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
+        }
+        if let Some(at) = &self.fixed {
+            settle_gsub(&mut c.gsub, at);
+            settle_gpos(&mut c.gpos, at);
         }
         let lookup_debug =
             if self.debug_lookups { Some(crate::debug::build(tree, &c, &self.files, &self.sources, positions).map_err(|d| vec![d])?) } else { None };
@@ -392,7 +423,8 @@ impl Job<'_> {
 
 /// The first pass fontc makes over the code before the feature writers run: `GSUB` alone, and
 /// what the writers read from the code (its language systems, its top-level features and their
-/// `# Automatic Code` markers, the classes of a `table GDEF` block).
+/// `# Automatic Code` markers, the classes of a `table GDEF` block). `fixed` is a static font's
+/// location, at which the code's feature variations are taken.
 fn first_pass(
     tree: &ParseTree,
     glyph_map: &GlyphMap,
@@ -400,9 +432,10 @@ fn first_pass(
     max: usize,
     mut messages: Vec<Diagnostic>,
     convert: &dyn Fn(&DiagnosticSet) -> Vec<Diagnostic>,
+    fixed: Option<&[F2Dot14]>,
 ) -> Result<FirstPass, Vec<Diagnostic>> {
     let opts = Opts::new().compile_gpos(false).max_error_messages(max);
-    let compilation = match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, None, opts) {
+    let mut compilation = match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, None, opts) {
         Ok((compilation, warnings)) => {
             messages.extend(convert(&warnings));
             messages.truncate(max);
@@ -414,6 +447,9 @@ fn first_pass(
             return Err(messages);
         }
     };
+    if let Some(at) = fixed {
+        settle_gsub(&mut compilation.gsub, at);
+    }
     let gsub = match compilation.gsub.as_ref().map(write_fonts_052::dump_table).transpose() {
         Ok(bytes) => bytes,
         Err(e) => return Err(vec![Diagnostic::request(Severity::Error, format!("the GSUB table could not be written: {e}"))]),
