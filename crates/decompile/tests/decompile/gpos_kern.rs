@@ -277,6 +277,29 @@ fn open_kerning_mostly_preserved() {
     assert!(checked > 0 && diffs.is_empty(), "{diffs:?}");
 }
 
+/// Dutch kerns `A V` by another lookup than the rest of Latin: one value per pair cannot say so,
+/// so the feature stays code with both.
+#[test]
+fn kerning_of_one_language_stays_feature_code() {
+    let (ttf, names) = base_font();
+    let lookup = |value: i16| w::PositionLookup::Pair(wl::Lookup::new(wl::LookupFlag::empty(), vec![glyph_pairs(&names, &[("A", &[("V", value)])])]));
+    let lang = |f: u16| wl::LangSys::new(vec![f]);
+    let dutch = wl::LangSysRecord::new(WTag::new(b"NLD "), lang(1));
+    let gpos = w::Gpos::new(
+        wl::ScriptList::new(vec![wl::ScriptRecord::new(WTag::new(b"latn"), wl::Script::new(Some(lang(0)), vec![dutch]))]),
+        wl::FeatureList::new(vec![
+            wl::FeatureRecord::new(WTag::new(b"kern"), wl::Feature::new(None, vec![0])),
+            wl::FeatureRecord::new(WTag::new(b"kern"), wl::Feature::new(None, vec![1])),
+        ]),
+        w::PositionLookupList::new(vec![lookup(-30), lookup(-70)]),
+    );
+    let d = decompile(&add_gpos(&ttf, &gpos), None).unwrap();
+    assert!(d.font.kerning.is_empty(), "{:?}", d.font.kerning);
+    let kern = d.font.features.features.iter().find(|s| s.name == "kern").map(|s| s.code.clone()).unwrap_or_default();
+    assert!(kern.contains("pos A V -30;") && kern.contains("pos A V -70;") && kern.contains("language NLD"), "{kern}");
+    assert!(d.warnings.iter().any(|w| w.contains("a language of a script has kerning of its own")), "{:?}", d.warnings);
+}
+
 #[test]
 fn damaged_kerning_is_skipped_not_a_crash() {
     let (good, _) = kerned_font();

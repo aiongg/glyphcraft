@@ -490,10 +490,10 @@ fn many_instances_naming_one_id_with_many_records_choose_the_record_once() {
     assert!(opened.font.instances.iter().all(|i| i.name == "Book"));
 }
 
-/// A and V in a Thin (wght 100) and a Black (900) master; `A V` kerns −50 and −100, `V A` −30
-/// at both.
-fn kerned_two_masters() -> Vec<u8> {
-    compiled(&two_kerned_masters())
+/// A and V in a Thin (wght 100) and a Black (900) master, whose glyphs are `widen` wider; `A V`
+/// kerns −50 and −100, `V A` −30 at both.
+fn kerned_two_masters(widen: f64) -> Vec<u8> {
+    compiled(&two_kerned_masters(widen))
 }
 
 fn compiled(f: &Font) -> Vec<u8> {
@@ -501,7 +501,7 @@ fn compiled(f: &Font) -> Vec<u8> {
 }
 
 /// The font of [`kerned_two_masters`].
-fn two_kerned_masters() -> Font {
+fn two_kerned_masters(widen: f64) -> Font {
     let mut f = Font::new("Kern Test");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
     f.masters = Arc::new(vec![
@@ -511,7 +511,7 @@ fn two_kerned_masters() -> Font {
     let glyph = |name: &str, unicode: u32| {
         let mut g = Glyph::new(name);
         g.unicodes = vec![unicode];
-        g.layers = [("thin", 100.0), ("black", 300.0)]
+        g.layers = [("thin", 100.0), ("black", 100.0 + widen)]
             .map(|(master, w)| {
                 let mut l = Layer::new(master, w + 200.0);
                 l.id = master.into();
@@ -534,7 +534,7 @@ fn two_kerned_masters() -> Font {
 /// The pair kerns −20 at wght 500, where the masters give −75: the document has no place for it.
 #[test]
 fn kerning_that_peaks_between_the_masters_is_warned_about() {
-    let mut f = two_kerned_masters();
+    let mut f = two_kerned_masters(200.0);
     f.kerning = Arc::default();
     let code = "pos A V (-50 wght=500:-20 wght=900:-100);";
     Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet { name: "kern".into(), code: code.into(), ..Default::default() });
@@ -543,12 +543,19 @@ fn kerning_that_peaks_between_the_masters_is_warned_about() {
     // Read as kerning it is warned about; kept as feature code it holds the value.
     assert_eq!(warned, !d.font.kerning.is_empty(), "{:?}", d.warnings);
     assert!(warned || d.font.features.features.iter().any(|s| s.code.contains("wght=0.5n:-20")), "{:?}", d.font.features);
-    assert!(!decompile(&kerned_two_masters(), None).unwrap().warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN)));
+    assert!(!decompile(&kerned_two_masters(200.0), None).unwrap().warnings.iter().any(|w| w.starts_with(crate::peaks::KERNING_BETWEEN)));
 }
 
 #[test]
 fn a_variable_font_opens_with_the_kerning_of_every_master() {
-    let d = decompile(&kerned_two_masters(), None).unwrap();
+    // The second font's glyphs are the same in both masters: only the kerning varies.
+    for widen in [200.0, 0.0] {
+        opens_with_both_kernings(&kerned_two_masters(widen));
+    }
+}
+
+fn opens_with_both_kernings(bytes: &[u8]) {
+    let d = decompile(bytes, None).unwrap();
     assert!(!d.warnings.iter().any(|w| w.contains("kerning")), "{:?}", d.warnings);
     let f = d.font;
     assert_eq!(f.masters.len(), 2);
@@ -561,6 +568,71 @@ fn a_variable_font_opens_with_the_kerning_of_every_master() {
     // A value with no device is the same at both.
     assert_eq!(pair(100.0, "V", "A"), Some(-30.0));
     assert_eq!(pair(900.0, "V", "A"), Some(-30.0));
+}
+
+#[test]
+fn design_coordinates_normalize_back_to_the_fonts_own_values() {
+    for (min, default, max) in [(0.0, 0.0, 1.0), (100.0, 400.0, 900.0), (-0.25, 0.0, 0.5), (0.0, 1000.0, 65_535.0)] {
+        for bits in (-ONE..=ONE).step_by(7).chain([-ONE, 0, ONE]) {
+            let design = design_coordinate(min, default, max, norm(bits));
+            let span = if design < default { default - min } else { max - default };
+            let back = if span == 0.0 { 0.0 } else { (design - default) / span };
+            let want = if bits < 0 && min == default { 0 } else { bits };
+            assert_eq!((back * f64::from(ONE)).round() as i16, want, "{min} {default} {max} at {bits}");
+        }
+    }
+    assert_eq!(design_coordinate(100.0, 400.0, 900.0, 0.5), 650.0);
+    // Three decimals are enough on a wide axis.
+    assert_eq!(design_coordinate(100.0, 100.0, 900.0, norm(5461)), 366.65);
+}
+
+/// Thin and Black whose metrics vary: the ascender and descender (800, −200 and 860, −240), the
+/// underline position (−100 and −150) and the vertical metrics of `A`; `B` states none.
+#[test]
+fn metrics_and_vertical_metrics_follow_the_masters() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = Font::new("Vertical");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+    ]);
+    for (id, ascender, descender) in [("thin", 800.0, -200.0), ("black", 860.0, -240.0)] {
+        f.set_metric_pos(id, metric::ASCENDER, ascender).unwrap();
+        f.set_metric_pos(id, metric::DESCENDER, descender).unwrap();
+    }
+    let int = |v: i64| Value::Number(Number::int(v));
+    for (name, v) in [("vheaVertAscender", 500), ("vheaVertDescender", -500), ("vheaVertLineGap", 0)] {
+        Arc::make_mut(&mut f.info).params.set(name, int(v));
+    }
+    Arc::make_mut(&mut f.masters)[1].params.set("underlinePosition", int(-150));
+    let glyph = |name: &str, unicode: u32, own: Option<[(f64, f64); 2]>| {
+        let mut g = Glyph::new(name);
+        g.unicodes = vec![unicode];
+        for (i, (master, w)) in [("thin", 500.0), ("black", 560.0)].into_iter().enumerate() {
+            let mut l = Layer::new(master, w + 100.0);
+            l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, 700.0))];
+            if let Some(own) = own {
+                (l.info.vert_width, l.info.vert_origin) = (Some(own[i].0), Some(own[i].1));
+            }
+            g.layers.push(l);
+        }
+        Arc::new(g)
+    };
+    f.glyphs = GlyphTable::from_glyphs(vec![glyph("A", 0x41, Some([(1010.0, 20.0), (1130.0, 50.0)])), glyph("B", 0x42, None)]);
+    let bytes = glyphcraft_compile::var::compile_variable(&f, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+
+    let d = decompile(&bytes, None).unwrap();
+    assert!(!d.warnings.iter().any(|w| w.contains("VVAR") || w.contains("MVAR")), "{:?}", d.warnings);
+    let vertical = |name: &str| -> Vec<(Option<f64>, Option<f64>)> {
+        d.font.glyph(name).unwrap().layers.iter().map(|l| (l.info.vert_width, l.info.vert_origin)).collect()
+    };
+    assert_eq!(vertical("A"), [(Some(1010.0), Some(20.0)), (Some(1130.0), Some(50.0))]);
+    assert_eq!(vertical("B"), [(None, None), (None, None)]);
+    let black = &d.font.masters[1];
+    assert_eq!(d.font.metric_pos(black, metric::ASCENDER, 0.0), 860.0);
+    assert_eq!(black.params.get("underlinePosition").and_then(Value::as_num).map(|n| n.as_f64()), Some(-150.0));
+    assert!(black.params.get("winAscent").is_none(), "it follows from the master's ascender: {:?}", black.params);
 }
 
 /// Hinting at each master (H7.open.5).

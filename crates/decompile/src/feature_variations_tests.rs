@@ -196,7 +196,7 @@ fn an_encoded_substitute_glyph_stays_a_glyph_and_its_record_stays_code() {
     d.font.glyph_mut("a.BRACKET.varAlt01").unwrap().unicodes = vec![0xE000];
     let mut alternates = plan(&font, &d);
     assert!(alternates.is_empty(), "{alternates:?}");
-    crate::fea::import(&font, &mut d, &mut alternates);
+    crate::fea::import(&font, &mut d, &mut alternates, &mut Default::default());
     apply(alternates, &mut d);
     for name in ["a.BRACKET.varAlt01", "d.BRACKET.varAlt01"] {
         assert!(d.font.glyph(name).is_some(), "{name} stays");
@@ -247,4 +247,24 @@ fn records_convert_only_when_they_apply_in_one_whole_box() {
     // Everywhere is no range.
     assert!(!holds(&[&[(-1.0, 0.0)], &[(0.0, 1.0)]], &[0, 1]));
     assert!(!is_one_box(&[record(&[(0.5, 1.0)])], &BTreeSet::from([0]), &mut 0), "out of steps");
+}
+
+#[test]
+fn a_substitution_in_two_separate_regions_is_not_one_box() {
+    let record = |region: [(f64, f64); 2], pairs: &[(u16, u16)]| Record {
+        region: region.to_vec(),
+        tags: BTreeSet::new(),
+        pairs: pairs.to_vec(),
+        lookups: BTreeSet::from([1]),
+    };
+    // Heavy, or narrow: an L of two boxes, cut into records as the overlay cuts them.
+    let heavy_or_narrow =
+        [record([(0.5, 1.0), (-1.0, -0.5)], &[(1, 2)]), record([(0.5, 1.0), (-1.0, 1.0)], &[(1, 2)]), record([(-1.0, 1.0), (-1.0, -0.5)], &[(1, 2)])];
+    assert_eq!(outside_one_box(&heavy_or_narrow), HashSet::from([2]));
+    // `a` from 0.25 on and `b` from 0.75 on: the overlay's records, each a box again.
+    let nested = [record([(0.75, 1.0), (-1.0, 1.0)], &[(1, 2), (3, 4)]), record([(0.25, 0.75), (-1.0, 1.0)], &[(1, 2)])];
+    assert_eq!(outside_one_box(&nested), HashSet::new());
+    // The first record that applies is the only one: `b` does not switch above 0.75 here.
+    let shadowed = [record([(0.75, 1.0), (-1.0, 1.0)], &[(1, 2)]), record([(0.25, 1.0), (-1.0, 1.0)], &[(1, 2), (3, 4)])];
+    assert_eq!(outside_one_box(&shadowed), HashSet::from([4]));
 }
