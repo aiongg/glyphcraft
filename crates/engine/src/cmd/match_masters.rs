@@ -159,6 +159,9 @@ fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
         None => font.default_master()?.id.clone(),
     };
     let strong = p.bool_or("strong", false)?;
+    // What a master's sub-space is read from, while the edit holds the font.
+    let font_places: Vec<(String, Vec<f64>)> = font.masters.iter().map(|m| (m.id.clone(), m.location.clone())).collect();
+    let axes_of = Font::clone(font);
     let out = s.edit("Match Masters", |font| {
         each_glyph(font, &glyphs, single, |name, g, out| {
             let Some(base) = g.layers.iter().find(|l| l.id == reference) else {
@@ -170,7 +173,10 @@ fn match_masters(s: &mut Session, v: &Value) -> Result<Value> {
                 return Ok(Vec::new());
             };
             let mut changes = Vec::new();
-            for layer in g.layers.iter().filter(|l| l.id != base.id && takes_part(l, masters.as_deref())) {
+            // A discrete axis's other values have outlines of their own.
+            let there = |id: &str| font_places.iter().find(|(m, _)| m == id).map_or(&[][..], |(_, l)| l.as_slice());
+            let matched = |l: &&Layer| glyphcraft_interp::regions::same_sub_space(&axes_of, there(&base.master), there(&l.master));
+            for layer in g.layers.iter().filter(|l| l.id != base.id && takes_part(l, masters.as_deref())).filter(matched) {
                 if !strong && compatible(base, layer) {
                     continue;
                 }

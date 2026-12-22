@@ -101,6 +101,11 @@ pub fn influence(font: &Font, designspace: &Designspace, glyph: &str, location: 
         if out.sources.iter().any(|r| r.layer == source.layer_id) {
             continue;
         }
+        // Sources at another value of a discrete axis have no part in this location.
+        let master_at = font.masters.iter().find(|m| m.id == source.master).map_or(&[][..], |m| m.location.as_slice());
+        if !glyphcraft_interp::regions::same_sub_space(font, &location.0, master_at) {
+            continue;
+        }
         let Some(layer) = g.layers.iter().find(|l| l.id == source.layer_id) else { continue };
         let main = sources.main.iter().any(|s| s.layer_id == source.layer_id);
         out.sources.push(SourceRow {
