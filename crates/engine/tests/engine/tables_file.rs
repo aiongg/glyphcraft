@@ -54,7 +54,7 @@ fn tables_extract_add_delete_and_edit_work_on_files() {
     assert!(!dir.join("one.bin").exists());
 
     // An output that is a folder gets the file under its default name.
-    let r = run(&mut s, "tables.delete", json!({ "font": ttf, "tables": "GPOS", "output": dir.join("nothing") }));
+    let r = run(&mut s, "tables.delete", json!({ "font": ttf, "tables": "OS/2", "output": dir.join("nothing") }));
     assert_eq!(r["output"], json!(dir.join("nothing").join("Font.edited.ttf")));
 
     let zzzz = dir.join("zzzz.bin");
