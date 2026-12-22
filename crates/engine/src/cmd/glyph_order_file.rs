@@ -18,9 +18,9 @@ use super::file_io::{self, InputKind, OutputRequest, output_path, read_input, wr
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-use glyphcraft_model::plist::{Array, Str, Value as PValue};
-use glyphcraft_model::GLYPH_ORDER_PARAM;
 use glyphcraft_features::rename::Scope;
+use glyphcraft_model::GLYPH_ORDER_PARAM;
+use glyphcraft_model::plist::{Array, Str, Value as PValue};
 use glyphcraft_tables::goadb::{self, Goadb};
 use glyphcraft_tables::patch::set_code_points;
 use glyphcraft_tables::rename::{RenameOptions, new_names, rename_glyphs};

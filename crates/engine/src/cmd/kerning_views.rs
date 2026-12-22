@@ -14,7 +14,7 @@ use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, 
 use glyphcraft_spacing::metrics_source;
 use serde_json::{Map, Value, json};
 
-use super::pair_list::{builtin, char_map, parse_pair_list, read_pair_list_file, RowForm, line_glyphs, row_pair};
+use super::pair_list::{RowForm, builtin, char_map, line_glyphs, parse_pair_list, read_pair_list_file, row_pair};
 use super::shared::direction as direction_param;
 use super::*;
 use crate::params::Params;
