@@ -18,7 +18,7 @@ mod compare_extra;
 #[cfg(not(target_arch = "wasm32"))]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_model::Font;
@@ -163,13 +163,15 @@ fn take<'a>(p: &'a Params<'_>) -> Result<Option<Vec<&'a str>>> {
 /// `refusal` finishes the message for an id that is not among them.
 fn chosen<'d>(d: &'d compare::Diff, take: &Option<Vec<&str>>, refusal: &str) -> Result<Vec<&'d Change>> {
     let Some(ids) = take else { return Ok(d.changes.iter().collect()) };
+    // A map: both lists can be long.
+    let by_id: HashMap<&str, &Change> = d.changes.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for id in ids {
         if !seen.insert(*id) {
             continue;
         }
-        let c = d.changes.iter().find(|c| c.id == *id).ok_or_else(|| EngineError::Interaction(format!("change {id} {refusal}")))?;
+        let c = by_id.get(id).copied().ok_or_else(|| EngineError::Interaction(format!("change {id} {refusal}")))?;
         out.push(c);
     }
     Ok(out)
@@ -217,7 +219,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn merge(_: &mut Session, p: &Value) -> Result<Value> {
-    use super::file_io::{OutputRequest, output_path};
+    use super::file_io::{OutputRequest, output_path, resolved};
     use crate::io::SaveFormat;
     let p = Params::new("source.merge", p)?;
     let base_path = std::path::PathBuf::from(p.str("base")?);
@@ -243,7 +245,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
         )));
     }
     // A designspace writes its UFOs beside itself, where BASE's own UFOs are.
-    if format == SaveFormat::Designspace && !req.in_place && out_path.parent() == base_path.parent() {
+    if format == SaveFormat::Designspace && !req.in_place && resolved(&out_path).parent() == resolved(&base_path).parent() {
         return Err(p.bad("a merged designspace beside BASE would overwrite BASE's UFOs: write it to another folder, or pass inPlace"));
     }
     let opts = options(&p, &[&base, &other])?;
