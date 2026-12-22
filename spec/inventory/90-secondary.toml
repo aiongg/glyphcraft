@@ -2323,13 +2323,16 @@ summary = "While on, structural edits are repeated on the corresponding nodes of
 ref = "FontLab 8 What's new › Families & variation › Variation (Match when Editing); What's new since VI › Match Moves"
 status = "docs"
 origin = "fontlab"
-notes = "Built (M9.35): path.insertNode, edit.delete, path.makeNodeFirst and path.reverseContours take `matchLayers` (crates/engine/src/cmd/node/matching.rs): the same edit by the same addresses on every other master, intermediate and alternate layer of the glyph with the edited layer's shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and named in `skipped`, and an edit one layer cannot take, or that would leave a layer incompatible, is refused whole. The toggle is window state: while it is on, the window passes the parameter. Not built: corner effects, and the drag mode that moves the matching nodes of all visible masters."
+notes = "Built (M9.35): path.insertNode, edit.delete, path.makeNodeFirst and path.reverseContours take `matchLayers` (crates/engine/src/cmd/node/matching.rs): the same edit by the same addresses on every other master, intermediate and alternate layer of the glyph with the edited layer's shapes and node types, in one undo step; a master or intermediate layer that differs is left alone and named in `skipped`, and an edit one layer cannot take, or that would leave a layer incompatible, is refused whole. selection.move takes `matchLayers` too (H9.match.1, Match Moves): the same nodes, segments, whole shapes and anchors move by the same offset on the matched layers in the same undo step; each layer runs the move mode's rules on its own outline, so its handles follow its own smooth nodes; guides, annotations and the image move on the edited layer only; refused with `duplicate`. cornerComponent.add and capComponent.add take `matchLayers` (H9.match.1): the corner or cap goes onto the same node addresses of each matched layer; extra nodes (crossings) stay on the edited layer. The toggle is window state: while it is on, the window passes the parameter, and a drag passes it to selection.move."
 guesses = [
-  "`matchLayers` covers four structural edits: adding and deleting nodes (and whole paths), setting the start node and reversing contours.",
+  "`matchLayers` covers four structural edits (adding and deleting nodes and whole paths, setting the start node, reversing contours), moves, and adding corner and cap components.",
   "A node is added at the same parameter along the corresponding segment of each layer; the secondary reference may place it at the same share of the length.",
   "Alternate layers with the same structure are edited too, and one drawn differently is left alone without a message; a backup layer or the background matches nothing.",
+  "Match Moves repeats the move on each matched layer with that layer's own smooth-node rules, rather than copying the edited layer's per-node offsets, so smooth nodes stay smooth on masters whose handles differ.",
+  "A corner added with matchLayers goes onto the same node address on each matched layer; extra nodes at crossings are not matched, because the crossing lies elsewhere on each master.",
 ]
 observe = [
+  "With Match Moves on, drag a smooth node's handle in one master and check whether the opposite handle on another master turns by its own geometry or by the same offset.",
   "With Match when Editing on, add a node near the middle of a curve in one master and note where it lands on the corresponding curve of another master whose handles have other lengths.",
 ]
 
