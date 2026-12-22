@@ -177,6 +177,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
             "Disable Subroutines",
             "Export PostScript Hints",
             "Family Alignment Zones",
+            "Grid Spacing",
             "PostScript Autohint All",
             "PostScript Autohint Max Segments",
         ],
@@ -211,10 +212,6 @@ const GROUPS: &[(&[&str], Reach)] = &[
     (&["Color Layers to SVG", "Color Palette for SVG", "Export sbix Table", "Export SVG Table", "SBIX to SVG"], split(Use::Merged, NO_BITMAP_OR_SVG)),
     (&["Export kern Table"], when(split(Use::Merged, Use::NoEffect("a variable font gets no kern table")), TRUETYPE)),
     (&["ROS"], when(split(Use::Merged, Use::NoEffect("a variable font is not CID-keyed")), POSTSCRIPT)),
-    (
-        &["Grid Spacing"],
-        when(split(Use::Merged, Use::NoEffect("fractional coordinates are written to static fonts with PostScript outlines only")), POSTSCRIPT),
-    ),
     (&["fileName"], split(Use::Merged, Use::First(EXPORT))),
     (&["Export Folder"], split(Use::Merged, Use::First(FONT_EXPORT))),
     // The names, which the General fields hold.
