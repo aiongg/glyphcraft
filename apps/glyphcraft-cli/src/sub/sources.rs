@@ -19,9 +19,6 @@ const USAGE: &str = "\
   glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LIST] [--glyphs LIST] (-o OUT | --in-place)
 ";
 
-/// Largest glyph file read by `--glyph-file`, in bytes.
-const MAX_GLYPH_FILE: u64 = 16 << 20;
-
 /// The options, as data.
 const OPTIONS: &[OptSpec] = &[
     OptSpec::list("parts", "LIST", "", "parts to compare: glyphs, info, masters, instances, axes, kerning, features (default all)"),
@@ -74,7 +71,7 @@ fn common(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     }
     let mut glyphs: Vec<String> = parsed.list("glyphs").to_vec();
     if let Some(path) = parsed.value("glyph-file") {
-        glyphs.extend(read_glyph_file(path)?);
+        glyphs.extend(super::glyph_list_file(path)?);
     }
     if !glyphs.is_empty() || parsed.value("glyph-file").is_some() {
         params.insert("glyphs".into(), json!(glyphs));
@@ -84,28 +81,6 @@ fn common(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
         params.insert("tolerance".into(), json!(t));
     }
     Ok(params)
-}
-
-fn read_glyph_file(path: &str) -> Result<Vec<String>, Failure> {
-    use std::io::Read as _;
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_GLYPH_FILE + 1).read_to_string(&mut text))
-        .map_err(|e| Failure::Input(format!("cannot read {path}: {e}")))?;
-    if text.len() as u64 > MAX_GLYPH_FILE {
-        return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPH_FILE} bytes")));
-    }
-    Ok(glyph_names(&text))
-}
-
-/// Names separated by commas or whitespace; `#` starts a comment that runs to the end of the line.
-fn glyph_names(text: &str) -> Vec<String> {
-    text.lines()
-        .map(|l| l.split('#').next().unwrap_or_default())
-        .flat_map(|l| l.split(|c: char| c == ',' || c.is_whitespace()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
 }
 
 fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
@@ -192,11 +167,6 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
-    #[test]
-    fn glyph_files_split_on_commas_whitespace_and_comments() {
-        assert_eq!(glyph_names("A, B\n# skipped\nC D # E\n"), ["A", "B", "C", "D"]);
-    }
-
     /// diff exits 1 on different sources, merge --take-all makes BASE equal to OTHER, and diff
     /// then exits 0.
     #[test]
@@ -226,7 +196,8 @@ mod tests {
             let e = run(&args(&["diff", &a, &b, "--glyphs", selector])).unwrap_err();
             assert_eq!(e.exit_code(), 1, "{selector}: {}", e.message());
         }
-        let e = run(&args(&["diff", &a, &b, "--glyphs", "U+0043..U+0041"])).unwrap_err();
-        assert!(e.message().contains("runs backwards"), "{}", e.message());
+        run(&args(&["diff", &a, &b, "--glyphs", "U+0043..U+0041"])).unwrap();
+        let e = run(&args(&["diff", &a, &b, "--glyphs", "re:("])).unwrap_err();
+        assert!(e.message().contains("regular expression"), "{}", e.message());
     }
 }

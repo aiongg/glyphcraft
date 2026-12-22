@@ -10,12 +10,11 @@
 //! is saved to the output. Its font-wide hinting data (zones, stems, font programs and settings)
 //! stays: it belongs to the design as much as to the hints.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use glyphcraft_tables::dehint::{DehintOptions, GaspMode, dehint_with_report};
 use glyphcraft_tables::sfnt::{parse_tag, tag_str};
-use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
+use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
 use skrifa::MetadataProvider as _;
 
@@ -23,9 +22,6 @@ use super::file_io::{self, InputKind, OutputRequest};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-
-/// Most items one glyph selector may list.
-const MAX_SELECTOR_ITEMS: usize = 65_536;
 
 /// The commands of this module.
 pub fn specs() -> Vec<CommandSpec> {
@@ -72,7 +68,7 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
     let face = face_index(&p, &file.bytes)?;
     let font = glyphcraft_tables::read(&file.bytes, face)?;
 
-    let selected = selection(&p, &font)?;
+    let selected = super::glyph_selector::sfnt_selection(&p, &font)?;
     let options = DehintOptions { glyphs: selected, keep_font_hints, hinting_tables, keep_flex, gasp };
     let (out, report) = dehint_with_report(&font, &options)?;
     let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
@@ -124,109 +120,11 @@ pub(super) fn face_index(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
     }
 }
 
-/// The glyph ids `glyphs` and `excludeGlyphs` select; `None` when neither is given.
-pub(super) fn selection(p: &Params<'_>, font: &SfntFont) -> Result<Option<BTreeSet<u16>>> {
-    let include = selector_items(p, "glyphs")?;
-    let exclude = selector_items(p, "excludeGlyphs")?;
-    if include.is_none() && exclude.is_none() {
-        return Ok(None);
-    }
-    let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
-    let font_ref = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
-    let names = skrifa::GlyphNames::new(&font_ref);
-    let count = names.num_glyphs();
-    let mut by_name = std::collections::HashMap::new();
-    for (gid, name) in names.iter() {
-        if let Ok(g) = u16::try_from(gid.to_u32()) {
-            by_name.entry(name.as_str().to_string()).or_insert(g);
-        }
-    }
-    let charmap = font_ref.charmap();
-    let resolve = |items: &[String]| -> Result<BTreeSet<u16>> {
-        let mut set = BTreeSet::new();
-        for item in items {
-            resolve_item(item, count, &by_name, &charmap, &mut set).map_err(|m| p.bad(m))?;
-        }
-        Ok(set)
-    };
-    let mut set = match &include {
-        Some(items) => resolve(items)?,
-        None => (0..count).filter_map(|g| u16::try_from(g).ok()).collect(),
-    };
-    if let Some(items) = &exclude {
-        for g in resolve(items)? {
-            set.remove(&g);
-        }
-    }
-    Ok(Some(set))
-}
-
-/// A selector given as a list of strings or as one comma- or space-separated string.
-pub(super) fn selector_items(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
-    let items: Vec<String> = match p.get(key) {
-        None => return Ok(None),
-        Some(Value::String(s)) => s.split([',', ' ']).filter(|w| !w.is_empty()).map(str::to_string).collect(),
-        Some(Value::Array(a)) => {
-            a.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| p.bad(format!("`{key}` items must be strings")))).collect::<Result<_>>()?
-        }
-        Some(_) => return Err(p.bad(format!("`{key}` must be a string or a list of strings"))),
-    };
-    if items.len() > MAX_SELECTOR_ITEMS {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_SELECTOR_ITEMS} items")));
-    }
-    Ok(Some(items))
-}
-
-/// Adds the glyphs one selector item names: `*`, a glyph id (`12`, `gid12`), a range of ids
-/// (`3..9`, `3-9`), a code point (`U+0041`) or a glyph name.
-fn resolve_item(
-    item: &str,
-    count: u32,
-    by_name: &std::collections::HashMap<String, u16>,
-    charmap: &skrifa::charmap::Charmap<'_>,
-    set: &mut BTreeSet<u16>,
-) -> std::result::Result<(), String> {
-    let gid = |text: &str| -> Option<u32> { text.strip_prefix("gid").unwrap_or(text).parse::<u32>().ok() };
-    let in_font = |g: u32| -> std::result::Result<u16, String> {
-        u16::try_from(g).ok().filter(|_| g < count).ok_or_else(|| format!("glyph {g} does not exist: the font has {count} glyphs"))
-    };
-    if item == "*" {
-        set.extend((0..count).filter_map(|g| u16::try_from(g).ok()));
-        return Ok(());
-    }
-    if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
-        let cp = u32::from_str_radix(hex, 16).map_err(|_| format!("`{item}` is not a code point"))?;
-        let g = charmap.map(cp).ok_or_else(|| format!("no glyph is mapped to {item}"))?;
-        set.insert(in_font(g.to_u32())?);
-        return Ok(());
-    }
-    if let Some(&g) = by_name.get(item) {
-        set.insert(g);
-        return Ok(());
-    }
-    if let Some(g) = gid(item) {
-        set.insert(in_font(g)?);
-        return Ok(());
-    }
-    let range = item.split_once("..").or_else(|| item.split_once('-'));
-    if let Some((a, b)) = range
-        && let (Some(a), Some(b)) = (gid(a), gid(b))
-    {
-        if a > b {
-            return Err(format!("the range `{item}` runs backwards"));
-        }
-        in_font(b)?;
-        set.extend((a..=b).filter_map(|g| u16::try_from(g).ok()));
-        return Ok(());
-    }
-    Err(format!("no glyph is named `{item}`"))
-}
-
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
 mod tests {
     use super::*;
-    use glyphcraft_tables::Flavour;
+    use glyphcraft_tables::{Flavour, SfntFont};
 
     /// A TrueType font with one instructed glyph, `fpgm` and `prep`, built here.
     fn hinted_font() -> Vec<u8> {

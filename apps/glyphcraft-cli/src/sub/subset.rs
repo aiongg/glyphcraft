@@ -49,7 +49,12 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("unicodes-file", "FILE", "", "a file of code points and ranges to keep"),
     OptSpec::value("text", "STRING", "", "keep the characters of this text"),
     OptSpec::value("text-file", "FILE", "", "keep the characters of this UTF-8 file; line breaks are not added"),
-    OptSpec::list("exclude-glyphs", "LIST", "", "glyphs to leave out: names, indices, ranges (3-9), U+XXXX, /CID; .notdef stays"),
+    OptSpec::list(
+        "exclude-glyphs",
+        "LIST",
+        "",
+        "glyphs to leave out: names, glyph ids, /CID, U+XXXX, ranges (A..Z, 3-9), re:PATTERN, *; .notdef stays",
+    ),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "a file of glyphs to leave out"),
     OptSpec::list("fd", "LIST", "", "keep only the glyphs of these Font DICTs of a CID-keyed or CFF2 font (from 0)"),
     OptSpec::list("exclude-fd", "LIST", "", "leave out the glyphs of these Font DICTs"),
@@ -125,7 +130,7 @@ const DEFAULT_NO_SUBSET_TABLES: &str = "avar,BASE,fvar,gasp,head,hhea,maxp,vhea,
 /// The default of `--layout-features`, as the subsetter's default list.
 const DEFAULT_LAYOUT_FEATURES: &str = "abvf,abvm,abvs,akhn,blwf,blwm,blws,calt,ccmp,cfar,chws,cjct,clig,cswh,curs,dist,dnom,fin2,fin3,fina,frac,half,haln,halt,init,isol,jalt,kern,liga,ljmo,locl,ltra,ltrm,mark,med2,medi,mkmk,mset,nukt,numr,palt,pref,pres,pstf,psts,rand,rclt,rkrf,rlig,rphf,rtla,rtlm,rvrn,stch,tjmo,valt,vatu,vchw,vert,vhal,vjmo,vkrn,vpal,vrt2";
 
-/// Largest list file read for `--glyphs-file`, `--gids-file`, `--unicodes-file` and `--text-file`.
+/// Largest file read for `--text-file`.
 const MAX_LIST_FILE: u64 = 16 << 20;
 
 fn read_file(path: &str) -> Result<String, Failure> {
@@ -134,16 +139,6 @@ fn read_file(path: &str) -> Result<String, Failure> {
         return Err(Failure::Input(format!("{path} is larger than {MAX_LIST_FILE} bytes")));
     }
     std::fs::read_to_string(path).map_err(|e| Failure::Input(format!("cannot read {path}: {e}")))
-}
-
-/// The words of a list file: separated by commas or white space, `#` starting a comment.
-fn file_words(path: &str) -> Result<Vec<String>, Failure> {
-    let text = read_file(path)?;
-    Ok(text
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or_default())
-        .flat_map(|l| l.split([',', ' ', '\t']).filter(|w| !w.is_empty()).map(str::to_string).collect::<Vec<_>>())
-        .collect())
 }
 
 /// The common options the reference subsetter has too, both switches.
@@ -369,15 +364,15 @@ fn params_for(parsed: &Parsed, font: &str) -> Result<Value, Failure> {
     let mut glyphs: Vec<String> = glyph_args.to_vec();
     glyphs.extend(parsed.list("glyphs").iter().cloned());
     if let Some(path) = parsed.value("glyphs-file") {
-        glyphs.extend(file_words(path)?);
+        glyphs.extend(super::glyph_list_file(path)?);
     }
     let mut gids: Vec<String> = parsed.list("gids").to_vec();
     if let Some(path) = parsed.value("gids-file") {
-        gids.extend(file_words(path)?);
+        gids.extend(super::glyph_list_file(path)?);
     }
     let mut unicodes: Vec<String> = parsed.list("unicodes").to_vec();
     if let Some(path) = parsed.value("unicodes-file") {
-        unicodes.extend(file_words(path)?);
+        unicodes.extend(super::glyph_list_file(path)?);
     }
     let mut text = parsed.value("text").unwrap_or_default().to_string();
     if let Some(path) = parsed.value("text-file") {
@@ -385,7 +380,7 @@ fn params_for(parsed: &Parsed, font: &str) -> Result<Value, Failure> {
     }
     let mut exclude: Vec<String> = parsed.list("exclude-glyphs").to_vec();
     if let Some(path) = parsed.value("exclude-glyphs-file") {
-        exclude.extend(file_words(path)?);
+        exclude.extend(super::glyph_list_file(path)?);
     }
     let fd_list = |name: &str| -> Result<Vec<u16>, Failure> {
         parsed

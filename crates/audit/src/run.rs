@@ -16,9 +16,8 @@
 //! finding that names a table field gets the source field behind it from the font's source map
 //! when the check did not set one (`audit.scopeResolution`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use glyphcraft_model::Font;
 use read_fonts::{FontRef, TableProvider};
 
 use crate::checks::family::MAX_FACES;
@@ -32,10 +31,6 @@ use crate::{
 pub const MAX_TARGET_FONTS: usize = MAX_FACES;
 /// Most instances of one source compiled in memory for the binary checks.
 pub const MAX_SOURCE_INSTANCES: usize = 32;
-/// Most entries one glyph selection holds, after splitting.
-pub const MAX_SELECTION_ENTRIES: usize = 100_000;
-/// Most warnings a glyph selection reports; the rest are counted.
-pub const MAX_SELECTION_WARNINGS: usize = 100;
 
 /// What is known about the target, for the preconditions.
 #[derive(Clone, Debug, Default)]
@@ -248,97 +243,11 @@ pub fn run_family(
     tally.absorb(&ready, report);
 }
 
-// ── Glyph selection ─────────────────────────────────────────────────────────────────────────────
-
-/// A glyph selection resolved against a font (`audit.glyphSelectionSyntax`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Selection {
-    /// The glyph names selected, in font order.
-    pub glyphs: Vec<String>,
-    /// One line per entry that matched no glyph.
-    pub warnings: Vec<String>,
-}
-
-/// Resolves glyph selection entries against `font`. Each entry is split at commas and white
-/// space; a piece is a glyph name, a glyph index, a CID written `/N` (the glyph named `cidNNNNN`,
-/// else index N), or a range `first-last` of any two of those (a name holding a hyphen is read
-/// as a name first). Pieces that match no glyph are warned about and skipped.
-pub fn select_glyphs(font: &Font, entries: &[&str]) -> Selection {
-    let names: Vec<&str> = font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).collect();
-    let mut index: HashMap<&str, usize> = HashMap::with_capacity(names.len());
-    for (i, name) in names.iter().copied().enumerate() {
-        index.entry(name).or_insert(i);
-    }
-    let index_of = |name: &str| index.get(name).copied();
-    let one = |piece: &str| -> Option<usize> {
-        if let Some(i) = index_of(piece) {
-            return Some(i);
-        }
-        if let Some(cid) = piece.strip_prefix('/') {
-            let n: usize = cid.parse().ok()?;
-            return index_of(&format!("cid{n:05}")).or_else(|| (n < names.len()).then_some(n));
-        }
-        piece.parse::<usize>().ok().filter(|n| *n < names.len())
-    };
-    // How many selected ranges open (+) or close (-) before each glyph, so that a range costs the
-    // same however many glyphs it spans.
-    let mut bounds = vec![0i64; names.len().saturating_add(1)];
-    let mut out = Selection::default();
-    let mut unmatched = 0usize;
-    let pieces = entries.iter().flat_map(|e| e.split(|c: char| c == ',' || c.is_whitespace())).filter(|p| !p.is_empty());
-    for (seen, piece) in pieces.enumerate() {
-        if seen >= MAX_SELECTION_ENTRIES {
-            out.warnings.push(format!("the glyph selection holds more than {MAX_SELECTION_ENTRIES} entries; the rest were ignored"));
-            break;
-        }
-        let range = match one(piece) {
-            Some(i) => Some((i, i)),
-            None => piece.split_once('-').and_then(|(a, b)| Some((one(a)?, one(b)?))),
-        };
-        match range {
-            Some((a, b)) => {
-                if let Some(slot) = bounds.get_mut(a.min(b)) {
-                    *slot += 1;
-                }
-                if let Some(slot) = bounds.get_mut(a.max(b).saturating_add(1)) {
-                    *slot -= 1;
-                }
-            }
-            None => {
-                unmatched = unmatched.saturating_add(1);
-                if out.warnings.len() < MAX_SELECTION_WARNINGS {
-                    out.warnings.push(format!("`{piece}` matches no glyph and was skipped"));
-                }
-            }
-        }
-    }
-    if unmatched > MAX_SELECTION_WARNINGS {
-        out.warnings.push(format!("{} more entries match no glyph", unmatched - MAX_SELECTION_WARNINGS));
-    }
-    let mut open = 0i64;
-    for (name, bound) in names.iter().zip(&bounds) {
-        open += bound;
-        if open > 0 {
-            out.glyphs.push((*name).to_string());
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod tests {
     use super::*;
     use crate::{Location, Severity};
-    use glyphcraft_model::Glyph;
-
-    fn font(names: &[&str]) -> Font {
-        let mut f = Font::new("Test");
-        for n in names {
-            f.glyphs.push(Glyph::new(*n));
-        }
-        f
-    }
 
     #[test]
     fn map_back_names_the_source_field_of_fields_axes_instances_and_tables() {
@@ -389,23 +298,6 @@ mod tests {
         // finding without one gets the compiled instance after the field is found.
         assert_eq!(mapped(at("fvar", None, Some("Light"), None)), (Some("instance.name".into()), Some("Light".into())));
         assert_eq!(mapped(at("gasp", None, None, None)).1.as_deref(), Some("Bold"));
-    }
-
-    #[test]
-    fn glyph_selection_reads_names_indexes_ranges_and_cids() {
-        let f = font(&[".notdef", "a", "b", "c", "a-cy", "cid00007", "z"]);
-        let names: Vec<&str> = f.glyphs.as_arcs().iter().map(|g| g.name.as_str()).collect();
-        let z = names.iter().position(|n| *n == "z").unwrap().to_string();
-        let s = select_glyphs(&f, &[&format!("a-c, {z}"), "/7 a-cy\tnope", "0-0"]);
-        let mut want = vec![".notdef", "a", "b", "c", "a-cy", "cid00007", "z"];
-        want.sort_by_key(|n| names.iter().position(|m| m == n));
-        assert_eq!(s.glyphs, want.into_iter().map(String::from).collect::<Vec<_>>());
-        assert_eq!(s.warnings, ["`nope` matches no glyph and was skipped"]);
-        let s = select_glyphs(&f, &["c-a"]);
-        assert_eq!(s.glyphs, ["a", "b", "c"].map(String::from).to_vec());
-        let last = names.len() - 1;
-        let s = select_glyphs(&f, &[&format!("b-c a-b {last}-{last}")]);
-        assert_eq!(s.glyphs, ["a", "b", "c", names[last]].map(String::from).to_vec(), "ranges that meet, and one of the last glyph");
     }
 
     #[test]

@@ -44,6 +44,7 @@ use serde_json::{Value, json};
 
 use super::autohint::note_near_misses;
 use super::file_io::{self, OutputRequest};
+use super::glyph_selector::{Roster, Rules, pick, unknown_warnings};
 use super::tables_file::{Loaded, load, postscript_name, write_font};
 use super::*;
 use crate::EngineError;
@@ -63,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint PostScript Font File",
             [],
             None,
-            "{font: path, face?: number|name, glyphs?: [names] (default: every glyph), excludeGlyphs?: [names], hintAll?: bool (default true: every glyph is hinted again and its hints replaced; false leaves glyphs that have hints), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted; a value under 100 does not apply to named glyphs; default and at most 100), allowChanges?: bool (let the autohinter reorder contours and turn straight curves into lines, and write the glyphs of a CFF table so changed; a CFF2 table's outlines are never changed), overlap?: \"auto\"|\"all\"|\"none\" (hint against the outline with overlaps removed, the charstring keeping the outline it has: auto for the glyphs in overlapGlyphs and, in a CFF2 table, glyphs with several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), keepConflicts?: bool (in a CFF2 table, keep a stem whose order against another changes between masters; default false), decimal?: bool (keep fractional stem positions; default rounds them), fontinfo?: text (override sets: FDDict and GlyphSet blocks), dryRun?: bool (hint and report without writing), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the PostScript autohinter on the charstrings of a compiled font's CFF or CFF2 table (or of a bare CFF table, written back bare, or a Type 1 font, PFA or PFB, written as a bare CFF table: default FONT.autohinted.cff, no inPlace), each glyph against the zones and stems of its Private DICT, and writes the font with the hinted charstrings, subroutinised again, every other table unchanged (default output: FONT.autohinted.EXT). In a variable font's CFF2 table the masters of each glyph (the default location and the peak of each region its blends use) are hinted together, each against the Private DICT at that master, and the stems are written as blends; the outlines keep every blend, and flex is not written. Glyphs drawn with seac, glyphs that draw nothing, glyphs the autohinter finds no stems in and glyphs whose masters cannot be hinted together keep their charstrings, with the reason → {output, written, hinted: [{glyph, horizontal, vertical, outlineChanged?}], skipped: [{glyph, reason}], warnings, nearMisses?: [{glyph, message}] (with verbose), bytesBefore, bytesAfter}",
+            "{font: path, face?: number|name, glyphs?: selector (default: every glyph), excludeGlyphs?: selector, hintAll?: bool (default true: every glyph is hinted again and its hints replaced; false leaves glyphs that have hints), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted; a value under 100 does not apply to named glyphs; default and at most 100), allowChanges?: bool (let the autohinter reorder contours and turn straight curves into lines, and write the glyphs of a CFF table so changed; a CFF2 table's outlines are never changed), overlap?: \"auto\"|\"all\"|\"none\" (hint against the outline with overlaps removed, the charstring keeping the outline it has: auto for the glyphs in overlapGlyphs and, in a CFF2 table, glyphs with several masters; default auto), overlapGlyphs?: selector (items of excludeGlyphs and overlapGlyphs that name no glyph are warned about), looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), keepConflicts?: bool (in a CFF2 table, keep a stem whose order against another changes between masters; default false), decimal?: bool (keep fractional stem positions; default rounds them), fontinfo?: text (override sets: FDDict and GlyphSet blocks), dryRun?: bool (hint and report without writing), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the PostScript autohinter on the charstrings of a compiled font's CFF or CFF2 table (or of a bare CFF table, written back bare, or a Type 1 font, PFA or PFB, written as a bare CFF table: default FONT.autohinted.cff, no inPlace), each glyph against the zones and stems of its Private DICT, and writes the font with the hinted charstrings, subroutinised again, every other table unchanged (default output: FONT.autohinted.EXT). In a variable font's CFF2 table the masters of each glyph (the default location and the peak of each region its blends use) are hinted together, each against the Private DICT at that master, and the stems are written as blends; the outlines keep every blend, and flex is not written. Glyphs drawn with seac, glyphs that draw nothing, glyphs the autohinter finds no stems in and glyphs whose masters cannot be hinted together keep their charstrings, with the reason → {output, written, hinted: [{glyph, horizontal, vertical, outlineChanged?}], skipped: [{glyph, reason}], warnings, nearMisses?: [{glyph, message}] (with verbose), bytesBefore, bytesAfter}",
             always,
             run_font
         )
@@ -91,13 +92,20 @@ fn run_font(_: &mut Session, v: &Value) -> Result<Value> {
     };
     let names = setup.names();
 
-    let known: HashSet<&str> = names.iter().map(String::as_str).collect();
     let named = p.opt_strings("glyphs")?;
-    if let Some(missing) = named.iter().flatten().find(|n| !known.contains(**n)) {
-        return Err(p.bad(format!("the font has no glyph `{missing}`")));
-    }
-    let selected: Option<HashSet<&str>> = named.as_ref().map(|n| n.iter().copied().collect());
-    let excluded: HashSet<&str> = p.opt_strings("excludeGlyphs")?.unwrap_or_default().into_iter().collect();
+    let excluded = p.opt_strings("excludeGlyphs")?.unwrap_or_default();
+    let overlapping = p.opt_strings("overlapGlyphs")?.unwrap_or_default();
+    let every: Vec<&str> = named.iter().flatten().chain(&excluded).chain(&overlapping).copied().collect();
+    let roster = Roster::of_sfnt(names.to_vec(), font, &every)?;
+    let mut listed = |key: &str, list: &[&str], rules: Rules| -> Result<HashSet<String>> {
+        let picked = pick(&p, key, &roster, list, rules)?;
+        warnings.extend(unknown_warnings(&picked.unknown).into_iter().map(|w| format!("`{key}`: {w}")));
+        Ok(roster.names_of(&picked.glyphs).into_iter().collect())
+    };
+    let selected = named.as_ref().map(|list| listed("glyphs", list, Rules::REFUSE)).transpose()?;
+    // A glyph the font lacks needs no leaving out, and has no overlaps.
+    let excluded = listed("excludeGlyphs", &excluded, Rules::WARN)?;
+    let overlap_list: BTreeSet<String> = listed("overlapGlyphs", &overlapping, Rules::WARN)?.into_iter().collect();
     let select = |name: &str| selected.as_ref().is_none_or(|s| s.contains(name)) && !excluded.contains(name);
 
     let max_segments = p.opt_int("maxSegments", 1, MAX_SEGMENTS as i64)?.map_or(MAX_SEGMENTS, |n| usize::try_from(n).unwrap_or(MAX_SEGMENTS));
@@ -108,7 +116,6 @@ fn run_font(_: &mut Session, v: &Value) -> Result<Value> {
         Some("none") => Some(false),
         Some(other) => return Err(p.bad(format!("`overlap` is \"auto\", \"all\" or \"none\", not `{other}`"))),
     };
-    let overlap_list: BTreeSet<String> = p.opt_strings("overlapGlyphs")?.unwrap_or_default().into_iter().map(str::to_string).collect();
     let mut options = Options {
         no_flex: !p.bool_or("flex", true)?,
         no_hint_sub: !p.bool_or("hintSubstitution", true)?,
