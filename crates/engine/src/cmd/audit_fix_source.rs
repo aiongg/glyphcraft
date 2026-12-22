@@ -31,7 +31,8 @@ const FIX_KEYS: [&str; 13] = [
     "dryRun",
 ];
 /// The parameters of the call the check runs on the file take.
-const RUN_KEYS: [&str; 10] = ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config"];
+const RUN_KEYS: [&str; 11] =
+    ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config", "values"];
 const SUFFIX: &str = ".fixed";
 
 fn passed(p: &Params, keys: &[&str]) -> Map<String, Value> {

@@ -227,7 +227,8 @@ pub(super) fn file_fix_command(id: &str) -> Option<&'static str> {
 }
 
 /// The `audit.run` parameters `audit.fix` passes through on a file.
-const RUN_KEYS: [&str; 8] = ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "minSeverity", "config"];
+const RUN_KEYS: [&str; 12] =
+    ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "glyphFile", "minSeverity", "config", "values", "network", "includePassed"];
 /// Why a result is skipped when `fixes` leaves out every fix it offers.
 const NOT_CHOSEN: &str = "`fixes` lists none of the fixes this result offers";
 /// `audit.fix` parameters that only make sense on a source.
