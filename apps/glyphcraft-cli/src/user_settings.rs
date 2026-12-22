@@ -121,6 +121,12 @@ impl Backend for KeptSettings {
         self.keep();
         result
     }
+
+    fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        let result = self.session.interaction(method, params);
+        self.keep();
+        result
+    }
 }
 
 #[cfg(test)]
@@ -137,6 +143,7 @@ mod tests {
         assert_eq!(kept.edit("edit.tool.select", &json!({"tool": "rectangle"})).unwrap()["tool"], "rectangle");
         kept.execute("glyph.newGlyph", &json!({"name": "A.alt"})).unwrap();
         assert!(kept.query("glyph.newGlyph", &json!({"name": "B.alt"})).is_err(), "a command is no query");
+        assert_eq!(kept.interaction("interaction.state", &json!({})).unwrap()["running"], false);
         assert!(kept.clear_events().unwrap()["cleared"].as_u64().unwrap() >= 1);
     }
 }
