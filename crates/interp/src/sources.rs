@@ -328,6 +328,7 @@ pub(crate) mod tests {
     use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Master, Path, Shape};
 
     use super::*;
+    use crate::instance::interpolate_layer;
 
     pub(crate) fn master(id: &str, name: &str, at: &[f64]) -> Master {
         Master { id: id.into(), name: name.into(), location: at.to_vec(), ..Master::default() }

@@ -492,7 +492,7 @@ mod tests {
         let mut nodes = vec![Node { smooth: true, ..Node::new(at(10.0, 200.0), NodeKind::QCurve) }];
         nodes.extend((0..8).map(|i| Node::off(at(32.5 + 45.0 * f64::from(i), handle))));
         let c = Contour::new(true, nodes);
-        let out = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         // The start, seven implied points and four extremes, each with one off-curve node before it.
         let on: Vec<Point> = out.nodes.iter().filter(|n| n.on_curve()).map(|n| n.point).collect();
         assert_eq!((on.len(), out.nodes.len()), (12, 24), "{:?}", out.nodes);
