@@ -697,6 +697,7 @@ impl VariableSyntax {
     }
 
     /// The `conditionset` and `variation` blocks of a feature's conditional segments.
+    #[allow(clippy::too_many_arguments)]
     fn variations(
         &mut self,
         code: &str,
