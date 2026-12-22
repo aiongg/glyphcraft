@@ -22,7 +22,285 @@ use crate::params::Params;
 pub fn specs() -> Vec<CommandSpec> {
     let mut v = map_specs();
     v.extend(model_specs());
+    v.extend(avar_specs());
     v
+}
+
+/// `variations.reachable`, `.analyzeAvar`, `.plotAvar` (P12.cli.13).
+fn avar_specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            query "variations.reachable",
+            "Check Variation Location Reachability",
+            [],
+            None,
+            "{font: path, location: {axis: number}, from?: \"user\"|\"normalized\", tolerance?: number, face?: number} whether some input of a variable font, hidden axes at their default, maps through avar to the location (a target after avar; axes not named may end anywhere) → {status: \"reachable\"|\"unreachable\"|\"undetermined\", target: {axis: normalized}, tolerance, errorLowerBound, input: {axis: user}|null, output: {axis: normalized}|null, error: number|null}; undetermined is a search that found no witness, not a proof",
+            always,
+            reachable
+        ).files(const { &[FileParam::read("font")] }),
+        cmd!(
+            query "variations.analyzeAvar",
+            "Analyze avar Mapping",
+            [],
+            None,
+            "{font: path, contour?: {output: tag, level: number, axes: [tag], at?: {axis: number}, samples?: int}, face?: number} the structure of a variable font's avar mapping on the inputs a user can set → {axes: {tag: {minimum, default, maximum, knots: [number]}}, fixed: {axis: number}, defaultOutput: {axis: number}, outputBounds: {axis: [lo, hi]}, boundaries: [{kind: \"segment\", axis, value} | {kind: \"region\", region, axis, value, roles, ranges, outputs}], regions: [{index, ranges, outputs, interaction}]}; with contour, the level set of one normalized output over one or two input axes instead → {axes, output, level, fixed: {axis: number}, points: [[number]], lines: [[[number]]], boxes: [[x0, y0, x1, y1]], approximate}",
+            always,
+            analyze_avar
+        ).files(const { &[FileParam::read("font")] }),
+        cmd!(
+            "variations.plotAvar",
+            "Plot avar Mapping",
+            [],
+            None,
+            "{font: path, axes: [tag], outputAxis?: tag, at?: {axis: number}, samples?: int, levels?: [number], output?: path, noClobber?: bool, face?: number} draws one or two input axes of a variable font's avar mapping as SVG: one axis as the curve of an output, two as the output over the inputs with region boundaries and level curves beside the image of the sample grid; writes the SVG to output, or returns it → {output?: path, svg?: text, axes: [tag]}",
+            always,
+            plot_avar
+        ).files(const { &[FileParam::read("font"), FileParam::write("output")] }).writes_files(),
+    ]
+}
+
+/// `{axis: number}` as tagged finite values.
+fn tagged_object(p: &Params<'_>, key: &str, map: &Map<String, Value>) -> Result<Vec<(Tag, f64)>> {
+    if map.len() > glyphcraft_tables::limits::MAX_AXES {
+        return Err(p.bad(format!("`{key}` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
+    }
+    map.iter()
+        .map(|(axis, v)| {
+            let tag = parse_tag(axis).map_err(|_| p.bad(format!("`{axis}` is not an axis tag")))?;
+            let v = v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("the value of `{axis}` must be a finite number")))?;
+            Ok((tag, v))
+        })
+        .collect()
+}
+
+fn axis_tags(p: &Params<'_>, list: &[&str]) -> Result<Vec<Tag>> {
+    if list.len() > glyphcraft_tables::limits::MAX_AXES {
+        return Err(p.bad(format!("a list names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
+    }
+    list.iter().map(|a| parse_tag(a).map_err(|_| p.bad(format!("`{a}` is not an axis tag")))).collect()
+}
+
+fn face(p: &Params<'_>) -> Result<u32> {
+    Ok(p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0))
+}
+
+fn tolerance(p: &Params<'_>) -> Result<Option<f64>> {
+    match p.get("tolerance") {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_f64().filter(|v| v.is_finite() && *v >= 0.0).map(Some).ok_or_else(|| p.bad("`tolerance` must be a finite number, 0 or more")),
+    }
+}
+
+fn samples(p: &Params<'_>, value: Option<&Value>) -> Result<usize> {
+    let most = variations::MAX_SAMPLES;
+    match value {
+        None | Some(Value::Null) => Ok(33),
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (2..=most).contains(n))
+            .ok_or_else(|| p.bad(format!("`samples` must be a whole number from 2 to {most}"))),
+    }
+}
+
+/// The `reverse` and `roundtrip` modes of `variations.mapCoordinates`: `location` is a target
+/// after avar (reverse) or an input to map and find again (roundtrip).
+fn invert_coordinates(p: &Params<'_>, font: &SfntFont, location: &[(Tag, f64)], roundtrip: bool) -> Result<Value> {
+    let from = space(p, "from")?.unwrap_or(Space::User);
+    let to = space(p, "to")?.unwrap_or(Space::User);
+    let mut options = variations::ReverseOptions::default();
+    if let Some(pins) = p.opt_object("pins")? {
+        if pins.len() > glyphcraft_tables::limits::MAX_AXES {
+            return Err(p.bad(format!("`pins` names more than {} axes", glyphcraft_tables::limits::MAX_AXES)));
+        }
+        for (axis, v) in pins {
+            let tag = parse_tag(axis).map_err(|_| p.bad(format!("`{axis}` is not an axis tag")))?;
+            let v = match v {
+                Value::Null => None,
+                v => Some(v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("the pin of `{axis}` must be a number or null")))?),
+            };
+            options.pins.push((tag, v));
+        }
+    }
+    if let Some(vary) = p.opt_strings("vary")? {
+        options.vary = Some(axis_tags(p, &vary)?);
+    }
+    if let Some(t) = tolerance(p)? {
+        options.tolerance = t;
+    }
+    let found = if roundtrip {
+        variations::roundtrip_coordinates(font, location, from, &options)?
+    } else {
+        variations::reverse_coordinates(font, location, from, &options)?
+    };
+    let all_axes = p.bool_or("allAxes", false)?;
+    let mut shown = Map::new();
+    for (&(tag, v), &(_, user)) in found.normalized.iter().zip(&found.user) {
+        if all_axes || v != 0.0 {
+            shown.insert(tag_text(tag), json!(if to == Space::User { user } else { v }));
+        }
+    }
+    Ok(json!({
+        "axes": found.user.iter().map(|a| tag_text(a.0)).collect::<Vec<_>>(),
+        "to": if to == Space::User { "user" } else { "normalized" },
+        "location": shown,
+        "user": tagged(&found.user),
+        "normalized": tagged(&found.normalized),
+        "mapped": tagged(&found.mapped),
+        "error": found.error,
+        "complete": found.complete,
+    }))
+}
+
+fn reachable(_: &mut Session, params: &Value) -> Result<Value> {
+    let p = Params::new("variations.reachable", params)?;
+    let path = p.str("font")?;
+    let face = face(&p)?;
+    let from = space(&p, "from")?.unwrap_or(Space::User);
+    let given = p.opt_object("location")?.ok_or_else(|| p.bad("`location` is required"))?;
+    let location = tagged_object(&p, "location", given)?;
+    let tolerance = tolerance(&p)?.unwrap_or(variations::DEFAULT_REVERSE_TOLERANCE);
+    let (_, font) = read_font(&p, path, face)?;
+    let r = variations::check_reachable(&font, &location, from, tolerance)?;
+    Ok(json!({
+        "status": r.status.name(),
+        "target": tagged(&r.target),
+        "tolerance": r.tolerance,
+        "errorLowerBound": r.error_lower_bound,
+        "input": r.input.as_deref().map(tagged),
+        "output": r.output.as_deref().map(tagged),
+        "error": r.error,
+    }))
+}
+
+/// `(tag, intervals)` pairs as `{tag: [[from, to]]}`.
+fn ranges(values: &[(Tag, Vec<(f64, f64)>)]) -> Value {
+    Value::Object(values.iter().map(|(t, r)| (tag_text(*t), pairs(r))).collect())
+}
+
+fn analyze_avar(_: &mut Session, params: &Value) -> Result<Value> {
+    let p = Params::new("variations.analyzeAvar", params)?;
+    let path = p.str("font")?;
+    let face = face(&p)?;
+    let contour = match p.opt_object("contour")? {
+        None => None,
+        Some(map) => {
+            if let Some(key) = map.keys().find(|k| !["output", "level", "axes", "at", "samples"].contains(&k.as_str())) {
+                return Err(p.bad(format!("`contour` has no key `{key}`")));
+            }
+            let output = map.get("output").and_then(Value::as_str).ok_or_else(|| p.bad("`contour.output` is an axis tag"))?;
+            let level = map.get("level").and_then(Value::as_f64).filter(|v| v.is_finite()).ok_or_else(|| p.bad("`contour.level` is a number"))?;
+            let axes = map
+                .get("axes")
+                .and_then(Value::as_array)
+                .and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| p.bad("`contour.axes` is a list of axis tags"))?;
+            let at = match map.get("at") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(v) => tagged_object(&p, "contour.at", v.as_object().ok_or_else(|| p.bad("`contour.at` is an {axis: number} object"))?)?,
+            };
+            Some(variations::ContourQuery {
+                axes: axis_tags(&p, &axes)?,
+                output: parse_tag(output).map_err(|_| p.bad(format!("`{output}` is not an axis tag")))?,
+                level,
+                at,
+                samples: samples(&p, map.get("samples"))?,
+            })
+        }
+    };
+    let (_, font) = read_font(&p, path, face)?;
+    if let Some(query) = contour {
+        let c = variations::avar_contour(&font, &query)?;
+        return Ok(json!({
+            "axes": query.axes.iter().map(|t| tag_text(*t)).collect::<Vec<_>>(),
+            "output": tag_text(query.output),
+            "level": query.level,
+            "fixed": tagged(&c.fixed),
+            "points": c.points,
+            "lines": c.lines,
+            "boxes": c.boxes,
+            "approximate": query.axes.len() == 2,
+        }));
+    }
+    let a = variations::analyze_avar(&font)?;
+    let axes: Map<String, Value> = a
+        .axes
+        .iter()
+        .map(|x| (tag_text(x.tag), json!({ "minimum": x.minimum, "default": x.default, "maximum": x.maximum, "knots": x.knots })))
+        .collect();
+    let bounds: Map<String, Value> = a.output_bounds.iter().map(|&(t, lo, hi)| (tag_text(t), json!([lo, hi]))).collect();
+    let boundaries: Vec<Value> = a
+        .boundaries
+        .iter()
+        .map(|b| match b {
+            variations::Boundary::Segment { axis, value } => json!({ "kind": "segment", "axis": tag_text(*axis), "value": value }),
+            variations::Boundary::Region { region, axis, value, roles, ranges: r, outputs } => json!({
+                "kind": "region",
+                "region": region,
+                "axis": tag_text(*axis),
+                "value": value,
+                "roles": roles,
+                "ranges": ranges(r),
+                "outputs": outputs.iter().map(|t| tag_text(*t)).collect::<Vec<_>>(),
+            }),
+        })
+        .collect();
+    let regions: Vec<Value> = a
+        .regions
+        .iter()
+        .map(|r| json!({ "index": r.index, "ranges": ranges(&r.ranges), "outputs": tagged(&r.outputs), "interaction": r.interaction }))
+        .collect();
+    Ok(json!({
+        "axes": axes,
+        "fixed": tagged(&a.fixed),
+        "defaultOutput": tagged(&a.default_output),
+        "outputBounds": bounds,
+        "boundaries": boundaries,
+        "regions": regions,
+    }))
+}
+
+fn plot_avar(_: &mut Session, params: &Value) -> Result<Value> {
+    let p = Params::new("variations.plotAvar", params)?;
+    let path = p.str("font")?;
+    let face = face(&p)?;
+    let axes = axis_tags(&p, &p.opt_strings("axes")?.ok_or_else(|| p.bad("`axes` is required"))?)?;
+    let output_axis = match p.opt_str("outputAxis")? {
+        Some(a) => Some(parse_tag(a).map_err(|_| p.bad(format!("`{a}` is not an axis tag")))?),
+        None => None,
+    };
+    let at = match p.opt_object("at")? {
+        Some(map) => tagged_object(&p, "at", map)?,
+        None => Vec::new(),
+    };
+    let levels = match p.opt_array("levels")? {
+        None => None,
+        Some(list) => {
+            if list.len() > variations::MAX_LEVELS {
+                return Err(p.bad(format!("`levels` lists more than {} values", variations::MAX_LEVELS)));
+            }
+            Some(
+                list.iter()
+                    .map(|v| v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad("`levels` holds finite numbers")))
+                    .collect::<Result<Vec<_>>>()?,
+            )
+        }
+    };
+    let options = variations::AvarPlotOptions { axes, output: output_axis, at, samples: samples(&p, p.get("samples"))?, levels };
+    let (input, font) = read_font(&p, path, face)?;
+    let svg = variations::avar_plot(&font, &options)?;
+    let shown: Vec<String> = options.axes.iter().map(|t| tag_text(*t)).collect();
+    match p.opt_str("output")? {
+        Some(out) => {
+            if same_place(Path::new(out), &input.path) {
+                return Err(p.bad(format!("`output` {out} names the font file")));
+            }
+            let req = OutputRequest { output: Some(out.into()), output_dir: None, in_place: false, no_clobber: p.bool_or("noClobber", false)? };
+            file_io::write_output(Path::new(out), svg.as_bytes(), &req)?;
+            Ok(json!({ "output": out, "axes": shown }))
+        }
+        None => Ok(json!({ "svg": svg, "axes": shown })),
+    }
 }
 
 /// `variations.mapCoordinates`, `variations.buildAvar` (M12.33).
@@ -33,7 +311,7 @@ fn map_specs() -> Vec<CommandSpec> {
             "Map Variation Coordinates",
             [],
             None,
-            "{font: path, location: {axis: number}, from?: \"user\"|\"normalized\", to?: \"normalized\"|\"user\", allAxes?: bool, face?: number} converts a location of a variable font through fvar normalisation and the avar table (cross-axis mappings of avar version 2 included); axes not given are at their default; `to` defaults to the space other than `from`; `location` lists the axes given (with avar version 2, the axes that end away from 0), every axis with allAxes → {axes: [tag], to, location: {axis: number}, user: {axis: number}, normalized: {axis: number}, mapped: {axis: number}}",
+            "{font: path, location: {axis: number}, from?: \"user\"|\"normalized\", to?: \"normalized\"|\"user\", allAxes?: bool, reverse?: bool, roundtrip?: bool, pins?: {axis: number|null}, vary?: [tag], tolerance?: number, face?: number} converts a location of a variable font through fvar normalisation and the avar table (cross-axis mappings of avar version 2 included); axes not given are at their default; `to` defaults to the space other than `from`; `location` lists the axes given (with avar version 2, the axes that end away from 0), every axis with allAxes; reverse takes `location` as a target after avar (version 1 or 2) and searches for the inputs before it, roundtrip maps `location` forward and searches from there: pins fixes inputs at a user value (null: the default), vary names the only inputs that may move, `to` defaults to user, `location` lists the inputs away from default, and error is the normalized distance from the target (complete is false when the search stopped at its work limit) → {axes: [tag], to, location: {axis: number}, user: {axis: number}, normalized: {axis: number}, mapped: {axis: number}, error?: number, complete?: bool}",
             always,
             map_coordinates
         ).files(const { &[FileParam::read("font")] }),
@@ -130,7 +408,17 @@ fn map_coordinates(_: &mut Session, params: &Value) -> Result<Value> {
         let v = v.as_f64().filter(|v| v.is_finite()).ok_or_else(|| p.bad(format!("the value of `{axis}` must be a finite number")))?;
         location.push((tag, v));
     }
+    let (reverse, roundtrip) = (p.bool_or("reverse", false)?, p.bool_or("roundtrip", false)?);
+    if reverse && roundtrip {
+        return Err(p.bad("give `reverse` or `roundtrip`, not both"));
+    }
     let (_, font) = read_font(&p, path, face)?;
+    if reverse || roundtrip {
+        return invert_coordinates(&p, &font, &location, roundtrip);
+    }
+    if let Some(key) = ["pins", "vary", "tolerance"].into_iter().find(|k| p.get(k).is_some_and(|v| !v.is_null())) {
+        return Err(p.bad(format!("`{key}` needs `reverse` or `roundtrip`")));
+    }
     let axes = variations::fvar_axes(&font)?;
     let result = variations::map_coordinates(&font, std::slice::from_ref(&location), from)?;
     let Some(m) = result.first() else { return Err(p.bad("no location was mapped")) };
@@ -572,6 +860,54 @@ mod tests {
         assert!(refused.is_err(), "the output exists and noClobber is set");
         assert!(s.execute("variations.mapCoordinates", &json!({ "font": out, "location": { "opsz": 12 } })).is_err());
         assert!(s.execute("variations.mapCoordinates", &json!({ "font": ds, "location": {} })).is_err(), "a designspace is not a compiled font");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn avar_search_reachability_analysis_and_plot() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-variations-search-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let font = dir.join("V.ttf");
+        let ds = dir.join("V.designspace");
+        std::fs::write(&font, variable_font()).unwrap();
+        std::fs::write(&ds, DESIGNSPACE).unwrap();
+        let mut s = Session::new();
+        s.execute("variations.buildAvar", &json!({ "font": font, "designspace": ds })).unwrap();
+        let out = dir.join("V.avar.ttf");
+
+        let target = s.execute("variations.mapCoordinates", &json!({ "font": out, "location": { "wght": 700 } })).unwrap();
+        let target = target["mapped"]["wght"].clone();
+        let r = s
+            .execute("variations.mapCoordinates", &json!({ "font": out, "location": { "wght": target }, "from": "normalized", "reverse": true }))
+            .unwrap();
+        assert_eq!(r["to"], json!("user"), "reverse prints inputs as user values");
+        assert!((r["location"]["wght"].as_f64().unwrap() - 700.0).abs() < 0.1, "{r}");
+        assert!(r["location"].get("wdth").is_none());
+        let r = s.execute("variations.mapCoordinates", &json!({ "font": out, "location": { "wght": 700 }, "roundtrip": true })).unwrap();
+        assert!((r["location"]["wght"].as_f64().unwrap() - 700.0).abs() < 0.1, "{r}");
+        for bad in [
+            json!({ "font": out, "location": {}, "reverse": true, "roundtrip": true }),
+            json!({ "font": out, "location": {}, "pins": { "wdth": null } }),
+            json!({ "font": out, "location": {}, "reverse": true, "pins": { "wdth": "x" } }),
+            json!({ "font": out, "location": {}, "reverse": true, "tolerance": -1 }),
+        ] {
+            assert!(s.execute("variations.mapCoordinates", &bad).is_err(), "{bad}");
+        }
+
+        let r = s.execute("variations.reachable", &json!({ "font": out, "location": { "wght": 700 } })).unwrap();
+        assert_eq!(r["status"], json!("reachable"), "{r}");
+        let r = s.execute("variations.analyzeAvar", &json!({ "font": out })).unwrap();
+        assert!(r["boundaries"].as_array().unwrap().iter().any(|b| b["kind"] == json!("segment") && b["axis"] == json!("wght")), "{r}");
+        let contour = json!({ "output": "wght", "level": 0.5, "axes": ["wght"] });
+        let r = s.execute("variations.analyzeAvar", &json!({ "font": out, "contour": contour })).unwrap();
+        assert_eq!(r["points"].as_array().unwrap().len(), 1, "{r}");
+        let svg = dir.join("avar.svg");
+        s.execute("variations.plotAvar", &json!({ "font": out, "axes": ["wght"], "output": svg })).unwrap();
+        assert!(std::fs::read_to_string(&svg).unwrap().starts_with("<svg"));
+        assert!(s.execute("variations.plotAvar", &json!({ "font": out, "axes": ["wght"], "output": svg, "noClobber": true })).is_err());
+        let before = std::fs::read(&out).unwrap();
+        assert!(s.execute("variations.plotAvar", &json!({ "font": out, "axes": ["wght"], "output": out })).is_err());
+        assert_eq!(std::fs::read(&out).unwrap(), before, "a plot never replaces its font");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
