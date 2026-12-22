@@ -566,3 +566,14 @@ fn keep_compatible_refuses_masks_and_strokes_on_some_masters_only() {
     let r = run(&mut s, "path.expandOutline", json!({"glyphs": ["A"], "keepCompatible": true}));
     assert_eq!((r["glyphs"].clone(), r["skipped"].as_array().unwrap().len()), (json!([]), 1));
 }
+
+#[test]
+fn expand_outline_of_one_glyph_refuses_layers() {
+    let mut s = Session::with_document();
+    add_line(&mut s, "A");
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 20}));
+    let before = layer(&s, "A", "m01");
+    let err = s.execute("path.expandOutline", &json!({"glyph": "A", "layers": ["m01"]})).unwrap_err();
+    assert!(err.to_string().contains("layers"), "{err}");
+    assert_eq!(layer(&s, "A", "m01"), before);
+}
