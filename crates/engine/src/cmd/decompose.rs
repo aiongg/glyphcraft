@@ -583,11 +583,11 @@ fn keep_path_hints(old: &Layer, mut new: Layer, glyph: &str, report: &mut glyphc
     let mut before = old.clone();
     before.info.hints = all.iter().filter(|h| on_paths(h)).cloned().collect();
     new.info.hints.clone_from(&before.info.hints);
-    let Some(moved) = remap_layer(&before, &new, glyph, RemapMode::Edit, report) else {
+    let Some(mut moved) = remap_layer(&before, &new, glyph, RemapMode::Edit, report) else {
         new.info.hints = all;
         return new;
     };
-    let mut moved = moved.info.hints.into_iter();
+    let mut moved = std::mem::take(&mut moved.info.hints).into_iter();
     new.info.hints = all.into_iter().filter_map(|h| if on_paths(&h) { moved.next() } else { Some(h) }).collect();
     new
 }

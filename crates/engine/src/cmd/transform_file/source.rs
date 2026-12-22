@@ -171,7 +171,7 @@ fn advance(widths: Widths, m: [f64; 6], old: f64, upem: u16) -> f64 {
 /// The matrix of every glyph that takes one, by name, and the advances a glyph table sets.
 type Matrices = (HashMap<String, [f64; 6]>, HashMap<String, f64>);
 
-fn matrices(p: &Params<'_>, font: &Font, m: [f64; 6], o: &TransformOptions, table: Option<&[GlyphTableEntry]>) -> Result<Matrices> {
+fn matrices(p: &Params<'_>, font: &Font, m: [f64; 6], table: Option<&[GlyphTableEntry]>) -> Result<Matrices> {
     let mut own = HashMap::new();
     let mut advances = HashMap::new();
     let include = super::names(p, "glyphs")?;
@@ -236,7 +236,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
     let mut hints_removed = false;
     if let Some(m) = matrix {
         let ctx = Ctx { p, step: grid_step(font.info.settings.grid_length.unwrap_or(1.0), font.info.settings.grid_sub_division.unwrap_or(1.0)) };
-        let (mut own, advances) = matrices(p, &font, m, o, table)?;
+        let (mut own, advances) = matrices(p, &font, m, table)?;
         let named = p.get("glyphs").is_some() || table.is_some();
         let locked: Vec<String> = font.glyphs.iter().filter(|g| g.info.locked && own.contains_key(&g.name)).map(|g| g.name.clone()).collect();
         if let Some(first) = locked.first() {
