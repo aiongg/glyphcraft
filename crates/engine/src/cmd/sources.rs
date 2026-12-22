@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Sources",
             [],
             None,
-            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written beside BASE's own UFOs unless inPlace → {applied: [id], output: path, format, losses}",
+            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's → {applied: [id], output: path, format, losses}",
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -217,7 +217,7 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn merge(_: &mut Session, p: &Value) -> Result<Value> {
-    use super::file_io::{OutputRequest, output_path};
+    use super::file_io::{OutputRequest, output_path, refuse_shared_ufos, resolved};
     use crate::io::SaveFormat;
     let p = Params::new("source.merge", p)?;
     let base_path = std::path::PathBuf::from(p.str("base")?);
@@ -229,7 +229,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let out_path = output_path(&base_path, &req, ".merged", None)?;
     let (base, base_format) = load_source(&base_path)?;
-    let (other, _) = load_source(&other_path)?;
+    let (other, other_format) = load_source(&other_path)?;
     let format = SaveFormat::of_source(base_format)
         .ok_or_else(|| p.bad(format!("{} is in a format that cannot be written; convert it first", base_path.display())))?;
     if let Some(named) = SaveFormat::of_path(&out_path)
@@ -242,9 +242,17 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
             format.name()
         )));
     }
-    // A designspace writes its UFOs beside itself, where BASE's own UFOs are.
-    if format == SaveFormat::Designspace && !req.in_place && out_path.parent() == base_path.parent() {
-        return Err(p.bad("a merged designspace beside BASE would overwrite BASE's UFOs: write it to another folder, or pass inPlace"));
+    if !req.in_place {
+        if resolved(&out_path) == resolved(&other_path) {
+            return Err(p.bad(format!("the output {} would replace OTHER: give another output", out_path.display())));
+        }
+        // A designspace writes its UFOs beside itself, where those of BASE or OTHER can be.
+        if format == SaveFormat::Designspace {
+            refuse_shared_ufos(&base_path, &out_path)?;
+            if other_format == glyphcraft_model::SourceFormat::Designspace {
+                refuse_shared_ufos(&other_path, &out_path)?;
+            }
+        }
     }
     let opts = options(&p, &[&base, &other])?;
     let d = compare::diff(&base, &other, &opts)?;
