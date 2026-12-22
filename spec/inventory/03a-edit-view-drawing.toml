@@ -2972,6 +2972,24 @@ guesses = [
   "An empty or blank context removes the user-data key rather than storing an empty string; a file saved by the reference app after clearing the field would settle it.",
 ]
 
+[[command]]
+id = "anchor.markCloud"
+label = "Describe Mark Cloud"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, anchors?: [name], text?: [{glyph: name, layer?: id}]} → {parts: [{item: null | index, anchor, at: [x, y], marks: [{glyph, dx, dy}]}]}"
+area = "components"
+milestone = "M6"
+summary = "Query returning the mark cloud for selected anchors: the marks that attach at each anchor, placed on the edited glyph and on every glyph of the text with an anchor of that name. Our own command: the data behind the cloud the canvas draws while anchors are selected."
+ref = "Edit View › Anchors › Mark cloud"
+status = "inferred"
+own = true
+notes = "H11.disp.1: `crates/engine/src/cmd/anchor_context.rs`, ported from `crates/ui/src/canvas/mark_cloud.rs` (`parts`, `clouds_on`). Which marks attach: `crates/components/src/marks.rs` (the glyph database's mark list, else every exporting mark with the partner anchor). Anchors are the effective ones, so a composite shows the anchors it gets from its components. At most 16 anchors and 500 text glyphs; anchors starting with `_` show no cloud."
+guesses = [
+  "Marks without an outline on the master are left out of the cloud, and one cloud holds at most 50,000 outline elements, limits of ours.",
+]
+
 # ───────────────────────────── Guides ─────────────────────────────
 observe = [
   "In F6 (contextual anchors), type a context with a token into a `*top` anchor's Anchor Context field and save: note the user data key that stores it.",

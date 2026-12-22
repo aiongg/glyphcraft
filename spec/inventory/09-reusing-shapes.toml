@@ -2473,16 +2473,18 @@ label = "Describe Layer Display"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates]} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box}], extraNodes, atLocation}"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool, textMode?: bool, fillPreview?: bool} → {glyph, layer, master, side, width, descender, ascender, lines, zones, outline, fill, source, components: [{shape, base, state, placeholder, outline, box, filled}], fillComponents, extraNodes, atLocation, nodeMarks: null | {startNodes, openEnds, duplicates, onMetric, handleLines, impliedNodes}}"
 area = "components"
 milestone = "M6"
 summary = "Query returning what the canvas draws of one layer side: the composite outline with strokes, masks, open corners, corners and caps applied, each component's outline and state (aligned, horizontal only, manual, or a placeholder for an empty base, a missing base or a cycle), the Extra Node crossings, the metric lines and zones the glyph's scope leaves, and the vertical span. Outlines are SVG path data. Our own command: the canvas model calls the same function."
 ref = "Reusing Shapes › Components › Component states"
 status = "inferred"
 own = true
-notes = "H.comp.2: `crates/engine/src/cmd/layer_display.rs`; the canvas model (`crates/ui/src/app/models/canvas.rs`) calls `display`. Behaviour of the states: row `components.autoAlignColors`; `docs/spec/09` § 3.7, 5.1; `docs/spec/03a` § 17, 18; `docs/spec/03b` View options. `location` adds `atLocation`, the glyph interpolated there (row `view.showOutlineAtLocation`)."
+notes = "H.comp.2: `crates/engine/src/cmd/layer_display.rs`; the canvas model (`crates/ui/src/app/models/canvas.rs`) calls `display`. Behaviour of the states: row `components.autoAlignColors`; `docs/spec/09` § 3.7, 5.1; `docs/spec/03a` § 17, 18; `docs/spec/03b` View options. `location` adds `atLocation`, the glyph interpolated there (row `view.showOutlineAtLocation`). H11.disp.1: `nodeMarks` returns how Show Nodes marks the nodes (`docs/spec/03a` § 4): the start node of each closed path with its direction, both ends of open paths, a node at the same place as the next, nodes on a metric line or in a zone, the handle lines and the implied nodes of quadratic segments; ported from `crates/ui/src/canvas/paint/nodes.rs`. `filled` and `fillComponents` give the rule of `paint/components.rs`: no light fill on the background, in text mode or under Fill Preview, and components fill in order while they fit in 1,500 outline elements."
 guesses = [
   "A component whose outline cannot be built for a reason other than a missing base or an empty one reads as a circular placeholder.",
+  "A node counts as on a metric line when its height is within 0.000001 units of it, as coordinates are stored as typed; a node in a zone but not on a line is marked as in the zone.",
+  "The light fill of components stops at a budget of 1,500 outline elements, a limit of ours for drawing speed; components past it show their outline alone.",
 ]
 
 [[command]]
