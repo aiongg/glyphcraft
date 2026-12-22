@@ -861,6 +861,12 @@ impl Session {
         self.events.error(message);
     }
 
+    /// Records what a host saw happen outside the commands (the active tool, the edit selection) in the event log.
+    /// `data` must be a JSON object; its top-level texts are cut at [`events::MAX_EVENT_TEXT`] bytes.
+    pub fn record_host_event(&mut self, kind: events::HostEvent, data: Value) {
+        self.events.host(kind, data);
+    }
+
     /// Runs the query `id` without writing it to the command log, for views that read engine
     /// state on every frame. A command that is not a query is refused.
     pub fn query(&mut self, id: &str, params: &Value) -> Result<Value> {

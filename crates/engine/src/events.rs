@@ -186,6 +186,42 @@ impl EventLog {
     }
 }
 
+/// The kinds of entry a host records itself ([`Session::record_host_event`](crate::Session::record_host_event)): what
+/// the engine cannot see from its commands. A closed list, so hosts cannot invent kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostEvent {
+    /// The active tool changed: `{tool, previous}`.
+    Tool,
+    /// The edit selection changed: `{glyph, layer, master, nodes, paths, anchors, components, guides, hints, total}`.
+    Selection,
+}
+
+impl HostEvent {
+    /// The entry's `kind`.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Tool => "tool",
+            Self::Selection => "selection",
+        }
+    }
+}
+
+impl EventLog {
+    /// A host's own entry. `data` that is not a JSON object is dropped; its top-level texts are cut at
+    /// [`MAX_EVENT_TEXT`] bytes.
+    pub(crate) fn host(&mut self, kind: HostEvent, data: Value) {
+        let Value::Object(mut data) = data else { return };
+        for value in data.values_mut() {
+            if let Value::String(text) = value
+                && text.len() > MAX_EVENT_TEXT
+            {
+                *text = clip(text).to_string();
+            }
+        }
+        self.push(kind.kind(), Value::Object(data));
+    }
+}
+
 /// `text` cut to at most [`MAX_EVENT_TEXT`] bytes.
 fn clip(text: &str) -> &str {
     if text.len() <= MAX_EVENT_TEXT {
@@ -311,6 +347,15 @@ pub fn list_query(params: &Value) -> Result<ListQuery> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_events_keep_their_kind_and_drop_data_that_is_not_an_object() {
+        let mut log = EventLog::default();
+        log.host(HostEvent::Tool, json!({"tool": "pen", "previous": "select"}));
+        log.host(HostEvent::Selection, json!([1, 2]));
+        let page = log.after(0);
+        assert_eq!(page.events, vec![json!({"seq": 1, "kind": "tool", "tool": "pen", "previous": "select"})]);
+    }
 
     #[test]
     fn texts_are_cut_at_a_character_boundary() {
