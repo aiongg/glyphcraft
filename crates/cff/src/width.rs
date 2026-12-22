@@ -10,8 +10,11 @@
 
 use std::collections::BTreeMap;
 
+/// Widest range between the smallest and the largest width: the work and the memory grow with it.
+pub(crate) const MAX_WIDTH_SPAN: i64 = 1 << 18;
+
 /// The best `(defaultWidthX, nominalWidthX)` for these widths (already rounded to integers).
-/// `None` for an empty list.
+/// `None` for an empty list, or for widths more than [`MAX_WIDTH_SPAN`] apart.
 pub(crate) fn optimize(widths: &[i64]) -> Option<(i64, i64)> {
     let mut freq: BTreeMap<i64, i64> = BTreeMap::new();
     for &w in widths {
@@ -19,7 +22,8 @@ pub(crate) fn optimize(widths: &[i64]) -> Option<(i64, i64)> {
     }
     let (&min_w, _) = freq.iter().next()?;
     let (&max_w, _) = freq.iter().next_back()?;
-    let span = usize::try_from(max_w - min_w).ok()?.checked_add(1)?;
+    let span = max_w.checked_sub(min_w).filter(|s| *s <= MAX_WIDTH_SPAN)?;
+    let span = usize::try_from(span).ok()?.checked_add(1)?;
     let at = |x: i64| freq.get(&x).copied().unwrap_or(0);
 
     // Cumulative sums and maxima, upwards (over widths ≤ x) and downwards (over widths ≥ x).
@@ -170,6 +174,13 @@ mod tests {
     fn one_width_is_the_default() {
         assert_eq!(optimize(&[500, 500, 500]), Some((500, 500)));
         assert_eq!(optimize(&[]), None);
+    }
+
+    #[test]
+    fn widths_too_far_apart_are_refused_before_any_table_is_made() {
+        assert_eq!(optimize(&[0, 2_000_000_000]), None);
+        assert_eq!(optimize(&[i64::MIN, i64::MAX]), None);
+        assert!(optimize(&[-65_535, 65_535]).is_some());
     }
 
     #[test]
