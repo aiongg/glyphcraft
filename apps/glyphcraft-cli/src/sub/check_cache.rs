@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use crate::io::Failure;
 
 /// The file's name, in the UFO's `data` folder.
-pub const FILE: &str = "com.adobe.type.processedHashMap";
+pub const FILE: &str = "com.adobe.type.processedHashMap"; // brand-ok: the file name the format sets
 
 /// The name this program leaves in an entry's history.
 const PROGRAM: &str = "glyphcraft check outlines";
