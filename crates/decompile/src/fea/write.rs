@@ -347,6 +347,13 @@ pub struct Writer<'a> {
     /// The masters of a variable font: each non-default location as feature code (`wght=1n`) and
     /// as normalized coordinates, in `fvar` order.
     masters: Vec<(String, Vec<F2Dot14>)>,
+    /// `GSUB` lookups reached only through feature variations that open turns into alternate
+    /// layers; they are not written ([`Writer::leave_out_variations`]).
+    variation_lookups: BTreeSet<u16>,
+    /// The glyphs those lookups substitute in, which open removes: left out of `GDEF`.
+    variation_glyphs: HashSet<u16>,
+    /// Every `GSUB` feature variation becomes alternate layers: no note on them.
+    variations_done: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -366,6 +373,9 @@ impl<'a> Writer<'a> {
             mark_class_names: HashSet::new(),
             store: None,
             masters: Vec::new(),
+            variation_lookups: BTreeSet::new(),
+            variation_glyphs: HashSet::new(),
+            variations_done: false,
         }
     }
 
@@ -384,6 +394,46 @@ impl<'a> Writer<'a> {
                 (text.join(","), coords)
             })
             .collect();
+    }
+
+    /// Leaves out the `GSUB` lookups `lookups`, which only feature variations reach, and the
+    /// glyphs `glyphs` from the `GDEF` block; `all`: these are every feature variation of `GSUB`,
+    /// so no note on them is written. Open turns them into alternate layers
+    /// (`crate::feature_variations`).
+    pub fn leave_out_variations(&mut self, lookups: BTreeSet<u16>, glyphs: HashSet<u16>, all: bool) {
+        self.variation_lookups = lookups;
+        self.variation_glyphs = glyphs;
+        self.variations_done = all;
+    }
+
+    /// Which of `among` the lines of `layout` name, leaving out the lookups `except`.
+    pub fn glyphs_named(&self, layout: &Layout, among: &HashSet<u16>, except: &HashSet<(T4, u16)>) -> HashSet<u16> {
+        let mut out = HashSet::new();
+        if among.is_empty() {
+            return out;
+        }
+        let lookup_lines =
+            layout.lookups.iter().filter(|l| !except.contains(&(l.table, l.index))).flat_map(|l| l.flag.iter().chain(&l.pre).chain(&l.body));
+        for line in lookup_lines.chain(&layout.gdef).chain(&layout.base) {
+            for piece in &line.pieces {
+                match piece {
+                    Piece::Glyph(g) => {
+                        if among.contains(g) {
+                            out.insert(*g);
+                        }
+                    }
+                    Piece::Set(id, _) => {
+                        for g in self.sets.get(*id).into_iter().flatten() {
+                            if among.contains(g) {
+                                out.insert(*g);
+                            }
+                        }
+                    }
+                    Piece::Text(_) => {}
+                }
+            }
+        }
+        out
     }
 
     /// Records a construct without feature syntax and returns its comment line.
@@ -406,7 +456,7 @@ impl<'a> Writer<'a> {
                 continue;
             }
             let Some((scripts, features)) = layout_lists(font, table)? else { continue };
-            if has_feature_variations(font, table) {
+            if has_feature_variations(font, table) && !(table == GSUB && self.variations_done) {
                 let line = self.note(&format!("the {} feature variations (alternate lookups chosen by axis location)", fea_tag(table)));
                 out.head.push(line);
             }
@@ -470,7 +520,10 @@ impl<'a> Writer<'a> {
                 .collect();
             self.lookup_names.insert(table, names);
             let every = options.exclude.is_empty() && options.only.is_empty();
-            let candidates: Vec<u16> = if every { (0..count).filter_map(|i| u16::try_from(i).ok()).collect() } else { roots };
+            let mut candidates: Vec<u16> = if every { (0..count).filter_map(|i| u16::try_from(i).ok()).collect() } else { roots };
+            if table == GSUB && !self.variation_lookups.is_empty() {
+                candidates.retain(|li| !self.variation_lookups.contains(li));
+            }
             let mut outs: HashMap<u16, LookupOut> = HashMap::new();
             let mut queue = candidates;
             while let Some(li) = queue.pop() {
@@ -1397,7 +1450,8 @@ impl<'a> Writer<'a> {
                 if class > 1 {
                     pieces.push(Piece::Text(", ".into()));
                 }
-                let glyphs = classes.glyphs(class);
+                let mut glyphs = classes.glyphs(class);
+                glyphs.retain(|g| !self.variation_glyphs.contains(g));
                 if !glyphs.is_empty() {
                     pieces.push(self.set_piece(glyphs, true));
                 }
@@ -1412,7 +1466,7 @@ impl<'a> Writer<'a> {
                 let point = point.map_err(|e| read_err("GDEF attachment list", e))?;
                 let ids = point.point_indices();
                 self.budget.charge(ids.len())?;
-                if ids.is_empty() {
+                if ids.is_empty() || self.variation_glyphs.contains(&glyph) {
                     continue;
                 }
                 let nums: Vec<String> = ids.iter().map(|i| i.get().to_string()).collect();
@@ -1424,6 +1478,9 @@ impl<'a> Writer<'a> {
             let cov = self.coverage(list.coverage(), "GDEF ligature caret list")?;
             for (glyph, lig) in cov.into_iter().zip(list.lig_glyphs().iter()) {
                 let lig = lig.map_err(|e| read_err("GDEF ligature caret list", e))?;
+                if self.variation_glyphs.contains(&glyph) {
+                    continue;
+                }
                 let mut by_pos = Vec::new();
                 let mut by_index = Vec::new();
                 for caret in lig.caret_values().iter() {
