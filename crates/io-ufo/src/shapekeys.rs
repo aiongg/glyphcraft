@@ -23,12 +23,16 @@
 //! layer, so that saving twice writes the same file (glyphsLib makes a random one); reading takes
 //! that identifier off again.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+
 use glyphcraft_model::{Alignment, Anchor, Family, Hoi, Node, NodeInfo, Rare, Shape, SmartValue, UserData};
-use glyphcraft_plist::{Dict, Num, Value};
+use glyphcraft_plist::{Dict, Num, Str, Value};
 
 use crate::glyphkeys::{Glif, Written, array, coordinate, dict, int, number, string};
 use crate::libkeys::sorted_keys;
 use crate::pathkeys::{self, PATH_ATTRIBUTES};
+use crate::shapedata::{Ids, Slot};
 
 pub(crate) const SHAPE_ORDER: &str = "com.schriftgestaltung.Glyphs.shapeOrder";
 const COMPONENT_INFO: &str = "com.schriftgestaltung.Glyphs.ComponentInfo";
@@ -46,7 +50,7 @@ pub(crate) fn is_background_key(k: &str) -> bool {
     k.starts_with(NODE_USER_DATA) || k == OBJECT_LIBS || k == PATH_ATTRIBUTES
 }
 
-fn alignment_number(a: Alignment) -> Option<i64> {
+pub(crate) fn alignment_number(a: Alignment) -> Option<i64> {
     match a {
         Alignment::Default => None,
         Alignment::Disabled => Some(-1),
@@ -55,7 +59,7 @@ fn alignment_number(a: Alignment) -> Option<i64> {
     }
 }
 
-fn alignment_of(n: Num) -> Option<Alignment> {
+pub(crate) fn alignment_of(n: Num) -> Option<Alignment> {
     match n {
         Num::Int(0) => Some(Alignment::Default),
         Num::Int(-1) => Some(Alignment::Disabled),
@@ -185,26 +189,60 @@ pub(crate) fn entries(c: &Glif<'_>, w: &mut Written) {
     if let Some(v) = pathkeys::entry(&l.shapes, c.font.source.glyphs_version.unwrap_or(3)) {
         w.put(PATH_ATTRIBUTES, v);
     }
-    // Anchor user data under the anchors' identifiers, with the object libs of other objects.
+    if let Some(v) = crate::shapedata::image_entry(l, c.format) {
+        w.put(crate::shapedata::IMAGE_SHAPES, v);
+    }
+    object_libs(c, w);
+}
+
+/// `public.objectLibs`: anchor user data and GlyphCraft's data of shapes
+/// ([`crate::shapedata`]) under the objects' identifiers, with the object libs the user data has.
+fn object_libs(c: &Glif<'_>, w: &mut Written) {
+    let l = c.layer;
     let own = l.info.user_data.get(OBJECT_LIBS);
-    if c.format >= 2 && l.anchors.iter().any(|a| !a.info.user_data.is_empty()) && own.is_none_or(|v| v.as_dict().is_some()) {
-        let mut libs = own.and_then(Value::as_dict).map(|d| Value::Dict(d.clone()).without_spellings()).unwrap_or(Value::Dict(Dict::new()));
-        if let Value::Dict(d) = &mut libs {
-            for (k, a) in l.anchors.iter().enumerate().filter(|(_, a)| !a.info.user_data.is_empty()) {
-                let id = match &a.info.identifier {
-                    Some(id) => id.clone(),
-                    None => {
-                        let id = derived_id(&c.glyph.name, k, &a.name);
-                        w.anchor_ids.push((k, id.clone()));
-                        id
-                    }
-                };
-                d.entries.retain(|(x, _)| x.as_str() != id);
-                d.insert(id.as_str(), sorted_keys(Value::Dict(a.info.user_data.0.clone()).without_spellings()));
-            }
+    // GLIF format 1 has no identifiers, and a value that is not a dictionary takes no entry.
+    if c.format < 2 || own.is_some_and(|v| v.as_dict().is_none()) {
+        return;
+    }
+    let mut libs = own.and_then(Value::as_dict).map(|d| Value::Dict(d.clone()).without_spellings()).unwrap_or(Value::Dict(Dict::new()));
+    let Value::Dict(d) = &mut libs else { return };
+    let mut any = false;
+    let mut ids = Ids::of(l, w.paths_first);
+    // A glyph may have an entry for each of a great many nodes, so the entries are found by index.
+    let mut at: HashMap<String, usize> = HashMap::with_capacity(d.entries.len());
+    for (i, (id, _)) in d.entries.iter().enumerate() {
+        at.entry(id.as_str().to_string()).or_insert(i);
+    }
+    for (k, a) in l.anchors.iter().enumerate().filter(|(_, a)| !a.info.user_data.is_empty()) {
+        let id = ids.id(a.info.identifier.as_ref(), Slot::Anchor(k), &c.glyph.name, k, &a.name);
+        if let Some(entry) = entry_of(d, &mut at, id) {
+            *entry = sorted_keys(Value::Dict(a.info.user_data.0.clone()).without_spellings());
+            any = true;
         }
+    }
+    for (id, key, v) in crate::shapedata::entries(c, &mut ids) {
+        if let Some(Value::Dict(entry)) = entry_of(d, &mut at, id) {
+            entry.entries.retain(|(x, _)| x.as_str() != key);
+            entry.insert(key, v);
+            any = true;
+        }
+    }
+    if any {
         w.put(OBJECT_LIBS, sorted_keys(libs));
     }
+    ids.note(w);
+}
+
+/// The entry `id` of the object libs `d`, whose places `at` holds; an empty dictionary when it is new.
+fn entry_of<'d>(d: &'d mut Dict, at: &mut HashMap<String, usize>, id: String) -> Option<&'d mut Value> {
+    let i = match at.entry(id) {
+        Entry::Occupied(e) => *e.get(),
+        Entry::Vacant(e) => {
+            d.entries.push((Str::new(e.key().as_str()), Value::Dict(Dict::new())));
+            *e.insert(d.entries.len() - 1)
+        }
+    };
+    d.entries.get_mut(i).map(|(_, v)| v)
 }
 
 // ── reading ────────────────────────────────────────────────────────────────────────────────────
@@ -448,22 +486,27 @@ fn node_user_data(shapes: &mut [Shape], key: &str, v: &Value) -> bool {
 /// is taken off.
 fn anchor_libs(glyph: &str, anchors: &mut [Anchor], v: &Value) -> Option<Dict> {
     let mut rest = v.as_dict()?.clone();
-    let mut any = false;
-    for (k, a) in anchors.iter_mut().enumerate() {
-        let Some(id) = a.info.identifier.clone() else { continue };
-        let Some(Value::Dict(data)) = rest.get(&id).cloned() else { continue };
-        if data.is_empty() || !a.info.user_data.is_empty() {
-            continue;
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    for (k, a) in anchors.iter().enumerate() {
+        if let Some(id) = &a.info.identifier {
+            by_id.entry(id.clone()).or_insert(k);
         }
-        a.info.user_data = UserData(data);
-        if id == derived_id(glyph, k, &a.name) {
+    }
+    let before = rest.entries.len();
+    rest.entries.retain(|(id, data)| {
+        let Some(k) = by_id.get(id.as_str()).copied() else { return true };
+        let (Some(a), Value::Dict(data)) = (anchors.get_mut(k), data) else { return true };
+        if data.is_empty() || !a.info.user_data.is_empty() {
+            return true;
+        }
+        a.info.user_data = UserData(data.clone());
+        if id.as_str() == derived_id(glyph, k, &a.name) {
             a.info.identifier = None;
         }
         a.info.tidy();
-        rest.entries.retain(|(x, _)| x.as_str() != id);
-        any = true;
-    }
-    any.then_some(rest)
+        false
+    });
+    (rest.entries.len() < before).then_some(rest)
 }
 
 /// Whether a layer's anchors have user data its GLIF cannot keep: in a UFO 2 (GLIF format 1) an

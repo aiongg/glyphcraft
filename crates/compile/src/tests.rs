@@ -2456,6 +2456,10 @@ fn every_other_spelling_compiles_as_the_catalogue_name_does() {
     let base = |tested: &str| {
         let mut f = sample();
         param(&mut f, "postscriptBlueValues", value("(-10, 0, 700, 710)"));
+        if tested == "isFixedPitch" {
+            // Outside a UFO the short name also sets the advances, which the long one leaves alone.
+            f.source.format = glyphcraft_model::SourceFormat::Ufo;
+        }
         if tested.starts_with("vheaVert") {
             for other in ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().filter(|n| **n != tested) {
                 param(&mut f, other, value("431"));
