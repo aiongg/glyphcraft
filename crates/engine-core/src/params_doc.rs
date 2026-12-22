@@ -425,10 +425,13 @@ fn result_key(piece: &str) -> Option<ResultKey> {
 }
 
 impl ParamKey {
-    /// `{name, optional, type, choices?, default?}`.
+    /// `{name, optional, type, alternative?, choices?, default?}`; `alternative` only when true.
     pub fn to_json(&self) -> Value {
         let mut out = json!({"name": self.name, "optional": self.optional, "type": self.ty});
         if let Some(map) = out.as_object_mut() {
+            if self.alternative {
+                map.insert("alternative".into(), json!(true));
+            }
             if !self.choices.is_empty() {
                 map.insert("choices".into(), json!(self.choices));
             }
@@ -468,7 +471,7 @@ impl ParamKey {
 }
 
 impl ParamsDoc {
-    /// `[{name, optional, type, choices?, default?}]`.
+    /// `[{name, optional, type, alternative?, choices?, default?}]`.
     pub fn param_keys_json(&self) -> Vec<Value> {
         self.params.iter().map(ParamKey::to_json).collect()
     }
@@ -480,13 +483,14 @@ impl ParamsDoc {
 
     /// A JSON Schema (draft 2020-12) for the parameter object: one property per key, the keys
     /// without `?` required, and further properties allowed (the docs list the keys a command
-    /// reads, not every spelling it tolerates).
+    /// reads, not every spelling it tolerates). Of alternatives (`glyph | glyphs`) none is
+    /// required: a call gives one, and the tool schemas of some clients allow no `anyOf` here.
     pub fn input_schema(&self) -> Value {
         let mut properties = Map::new();
         let mut required: Vec<&str> = Vec::new();
         for key in &self.params {
             properties.insert(key.name.clone(), key.schema());
-            if !key.optional && !required.contains(&key.name.as_str()) {
+            if !key.optional && !key.alternative && !required.contains(&key.name.as_str()) {
                 required.push(&key.name);
             }
         }
@@ -676,6 +680,9 @@ mod tests {
         assert_eq!(union["properties"]["propose"]["type"], json!(["boolean", "object"]));
         assert_eq!(union["properties"]["n"]["type"], json!(["null", "number"]));
         assert!(union["properties"]["w"].get("type").is_none());
+        let either = parse("{glyph: name | glyphs: [names], by: number}");
+        assert_eq!(either.input_schema()["required"], json!(["by"]), "a call gives glyph or glyphs");
+        assert_eq!(either.param_keys_json()[1], json!({"name": "glyphs", "optional": false, "type": "[names]", "alternative": true}));
     }
 
     #[test]
