@@ -2402,7 +2402,7 @@ milestone = "M3"
 summary = "Writes the stroke attributes of one or more paths, the action behind the Stroke palette fields; setting width to null removes the stroke. The reference exposes these only as palette controls."
 ref = "Edit View › Creating Strokes"
 status = "inferred"
-notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving."
+notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving. No `.glyphs` version has a key for the forced cap axis, and the loss report names it."
 guesses = [
   "The axis-aligned cap is stored as cap code 4; not confirmed against the reference's files.",
   "Between masters, a master without a stroke on a path counts as width 0 there and the instance's report names the glyph; settle by generating an instance from a stroked and an unstroked master in the reference app.",
@@ -2606,7 +2606,7 @@ ref = "Edit View › Masking"
 status = "handbook"
 notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. H2.path.3: `mode: intersect` writes value 2, version 4's intersecting mask, which keeps only what lies inside the mask; a document of an earlier format version also gets the native attribute `maskMode`, because those versions read value 2 as subtract. Clearing the mask removes both. Documented, not yet observed."
 guesses = [
-  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask (a known loss).",
+  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask; the loss report names it. Converting a version 4 document to an earlier version gives its intersecting masks the attribute.",
   "Only paths take the mask flag, though a mask cuts components below it too (03a question 23).",
 ]
 

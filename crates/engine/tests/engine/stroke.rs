@@ -436,3 +436,34 @@ fn set_reverse_paths_reverses_the_exported_path_only() {
     run(&mut s, "path.setReversePaths", json!({"glyph": "A", "shapes": [1], "reverse": false}));
     assert!(near(area(&outline(&s, "A")), plain));
 }
+
+#[test]
+fn saving_names_the_path_data_a_format_drops() {
+    let dir = temp_dir("path-losses");
+    let mut s = Session::with_document();
+    s.edit("version", |font| {
+        font.source.glyphs_version = Some(4);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(50.0, 0.0, 150.0, 100.0)}));
+    run(&mut s, "path.setStroke", json!({"glyph": "A", "shapes": [0], "width": 10, "capEnd": "axisAligned", "capAxis": "x"}));
+    run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mode": "intersect"}));
+    run(&mut s, "path.nameContour", json!({"glyph": "A", "path": 0, "name": "stem"}));
+    let mut saved = |name: &str, version: u32| {
+        run(&mut s, "file.saveAs", json!({"path": dir.join(name).to_str().unwrap(), "version": version}))["losses"].to_string()
+    };
+    // The generic count of another format's keys, which names nothing.
+    let unnamed = "keys read from that format";
+
+    let v4 = saved("four.glyphs", 4);
+    assert!(v4.contains("the forced axes of axis-aligned caps (1)") && v4.contains("contour names (1)"), "{v4}");
+    assert!(!v4.contains("intersecting masks") && !v4.contains(unnamed), "{v4}");
+    let v3 = saved("three.glyphs", 3);
+    assert!(v3.contains("intersecting masks, which read back as subtracting masks (1)"), "{v3}");
+    assert!(!v3.contains(unnamed), "{v3}");
+    let ufo = saved("paths.ufo", 3);
+    assert!(ufo.contains("the paths' contour names (1)"), "{ufo}");
+    assert!(!ufo.contains("axis-aligned") && !ufo.contains("intersecting") && !ufo.contains(unnamed), "{ufo}");
+}
