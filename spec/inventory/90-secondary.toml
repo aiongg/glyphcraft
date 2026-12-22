@@ -1004,10 +1004,11 @@ summary = "Creates and removes links between nodes and guides (power guides) and
 ref = "FontLab 7 manual › Power Guides; FontLab 8 What's new › Test & adjust › Power guides; Consistency & precision › Ghost hints, Hint linking"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual and release notes, not yet observed. GlyphCraft: a drag from a node to a guide runs `guide.makePowerGuide` with that node, a drag of a linked node into empty space `guide.unlinkPowerGuides` with that node, a double-click on a guide makes it a power guide or unlinks it. Shift+click runs `hint.ps.addHorizontalHint` with one node (a ghost hint) and Shift+drag between two nodes `hint.ps.addHorizontalHint` or `hint.ps.addVerticalHint` with both. Metric lines and alignment zones take no links (`guide.powerGuideScope`). The tool has a toolbar button with an icon drawn in code and no shortcut letter."
+notes = "Documented in the secondary reference's manual and release notes, not yet observed. GlyphCraft: a drag from a node to a guide runs `guide.makePowerGuide` with that node, a drag of a linked node into empty space `guide.unlinkPowerGuides` with that node, a double-click on a guide makes it a power guide or unlinks it. Metric lines and alignment zone edges take the same drag and double-click as guides. Shift+click runs `hint.ps.addHorizontalHint` with one node (a ghost hint) and Shift+drag between two nodes `hint.ps.addHorizontalHint` or `hint.ps.addVerticalHint` with both. The tool has a toolbar button with an icon drawn in code and no shortcut letter."
 guesses = [
   "A Shift+drag between two nodes adds a horizontal hint when the nodes are further apart vertically than horizontally, else a vertical one; watching the tool would settle it.",
   "Nothing changes while a node is dragged: a line runs from the node to the pointer and the link is made on release; the node itself does not move.",
+  "A guide under the pointer wins over a metric line or zone edge. The tool offers the master's own metric positions, also where a per-script parameter shows a glyph another line, and leaves out metrics with a glyph filter.",
 ]
 
 
@@ -1024,7 +1025,7 @@ summary = "Links the given nodes (or all nodes lying on the guide) to a guide, t
 ref = "FontLab 7 manual › Power Guides; FontLab 8 What's new › Test & adjust › Power guides"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft keeps the links in the guide's `.glyphs` user data (`com.glyphcraft.powerGuideLinks`): `[shape, node]` for a local guide, `[glyph, shape, node]` for a global one, whose links are to master layers' foregrounds. An edit that renumbers or reorders nodes keeps each link on its node, matched as hint references are; a link whose node or glyph is removed is dropped and listed under `hintUpkeep.removed` (a removed node's message counts its links). Renaming a glyph rewrites its name in global links. Moving is `guide.movePowerGuide`; the canvas marks a power guide with a rhombus at its knob and a dashed line from each linked node."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft keeps the links in the guide's `.glyphs` user data (`com.glyphcraft.powerGuideLinks`): `[shape, node]` for a local guide, `[glyph, shape, node]` for a global one, whose links are to master layers' foregrounds. An edit that renumbers or reorders nodes keeps each link on its node, matched as hint references are; a link whose node or glyph is removed is dropped and listed under `hintUpkeep.removed` (a removed node's message counts its links). Metric lines and the far edges of their zones are addressed as `{scope: \"metric\" | \"zone\", index}`, the index being the metric's; their links are in the master's user data (`com.glyphcraft.powerLineLinks`, `[metric, zone, glyph, shape, node]`) and follow their metric when the metric list changes. Renaming a glyph rewrites its name in global and line links. Moving is `guide.movePowerGuide`; the canvas marks a power guide with a rhombus at its knob and a dashed line from each linked node."
 guesses = [
   "Without `nodes`, every on-curve node of an unlocked path within 0.5 units of the guide is linked; off-curve nodes are not linked and move with the on-curve node before them, else after them.",
   "A locked guide's links follow their nodes too.",
@@ -1083,10 +1084,13 @@ summary = "Moves a guide's knob and reshapes the outlines its links hold: linked
 ref = "FontLab 7 manual › Power Guides (Scaling with Power guides)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
 guesses = [
   "Unlinked nodes beyond the outermost power guides stay where they are; the manual speaks only of nodes between power guides.",
   "Links to guides that are not parallel to the moved one play no part in the move, so nodes held by them move like unlinked nodes.",
+  "A linked metric line or zone edge holds its nodes and spaces the others as a horizontal power guide does, in guide moves too.",
+  "Setting a metric with `font.master.setMetric` moves no node; only `guide.movePowerGuide` does.",
+  "A metric line moves for one master, that of the given layer; alignment zones that belong to no metric take no links.",
 ]
 
 
@@ -1098,7 +1102,7 @@ summary = "A power guide may be a glyph guide, a font-level guide, a metric line
 ref = "FontLab 7 manual › Power Guides (Cautions; View › Show › Node Links)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, partly built. GlyphCraft: local (glyph) and global (font-level) guides take links; moving a global power guide reshapes every glyph it links in one undo step, and locked glyphs keep their outline and are named in the result. Links follow node edits, glyph renames and glyph removal. Metric lines and alignment zones take no links yet, so there is no setting limiting the kinds. Links are always drawn while guides show; a View switch for them is not built."
+notes = "Documented in the secondary reference's manual. GlyphCraft: local (glyph) guides, global (font-level) guides, metric lines and alignment zone edges take links; moving a global guide, line or zone reshapes every glyph it links in one undo step, and locked glyphs keep their outline and are named in the result. Links follow node edits, glyph renames and glyph removal. The `guides.powerGuideKinds` setting limits which kinds take new links. Links are always drawn while guides show; a View switch for them is not built."
 
 
 [[command]]
@@ -5894,4 +5898,21 @@ own = true
 notes = "Rows stack from y 0 downwards, each a line height tall at its size (one row per line, or per size in a waterfall); x runs from the row's visual left end at that size. Within `grip` points (default 6) of an edge grabs that margin; the left edge wins where both are near."
 guesses = [
   "A press grabs a margin within 6 points of the glyph's edge, about a node's size on screen.",
+]
+
+[[setting]]
+id = "guides.powerGuideKinds"
+label = "Power guide kinds"
+kind = "string"
+section = "Guides"
+values = "local, global, metric, zone"
+area = "guides-metrics"
+milestone = "M13"
+summary = "Which kinds of line may take power-guide links: glyph guides, font-level guides, metric lines and alignment zones."
+ref = "FontLab 7 manual › Power Guides (Cautions)"
+status = "docs"
+origin = "fontlab"
+notes = "A text listing the kinds, separated by commas; all four by default. It limits new links (`guide.makePowerGuide`, `guide.addPowerGuides`); links already made keep working."
+guesses = [
+  "All kinds take links by default, and the setting does not turn off links already made.",
 ]

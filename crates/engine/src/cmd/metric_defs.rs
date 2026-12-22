@@ -306,7 +306,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// Why `position` (and `zone`, when given) cannot be a value of a metric of category `kind`.
-fn misfit(kind: &str, position: f64, zone: Option<f64>) -> Option<String> {
+pub(super) fn misfit(kind: &str, position: f64, zone: Option<f64>) -> Option<String> {
     match kind {
         metric::ITALIC_ANGLE if !ITALIC_RANGE.contains(&position) => Some(format!("the italic angle must be from -89 to 89 degrees, got {position}")),
         metric::ITALIC_ANGLE if zone.is_some() => Some("the italic angle has no zone".into()),

@@ -140,6 +140,8 @@ pub enum RemapMode {
 /// node structure.
 pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renumbered) -> Result<(Font, RemapReport), HintingError> {
     let mut report = RemapReport::default();
+    // Before the glyphs are compared: removing or reordering metrics changes no glyph.
+    crate::remap_guides::renumber_line_links(old, &mut new);
     let (now, before) = (new.glyphs.as_arcs(), old.glyphs.as_arcs());
     if std::ptr::eq(now, before) {
         return Ok((new, report));
