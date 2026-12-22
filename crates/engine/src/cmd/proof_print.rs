@@ -2,7 +2,8 @@
 //!
 //! The Print dialog's choices (paper, orientation, one of four page layouts, which glyphs, a point
 //! size, a master or an instance) become the `font.proof` request that draws those pages from the
-//! active document. [`translate`] makes that request; `font.proof` runs it.
+//! active document. [`translate`] makes that request; `font.proof` runs it and passes on what
+//! the pages leave out.
 
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
@@ -12,6 +13,8 @@ use crate::params::Params;
 
 /// Longest text the preset takes, in bytes.
 const MAX_TEXT: usize = 16 << 10;
+/// Most glyphs a warning names.
+const MAX_NAMED: usize = 5;
 /// Most glyphs one job names.
 const MAX_GLYPHS: usize = 65_535;
 /// The point sizes of the sample text.
@@ -76,8 +79,9 @@ fn paper_points(name: &str) -> Option<[f64; 2]> {
     }
 }
 
-/// The `font.proof` request the print preset `p` stands for, for `font`'s document.
-pub(super) fn translate(font: &Font, raw: &Value) -> Result<Value> {
+/// The `font.proof` request the print preset `raw` stands for, for `font`'s document, and a
+/// warning for each reason why named glyphs are not on its pages.
+pub(super) fn translate(font: &Font, raw: &Value) -> Result<(Value, Vec<String>)> {
     let p = Params::new("font.proof", raw)?;
     if p.str("preset")? != "print" {
         return Err(p.bad("`preset` must be \"print\""));
@@ -150,8 +154,15 @@ pub(super) fn translate(font: &Font, raw: &Value) -> Result<Value> {
     if !glyphs.is_empty() && layout != "glyphWaterfall" {
         out.insert("glyphs".into(), json!(glyphs));
     }
+    let mut warnings = Vec::new();
     if has_text {
-        let shown = if text.trim().is_empty() && layout == "glyphWaterfall" { characters(font, &glyphs) } else { text.to_string() };
+        let shown = if text.trim().is_empty() && layout == "glyphWaterfall" {
+            let (shown, left_out) = characters(font, &glyphs);
+            warnings = left_out;
+            shown
+        } else {
+            text.to_string()
+        };
         // Without a text the waterfall would show every character of the font.
         if layout == "glyphWaterfall" && !glyphs.is_empty() && shown.trim().is_empty() {
             return Err(p.bad("none of the named glyphs has a character to show in the waterfall: give `text`"));
@@ -165,21 +176,32 @@ pub(super) fn translate(font: &Font, raw: &Value) -> Result<Value> {
         "sampleText" => _ = out.insert("size".into(), json!(point_size)),
         _ => {}
     }
-    Ok(Value::Object(out))
+    Ok((Value::Object(out), warnings))
 }
 
-/// The characters of the named glyphs, as many as the text takes.
-fn characters(font: &Font, glyphs: &[String]) -> String {
+/// The characters of the named glyphs, as many as the text takes, and a warning for each reason
+/// why some of the glyphs are not among them.
+fn characters(font: &Font, glyphs: &[String]) -> (String, Vec<String>) {
     let mut text = String::new();
+    let (mut without, mut past) = (Vec::new(), Vec::new());
     for name in glyphs {
         let encoded = font.glyph(name).and_then(|g| g.unicodes.first().copied()).and_then(char::from_u32).filter(|c| !c.is_control());
-        if let Some(c) = encoded
-            && text.len().saturating_add(c.len_utf8()) <= MAX_TEXT
-        {
-            text.push(c);
+        match encoded {
+            None => without.push(name.as_str()),
+            // The text ends at the first character that does not fit, so it holds the first glyphs.
+            Some(c) if !past.is_empty() || text.len().saturating_add(c.len_utf8()) > MAX_TEXT => past.push(name.as_str()),
+            Some(c) => text.push(c),
         }
     }
-    text
+    let mut warnings = Vec::new();
+    for (left_out, why) in [(without, "no character to show it by".to_string()), (past, format!("no room in the text of at most {MAX_TEXT} bytes"))] {
+        if !left_out.is_empty() {
+            let named = left_out.iter().take(MAX_NAMED).copied().collect::<Vec<_>>().join(", ");
+            let more = if left_out.len() > MAX_NAMED { ", …" } else { "" };
+            warnings.push(format!("glyphs left out of the waterfall: {} ({named}{more}), {why}", left_out.len()));
+        }
+    }
+    (text, warnings)
 }
 
 #[cfg(test)]
@@ -197,7 +219,32 @@ mod tests {
     }
 
     fn request(p: Value) -> Result<Value> {
-        translate(&font(), &p)
+        translate(&font(), &p).map(|(request, _)| request)
+    }
+
+    #[test]
+    fn a_waterfall_says_which_glyphs_it_leaves_out() {
+        let mut font = font();
+        font.add_glyph("a.alt", Vec::new(), 600.0).unwrap();
+        // Three bytes each: the text takes 5,461 of them, with one byte left.
+        let wide: Vec<String> = (0..6_000).map(|i| format!("wide{i}")).collect();
+        for (i, name) in wide.iter().enumerate() {
+            font.add_glyph(name, vec![0x4E00 + i as u32], 600.0).unwrap();
+        }
+        let ask = |glyphs: Vec<&str>| translate(&font, &json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": glyphs})).unwrap();
+        assert_eq!(ask(vec!["A", "B"]).1, Vec::<String>::new());
+
+        let (request, warnings) = ask(vec!["A", "a.alt", "B"]);
+        assert_eq!(request["text"], "AB");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("1 (a.alt)") && warnings[0].contains("no character"), "{warnings:?}");
+
+        // `B` would fit after the last wide character, but the glyphs before it do not.
+        let all: Vec<&str> = wide.iter().map(String::as_str).chain(["B"]).collect();
+        let (request, warnings) = ask(all);
+        assert_eq!(request["text"].as_str().map(|t| t.chars().count()), Some(5_461));
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("540 (wide5461, wide5462, ") && warnings[0].contains("16384 bytes"), "{warnings:?}");
     }
 
     #[test]
