@@ -654,6 +654,37 @@ status = "inferred"
 own = true
 
 [[command]]
+id = "fields.parseNumber"
+label = "Parse Number Field Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Query, our addition for other front ends: reads text typed into a number field (a number or an arithmetic expression with + - * / and parentheses) and returns the value, or why it is not a number, and the text a field shows for it."
+ref = "Spacing & Kerning › Spacing › Metrics Keys"
+status = "inferred"
+own = true
+guesses = [
+  "Expressions are capped at 256 bytes and 32 nesting levels, and a division by zero is an error, not infinity; the reference app's limits are unknown.",
+]
+
+[[command]]
+id = "metrics.commitValue"
+label = "Metrics Field Commit Value"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string, glyph: name, layer?: id, field: "left"|"right"|"width"|"top"|"bottom"|"vertWidth"|"vertOrigin"}'
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Query, our addition for other front ends: the value parameter that committing text in a metric's key-or-number field sets (a number, a key, the current number for an emptied keyed field, or =+0 for an emptied derived one)."
+ref = "Spacing & Kerning › Spacing › Metrics Keys"
+status = "inferred"
+own = true
+
+[[command]]
 id = "spacing.listOutOfSyncMetrics"
 label = "List Out-of-Sync Metrics"
 menu = []
