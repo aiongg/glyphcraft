@@ -41,6 +41,7 @@ use glyphcraft_features::optical::BoundsTarget;
 use glyphcraft_features::{
     EntryDiagnostic, EntryKind, FEATURE_WRITERS_KEY, KernRequest, MasterValues, SourceMap, Target, append_tags, unknown_writers,
 };
+use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Features, Font, Resolved, ResolvedGlyph, is_ufo_family, param_flag};
 use glyphcraft_spacing::kerning::{Direction, KernIndex};
@@ -239,7 +240,21 @@ fn describe(entries: &Features, d: &EntryDiagnostic) -> String {
 pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<String>) -> Result<LayoutTables, CompileError> {
     let resolved = input.resolved;
     let names: Vec<String> = input.order.iter().map(|g| g.name.clone()).collect();
-    let glyph_order = GlyphOrder::new(names.clone()).map_err(|d| CompileError::Features(vec![EntryDiagnostic { place: None, diagnostic: d }]))?;
+    let mut glyph_order = GlyphOrder::new(names.clone()).map_err(|d| CompileError::Features(vec![EntryDiagnostic { place: None, diagnostic: d }]))?;
+    // The code may name a glyph by its production name, and by its CID in a CID-keyed font.
+    glyph_order = glyph_order.with_production_names(input.order.iter().filter_map(|g| g.production_name.as_deref().map(|p| (g.name.as_str(), p))));
+    match input.font.map(CidFont::read) {
+        Some(Ok(Some(cid))) => {
+            let cids = cid.cid_map();
+            let sources = input.edits.source_names();
+            glyph_order = glyph_order.with_cids(names.iter().filter_map(|n| {
+                let source = sources.get(n.as_str()).copied().unwrap_or(n.as_str());
+                cids.get(source).map(|&c| (n.as_str(), c))
+            }));
+        }
+        Some(Err(e)) => warnings.push(format!("the feature code cannot name glyphs by CID: the CID-keyed data cannot be read: {e}")),
+        _ => {}
+    }
 
     // Steps 1 and 2: the assembled code, when the source has any.
     let mut entries = Features::default();

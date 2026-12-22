@@ -164,12 +164,12 @@ impl Loader<'_> {
 
 /// The first of the candidate paths for `raw`, included from `from`, that `exists`; `None`
 /// when the path is refused or names no file.
-fn resolve(root_dir: &str, from: &str, raw: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn resolve(root_dir: &str, from: &str, raw: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
     let candidates = [normalize(root_dir, raw), normalize(parent(from), raw)];
     candidates.into_iter().flatten().find(|p| exists(p))
 }
 
-fn parent(path: &str) -> &str {
+pub(crate) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -200,7 +200,7 @@ pub(crate) fn normalize(dir: &str, raw: &str) -> Option<String> {
 /// precedes it: fea-rs's error recovery follows `-include(…)`, `1include(…)` and the like, and
 /// every statement it follows must be counted here. Statements inside anonymous blocks or
 /// identifiers are found too, which only makes the checks stricter.
-fn include_statements(text: &str) -> Vec<(&str, std::ops::Range<usize>)> {
+pub(crate) fn include_statements(text: &str) -> Vec<(&str, std::ops::Range<usize>)> {
     let bytes = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
