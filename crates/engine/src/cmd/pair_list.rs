@@ -10,11 +10,19 @@
 //! characters `\n` inside a row break it into lines, which the shell shows one at a time. Blank
 //! lines and lines starting with `#` or `%%` are skipped. Text must be UTF-8; a byte-order mark
 //! is skipped.
+//!
+//! In a pair row, a side may also be a Unicode glyph specifier: a character with a glyph name's
+//! suffixes (`ä.alt` is `adieresis.alt`), or characters and names joined by `_` for a ligature.
+//! `\uXXXX` (four hex digits) is a character.
+//!
+//! Two header lines change how the rows after them are read. After `#KPL:P` a row's two words are
+//! such sides. After `#KPL:W` a row is one text, in which the first space marks the kerned pair
+//! and is not drawn: characters, `/name` glyphs (a space ends the name) and `\uXXXX`.
 
 use std::collections::HashMap;
 use std::io::Read;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, MAX_NAME_LEN};
 use glyphcraft_spacing::kerning::Side;
 use serde_json::{Value, json};
 
@@ -42,17 +50,30 @@ W a\nW o\nY a\nY o\nr a\nv a\ny o\nf f\nL quoteright\nquoteleft A\n";
 pub const BUILTIN_PHRASES: &str = "\
 nnonnonon\nHHOHHOHOH\nnnannbnncnndnnennfnngnn\nHHAHHBHHCHHDHHEHHFHHGHH\nminimum\nHamburgefonstiv\nHAMBURGEFONSTIV\n";
 
+/// How a row's words are read, set by the header line above it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowForm {
+    /// No header: a pair's two sides, or a phrase of glyph names and words.
+    #[default]
+    Plain,
+    /// After `#KPL:P`: a pair's two sides.
+    Pairs,
+    /// After `#KPL:W`: a text whose first space marks the kerned pair.
+    Words,
+}
+
 /// One row of a pair list: its line in the file (from 1) and its words, line by line.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PairListRow {
     pub line: usize,
     pub lines: Vec<Vec<String>>,
+    pub form: RowForm,
 }
 
 impl PairListRow {
     /// Whether the row is written as two words on one line, the form of a pair.
     pub fn is_pair(&self) -> bool {
-        matches!(self.lines.as_slice(), [only] if only.len() == 2)
+        self.form != RowForm::Words && matches!(self.lines.as_slice(), [only] if only.len() == 2)
     }
 
     /// The row as it reads in a list: its lines joined by ` \n `.
@@ -85,19 +106,26 @@ pub fn parse_pair_list(bytes: &[u8]) -> Result<Vec<PairListRow>, String> {
     })?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut rows = Vec::new();
-    for (i, raw) in text.split('\n').enumerate() {
+    let mut form = RowForm::Plain;
+    // The final line break ends the last line; it does not start one more.
+    for (i, raw) in text.strip_suffix('\n').unwrap_or(text).split('\n').enumerate() {
         let number = i + 1;
         if number > MAX_PAIR_LIST_LINES {
             return Err(format!("the pair list has more than {MAX_PAIR_LIST_LINES} lines"));
         }
         let raw = raw.strip_suffix('\r').unwrap_or(raw).trim();
+        if let Some(header) = header_form(raw) {
+            form = header;
+            continue;
+        }
         if raw.is_empty() || raw.starts_with('#') || raw.starts_with("%%") {
             continue;
         }
         let mut lines = Vec::new();
         let mut words = 0usize;
         for part in raw.split("\\n") {
-            let line: Vec<String> = part.split_whitespace().map(str::to_string).collect();
+            // A `#KPL:W` word is decoded when it is read: there `\u002F` is a slash, not the start of a name.
+            let line: Vec<String> = part.split_whitespace().map(|w| if form == RowForm::Words { w.to_string() } else { decode_escapes(w) }).collect();
             if line.is_empty() {
                 continue;
             }
@@ -111,13 +139,44 @@ pub fn parse_pair_list(bytes: &[u8]) -> Result<Vec<PairListRow>, String> {
             }
         }
         if !lines.is_empty() {
-            rows.push(PairListRow { line: number, lines });
+            rows.push(PairListRow { line: number, lines, form });
         }
     }
     if rows.is_empty() {
         return Err("the pair list has no rows (every line is blank or a comment)".into());
     }
     Ok(rows)
+}
+
+/// The form a `#KPL:P` or `#KPL:W` header line sets.
+fn header_form(line: &str) -> Option<RowForm> {
+    let mut rest = line.strip_prefix("#KPL:")?.chars();
+    let form = match rest.next()? {
+        'P' => RowForm::Pairs,
+        'W' => RowForm::Words,
+        _ => return None,
+    };
+    matches!(rest.next(), None | Some(':')).then_some(form)
+}
+
+/// The character a `\uXXXX` escape at the start of `text` stands for, and what follows it.
+fn escape(text: &str) -> Option<(char, &str)> {
+    let rest = text.strip_prefix("\\u")?;
+    let hex = rest.get(..4).filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let c = char::from_u32(u32::from_str_radix(hex, 16).ok()?)?;
+    Some((c, rest.get(4..)?))
+}
+
+/// `word` with its `\uXXXX` escapes replaced; anything else stays as written.
+fn decode_escapes(word: &str) -> String {
+    let mut out = String::with_capacity(word.len());
+    let mut rest = word;
+    while let Some(c) = rest.chars().next() {
+        let (c, after) = escape(rest).unwrap_or_else(|| (c, rest.get(c.len_utf8()..).unwrap_or("")));
+        out.push(c);
+        rest = after;
+    }
+    out
 }
 
 /// The built-in list: pairs, or phrases.
@@ -152,19 +211,114 @@ pub fn glyphs_for_text(map: &HashMap<u32, &str>, text: &str) -> Result<Vec<Strin
         .collect()
 }
 
-/// A pair row's word as a kerning side: `@group` as written, a glyph name the font has, or a
-/// single character a glyph encodes.
+/// The glyph a specifier stands for: a glyph name, a character the font encodes, or either of
+/// them with name suffixes or joined by `_` (`ä.alt`, `f_ä`).
+fn specified_glyph(font: &Font, map: &HashMap<u32, &str>, word: &str) -> Option<String> {
+    if word.len() > MAX_NAME_LEN {
+        return None;
+    }
+    if font.glyph(word).is_some() {
+        return Some(word.to_string());
+    }
+    let encoded = |part: &str| {
+        let mut chars = part.chars();
+        match (chars.next(), chars.next()) {
+            (Some(c), None) => map.get(&u32::from(c)).copied(),
+            _ => None,
+        }
+    };
+    if let Some(name) = encoded(word) {
+        return Some(name.to_string());
+    }
+    let (stem, suffix) = word.find('.').and_then(|at| Some((word.get(..at)?, word.get(at..)?))).unwrap_or((word, ""));
+    let parts: Vec<&str> = stem.split('_').map(|part| encoded(part).unwrap_or(part)).collect();
+    let name = format!("{}{suffix}", parts.join("_"));
+    font.glyph(&name).map(|_| name)
+}
+
+fn no_glyph(word: &str) -> String {
+    format!("the font has no glyph `{}`", word.chars().take(40).collect::<String>())
+}
+
+/// A pair row's word as a kerning side: `@group` as written, else the glyph it specifies.
 pub fn side_for_word(font: &Font, map: &HashMap<u32, &str>, word: &str) -> Result<String, String> {
-    if word.starts_with('@') || font.glyph(word).is_some() {
-        return Ok(word.to_string());
+    if word.starts_with('@') {
+        return Side::parse(word).map(|s| s.command()).map_err(|e| format!("`{}`: {e}", word.chars().take(40).collect::<String>()));
     }
-    let mut chars = word.chars();
-    if let (Some(c), None) = (chars.next(), chars.next())
-        && let Some(name) = map.get(&u32::from(c))
-    {
-        return Ok((*name).to_string());
+    specified_glyph(font, map, word).ok_or_else(|| no_glyph(word))
+}
+
+/// Appends the glyphs of one `#KPL:W` word; whether it ends in a `/name`.
+fn push_glyphtext(font: &Font, map: &HashMap<u32, &str>, word: &str, out: &mut Vec<String>) -> Result<bool, String> {
+    let mut rest = word;
+    let mut named = false;
+    while let Some(first) = rest.chars().next() {
+        let after = rest.get(first.len_utf8()..).unwrap_or("");
+        let name_end = after.find('/').unwrap_or(after.len());
+        let name = after.get(..name_end).unwrap_or("");
+        named = first == '/' && !name.is_empty();
+        if named {
+            let name = decode_escapes(name);
+            out.push(specified_glyph(font, map, &name).ok_or_else(|| no_glyph(&name))?);
+            rest = after.get(name_end..).unwrap_or("");
+        } else {
+            // `//` is a slash.
+            let (c, next) = match escape(rest) {
+                Some(found) => found,
+                None if first == '/' => (first, after.strip_prefix('/').unwrap_or(after)),
+                None => (first, after),
+            };
+            out.extend(glyphs_for_text(map, c.encode_utf8(&mut [0; 4]))?);
+            rest = next;
+        }
+        if out.len() > MAX_LINE_GLYPHS {
+            return Err(format!("a line shows at most {MAX_LINE_GLYPHS} glyphs"));
+        }
     }
-    Err(format!("the font has no glyph `{}`", word.chars().take(40).collect::<String>()))
+    Ok(named)
+}
+
+/// The glyphs of one `#KPL:W` line, and where its kerned pair is: between the glyphs at `mark - 1`
+/// and `mark`. The first space is the mark; a later one is the space glyph, unless it ends a `/name`.
+fn marked_glyphs(font: &Font, map: &HashMap<u32, &str>, words: &[String]) -> Result<(Vec<String>, Option<usize>), String> {
+    let mut out = Vec::new();
+    let mut mark = None;
+    let mut named = false;
+    for (i, word) in words.iter().enumerate() {
+        if i == 1 {
+            mark = Some(out.len());
+        } else if i > 1 && !named {
+            out.extend(glyphs_for_text(map, " ")?);
+        }
+        named = push_glyphtext(font, map, word, &mut out)?;
+    }
+    Ok((out, mark))
+}
+
+/// The glyphs a row's line shows and, for a `#KPL:W` line, the mark of its kerned pair.
+pub fn line_glyphs(font: &Font, map: &HashMap<u32, &str>, row: &PairListRow, line: usize) -> Result<(Vec<String>, Option<usize>), String> {
+    let words = row.lines.get(line).ok_or("the row has no such line")?;
+    match row.form {
+        RowForm::Words => marked_glyphs(font, map, words),
+        _ => phrase_glyphs(font, map, words).map(|glyphs| (glyphs, None)),
+    }
+}
+
+/// The pair a row kerns, as command sides: a pair row's two words, or the two glyphs at the mark of
+/// a `#KPL:W` row's first marked line. `None` for a row without a pair.
+pub fn row_pair(font: &Font, map: &HashMap<u32, &str>, row: &PairListRow) -> Option<Result<(String, String), String>> {
+    if row.form == RowForm::Words {
+        let words = row.lines.iter().find(|l| l.len() > 1)?;
+        return Some(marked_glyphs(font, map, words).and_then(|(glyphs, mark)| {
+            let at = mark.ok_or("the row marks no pair")?;
+            match (at.checked_sub(1).and_then(|i| glyphs.get(i)), glyphs.get(at)) {
+                (Some(l), Some(r)) => Ok((l.clone(), r.clone())),
+                _ => Err("the row marks no pair".into()),
+            }
+        }));
+    }
+    let [left, right] = row.lines.first().map(Vec::as_slice).filter(|_| row.is_pair())? else { return None };
+    Some(side_for_word(font, map, left).and_then(|l| side_for_word(font, map, right).map(|r| (l, r))))
 }
 
 /// The glyphs of one phrase line: a word that names a glyph is that glyph, any other word its
@@ -193,19 +347,15 @@ pub fn phrase_glyphs<S: AsRef<str>>(font: &Font, map: &HashMap<u32, &str>, words
     Ok(out)
 }
 
-/// The pairs of the pair rows among `rows`, each side resolved with [`side_for_word`]; rows that
-/// are phrases are left out. `wanted` picks rows by index (every row when empty).
+/// The pairs of the rows among `rows` that have one ([`row_pair`]); the others are left out. `wanted` picks rows by index (every row when empty).
 pub fn row_pairs(font: &Font, rows: &[PairListRow], wanted: &[usize]) -> Result<Vec<(String, String)>, String> {
     let map = char_map(font);
     let all: Vec<usize> = (0..rows.len()).collect();
     let picked = if wanted.is_empty() { all.as_slice() } else { wanted };
     let mut out = Vec::new();
     for &i in picked {
-        let Some(row) = rows.get(i).filter(|r| r.is_pair()) else { continue };
-        let Some([left, right]) = row.lines.first().map(Vec::as_slice) else { continue };
-        let l = side_for_word(font, &map, left).map_err(|e| format!("row {i}: {e}"))?;
-        let r = side_for_word(font, &map, right).map_err(|e| format!("row {i}: {e}"))?;
-        out.push((l, r));
+        let Some(found) = rows.get(i).and_then(|r| row_pair(font, &map, r)) else { continue };
+        out.push(found.map_err(|e| format!("row {i}: {e}"))?);
     }
     if out.is_empty() {
         return Err("none of the rows is a pair".into());
@@ -225,7 +375,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Step Through Pair List",
             [],
             None,
-            "{list?: \"pairs\"|\"phrases\"|\"window\" (default pairs), text?: pair-list text (pairs and phrases; default the built-in list), rows?: [{left, right}] (window: the rows the Kerning window lists), current?: {row, line?} (where the list stands; none: before the first row), direction?: \"next\"|\"previous\" (default next), index?: row (go to this row's first line instead of stepping)} where a step through a pair list or the Kerning window's rows lands and what it shows. A pair-list step goes through each row's lines before the next row; next on the last line and previous on the first stay where they are. A pair row shows its two sides (a glyph name, an @group, or a single character a glyph encodes); a phrase line shows its glyphs as text.glyphsForString reads them. The Kerning window steps row by row and stops at either end → {list, row, line, lines, sourceLine: number|null, label, show: {kind: \"pair\", left, right} | {kind: \"phrase\", glyphs: [names]}}",
+            "{list?: \"pairs\"|\"phrases\"|\"window\" (default pairs), text?: pair-list text (pairs and phrases; default the built-in list), rows?: [{left, right}] (window: the rows the Kerning window lists), current?: {row, line?} (where the list stands; none: before the first row), direction?: \"next\"|\"previous\" (default next), index?: row (go to this row's first line instead of stepping)} where a step through a pair list or the Kerning window's rows lands and what it shows. A pair-list step goes through each row's lines before the next row; next on the last line and previous on the first stay where they are. A pair row shows its two sides (a glyph name, an @group, a single character a glyph encodes, or such a character with name suffixes or _ for a ligature); a phrase line shows its glyphs as text.glyphsForString reads them. In the text, \\uXXXX is a character; rows after a #KPL:P line are pairs, and rows after a #KPL:W line are texts whose first space marks the kerned pair, shown as a phrase with `mark`: the pair is the glyphs at mark-1 and mark. The Kerning window steps row by row and stops at either end → {list, row, line, lines, sourceLine: number|null, label, show: {kind: \"pair\", left, right} | {kind: \"phrase\", glyphs: [names], mark?: number}}",
             has_doc,
             step_list
         ),
@@ -265,11 +415,15 @@ fn show_row(font: &Font, row: &PairListRow, line: usize) -> Result<Value, String
         let (left, right) = (side_for_word(font, &map, left)?, side_for_word(font, &map, right)?);
         return Ok(json!({"kind": "pair", "left": left, "right": right}));
     }
-    let glyphs = phrase_glyphs(font, &map, words.as_slice())?;
+    let (glyphs, mark) = line_glyphs(font, &map, row, line)?;
     if glyphs.is_empty() {
         return Err("the line shows no glyph".into());
     }
-    Ok(json!({"kind": "phrase", "glyphs": glyphs}))
+    let mut out = json!({"kind": "phrase", "glyphs": glyphs});
+    if let (Some(mark), Some(map)) = (mark, out.as_object_mut()) {
+        map.insert("mark".into(), json!(mark));
+    }
+    Ok(out)
 }
 
 fn step_list(s: &mut Session, v: &Value) -> crate::Result<Value> {
