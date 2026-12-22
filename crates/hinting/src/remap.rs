@@ -8,6 +8,7 @@
 //!
 //! | Step | Finds the node when |
 //! |---|---|
+//! | 0 | the edit only added paths: every path of the layer is still there with the same nodes, in the same order, and the node keeps its index in it |
 //! | 1 | the node at the same (path, node) index has the same place and class (on or off curve) |
 //! | 2 | its path was permuted: every path of the layer reappears with the same node places and classes (paths reordered, reversed or given a new start node), or its own path at the same index does: the node of its class at its place |
 //! | 3 | its path at the same index has the same number of nodes, of the same classes, in the same order: the node moved, and keeps its index |
@@ -238,7 +239,8 @@ pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNo
     if old_slots == new_slots && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
         return BTreeMap::new();
     }
-    let mut m = Matcher { old: old_paths, new: new_paths, known: None, grid: None, created: None, keys: None, path_match: HashMap::new() };
+    let kept = kept_paths(&old_paths, &new_paths);
+    let mut m = Matcher { old: old_paths, new: new_paths, known: None, kept, grid: None, created: None, keys: None, path_match: HashMap::new() };
     wanted
         .iter()
         .filter_map(|&(shape, node)| {
@@ -372,7 +374,8 @@ fn remap_hints(
     if refs.is_empty() {
         return None;
     }
-    let mut m = Matcher { old: old_paths, new: new_paths, known, grid: None, created: None, keys: None, path_match: HashMap::new() };
+    let kept = kept_paths(&old_paths, &new_paths);
+    let mut m = Matcher { old: old_paths, new: new_paths, known, kept, grid: None, created: None, keys: None, path_match: HashMap::new() };
     // `None`: the node is gone. References that dangled before the edit are not in the map.
     let map: BTreeMap<NodeRef, Option<NodeRef>> = refs.iter().filter_map(|r| m.locate(*r).map(|found| (*r, found))).collect();
     let overlap = mode == RemapMode::OverlapRemoval;
@@ -639,6 +642,16 @@ fn same_nodes(a: &Path, b: &Path) -> bool {
     std::ptr::eq(a, b) || (a.nodes.len() == b.nodes.len() && a.nodes.iter().zip(&b.nodes).all(|(m, n)| m.kind == n.kind && same_place(m, n)))
 }
 
+/// The new index of each path of `old` where `new` has more paths, those of `old` with the same nodes
+/// and in the same order among them.
+fn kept_paths(old: &[&Path], new: &[&Path]) -> Option<Vec<usize>> {
+    if new.len() <= old.len() {
+        return None;
+    }
+    let mut rest = new.iter().enumerate();
+    old.iter().map(|path| rest.find(|(_, now)| same_nodes(path, now)).map(|(i, _)| i)).collect()
+}
+
 /// The grid cell of a place; coordinates are finite and bounded by the model's check, and the
 /// casts saturate in any case.
 fn cell(x: f64, y: f64) -> (i64, i64) {
@@ -678,8 +691,10 @@ impl Place {
 struct Matcher<'a> {
     old: Vec<&'a Path>,
     new: Vec<&'a Path>,
-    /// The new index of each old path, when the command gives it: it replaces steps 1 to 5.
+    /// The new index of each old path, when the command gives it: it replaces the steps.
     known: Option<&'a [Option<usize>]>,
+    /// The new index of each old path, when paths were only added (step 0).
+    kept: Option<Vec<usize>>,
     /// The new layer's nodes by grid cell, built on first use.
     grid: Option<HashMap<(i64, i64), Vec<NodeRef>>>,
     /// On-curve nodes of the new layer at places no old node had, built on first use.
@@ -753,6 +768,9 @@ impl Matcher<'_> {
         let o = self.old_node(r).map(Place::of)?;
         if let Some(paths) = self.known {
             return Some(paths.get(r.path).copied().flatten().map(|path| NodeRef::new(path, r.node)).filter(|n| self.new_node(*n).is_some()));
+        }
+        if let Some(path) = self.kept.as_ref().and_then(|paths| paths.get(r.path)) {
+            return Some(Some(NodeRef::new(*path, r.node)));
         }
         if self.new_node(r).is_some_and(|n| on_curve(n) == o.on && (n.x - o.x).abs() <= SAME && (n.y - o.y).abs() <= SAME) {
             return Some(Some(r));

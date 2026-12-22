@@ -935,7 +935,7 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> Result<SmartChoice> {
     if !outlines {
         return Ok(choice);
     }
-    let (drawn, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
+    let (drawn, done, removed) = drawn_outlines(font)?;
     let loss = |entries: usize, what: String| json!({ "family": "glyphs", "entries": entries, "what": what });
     let listed = |items: &[String], what: &str| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items });
     let kinds = [("corner", "corner components"), ("cap", "cap components"), ("segment", "segment components"), ("brush", "brushes")];
@@ -962,17 +962,37 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> Result<SmartChoice> {
     if !done.attachments.failed.is_empty() {
         choice.dropped.push(listed(&done.attachments.failed, "corners, caps, segments or brushes not fitted into the outlines"));
     }
-    if let std::borrow::Cow::Owned(f) = drawn {
-        let (f, removed) = keep_references(font, f)?;
-        if !removed.is_empty() {
-            choice.dropped.push(listed(&removed, "hints and guide links whose nodes are not in the outlines"));
-        }
-        choice.drawn = Some(f);
+    if !removed.is_empty() {
+        choice.dropped.push(listed(&removed, "hints and guide links whose nodes are not in the outlines"));
     }
+    choice.drawn = drawn;
     Ok(choice)
 }
 
-/// `drawn`, made from `font` by fitting attachments and drawing components, with the references to
+/// `font` as [`glyphcraft_model::smart_stuff::draw_smart_stuff`] draws it (`None` when it has nothing
+/// to draw), its references kept on their nodes ([`keep_references`]), what drawing did, and the
+/// references that had to go. They are followed after each of the two stages: the first changes the
+/// nodes of paths and the second puts paths between them, which together would hide where a path went.
+fn drawn_outlines(font: &Font) -> Result<(Option<Font>, glyphcraft_model::smart_stuff::SmartStuff, Vec<String>)> {
+    use std::borrow::Cow;
+
+    use glyphcraft_model::smart_stuff::{SmartStuff, draw_components, fit_attachments};
+    let mut removed = Vec::new();
+    let mut keep = |from: &Font, drawn: Cow<'_, Font>| -> Result<Option<Font>> {
+        let Cow::Owned(drawn) = drawn else { return Ok(None) };
+        let (drawn, gone) = keep_references(from, drawn)?;
+        removed.extend(gone);
+        Ok(Some(drawn))
+    };
+    let (fitted, attachments) = fit_attachments(font);
+    let fitted = keep(font, fitted)?;
+    let from = fitted.as_ref().unwrap_or(font);
+    let (drawn, smart, pinned) = draw_components(from);
+    let drawn = keep(from, drawn)?;
+    Ok((drawn.or(fitted), SmartStuff { attachments, smart, pinned }, removed))
+}
+
+/// `drawn`, made from `font` by fitting attachments or drawing components, with the references to
 /// nodes that are left (stem hints, instructions, power-guide links) moved to where their nodes
 /// went, and what had to go.
 fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> {
@@ -1438,14 +1458,14 @@ mod drawn_reference_tests {
     }
 
     /// Fitted corners add nodes before the ones a stem hint links, and a pinned component drawn before a path adds paths:
-    /// the stem stays where it was in both.
+    /// the stem stays where it was in each and in both together.
     #[test]
     fn stem_hints_stay_on_their_nodes_in_the_drawn_outlines() {
         let mut font = Font::new("Drawn");
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         Arc::make_mut(&mut font.masters).push(bold);
-        for g in ["_corner.one", "base", "corner_host", "pin_host"] {
+        for g in ["_corner.one", "base", "corner_host", "pin_host", "both_host"] {
             font.add_glyph(g, Vec::new(), 600.0).unwrap();
         }
         let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
@@ -1457,7 +1477,8 @@ mod drawn_reference_tests {
             ("_corner.one", vec![Shape::Path(corner)]),
             ("base", vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 60.0)), Shape::Path(Path::rect(60.0, 0.0, 90.0, 70.0))]),
             ("corner_host", vec![host()]),
-            ("pin_host", vec![Shape::Component(pinned), host()]),
+            ("pin_host", vec![Shape::Component(pinned.clone()), host()]),
+            ("both_host", vec![Shape::Component(pinned), host()]),
         ];
         for (name, shapes) in drawings {
             for layer in &mut font.glyph_mut(name).unwrap().layers {
@@ -1466,14 +1487,14 @@ mod drawn_reference_tests {
                     let node = |i| Edge::Node(NodeRef::new(0, i));
                     set_ps_hints(layer, &[PsHint::stem(true, node(1), node(2))]).unwrap();
                 }
-                if name == "corner_host" {
-                    // On the first node, which the file counts last.
-                    layer.info.hints.push(CornerHint::new("_corner.one", 0, 3).to_hint());
+                // On the first node of the host, which the file counts last.
+                if let Some(shape) = ["corner_host", "both_host"].iter().position(|n| *n == name) {
+                    layer.info.hints.push(CornerHint::new("_corner.one", shape, 3).to_hint());
                 }
             }
         }
         let drawn = smart_choice(&font, true).unwrap().drawn.unwrap();
-        for name in ["corner_host", "pin_host"] {
+        for name in ["corner_host", "pin_host", "both_host"] {
             let layer = |f: &Font| f.glyph(name).unwrap().layer("m01").unwrap().clone();
             assert_ne!(layer(&drawn).shapes, layer(&font).shapes, "{name} is drawn");
             assert_eq!(stem(&layer(&font)), [(400.0, 0.0), (400.0, 500.0)]);
