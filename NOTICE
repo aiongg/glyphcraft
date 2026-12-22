@@ -539,5 +539,9 @@ crates/tables (reference_cases_tests.rs, merge/tests.rs, ttx/core/tests.rs, subs
 ports ttLib/scaleUpem.py and `OnlineMultiVarStoreBuilder` of varLib/multiVarStore.py, and the subtable splitting of
 ttx/read_otdata/overflow.rs ports the `split…` functions of otTables.py.
 
+crates/tables/data/east_asian.bin holds the character tables of CPython's East Asian codecs (Python Software Foundation
+License Version 2, Copyright (c) 2001 Python Software Foundation; All Rights Reserved), and
+crates/tables/src/ttx/core/east_asian.rs the additions of fontTools' `encodings/codecs.py` (MIT License) to them.
+
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.

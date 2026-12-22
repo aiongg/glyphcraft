@@ -1,35 +1,63 @@
-//! A limit on what the charstrings of an opened CFF or CFF2 font run. read-fonts stops one
+//! Evaluating the CFF and CFF2 charstrings of a font under one budget. read-fonts stops a single
 //! charstring at a million operations, but nested subroutines let a small font ask for that in
 //! every glyph, at every master.
 
 use std::cell::Cell;
 
-use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cff::blend::BlendState;
 use skrifa::raw::ps::cff::index::Index;
-use skrifa::raw::ps::cs::{self, CharstringContext, CharstringKind, NullSink};
+use skrifa::raw::ps::cff::{CffFontRef, Subfont};
+use skrifa::raw::ps::cs::{self, CharstringContext, CharstringKind, CommandSink};
 use skrifa::raw::ps::error::Error;
-use skrifa::raw::types::{F2Dot14, GlyphId, Tag};
+use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
 use crate::DecompileError;
 
-/// Most bytes of charstrings and subroutines one drawing of every glyph at each location runs, a
-/// subroutine counting at each call. An operation takes at least one byte, so this bounds the
-/// operations too. The largest CJK fonts run well under half of it at one location.
+/// Most bytes of charstrings and subroutines one pass over a font's glyphs runs, a subroutine
+/// counting at each call. An operation takes at least one byte, so this bounds the operations too.
 pub const MAX_CHARSTRING_WORK: usize = 1 << 28;
 
-/// read-fonts' own context, charging what it hands out to `left`.
-struct Counted<'a, C> {
-    inner: C,
-    left: &'a Cell<Option<usize>>,
-    glyphs: usize,
+/// Why [`evaluate`] stopped.
+#[derive(Debug)]
+pub enum Stopped {
+    /// The budget ran out.
+    Budget,
+    /// The charstring cannot be read.
+    Unreadable(Error),
 }
 
-/// Takes `n` from `left`, which becomes `None` when that is more than it holds.
-fn charge(left: &Cell<Option<usize>>, n: usize) -> Result<(), Error> {
-    left.set(left.get().and_then(|l| l.checked_sub(n)));
-    if left.get().is_some() { Ok(()) } else { Err(Error::Malformed) }
+/// What is left of a budget while one charstring runs.
+struct Budget {
+    left: Cell<usize>,
+    spent: Cell<bool>,
+}
+
+impl Budget {
+    /// Takes the bytes of `code`, at least one.
+    fn run(&self, code: &[u8]) -> Result<(), Error> {
+        self.take(code.len().max(1))
+    }
+
+    fn take(&self, n: usize) -> Result<(), Error> {
+        match self.left.get().checked_sub(n) {
+            Some(left) => {
+                self.left.set(left);
+                Ok(())
+            }
+            None => {
+                self.spent.set(true);
+                Err(Error::Malformed)
+            }
+        }
+    }
+}
+
+/// read-fonts' own context, charging what it hands out to the budget.
+struct Counted<'a, C> {
+    inner: C,
+    budget: &'a Budget,
+    glyphs: usize,
 }
 
 impl<C: CharstringContext> CharstringContext for Counted<'_, C> {
@@ -39,24 +67,56 @@ impl<C: CharstringContext> CharstringContext for Counted<'_, C> {
 
     fn seac_components(&self, base_code: i32, accent_code: i32) -> Result<[&[u8]; 2], Error> {
         // The charset is searched for both parts.
-        charge(self.left, self.glyphs)?;
+        self.budget.take(self.glyphs)?;
         let parts = self.inner.seac_components(base_code, accent_code)?;
         for part in parts {
-            charge(self.left, part.len().max(1))?;
+            self.budget.run(part)?;
         }
         Ok(parts)
     }
 
     fn global_subr(&self, index: i32) -> Result<&[u8], Error> {
         let code = self.inner.global_subr(index)?;
-        charge(self.left, code.len().max(1))?;
+        self.budget.run(code)?;
         Ok(code)
     }
 
     fn subr(&self, index: i32) -> Result<&[u8], Error> {
         let code = self.inner.subr(index)?;
-        charge(self.left, code.len().max(1))?;
+        self.budget.run(code)?;
         Ok(code)
+    }
+}
+
+/// [`CffFontRef::evaluate_charstring`], taking the work from `left` (start a pass over the font
+/// at [`MAX_CHARSTRING_WORK`]). The budget counts what a charstring that fails ran before.
+pub fn evaluate(
+    cff: &CffFontRef<'_>,
+    subfont: &Subfont,
+    gid: GlyphId,
+    coords: &[F2Dot14],
+    sink: &mut impl CommandSink,
+    left: &mut usize,
+) -> Result<Option<Fixed>, Stopped> {
+    let subrs = match subfont.subrs_offset() {
+        0 => Index::Empty,
+        at => {
+            let data = cff.data().get(at as usize..).ok_or(Stopped::Unreadable(Error::Malformed))?;
+            Index::new(data, cff.version() == 2).map_err(Stopped::Unreadable)?
+        }
+    };
+    let charstrings = cff.charstrings();
+    let code = charstrings.get(gid.to_u32() as usize).ok_or(Stopped::Unreadable(Error::Malformed))?;
+    let blend = cff.var_store().and_then(|store| BlendState::new(store.clone(), coords, subfont.vs_index()).ok());
+    let budget = Budget { left: Cell::new(*left), spent: Cell::new(false) };
+    let context = Counted { inner: (cff.data(), charstrings, cff.global_subrs(), &subrs), budget: &budget, glyphs: cff.num_glyphs() as usize };
+    let ran = budget.run(code).and_then(|()| cs::evaluate(&context, blend, code, sink));
+    *left = budget.left.get();
+    match ran {
+        Ok(Some(width)) => Ok(Some(width + subfont.nominal_width())),
+        Ok(None) => Ok(subfont.default_width()),
+        Err(_) if budget.spent.get() => Err(Stopped::Budget),
+        Err(e) => Err(Stopped::Unreadable(e)),
     }
 }
 
@@ -74,11 +134,11 @@ pub(crate) fn check(sfnt: &FontRef, locations: &[&[F2Dot14]], limit: usize) -> R
         (None, None) => return Ok(()),
     };
     let Ok(cff) = cff else { return Ok(()) };
-    let left = Cell::new(Some(limit));
+    let mut left = limit;
     for coords in locations {
         for gid in (0..cff.num_glyphs()).map(GlyphId::new) {
-            run(&cff, gid, coords, &left);
-            if left.get().is_none() {
+            let Ok(subfont) = cff.subfont(cff.subfont_index(gid).unwrap_or(0), coords) else { continue };
+            if let Err(Stopped::Budget) = evaluate(&cff, &subfont, gid, coords, &mut cs::NullSink, &mut left) {
                 return Err(DecompileError::Unreadable(format!(
                     "the glyphs' charstrings call subroutines for more than {limit} bytes of drawing instructions"
                 )));
@@ -86,24 +146,6 @@ pub(crate) fn check(sfnt: &FontRef, locations: &[&[F2Dot14]], limit: usize) -> R
         }
     }
     Ok(())
-}
-
-fn run(cff: &CffFontRef, gid: GlyphId, coords: &[F2Dot14], left: &Cell<Option<usize>>) {
-    let Some(code) = cff.charstrings().get(gid.to_u32() as usize) else { return };
-    let Ok(subfont) = cff.subfont(cff.subfont_index(gid).unwrap_or(0), coords) else { return };
-    let subrs = match subfont.subrs_offset() {
-        0 => Index::Empty,
-        at => match cff.data().get(at as usize..).map(|data| Index::new(data, cff.version() == 2)) {
-            Some(Ok(index)) => index,
-            _ => return,
-        },
-    };
-    let blend = cff.var_store().and_then(|store| BlendState::new(store.clone(), coords, subfont.vs_index()).ok());
-    let context = Counted { inner: (cff.data(), cff.charstrings(), cff.global_subrs(), &subrs), left, glyphs: cff.num_glyphs() as usize };
-    if charge(left, code.len().max(1)).is_ok() {
-        // Drawing reports what goes wrong here.
-        let _ = cs::evaluate(&context, blend, code, &mut NullSink);
-    }
 }
 
 #[cfg(test)]

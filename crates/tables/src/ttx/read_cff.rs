@@ -1562,7 +1562,7 @@ pub(crate) fn glyph_bounds_within(data: &[u8], mut work: usize) -> Result<Vec<Op
         let index = font.subfont_index(gid).unwrap_or(0);
         let subfont = font.subfont(index, &[]).map_err(cant)?;
         let mut sink = BoundsSink::default();
-        charstrings::evaluate(&font, &subfont, gid, &[], &mut sink, &mut work).map_err(|e| e.into_error(cant))?;
+        charstrings::evaluate(&font, &subfont, gid, &[], &mut sink, &mut work).map_err(|e| charstrings::error(e, cant))?;
         out.push(sink.bounds);
     }
     Ok(out)

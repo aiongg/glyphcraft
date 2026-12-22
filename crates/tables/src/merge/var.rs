@@ -15,7 +15,7 @@
 //! Static and variable fonts are not merged together, and fonts whose axes differ are refused:
 //! leaving `fvar` out (`dropTables`) merges their default outlines instead.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
