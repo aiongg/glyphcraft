@@ -18,11 +18,11 @@
 //! own layers. A glyph that needs more than the limits below keeps its straight lines, with a
 //! warning.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location};
-use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, Shape};
+use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
 use crate::CompileError;
 
@@ -165,47 +165,11 @@ impl Samples {
         }
     }
 
-    /// `font` with only the glyphs drawn at the added locations: those with curves, the
-    /// composites that reach them, and everything those are built from.
-    pub fn reduced(&self, font: &Font) -> Font {
-        let mut users: HashMap<String, Vec<&str>> = HashMap::new();
-        for g in font.glyphs.iter() {
-            for base in bases(g) {
-                users.entry(base).or_default().push(g.name.as_str());
-            }
-        }
-        let mut kept: HashSet<String> = self.by_glyph.keys().cloned().collect();
-        let mut todo: Vec<String> = kept.iter().cloned().collect();
-        while let Some(name) = todo.pop() {
-            for user in users.get(&name).into_iter().flatten() {
-                if kept.insert((*user).to_string()) {
-                    todo.push((*user).to_string());
-                }
-            }
-        }
-        let mut todo: Vec<String> = kept.iter().cloned().collect();
-        while let Some(name) = todo.pop() {
-            for base in font.glyph(&name).map(|g| bases(g)).unwrap_or_default() {
-                if kept.insert(base.clone()) {
-                    todo.push(base);
-                }
-            }
-        }
-        let mut out = font.clone();
-        out.glyphs = GlyphTable::from_glyphs(font.glyphs.iter().filter(|g| kept.contains(&g.name)).cloned().collect());
-        out
+    /// The glyphs whose curves are sampled at `location`.
+    pub fn drawn_at(&self, location: &Location) -> impl Iterator<Item = &str> {
+        let here = self.locations.iter().position(|l| l == location);
+        self.by_glyph.iter().filter(move |(_, list)| list.iter().any(|(i, _)| Some(*i) == here)).map(|(name, _)| name.as_str())
     }
-}
-
-/// The glyphs the layers of `g` use as components.
-fn bases(g: &Glyph) -> Vec<String> {
-    let shapes = g.layers.iter().flat_map(|l| &l.shapes);
-    shapes
-        .filter_map(|s| match s {
-            Shape::Component(c) => Some(c.glyph.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// Why a glyph gets no sources for its curves.
