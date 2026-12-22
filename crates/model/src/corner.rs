@@ -17,9 +17,13 @@
 //! - The exit anchor (`right`, or `left` for a right-facing corner) stands in for the path's end
 //!   node when the corner is rotated and when the outgoing stroke is cut; the end node itself
 //!   stays where it was drawn.
+//! - On a mirrored corner (one negative scale) the path runs the other way round, so the two anchors
+//!   change ends: the entry anchor is put on the outgoing stroke, and the exit anchor stands in for
+//!   the end node at the incoming one. A corner without anchors is fitted as the port fits it.
 //! - Intermediate layers of the corner glyph named with a width and height in percent
-//!   (`Width 150 Height 100`) are interpolated for the hint's scale on each axis they vary; an
-//!   axis without such a layer is stretched.
+//!   (`Width 150 Height 100`) are interpolated for the hint's scale on each axis they vary, their
+//!   `origin`, entry and exit anchors with their nodes; an axis without such a layer is stretched. A
+//!   layer that varies both (`Width 150 Height 150`) corrects what the two axes give together.
 //! - A corner on an extra node (an intersection of two closed paths) is fitted on the outline the
 //!   two paths have with their overlap removed (`corner_join`), which replaces them. Corners on
 //!   the paths' own nodes go with the nodes; one on a node that lies inside the outline is left
@@ -527,14 +531,22 @@ fn fit(
     component.apply_transform(Affine::scale_non_uniform(component.scale.x, component.scale.y));
     let state = component.align_to_main_path(&path.nodes, hint, point_idx)?;
     let mut instroke_pt = state.instroke_pt;
+    // The exit anchor of a mirrored corner: the incoming stroke is cut at the anchor and the
+    // corner's end node, now its first, stays where it was drawn.
+    let exit_on_instroke = if flipped { component.exit } else { None };
     let original_outstroke = next_segment(&path.nodes, point_idx).ok_or("the node has no outgoing segment")?;
-    if hint.alignment != CornerAlignment::Right && state.correction {
+    if let Some(exit) = exit_on_instroke {
+        instroke_pt = exit;
+    } else if hint.alignment != CornerAlignment::Right && state.correction {
         instroke_pt = component.recompute_instroke_intersection_point(&path.nodes, point_idx).unwrap_or(instroke_pt);
         if !matches!(next_segment(&component.corner_path.nodes, 0), Some(PathSeg::Line(_))) {
             component.stretch_first_seg_to_fit(instroke_pt);
         }
     }
     split_instroke(&mut path.nodes, point_idx, instroke_pt).ok_or("the node has no incoming segment")?;
+    if exit_on_instroke.is_some() {
+        set_point(&mut path.nodes, point_idx, component.first_point());
+    }
 
     let new_nodes: Vec<Node> = component.corner_path.nodes.iter().skip(1).cloned().map(round_node).collect();
     let added = new_nodes.len();
@@ -555,7 +567,8 @@ fn fit(
     if let Some(p) = component.recompute_outstroke_intersection_point(original_outstroke, flipped) {
         fixup_outstroke(&mut path.nodes, original_outstroke, p, new_outstroke_idx);
         // With an exit anchor the outgoing stroke is cut at the anchor and the end node stays.
-        if component.exit.is_some()
+        if !flipped
+            && component.exit.is_some()
             && let (Some(end), Some(n)) = (component.corner_path.nodes.last(), path.nodes.get_mut(new_outstroke_idx))
         {
             (n.x, n.y) = (ot_round(end.x), ot_round(end.y));
@@ -714,25 +727,27 @@ impl CornerComponent {
     /// layer origin) is at (0, 0), with intermediate layers interpolated for `scale`.
     fn new(glyph: &Glyph, master: &str, scale: Vec2) -> Result<Self, String> {
         let layer = glyph.layer(master).ok_or_else(|| format!("the corner glyph has no layer for master `{master}`"))?;
-        let anchor = |name: &str| layer.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y));
-        let origin = anchor("origin").unwrap_or_default().to_vec2();
-        let (paths, scale) = intermediate_paths(glyph, layer, scale);
-        let mut paths = paths.into_iter().map(|mut p| {
-            for n in &mut p.nodes {
-                (n.x, n.y) = (n.x - origin.x, n.y - origin.y);
-            }
-            p
-        });
-        let corner_path = paths.next().ok_or("the corner glyph has no paths")?;
+        let mut paths: Vec<Path> = layer_paths(layer).into_iter().cloned().collect();
+        let corner_path = paths.first().ok_or("the corner glyph has no paths")?;
         let (Some(first), Some(second)) = (corner_path.nodes.first(), corner_path.nodes.get(1)) else {
             return Err("the corner glyph's path has fewer than two nodes".into());
         };
         // The path faces right when it leaves its start node to the right; the anchor names swap.
-        let faces_right = second.x > first.x;
-        let (entry_name, exit_name) = if faces_right { ("right", "left") } else { ("left", "right") };
-        let entry = anchor(entry_name).map(|p| p - origin);
-        let exit = anchor(exit_name).map(|p| p - origin);
-        Ok(Self { corner_path, other_paths: paths.collect(), entry, exit, scale })
+        let (entry_name, exit_name) = if second.x > first.x { ("right", "left") } else { ("left", "right") };
+        let anchors = CornerAnchors {
+            origin: anchor_point(layer, "origin").unwrap_or_default(),
+            entry: anchor_point(layer, entry_name).map(|p| (entry_name, p)),
+            exit: anchor_point(layer, exit_name).map(|p| (exit_name, p)),
+        };
+        let (points, scale) = sized_points(glyph, layer, &anchors, scale);
+        let mut points = points.into_iter();
+        for (n, p) in paths.iter_mut().flat_map(|p| p.nodes.iter_mut()).zip(points.by_ref()) {
+            (n.x, n.y) = (p.x, p.y);
+        }
+        let entry = anchors.entry.and_then(|_| points.next());
+        let exit = anchors.exit.and_then(|_| points.next());
+        let corner_path = paths.remove(0);
+        Ok(Self { corner_path, other_paths: paths, entry, exit, scale })
     }
 
     fn apply_transform(&mut self, transform: Affine) {
@@ -776,17 +791,15 @@ impl CornerComponent {
     }
 
     /// Rotates the corner by the hint's alignment and places its origin on the node; with an
-    /// entry anchor, then slides it along its baseline until the anchor is on the incoming
-    /// stroke.
+    /// entry anchor, then slides it along its baseline until the anchor is on the stroke the
+    /// corner's start node belongs to: the incoming one, or the outgoing one of a mirrored corner.
     fn align_to_main_path(&mut self, nodes: &[Node], hint: &CornerHint, point_idx: usize) -> Result<AlignmentState, String> {
         let flipped = hint.is_flipped();
-        let end = if flipped { self.last_point() } else { self.end_point() };
+        let (start, end) = (self.first_point(), self.end_point());
         let mut angle = (-end.y).atan2(end.x);
         if flipped {
             angle += std::f64::consts::FRAC_PI_2;
             self.reverse_corner_path();
-            // The anchors are not used on a mirrored corner.
-            (self.entry, self.exit) = (None, None);
         }
         let instroke = previous_segment(nodes, point_idx).ok_or("the node has no incoming segment")?;
         let outstroke = next_segment(nodes, point_idx).ok_or("the node has no outgoing segment")?;
@@ -795,14 +808,14 @@ impl CornerComponent {
         }
         let target = point_at(nodes, point_idx).ok_or("the node does not exist")?;
 
-        let distance = if flipped { self.last_point().y } else { self.end_point().x };
-        let outstroke_t = outstroke.inv_arclen(distance.abs(), 1e-6);
+        // How far the corner reaches along each stroke.
+        let (out_reach, in_reach) = if flipped { (start.y, end.x) } else { (end.x, start.y) };
+        let outstroke_t = outstroke.inv_arclen(out_reach.abs(), 1e-6);
         let outstroke_pt = outstroke.eval(outstroke_t);
         let outstroke_angle = (outstroke_pt - target).angle();
 
-        let distance = if flipped { -self.first_point().x } else { self.first_point().y };
-        let instroke_t = instroke.inv_arclen(distance.abs(), 1e-6);
-        let instroke_pt = instroke.reverse().eval(instroke_t);
+        let instroke_t = instroke.inv_arclen(in_reach.abs(), 1e-6);
+        let mut instroke_pt = instroke.reverse().eval(instroke_t);
         let instroke_angle = (target - instroke_pt).angle() + std::f64::consts::FRAC_PI_2;
 
         let correction = !(py_is_close(instroke_t, 0.0) || py_is_close(instroke_t, 1.0));
@@ -816,10 +829,17 @@ impl CornerComponent {
 
         if let Some(entry) = self.entry {
             let along = Vec2::from_angle(angle);
-            if let Some(hit) = unbounded_seg_seg_intersection(PathSeg::Line(Line::new(entry, entry + along)), instroke) {
+            // Read towards the node, as the incoming stroke is.
+            let stroke = if flipped { outstroke.reverse() } else { instroke };
+            if let Some(hit) = unbounded_seg_seg_intersection(PathSeg::Line(Line::new(entry, entry + along)), stroke) {
                 let shift = along * (hit - entry).dot(along);
                 if shift.x.is_finite() && shift.y.is_finite() {
                     self.apply_transform(Affine::translate(shift));
+                    if flipped {
+                        // The baseline of a mirrored corner lies along the incoming stroke, so the
+                        // slide moves the place where that stroke is cut.
+                        instroke_pt += shift;
+                    }
                 }
             }
         }
@@ -907,66 +927,137 @@ fn layer_paths(layer: &Layer) -> Vec<&Path> {
     layer.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect()
 }
 
-/// The corner glyph's paths for `scale`: on each axis where intermediate layers of the master
-/// vary the size (the other axis at 100 %), the outline is interpolated piecewise linearly
-/// between the master layer (100 %) and those layers, extrapolated beyond them, and that axis is
-/// left with only the scale's sign to apply. Returns the paths and the scale still to apply.
-fn intermediate_paths(glyph: &Glyph, layer: &Layer, scale: Vec2) -> (Vec<Path>, Vec2) {
-    let base: Vec<&Path> = layer_paths(layer);
-    let mut out: Vec<Path> = base.iter().map(|p| (*p).clone()).collect();
-    let compatible = |other: &[&Path]| other.len() == base.len() && other.iter().zip(&base).all(|(a, b)| a.nodes.len() == b.nodes.len());
-    let sizes: Vec<(f64, f64, Vec<&Path>)> = glyph
+fn anchor_point(layer: &Layer, name: &str) -> Option<Point> {
+    layer.anchors.iter().find(|a| a.name == name).map(|a| Point::new(a.x, a.y))
+}
+
+/// The anchors of the corner glyph's master layer that the fitting reads: the place of `origin`
+/// (the layer origin without one), and the entry and exit anchors with their names.
+struct CornerAnchors {
+    origin: Point,
+    entry: Option<(&'static str, Point)>,
+    exit: Option<(&'static str, Point)>,
+}
+
+impl CornerAnchors {
+    /// What is fitted of `layer`, a layer of the corner glyph: every node of its paths, then the
+    /// entry and the exit anchor where the master layer has them, all measured from the origin. An
+    /// anchor `layer` lacks is at the master layer's offset.
+    fn points(&self, layer: &Layer) -> Vec<Point> {
+        let origin = anchor_point(layer, "origin").unwrap_or(self.origin).to_vec2();
+        let mut out: Vec<Point> = layer_paths(layer).into_iter().flat_map(|p| p.nodes.iter()).map(|n| n.point() - origin).collect();
+        for &(name, master) in [&self.entry, &self.exit].into_iter().flatten() {
+            out.push(anchor_point(layer, name).map_or(master - self.origin.to_vec2(), |p| p - origin));
+        }
+        out
+    }
+}
+
+/// An intermediate layer of a corner glyph with the width and height its name gives.
+struct SizedLayer<'a> {
+    width: f64,
+    height: f64,
+    layer: &'a Layer,
+}
+
+/// The points [`CornerAnchors::points`] gives of a corner glyph's master layer `layer` when the
+/// corner is scaled by `scale`, and the scale still to apply.
+///
+/// - Layers that vary one axis (the other at 100 %) are interpolated piecewise linearly with the
+///   master layer at 100 %, extrapolated beyond them, and that axis is left with only the scale's
+///   sign to apply. The differences the two axes make are added.
+/// - An axis without such a layer is stretched.
+/// - A layer that varies both axes replaces what the rules above give at its size. What it changes
+///   there fades to nothing towards 100 % on either axis, so a scale halfway between 100 % and the
+///   layer on both axes is halfway between the two outlines.
+fn sized_points(glyph: &Glyph, layer: &Layer, anchors: &CornerAnchors, scale: Vec2) -> (Vec<Point>, Vec2) {
+    let base = anchors.points(layer);
+    let base_paths = layer_paths(layer);
+    let compatible = |other: &[&Path]| other.len() == base_paths.len() && other.iter().zip(&base_paths).all(|(a, b)| a.nodes.len() == b.nodes.len());
+    let sized: Vec<SizedLayer> = glyph
         .layers
         .iter()
         .filter(|l| l.master == layer.master && !l.is_master_layer())
         .filter_map(|l| {
-            let (w, h) = layer_size(l.info.name.as_deref()?)?;
-            let paths = layer_paths(l);
-            compatible(&paths).then_some((w, h, paths))
+            let (width, height) = layer_size(l.info.name.as_deref()?)?;
+            compatible(&layer_paths(l)).then_some(SizedLayer { width, height, layer: l })
         })
         .collect();
-    if sizes.is_empty() {
-        return (out, scale);
+    let (width, height) = (scale.x.abs() * 100.0, scale.y.abs() * 100.0);
+    if sized.is_empty() || (width == 100.0 && height == 100.0) {
+        return (base, scale);
     }
-    let mut remaining = scale;
-    for horizontal in [true, false] {
-        let factor = if horizontal { scale.x } else { scale.y };
-        let target = factor.abs() * 100.0;
-        // (percent, paths) stops on this axis, the master layer at 100 %.
-        let mut stops: Vec<(f64, &[&Path])> = sizes
-            .iter()
-            .filter(|(w, h, _)| if horizontal { *h == 100.0 && *w != 100.0 } else { *w == 100.0 && *h != 100.0 })
-            .map(|(w, h, p)| (if horizontal { *w } else { *h }, p.as_slice()))
-            .collect();
-        if stops.is_empty() || target == 100.0 {
-            continue;
-        }
-        stops.push((100.0, base.as_slice()));
-        stops.sort_by(|a, b| a.0.total_cmp(&b.0));
-        stops.dedup_by(|a, b| a.0 == b.0);
-        // The pair of stops around the target, or the nearest pair when it is beyond them.
-        let i = stops.iter().rposition(|s| s.0 <= target).unwrap_or(0).min(stops.len().saturating_sub(2));
-        let (Some(&(a, pa)), Some(&(b, pb))) = (stops.get(i), stops.get(i + 1)) else { continue };
-        let f = (target - a) / (b - a);
-        if !f.is_finite() {
-            continue;
-        }
-        for (k, path) in out.iter_mut().enumerate() {
-            let (Some(from), Some(to), Some(orig)) = (pa.get(k), pb.get(k), base.get(k)) else { continue };
-            for (j, n) in path.nodes.iter_mut().enumerate() {
-                let (Some(p0), Some(p1), Some(o)) = (from.nodes.get(j), to.nodes.get(j), orig.nodes.get(j)) else { continue };
-                n.x += p0.x + (p1.x - p0.x) * f - o.x;
-                n.y += p0.y + (p1.y - p0.y) * f - o.y;
+    let own_axis = |horizontal: bool| -> Vec<(f64, &Layer)> {
+        let sizes = sized.iter().map(|s| if horizontal { (s.width, s.height, s.layer) } else { (s.height, s.width, s.layer) });
+        sizes.filter(|&(this, other, _)| other == 100.0 && this != 100.0).map(|(this, _, l)| (this, l)).collect()
+    };
+    let (widths, heights) = (own_axis(true), own_axis(false));
+    // The points at a size, from the layers that vary one axis and the stretch of the others.
+    let by_axis = |w: f64, h: f64| -> Vec<Point> {
+        let across = axis_change(&base, anchors, layer, &widths, w);
+        let upright = axis_change(&base, anchors, layer, &heights, h);
+        let stretch = (if widths.is_empty() { w / 100.0 } else { 1.0 }, if heights.is_empty() { h / 100.0 } else { 1.0 });
+        let change = |of: &[Vec2], i: usize| of.get(i).copied().unwrap_or_default();
+        let at = |(i, p): (usize, &Point)| {
+            let p = *p + change(&across, i) + change(&upright, i);
+            Point::new(p.x * stretch.0, p.y * stretch.1)
+        };
+        base.iter().enumerate().map(at).collect()
+    };
+    let mut out = by_axis(width, height);
+    // What the layers that vary both axes change, at the corners of the cell the size lies in.
+    let both: Vec<&SizedLayer> = sized.iter().filter(|s| s.width != 100.0 && s.height != 100.0).collect();
+    if let Some((near_w, far_w, f)) = cell(both.iter().map(|s| s.width), width)
+        && let Some((near_h, far_h, g)) = cell(both.iter().map(|s| s.height), height)
+    {
+        // The triangle of the cell that holds the size: along its diagonal only the ends count.
+        let corners = [(near_w, near_h, 1.0 - f.max(g)), (far_w, near_h, f - f.min(g)), (near_w, far_h, g - f.min(g)), (far_w, far_h, f.min(g))];
+        for (w, h, weight) in corners {
+            let Some(s) = both.iter().find(|s| s.width == w && s.height == h).filter(|_| weight != 0.0) else { continue };
+            for ((p, drawn), computed) in out.iter_mut().zip(anchors.points(s.layer)).zip(by_axis(w, h)) {
+                *p += (drawn - computed) * weight;
             }
         }
-        let sign = if factor < 0.0 { -1.0 } else { 1.0 };
-        if horizontal {
-            remaining.x = sign;
-        } else {
-            remaining.y = sign;
-        }
     }
-    (out, remaining)
+    (out, Vec2::new(1f64.copysign(scale.x), 1f64.copysign(scale.y)))
+}
+
+/// How far each point moves from the master layer's `base` at `percent` on one axis, by the
+/// layers that vary that axis alone; empty when there are none.
+fn axis_change(base: &[Point], anchors: &CornerAnchors, master: &Layer, layers: &[(f64, &Layer)], percent: f64) -> Vec<Vec2> {
+    if layers.is_empty() || percent == 100.0 {
+        return Vec::new();
+    }
+    let mut stops: Vec<(f64, &Layer)> = std::iter::once((100.0, master)).chain(layers.iter().copied()).collect();
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    stops.dedup_by(|a, b| a.0 == b.0);
+    // The pair of stops around the size, or the nearest pair when it is beyond them.
+    let i = stops.iter().rposition(|s| s.0 <= percent).unwrap_or(0).min(stops.len().saturating_sub(2));
+    let (Some(&(a, from)), Some(&(b, to))) = (stops.get(i), stops.get(i + 1)) else { return Vec::new() };
+    let f = (percent - a) / (b - a);
+    if !f.is_finite() {
+        return Vec::new();
+    }
+    let ends = anchors.points(from).into_iter().zip(anchors.points(to));
+    ends.zip(base).map(|((from, to), base)| from + (to - from) * f - *base).collect()
+}
+
+/// The two neighbouring sizes among 100 % and `sizes` that `percent` lies between, the one nearer
+/// to 100 % first, and how far along it lies: more than 1 beyond the last size on its side of
+/// 100 %. `None` at 100 % and on a side without a size.
+fn cell(sizes: impl Iterator<Item = f64>, percent: f64) -> Option<(f64, f64, f64)> {
+    let away = |s: f64| (s - 100.0).abs();
+    let mut side: Vec<f64> = sizes.filter(|s| (*s > 100.0) == (percent > 100.0) && *s != 100.0).collect();
+    if side.is_empty() || percent == 100.0 {
+        return None;
+    }
+    side.push(100.0);
+    side.sort_by(|a, b| away(*a).total_cmp(&away(*b)));
+    side.dedup();
+    let i = side.iter().rposition(|s| away(*s) <= away(percent)).unwrap_or(0).min(side.len().saturating_sub(2));
+    let (near, far) = (*side.get(i)?, *side.get(i + 1)?);
+    let along = (percent - near) / (far - near);
+    along.is_finite().then_some((near, far, along))
 }
 
 #[cfg(test)]
