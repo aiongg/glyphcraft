@@ -40,6 +40,8 @@
 //! are ported here and in [`core`]: the table order, the tag-to-element mapping, the number
 //! formatting and the glyph-name rules.
 
+#[cfg(test)]
+mod aots_tests;
 pub mod cff;
 pub mod color;
 pub mod core;
