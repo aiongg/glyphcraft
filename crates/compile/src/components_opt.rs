@@ -202,14 +202,15 @@ impl OpenCorners {
     }
 
     /// `path` without its invisible open corners, `None` when it has none that could be erased,
-    /// and whether the work sufficed to tell: `false` when the drawing's work had run short.
+    /// and whether that is what every drawing gets: `false` when this drawing's work ran short,
+    /// which can leave some corners and erase others.
     fn trim(&self, path: &BezPath) -> (Option<BezPath>, bool) {
         let allowed = self.work.get().min(MAX_GLYPH_FILL_WORK);
         let mut left = allowed;
         let erase = if self.loops { glyphcraft_pathops::erase_unfilled_loops_within } else { glyphcraft_pathops::erase_invisible_corners_within };
         let trimmed = erase(path, &mut left);
         self.work.set(self.work.get().saturating_sub(allowed.saturating_sub(left)));
-        let complete = trimmed.is_some() || left > 0 || allowed == MAX_GLYPH_FILL_WORK;
+        let complete = left > 0 || allowed == MAX_GLYPH_FILL_WORK;
         (trimmed, complete)
     }
 
