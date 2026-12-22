@@ -401,3 +401,13 @@ fn one_broken_private_dict_named_by_every_font_dict_stops_at_the_limit() {
     data.resize(data.len() + size as usize, 139);
     assert!(shown(b"CFF2", &data)[0].truncated);
 }
+
+/// The 16-bit length of a subtable with 10,921 pairs is 4: the next one lies after the pairs.
+#[test]
+fn a_kern_subtable_after_one_with_a_wrapped_length_is_found() {
+    let mut kern = B::default().u16(&[0, 2, 0, 4, 1, 10_921, 0, 0, 0]).0;
+    let at = kern.len() + 10_921 * 6 + 6;
+    kern.resize(at - 6, 0);
+    kern.extend(B::default().u16(&[0, 20, 1, 1, 6, 0, 0, 1, 2]).i16(&[5]).0);
+    check(b"kern", &kern, &[("kern.subtables[1].nPairs", "1", at)]);
+}
