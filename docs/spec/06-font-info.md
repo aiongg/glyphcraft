@@ -422,7 +422,8 @@ Mapping to output, not stated in this chapter:
 - Units per Em: the table field (`head.unitsPerEm` by the OpenType spec) is not named.
   **Answered (spec, M2):** `head.unitsPerEm`; the compiler writes it since M2.
 - Axes: which tables receive name, tag and the Hidden flag (`fvar`, `STAT`, name table by the
-  spec), and what a hidden axis changes besides the flag. **Open for M9**, which owns the axes.
+  spec), and what a hidden axis changes besides the flag. **Answered for the export:** a hidden axis
+  has the hidden flag in `fvar`.
 - Style Name: which name IDs it fills (2, 4, 6, 16, 17 by the spec) and how they are split when
   style linking is set. **Answered (oracle, M2):** the compiler follows fontc's name rules: a
   style-linked (Regular, Italic, Bold, Bold Italic) style goes to ID 2, any other style is added
@@ -443,7 +444,8 @@ Mapping to output, not stated in this chapter:
   **Answered (M2):** the default language goes to IDs 1 (and through it 3, 4, 6, 16), every
   other language to Windows records of its language id (`language_id`).
 - Stylistic set names: storage in the output (feature parameters plus name records by the spec).
-  **Open for M8**, which owns the Features tab.
+  **Answered for the export:** a `featureNames` block in the feature code gives the feature
+  parameters and name records.
 - Master metrics: how Ascender / Descender / Cap Height / x-Height / Italic Angle reach `OS/2`,
   `hhea` and `post`, and how zones and stems reach the CFF Private dictionary. **Answered
   (oracle, M2):** as fontc derives them (`crates/compile/src/info.rs`); zones and stems in the
@@ -497,7 +499,7 @@ Behaviour to observe in the reference:
   what Instance as Master does with several instances selected. **Guess** for Add Instance
   (`font.instance.add`, check 29); the rest is M9's.
 - Interpolation values (manual per-master factors): present in the file format, not described
-  here; find the UI. **Open for M9.**
+  here; find the UI. GlyphCraft applies them to the instance when manual interpolation is on.
 - Features: renaming and reordering sidebar entries, whether order affects compiled lookup order,
   the disabled state recorded by the file format, the snippet list, whether editing an automatic
   entry is blocked, shortcuts for Update and Compile, whether Compile runs automatically on export.

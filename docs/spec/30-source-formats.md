@@ -980,7 +980,8 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
    without a specification. Before fixing our UFO carrier keys, read the glyphsLib (Apache-2.0)
    builder constants, which were not in the reference set, and decide which keys we adopt verbatim and
    which go under `org.glyphcraft.`. Also confirm what the reference's own UFO export writes.
-8. **Undocumented Glyphs files.** `.glyphsproject` and the proprietary Metrics File have no public
+8. **Undocumented Glyphs files.** `.glyphsproject` is refused until a real file is available to test
+   against (the owner, 2026-12-22). It and the proprietary Metrics File have no public
    description; both need sample files before a reader can be specified. Do we need our own project
    file, or are projects just extra instance lists inside a `.glyphcraft` file?
 9. **FontLab VFJ.** The task assumed a documented JSON format; FontLab's help pages give no schema and

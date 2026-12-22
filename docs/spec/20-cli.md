@@ -3430,7 +3430,8 @@ before implementation.
    **Answered:** recorded in `21-qa.md` § 6; the illustrated report stays out of M12 (`21-qa.md` question 10).
 10. **Adobe CMap resources.** makeotf finds default CMap files in its installed shared data. Decide
     whether GlyphCraft bundles the cmap-resources files or requires `--cmap-*` paths.
-   **Answer (`docs/plans/M12.md` § 7, question 6):** CMap files given by path in M12; whether data is bundled is decided with M7's ROS row.
+   **Answered:** CMap files are given by path (`docs/plans/M12.md` § 7, question 6); Adobe's data is not
+   bundled (the owner, 2026-12-22).
 11. **Type 1 output.** PFA/PFB writing is kept for parity with `tx` and `mergefonts` workflows. Decide
     whether it is in scope for 1.0 or reading alone suffices.
    **Answer (`docs/plans/M12.md` § 7, question 5):** Type 1 is read, never written.
