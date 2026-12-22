@@ -277,7 +277,7 @@ summary = "Sets both handles of each selected curve segment to an explicit perce
 ref = "Palette › Fit Curve"
 status = "inferred"
 guesses = [
-  "A handle's percentage is its length over the distance from its node to the intersection of the two handles, or the chord when the handles are parallel (Palette question 2).",
+  "A handle's percentage is its length over the distance from its node to the intersection of the two handles, or the chord when the handles are parallel or that intersection is more than 3 chords from either node (Palette question 2).",
 ]
 
 [[command]]

@@ -359,9 +359,12 @@ fn a_cut_across_two_overlapping_rectangles_joins_them_along_the_line() {
     add(&mut s, "A", rect(0.0, 0.0, 100.0, 100.0));
     add(&mut s, "A", rect(50.0, -20.0, 150.0, 120.0));
     run(&mut s, "path.cutWithLine", json!({"glyph": "A", "from": [-10, 50], "to": [160, 50]}));
-    // The four crossings pair up from the left, so each piece has one half of each rectangle.
+    // Each piece has the halves of both rectangles on its side of the line.
     let ps = paths(&s, "A", None);
     assert_eq!(ps.len(), 2);
+    let below = |p: &Path| xy(p).iter().all(|&(_, y)| y <= 50.0);
+    let above = |p: &Path| xy(p).iter().all(|&(_, y)| y >= 50.0);
+    assert!(ps.iter().any(below) && ps.iter().any(above), "{:?}", ps.iter().map(xy).collect::<Vec<_>>());
     for p in &ps {
         assert!(p.closed);
         assert_eq!(p.nodes.len(), 8, "{:?}", xy(p));

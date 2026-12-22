@@ -201,7 +201,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cut with Line",
             [],
             None,
-            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
+            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
             has_doc,
             cut_with_line
         )

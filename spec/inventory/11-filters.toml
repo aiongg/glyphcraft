@@ -350,7 +350,7 @@ ref = "Filters › Built-in Filters › Offset Curve"
 status = "handbook"
 notes = "Documented, not yet observed."
 guesses = [
-  "Outward is away from the filled side, read from nesting as Correct Path Direction does, so a path drawn the wrong way grows the same way.",
+  "Outward is away from the filled side, read from nesting as Correct Path Direction does, with Keep Compatible and without, so a path drawn the wrong way grows the same way and a path inside another is its counter whichever way it is drawn.",
 ]
 
 [[behavior]]

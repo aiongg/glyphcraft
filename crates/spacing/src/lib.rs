@@ -81,6 +81,7 @@
 //! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
+//! centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool;  key_centres_in_width(glyph, layer, field, key: &Key) -> bool
 //! evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
 //! evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
 //! evaluate_with / evaluate_key_with / scan_with / scan_glyph_with / update_order_with: the same, with interp: Option<&dyn LayerAt>
@@ -122,8 +123,8 @@ mod tests;
 
 pub use aligned::{derived_field, derives_metrics, is_offset};
 pub use eval::{
-    EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, effective_key, evaluate, evaluate_key,
-    evaluate_key_with, evaluate_with,
+    EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, centres_in_width, effective_key,
+    evaluate, evaluate_key, evaluate_key_with, evaluate_with, key_centres_in_width,
 };
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
@@ -191,6 +192,15 @@ impl Field {
 
     pub fn from_name(name: &str) -> Option<Field> {
         Field::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// The width a sidebearing is part of: the width for left and right, the vertical width for top and bottom.
+    pub fn width_field(self) -> Option<Field> {
+        match self {
+            Field::Left | Field::Right => Some(Field::Width),
+            Field::Top | Field::Bottom => Some(Field::VertWidth),
+            Field::Width | Field::VertWidth | Field::VertOrigin => None,
+        }
     }
 
     /// Left, right, top or bottom: a metric measured from the outline's bounds.
