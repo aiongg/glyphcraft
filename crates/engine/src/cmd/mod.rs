@@ -181,6 +181,7 @@ mod space_center;
 mod spacing;
 mod spacing_shared;
 mod special_layers;
+mod stamp;
 pub mod stroke;
 mod targets;
 mod text;

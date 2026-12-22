@@ -19,6 +19,7 @@ use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -118,7 +119,11 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
         goadb,
         random,
     };
-    let result = subset(&font, &options)?;
+    let mut result = subset(&font, &options)?;
+    // A `timestamp` given is already in the options.
+    if p.get("timestamp").is_none() {
+        Stamp::from_params(&p)?.apply(&font, &mut result.font);
+    }
     let sfnt = glyphcraft_tables::write(&result.font, &WriteOptions { order })?;
     let bytes = match container {
         Container::Plain => sfnt,
