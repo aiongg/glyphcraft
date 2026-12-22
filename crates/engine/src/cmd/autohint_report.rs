@@ -7,7 +7,8 @@
 //!
 //! The reports run as otfautohint's report mode does: flex off, zones and stems not required,
 //! `.notdef` left out. Each glyph is analysed as drawn in the master, components resolved, open
-//! contours left out; one the overlap options select is analysed with its overlaps removed.
+//! contours left out; one the overlap options select is analysed with its overlaps removed. A
+//! glyph of an opened TrueType font is turned to the direction the autohinter reads.
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -15,10 +16,10 @@ use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::report::{self, StemReport, ZoneReport};
 use glyphcraft_autohint::{BlueValue, FdDict, HintInput, Options, StemSet, Zone, ZoneSet};
 use glyphcraft_compile::cff_hints::overlap_free;
-use glyphcraft_geom::{BezPath, PathEl, Point};
+use glyphcraft_geom::{BezPath, PathEl, Point, Shape as _};
 use glyphcraft_hinting::HintSettings;
 use glyphcraft_hinting::settings::DEFAULT_BLUE_FUZZ;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, SourceFormat};
 use serde_json::{Value, json};
 
 use super::*;
@@ -153,6 +154,13 @@ fn closed_cubic_contours(path: &BezPath) -> Vec<BezPath> {
     out
 }
 
+/// `contours` with the ink on the side the autohinter expects, inside counter-clockwise contours.
+/// An opened TrueType font keeps its contours as the font draws them, clockwise around the ink,
+/// and the space between two such edges is a counter to the autohinter, not a stem.
+fn ink_inside(contours: Vec<BezPath>) -> Vec<BezPath> {
+    if contours.iter().map(|c| c.area()).sum::<f64>() < 0.0 { contours.iter().map(BezPath::reverse_subpaths).collect() } else { contours }
+}
+
 /// The glyphs a report covers: those named, else every exporting glyph, in font order, less the
 /// excluded ones.
 fn glyph_list(p: &Params, font: &Font) -> Result<(Vec<String>, bool)> {
@@ -200,6 +208,7 @@ fn prepare(p: &Params, font: &Font, include_curved: bool) -> Result<Prepared> {
         loose_overlap_mapping: p.bool_or("looseOverlapMapping", false)?,
         ..Options::default()
     };
+    let compiled = font.source.format == SourceFormat::Binary;
     let mut glyphs = Vec::with_capacity(names.len());
     let mut skipped = Vec::new();
     for name in names {
@@ -207,6 +216,7 @@ fn prepare(p: &Params, font: &Font, include_curved: bool) -> Result<Prepared> {
         match font.outline(&name, &master) {
             Ok(path) => {
                 let contours = closed_cubic_contours(&path);
+                let contours = if compiled { ink_inside(contours) } else { contours };
                 let wanted = options.overlap_forcing.unwrap_or_else(|| options.overlap_list.contains(&name));
                 let free = if wanted {
                     overlap_free(&contours).unwrap_or_else(|why| {
