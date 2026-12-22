@@ -41,6 +41,9 @@ pub struct ExtremesOptions {
     pub force: bool,
     /// New points are rounded to multiples of this many units; 0 leaves them unrounded.
     pub grid: f64,
+    /// A threshold of its own: an extreme closer than this many units to a point is skipped, in
+    /// place of the rule `force` chooses.
+    pub min_segment: Option<f64>,
 }
 
 /// Which coordinate has its extreme: the tangent there is perpendicular to that axis.
@@ -199,7 +202,11 @@ fn extremes(ring: &Ring, j: usize, options: ExtremesOptions) -> Vec<Extreme> {
     }
     found.sort_by(|x, y| x.piece.cmp(&y.piece).then(x.t.total_cmp(&y.t)));
     let short = SHORT_EXTREME_SEGMENT.min(SHORT_EXTREME_SHARE * seg.from.distance(seg.to));
-    let min = if options.force { SAME_POINT } else { MIN_EXTREME_SEGMENT.max(short) };
+    let min = match options.min_segment {
+        Some(n) => n.max(SAME_POINT),
+        None if options.force => SAME_POINT,
+        None => MIN_EXTREME_SEGMENT.max(short),
+    };
     let end = round_to_grid(seg.to, options.grid);
     let mut last = round_to_grid(seg.from, options.grid);
     let mut kept = Vec::with_capacity(found.len());
@@ -447,7 +454,7 @@ mod tests {
     #[test]
     fn a_circle_without_extremes_gets_four() {
         let circle = rotated_circle();
-        let out = add_extremes(&circle, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&circle, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         let on: Vec<&Node> = out.nodes.iter().filter(|n| n.on_curve()).collect();
         assert_eq!(on.len(), 8);
         for p in [Point::new(100.0, 0.0), Point::new(0.0, 100.0), Point::new(-100.0, 0.0), Point::new(0.0, -100.0)] {
@@ -472,7 +479,7 @@ mod tests {
         let d = coverage_difference(&[circle.to_bez().unwrap()], &[bez]).unwrap();
         assert!(d.within(0.5, 0.005), "{d:?}");
         // A second run adds nothing.
-        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), out);
+        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap(), out);
     }
 
     #[test]
@@ -509,20 +516,24 @@ mod tests {
         // The curve's top lies within 3 units of its end node: Add Extremes leaves it, Force adds it.
         let path = BezPath::from_svg("M0,0 C0,60 97,102 99,100 L99,0 Z").unwrap();
         let c = contours_from_bez(&path).remove(0);
-        let added = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let added = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         assert_eq!(added.nodes.iter().filter(|n| n.on_curve()).count(), 3);
-        let forced = add_extremes(&c, None, ExtremesOptions { force: true, grid: 0.0 }).unwrap();
+        let forced = add_extremes(&c, None, ExtremesOptions { force: true, grid: 0.0, min_segment: None }).unwrap();
         assert_eq!(forced.nodes.iter().filter(|n| n.on_curve()).count(), 4);
         // Less than five units from the end of a 344-unit curve is short; a circle of radius 9 cut at its
         // diagonals gets its extremes, seven units from their neighbours.
         let long = BezPath::from_svg("M0,0 C0,150 270,208 280,200 L280,0 Z").unwrap();
         let c = contours_from_bez(&long).remove(0);
-        assert_eq!(add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), c);
+        assert_eq!(add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap(), c);
+        // A threshold of its own replaces the rule.
+        let near = add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: Some(1.0) }).unwrap();
+        assert!(near.nodes.len() > c.nodes.len());
+        assert_eq!(add_extremes(&c, None, ExtremesOptions { force: false, grid: 1.0, min_segment: Some(500.0) }).unwrap(), c);
         let mut small = rotated_circle();
         for n in &mut small.nodes {
             n.point = (n.point.to_vec2() * 0.09).to_point();
         }
-        let added = add_extremes(&small, None, ExtremesOptions { force: false, grid: 0.0 }).unwrap();
+        let added = add_extremes(&small, None, ExtremesOptions { force: false, grid: 0.0, min_segment: None }).unwrap();
         assert_eq!(added.nodes.iter().filter(|n| n.on_curve()).count(), 8);
     }
 
@@ -550,7 +561,7 @@ mod tests {
         let arch = arch_cut_at(0.01);
         let off = arch.nodes.iter().find(|n| n.on_curve() && n.point.x > 50.0 && n.point.x < 150.0).unwrap().point;
         assert!(off.x > 101.0 && off.x < 103.0, "{off:?}");
-        let out = add_extremes(&arch, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&arch, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         assert_eq!(out.nodes.len(), arch.nodes.len(), "{out:?}");
         let at = out.nodes.iter().position(|n| n.on_curve() && n.point == Point::new(100.0, 100.0)).unwrap_or_else(|| panic!("{out:?}"));
         assert!(out.nodes[at].smooth);
@@ -558,10 +569,10 @@ mod tests {
         let d = coverage_difference(&[arch.to_bez().unwrap()], &[out.to_bez().unwrap()]).unwrap();
         assert!(d.within(0.6, 0.005), "{d:?}");
         // A second run changes nothing.
-        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap(), out);
+        assert_eq!(add_extremes(&out, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap(), out);
         // A node further off than 2 units stays, and the extreme gets a node of its own.
         let far = arch_cut_at(0.1);
-        let out = add_extremes(&far, None, ExtremesOptions { force: false, grid: 1.0 }).unwrap();
+        let out = add_extremes(&far, None, ExtremesOptions { force: false, grid: 1.0, min_segment: None }).unwrap();
         assert_eq!(out.nodes.len(), far.nodes.len() + 3, "{out:?}");
     }
 
@@ -574,7 +585,7 @@ mod tests {
         let mut c = contours_from_bez(&path).remove(0);
         // Nodes: (0,0) (100,0) handle handle (100,100) (0,100).
         c.nodes[3].point.y = 100.0 + 1f64.to_radians().tan() * 50.0;
-        let out = add_extremes(&c, None, ExtremesOptions { force: true, grid: 1.0 }).unwrap();
+        let out = add_extremes(&c, None, ExtremesOptions { force: true, grid: 1.0, min_segment: None }).unwrap();
         let top = out.nodes.iter().position(|n| n.on_curve() && n.point == Point::new(100.0, 100.0)).unwrap();
         assert_eq!(out.nodes[top - 1].point.y, 100.0);
         assert_eq!(out.nodes.iter().filter(|n| n.on_curve()).count(), 5);

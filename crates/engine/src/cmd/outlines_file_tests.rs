@@ -125,7 +125,7 @@ fn outlines_direction_extremes_round_and_decompose() {
 
     let r = session.execute("outlines.addExtremes", &json!({"input": binary, "output": dir.join("e.ttf")})).unwrap();
     assert_eq!(r["changed"], json!([]), "squares have their extremes");
-    assert!(session.execute("outlines.addExtremes", &json!({"input": binary, "output": dir.join("e2.ttf"), "minSegment": 7})).is_err());
+    assert!(session.execute("outlines.addExtremes", &json!({"input": binary, "output": dir.join("e2.ttf"), "minSegment": -1})).is_err());
 
     let r = session.execute("outlines.roundCoordinates", &json!({"input": binary, "output": dir.join("r.ttf"), "grid": 40, "glyphs": "A"})).unwrap();
     assert_eq!(r["changed"], json!(["A"]));
@@ -169,4 +169,114 @@ fn the_source_beside_a_font_is_chosen_by_name_in_any_order() {
         std::fs::create_dir_all(dir.join(name)).unwrap();
     }
     assert_eq!(super::source_beside(&dir.join("font.ttf")).unwrap(), dir.join("a.ufo"));
+}
+
+/// `dot`: a square; `colon`: two of `dot`; `pair`: `colon` moved and a mirrored `dot`.
+fn nested() -> Session {
+    let mut s = drawn();
+    s.edit("setup", |font| {
+        use glyphcraft_model::{Component, Shape, Transform};
+        let master = font.masters[0].id.clone();
+        {
+            let mut colon = font.glyph_mut("C")?;
+            let Some(layer) = colon.layer_mut(&master) else { return Ok(()) };
+            layer.shapes = vec![Shape::Component(Component::new("B", 0.0, 0.0)), Shape::Component(Component::new("B", 0.0, 300.0))];
+        }
+        let mut pair = font.glyph_mut("D")?;
+        let Some(layer) = pair.layer_mut(&master) else { return Ok(()) };
+        let mut mirrored = Component::new("B", 500.0, 0.0);
+        mirrored.transform = Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 500.0, 0.0]);
+        layer.shapes = vec![Shape::Component(Component::new("C", 10.0, 20.0)), Shape::Component(mirrored)];
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The glyphs each component of `glyph`'s first layer refers to, with their offsets.
+fn components(font: &glyphcraft_model::Font, glyph: &str) -> Vec<(String, f64, f64)> {
+    let g = font.glyph(glyph).unwrap();
+    g.layers[0]
+        .shapes
+        .iter()
+        .filter_map(|s| match s {
+            glyphcraft_model::Shape::Component(c) => {
+                let m = c.affine().as_coeffs();
+                Some((c.glyph.clone(), m[4], m[5]))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_source_decomposes_only_nested_or_transformed_components() {
+    let dir = scratch("nested");
+    let source = dir.join("in.glyphcraft");
+    crate::io::save(nested().font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
+    let mut session = Session::new();
+
+    let out = dir.join("flat.glyphcraft");
+    let r = session.execute("outlines.decompose", &json!({"input": source, "nestedOnly": true, "output": out})).unwrap();
+    assert_eq!(r["results"][0]["changed"], json!(["D"]), "{r}");
+    let (font, _) = crate::io::open(&out, None).unwrap();
+    let b = |x: f64, y: f64| ("B".to_string(), x, y);
+    assert_eq!(components(&font, "D"), [b(10.0, 20.0), b(10.0, 320.0), b(500.0, 0.0)]);
+    assert_eq!(paths_of(&font, "D"), 0);
+    assert_eq!(components(&font, "C"), [b(0.0, 0.0), b(0.0, 300.0)]);
+
+    let out = dir.join("transformed.glyphcraft");
+    let r = session.execute("outlines.decompose", &json!({"input": source, "transformedOnly": true, "output": out})).unwrap();
+    assert_eq!(r["results"][0]["changed"], json!(["D"]), "{r}");
+    let (font, _) = crate::io::open(&out, None).unwrap();
+    assert_eq!(paths_of(&font, "D"), 3);
+    assert_eq!(components(&font, "C").len(), 2, "plain offsets stay components");
+
+    let refused = dir.join("refused.glyphcraft");
+    let both = json!({"input": source, "nestedOnly": true, "transformedOnly": true, "output": refused});
+    assert!(session.execute("outlines.decompose", &both).is_err());
+    assert!(!refused.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_rounds_only_values_within_the_tolerance() {
+    let dir = scratch("tolerance");
+    let mut s = Session::with_document();
+    let nodes = json!([{"x": 1, "y": 0}, {"x": 104, "y": 0}, {"x": 99, "y": 101}]);
+    s.execute("path.addPath", &json!({"glyph": "A", "nodes": nodes})).unwrap();
+    s.execute("anchor.add", &json!({"glyph": "A", "name": "top", "x": 49, "y": 96})).unwrap();
+    let source = dir.join("in.glyphcraft");
+    crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
+    let out = dir.join("out.glyphcraft");
+    let params = json!({"input": source, "grid": 10, "tolerance": 1, "output": out});
+    let r = Session::new().execute("outlines.roundCoordinates", &params).unwrap();
+    assert_eq!(r["changed"], json!(["A"]));
+    let (font, _) = crate::io::open(&out, None).unwrap();
+    let layer = &font.glyph("A").unwrap().layers[0];
+    let glyphcraft_model::Shape::Path(path) = &layer.shapes[0] else { panic!("a path") };
+    let points: Vec<(f64, f64)> = path.nodes.iter().map(|n| (n.x, n.y)).collect();
+    assert_eq!(points, [(0.0, 0.0), (104.0, 0.0), (100.0, 100.0)]);
+    assert_eq!((layer.anchors[0].x, layer.anchors[0].y), (50.0, 96.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn decompose_takes_a_folder_of_fonts() {
+    let dir = scratch("folder");
+    let ttf = glyphcraft_compile::compile_ttf(drawn().font().unwrap(), &glyphcraft_compile::Options::default()).unwrap();
+    let (fonts, out, empty) = (dir.join("fonts"), dir.join("out"), dir.join("empty"));
+    std::fs::create_dir_all(&fonts).unwrap();
+    std::fs::create_dir_all(&empty).unwrap();
+    for name in ["b.ttf", "a.ttf"] {
+        std::fs::write(fonts.join(name), &ttf.bytes).unwrap();
+    }
+    std::fs::write(fonts.join("notes.txt"), "not a font").unwrap();
+    let mut session = Session::new();
+    let r = session.execute("outlines.decompose", &json!({"inputs": [fonts], "outputDir": out})).unwrap();
+    assert_eq!(r["results"].as_array().unwrap().len(), 2, "{r}");
+    assert!(out.join("a.ttf").exists() && out.join("b.ttf").exists() && !out.join("notes.txt").exists());
+    assert!(session.execute("outlines.decompose", &json!({"inputs": [fonts], "output": dir.join("one.ttf")})).is_err());
+    assert!(session.execute("outlines.decompose", &json!({"inputs": [empty], "outputDir": out})).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
 }

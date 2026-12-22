@@ -1723,6 +1723,15 @@ tables are kept as they are, and a warning names those the font has. TrueType in
 re-hinting. `maxp` and `head.flags` bit 1 are recalculated as fontTools' `maxp.recalc` does, and
 `post` is written again as scaleUpem writes it (see `instance` for the rule by version).
 
+**Sources.** The matrix applies to every layer and background of the selected glyphs, so the source and
+its compiled font move alike. A component takes own ∘ component ∘ base⁻¹: a composite over a
+transformed base is transformed once. Anchors, layer guides and annotations move, and advances follow
+`--widths`. PostScript hints stay under a shift or a positive axis scale and are removed otherwise;
+TrueType instructions are removed. Kerning scales, and master guides move, only when the whole font is
+transformed. Master metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
+`--fd`, `--exclude-fd` and `--to` apply to compiled fonts only. A component left sheared over its base
+cannot be saved to `.glyphs`.
+
 The single-glyph and selection forms of these operations are the editor command `path.transformations`;
 `font.info.scaleToUnitsPerEm` is the document-level equivalent of `--upem`.
 
@@ -2010,6 +2019,12 @@ Group of whole-font outline repairs and conversions that work on sources and on 
 ```
 glyphcraft-cli outlines remove-overlaps|direction|extremes|round|to-quadratic|to-cubic|componentize|decompose INPUT... [args]
 ```
+
+For UFO sources `--layer` picks the layer read; the result goes to the default layer. On a source,
+`round --tolerance` moves only the near values of every layer, and `decompose --nested-only` and
+`--transformed-only` choose components as they do on a compiled font. `--min-segment N` replaces the
+editor's short-segment rule with a plain distance. A folder given to `decompose` that is not a source
+stands for the `.ttf` fonts in it.
 
 Each action applies, glyph by glyph, the same geometry as the editor command named in the table and
 therefore gives the same result as doing it by hand in the editor. The CLI adds what a batch run needs:
@@ -2313,7 +2328,9 @@ additions: `head` flags that announce instruction-dependent metrics are cleared 
 For rehinting, run `dehint` and then `autohint`, or simply `autohint --all`, which replaces existing
 hints glyph by glyph.
 
-Engine command: `hints.remove`.
+Engine command: `hints.remove`, for compiled fonts and sources. From a source it removes the
+PostScript hints of every layer and the TrueType instructions of the main master; zones, stems and
+font-wide TrueType data stay.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|

@@ -5,7 +5,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage};
+use crate::io::{Failure, Outcome, batch, batch_outcome, execute, layer, out, out_json_line, usage};
 
 use super::Subcommand;
 
@@ -29,6 +29,8 @@ const USAGE: &str = "\
   glyphcraft-cli outlines componentize FONT.ttf [--reference UFO | --detect] [-o OUT]
   glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] [--list] [-o OUT | --output-dir DIR]
   glyphcraft-cli outlines --fix INPUT... [check outlines options]
+      --layer NAME|default|processed reads that layer of a UFO source. A folder of .ttf fonts
+      given to decompose stands for the fonts in it.
       Runs `check outlines --fix`: every repair of the outline audit on a source, in one pass.
 ";
 
@@ -52,7 +54,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("min-area", "N", "25", "remove-overlaps: drop merged contours whose bounding box is smaller, in square units"),
     OptSpec::switch("keep-contour-order", true, "remove-overlaps: merged contours keep the order and start points of the contours they come from"),
     OptSpec::value("flavour", "NAME", "", "direction: postscript, truetype or reverse; default the input's convention"),
-    OptSpec::value("min-segment", "N", "3", "extremes: 3 skips extremes closer than 3 units to a point; 0 adds every one"),
+    OptSpec::value("min-segment", "N", "", "extremes: skip an extreme closer than N units to a point (0 adds every one); default as in the editor"),
     OptSpec::value("grid", "N", "1", "round: the grid, in units"),
     OptSpec::value("tolerance", "F", "", "round: only values within F of the grid"),
     OptSpec::switch("list", false, "decompose: print the names of the glyphs that were decomposed, one per line, instead of the result lines"),
@@ -150,7 +152,8 @@ fn run(args: &[String]) -> Outcome {
             params.insert("inputs".into(), json!(parsed.positional));
             let result = execute(&mut session, command, &Value::Object(params))?;
             let list = parsed.switch("list");
-            let several = parsed.positional.len() > 1;
+            // A folder input gives a result per font in it.
+            let several = parsed.positional.len() > 1 || result.get("results").and_then(Value::as_array).is_some_and(|r| r.len() > 1);
             for r in result.get("results").and_then(Value::as_array).into_iter().flatten() {
                 if !list {
                     out_json_line(r)?;
@@ -171,7 +174,9 @@ fn run(args: &[String]) -> Outcome {
                     }
                 }
                 "extremes" => {
-                    params.insert("minSegment".into(), json!(number(&parsed, "min-segment")?));
+                    if parsed.value("min-segment").is_some() {
+                        params.insert("minSegment".into(), json!(number(&parsed, "min-segment")?));
+                    }
                 }
                 _ => {
                     params.insert("grid".into(), json!(number(&parsed, "grid")?));
@@ -218,6 +223,9 @@ fn shared_params(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     }
     for (option, key) in [("in-place", "inPlace"), ("no-clobber", "noClobber"), ("ignore-errors", "ignoreErrors")] {
         params.insert(key.into(), json!(parsed.switch(option)));
+    }
+    if let Some(layer) = layer() {
+        params.insert("layer".into(), json!(layer));
     }
     if let Some(face) = parsed.value("face") {
         let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;

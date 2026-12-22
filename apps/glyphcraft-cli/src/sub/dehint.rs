@@ -1,10 +1,5 @@
-//! `glyphcraft-cli dehint` (M12.27, M10.36): one `hints.remove` run per compiled font. A source
-//! opens in a session of its own instead: `hint.ps.clearGlyphHints` removes the PostScript hints
-//! of its layers, `hint.tt.removeHints` the TrueType instructions of its main master, and the
-//! document is saved to the output. Its font-wide hinting data (zones, stems, TrueType font
-//! programs and settings) is kept: it belongs to the design as much as to the hints.
-
-use std::path::Path;
+//! `glyphcraft-cli dehint` (M12.27, M10.36): one `hints.remove` run per input, compiled font or
+//! source.
 
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
@@ -13,13 +8,6 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{Failure, Outcome, batch, batch_outcome, execute, note, out, out_json_line, usage, warn};
 
 use super::Subcommand;
-use super::autohint::{self, Selection, Target};
-
-/// Inserted between the input's name and its extension when no output is named.
-const OUTPUT_SUFFIX: &str = ".dehinted";
-/// The first bytes of the compiled fonts `hints.remove` reads: TrueType, CFF, collections, WOFF
-/// and WOFF2.
-const SIGNATURES: [&[u8; 4]; 7] = [&[0, 1, 0, 0], b"OTTO", b"true", b"typ1", b"ttcf", b"wOFF", b"wOF2"];
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "dehint", summary: "Remove hints and instructions", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -94,15 +82,7 @@ fn run(args: &[String]) -> Outcome {
     }
     let jobs = parsed.jobs()?;
     let as_json = parsed.switch("json");
-    // Read for sources only: `hints.remove` reads the selectors of compiled fonts itself.
-    let selection = Selection::from_options(&parsed);
-
     let results = batch(&parsed.positional, jobs, |input| {
-        if !is_compiled_font(Path::new(input))
-            && let Some(result) = dehint_source(&parsed, input, selection.as_ref().map_err(|e| usage(e.message()))?.as_ref())?
-        {
-            return Ok((input.to_string(), result));
-        }
         let mut p = params.clone();
         p.insert("input".into(), json!(input));
         let result = execute(&mut Session::new(), "hints.remove", &Value::Object(p)).map_err(|f| match f {
@@ -112,6 +92,11 @@ fn run(args: &[String]) -> Outcome {
         Ok((input.to_string(), result))
     })?;
     for r in &results {
+        if let Ok((input, result)) = r {
+            for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                warn(&format!("{input}: {w}"));
+            }
+        }
         match r {
             Ok((input, result)) if as_json => out_json_line(&json!({"input": input, "result": result}))?,
             Ok((input, result)) => {
@@ -132,82 +117,4 @@ fn run(args: &[String]) -> Outcome {
         }
     }
     batch_outcome(&results)
-}
-
-/// A compiled font `hints.remove` reads, by its first bytes. Folders and source files are not.
-fn is_compiled_font(path: &Path) -> bool {
-    use std::io::Read as _;
-    let mut head = [0u8; 4];
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
-    if file.read_exact(&mut head).is_err() {
-        return false;
-    }
-    SIGNATURES.contains(&&head)
-}
-
-/// Clears the stored hints of the source `input` and saves it; `None` when it opens as a
-/// compiled font after all (a format the signatures miss), which `hints.remove` then takes.
-fn dehint_source(parsed: &Parsed, input: &str, selection: Option<&Selection>) -> Result<Option<Value>, Failure> {
-    let mut session = Session::new();
-    let opened = autohint::open(&mut session, input, parsed.value("face"))?;
-    if opened.get("viewOnly").and_then(Value::as_bool) == Some(true) {
-        return Ok(None);
-    }
-    let font_wide = parsed.switch("keep-font-hints")
-        || parsed.switch("keep-flex")
-        || parsed.value("gasp").is_some_and(|g| g != "keep")
-        || parsed.list("hinting-tables").join(",") != DEFAULT_HINTING_TABLES;
-    if font_wide {
-        warn(&format!(
-            "{input}: --keep-font-hints, --hinting-tables, --keep-flex and --gasp apply to compiled fonts; a source keeps its font-wide data"
-        ));
-    }
-    let target = autohint::target(parsed, input, parsed.value("output"), OUTPUT_SUFFIX)?;
-    let output = match &target {
-        Target::InPlace => input.to_string(),
-        Target::File(p) => p.to_string_lossy().into_owned(),
-    };
-    if parsed.switch("no-clobber") && matches!(&target, Target::File(p) if p.exists()) {
-        return Err(Failure::Failed(format!("{output} exists and --no-clobber is set")));
-    }
-    let (order, locked): (Vec<String>, Vec<String>) = {
-        let font = session.font().map_err(|e| Failure::Failed(format!("{input}: {e}")))?;
-        (font.glyphs.iter().map(|g| g.name.clone()).collect(), font.glyphs.iter().filter(|g| g.info.locked).map(|g| g.name.clone()).collect())
-    };
-    let chosen = selection.map(|s| s.names_in(&order, input));
-    // Without a selection, the PostScript command skips locked glyphs itself; a named locked
-    // glyph is refused, as in the editor.
-    let ps = match &chosen {
-        Some(names) => execute(&mut session, "hint.ps.clearGlyphHints", &json!({"glyphs": names}))?,
-        None => execute(&mut session, "hint.ps.clearGlyphHints", &json!({}))?,
-    };
-    let tt_glyphs: Vec<&String> = match &chosen {
-        Some(names) => names.iter().collect(),
-        None => order.iter().filter(|n| !locked.contains(n)).collect(),
-    };
-    let tt = execute(&mut session, "hint.tt.removeHints", &json!({"glyphs": tt_glyphs}))?;
-    autohint::save(&mut session, &target)?;
-
-    let mut changed: Vec<&str> = ps
-        .get("cleared")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .chain(tt.get("glyphs").and_then(Value::as_array).into_iter().flatten())
-        .filter_map(|e| e.get("glyph").and_then(Value::as_str).or_else(|| e.as_str()))
-        .collect();
-    changed.sort_unstable();
-    changed.dedup();
-    let layers = ps.get("cleared").and_then(Value::as_array).map_or(0, Vec::len);
-    let instructions = tt.get("removed").and_then(Value::as_u64).unwrap_or(0);
-    // Locked glyphs are only left out when no glyph was named.
-    let locked = if chosen.is_some() { Vec::new() } else { locked };
-    Ok(Some(json!({
-        "output": output,
-        "glyphsChanged": changed.len(),
-        "layersCleared": layers,
-        "instructionsRemoved": instructions,
-        "tablesRemoved": [],
-        "locked": locked,
-    })))
 }
