@@ -10,7 +10,7 @@ use glyphcraft_model::{Font, Target};
 use glyphcraft_tables::convert::{ConvertOptions, ConvertTarget, convert_with};
 use serde_json::{Value, json};
 
-use super::compile::{Container, MAX_FONTS, Report, Request, Sink, format_name, outlines_name, stem};
+use super::compile::{Container, MAX_FONTS, Report, Request, Sink, format_name, outlines_name, stem, web_extras};
 use super::compile_select::{FolderKind, OutputLayout, by_format_folder, plan_path};
 use crate::{EngineError, Result};
 
@@ -149,9 +149,11 @@ pub(super) fn build(
             if report.feature_code.is_none() {
                 report.feature_code.clone_from(&built.compiled.feature_code);
             }
+            let params = glyphcraft_compile::woff_metadata::master_params(font, &built.source.master);
+            let extras = web_extras(font, &params, &req.containers, &mut report.warnings);
             let mut files = Vec::with_capacity(req.containers.len());
             for &container in &req.containers {
-                let data = container.wrap(&built.compiled.bytes)?;
+                let data = container.wrap(&built.compiled.bytes, &extras)?;
                 let file = sink.put(file_name(req, &stem, flavour, container), container, data, &mut report.warnings)?;
                 let mut v = json!({ "name": file.name, "container": container.name(), "bytes": file.bytes });
                 if let (Some(path), Value::Object(m)) = (&file.path, &mut v) {

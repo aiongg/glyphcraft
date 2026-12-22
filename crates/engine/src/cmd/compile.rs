@@ -15,7 +15,8 @@ use serde_json::{Map, Value, json};
 
 use std::sync::Arc;
 
-use glyphcraft_compile::{AssetsRef, DataRef, Flavour, Options};
+use glyphcraft_compile::{AssetsRef, DataRef, Flavour, Options, woff_metadata};
+use glyphcraft_container::Extras;
 #[cfg(not(target_arch = "wasm32"))]
 use glyphcraft_format::output;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -104,18 +105,36 @@ impl Container {
         }
     }
 
-    pub(super) fn wrap(self, sfnt: &[u8]) -> Result<Vec<u8>> {
-        use glyphcraft_container::{Error, Extras, woff, woff2};
+    /// `sfnt` in this container; a web container also gets `extras` ([`web_extras`]).
+    pub(super) fn wrap(self, sfnt: &[u8], extras: &Extras) -> Result<Vec<u8>> {
+        use glyphcraft_container::{Error, woff, woff2};
         let wrapped = match self {
             Container::Plain => return Ok(sfnt.to_vec()),
-            Container::Woff => woff::encode(sfnt, &Extras::default()),
-            Container::Woff2 => woff2::encode(sfnt, &woff2::Options::default()),
+            Container::Woff => woff::encode(sfnt, extras),
+            Container::Woff2 => woff2::encode(sfnt, &woff2::Options { extras: extras.clone(), ..woff2::Options::default() }),
         };
         wrapped.map_err(|e| match e {
             Error::Unsupported { format, what } => EngineError::Unsupported(format!("{format}: {what}")),
             other => EngineError::Internal(format!("wrapping the compiled font: {other}")),
         })
     }
+}
+
+/// The version, metadata and private data of the web files of a font with the parameters
+/// `params`, built from `font` ([`woff_metadata::blocks`]); nothing, and no warnings, when
+/// `containers` asks for no web file.
+pub(super) fn web_extras(font: &Font, params: &glyphcraft_model::Params, containers: &[Container], warnings: &mut Vec<String>) -> Extras {
+    if containers.iter().all(|c| *c == Container::Plain) {
+        return Extras::default();
+    }
+    let mut found = Vec::new();
+    let blocks = woff_metadata::blocks(font, params, glyphcraft_container::MAX_METADATA, &mut found);
+    for warning in found {
+        if !warnings.contains(&warning) {
+            warnings.push(warning);
+        }
+    }
+    Extras { version: blocks.version, metadata: blocks.metadata, private: blocks.private }
 }
 
 /// The file extension of a plain font, and the format's name in `font.compile`.
@@ -823,12 +842,13 @@ fn build_with(
             }
             Ok(compiled)
         };
+        let extras = web_extras(whole, &resolved.params, &containers, &mut report.warnings);
         for &flavour in &flavours {
             work::check()?;
             let mut built = ByContainer::new(glyphcraft_compile::export_params::differs_by_container(&resolved.params));
             let mut files = Vec::with_capacity(containers.len());
             for &container in &containers {
-                let data = container.wrap(&built.get(container, |web| build_one(flavour, web))?.bytes)?;
+                let data = container.wrap(&built.get(container, |web| build_one(flavour, web))?.bytes, &extras)?;
                 let name = names(flavour, container);
                 let outside = sink.outside(&name).0;
                 let file = sink.put(name, container, data, &mut report.warnings)?;
@@ -1921,6 +1941,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         let mut stem = String::new();
         let ctx = crate::export_steps::StepContext { data: &glyph_data };
         let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
+        let extras = web_extras(&linked, &woff_metadata::variable_params(&filtered, setting), &containers, &mut warnings);
         let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(&filtered));
         let mut files = Vec::with_capacity(containers.len());
         for &container in &containers {
@@ -1930,7 +1951,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
                 stem = v.file_stem;
                 Ok(v.compiled)
             })?;
-            let data = container.wrap(&font.bytes)?;
+            let data = container.wrap(&font.bytes, &extras)?;
             let name = format!("{stem}.{}", container.extension(file_flavour));
             files.push(sink.put(name, container, data, &mut warnings)?);
         }

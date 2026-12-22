@@ -73,6 +73,7 @@ pub mod thickness;
 pub mod tt_hints;
 mod ufo_flags;
 pub mod var;
+pub mod woff_metadata;
 
 use std::borrow::Cow;
 use std::sync::Arc;
