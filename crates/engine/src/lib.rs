@@ -106,6 +106,11 @@ pub mod prelude {
 /// Most undo steps kept per document. A step is a pointer to the font as it was (glyphs it shares
 /// with its neighbours are not copied) plus a label.
 pub const UNDO_LIMIT: usize = 10_000;
+/// Most bytes, by [`HistoryEntry::approx_bytes`], one document's undo and redo steps may hold
+/// beyond what the current font shares; past it the oldest steps are dropped.
+pub const UNDO_BYTES: usize = 1 << 30;
+/// What a step is counted to hold besides its own glyphs: the label, the font's other parts.
+const STEP_OVERHEAD_BYTES: usize = 4 * 1024;
 /// Most journal entries kept; older ones are dropped.
 pub const JOURNAL_LIMIT: usize = 10_000;
 /// How deeply commands may call other commands.
@@ -185,13 +190,28 @@ fn with_hint_upkeep(v: Value, upkeep: glyphcraft_hinting::RemapReport) -> Value 
 }
 
 /// Records `before`, the document at `revision`, as the step that undoes its last change, and drops the redo steps.
-pub(crate) fn push_undo(doc: &mut DocState, label: Arc<str>, before: Arc<Font>, revision: u64) {
-    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision });
+/// Then drops the oldest steps while the history holds more than `budget` bytes ([`History::trim_to`]) and returns
+/// the message for the event log when it dropped any.
+pub(crate) fn push_undo(doc: &mut DocState, label: Arc<str>, before: Arc<Font>, revision: u64, budget: usize) -> Option<String> {
+    let approx_bytes = unshared_bytes(&before, &doc.font);
+    doc.history.undo.push(HistoryEntry { label, font: before, path: doc.path.clone(), revision, approx_bytes });
     if doc.history.undo.len() > UNDO_LIMIT {
         let extra = doc.history.undo.len() - UNDO_LIMIT;
         doc.history.undo.drain(..extra);
     }
     doc.history.redo.clear();
+    let (undo, redo) = doc.history.trim_to(budget);
+    let steps = |n: usize, kind: &str| if n == 1 { format!("1 {kind} step") } else { format!("{n} {kind} steps") };
+    match (undo, redo) {
+        (0, 0) => None,
+        (n, 0) => Some(format!("{}: the oldest {} dropped to stay within the undo memory budget", doc.title, were(&steps(n, "undo"), n))),
+        (n, r) => Some(format!(
+            "{}: the oldest {} and {} were dropped to stay within the undo memory budget",
+            doc.title,
+            steps(n, "undo"),
+            steps(r, "redo")
+        )),
+    }
 }
 
 /// The first glyph that was locked in `before` and whose drawing (layers or metrics keys)
@@ -228,6 +248,47 @@ fn newest_labels(list: &[HistoryEntry]) -> Vec<&str> {
     list.iter().skip(skip).map(|h| h.label.as_ref()).collect()
 }
 
+/// `what` followed by "was" for one, "were" for more.
+fn were(what: &str, n: usize) -> String {
+    if n == 1 { format!("{what} was") } else { format!("{what} were") }
+}
+
+/// A rough size of one glyph's data in memory, for the undo memory budget: 48 bytes per node,
+/// 64 per shape and 256 for the rest. It bounds the worst case; it is not a measurement.
+pub fn approx_bytes(g: &glyphcraft_model::Glyph) -> usize {
+    let (mut nodes, mut shapes) = (0usize, 0usize);
+    for layer in &g.layers {
+        shapes = shapes.saturating_add(layer.shapes.len());
+        for shape in &layer.shapes {
+            if let glyphcraft_model::Shape::Path(path) = shape {
+                nodes = nodes.saturating_add(path.nodes.len());
+            }
+        }
+    }
+    nodes.saturating_mul(48).saturating_add(shapes.saturating_mul(64)).saturating_add(256)
+}
+
+/// What a step holding `old` keeps alive that `new`, the font that replaced it, does not share: the
+/// glyphs of `old` that are not the very same allocation in `new`, plus [`STEP_OVERHEAD_BYTES`].
+pub(crate) fn unshared_bytes(old: &Font, new: &Font) -> usize {
+    let (was, now) = (old.glyphs.as_arcs(), new.glyphs.as_arcs());
+    if std::ptr::eq(was, now) {
+        return STEP_OVERHEAD_BYTES;
+    }
+    let mut bytes = STEP_OVERHEAD_BYTES;
+    for (i, g) in was.iter().enumerate() {
+        let shared = match now.get(i) {
+            Some(n) if Arc::ptr_eq(n, g) => true,
+            Some(n) if n.name == g.name => false,
+            _ => new.glyph(&g.name).is_some_and(|n| Arc::ptr_eq(n, g)),
+        };
+        if !shared {
+            bytes = bytes.saturating_add(approx_bytes(g));
+        }
+    }
+    bytes
+}
+
 /// One undo step: the font as it was before the change.
 #[derive(Clone, Debug)]
 pub struct HistoryEntry {
@@ -239,12 +300,50 @@ pub struct HistoryEntry {
     pub path: Option<PathBuf>,
     /// The document's revision while `font` was current.
     pub revision: u64,
+    /// The bytes this step holds that the font which replaced it does not share ([`unshared_bytes`]).
+    pub approx_bytes: usize,
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct History {
     pub undo: Vec<HistoryEntry>,
     pub redo: Vec<HistoryEntry>,
+}
+
+impl History {
+    /// The bytes all undo and redo steps are counted to hold.
+    pub fn approx_bytes(&self) -> usize {
+        self.undo.iter().chain(&self.redo).fold(0usize, |sum, e| sum.saturating_add(e.approx_bytes))
+    }
+
+    /// Drops steps while the history holds more than `budget` bytes: redo steps first, the one
+    /// furthest from the current font first, then the oldest undo steps. The newest undo step stays.
+    /// Returns how many undo and redo steps were dropped.
+    pub(crate) fn trim_to(&mut self, budget: usize) -> (usize, usize) {
+        let mut total = self.approx_bytes();
+        if total <= budget {
+            return (0, 0);
+        }
+        let mut redo = 0;
+        for e in &self.redo {
+            if total <= budget {
+                break;
+            }
+            total = total.saturating_sub(e.approx_bytes);
+            redo += 1;
+        }
+        self.redo.drain(..redo);
+        let mut undo = 0;
+        for e in self.undo.iter().take(self.undo.len().saturating_sub(1)) {
+            if total <= budget {
+                break;
+            }
+            total = total.saturating_sub(e.approx_bytes);
+            undo += 1;
+        }
+        self.undo.drain(..undo);
+        (undo, redo)
+    }
 }
 
 /// One open font.
@@ -396,6 +495,8 @@ pub struct Session {
     window_commands: Vec<shortcuts::WindowCommand>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
     events: events::EventLog,
+    /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
+    undo_budget: Option<usize>,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -571,6 +672,7 @@ impl Session {
     pub fn edit<T>(&mut self, label: &str, f: impl FnOnce(&mut Font) -> Result<T>) -> Result<T> {
         let i = self.active.filter(|i| *i < self.docs.len()).ok_or(EngineError::NoDocument)?;
         let stamp = self.stamp();
+        let budget = self.undo_budget();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let mut next = Font::clone(&doc.font);
         let out = f(&mut next)?;
@@ -595,7 +697,11 @@ impl Session {
                     batch.before.push((doc.id, before, revision));
                 }
             }
-            None => push_undo(doc, label.into(), before, revision),
+            None => {
+                if let Some(dropped) = push_undo(doc, label.into(), before, revision, budget) {
+                    self.events.error(&dropped);
+                }
+            }
         }
         Ok(out)
     }
@@ -616,6 +722,7 @@ impl Session {
         let out = f(self);
         if outer {
             let finished = self.batch.take();
+            let budget = self.undo_budget();
             if out.is_ok()
                 && let Some(batch) = finished
             {
@@ -623,8 +730,9 @@ impl Session {
                     let Some(i) = self.position_of(id) else { continue };
                     if let Some(doc) = self.docs.get_mut(i)
                         && !doc.font.same_as(&before)
+                        && let Some(dropped) = push_undo(doc, batch.label.clone(), before, revision, budget)
                     {
-                        push_undo(doc, batch.label.clone(), before, revision);
+                        self.events.error(&dropped);
                     }
                 }
             }
@@ -899,6 +1007,17 @@ impl Session {
         self.events.host(kind, data);
     }
 
+    /// The undo memory budget of each document, in bytes ([`UNDO_BYTES`] unless set).
+    pub fn undo_budget(&self) -> usize {
+        self.undo_budget.unwrap_or(UNDO_BYTES)
+    }
+
+    /// Sets the undo memory budget of each document, in bytes, from the next change on. Tests use a
+    /// small one to see steps dropped.
+    pub fn set_undo_budget_for_tests(&mut self, bytes: usize) {
+        self.undo_budget = Some(bytes);
+    }
+
     /// Runs the query `id` without writing it to the command log, for views that read engine
     /// state on every frame. A command that is not a query is refused.
     pub fn query(&mut self, id: &str, params: &Value) -> Result<Value> {
@@ -1133,6 +1252,7 @@ impl Session {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         let Some(i) = self.position_of(it.doc) else { return Ok(false) };
         let stamp = self.stamp();
+        let budget = self.undo_budget();
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         if Arc::ptr_eq(&doc.font, &it.before) || doc.font.same_as(&it.before) {
             doc.font = it.before;
@@ -1152,7 +1272,9 @@ impl Session {
                 return Err(e);
             }
         }
-        push_undo(doc, it.label, it.before, it.revision);
+        if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, budget) {
+            self.events.error(&dropped);
+        }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command
             // log and a running macro recording see it once.

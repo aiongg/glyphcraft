@@ -53,6 +53,18 @@ guesses = [
   "`undone` and `redone` stay a string for one step and become an array for several, so existing callers keep working.",
 ]
 
+[[behavior]]
+id = "edit.undoMemoryBudget"
+area = "ui-chrome"
+milestone = "M0"
+summary = "Besides the 10,000-step limit, each document's undo and redo steps share a memory budget of 1 GiB, counted as the glyphs each step holds that the font replacing it does not share plus 4 KiB per step. A change that takes the history past the budget drops redo steps first, then the oldest undo steps, never the newest, and the event log gets one error entry saying how many were dropped."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+guesses = [
+  "The 1 GiB budget and the size estimate per glyph (48 bytes per node, 64 per shape, 256 for the rest) are ours; the estimate bounds the worst case and is not a measurement.",
+]
+
 [[command]]
 id = "document.changesSince"
 label = "Changes Since Revision"
