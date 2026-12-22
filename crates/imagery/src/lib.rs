@@ -155,7 +155,26 @@ pub fn decode_rgba(bytes: &[u8], max_pixels: u64) -> Result<Rgba8, ImageError> {
     let rgba = decoded.into_rgba8();
     let (width, height) = rgba.dimensions();
     check_size(width, height, budget)?;
-    Ok(Rgba8 { width, height, pixels: rgba.into_raw() })
+    let mut pixels = rgba.into_raw();
+    // The decoder hands a TIFF's samples on as they are stored.
+    if Tiff::new(bytes).is_some_and(|t| tiff_is_premultiplied(&t)) {
+        unpremultiply(&mut pixels);
+    }
+    Ok(Rgba8 { width, height, pixels })
+}
+
+/// Divides the colours of RGBA pixels by their alpha. Pixels with no alpha keep what they hold.
+fn unpremultiply(pixels: &mut [u8]) {
+    for px in pixels.chunks_exact_mut(4) {
+        let [r, g, b, a] = px else { continue };
+        let a = u32::from(*a);
+        if a == 0 || a == 255 {
+            continue;
+        }
+        for c in [r, g, b] {
+            *c = u8::try_from((u32::from(*c) * 255 + a / 2) / a).unwrap_or(u8::MAX);
+        }
+    }
 }
 
 /// The resolution the file states, in pixels per inch across and up: PNG `pHYs` in pixels per
@@ -323,6 +342,9 @@ const TAG_HEIGHT: u16 = 257;
 const TAG_X_RESOLUTION: u16 = 282;
 const TAG_Y_RESOLUTION: u16 = 283;
 const TAG_RESOLUTION_UNIT: u16 = 296;
+const TAG_EXTRA_SAMPLES: u16 = 338;
+/// The `ExtraSamples` value of an alpha channel the colours are multiplied by.
+const ASSOCIATED_ALPHA: u16 = 1;
 
 /// A classic or BigTIFF file's header.
 struct Tiff<'a> {
@@ -411,6 +433,16 @@ impl<'a> Tiff<'a> {
         }
     }
 
+    /// The first of a list of SHORT values: stored inline when the list fits the value field, else
+    /// at an offset.
+    fn first_short(&self, e: &Entry) -> Option<u16> {
+        if e.kind != 3 || e.count == 0 {
+            return None;
+        }
+        let inline = if self.big { 4 } else { 2 };
+        self.u16(if e.count <= inline { e.value_at } else { self.offset(e.value_at)? })
+    }
+
     /// A RATIONAL value: stored inline in BigTIFF, at an offset in a classic file.
     fn rational(&self, e: &Entry) -> Option<f64> {
         if e.kind != 5 || e.count == 0 {
@@ -431,6 +463,12 @@ fn tiff_size(t: &Tiff) -> Result<(u32, u32), ImageError> {
         Ok(u32::try_from(v).unwrap_or(u32::MAX))
     };
     Ok((get(TAG_WIDTH, "width")?, get(TAG_HEIGHT, "height")?))
+}
+
+/// Whether the first extra sample of the first page is alpha its colours are multiplied by.
+fn tiff_is_premultiplied(t: &Tiff) -> bool {
+    let entries = t.first_directory().unwrap_or_default();
+    entries.iter().find(|e| e.tag == TAG_EXTRA_SAMPLES).and_then(|e| t.first_short(e)) == Some(ASSOCIATED_ALPHA)
 }
 
 fn tiff_resolution(t: &Tiff) -> Option<(f64, f64)> {
@@ -538,6 +576,36 @@ mod tests {
 
         // The caller's pixel budget is checked before decoding.
         assert_eq!(decode_rgba(&png, 5), Err(ImageError::TooManyPixels { width: 3, height: 2, limit: 5 }));
+    }
+
+    /// Three RGBA pixels, half, fully and not at all opaque, stored with alpha the colours are
+    /// multiplied by (`ExtraSamples` 1) and with alpha they are not (2).
+    #[test]
+    fn tiff_colours_multiplied_by_alpha_are_divided_back() {
+        let stored = [64u8, 128, 0, 128, 10, 20, 30, 255, 0, 0, 0, 0];
+        let file = |extra: u32| {
+            let at = tiff_tail_at(10);
+            let entries = [
+                (TAG_WIDTH, 3, 1, 3),
+                (TAG_HEIGHT, 3, 1, 1),
+                (258, 3, 4, at),     // BitsPerSample
+                (259, 3, 1, 1),      // Compression: none
+                (262, 3, 1, 2),      // PhotometricInterpretation: RGB
+                (273, 4, 1, at + 8), // StripOffsets
+                (277, 3, 1, 4),      // SamplesPerPixel
+                (278, 3, 1, 1),      // RowsPerStrip
+                (279, 4, 1, 12),     // StripByteCounts
+                (TAG_EXTRA_SAMPLES, 3, 1, extra),
+            ];
+            let mut tail = Vec::new();
+            for bits in [8u16; 4] {
+                tail.extend(bits.to_le_bytes());
+            }
+            tail.extend(stored);
+            tiff(&entries, &tail)
+        };
+        assert_eq!(decode_rgba(&file(1), MAX_PIXELS).unwrap().pixels, [128, 255, 0, 128, 10, 20, 30, 255, 0, 0, 0, 0]);
+        assert_eq!(decode_rgba(&file(2), MAX_PIXELS).unwrap().pixels, stored);
     }
 
     #[test]
@@ -674,6 +742,38 @@ mod tests {
         assert_eq!(resolution(&file(3)), Some((144.0 * 2.54, 72.0 * 2.54)));
         assert_eq!(resolution(&file(1)), None);
         assert_eq!(sniff(&file(2)).unwrap(), ImageInfo { format: ImageFormat::Tiff, width: 4, height: 3 });
+    }
+
+    /// A JPEG whose JFIF header states no unit takes its Exif resolution, and a BigTIFF file holds
+    /// its rationals inline.
+    #[test]
+    fn resolution_comes_from_exif_and_from_big_tiff() {
+        let at = tiff_tail_at(2);
+        let mut rational = 300u32.to_le_bytes().to_vec();
+        rational.extend(1u32.to_le_bytes());
+        let exif = tiff(&[(TAG_X_RESOLUTION, 5, 1, at), (TAG_RESOLUTION_UNIT, 3, 1, 2)], &rational);
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 16];
+        jpg.extend(b"JFIF\0\x01\x02\0\0\x01\0\x01\0\0");
+        jpg.extend([0xFF, 0xE1]);
+        jpg.extend(((2 + 6 + exif.len()) as u16).to_be_bytes());
+        jpg.extend(b"Exif\0\0");
+        jpg.extend(&exif);
+        jpg.extend([0xFF, 0xC0, 0, 11, 8, 0, 20, 0, 10, 1, 1, 0x11, 0]);
+        assert_eq!(resolution(&jpg), Some((300.0, 300.0)));
+
+        let mut big = b"II+\0\x08\0\0\0".to_vec();
+        big.extend(16u64.to_le_bytes());
+        big.extend(4u64.to_le_bytes());
+        for (tag, kind, value) in
+            [(TAG_WIDTH, 3u16, 4u64), (TAG_HEIGHT, 3, 3), (TAG_X_RESOLUTION, 5, 144 | (1 << 32)), (TAG_Y_RESOLUTION, 5, 72 | (1 << 32))]
+        {
+            big.extend(tag.to_le_bytes());
+            big.extend(kind.to_le_bytes());
+            big.extend(1u64.to_le_bytes());
+            big.extend(value.to_le_bytes());
+        }
+        assert_eq!(sniff(&big).unwrap(), ImageInfo { format: ImageFormat::Tiff, width: 4, height: 3 });
+        assert_eq!(resolution(&big), Some((144.0, 72.0)));
     }
 
     /// The decoding speed target of the M11 plan (§ 5): a 1024 × 1024 PNG in under 20 ms. Run
