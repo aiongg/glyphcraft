@@ -126,7 +126,7 @@ fn the_menu_bar_lists_window_commands_only_when_asked() {
 
     // Close Tab carries Reopen Last Closed Tab, which has no row.
     let close = row(&bar, "view.closeTab");
-    assert_eq!((&close["alternate"]["command"], &close["alternate"]["host"]), (&json!("view.reopenLastClosedTab"), &json!(true)));
+    assert_eq!((&close["alternate"]["command"], &close["alternate"]["host"]), (&json!("view.reopenLastClosedTab"), &Value::Null));
     assert!(!all_rows(&bar).iter().any(|r| r["command"] == "view.reopenLastClosedTab"));
 }
 
@@ -220,7 +220,7 @@ fn a_windows_own_list_replaces_the_table() {
     assert!(search(&mut s, "zoom in").iter().all(|r| r.get("host").is_none()));
     let list = query(&mut s, "settings.listShortcuts", json!({}));
     let ids: BTreeSet<&str> = list["shortcuts"].as_array().unwrap().iter().map(|r| r["command"].as_str().unwrap()).collect();
-    assert!(ids.contains("my.command") && !ids.contains("view.newTab") && !ids.contains("tool.draw"));
+    assert!(ids.contains("my.command") && !ids.contains("view.zoomIn") && !ids.contains("tool.draw"));
 }
 
 #[test]
@@ -234,7 +234,6 @@ fn commands_list_gives_the_table_for_a_host() {
     assert_eq!(entry("window.palette")["switch"], json!({"key": "palette", "default": true}));
     let own = list(&mut s, json!({"pattern": "view.showBoundingBox"}));
     assert_eq!((&own[0]["switch"], own[0].get("host")), (&json!({"key": "boundingBox", "default": false}), None));
-    assert_eq!(entry("view.closeTab")["alternate"], "view.reopenLastClosedTab");
     assert_eq!(
         (&entry("hint.tt.toggleDirection")["when"], &entry("hint.tt.toggleDirection")["fixed"]),
         (&json!("tool:trueTypeInstructor"), &json!(true))

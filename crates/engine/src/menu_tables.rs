@@ -20,6 +20,7 @@ pub const ALTERNATES: &[(&str, &str)] = &[
     ("path.addExtremes", "path.forceExtremes"),
     ("path.selectionToBackground", "path.addSelectionToBackground"),
     ("path.assignBackground", "path.clearBackground"),
+    ("view.closeTab", "view.reopenLastClosedTab"),
 ];
 
 /// Engine commands whose menu row a dialog's row takes: the dialog runs the command and shows its result. The command

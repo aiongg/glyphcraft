@@ -289,6 +289,8 @@ mod segment_reshape;
 mod selections;
 pub mod status;
 mod stem_filters;
+mod tab_previews;
+mod tabs;
 pub mod tension;
 mod thickness;
 pub mod tt_assembly;
@@ -733,6 +735,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     component_describe::specs,
     layer_display::specs,
     view_switches::specs,
+    tabs::specs,
+    tab_previews::specs,
     glyph_artwork::specs,
     glyph_outlines::specs,
     display_aids::specs,

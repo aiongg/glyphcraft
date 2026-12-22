@@ -88,11 +88,15 @@ pub const SWITCHES: &[&str] = &[
     "audit.showPanel",
 ];
 
-/// The state of the switch the command `id` flips when the session holds it: the view switches, and Power Nudge, a user
-/// setting. `None` for a switch of the window's own (its panels) and for any other command.
+/// The state of the switch the command `id` flips when the session holds it: the view switches, the side the Edit View
+/// tab edits, and Power Nudge, a user setting. `None` for a switch of the window's own (its panels) and for any other command.
 pub(super) fn switch_state(s: &Session, id: &str) -> Option<bool> {
     match id {
         "path.togglePowerNudge" => Some(s.settings().get_bool(super::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false)),
+        "path.editBackground" => {
+            let tab = s.edit_tabs().and_then(|t| t.strip().tab(t.current()?));
+            Some(tab.is_some_and(|t| t.payload.side == glyphcraft_model::LayerSide::Background))
+        }
         _ => s.view_switches().get(crate::view_state::switch_key(id)?),
     }
 }
@@ -106,7 +110,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Command Availability",
         [],
         None,
-        "{ids?: [id], view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?: [name] (the glyph shown, or the glyphs selected in Font View), layer?: id, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?: [entries] (what is selected on the canvas), image?: bool (a placed image is selected)}, textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {commands: [{id, enabled, reason?}], switches: [{id, checked?}]}: whether each command (those named in `ids`, else every command with a menu row) can be chosen now, and why not. A command is disabled when its own enabled rule refuses (the reason `commands.list` gives), else when it takes targets and none are supplied: `<label>: select a glyph first` with no glyphs, `edit a glyph first` or `edit a glyph and select nodes first` in Font View, `select nodes first` in the edit view. Never disabled for the targets: the clipboard rows of the Edit menu, the component pickers, `edit.delete` in text mode, and the commands in `dialogs`. `switches` lists the menu commands that flip an on/off switch, whose rows show a check mark while it is on; `checked` is given where the session holds the state (Power Nudge and the edit view's switches, as view.getDisplayOptions gives them) and left out for the window's own, such as its panels",
+        "{ids?: [id], view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?: [name] (the glyph shown, or the glyphs selected in Font View), layer?: id, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?: [entries] (what is selected on the canvas), image?: bool (a placed image is selected)}, textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {commands: [{id, enabled, reason?}], switches: [{id, checked?}]}: whether each command (those named in `ids`, else every command with a menu row) can be chosen now, and why not. A command is disabled when its own enabled rule refuses (the reason `commands.list` gives), else when it takes targets and none are supplied: `<label>: select a glyph first` with no glyphs, `edit a glyph first` or `edit a glyph and select nodes first` in Font View, `select nodes first` in the edit view. Never disabled for the targets: the clipboard rows of the Edit menu, the component pickers, `edit.delete` in text mode, and the commands in `dialogs`. `switches` lists the menu commands that flip an on/off switch, whose rows show a check mark while it is on; `checked` is given where the session holds the state (Power Nudge, Edit Background and the edit view's switches, as view.getDisplayOptions gives them) and left out for the window's own, such as its panels",
         always,
         availability
     )]

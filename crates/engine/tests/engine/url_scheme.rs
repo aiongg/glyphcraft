@@ -211,3 +211,45 @@ fn url_open_refuses_network_paths_with_mixed_slashes() {
         assert!(e.contains("network path"), "{path}: {e}");
     }
 }
+
+/// `url.show` opens a tab per file with the listed layers, after the tabs of the file's display strings; a second URL
+/// adds a tab to a file that is open.
+#[test]
+fn url_show_opens_a_tab_in_each_file() {
+    let dir = temp("show");
+    let (first, master, backup) = write_font(&dir, "first.glyphs");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": first }));
+    run(&mut s, "document.setDisplayStrings", json!({"strings": ["XY"]}));
+    let second = dir.join("second.glyphs");
+    run(&mut s, "file.saveAs", json!({ "path": second }));
+
+    let mut s = Session::new();
+    let url = format!(
+        "glyphcraft://show/?path={}&glyph=A&layer={backup}&glyph=A&layer={master}&glyph=B&path={}&glyph=C&path=/nowhere.glyphs",
+        enc(&first),
+        enc(&second)
+    );
+    let reply = run(&mut s, "url.show", json!({ "url": url }));
+    let ids: Vec<&Value> = reply["tabs"].as_array().unwrap().iter().map(|t| &t["tab"]).collect();
+    assert_eq!(ids, [&json!(1), &json!(2)], "the second file's display string has the first tab: {reply}");
+    assert_eq!(reply["warnings"].as_array().unwrap().len(), 1, "the missing file: {reply}");
+
+    // The last file is in front.
+    let list = s.query("tabs.list", &json!({})).unwrap();
+    assert_eq!((&list["active"], &list["tabs"][0]["title"], &list["tabs"][1]["title"]), (&json!(2), &json!("X Y"), &json!("C")));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    let list = s.query("tabs.list", &json!({})).unwrap();
+    assert_eq!((&list["tabs"][0]["title"], &list["tabs"][0]["layer"]), (&json!("A A B"), &json!(backup)));
+    let layout = s.query("editView.layout", &json!({})).unwrap();
+    let shown: Vec<&Value> = layout["items"].as_array().unwrap().iter().map(|i| &i["layer"]).collect();
+    assert_eq!(shown, [&json!(backup), &json!(master), &json!(master)], "each listed layer shows");
+
+    run(&mut s, "url.show", json!({ "url": format!("glyphcraft://show/?path={}&glyph=D", enc(&first)) }));
+    let list = s.query("tabs.list", &json!({})).unwrap();
+    assert_eq!((s.documents().len(), list["tabs"].as_array().unwrap().len()), (2, 2));
+    let documents = s.documents().len();
+    assert!(s.execute("url.show", &json!({"url": "glyphcraft://run/?path=/x"})).is_err());
+    assert_eq!(s.documents().len(), documents);
+    let _ = std::fs::remove_dir_all(&dir);
+}

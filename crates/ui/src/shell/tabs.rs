@@ -7,7 +7,8 @@
 //! [`EditTab::state`]; showing a tab swaps the two ([`show`]). Projections, the canvas and the tools read the live
 //! fields only.
 //!
-//! Tab commands name tabs by their position in the strip, counting from 1 for Font View, as Cmd+Alt+1 to Cmd+Alt+9
+//! The tab commands are the engine's (`glyphcraft_engine::edit_tabs`), which the window runs on these tabs
+//! ([`super::commands::own`]). They name tabs by their position in the strip, counting from 1 for Font View, as Cmd+Alt+1 to Cmd+Alt+9
 //! do.
 //!
 //! Each open document has its own tab set. [`follow_document`] keeps [`EditTabs`] on the active document's set: when
@@ -26,71 +27,16 @@ use glyphcraft_engine::model::Font;
 use glyphcraft_textlayout::{Item, MAX_ITEMS, Text};
 use serde_json::{Map, Value, json};
 
-use super::commands::{Module, UiCommand};
 use crate::app::{GlyphCraftApp, ViewState};
 use crate::canvas::text::TabText;
 use crate::canvas::tools::ParkedSelection;
 
 pub mod upkeep;
 
-pub const MODULE: Module = Module { commands: COMMANDS, run };
-
 /// Most Edit View tabs open at once.
 pub const MAX_TABS: usize = 1_000;
 /// Most closed tabs kept for Reopen Last Closed Tab; the oldest is dropped first.
 pub const MAX_CLOSED_TABS: usize = 32;
-
-const COMMANDS: &[UiCommand] = &[
-    UiCommand {
-        id: "view.newTab",
-        label: "New Tab",
-        menu: &["View"],
-        shortcut: Some("Cmd+T"),
-        params: "{glyphs?: [names], text?: string} open a new Edit View tab with these glyphs (default: the glyph the showing tab edits, or Font View's selection while Font View shows); `text` names them by their characters or as /name",
-    },
-    UiCommand {
-        id: "view.showTab",
-        label: "Show Tab",
-        menu: &[],
-        shortcut: None,
-        params: "{index: integer} show the tab at this position (1 is Font View)",
-    },
-    UiCommand {
-        id: "view.showNextTab",
-        label: "Show Next Tab",
-        menu: &["View", "Navigation"],
-        shortcut: Some("Ctrl+Tab"),
-        params: "{} show the tab to the right (after the last: Font View)",
-    },
-    UiCommand {
-        id: "view.showPreviousTab",
-        label: "Show Previous Tab",
-        menu: &["View", "Navigation"],
-        shortcut: Some("Ctrl+Shift+Tab"),
-        params: "{} show the tab to the left (before Font View: the last tab)",
-    },
-    UiCommand {
-        id: "view.closeTab",
-        label: "Close Tab",
-        menu: &["View"],
-        shortcut: Some("Cmd+Shift+W"),
-        params: "{index?: integer} close the tab at this position (default: the showing tab; Font View cannot be closed)",
-    },
-    UiCommand {
-        id: "view.closeOtherTabs",
-        label: "Close Other Tabs",
-        menu: &[],
-        shortcut: None,
-        params: "{keep?: integer} close every Edit View tab but the one at this position (default: the showing tab)",
-    },
-    UiCommand {
-        id: "view.reopenLastClosedTab",
-        label: "Reopen Last Closed Tab",
-        menu: &["View"],
-        shortcut: Some("Cmd+Alt+Shift+W"),
-        params: "{} bring back the most recently closed tab where it was, with its view and selection",
-    },
-];
 
 /// What an Edit View tab shows, kept while another tab is live.
 pub struct TabState {
@@ -209,7 +155,7 @@ impl EditTabs {
     }
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = command.params.as_object().cloned().unwrap_or_default();
     let positions = app.view.tabs.positions();
     let current = app.view.tabs.position();

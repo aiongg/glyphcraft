@@ -277,7 +277,7 @@ pub fn kind(id: &str) -> Kind {
     if let Some(tool) = id.strip_prefix(TOOL_PREFIX).and_then(|name| glyphcraft_tools::tool::TOOLS.iter().find(|t| t.id == name)) {
         return Kind::Tool(tool.id);
     }
-    if shell_commands::find(id).is_some() { Kind::Shell } else { Kind::Engine }
+    if shell_commands::find(id).is_some() || shell_commands::own(id).is_some() { Kind::Shell } else { Kind::Engine }
 }
 
 /// The tool the tool command `command` makes current: its own tool `own`, or for [`SELECT_TOOL`] the pointer tool its

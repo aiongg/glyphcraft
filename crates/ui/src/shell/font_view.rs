@@ -22,25 +22,11 @@ const MAX_SELECTION: usize = 100_000;
 
 const COMMANDS: &[UiCommand] = &[
     UiCommand {
-        id: "fontView.show",
-        label: "Show Font View",
-        menu: &["View"],
-        shortcut: Some("Cmd+Alt+1"),
-        params: "{} show Font View, the first tab",
-    },
-    UiCommand {
         id: "fontView.setSelection",
         label: "Set Glyph Selection",
         menu: &[],
         shortcut: None,
         params: "{glyphs: [names], mode?: \"replace\" | \"add\" | \"remove\" (default replace), reveal?: bool} select these glyphs in Font View (unknown names are an error; reveal: scroll to the first of them); commands fired without targets while Font View shows act on this selection",
-    },
-    UiCommand {
-        id: "view.editSelectedGlyphs",
-        label: "Edit Selected Glyphs",
-        menu: &[],
-        shortcut: Some("Cmd+Down"),
-        params: "{glyphs?: [names]} open the glyphs (default: the Font View selection) in Edit View: the tab that holds exactly them, else a new tab",
     },
     UiCommand {
         id: "fontView.setViewMode",
@@ -101,7 +87,7 @@ pub fn focus_search(app: &mut GlyphCraftApp) -> Result<(), String> {
     Ok(())
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "fontView.show" => {

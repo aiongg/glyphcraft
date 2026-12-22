@@ -160,58 +160,9 @@ const COMMANDS: &[UiCommand] = &[
         None,
         "{on?: bool} show or hide the Preview Panel, which previews the edit view's text with its own settings (omitted: toggle)",
     ),
-    command(
-        "preview.invert",
-        "Invert",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} light text on a dark ground instead of dark on light (omitted: toggle)",
-    ),
-    command(
-        "preview.flip",
-        "Flip",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} draw the preview upside down (omitted: toggle)",
-    ),
-    command(
-        "preview.setBlur",
-        "Blur",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), amount: points} blur the preview by `amount` screen points, held to 0..10; 0 is sharp",
-    ),
-    command(
-        "preview.alwaysCenterActiveGlyph",
-        "Always Center Active Glyph",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} on: the edited glyph stays in the middle of the preview; off: the text keeps flush with the left edge (right edge for right-to-left text) where it fits, and fills the width where it does not (omitted: toggle)",
-    ),
-    command(
-        "preview.setOffset",
-        "Scroll Preview",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), x?: points, dx?: points} shift the preview line sideways to `x` screen points from where it would sit, or by `dx` more",
-    ),
-    command(
-        "preview.setInstance",
-        "Preview Instance",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), instance: name | index | \"master\" | \"all\" | \"location\"} choose what the preview draws: a static instance (by name, `#n` or index from 0), interpolated as its static instance would be; \"master\" (the dash) for the current master, following each master switch; \"all\" for the edited glyph once per visible instance; \"location\" for the location view.setLocation sets. An instance of one of these names is given by index",
-    ),
-    command(
-        "preview.showAllInstances",
-        "Show All Instances",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area)} draw the edited glyph once for every static instance whose eye is on (preview.toggleInstanceVisibility), side by side, instead of the text",
-    ),
 ];
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let empty = Map::new();
     let p = command.params.as_object().unwrap_or(&empty);
     match command.id.as_str() {

@@ -749,3 +749,23 @@ fn the_tools_follow_the_sessions_switches() {
     let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": null}}));
     assert_eq!(reply["options"]["lockOutline"], true, "the session's again");
 }
+
+/// With no target of their own the tools edit what the showing tab edits; one named in `edit.selection` holds until
+/// `glyph` is given as null.
+#[test]
+fn the_tools_edit_what_the_showing_tab_edits() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "view.newTab", json!({"glyphs": ["O", "N"]}));
+    let target = |tools: &mut ToolSession, s: &mut Session, params: Value| call(tools, s, "edit.selection", params)["target"].clone();
+    assert_eq!(target(&mut tools, &mut s, json!({}))["glyph"], "O");
+    run(&mut s, "path.editBackground", json!({}));
+    assert_eq!(target(&mut tools, &mut s, json!({}))["side"], "background");
+    run(&mut s, "path.editBackground", json!({}));
+    run(&mut s, "editView.setCursor", json!({"index": 1}));
+    assert_eq!(target(&mut tools, &mut s, json!({}))["glyph"], "N");
+
+    assert_eq!(target(&mut tools, &mut s, json!({"glyph": "H"}))["glyph"], "H");
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    assert_eq!(target(&mut tools, &mut s, json!({}))["glyph"], "H", "the tools' own target");
+    assert_eq!(target(&mut tools, &mut s, json!({"glyph": null}))["glyph"], "A");
+}

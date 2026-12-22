@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Tool Pointer",
             [],
             None,
-            "{tab?: id (default \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (whether the measurement line shows; default: whether Show Measurement Line is on), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while the line shows, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
+            "{tab?: id (default: the showing tab's, else \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (whether the measurement line shows; default: whether Show Measurement Line is on), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while the line shows, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
             has_doc,
             pointer
         ),
@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Tool Key",
             [],
             None,
-            "{tab?: id (default \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow that is a spacing or kerning shortcut of text mode (the user's own, else the built-in one; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
+            "{tab?: id (default: the showing tab's, else \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow that is a spacing or kerning shortcut of text mode (the user's own, else the built-in one; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
             has_doc,
             key
         ),
@@ -93,7 +93,7 @@ fn event(p: &Params, i: usize, value: &Value) -> Result<Event> {
 
 fn pointer(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.pointer", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let list = p.array("events")?;
     if list.len() > MAX_EVENTS {
         return Err(p.bad(format!("`events` holds at most {MAX_EVENTS} events")));
@@ -160,7 +160,7 @@ fn pointer_event(layout: &Layout, session: &mut TextSession, ev: &Event, x: f64,
 
 fn key(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.key", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let name = p.str("key")?;
     let key = Key::parse(name).ok_or_else(|| p.bad(format!("`key` names no key: \"{}\"", name.chars().take(16).collect::<String>())))?;
     let m = modifiers(&p, p.get("mods"))?;
@@ -198,7 +198,7 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
             let direction = session.direction;
             match shortcut_key(direction, key).and_then(|k| text_mode_command(&custom, k, m)) {
                 Some(id) => {
-                    let master = chosen_master(&p, &font)?.id.clone();
+                    let master = chosen_master(s, &p, &font, &tab)?.id.clone();
                     // The items as the call shows them: `layers` picks the layer a key spaces or kerns in.
                     let mut shown = session.clone();
                     apply_layers(&p, &font, &mut shown.text)?;

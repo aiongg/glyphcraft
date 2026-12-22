@@ -133,6 +133,8 @@ impl Report {
 pub struct ToolSession {
     toolbox: Toolbox,
     edit: EditTarget,
+    /// What is edited is what the showing Edit View tab edits: nothing else was asked for.
+    follows_tab: bool,
     scene_options: SceneOptions,
     options: Options,
     kept: KeptSelection,
@@ -176,6 +178,7 @@ impl ToolSession {
         Self {
             toolbox,
             edit: EditTarget::default(),
+            follows_tab: true,
             scene_options: SceneOptions::of(&ViewSwitches::default()),
             options: Options::default(),
             kept: KeptSelection::default(),
@@ -197,9 +200,11 @@ impl ToolSession {
         &self.edit
     }
 
-    /// Edits `edit` from now on; the selection is emptied when it resolves to another glyph, layer or side.
+    /// Edits `edit` from now on, whatever tab shows; the selection is emptied when it resolves to another glyph, layer
+    /// or side.
     pub fn set_edit_target(&mut self, edit: EditTarget) {
         self.edit = edit;
+        self.follows_tab = false;
     }
 
     pub fn selection(&self) -> &Selection {
@@ -221,6 +226,17 @@ impl ToolSession {
             self.kept.selection.hints.clear();
         }
         self.scene_options = SceneOptions::of(session.view_switches());
+        if self.follows_tab
+            && let Some(shown) = session.showing_tab().and_then(|tab| session.edited_in(tab))
+        {
+            self.edit = EditTarget {
+                glyph: Some(shown.glyph),
+                layer: shown.layer,
+                master: Some(shown.master),
+                side: shown.side,
+                focus: self.edit.focus.take(),
+            };
+        }
         if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();
@@ -883,7 +899,16 @@ impl ToolSession {
             Some(Value::String(s)) => Ok(Some(Some(s.clone()))),
             Some(_) => Err(format!("{M}: `{key}` must be a text or null")),
         };
+        // Naming any part of the target leaves the showing tab's; `glyph: null` with nothing named goes back to it.
+        let parts = ["glyph", "layer", "master", "side"];
+        let named = parts.iter().any(|key| params.get(key).is_some_and(|v| !v.is_null()));
+        let cleared = !named && params.get("glyph").is_some_and(Value::is_null);
+        let follows_tab = cleared || (self.follows_tab && !named);
         let mut edit = self.edit.clone();
+        if self.follows_tab && params.get("glyph").is_some_and(|v| !v.is_null()) {
+            // The tab's layer belongs to its glyph: another glyph shows its layer of the tab's master.
+            edit.layer = None;
+        }
         if let Some(glyph) = text("glyph")? {
             edit.glyph = glyph;
         }
@@ -893,7 +918,7 @@ impl ToolSession {
         if let Some(master) = text("master")? {
             edit.master = master;
         }
-        match params.get("side").and_then(Value::as_str) {
+        match params.get("side").filter(|v| !v.is_null()).and_then(Value::as_str) {
             None => {}
             Some("foreground") => edit.side = LayerSide::Foreground,
             Some("background") => edit.side = LayerSide::Background,
@@ -911,6 +936,7 @@ impl ToolSession {
         self.sync(session);
         edit.focus.clone_from(&self.edit.focus);
         self.options = options;
+        self.follows_tab = follows_tab;
         if let Some((view, size)) = view {
             self.set_view(view, size);
         }

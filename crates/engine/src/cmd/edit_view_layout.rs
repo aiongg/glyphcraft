@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Text Layout",
             [],
             None,
-            "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: whether Show Measurement Line is on; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default: whether Show Group Members is on)} \
+            "{tab?: id (default: the showing tab's, else \"1\"), master?: id (default: the one the tab draws in, else the first), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: whether Show Measurement Line is on; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default: whether Show Group Members is on)} \
              the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
              kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes before an item, while the tab shows kerning), selection: [box] (the selected items' advance boxes), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Hit Test",
             [],
             None,
-            "{tab?: id (default \"1\"), x: number, y: number, master?, width?, layers?, origin? (as editView.layout)} where a click at (x, y) lands in the tab's text → {index (the cursor place nearest to the point: the line under it, then the nearer edge of the item there), item: index | null (the glyph item whose advance box, across the line's full height, holds the point), side: \"left\" | \"right\" | \"top\" | \"bottom\" | null (the half of that item's box the point is in; top and bottom in vertical text)}",
+            "{tab?: id (default: the showing tab's, else \"1\"), x: number, y: number, master?, width?, layers?, origin? (as editView.layout)} where a click at (x, y) lands in the tab's text → {index (the cursor place nearest to the point: the line under it, then the nearer edge of the item there), item: index | null (the glyph item whose advance box, across the line's full height, holds the point), side: \"left\" | \"right\" | \"top\" | \"bottom\" | null (the half of that item's box the point is in; top and bottom in vertical text)}",
             has_doc,
             hit_query
         ),
@@ -71,11 +71,27 @@ pub(crate) fn line_width(s: &Session, p: &Params, units_per_em: u16) -> Result<f
     Ok((thousandths * f64::from(units_per_em) / 1000.0).clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()))
 }
 
-/// The master `master` names, else the first.
-pub(crate) fn chosen_master<'f>(p: &Params, font: &'f Font) -> Result<&'f Master> {
+/// The master `master` names, else the one the Edit View tab `tab` draws in, else the first.
+pub(crate) fn chosen_master<'f>(s: &Session, p: &Params, font: &'f Font, tab: &str) -> Result<&'f Master> {
     match p.opt_str("master")? {
         Some(id) => font.masters.iter().find(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`"))),
-        None => font.masters.first().ok_or_else(|| p.bad("the font has no master")),
+        None => {
+            let current = s.edit_tab(tab).and_then(|t| t.current_master(font));
+            current.or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))
+        }
+    }
+}
+
+/// Gives the items of `text` whose glyph the Edit View tab `tab` shows in a picked layer that layer; an item with a
+/// layer of its own keeps it.
+pub(crate) fn tab_layers(s: &Session, tab: &str, font: &Font, text: &mut Text) {
+    let Some(picked) = s.edit_tab(tab).map(|t| t.picked_layers(font)).filter(|l| !l.is_empty()) else { return };
+    for at in 0..text.len() {
+        if text.layer(at).is_none()
+            && let Some(layer) = text.item_glyph(at).and_then(|name| picked.get(name)).copied()
+        {
+            text.set_layer(at, Some(layer));
+        }
     }
 }
 
@@ -144,9 +160,10 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
     let session = s.text_session(tab).cloned().unwrap_or_default();
     let index = if session.kerning.shows_kerning() { Some(s.kern_index()?) } else { None };
     let font = Arc::clone(&s.doc()?.font);
-    let master = chosen_master(p, &font)?;
+    let master = chosen_master(s, p, &font, tab)?;
     let line_width = line_width(s, p, font.units_per_em)?;
     let mut text = session.text.clone();
+    tab_layers(s, tab, &font, &mut text);
     apply_layers(p, &font, &mut text)?;
     if let Some(o) = p.opt_object("selection")? {
         let len = text.len();
@@ -197,7 +214,7 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
 
 fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.layout", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let metrics = p.bool_or("metrics", false)?;
     let group_members = p.bool_or("groupMembers", s.view_switches().group_members)?;
     let measurement = match p.get("measurement") {
@@ -304,7 +321,7 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn hit_query(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.hit", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let (x, y) = (p.f64("x")?, p.f64("y")?);
     let laid = lay_out_tab(s, &p, &tab)?;
     let (x, y) = (x + laid.shift.0, y + laid.shift.1);

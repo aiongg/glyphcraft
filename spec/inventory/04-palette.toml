@@ -443,14 +443,14 @@ id = "layers.select"
 label = "Select Layer"
 menu = []
 shortcut = ""
-kind = "ui"
-params = "{glyphs?: [names], layer: id, extend?: range|toggle}"
+kind = "engine"
+params = "{glyphs?: [names], layer: id}"
 area = "layers"
 milestone = "M3"
 summary = "Makes a layer of the current glyph the active one, or extends the layer selection as Shift+click and Cmd+click do. Choosing a master layer changes the master shown for the edited or text-selected glyphs only."
 ref = "Palette › Layers"
 status = "handbook"
-notes = "Built in M3.10. The tab keeps the layer per glyph name, so a glyph that appears twice in the line shows the same layer in both places. The active layer is what the canvas draws and the tools and shell commands edit; metric lines and zones are its master's. A range runs from the active layer to the clicked row in the order the section lists them, after its filters. Documented, not yet observed: whether a range or Cmd+click also changes the active layer; we keep it."
+notes = "Built in M3.10. The tab keeps the layer per glyph name, so a glyph that appears twice in the line shows the same layer in both places. The active layer is what the canvas draws and the tools and shell commands edit; metric lines and zones are its master's. A range runs from the active layer to the clicked row in the order the section lists them, after its filters. Documented, not yet observed: whether a range or Cmd+click also changes the active layer; we keep it. The engine command sets the shown layer (`crates/engine/src/cmd/tabs.rs`); `extend`, which changes the selected rows of the Layers palette, is the window's own parameter."
 
 [[command]]
 id = "layers.toggleVisibility"

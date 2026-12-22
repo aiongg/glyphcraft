@@ -250,8 +250,7 @@ fn table_actions() -> Vec<Action> {
     let tools = glyphcraft_tools::TOOLS.iter().filter(|t| !t.shortcut.is_empty());
     out.extend(tools.map(|t| Action::fixed(format!("tool.{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
     let numbered = window_commands::numbered_keys();
-    // The first of a numbered series is listed with the series.
-    let keys = WINDOW_COMMANDS.iter().filter(|c| c.fixed && !numbered.iter().any(|n| n.command == c.id));
+    let keys = WINDOW_COMMANDS.iter().filter(|c| c.fixed);
     out.extend(keys.filter_map(|c| Some(Action { when: c.when, ..Action::fixed(c.id.to_string(), c.label, AREA_SECTION, c.shortcut?) })));
     out.extend(
         numbered.into_iter().map(|n| Action { params: Some(n.params), ..Action::fixed(n.command.to_string(), &n.label, AREA_SECTION, &n.shortcut) }),
