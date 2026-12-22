@@ -1,6 +1,7 @@
 //! The user's keyboard shortcuts: `settings.listShortcuts`, `settings.setShortcut`, `settings.removeShortcut` and
-//! `settings.resetShortcut` (`crate::shortcuts`), and `shortcuts.resolve`, which names the command a key combination runs. A combination another command has, or the system keeps, is answered
-//! with data and changes nothing, so a person or an agent can decide.
+//! `settings.resetShortcut` (`crate::shortcuts`), and `shortcuts.resolve`, which names the command a key combination
+//! runs. A combination another command has, or the system keeps, is answered with data and changes nothing, so a person
+//! or an agent can decide. The window's commands are the list a window handed over, else `crate::window_commands`.
 
 use serde_json::{Map, Value, json};
 
@@ -8,7 +9,8 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::settings::Reserved;
-use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, meet, system};
+use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, Platform, display, meet, system};
+use crate::window_commands::{self, WINDOW_COMMANDS};
 
 /// Longest search text, in characters.
 const MAX_SEARCH_CHARS: usize = 128;
@@ -22,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Shortcuts",
             [],
             None,
-            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string} every command that can have a keyboard shortcut, under its menu or the area its id starts with. shortcut is the one it has now, default the built-in one; fixed ones cannot be changed; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read → {shortcuts: [{command, label, section, default, shortcut, customized, fixed?, when?, system?}], problems: [string]}",
+            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one; fixed ones cannot be changed, and params is what a numbered key runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
             always,
             list
         ),
@@ -76,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Resolve Shortcut",
             [],
             None,
-            "{key: a key name (S, Return, Left, F5, +), cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\" | \"editView\" | \"textMode\" (default editView), tool?: tool id (default select)} the engine command a key combination runs there: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the tool. A shortcut of the user's own comes before a built-in one, then the command whose when is narrowest. source says whose shortcut it is; system says what the operating system does with the combination, and blocked that no application receives it → {command, label, shortcut, source: \"custom\" | \"builtin\", system?: {reason, blocked}} or {command: null, system?}",
+            "{key: a key name (S, Return, Left, F5, +), cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\" | \"editView\" | \"textMode\" (default editView), tool?: tool id (default select), platform?: \"mac\" | \"windows\" | \"linux\" (default this one; for display only)} the engine command a key combination runs there: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the tool. A shortcut of the user's own comes before a built-in one, then the command whose when is narrowest. source says whose shortcut it is; display is the shortcut as menus on `platform` show it; system says what the operating system does with the combination, and blocked that no application receives it → {command, label, shortcut, display, source: \"custom\" | \"builtin\", system?: {reason, blocked}} or {command: null, system?}",
             always,
             resolve_shortcut
         ),
@@ -85,6 +87,14 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// Longest tool id `shortcuts.resolve` takes, in bytes.
 const MAX_TOOL_BYTES: usize = 64;
+
+/// The platform `platform` names, else this one: what `display` in a reply is written for.
+pub(super) fn requested_platform(p: &Params) -> Result<Platform> {
+    match p.opt_str("platform")? {
+        None => Ok(Platform::here()),
+        Some(text) => Platform::parse(text).ok_or_else(|| p.bad("`platform` is mac, windows or linux")),
+    }
+}
 
 /// The key combination of a `shortcuts.resolve` request.
 fn requested_chord(p: &Params) -> Result<Chord> {
@@ -113,12 +123,14 @@ fn resolve_shortcut(s: &mut Session, v: &Value) -> Result<Value> {
     if tool.len() > MAX_TOOL_BYTES {
         return Err(p.bad(format!("`tool` is a tool id of at most {MAX_TOOL_BYTES} bytes")));
     }
+    let platform = requested_platform(&p)?;
     let custom = Custom::of(s.settings());
     let mut out = Map::new();
     match crate::shortcuts::resolve(&chord, &custom, place, tool) {
         Some(found) => {
             out.insert("command".into(), json!(found.command));
             out.insert("label".into(), json!(found.label));
+            out.insert("display".into(), json!(display(&found.shortcut, platform)));
             out.insert("shortcut".into(), json!(found.shortcut));
             out.insert("source".into(), json!(if found.custom { "custom" } else { "builtin" }));
         }
@@ -142,9 +154,31 @@ struct Action {
     menu: bool,
     fixed: bool,
     allowed: bool,
+    /// What a numbered key runs its command with.
+    params: Option<Value>,
 }
 
+/// The section the tools' letters are listed under.
+const TOOLS_SECTION: &str = "Tools";
+/// The section the keys of one area and the numbered keys are listed under.
+const AREA_SECTION: &str = "Keys of one area";
+
 impl Action {
+    /// A key that cannot be changed.
+    fn fixed(id: String, label: &str, section: &str, key: &str) -> Action {
+        Action {
+            id,
+            label: label.to_string(),
+            section: section.to_string(),
+            default: Some(key.to_string()),
+            when: None,
+            menu: false,
+            fixed: true,
+            allowed: true,
+            params: None,
+        }
+    }
+
     fn shortcut(&self, custom: &Custom) -> Option<String> {
         if self.fixed { self.default.clone() } else { custom.shortcut(&self.id, self.default.as_deref()) }
     }
@@ -164,18 +198,59 @@ fn area_title(id: &str) -> String {
     out
 }
 
-/// The engine's commands that change or show something, then the window's.
+fn section_of(id: &str, menu: &[&str]) -> String {
+    if menu.is_empty() { area_title(id) } else { menu.join(" › ") }
+}
+
+/// The window's commands, the tools' letters, the keys of one area and the numbered keys, for a session no window has
+/// handed its own list over to. A command with a fixed key is listed twice: once with the shortcut the user can give
+/// it, once with the key. Select Tool has the Select tool's id, so it is listed as that tool.
+fn table_actions() -> Vec<Action> {
+    let is_tool = |id: &str| id.strip_prefix("tool.").is_some_and(|name| glyphcraft_tools::TOOLS.iter().any(|t| t.id == name));
+    let mut out: Vec<Action> = WINDOW_COMMANDS
+        .iter()
+        .filter(|c| !c.query && !is_tool(c.id))
+        .map(|c| Action {
+            id: c.id.to_string(),
+            label: c.label.to_string(),
+            section: section_of(c.id, c.menu),
+            default: c.changeable_shortcut().map(str::to_string),
+            when: c.when,
+            menu: !c.menu.is_empty(),
+            fixed: false,
+            allowed: true,
+            params: None,
+        })
+        .collect();
+    let tools = glyphcraft_tools::TOOLS.iter().filter(|t| !t.shortcut.is_empty());
+    out.extend(tools.map(|t| Action::fixed(format!("tool.{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
+    let numbered = window_commands::numbered_keys();
+    // The first of a numbered series is listed with the series.
+    let keys = WINDOW_COMMANDS.iter().filter(|c| c.fixed && !numbered.iter().any(|n| n.command == c.id));
+    out.extend(keys.filter_map(|c| Some(Action { when: c.when, ..Action::fixed(c.id.to_string(), c.label, AREA_SECTION, c.shortcut?) })));
+    out.extend(
+        numbered.into_iter().map(|n| Action { params: Some(n.params), ..Action::fixed(n.command.to_string(), &n.label, AREA_SECTION, &n.shortcut) }),
+    );
+    out
+}
+
+/// The engine's commands that change or show something, then the window's: the list a window handed over, else the
+/// table's.
 fn actions(s: &Session) -> Vec<Action> {
     let engine = command_specs().iter().filter(|spec| spec.journal).map(|spec| Action {
         id: spec.id.to_string(),
         label: spec.label.to_string(),
-        section: if spec.menu.is_empty() { area_title(spec.id) } else { spec.menu.join(" › ") },
+        section: section_of(spec.id, spec.menu),
         default: spec.shortcut.map(str::to_string),
         when: spec.when,
         menu: !spec.menu.is_empty(),
         fixed: false,
         allowed: (spec.enabled)(s).is_ok(),
+        params: None,
     });
+    if s.window_commands().is_empty() {
+        return engine.chain(table_actions()).collect();
+    }
     let window = s.window_commands().iter().map(|w| Action {
         id: w.id.clone(),
         label: w.label.clone(),
@@ -185,6 +260,7 @@ fn actions(s: &Session) -> Vec<Action> {
         menu: w.menu,
         fixed: w.fixed,
         allowed: true,
+        params: None,
     });
     engine.chain(window).collect()
 }
@@ -195,6 +271,7 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     if !matches!(scope, "all" | "customized" | "menu" | "commands") {
         return Err(p.bad("`scope` is all, customized, menu or commands"));
     }
+    let platform = requested_platform(&p)?;
     let search: String = p.opt_str("search")?.unwrap_or_default().chars().take(MAX_SEARCH_CHARS).collect::<String>().to_lowercase();
     let custom = Custom::of(s.settings());
     let rows: Vec<Value> = actions(s)
@@ -206,12 +283,12 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
             _ => true,
         })
         .filter(|a| search.is_empty() || a.label.to_lowercase().contains(&search) || a.id.to_lowercase().contains(&search))
-        .map(|a| row(a, &custom))
+        .map(|a| row(a, &custom, platform))
         .collect();
     Ok(json!({ "shortcuts": rows, "problems": custom.problems() }))
 }
 
-fn row(a: &Action, custom: &Custom) -> Value {
+fn row(a: &Action, custom: &Custom, platform: Platform) -> Value {
     let shortcut = a.shortcut(custom);
     let mut out = Map::new();
     out.insert("command".into(), json!(a.id));
@@ -222,12 +299,16 @@ fn row(a: &Action, custom: &Custom) -> Value {
     if a.fixed {
         out.insert("fixed".into(), json!(true));
     }
+    if let Some(params) = &a.params {
+        out.insert("params".into(), params.clone());
+    }
     if let Some(when) = a.when {
         out.insert("when".into(), json!(when));
     }
     if let Some(found) = shortcut.as_deref().and_then(|text| Chord::parse(text).ok()).and_then(|chord| system(&chord)) {
         out.insert("system".into(), json!(found.reason));
     }
+    out.insert("display".into(), json!(shortcut.as_deref().map(|text| display(text, platform))));
     out.insert("shortcut".into(), json!(shortcut));
     Value::Object(out)
 }
