@@ -1759,7 +1759,10 @@ its compiled font move alike. A component takes own ∘ component ∘ base⁻¹:
 transformed base is transformed once. Anchors, layer guides and annotations move, and advances follow
 `--widths`. PostScript hints stay under a shift or a positive axis scale and are removed otherwise;
 TrueType instructions are removed. Kerning scales, and master guides move, only when the whole font is
-transformed. Master metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
+transformed. A guide's thickness and markers scale with it. Where the widths do not follow the matrix, a
+master's guide that counts from the right sidebearing or the middle of the width has one place only when
+those move alike in all glyphs; otherwise it is placed as for a width of 0, with a warning. Master
+metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
 `--fd`, `--exclude-fd` and `--to` apply to compiled fonts only. A component left sheared over its base
 cannot be saved to `.glyphs`.
 

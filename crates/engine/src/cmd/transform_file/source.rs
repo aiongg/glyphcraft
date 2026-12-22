@@ -15,8 +15,8 @@ use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::{Edge, PsHint, ps_hints, set_ps_hints};
-use glyphcraft_model::guide_follow::{Reference, reference};
-use glyphcraft_model::{Font, Guide, Layer, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::guide_follow::{Holder, Reference, reference};
+use glyphcraft_model::{Font, GlyphTable, Guide, Layer, MAX_COORDINATE, Shape, Transform, guide_data};
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
 
@@ -58,23 +58,29 @@ impl Ctx<'_> {
         Ok((self.value(m[0] * x + m[2] * y + m[4], what)?, self.value(m[1] * x + m[3] * y + m[5], what)?))
     }
 
-    /// A guide's position and direction. The x of a guide referenced to the right counts from the
-    /// advance width, `widths` of its layer before and after the transform. A master's guide has
-    /// none: transformed widths move the right edge by the matrix's whole x offset and the middle,
-    /// which one referenced to both counts from, by half of it, so its own x takes the rest. Where the
-    /// widths do not follow the matrix, `(0, 0)` gives it the whole offset.
-    fn guide(&self, m: [f64; 6], g: &mut Guide, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
-        let to = reference(g);
-        let right = to == Reference::Right;
-        (g.x, g.y) = match widths {
-            Some((before, after)) if right => {
-                let (x, y) = self.point(m, before + g.x, g.y, what)?;
-                (self.value(x - after, what)?, y)
-            }
-            None if right => self.point([m[0], m[1], m[2], m[3], 0.0, m[5]], g.x, g.y, what)?,
-            None if to == Reference::Both => self.point([m[0], m[1], m[2], m[3], m[4] / 2.0, m[5]], g.x, g.y, what)?,
-            _ => self.point(m, g.x, g.y, what)?,
+    /// A guide's position, direction, thickness and markers. The x of a guide referenced to the
+    /// right counts from the advance width, and that of a master's guide referenced to both from the
+    /// middle of it ([`Holder`]); `widths` are those of its layer before and after the transform.
+    /// `None` is for a master's guide where the widths follow the matrix: that moves the right edge
+    /// by the matrix's whole x offset and the middle by half of it, so the guide's own x takes the
+    /// rest.
+    fn guide(&self, m: [f64; 6], g: &mut Guide, holder: Holder, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
+        // How much of the width the x counts from.
+        let part = match (reference(g), holder) {
+            (Reference::Right, _) => 1.0,
+            (Reference::Both, Holder::Master) => 0.5,
+            (Reference::Both, Holder::Layer) | (Reference::Left, _) => 0.0,
         };
+        (g.x, g.y) = match widths {
+            Some((before, after)) => {
+                let (x, y) = self.point(m, part * before + g.x, g.y, what)?;
+                let x = if part == 0.0 { x } else { self.value(m[0] * (part * before + g.x) + m[2] * g.y + m[4] - part * after, what)? };
+                (x, y)
+            }
+            None => self.point([m[0], m[1], m[2], m[3], m[4] * (1.0 - part), m[5]], g.x, g.y, what)?,
+        };
+        let (along, across) = guide_data::length_factors(g.angle, Affine::new(m));
+        guide_data::scale_lengths(g, along, across, |v| round(v, self.step)).map_err(|e| self.p.bad(format!("{what}: {e}")))?;
         if m[1] != 0.0 || m[2] != 0.0 || m[0] < 0.0 || m[3] < 0.0 || m[0] != m[3] {
             let (sin, cos) = g.angle.to_radians().sin_cos();
             // Rounded to 1e-9 degree so 90° stays 90° after cos and sin.
@@ -160,6 +166,23 @@ impl Ctx<'_> {
         set_ps_hints(layer, &moved).map_err(bad)?;
         Ok(removed)
     }
+}
+
+/// The width before and after of one glyph of `master`, when the matrix, whose first number is
+/// `scale`, moves the right edge of every glyph equally far from its new width. `None` when it does
+/// not. A master without glyphs gives widths of 0.
+fn edges_alike(before: &Font, after: &GlyphTable, master: &str, scale: f64) -> Option<(f64, f64)> {
+    let mut found: Option<(f64, f64)> = None;
+    for (old, new) in before.glyphs.iter().zip(after.iter()) {
+        let (Some(old), Some(new)) = (old.layer(master), new.layer(master)) else { continue };
+        let pair = (old.width, new.width);
+        match found {
+            None => found = Some(pair),
+            Some((b, a)) if ((scale * b - a) - (scale * pair.0 - pair.1)).abs() < 1e-6 => {}
+            Some(_) => return None,
+        }
+    }
+    Some(found.unwrap_or((0.0, 0.0)))
 }
 
 fn advance(widths: Widths, m: [f64; 6], old: f64, upem: u16) -> f64 {
@@ -304,7 +327,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
                 if mine != IDENTITY && !layer.info.is_default() {
                     let info = &mut *layer.info;
                     for g in &mut info.guides {
-                        ctx.guide(mine, g, widths, &what)?;
+                        ctx.guide(mine, g, Holder::Layer, widths, &what)?;
                     }
                     for a in &mut info.annotations {
                         (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
@@ -314,7 +337,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
                             (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
                         }
                         for g in &mut bg.guides {
-                            ctx.guide(mine, g, widths, &what)?;
+                            ctx.guide(mine, g, Holder::Layer, widths, &what)?;
                         }
                     }
                 }
@@ -329,12 +352,23 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
         }
         if whole && m != IDENTITY {
             let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
-            let widths = (!follow).then_some((0.0, 0.0));
+            let mut unsettled = 0usize;
             for master in std::sync::Arc::make_mut(&mut font.masters) {
                 let what = format!("master `{}`", master.name);
+                // Where the edges of all glyphs move alike, any glyph's widths place the guides.
+                let alike = if follow { None } else { edges_alike(&before, &font.glyphs, &master.id, m[0]) };
+                let widths = (!follow).then(|| alike.unwrap_or((0.0, 0.0)));
                 for g in &mut master.guides {
-                    ctx.guide(m, g, widths, &what)?;
+                    if !follow && alike.is_none() && reference(g) != Reference::Left {
+                        unsettled += 1;
+                    }
+                    ctx.guide(m, g, Holder::Master, widths, &what)?;
                 }
+            }
+            if unsettled > 0 {
+                warnings.push(format!(
+                    "{unsettled} of the masters' guides count from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: they are placed as for a width of 0, so check them"
+                ));
             }
         }
         if m[3] != 1.0 || m[1] != 0.0 || m[5] != 0.0 {
