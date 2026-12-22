@@ -570,6 +570,39 @@ fn keep_compatible_refuses_masks_and_strokes_on_some_masters_only() {
     assert_eq!((r["glyphs"].clone(), r["skipped"].as_array().unwrap().len()), (json!([]), 1));
 }
 
+/// `mask = 0` in a file is no mask.
+#[test]
+fn keep_compatible_takes_a_mask_value_of_0_as_no_mask() {
+    let mut s = bending_masters();
+    s.edit("no mask", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for layer in &mut g.layers {
+            let Some(Shape::Path(p)) = layer.shapes.first_mut() else { panic!("not a path") };
+            p.info.attrs.mask = Some(0);
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.expandOutline", json!({"glyph": "A", "keepCompatible": true}));
+    assert!(layer(&s, "A", "m01").shapes.len() > 1);
+}
+
+/// Value 2 of a mask intersects in version 4 of the file format and subtracts before it.
+#[test]
+fn changing_the_file_format_version_keeps_what_a_mask_does() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(30.0, 0.0, 150.0, 100.0)}));
+    run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mode": "intersect"}));
+    let drawn = |s: &Session| area(&layer_outline(s.font().unwrap(), &layer(s, "A", "m01")).unwrap());
+    assert!(near(drawn(&s), 7_000.0), "{}", drawn(&s));
+    for version in [3, 2, 4] {
+        run(&mut s, "font.settings.set", json!({"fileFormatVersion": version}));
+        assert!(near(drawn(&s), 7_000.0), "version {version}: {}", drawn(&s));
+    }
+}
+
 #[test]
 fn expand_outline_of_one_glyph_refuses_layers() {
     let mut s = Session::with_document();
