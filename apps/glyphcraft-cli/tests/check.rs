@@ -400,9 +400,9 @@ fn check_interpolation_takes_master_files_in_order() {
         "neighbours in the order given"
     );
 
-    // A glyph one master lacks, and two masters restricted by name.
+    // A glyph two masters have and a third lacks, and two masters restricted by name.
     let without = master_ufo(&dir, "Sparse", 1000, None);
-    let (_, stdout, _) = cli(&["check", "interpolation", &light, &without, "--json"]);
+    let (_, stdout, _) = cli(&["check", "interpolation", &light, &middle, &without, "--json"]);
     assert!(stdout.contains("check.variations.glyphMissingInMaster"), "{stdout}");
     let (_, stdout, _) =
         cli(&["check", "interpolation", &light, &middle, &bold, "--glyphs", "A", "--master", "Light", "--master", "Middle", "--json"]);

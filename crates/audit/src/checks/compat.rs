@@ -295,7 +295,7 @@ pub fn structural_report(font: &Font) -> CompatibilityReport {
         let parts = participants(font, glyph, &tree, &space);
         let mut issues = Vec::new();
         let present = font.masters.iter().filter(|m| glyph.layer(&m.id).is_some()).count();
-        if present >= 1 {
+        if present >= 2 {
             for m in font.masters.iter().filter(|m| glyph.layer(&m.id).is_none()) {
                 issues.push(issue(glyph, [&report.default_master, &m.id], CompatKind::MissingGlyph, None, None, format!("no layer for {}", m.name)));
             }
