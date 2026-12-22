@@ -856,7 +856,7 @@ fn a_cmap_group_past_unicode_gives_no_code_point_past_it() {
         table.extend(word.to_be_bytes());
     }
     font.insert(*b"cmap", table);
-    let merged = merge(&[font], &MergeOptions::default()).unwrap();
+    let merged = merge(&[font, second()], &MergeOptions::default()).unwrap();
     let mapped: Vec<u32> = cmap_of(&merged).into_keys().collect();
     assert!(mapped.contains(&0x10_FFFE), "{mapped:x?}");
     assert!(mapped.iter().all(|c| *c <= 0x10_FFFF), "{} mappings", mapped.len());
