@@ -130,6 +130,11 @@ fn io_err(what: &str, path: &Path, e: std::io::Error) -> EngineError {
     EngineError::Io(format!("cannot {what} {}: {e}", path.display()))
 }
 
+/// [`io_err`] for a file being read.
+fn read_err(what: &str, path: &Path, e: std::io::Error) -> EngineError {
+    io_err(what, path, e).reading()
+}
+
 impl Stamp {
     fn add(&mut self, other: Stamp) {
         self.files += other.files;
@@ -190,14 +195,18 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
     if let Some(bytes) = glyphcraft_format::output::held(path) {
         return Ok(bytes);
     }
-    let meta = std::fs::metadata(path).map_err(|e| io_err("open", path, e))?;
+    let meta = std::fs::metadata(path).map_err(|e| read_err("open", path, e))?;
     if !meta.is_file() {
-        return Err(EngineError::Io(format!("cannot open {}: it is not a regular file", path.display())));
+        return Err(EngineError::Input(format!("cannot open {}: it is not a regular file", path.display())));
     }
     let limit = glyphcraft_format::MAX_BYTES as u64;
     let mut bytes = Vec::new();
     // At most one byte past the limit, whatever the file's size claims to be.
-    std::fs::File::open(path).map_err(|e| io_err("open", path, e))?.take(limit + 1).read_to_end(&mut bytes).map_err(|e| io_err("read", path, e))?;
+    std::fs::File::open(path)
+        .map_err(|e| read_err("open", path, e))?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| read_err("read", path, e))?;
     if bytes.len() as u64 > limit {
         return Err(glyphcraft_format::FormatError::TooLarge(bytes.len()).into());
     }
@@ -220,7 +229,7 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     if glyphcraft_format::output::held_dir(root) {
         let files = glyphcraft_format::output::held_under(root);
         if files.len() > MAX_PACKAGE_FILES {
-            return Err(EngineError::Io(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
+            return Err(EngineError::Input(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
         }
         let total = files.values().map(Vec::len).fold(0usize, usize::saturating_add);
         if total > glyphcraft_format::MAX_BYTES {
@@ -232,10 +241,10 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut total = 0usize;
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).map_err(|e| io_err("read the folder", &dir, e))? {
-            let entry = entry.map_err(|e| io_err("read the folder", &dir, e))?;
+        for entry in std::fs::read_dir(&dir).map_err(|e| read_err("read the folder", &dir, e))? {
+            let entry = entry.map_err(|e| read_err("read the folder", &dir, e))?;
             let path = entry.path();
-            let meta = std::fs::symlink_metadata(&path).map_err(|e| io_err("read", &path, e))?;
+            let meta = std::fs::symlink_metadata(&path).map_err(|e| read_err("read", &path, e))?;
             if meta.is_dir() {
                 stack.push(path);
                 continue;
@@ -244,10 +253,10 @@ pub fn read_folder(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
                 continue;
             }
             if out.len() >= MAX_PACKAGE_FILES {
-                return Err(EngineError::Io(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
+                return Err(EngineError::Input(format!("{} holds more than {MAX_PACKAGE_FILES} files", root.display())));
             }
             let rel = path.strip_prefix(root).map_err(|e| EngineError::Internal(e.to_string()))?;
-            let rel = rel.to_str().ok_or_else(|| EngineError::Io(format!("{}: a file name is not UTF-8", path.display())))?.replace('\\', "/");
+            let rel = rel.to_str().ok_or_else(|| EngineError::Input(format!("{}: a file name is not UTF-8", path.display())))?.replace('\\', "/");
             let bytes = read_file(&path)?;
             total += bytes.len();
             if total > glyphcraft_format::MAX_BYTES {
@@ -290,7 +299,7 @@ pub(crate) fn file_format_of(path: &Path, font: &Font, native: bool) -> Result<S
     if let (Some(named), Some(read)) = (SaveFormat::of_path(path), SaveFormat::of_source(format))
         && named != read
     {
-        return Err(EngineError::Io(format!("{} is named as a {} file but holds {}", path.display(), named.name(), read.name())));
+        return Err(EngineError::Input(format!("{} is named as a {} file but holds {}", path.display(), named.name(), read.name())));
     }
     Ok(format)
 }
@@ -308,11 +317,22 @@ pub(crate) fn open_source_reporting(
     face: Option<u32>,
     native: &mut bool,
     metrics_from: &mut Option<String>,
+    newer: Option<&mut Option<u32>>,
+) -> Result<(Font, Vec<String>)> {
+    // Whatever stops a source from being read is an input error, whichever reader says it.
+    read_source(path, face, native, metrics_from, newer).map_err(EngineError::reading)
+}
+
+fn read_source(
+    path: &Path,
+    face: Option<u32>,
+    native: &mut bool,
+    metrics_from: &mut Option<String>,
     mut newer: Option<&mut Option<u32>>,
 ) -> Result<(Font, Vec<String>)> {
     let held = glyphcraft_format::output::held(path).is_some();
     let held_folder = !held && glyphcraft_format::output::held_dir(path);
-    if held_folder || (!held && std::fs::metadata(path).map_err(|e| io_err("open", path, e))?.is_dir()) {
+    if held_folder || (!held && std::fs::metadata(path).map_err(|e| read_err("open", path, e))?.is_dir()) {
         if is_file(&path.join("metainfo.plist")) {
             let files = read_folder(path)?;
             let (mut font, mut warnings) = glyphcraft_io_ufo::ufo::read_reporting(&files)?;

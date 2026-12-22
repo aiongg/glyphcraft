@@ -9,7 +9,7 @@ use crate::args::{self, OptSpec};
 use crate::io::{Outcome, batch, batch_outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, keep_inputs, reading, report_errors};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, report_errors};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "optimize", summary: "Make a font smaller without changing what it does", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -146,7 +146,7 @@ fn run(args: &[String]) -> Outcome {
     let results = batch(inputs, parsed.jobs()?, |input| {
         let mut p = params.clone();
         p.insert("font".into(), json!(input));
-        let result = execute(&mut Session::new(), "font.optimize", &Value::Object(p)).map_err(reading)?;
+        let result = execute(&mut Session::new(), "font.optimize", &Value::Object(p))?;
         Ok((input.to_string(), result))
     })?;
     for r in &results {

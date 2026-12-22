@@ -2,7 +2,7 @@
 //! through `font.convert` (M12.30).
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, is_given, keep_inputs, reading, report_errors, stem};
+use super::collection::{check_stdin, distinct_outputs, is_given, keep_inputs, report_errors, stem};
 use crate::args::{self, OptSpec, OptValue};
 use crate::io::{self, Failure, Outcome, execute, open, out, out_json_line, usage};
 use glyphcraft_engine::Session;
@@ -427,7 +427,7 @@ fn convert_fonts(parsed: &args::Parsed, raw: &[String]) -> Outcome {
     let _inputs = keep_inputs(parsed, inputs.iter().cloned().chain(lists));
     if by_font && inputs.len() > 1 {
         // The outputs' names are in the fonts: one command reads them all before it writes.
-        let result = execute(&mut Session::new(), "font.convert", &Value::Object(params)).map_err(reading)?;
+        let result = execute(&mut Session::new(), "font.convert", &Value::Object(params))?;
         return print_results(parsed, &result);
     }
     if !named {
@@ -436,7 +436,7 @@ fn convert_fonts(parsed: &args::Parsed, raw: &[String]) -> Outcome {
     let results = io::batch(&inputs, 1, |input| {
         let mut one = params.clone();
         one.insert("inputs".into(), json!([input]));
-        execute(&mut Session::new(), "font.convert", &Value::Object(one)).map_err(reading)
+        execute(&mut Session::new(), "font.convert", &Value::Object(one))
     })?;
     for result in results.iter().flatten() {
         print_results(parsed, result)?;

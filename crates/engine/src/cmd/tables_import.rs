@@ -56,23 +56,23 @@ fn tables_err(e: TablesError) -> EngineError {
 fn read_text(path: &Path) -> Result<String> {
     let input = file_io::read_input(path)?;
     if input.kind != InputKind::Ttx {
-        return Err(EngineError::Io(format!("{} is not TTX text (XML whose root element is ttFont)", path.display())));
+        return Err(EngineError::Input(format!("{} is not TTX text (XML whose root element is ttFont)", path.display())));
     }
-    String::from_utf8(input.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))
+    String::from_utf8(input.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))
 }
 
 /// The folder of the dump at `path`, its links resolved.
 fn dump_folder(path: &Path) -> Result<PathBuf> {
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    dir.canonicalize().map_err(|e| EngineError::Io(format!("{}: {e}", dir.display())))
+    dir.canonicalize().map_err(|e| EngineError::Input(format!("{}: {e}", dir.display())))
 }
 
 /// `file`, which `by` names as `src`, with its links resolved; refused when that leaves
 /// `folder` (resolved), so a link inside the dump's folder cannot pull in a file from elsewhere.
 fn inside_folder(folder: &Path, file: &Path, by: &Path, src: &str) -> Result<PathBuf> {
-    let resolved = file.canonicalize().map_err(|e| EngineError::Io(format!("{}: {e}", file.display())))?;
+    let resolved = file.canonicalize().map_err(|e| EngineError::Input(format!("{}: {e}", file.display())))?;
     if !resolved.starts_with(folder) {
-        return Err(EngineError::Io(format!("{} names the file `{src}`, which leads outside the dump's folder", by.display())));
+        return Err(EngineError::Input(format!("{} names the file `{src}`, which leads outside the dump's folder", by.display())));
     }
     Ok(resolved)
 }
@@ -96,7 +96,7 @@ struct ImageBudget {
 /// bitmap images read in from the files that hold them.
 pub(super) fn read_dump(path: &Path) -> Result<Element> {
     let mut budget = ParseBudget::default();
-    let mut root = parse_within(&read_text(path)?, &mut budget).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+    let mut root = parse_within(&read_text(path)?, &mut budget).map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))?;
     let parts = root.children.iter().filter(|c| c.attribute("src").is_some()).count();
     let mut glyph_parts = 0usize;
     let mut images = ImageBudget::default();
@@ -108,7 +108,7 @@ pub(super) fn read_dump(path: &Path) -> Result<Element> {
         return Ok(root);
     }
     if parts > MAX_TTX_PARTS {
-        return Err(EngineError::Io(format!("{} names {parts} files; a split dump may name at most {MAX_TTX_PARTS}", path.display())));
+        return Err(EngineError::Input(format!("{} names {parts} files; a split dump may name at most {MAX_TTX_PARTS}", path.display())));
     }
     let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let folder = dump_folder(path)?;
@@ -122,14 +122,14 @@ pub(super) fn read_dump(path: &Path) -> Result<Element> {
             continue;
         };
         if !Path::new(src).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-            return Err(EngineError::Io(format!("{} names the file `{src}`: parts must be beside it or in a folder below it", path.display())));
+            return Err(EngineError::Input(format!("{} names the file `{src}`: parts must be beside it or in a folder below it", path.display())));
         }
         let part_path: PathBuf = dir.join(src);
         let resolved = inside_folder(&folder, &part_path, path, src)?;
-        crate::file_access::check_read(&resolved).map_err(|e| EngineError::Io(format!("refusing to read {}: {e}", part_path.display())))?;
-        let mut part = parse_within(&read_text(&resolved)?, &mut budget).map_err(|e| EngineError::Io(format!("{}: {e}", part_path.display())))?;
+        crate::file_access::check_read(&resolved).map_err(|e| EngineError::Input(format!("refusing to read {}: {e}", part_path.display())))?;
+        let mut part = parse_within(&read_text(&resolved)?, &mut budget).map_err(|e| EngineError::Input(format!("{}: {e}", part_path.display())))?;
         if part.children.iter().any(|c| c.attribute("src").is_some()) {
-            return Err(EngineError::Io(format!("{} names further files at the level of tables; only the main file may", part_path.display())));
+            return Err(EngineError::Input(format!("{} names further files at the level of tables; only the main file may", part_path.display())));
         }
         for table in &mut part.children {
             read_glyph_parts(table, &part_path, path, &mut budget, &mut glyph_parts)?;
@@ -155,21 +155,24 @@ fn read_glyph_parts(table: &mut Element, part_path: &Path, main: &Path, budget: 
         let Some(src) = child.attribute("src").map(str::to_string) else { continue };
         *count += 1;
         if *count > MAX_TTX_GLYPH_PARTS {
-            return Err(EngineError::Io(format!("{} names more than {MAX_TTX_GLYPH_PARTS} glyph files", part_path.display())));
+            return Err(EngineError::Input(format!("{} names more than {MAX_TTX_GLYPH_PARTS} glyph files", part_path.display())));
         }
         if !Path::new(&src).components().all(|c| matches!(c, Component::Normal(_) | Component::CurDir)) {
-            return Err(EngineError::Io(format!("{} names the file `{src}`: parts must be beside it or in a folder below it", part_path.display())));
+            return Err(EngineError::Input(format!(
+                "{} names the file `{src}`: parts must be beside it or in a folder below it",
+                part_path.display()
+            )));
         }
         let glyph_path = dir.join(&src);
         let resolved = inside_folder(&folder, &glyph_path, part_path, &src)?;
-        crate::file_access::check_read(&resolved).map_err(|e| EngineError::Io(format!("refusing to read {}: {e}", glyph_path.display())))?;
-        let glyph = parse_within(&read_text(&resolved)?, budget).map_err(|e| EngineError::Io(format!("{}: {e}", glyph_path.display())))?;
+        crate::file_access::check_read(&resolved).map_err(|e| EngineError::Input(format!("refusing to read {}: {e}", glyph_path.display())))?;
+        let glyph = parse_within(&read_text(&resolved)?, budget).map_err(|e| EngineError::Input(format!("{}: {e}", glyph_path.display())))?;
         let inner = glyph.children.into_iter().flat_map(|t| t.children).last();
         let Some(inner) = inner else {
-            return Err(EngineError::Io(format!("{} holds no element inside its table", glyph_path.display())));
+            return Err(EngineError::Input(format!("{} holds no element inside its table", glyph_path.display())));
         };
         if inner.attribute("src").is_some() {
-            return Err(EngineError::Io(format!("{} names a further file", glyph_path.display())));
+            return Err(EngineError::Input(format!("{} names a further file", glyph_path.display())));
         }
         *child = inner;
     }
@@ -188,11 +191,11 @@ fn read_image_files(table: &mut Element, holder: &Path, main: &Path, budget: &mu
     for glyph in table.children.iter_mut().flat_map(|strike| strike.children.iter_mut()) {
         for data in glyph.children.iter_mut().filter(|d| d.name == "extfileimagedata") {
             let Some(value) = data.attribute("value").map(str::to_string) else {
-                return Err(EngineError::Io(format!("{} has an external bitmap image without its file", holder.display())));
+                return Err(EngineError::Input(format!("{} has an external bitmap image without its file", holder.display())));
             };
             budget.files += 1;
             if budget.files > MAX_IMAGE_FILES {
-                return Err(EngineError::Io(format!("{} names more than {MAX_IMAGE_FILES} image files", main.display())));
+                return Err(EngineError::Input(format!("{} names more than {MAX_IMAGE_FILES} image files", main.display())));
             }
             if folder.is_none() {
                 folder = Some(dump_folder(main)?);
@@ -200,17 +203,17 @@ fn read_image_files(table: &mut Element, holder: &Path, main: &Path, budget: &mu
             let Some(root) = &folder else { continue };
             let file = image_path(&dir, &value, holder)?;
             let resolved = inside_folder(root, &file, holder, &value)?;
-            crate::file_access::check_read(&resolved).map_err(|e| EngineError::Io(format!("refusing to read {}: {e}", file.display())))?;
+            crate::file_access::check_read(&resolved).map_err(|e| EngineError::Input(format!("refusing to read {}: {e}", file.display())))?;
             let bytes = file_io::read_input_up_to(&resolved, MAX_IMAGE_FILE_BYTES)?.bytes;
             if bytes.len() > MAX_IMAGE_FILE_BYTES {
-                return Err(EngineError::Io(format!(
+                return Err(EngineError::Input(format!(
                     "{} is larger than {MAX_IMAGE_FILE_BYTES} bytes, the most an image file may hold",
                     file.display()
                 )));
             }
             budget.bytes = budget.bytes.saturating_add(bytes.len());
             if budget.bytes > MAX_IMAGE_BYTES {
-                return Err(EngineError::Io(format!("the image files of {} hold more than {MAX_IMAGE_BYTES} bytes", main.display())));
+                return Err(EngineError::Input(format!("the image files of {} hold more than {MAX_IMAGE_BYTES} bytes", main.display())));
             }
             *data = Element { name: "rawimagedata".into(), attributes: Vec::new(), children: Vec::new(), text: hex(&bytes) };
         }
@@ -244,7 +247,7 @@ fn image_path(dir: &Path, value: &str, holder: &Path) -> Result<PathBuf> {
     if plain {
         return Ok(dir.join(given));
     }
-    Err(EngineError::Io(format!("{} names the image file `{value}`, which leads outside the dump's folder", holder.display())))
+    Err(EngineError::Input(format!("{} names the image file `{value}`, which leads outside the dump's folder", holder.display())))
 }
 
 /// `bytes` as lowercase hex.

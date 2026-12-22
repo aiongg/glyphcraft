@@ -328,11 +328,11 @@ fn load_faces(p: &Params, with_layout: bool) -> Result<(Vec<FaceInfo>, Vec<Value
 
 /// The regular files directly in `dir`, in file-name order.
 fn list_directory(dir: &Path) -> Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Io(format!("cannot list {}: {e}", dir.display())))?;
+    let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", dir.display())))?;
     let mut files = Vec::new();
     for (i, entry) in entries.enumerate() {
         if i >= MAX_DIRECTORY_ENTRIES {
-            return Err(EngineError::Io(format!("{} holds more than {MAX_DIRECTORY_ENTRIES} entries", dir.display())));
+            return Err(EngineError::Input(format!("{} holds more than {MAX_DIRECTORY_ENTRIES} entries", dir.display())));
         }
         let Ok(entry) = entry else { continue };
         let path = entry.path();
@@ -351,7 +351,7 @@ fn add_file(p: &Params, path: &Path, explicit: bool, with_layout: bool, faces: &
     let shown = path.display().to_string();
     let mut fail = |reason: String| -> Result<()> {
         if explicit {
-            return Err(EngineError::Io(format!("{shown}: {reason}")));
+            return Err(EngineError::Input(format!("{shown}: {reason}")));
         }
         skipped.push(json!({"path": shown, "reason": reason}));
         Ok(())
@@ -363,7 +363,7 @@ fn add_file(p: &Params, path: &Path, explicit: bool, with_layout: bool, faces: &
     };
     if !input.kind.is_font() {
         if explicit {
-            return Err(EngineError::Io(format!("{shown} is not a compiled font")));
+            return Err(EngineError::Input(format!("{shown} is not a compiled font")));
         }
         return Ok(());
     }
@@ -385,7 +385,7 @@ fn add_file(p: &Params, path: &Path, explicit: bool, with_layout: bool, faces: &
         let label = if count > 1 { format!("{shown}#{face}") } else { shown.clone() };
         match FaceInfo::read(&label, &sfnt, face, with_layout) {
             Ok(f) => faces.push(f),
-            Err(e) if explicit => return Err(EngineError::Io(format!("{label}: {e}"))),
+            Err(e) if explicit => return Err(EngineError::Input(format!("{label}: {e}"))),
             Err(e) => skipped.push(json!({"path": label, "reason": e})),
         }
     }

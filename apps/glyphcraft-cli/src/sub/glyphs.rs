@@ -14,7 +14,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, io_failure, keep_inputs};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "glyphs",
@@ -115,8 +115,7 @@ fn execute(command: &str, params: Map<String, Value>) -> Result<Value, Failure> 
     let mut session = Session::new();
     session.execute(command, &Value::Object(params)).map_err(|e| match e {
         glyphcraft_engine::EngineError::BadParams { .. } => usage(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) => io_failure(e.to_string()),
-        _ => Failure::Failed(e.to_string()),
+        _ => io::engine_failure(&e),
     })
 }
 

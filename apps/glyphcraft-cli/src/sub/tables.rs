@@ -9,7 +9,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage, warn};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, io_failure, is_given, keep_inputs, report_errors};
+use super::collection::{check_stdin, distinct_outputs, is_given, keep_inputs, report_errors};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "tables",
@@ -141,10 +141,7 @@ fn tables(args: &[String]) -> Outcome {
 /// Runs an engine command; an input that cannot be read is exit status 3, any other failure 4.
 fn run(id: &str, params: Map<String, Value>) -> Result<Value, Failure> {
     let mut session = Session::new();
-    session.execute(id, &Value::Object(params)).map_err(|e| match e {
-        glyphcraft_engine::EngineError::Io(m) => io_failure(m),
-        other => Failure::Failed(other.to_string()),
-    })
+    session.execute(id, &Value::Object(params)).map_err(|e| crate::io::engine_failure(&e))
 }
 
 /// Prints the result of an action on `font`, its warnings on stderr.

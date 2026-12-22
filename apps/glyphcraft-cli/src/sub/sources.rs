@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use crate::args::{self, OptSpec, Parsed};
 use crate::io::{Failure, Outcome, color_stdout, execute, out, out_json, paint, usage, with_input};
 
-use super::collection::{keep_inputs, reading, refuse_options};
+use super::collection::{keep_inputs, refuse_options};
 use super::{Subcommand, help};
 
 pub const SUBCOMMAND: Subcommand =
@@ -95,7 +95,7 @@ fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
     params.insert("a".into(), json!(a));
     params.insert("b".into(), json!(b));
     check_sources(&[a, b])?;
-    let result = execute(&mut Session::new(), "source.diff", &Value::Object(params)).map_err(reading)?;
+    let result = execute(&mut Session::new(), "source.diff", &Value::Object(params))?;
     let changes = result.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
     if json_out {
         with_input(a, || out_json(&result))?;
@@ -162,7 +162,7 @@ fn merge(parsed: &Parsed, files: &[String]) -> Outcome {
     }
     check_sources(&[base, other])?;
     let _inputs = keep_inputs(parsed, [base, other]);
-    let result = execute(&mut Session::new(), "source.merge", &Value::Object(params)).map_err(reading)?;
+    let result = execute(&mut Session::new(), "source.merge", &Value::Object(params))?;
     with_input(base, || out_json(&result))
 }
 

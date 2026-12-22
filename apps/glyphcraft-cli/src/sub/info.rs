@@ -62,8 +62,7 @@ fn info(raw: &[String]) -> Outcome {
         let mut session = Session::new();
         session.execute("font.inspect", &Value::Object(params)).map_err(|e| match e {
             glyphcraft_engine::EngineError::BadParams { .. } => usage(e.to_string()),
-            glyphcraft_engine::EngineError::Io(_) => Failure::Input(e.to_string()),
-            _ => Failure::Failed(e.to_string()),
+            _ => io::engine_failure(&e),
         })
     })?;
     if let Some(Err(e @ Failure::Usage(_))) = results.iter().find(|r| matches!(r, Err(Failure::Usage(_)))) {

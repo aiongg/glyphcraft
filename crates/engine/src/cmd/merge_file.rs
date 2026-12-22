@@ -198,7 +198,7 @@ fn read_font(path: &Path, face: Option<&Params<'_>>, what: &str, notes: &mut Vec
             Some(p) => super::dehint::face_index(p, &file.bytes)?,
             None => 0,
         };
-        return Ok((glyphcraft_tables::read(&file.bytes, index)?, None));
+        return Ok((crate::cmd::file_io::input_font(&file.bytes, index)?, None));
     }
     let Some(program) = PsSource::sniff(&file.bytes) else {
         return Err(EngineError::Unsupported(format!("merging {}: give compiled fonts, Type 1 fonts or bare CFF tables", path.display())));

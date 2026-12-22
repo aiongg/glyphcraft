@@ -9,7 +9,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, keep_inputs, reading};
+use super::collection::{check_stdin, keep_inputs};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "instance",
@@ -83,7 +83,7 @@ fn run(args: &[String]) -> Outcome {
     check_stdin(&parsed, &inputs, named)?;
     let _inputs = keep_inputs(&parsed, &inputs);
     let mut session = glyphcraft_engine::Session::new();
-    let mut result = io::execute(&mut session, "font.instantiate", &params).map_err(reading)?;
+    let mut result = io::execute(&mut session, "font.instantiate", &params)?;
     let input = inputs.first().map(String::as_str).unwrap_or_default();
     if parsed.switch("json") {
         let results = result.get("results").and_then(Value::as_array).into_iter().flatten();

@@ -143,7 +143,7 @@ pub fn specs() -> Vec<CommandSpec> {
 pub fn read_text_file(path: &str) -> Result<Vec<u8>> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     if bytes.len() > MAX_FILE_BYTES {
-        return Err(EngineError::Io(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
+        return Err(EngineError::Input(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
     }
     Ok(bytes)
 }

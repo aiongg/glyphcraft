@@ -81,10 +81,10 @@ fn flavour_name(f: Flavour) -> &'static str {
     }
 }
 
-fn font_input(p: &Params<'_>, path: &str) -> Result<file_io::Input> {
+fn font_input(path: &str) -> Result<file_io::Input> {
     let input = file_io::read_input(Path::new(path))?;
     if !input.kind.is_font() {
-        return Err(p.bad(format!("{path} is not a compiled font, collection, WOFF or WOFF2 file")));
+        return Err(EngineError::Input(format!("{path} is not a compiled font, collection, WOFF or WOFF2 file")));
     }
     Ok(input)
 }
@@ -97,7 +97,7 @@ fn container_error(e: glyphcraft_container::Error) -> EngineError {
 
 fn list(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("collection.list", p)?;
-    let input = font_input(&p, p.str("file")?)?;
+    let input = font_input(p.str("file")?)?;
     let members = collection::list(&input.bytes)?;
     let sfnt = glyphcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
     let file = skrifa::raw::FileRef::new(&sfnt).ok();
@@ -206,8 +206,8 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
     let mut fonts: Vec<SfntFont> = Vec::new();
     let mut total = 0usize;
     for path in &paths {
-        let input = font_input(&p, path)?;
-        let members = collection::unpack(&input.bytes).map_err(|e| EngineError::Io(format!("{path}: {e}")))?;
+        let input = font_input(path)?;
+        let members = collection::unpack(&input.bytes).map_err(|e| EngineError::Input(format!("{path}: {e}")))?;
         total = members.iter().flat_map(|f| f.tables.values()).fold(total, |sum, t| sum.saturating_add(t.len()));
         if total > MAX_UNPACKED {
             return Err(p.bad(format!("the inputs' tables add up to more than {MAX_UNPACKED} bytes")));
@@ -271,7 +271,7 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
 fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("collection.unpack", p)?;
     let path = PathBuf::from(p.str("file")?);
-    let input = font_input(&p, p.str("file")?)?;
+    let input = font_input(p.str("file")?)?;
     let by_index = match p.opt_str("nameBy")?.unwrap_or("postscript-name") {
         "postscript-name" => false,
         "index" => true,
@@ -415,7 +415,7 @@ fn is_file_name(name: &str) -> bool {
 fn compress(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("woff.compress", p)?;
     let path_text = p.str("font")?;
-    let input = font_input(&p, path_text)?;
+    let input = font_input(path_text)?;
     let format = p.opt_str("format")?.unwrap_or("woff2");
     if !matches!(format, "woff2" | "woff") {
         return Err(p.bad(format!("`format` must be \"woff2\" or \"woff\", got \"{format}\"")));
@@ -476,7 +476,7 @@ fn compress(_: &mut Session, p: &Value) -> Result<Value> {
 fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("woff.decompress", p)?;
     let path_text = p.str("font")?;
-    let input = font_input(&p, path_text)?;
+    let input = font_input(path_text)?;
     let unwrapped = match input.kind {
         InputKind::Woff => woff::decode(&input.bytes),
         InputKind::Woff2 => woff2::decode(&input.bytes),

@@ -368,10 +368,7 @@ pub(super) fn refuse_unused(parsed: &Parsed, specs: &[OptSpec], what: &str, used
 /// `failure` with the exit status its cause has: 3 when one of the files `inputs` cannot be read as
 /// a font or source, 4 when they all can and the work itself failed. Other failures stay.
 pub(super) fn judged(inputs: &[&str], failure: Failure) -> Failure {
-    let message = match failure {
-        Failure::Failed(message) | Failure::Input(message) => message,
-        other => return other,
-    };
+    let Failure::Failed(message) = failure else { return failure };
     let unreadable = |input: &str| Session::new().execute("font.inspect", &json!({"input": input, "sections": ["format"]})).is_err();
     if inputs.iter().any(|i| unreadable(i)) { Failure::Input(message) } else { Failure::Failed(message) }
 }
