@@ -11,6 +11,8 @@
 //! - avar version 1 maps unquantised values; version 2 quantises the mapped location to F2Dot14,
 //!   adds the rounded deltas of its variation store (scalars taken at the unquantised location)
 //!   and clamps to −1…1.
+//! - A segment map without −1→−1, 0→0 and 1→1 changes nothing, and a pair that runs backwards is
+//!   left out, as OpenType's `avar` chapter says; fontTools maps through both as they stand.
 //! - Without `avar` version 2, axes the caller did not name stay at 0 and are not mapped.
 //! - Building takes each axis's user-to-design map, normalises its inputs by the `fvar` range
 //!   and its outputs by that range mapped to design space, and writes no `avar` at all when
@@ -167,6 +169,26 @@ fn as_map(mut pairs: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
     out
 }
 
+/// The pairs of one `avar` segment map that count, by OpenType's rules, sorted by their first
+/// values. A map without −1→−1, 0→0 and 1→1 changes nothing (empty); a pair is left out when its
+/// output is below the one before it, or on the other side of −1, 0 or 1 than its input, where
+/// it would push one of those three out of order.
+pub(crate) fn segment_map(pairs: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
+    const FIXED: [f64; 3] = [-1.0, 0.0, 1.0];
+    let map = as_map(pairs);
+    if !FIXED.iter().all(|k| map.contains(&(*k, *k))) {
+        return Vec::new();
+    }
+    let mut out: Vec<(f64, f64)> = Vec::with_capacity(map.len());
+    for (from, to) in map {
+        let same_side = FIXED.iter().all(|k| (from > *k || to <= *k) && (from < *k || to >= *k));
+        if same_side && out.last().is_none_or(|(_, before)| *before <= to) {
+            out.push((from, to));
+        }
+    }
+    out
+}
+
 /// fontTools' `otRound`.
 fn ot_round(v: f64) -> f64 {
     (v + 0.5).floor()
@@ -185,7 +207,7 @@ fn f2(v: F2Dot14) -> f64 {
 /// The `avar` table as read for mapping.
 struct AvarData<'a> {
     major: u16,
-    /// Per `fvar` axis, the segment map as a dictionary keeps it.
+    /// Per `fvar` axis, the pairs of its segment map that count (see [`segment_map`]).
     segments: Vec<Vec<(f64, f64)>>,
     table: ReadAvar<'a>,
 }
@@ -198,7 +220,7 @@ fn read_avar<'a>(font: &'a SfntFont, axes: &[FvarAxis]) -> Result<Option<AvarDat
     let mut segments = Vec::with_capacity(axes.len());
     for map in table.axis_segment_maps().iter().take(axes.len()) {
         let map = map.map_err(bad)?;
-        segments.push(as_map(map.axis_value_maps().iter().map(|m| (f2(m.from_coordinate()), f2(m.to_coordinate()))).collect()));
+        segments.push(segment_map(map.axis_value_maps().iter().map(|m| (f2(m.from_coordinate()), f2(m.to_coordinate()))).collect()));
     }
     // The map list stops quietly at a map cut short, so a short list is a damaged table.
     if segments.len() < usize::from(table.axis_count()).min(axes.len()) {

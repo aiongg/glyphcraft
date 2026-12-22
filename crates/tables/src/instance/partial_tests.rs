@@ -359,7 +359,7 @@ fn many_distinct_feature_variation_conditions_are_kept_in_linear_time() {
         .collect();
     let mut features = OffsetMarker::new(FeatureList::new(Vec::new()));
     let mut variations = NullableOffsetMarker::new(Some(FeatureVariations::new(records)));
-    partial_feature_variations(&mut features, &mut variations, &limits).unwrap();
+    partial_feature_variations(&mut features, &mut variations, &limits, None).unwrap();
     let kept = variations.as_ref().map_or(0, |v| v.feature_variation_records.len());
     assert_eq!(kept, count as usize, "every condition set differs");
 }
@@ -578,7 +578,7 @@ fn a_feature_variation_settled_by_the_pinned_axis_holds_where_the_ones_before_it
         let rvrn = write_fonts::tables::layout::FeatureRecord::new(WTag::new(b"rvrn"), feature(0));
         let mut features = OffsetMarker::new(FeatureList::new(vec![rvrn]));
         let mut variations = NullableOffsetMarker::new(Some(FeatureVariations::new(records)));
-        partial_feature_variations(&mut features, &mut variations, &limits).unwrap();
+        partial_feature_variations(&mut features, &mut variations, &limits, None).unwrap();
         let kept: Vec<(usize, Option<Vec<u16>>)> = variations
             .as_ref()
             .map(|v| {
@@ -641,4 +641,222 @@ fn colr_paints_that_multiply_or_nest_too_deep_are_refused() {
     font.insert(*b"COLR", t);
     let r = instantiate(&font, &limits());
     assert!(matches!(r, Err(TablesError::TooLarge { what: "the colour stops of a COLR table", .. })));
+}
+
+/// A condition that `axis` lies between two normalised values.
+fn between(axis: u16, min: f32, max: f32) -> Condition {
+    Condition::format_1_axis_range(axis, F2Dot14::from_f32(min), F2Dot14::from_f32(max))
+}
+
+fn all_of(list: Vec<Condition>) -> Condition {
+    Condition::format_3_and(list.len() as u8, list)
+}
+
+fn any_of(list: Vec<Condition>) -> Condition {
+    Condition::format_4_or(list.len() as u8, list)
+}
+
+/// [`variable_font`] with a `GSUB` whose one feature has lookup 0, or the lookup of the first
+/// record that holds (`None`: no substitution table), and a `GDEF` store of two items: 64 at
+/// wght 1 and −32 at wght −1; 80 at wdth 1.
+fn font_with_records(records: Vec<(Option<Vec<Condition>>, Option<u16>)>) -> SfntFont {
+    use write_fonts::tables::layout as wl;
+    let feature = |lookup: u16| wl::Feature::new(None, vec![lookup]);
+    let records = records
+        .into_iter()
+        .map(|(conditions, lookup)| {
+            let subst = lookup.map(|l| FeatureTableSubstitution::new(vec![wl::FeatureTableSubstitutionRecord::new(0, feature(l))]));
+            FeatureVariationRecord::new(conditions.map(ConditionSet::new), subst)
+        })
+        .collect();
+    let features = FeatureList::new(vec![wl::FeatureRecord::new(WTag::new(b"rvrn"), feature(0))]);
+    let lookups = wl::LookupList::new(Vec::<write_fonts::tables::gsub::SubstitutionLookup>::new());
+    let mut gsub = Gsub::new(wl::ScriptList::new(Vec::new()), features, lookups);
+    gsub.feature_variations = NullableOffsetMarker::new(Some(FeatureVariations::new(records)));
+    let mut builder = VariationStoreBuilder::new_with_implicit_indices(2);
+    builder.add_deltas(vec![(region(UP, OFF), 64), (region(DOWN, OFF), -32)]);
+    builder.add_deltas(vec![(region(OFF, UP), 80)]);
+    let gdef = Gdef { item_var_store: NullableOffsetMarker::new(Some(builder.build().0)), ..Default::default() };
+    let mut font = variable_font(false);
+    font.insert(*b"GSUB", write_fonts::dump_table(&gsub).unwrap());
+    font.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
+    font
+}
+
+/// The lookups of the feature of [`font_with_records`], and how many records `GSUB` has left.
+fn lookups_and_records(font: &SfntFont) -> (Vec<u16>, usize) {
+    let gsub = read_fonts::tables::gsub::Gsub::read(FontData::new(font.get(*b"GSUB").unwrap())).unwrap();
+    let list = gsub.feature_list().unwrap();
+    let feature = list.feature_records()[0].feature(list.offset_data()).unwrap();
+    let lookups = feature.lookup_list_indices().iter().map(|l| l.get()).collect();
+    (lookups, gsub.feature_variations().map_or(0, |v| v.unwrap().feature_variation_records().len()))
+}
+
+#[test]
+fn feature_variations_of_every_condition_format_follow_the_new_ranges() {
+    let value = |default: i16, item: u32| Condition::format_2_variable_value(default, item);
+    let not = Condition::format_5_negate;
+    let records = || -> Vec<(Option<Vec<Condition>>, Option<u16>)> {
+        vec![
+            (Some(vec![value(-40, 0)]), Some(1)),
+            (Some(vec![all_of(vec![between(0, 0.25, 1.0), between(1, 0.25, 1.0)])]), Some(2)),
+            (Some(vec![value(-20, 1), not(between(0, -1.0, 0.1))]), Some(3)),
+            (Some(vec![any_of(vec![between(0, -1.0, -0.6), value(-60, 1)])]), Some(4)),
+            (Some(vec![not(any_of(vec![between(1, -1.0, 0.3), between(0, -0.05, 1.0)]))]), Some(5)),
+        ]
+    };
+    // Without more; with a record that holds everywhere (no condition set) at the end; and with
+    // one before the last two that holds from wdth 0.45 and substitutes nothing.
+    let mut everywhere = records();
+    everywhere.push((None, Some(6)));
+    let mut nothing = records();
+    nothing.insert(3, (Some(vec![between(1, 0.45, 1.0)]), None));
+    let range = |min: f64, default: f64, max: f64| AxisLimit::Range { min, default: Some(default), max };
+    let limits: [Vec<(Tag, AxisLimit)>; 12] = [
+        vec![(WGHT, AxisLimit::Pin(100.0))],
+        vec![(WGHT, AxisLimit::Pin(350.0))],
+        vec![(WGHT, AxisLimit::Pin(400.0))],
+        vec![(WGHT, AxisLimit::Pin(475.0))],
+        vec![(WGHT, AxisLimit::Pin(800.0))],
+        vec![(WDTH, AxisLimit::Pin(100.0))],
+        vec![(WDTH, AxisLimit::Pin(120.0))],
+        vec![(WGHT, range(300.0, 400.0, 700.0))],
+        vec![(WGHT, range(500.0, 800.0, 900.0))],
+        vec![(WGHT, range(300.0, 600.0, 900.0))],
+        vec![(WDTH, range(75.0, 112.5, 115.0))],
+        vec![(WGHT, range(100.0, 160.0, 750.0)), (WDTH, range(100.0, 100.0, 125.0))],
+    ];
+    let weights = [100.0, 160.0, 300.0, 350.0, 400.0, 475.0, 500.0, 560.0, 650.0, 700.0, 750.0, 800.0, 900.0];
+    let widths = [75.0, 90.0, 100.0, 107.0, 110.0, 112.5, 115.0, 120.0, 125.0];
+    let mut wrong = Vec::new();
+    for list in [records(), everywhere, nothing] {
+        let font = font_with_records(list);
+        let mut seen: HashSet<Vec<u16>> = HashSet::new();
+        for limit in &limits {
+            let partial = instantiate(&font, &options(limit.clone())).unwrap();
+            let axes = axes_of(&partial);
+            let inside = |tag: Tag, v: f64| match (axes.iter().find(|a| a.0 == tag), limit.iter().find(|(t, _)| *t == tag)) {
+                (Some(a), _) => a.1 <= v && v <= a.3,
+                (None, Some((_, AxisLimit::Pin(pin)))) => *pin == v,
+                _ => false,
+            };
+            for w in weights.iter().copied().filter(|w| inside(WGHT, *w)) {
+                for d in widths.iter().copied().filter(|d| inside(WDTH, *d)) {
+                    let whole = [(WGHT, w), (WDTH, d)];
+                    let left: Vec<(Tag, f64)> = whole.iter().copied().filter(|(t, _)| axes.iter().any(|a| a.0 == *t)).collect();
+                    let want = lookups_and_records(&full::full_instance(&font, &whole).unwrap()).0;
+                    let got = lookups_and_records(&full::full_instance(&partial, &left).unwrap()).0;
+                    if got != want {
+                        wrong.push(format!("{limit:?} at wght {w}, wdth {d}: {got:?}, expected {want:?}"));
+                    }
+                    seen.insert(want);
+                }
+            }
+        }
+        assert_eq!(seen.len(), 6, "the locations reach only {seen:?}");
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn records_no_layout_engine_can_match_are_passed_over() {
+    // A condition of format 9, one on axis 7, one joined with that; then one that always holds.
+    let marked = Condition::format_1_axis_range(0, F2Dot14::from_bits(0x0123), F2Dot14::from_bits(0x0456));
+    let mut font = font_with_records(vec![
+        (Some(vec![marked]), Some(1)),
+        (Some(vec![between(7, -1.0, 1.0)]), Some(2)),
+        (Some(vec![Condition::format_5_negate(between(7, 0.5, 1.0))]), Some(3)),
+        (Some(vec![between(0, -1.0, 1.0)]), Some(4)),
+    ]);
+    let mut gsub = font.get(*b"GSUB").unwrap().to_vec();
+    let at = gsub.windows(8).position(|w| w == [0, 1, 0, 0, 0x01, 0x23, 0x04, 0x56]).unwrap();
+    gsub[at + 1] = 9;
+    font.insert(*b"GSUB", gsub);
+    // wght 415 lies inside the range the unknown condition held before its format changed.
+    let static_ = instantiate(&font, &options(vec![(WGHT, AxisLimit::Pin(415.0)), (WDTH, AxisLimit::Drop)])).unwrap();
+    assert_eq!(lookups_and_records(&static_), (vec![4], 0));
+    let partial = instantiate(&font, &options(vec![(WDTH, AxisLimit::Drop)])).unwrap();
+    assert_eq!(lookups_and_records(&partial), (vec![4], 0), "the last record always holds, so the features alone say so");
+}
+
+/// `InstantiateFeatureVariationsTest.test_partial_instance` of fontTools' instancer tests (MIT,
+/// Copyright (c) 2019 Google LLC and the fontTools authors), its `cntr` axis called wdth here.
+/// Lookup 1 is both substitutions, 2 the one of low weights, 3 of wide, 4 of heavy fonts.
+#[test]
+fn axis_range_records_match_the_reference_tests() {
+    use write_fonts::tables::layout as wl;
+    type Kept = (Vec<(u16, f64, f64)>, u16);
+    let font = variable_font(false);
+    let feature = |lookup: u16| wl::Feature::new(None, vec![lookup]);
+    let wght = |v: f64| if v < 0.0 { 400.0 + 300.0 * v } else { 400.0 + 500.0 * v };
+    let wdth = |v: f64| 100.0 + 25.0 * v;
+    let range = |min: f64, default: f64, max: f64| AxisLimit::Range { min: wdth(min), default: Some(wdth(default)), max: wdth(max) };
+    // The limit, the lookup applied at the default, and the records left. Where a record always
+    // holds once an axis is pinned (wght 1, cntr 1), the reference drops it and lets its catch-all
+    // record take the substitution back away from the default; ours ends the list with it.
+    let cases: [((Tag, AxisLimit), u16, Vec<Kept>); 8] = [
+        ((WGHT, AxisLimit::Pin(wght(0.0))), 0, vec![(vec![(0, 0.75, 1.0)], 3)]),
+        ((WGHT, AxisLimit::Pin(wght(-1.0))), 2, vec![(vec![(0, 0.0, 0.25)], 2), (vec![(0, 0.75, 1.0)], 3), (vec![], 0)]),
+        ((WGHT, AxisLimit::Pin(wght(1.0))), 4, vec![(vec![(0, 0.75, 1.0)], 1), (vec![], 4)]),
+        ((WDTH, AxisLimit::Pin(wdth(0.0))), 0, vec![(vec![(0, -1.0, -0.45654)], 2), (vec![(0, 0.20886, 1.0)], 4)]),
+        ((WDTH, AxisLimit::Pin(wdth(1.0))), 3, vec![(vec![(0, 0.20886, 1.0)], 1), (vec![], 3)]),
+        (
+            (WDTH, range(-0.5, 0.0, 1.0)),
+            0,
+            vec![
+                (vec![(0, 0.20886, 1.0), (1, 0.75, 1.0)], 1),
+                (vec![(0, -1.0, -0.45654), (1, 0.0, 0.25)], 2),
+                (vec![(1, 0.75, 1.0)], 3),
+                (vec![(0, 0.20886, 1.0)], 4),
+            ],
+        ),
+        ((WDTH, range(0.8, 0.9, 1.0)), 3, vec![(vec![(0, 0.20886, 1.0)], 1), (vec![], 3)]),
+        (
+            (WDTH, range(0.7, 0.9, 1.0)),
+            3,
+            vec![(vec![(0, 0.20886, 1.0), (1, -0.75, 1.0)], 1), (vec![(1, -0.75, 1.0)], 3), (vec![(0, 0.20886, 1.0)], 4), (vec![], 0)],
+        ),
+    ];
+    for (limit, applied, want) in cases {
+        let record = |conditions: Vec<Condition>, lookup: u16| {
+            let subst = FeatureTableSubstitution::new(vec![wl::FeatureTableSubstitutionRecord::new(0, feature(lookup))]);
+            FeatureVariationRecord::new(Some(ConditionSet::new(conditions)), Some(subst))
+        };
+        let records = vec![
+            record(vec![between(0, 0.20886, 1.0), between(1, 0.75, 1.0)], 1),
+            record(vec![between(0, -1.0, -0.45654), between(1, 0.0, 0.25)], 2),
+            record(vec![between(1, 0.75, 1.0)], 3),
+            record(vec![between(0, 0.20886, 1.0)], 4),
+        ];
+        let limits = resolve_limits(&font, &[limit]).unwrap();
+        let mut features = OffsetMarker::new(FeatureList::new(vec![wl::FeatureRecord::new(WTag::new(b"rvrn"), feature(0))]));
+        let mut variations = NullableOffsetMarker::new(Some(FeatureVariations::new(records)));
+        partial_feature_variations(&mut features, &mut variations, &limits, None).unwrap();
+        assert_eq!(features.feature_records[0].feature.lookup_list_indices, vec![applied], "{limit:?}");
+        let got: Vec<Kept> = variations
+            .as_ref()
+            .unwrap()
+            .feature_variation_records
+            .iter()
+            .map(|r| {
+                let conditions: Vec<Condition> =
+                    r.condition_set.as_ref().map(|s| s.conditions.iter().map(|c| (**c).clone()).collect()).unwrap_or_else(Vec::new);
+                let ranges = conditions
+                    .iter()
+                    .map(|c| match c {
+                        Condition::Format1AxisRange(c) => (c.axis_index, f2_value(c.filter_range_min_value), f2_value(c.filter_range_max_value)),
+                        other => panic!("{other:?}"),
+                    })
+                    .collect();
+                (ranges, r.feature_table_substitution.as_ref().unwrap().substitutions[0].alternate_feature.lookup_list_indices[0])
+            })
+            .collect();
+        // Two units of F2Dot14: the ranges given in user values are quantised first.
+        let near = |a: f64, b: f64| (a - b).abs() <= 2.0 / 16384.0;
+        let same = got.len() == want.len()
+            && got.iter().zip(&want).all(|((g, gl), (w, wl))| {
+                gl == wl && g.len() == w.len() && g.iter().zip(w).all(|(a, b)| a.0 == b.0 && near(a.1, b.1) && near(a.2, b.2))
+            });
+        assert!(same, "{limit:?}: {got:?}, expected {want:?}");
+    }
 }

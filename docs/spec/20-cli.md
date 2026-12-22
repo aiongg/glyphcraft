@@ -1453,9 +1453,18 @@ as they were (the instancer respecialises them), and a downgraded font has its `
 the CFF FontBBox recomputed (the instancer keeps the input's `head` and `hhea` values when it downgrades).
 
 **Feature variations.** A static instance takes the substitutions of the first record whose conditions hold,
-of every condition format (axis range, variable value, and, or, not). A partial instance renormalises
-axis-range conditions and refuses the other formats. A record whose conditions the limits settle holds
-everywhere, so it ends the list and stands in for the catch-all record that restores the old features.
+of every condition format (axis range, variable value, and, or, not). A partial instance rebases them all:
+axis ranges are renormalised, a variable value moves by what `GDEF`'s store adds at the new default, and a
+part the limits settle is left out of the condition it belongs to. The reference takes the other formats as
+they are and drops a record that has no axis range left, which changes what the font shows; this does not. A
+record whose conditions the limits settle holds everywhere, so it ends the list and stands in for the
+catch-all record that restores the old features. A record with a condition of an unknown format, or on an
+axis the font lacks, goes: OpenType has layout engines pass it over.
+
+**`avar` maps that break the rules.** Wherever a location is mapped (`instance`, `variations map`), a segment
+map without −1→−1, 0→0 and 1→1 changes nothing, and a pair whose output runs backwards is left out, as
+OpenType's `avar` chapter says. The reference maps through such a map as it stands, and drops the whole of it
+from a partial instance, so the same user value can end up at another place in its result.
 
 **Names.** A name only `fvar` and the dropped `STAT` values used goes from the `name` table. One that a
 stylistic set, a character variant, the `size` feature or a colour palette uses too stays; the instancer
