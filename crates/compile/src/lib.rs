@@ -5,6 +5,7 @@
 //!
 //! | Stage | Where | What it does |
 //! |---|---|---|
+//! | Source filters | [`source_filters::apply`] | the transformations and the dotted circle a filter list asks for |
 //! | Source preparation | [`prepare_source`] | caps, segments, brushes and corners fitted into their paths, then smart and pinned components drawn, as both reference compilers do when they load a source |
 //! | Resolve | [`drawing::resolve`] | one master, or an instance at a master (an instance elsewhere first becomes a one-master font, [`sources_at`]), as the compiler reads it: glyphs, contours, components, metrics, names; strokes expanded and masks applied |
 //! | Preflight | [`preflight`] | component cycles refused, missing components dropped, non-exported glyphs inlined and removed, code point conflicts refused |
@@ -73,6 +74,7 @@ pub mod points;
 pub mod preflight;
 pub mod preview;
 pub use glyphcraft_model::ranges;
+pub mod source_filters;
 pub mod thickness;
 pub mod tt_hints;
 mod ufo_flags;
@@ -464,6 +466,8 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
     font.check()?;
     color::check_instance(font, target)?;
     let mut notes = Vec::new();
+    let filtered = source_filters::apply(font, &mut notes)?;
+    let font: &Font = &filtered;
     let (source, prepared) = sources_at(font, target, &mut notes)?;
     let resolved = drawing::resolve(&prepared, target)?;
     let options = with_instance_feature_axes(options, font, target);
@@ -478,8 +482,8 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
-/// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
-/// pass the source as it is stored.
+/// is borrowed, not copied. Callers of [`compile_resolved_from`] run [`source_filters::apply`] first,
+/// resolve its result prepared, and pass its result.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     missing_attachment_glyphs(font, warnings);
     let (out, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
@@ -622,7 +626,7 @@ pub fn compile_resolved(resolved: Resolved, flavour: Flavour, options: &Options)
 }
 
 /// The stages after resolving, on `resolved`, which was resolved from `font` after
-/// [`prepare_source`]. `font` is the source as stored: it gives the kerning, the feature settings
+/// [`prepare_source`]. `font` is the source as [`source_filters::apply`] leaves it: it gives the kerning, the feature settings
 /// and the anchors that propagation passes on, which a smart component passes on only while it is
 /// still a component.
 pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
@@ -747,7 +751,8 @@ pub(crate) fn compile_stages_with(
             (outlines, extra, None)
         }
         None => {
-            let outlines = outline::prepare(&glyphs, &settings, &mut warnings)?;
+            let filters = source_filters::OutlineFilters::of(font, &resolved.master, false);
+            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &mut warnings)?;
             let kern_table = font.and_then(|font| kern_table::build(font, &resolved, &glyphs, flavour, &edits, &mut warnings));
             (outlines, Extra::default(), kern_table)
         }

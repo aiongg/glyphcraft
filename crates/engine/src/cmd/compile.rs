@@ -784,7 +784,8 @@ fn build_with(
 ) -> Result<()> {
     font.check()?;
     let linked = crate::export_steps::linked(font, path, &mut report.warnings)?;
-    let font: &Font = &linked;
+    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut report.warnings)?;
+    let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     let mut options = Options { glyph_data: DataRef(Some(data.clone())), ..req.options.clone() };
     // A project compile has set its include folder already (its feature file's folder), and a
@@ -2138,7 +2139,8 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let font = shaped.as_ref().unwrap_or(font);
     font.check()?;
     let linked = crate::export_steps::linked(font, doc.path.as_deref(), &mut warnings)?;
-    let font: &Font = &linked;
+    let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
+    let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
     let (mut outputs, mut instances, mut skipped) = (Vec::new(), Vec::new(), sel.skipped.clone());
     let prepared = glyphcraft_compile::prepare_source(font, &mut warnings);
