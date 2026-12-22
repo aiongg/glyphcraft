@@ -63,6 +63,15 @@ fn plan_stages(font: Option<&Font>, mut resolved: Resolved, flavour: Flavour, op
     info::expand_tokens(font, &mut resolved, &mut warnings);
     crate::export_params::without_subset_lists(&mut resolved, options.subset);
     let edits = crate::export_params::apply(font, &mut resolved, &mut warnings)?;
+    let data = font.filter(|_| !edits.renamed.is_empty()).and_then(|_| crate::compile_glyph_data(options));
+    let renamed = match font {
+        Some(font) if !edits.renamed.is_empty() => crate::export_params::renamed_source(font, &resolved.params, data.as_deref(), &mut Vec::new()),
+        _ => None,
+    };
+    let (font, edits) = match &renamed {
+        Some(font) => (Some(font), edits.after_renaming()),
+        None => (font, edits),
+    };
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
     let glyphs = order::final_order(glyphs, &resolved, flavour, &mut warnings)?;
     let glyphs = match font {

@@ -13,7 +13,7 @@
 //! |---|---|
 //! | glyph order | `.notdef` as CID 0, then the glyphs in CID order; glyphs the map leaves out, and a second glyph on a CID already taken, follow the highest CID in glyph order, with a warning |
 //! | font name | the CID font name, else the PostScript name |
-//! | sub-fonts | one Font DICT per sub-font, named by its `FontName`; a glyph in no group goes to sub-font 0, with a warning; a source without sub-fonts has one, named after the font |
+//! | sub-fonts | one Font DICT per sub-font, named by its `FontName`; a glyph in no group goes to sub-font 0, with a warning, and a colour layer's glyph with its glyph; a source without sub-fonts has one, named after the font |
 //! | Private DICTs | a sub-font's own hinting values under their UFO font-info names, each as given (stem snaps sorted, no StdHW or StdVW), CFF defaults for the rest; a sub-font without a `PrivateDict` takes the font's values; `defaultWidthX` and `nominalWidthX` chosen per sub-font |
 //! | hints | each glyph's manual hints, else the autohinter's with its sub-font's zones and stems |
 //! | `cmap` | with a Unicode CMap file (makeotf's `-ch`), each glyph gets the code points the file maps to its CID and nothing else; without one, the source's own code points |
@@ -125,6 +125,22 @@ pub(crate) fn list<S: AsRef<str>>(names: &[S]) -> String {
     let shown: Vec<String> = names.iter().take(LISTED).map(|n| format!("`{}`", n.as_ref())).collect();
     let more = names.len().saturating_sub(LISTED);
     if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }
+}
+
+/// The source glyph that the compiler made glyph `name` from, read from the name: an alternate
+/// layer's glyph (`A.BRACKET.varAlt01`) or a colour layer's (`A.color0`; `A.color0_1` when that
+/// name was taken). `None` for any other name.
+pub(crate) fn made_from(name: &str) -> Option<&str> {
+    let numbered = |infix: &str| {
+        let (parent, number) = name.rsplit_once(infix)?;
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let ends = match number.split_once('_') {
+            Some((n, again)) => digits(n) && digits(again),
+            None => digits(number),
+        };
+        (ends && !parent.is_empty()).then_some(parent)
+    };
+    numbered(crate::var::featvar::BRACKET_INFIX).or_else(|| numbered(".color"))
 }
 
 fn cid_error(message: impl Into<String>) -> CompileError {
@@ -299,7 +315,8 @@ pub(crate) fn plan(
     if !twice.is_empty() {
         warnings.push(format!("{} take a CID another glyph has, so they follow the highest CID", list(&twice)));
     }
-    let left: Vec<&str> = unmapped.iter().filter(|g| !twice.contains(&g.name) && !zero.contains(&g.name)).map(|g| g.name.as_str()).collect();
+    let reported: HashSet<&str> = twice.iter().chain(&zero).map(String::as_str).collect();
+    let left: Vec<&str> = unmapped.iter().map(|g| g.name.as_str()).filter(|n| !reported.contains(n)).collect();
     if !left.is_empty() && !quiet_append {
         warnings.push(format!("the CID map leaves out {}, so they follow the highest CID", list(&left)));
     }
@@ -312,10 +329,17 @@ pub(crate) fn plan(
         mapped.push((next, g));
     }
 
+    // Glyph name → the first sub-font that lists it.
+    let mut listed: HashMap<&str, usize> = HashMap::new();
+    for (fd, sub) in state.subfonts.iter().enumerate() {
+        for name in &sub.glyphs {
+            listed.entry(name.as_str()).or_insert(fd);
+        }
+    }
     let mut fds = HashMap::with_capacity(mapped.len());
     let mut homeless = Vec::new();
     for (_, g) in &mapped {
-        let fd = state.subfont_of(&g.name).unwrap_or_else(|| {
+        let fd = listed.get(g.name.as_str()).copied().unwrap_or_else(|| {
             if !state.subfonts.is_empty() && g.name != crate::order::NOTDEF {
                 homeless.push(g.name.clone());
             }
@@ -489,6 +513,7 @@ pub(crate) fn build(
         warnings.append(&mut dict_warnings);
     }
     let cids = final_cids(plan, order.iter().map(|g| g.name.as_str()));
+    let whole = !two_decimals && rounding.whole();
     let mut glyphs = Vec::with_capacity(order.len());
     for (gid, ((g, prepared), cid)) in order.iter().zip(outlines).zip(&cids).enumerate() {
         let mut path = match prepared {
@@ -499,10 +524,12 @@ pub(crate) fn build(
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
             }
         };
-        let fd = plan.fds.get(&g.name).copied().filter(|fd| *fd < font_dicts.len()).unwrap_or(0);
+        // A colour layer's glyph is made after the CID stage: it goes with its source glyph.
+        let planned = plan.fds.get(&g.name).or_else(|| made_from(&g.name).and_then(|parent| plan.fds.get(parent)));
+        let fd = planned.copied().filter(|fd| *fd < font_dicts.len()).unwrap_or(0);
         let hints = match (source, &settings) {
             (Some(source), Some(settings)) if !hinting.strip => {
-                cff_hints::glyph_hints(source, settings, g, &mut path, dicts.get(fd).and_then(Option::as_ref), autohint, warnings)?
+                cff_hints::glyph_hints(source, settings, g, &mut path, whole, dicts.get(fd).and_then(Option::as_ref), autohint, warnings)?
             }
             _ => None,
         };

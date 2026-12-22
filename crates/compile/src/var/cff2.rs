@@ -13,7 +13,8 @@
 //!
 //! Font DICTs ([`FontDicts`]): a CID-keyed source with sub-fonts gets one Font DICT per sub-font
 //! and an FDSelect, each glyph in its sub-font's Font DICT as the static CID-keyed export puts it
-//! (a glyph in no sub-font goes to Font DICT 0, with a warning). A sub-font that stores its own
+//! (a glyph in no sub-font goes to Font DICT 0, with a warning; an alternate layer's or a colour
+//! layer's glyph goes with the glyph it is made from). A sub-font that stores its own
 //! hinting values has them in its Private DICT, the same at every location, and autohints its
 //! glyphs with them; the others take the font's blended Private DICT. Sources must
 //! draw the same segments; the closing line of a contour is left out only where every source
@@ -172,8 +173,14 @@ impl FontDicts {
         Some(FontDicts { subfonts, of_glyph })
     }
 
+    /// The Font DICT of `glyph`: that of the first sub-font that lists it, else, for a glyph the
+    /// compiler made (an alternate layer's or a colour layer's), its source glyph's.
+    fn listed(&self, glyph: &str) -> Option<u16> {
+        self.of_glyph.get(glyph).or_else(|| crate::cid::made_from(glyph).and_then(|parent| self.of_glyph.get(parent))).copied()
+    }
+
     fn of(&self, glyph: &str) -> u16 {
-        self.of_glyph.get(glyph).copied().unwrap_or(0)
+        self.listed(glyph).unwrap_or(0)
     }
 }
 
@@ -805,7 +812,7 @@ pub fn cff2_font(
     for (g, (mut glyph, notes)) in glyphs.iter().zip(made) {
         crate::check_stop()?;
         if let Some(f) = font_dicts
-            && !f.of_glyph.contains_key(&g.glyph)
+            && f.listed(&g.glyph).is_none()
             && g.glyph != crate::order::NOTDEF
         {
             homeless.push(g.glyph.clone());
@@ -866,7 +873,8 @@ pub struct CompiledSources {
 }
 
 /// The `CFF2` contents of `glyphs` (in glyph order) merged from compiled CFF masters, as
-/// fontTools' `varLib.cff` merges them: the charstrings' numbers blended, the hints merged where
+/// fontTools' `varLib.cff` merges them: the charstrings' numbers blended (a master's fractional
+/// coordinate is kept, rounded only within [`CFF2_ROUND_TOLERANCE`]), the hints merged where
 /// every master has the same stems and masks (a glyph whose masters differ there is written
 /// without hints, with one warning naming them), and the Private DICT of `privates` (the masters',
 /// the origin first) blended.
@@ -899,7 +907,7 @@ pub fn cff2_from_compiled(
             0 | 1 => None,
             _ => Some(models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?),
         };
-        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o, Cff2Rounding::Whole)).collect();
+        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o, Cff2Rounding::Within(CFF2_ROUND_TOLERANCE))).collect();
         let (vsindex, default, rest) = match model {
             Some(m) => {
                 let mut deltas = m.deltas_with(&values, round_tolerant).map_err(|e| bad(&g.glyph, e.to_string()))?.into_iter();
@@ -951,3 +959,7 @@ pub fn cff2_from_compiled(
         generic: false,
     })
 }
+
+#[cfg(test)]
+#[path = "cff2_tests.rs"]
+mod tests;

@@ -102,6 +102,7 @@ pub(crate) fn build(
     let drawn: Vec<_> = order.iter().zip(outlines).zip(names).enumerate().collect();
     let settings_ref = settings.as_ref();
     let dict = dict.as_ref();
+    let whole = !two_decimals && rounding.whole();
     let glyphs = crate::parallel::per_glyph(
         &drawn,
         |(_, ((g, _), _))| g.name.as_str(),
@@ -121,7 +122,9 @@ pub(crate) fn build(
                 }
             };
             let hints = match (source, settings_ref) {
-                (Some(source), Some(settings)) if !hinting.strip => cff_hints::glyph_hints(source, settings, g, &mut path, dict, autohint, warnings)?,
+                (Some(source), Some(settings)) if !hinting.strip => {
+                    cff_hints::glyph_hints(source, settings, g, &mut path, whole, dict, autohint, warnings)?
+                }
                 _ => None,
             };
             Ok(cff::Glyph { name: name.clone(), advance: g.width, path, hints })
@@ -170,6 +173,11 @@ impl Rounding {
             Rounding::Tolerance(_) => ops,
             Rounding::Hundredths => ops.into_iter().map(|op| map_op(op, |v| ot_round(v * 100.0) / 100.0)).collect(),
         }
+    }
+
+    /// Whether every coordinate becomes a whole unit.
+    pub(crate) fn whole(self) -> bool {
+        matches!(self, Rounding::Tolerance(t) if t >= ROUND_TOLERANCE)
     }
 
     /// The tolerance the charstring writer rounds with.
