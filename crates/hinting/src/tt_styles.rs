@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{Font, Glyph, glyph_props};
 
-use crate::control::{ControlInstructions, StyleForm, StyleLine, GlyphNames};
+use crate::control::{ControlInstructions, GlyphNames, StyleForm, StyleLine};
 use crate::settings::glyph_data;
 use crate::{HintSettings, MAX_TT_ZONES, TtAutohintOptions, TtZone};
 
