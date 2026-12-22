@@ -514,6 +514,9 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     glyphs.retain(|g| !o.exclude_glyphs.contains(g));
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
+    if o.action == OutlineAction::Round && !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
+        return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
+    }
     match o.action {
         OutlineAction::Clean { .. } => {
             return Err(EngineError::Unsupported("the outline check's repairs on a source are audit.checkOutlines".into()));
@@ -538,9 +541,6 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             steps.push(("path.addExtremes", params));
         }
         OutlineAction::Round if o.tolerance.is_some() => {
-            if !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
-                return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
-            }
             if o.tolerance.is_some_and(|t| !(t.is_finite() && t >= 0.0)) {
                 return Err(p.bad("`tolerance` is a number of units, 0 or more"));
             }
