@@ -801,9 +801,15 @@ notes = "Built in M6.16 (`glyphcraft_compile::components_opt`). fontc 1.0.0 deco
 id = "compile.componentFlags"
 area = "compile"
 milestone = "M2"
-summary = "Composite components are always written with ROUND_XY_TO_GRID set (fontc, citing ufo2ft's default). Offsets are rounded half-up to integers and transform values are rounded in double precision before conversion to F2Dot14."
-ref = "fontc fontbe/src/glyphs.rs (create_component_ref_gid); runs of fontc 1.0.0 on the corpus (M2.1)"
+summary = "Composite components are written with ROUND_XY_TO_GRID set (fontc, citing ufo2ft's default) unless the source's public.truetype.roundOffsetToGrid is false for the component. A component with public.truetype.useMyMetrics true gets USE_MY_METRICS and no other component gets it automatically; false keeps it off that component. A glyph marked with public.truetype.overlap gets OVERLAP_COMPOUND on its first component. Offsets are rounded half-up to integers and transform values are rounded in double precision before conversion to F2Dot14."
+ref = "fontc fontbe/src/glyphs.rs (create_component_ref_gid); runs of fontc 1.0.0 on the corpus (M2.1); UFO 3 GLIF lib public keys (public.objectLibs, public.truetype.*); ufo2ft outlineCompiler.py"
 status = "observed"
+notes = "H10.ufo.1: the keys are read from the source glyph's layer at the drawn master (the UFO reader keeps them as layer user data), each component's under its identifier in public.objectLibs (`glyphcraft_compile::ufo_flags`). They apply only while the written components are the source's, same bases in the same order; a composite whose components were decomposed or flattened on the way takes the defaults. A useMyMetrics component whose advance differs from the glyph's is written as stated, with a warning."
+guesses = [
+  "A component with useMyMetrics true stops the automatic choice for the whole glyph, so at most the stated components carry the flag.",
+  "useMyMetrics true is honoured in variable fonts too, where the automatic choice is off.",
+  "public.truetype.overlap in a component's entry marks the glyph as overlapping, so the flag goes on the first component as the glyph key puts it.",
+]
 
 [[behavior]]
 id = "compile.useMyMetrics"
