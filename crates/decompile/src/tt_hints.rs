@@ -18,8 +18,8 @@
 //! The three tables go together: when one cannot be read or is past a limit, none of them and
 //! no glyph program is kept, since the programs call each other's functions and values. Glyph
 //! programs are kept only when the font has at least one of the three tables, which is the only
-//! case export writes them back. A glyph whose outline was not read exactly (a component placed
-//! by point matching, a contour the model could not draw) loses its program, with a warning.
+//! case export writes them back. A glyph whose outline was not read exactly (a component left out,
+//! a contour the model could not draw) loses its program, with a warning.
 
 use std::sync::Arc;
 
