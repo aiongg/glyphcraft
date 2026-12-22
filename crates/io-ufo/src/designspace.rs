@@ -1042,7 +1042,8 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
 
 /// Moves the files `font` holds beside its UFOs ([`Font::files`]) from where a document of the
 /// UFO format `from` keeps them to where the writer of `to` looks: a UFO's at the root, a
-/// designspace's under its UFO's file name, which the master they came with then keeps. Returns
+/// designspace's under its UFO's file name, which the master they came with then keeps. In a
+/// designspace every other master gets the images its layers name in the UFO of its own. Returns
 /// the files of UFOs the one written is not, which are taken out.
 pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<String> {
     let (from, to) = (from == SourceFormat::Designspace, to == SourceFormat::Designspace);
@@ -1060,7 +1061,26 @@ pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<
             m.extra.insert(Family::Designspace, "filename", Value::String(name.as_str().into()));
         }
         let files = std::mem::take(Arc::make_mut(&mut font.files));
-        font.files = Arc::new(FileStore(files.0.into_iter().map(|(path, bytes)| (format!("{name}/{path}"), bytes)).collect()));
+        let mut moved: BTreeMap<String, Arc<[u8]>> = files.0.iter().map(|(path, bytes)| (format!("{name}/{path}"), bytes.clone())).collect();
+        let others: Vec<(String, String)> =
+            font.masters.iter().map(|m| m.id.clone()).zip(master_files(font)).filter(|(id, own)| *id != source && *own != name).collect();
+        for (id, own) in others {
+            let named = |g: &Arc<Glyph>| -> Vec<String> {
+                let layers = g.layers.iter().filter(|l| l.master == id);
+                layers.flat_map(crate::images::images).filter_map(|i| i.path.as_ref()).map(|path| format!("images/{path}")).collect()
+            };
+            let mut any = false;
+            for path in font.glyphs.as_arcs().iter().flat_map(named) {
+                if let Some(bytes) = files.0.get(&path) {
+                    moved.entry(format!("{own}/{path}")).or_insert_with(|| bytes.clone());
+                    any = true;
+                }
+            }
+            if any && let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == id) {
+                m.extra.insert(Family::Designspace, "filename", Value::String(own.as_str().into()));
+            }
+        }
+        font.files = Arc::new(FileStore(moved));
         return Vec::new();
     }
     // Several masters are not one UFO: `ufo::write` refuses them.
@@ -1216,6 +1236,67 @@ pub fn remove_axis(document: &str, name: &str) -> Option<String> {
         }
     }
     Some(doc.write())
+}
+
+/// `document` with every bound that the rules' conditions state for the axis `name` put through
+/// `moved`; with `reverses`, for a move that turns the axis round, a minimum becomes the maximum and
+/// the other way about. Text that is not a finite number stays as written. `None` when that changes
+/// nothing or the document does not parse; the first error `moved` gives ends it.
+pub fn move_rules<E>(
+    document: &str,
+    name: &str,
+    reverses: bool,
+    mut moved: impl FnMut(f64) -> std::result::Result<f64, E>,
+) -> std::result::Result<Option<String>, E> {
+    let Ok(mut doc) = xml::parse(document) else { return Ok(None) };
+    let mut changed = false;
+    for rules in doc.root.elements_mut().filter(|e| e.name() == "rules") {
+        for rule in rules.elements_mut().filter(|e| e.name() == "rule") {
+            // Conditions can stand in the rule itself.
+            changed |= move_conditions(rule, name, reverses, &mut moved)?;
+            for set in rule.elements_mut().filter(|e| e.name() == "conditionset") {
+                changed |= move_conditions(set, name, reverses, &mut moved)?;
+            }
+        }
+    }
+    Ok(changed.then(|| doc.write()))
+}
+
+/// [`move_rules`] for the conditions directly in `parent`; whether one changed.
+fn move_conditions<E>(
+    parent: &mut Element,
+    name: &str,
+    reverses: bool,
+    moved: &mut impl FnMut(f64) -> std::result::Result<f64, E>,
+) -> std::result::Result<bool, E> {
+    let mut changed = false;
+    for c in parent.elements_mut().filter(|e| e.name() == "condition" && e.attr("name") == Some(name)) {
+        let mut bound = |attr: &str| -> std::result::Result<Option<String>, E> {
+            let Some(text) = c.attr(attr) else { return Ok(None) };
+            let Some(value) = text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else { return Ok(Some(text.to_string())) };
+            let new = moved(value)?;
+            Ok(Some(if new == value { text.to_string() } else { int_or_float(new) }))
+        };
+        let (mut min, mut max) = (bound("minimum")?, bound("maximum")?);
+        if reverses {
+            std::mem::swap(&mut min, &mut max);
+        }
+        for (attr, value) in [("minimum", min), ("maximum", max)] {
+            if c.attr(attr) == value.as_deref() {
+                continue;
+            }
+            changed = true;
+            match value {
+                Some(v) => {
+                    c.set_attr(attr, v);
+                }
+                None => {
+                    c.remove_attr(attr);
+                }
+            }
+        }
+    }
+    Ok(changed)
 }
 
 /// Removes the child elements `element` of `parent` whose `name` is `name`; whether there was one.
@@ -2644,6 +2725,53 @@ mod tests {
         assert!(!out.contains("<axis-subset ") && !out.contains("xvalue=\"75\"") && !out.contains("tag=\"wdth\""), "{out}");
         assert!(out.contains("<sub name=\"Width\"") && out.contains("name=\"Width\">"), "{out}");
         assert_eq!(remove_axis(&out, "Width"), None);
+    }
+
+    #[test]
+    fn the_bounds_of_rules_move_on_one_axis() {
+        let text = r#"<?xml version='1.0' encoding='UTF-8'?>
+<designspace format="5.0">
+  <rules>
+    <rule name="heavy">
+      <condition name="Weight" minimum="700"/>
+      <conditionset>
+        <condition name="Weight" minimum="600" maximum="650.5"/>
+        <condition name="Width" minimum="600" maximum="700"/>
+      </conditionset>
+      <conditionset>
+        <condition name="Weight" minimum="much"/>
+      </conditionset>
+      <sub name="Weight" with="b"/>
+    </rule>
+  </rules>
+  <sources>
+    <source filename="A.ufo">
+      <location>
+        <dimension name="Weight" xvalue="600"/>
+      </location>
+    </source>
+  </sources>
+</designspace>
+"#;
+        let fine = |v: f64| -> std::result::Result<f64, String> { Ok(v * 2.0) };
+        let doubled = text
+            .replace(r#"name="Weight" minimum="700""#, r#"name="Weight" minimum="1400""#)
+            .replace(r#"name="Weight" minimum="600" maximum="650.5""#, r#"name="Weight" minimum="1200" maximum="1301""#);
+        assert_eq!(move_rules(text, "Weight", false, fine), Ok(Some(doubled)));
+
+        // Turned round, each range keeps its two ends in order.
+        let turned = move_rules(text, "Weight", true, |v| Ok::<f64, String>(1000.0 - v)).unwrap().unwrap();
+        let root = xml::parse(&turned).unwrap().root;
+        let rules = rules::read_rules(&root).unwrap_err().to_string();
+        assert!(rules.contains("much"), "the bound that is no number stays as written: {rules}");
+        assert!(turned.contains(r#"<condition name="Weight" maximum="300"/>"#), "{turned}");
+        assert!(turned.contains(r#"minimum="349.5""#) && turned.contains(r#"maximum="400""#), "{turned}");
+        assert!(turned.contains(r#"<condition name="Width" minimum="600" maximum="700"/>"#), "{turned}");
+
+        assert_eq!(move_rules(text, "Slant", false, fine), Ok(None));
+        assert_eq!(move_rules(text, "Weight", false, Ok::<f64, String>), Ok(None));
+        assert_eq!(move_rules("<designspace", "Weight", false, fine), Ok(None));
+        assert_eq!(move_rules(text, "Weight", false, |_| Err::<f64, _>("too far")), Err("too far"));
     }
 
     /// Every designspace document in the corpus, its UFOs or not: its axes, instances and variable

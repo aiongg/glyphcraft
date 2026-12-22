@@ -198,7 +198,7 @@ milestone = "M9"
 summary = "Interpolates the instances of the current document, turns each into a master and creates new source documents from them, so each instance can be edited as ordinary outlines. The chapter says a file per instance in one sentence and a new file holding those masters in the next; which it is must be observed."
 ref = "Interpolation › Working with Multiple Fonts › Glyphs Files, Masters, & Instances"
 status = "handbook"
-notes = "Documented, not yet observed. Every instance is interpolated before any document opens or any file is written. A run that would replace a file an open document was opened from, or one the active document reads (a designspace's UFOs), is refused. Placed images keep naming the same files: absolute in a document never saved, else relative to the new file. The menu item opens dialog.generateInstances (M7.35)."
+notes = "Documented, not yet observed. Every instance is interpolated before any document opens or any file is written. A run that would replace a file an open document was opened from, or one the active document reads (a designspace's UFOs), is refused. Placed images keep naming the same files: absolute in a document never saved, else relative to the new file; a UFO source's instances hold a copy of their images' files. The menu item opens dialog.generateInstances (M7.35)."
 guesses = [
   "Without a list, every active static instance is generated; settle with an inactive instance in F1 in the reference app.",
   "The new document keeps the instance as its only export, without the parameters only interpolation reads, and saved files are named Family-Style; settle by running the command in the reference app.",
