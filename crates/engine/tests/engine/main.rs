@@ -165,6 +165,7 @@ mod font_fields;
 mod font_info_rows;
 mod font_view;
 mod font_view_rows;
+mod format_modules;
 mod format_warnings;
 mod geometry_helpers;
 mod glyph_artwork;

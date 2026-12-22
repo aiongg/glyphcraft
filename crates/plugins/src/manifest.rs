@@ -34,6 +34,52 @@ pub const MAX_MODULE_CHECKS: usize = 256;
 pub const MAX_MODULE_TABLES: usize = 64;
 /// Most commands a script module lists.
 pub const MAX_MODULE_COMMANDS: usize = 256;
+/// Most file extensions a format module lists, and the longest one, in bytes.
+pub const MAX_FORMAT_EXTENSIONS: usize = 16;
+pub const MAX_EXTENSION_BYTES: usize = 16;
+/// Extensions a format module cannot take: the files GlyphCraft reads or writes itself.
+pub const RESERVED_EXTENSIONS: &[&str] = &[
+    "bdf",
+    "cff",
+    "designspace",
+    "dfont",
+    "fcmacro",
+    "fnt",
+    "fon",
+    "gf",
+    "glyphcraft",
+    "glyphcraftproject",
+    "glyphs",
+    "glyphspackage",
+    "gz",
+    "otc",
+    "otf",
+    "pcf",
+    "pfa",
+    "pfb",
+    "pk",
+    "sfd",
+    "sfdir",
+    "svg",
+    "t1",
+    "ttc",
+    "ttf",
+    "ufo",
+    "ufoz",
+    "wasm",
+    "woff",
+    "woff2",
+];
+
+/// What a format module can do with a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mode {
+    /// Read the file's bytes into native font JSON.
+    Open,
+    /// Write native font JSON as the file's bytes.
+    Export,
+}
 
 /// What a module does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,6 +96,9 @@ pub enum Kind {
     /// A summary of the font and the layers it asks for in, command steps out
     /// ([`crate::script`]). ABI version 2.
     Script,
+    /// A file's bytes in and native font JSON out, or the reverse ([`crate::format`]). ABI
+    /// version 2.
+    Format,
 }
 
 /// What a check module reads.
@@ -77,13 +126,14 @@ pub struct ModuleCheck {
 }
 
 impl Kind {
-    /// The manifest's spelling: `filter`, `reporter`, `check` or `script`.
+    /// The manifest's spelling: `filter`, `reporter`, `check`, `script` or `format`.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Filter => "filter",
             Kind::Reporter => "reporter",
             Kind::Check => "check",
             Kind::Script => "script",
+            Kind::Format => "format",
         }
     }
 }
@@ -210,6 +260,12 @@ pub struct Manifest {
     /// script. The user allows them before it runs.
     #[serde(default)]
     pub commands: Vec<String>,
+    /// The file extensions a format module reads and writes, without the dot, in lower case.
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    /// What a format module does; both when left out ([`Manifest::supports`]).
+    #[serde(default)]
+    pub modes: Vec<Mode>,
 }
 
 impl Manifest {
@@ -239,6 +295,8 @@ impl Manifest {
             checks: Vec::new(),
             tables: Vec::new(),
             commands: Vec::new(),
+            extensions: Vec::new(),
+            modes: Vec::new(),
         }
     }
 
@@ -258,6 +316,7 @@ impl Manifest {
         }
         self.validate_check_fields()?;
         self.validate_commands()?;
+        self.validate_format_fields()?;
         for (k, spec) in &self.params {
             if !valid_key(k) {
                 return Err(Error::Manifest(format!("invalid parameter name {k:?}")));
@@ -299,6 +358,36 @@ impl Manifest {
         if let Some(t) = self.tables.iter().find(|t| t.len() != 4 || !t.bytes().all(|b| (0x20..0x7f).contains(&b))) {
             let t: String = t.chars().take(16).collect();
             return bad(format!("{t:?} is not a table tag (four printable ASCII characters)"));
+        }
+        Ok(())
+    }
+
+    /// Whether a format module does `mode`.
+    pub fn supports(&self, mode: Mode) -> bool {
+        self.kind == Kind::Format && (self.modes.is_empty() || self.modes.contains(&mode))
+    }
+
+    /// The rules of `extensions` and `modes`.
+    fn validate_format_fields(&self) -> Result<()> {
+        let bad = |m: String| Err(Error::Manifest(m));
+        if self.kind != Kind::Format {
+            if !self.extensions.is_empty() || !self.modes.is_empty() {
+                return bad("`extensions` and `modes` belong to format modules".into());
+            }
+            return Ok(());
+        }
+        if self.extensions.is_empty() || self.extensions.len() > MAX_FORMAT_EXTENSIONS {
+            return bad(format!("a format module lists 1 to {MAX_FORMAT_EXTENSIONS} `extensions`"));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for e in &self.extensions {
+            let plain = !e.is_empty() && e.len() <= MAX_EXTENSION_BYTES && e.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit());
+            if !plain || !seen.insert(e.as_str()) {
+                return bad(format!("`extensions` are distinct, 1 to {MAX_EXTENSION_BYTES} characters from a-z 0-9, without the dot"));
+            }
+            if RESERVED_EXTENSIONS.contains(&e.as_str()) {
+                return bad(format!("GlyphCraft handles .{e} files itself: a format module cannot take that extension"));
+            }
         }
         Ok(())
     }

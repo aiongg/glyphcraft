@@ -1,4 +1,4 @@
-//! GlyphCraft modules (L2): sandboxed WebAssembly extensions of four kinds, run under resource
+//! GlyphCraft modules (L2): sandboxed WebAssembly extensions of five kinds, run under resource
 //! limits. Plan: `docs/plans/M13.md` § 3 (the extension model, ABI v1, limits) and § 4 (M13.2
 //! to M13.6). Decision: `docs/decisions/0005-*.md` (extensions are wasm modules and commands).
 //!
@@ -17,6 +17,7 @@
 //! | reporter | one layer, view scale, active flag | [`reporter::Drawing`]: background and foreground primitives | `view.showReporter`, the canvas |
 //! | check | one layer, the source, a compiled font or a family ([`Scope`]) | [`check::Finding`]s | `audit.run` |
 //! | script | a font summary and the layers it asks for, parameters | [`script::ScriptStep`]s: commands to run | `script.run` |
+//! | format | a file's bytes, or a native font file's JSON | the reverse ([`mod@format`]) | `file.open`, `file.exportWithModule` |
 //!
 //! | Module | Package | What it gives |
 //! |---|---|---|
@@ -27,6 +28,7 @@
 //! | [`reporter`] | M13.2 | reporter drawings, capped, and their cache |
 //! | [`check`] | M13.2 | check findings, capped |
 //! | [`script`] | M13.72 | the rounds of a script run and its steps, capped |
+//! | [`mod@format`] | M13.77 | the two calls of a format module |
 //! | [`registry`] | M13.2, M13.3 | the installed modules of a session, folder scans from bytes |
 //! | [`wat`] | M13.2 | modules in WebAssembly text for tests and the authoring guide |
 //! | [`export_filter`] | M13.4 | the `Filter` / `PreFilter` parameter string: name, arguments, `include:` and `exclude:` |
@@ -42,6 +44,7 @@ pub mod check;
 pub mod error;
 pub mod export_filter;
 pub mod fixtures;
+pub mod format;
 pub mod layer_json;
 pub mod manifest;
 pub mod registry;
@@ -52,7 +55,7 @@ pub mod sha256;
 pub mod wat;
 
 pub use error::{Error, LIMITS_TABLE, Result};
-pub use manifest::{Kind, Manifest, ModuleCheck, ParamSpec, Scope};
+pub use manifest::{Kind, Manifest, Mode, ModuleCheck, ParamSpec, Scope};
 pub use registry::{FolderReport, Installed, Registry};
 pub use runtime::{ABI_VERSION, Limits, Plugin};
 
