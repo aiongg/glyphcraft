@@ -208,7 +208,8 @@ impl TraceOptions {
         if !(self.smoothness.is_finite() && (0.0..=1.0).contains(&self.smoothness)) {
             return Err(TraceError::BadOption(format!("the smoothness must be from 0 to 1, not {}", self.smoothness)));
         }
-        let cut = (self.threshold * 255.0).round().clamp(0.0, 254.0) as u8;
+        // A whole byte is above `threshold · 255` when it is above that number's whole part.
+        let cut = (self.threshold * 255.0).floor().clamp(0.0, 254.0) as u8;
         Ok(Settings { cut, corner_degrees: 30.0 + 120.0 * self.smoothness, accuracy: 0.3 + 1.2 * self.smoothness })
     }
 }
@@ -617,6 +618,13 @@ mod tests {
 
     fn segments(path: &BezPath) -> usize {
         path.elements().iter().filter(|e| !matches!(e, PathEl::MoveTo(_) | PathEl::ClosePath)).count()
+    }
+
+    #[test]
+    fn a_pixel_just_darker_than_the_threshold_is_ink() {
+        // 128 of 255 is above one half, 127 is not.
+        let traced = |dark: u8| trace(&Bitmap::from_darkness(8, 8, vec![dark; 64]).unwrap(), &TraceOptions::default()).unwrap().len();
+        assert_eq!((traced(127), traced(128)), (0, 1));
     }
 
     #[test]
