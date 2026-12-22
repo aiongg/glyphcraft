@@ -11,8 +11,9 @@
 //! Known differences: a `name` record marked `unicode="False"` in a Unicode encoding is read
 //! back as the bytes its escaped text spells (fontTools encodes those characters as UTF-16, so
 //! its round trip changes the record); a missing `<instructions>` element of a simple glyph and
-//! missing `psNames` or `extraNames` of a `post` table read as empty where fontTools stops; and
-//! `cmap` format 2 is not read yet.
+//! missing `psNames` or `extraNames` of a `post` table read as empty where fontTools stops; a
+//! `name` record in an East Asian encoding whose text goes past ASCII is an error; and a `cmap`
+//! format 14 run of more than 256 default characters is split where fontTools fails.
 
 mod cmap;
 mod glyf;
@@ -26,7 +27,7 @@ use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
 use super::Element;
-use super::core::name::{Encoding, MAC_ROMAN_HIGH, encoding};
+use super::core::name::{Encoding, encoding};
 use super::read::{
     Num, Out, ReadContext, attr, binary2num, float_lit, float_to_fixed, int_lit, int_value, num_lit, py_strip, read_hex, timestamp_from_string,
     xml_to_tag,
@@ -421,16 +422,13 @@ fn encode_with(text: &str, enc: Option<Encoding>) -> Result<Vec<u8>> {
     match enc {
         Some(Encoding::Utf16) => Ok(text.encode_utf16().flat_map(u16::to_be_bytes).collect()),
         Some(Encoding::Latin1) => latin1(text),
-        Some(Encoding::MacRoman) => text
-            .chars()
-            .map(|c| {
-                if (c as u32) < 0x80 {
-                    Ok(c as u8)
-                } else {
-                    MAC_ROMAN_HIGH.chars().position(|m| m == c).map(|i| (i + 0x80) as u8).ok_or_else(|| refuse(c))
-                }
-            })
-            .collect(),
+        Some(Encoding::Mac(high)) => {
+            text.chars()
+                .map(|c| {
+                    if (c as u32) < 0x80 { Ok(c as u8) } else { high.chars().position(|m| m == c).map(|i| (i + 0x80) as u8).ok_or_else(|| refuse(c)) }
+                })
+                .collect()
+        }
         Some(Encoding::Ascii | Encoding::AsciiCompatible) | None => {
             text.chars().map(|c| if c.is_ascii() { Ok(c as u8) } else { Err(refuse(c)) }).collect()
         }
@@ -462,7 +460,8 @@ fn name(element: &Element) -> Result<Vec<u8>> {
         }
         records.push((platform, enc_id, lang, name_id, bytes));
     }
-    records.sort_by_key(|r| (r.0, r.1, r.2, r.3));
+    // By platform, encoding, language and name id, then by the string's bytes, as fontTools' `NameRecord` sorts.
+    records.sort();
     let mut out = Out::default();
     let n = records.len() as i64;
     out.u16(0, "name.format")?;
@@ -689,9 +688,12 @@ fn program_table(element: &Element) -> Result<Vec<u8>> {
     Ok(program_of(element)?.unwrap_or_default())
 }
 
+/// Most control values an imported `cvt ` table may hold. One `cv` element names any index and the values below it are
+/// zeros, so the index alone sets the size; fonts hold a few thousand at most.
+const MAX_CVT: usize = 1 << 20;
+
 fn cvt(element: &Element) -> Result<Vec<u8>> {
-    const MAX_CVT: usize = crate::limits::MAX_SFNT / 2;
-    let mut values: Vec<i64> = Vec::new();
+    let mut values: Vec<i16> = Vec::new();
     for cv in element.children.iter().filter(|c| c.name == "cv") {
         let index = usize::try_from(int_lit(attr(cv, "index")?)?).map_err(|_| TablesError::invalid("a cvt index is negative"))?;
         if index >= MAX_CVT {
@@ -701,14 +703,11 @@ fn cvt(element: &Element) -> Result<Vec<u8>> {
             values.resize(index + 1, 0);
         }
         if let Some(slot) = values.get_mut(index) {
-            *slot = int_value(cv)?;
+            let v = int_value(cv)?;
+            *slot = i16::try_from(v).map_err(|_| TablesError::invalid(format!("a cvt value = {v} does not fit its field")))?;
         }
     }
-    let mut out = Out::default();
-    for v in values {
-        out.i16(v, "a cvt value")?;
-    }
-    Ok(out.0)
+    Ok(values.into_iter().flat_map(i16::to_be_bytes).collect())
 }
 
 fn hdmx(element: &Element, ctx: &ReadContext) -> Result<Vec<u8>> {
@@ -719,7 +718,13 @@ fn hdmx(element: &Element, ctx: &ReadContext) -> Result<Vec<u8>> {
         return Err(TablesError::invalid("illegal hdmx format"));
     }
     let ppems: Vec<i64> = top.iter().skip(1).map(|p| int_lit(p)).collect::<Result<_>>()?;
-    let mut widths: BTreeMap<i64, HashMap<String, i64>> = ppems.iter().map(|p| (*p, HashMap::new())).collect();
+    // The column of each size: the last one of a repeated size, as in fontTools' dict.
+    let columns: BTreeMap<i64, usize> = ppems.iter().enumerate().map(|(i, p)| (*p, i)).collect();
+    // A size is one byte.
+    if columns.len() > 256 {
+        return Err(TablesError::TooLarge { what: "the sizes of 'hdmx'", limit: 256 });
+    }
+    let mut rows: HashMap<String, Vec<i64>> = HashMap::new();
     for line in lines {
         let parts: Vec<&str> = line.split_whitespace().collect();
         let Some((first, values)) = parts.split_first() else { continue };
@@ -728,25 +733,22 @@ fn hdmx(element: &Element, ctx: &ReadContext) -> Result<Vec<u8>> {
         if values.len() != ppems.len() {
             return Err(TablesError::invalid("illegal hdmx format"));
         }
-        for (ppem, v) in ppems.iter().zip(values) {
-            if let Some(m) = widths.get_mut(ppem) {
-                m.insert(glyph.clone(), int_lit(v)?);
-            }
-        }
+        rows.insert(glyph, values.iter().map(|v| int_lit(v)).collect::<Result<_>>()?);
     }
     let order = ctx.order()?;
     let n = order.len();
     let record_size = 4 * (2 + n).div_ceil(4);
     let mut out = Out::default();
     out.u16(0, "hdmx.version")?;
-    out.i16(widths.len() as i64, "the hdmx record count")?;
+    out.i16(columns.len() as i64, "the hdmx record count")?;
     out.i32(record_size as i64, "the hdmx record size")?;
-    for (ppem, w) in &widths {
+    let glyphs: Vec<&Vec<i64>> = order
+        .iter()
+        .map(|g| rows.get(g).ok_or_else(|| TablesError::invalid(format!("the hdmx table has no width for the glyph '{g}'"))))
+        .collect::<Result<_>>()?;
+    for (ppem, column) in &columns {
         out.u8(*ppem, "an hdmx ppem")?;
-        let row: Vec<i64> = order
-            .iter()
-            .map(|g| w.get(g).copied().ok_or_else(|| TablesError::invalid(format!("the hdmx table has no width for the glyph '{g}'"))))
-            .collect::<Result<_>>()?;
+        let row: Vec<i64> = glyphs.iter().map(|widths| widths.get(*column).copied().unwrap_or(0)).collect();
         out.u8(row.iter().copied().max().unwrap_or(0), "an hdmx width")?;
         for v in row {
             out.u8(v, "an hdmx width")?;

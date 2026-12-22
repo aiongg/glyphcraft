@@ -43,6 +43,8 @@
 pub mod cff;
 pub mod color;
 pub mod core;
+#[cfg(test)]
+mod hostile_tests;
 pub mod misc;
 #[cfg(test)]
 mod oracle_digest;
@@ -60,7 +62,7 @@ pub mod var;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::limits::MAX_TTX_OUTPUT;
+use crate::limits::{MAX_GLYPH_NAME, MAX_TTX_OUTPUT, MAX_TTX_WORK};
 use crate::sfnt::{Flavour, SfntFont, Tag};
 use crate::{Result, TablesError};
 
@@ -721,6 +723,7 @@ fn cff_glyph_order(data: &[u8]) -> Result<Vec<String>> {
             return Ok((*s).to_string());
         }
         let custom = strings.get(sid.saturating_sub(STANDARD_STRINGS.len())).ok_or_else(bad)?;
+        glyph_name_fits(custom.len())?;
         Ok(custom.iter().map(|&b| b as char).collect())
     };
     let mut names: Vec<String> = Vec::with_capacity(count);
@@ -732,7 +735,7 @@ fn cff_glyph_order(data: &[u8]) -> Result<Vec<String>> {
             }
             return Ok(names);
         }
-        1 | 2 => return Err(TablesError::Unsupported("the predefined expert charsets of CFF".into())),
+        1 | 2 => return expert_charset(charset == 2).take(count).map(sid_name).collect(),
         _ => {}
     }
     let mut pos = usize::try_from(charset).map_err(|_| bad())?;
@@ -770,6 +773,66 @@ fn cff_glyph_order(data: &[u8]) -> Result<Vec<String>> {
         return Err(bad());
     }
     Ok(unique_names(names, ".", true))
+}
+
+/// An error for a glyph name longer than [`MAX_GLYPH_NAME`]: one string can name every glyph, and
+/// each glyph and each use of it takes a copy.
+pub(crate) fn glyph_name_fits(len: usize) -> Result<()> {
+    if len > MAX_GLYPH_NAME {
+        return Err(TablesError::TooLarge { what: "a glyph name", limit: MAX_GLYPH_NAME });
+    }
+    Ok(())
+}
+
+/// The string ids of the predefined Expert charset (with `subset`, ExpertSubset), in glyph order
+/// (CFF specification, appendix C).
+pub(crate) fn expert_charset(subset: bool) -> impl Iterator<Item = usize> {
+    const EXPERT: &[(usize, usize)] = &[
+        (0, 1),
+        (229, 238),
+        (13, 15),
+        (99, 99),
+        (239, 248),
+        (27, 28),
+        (249, 266),
+        (109, 110),
+        (267, 318),
+        (158, 158),
+        (155, 155),
+        (163, 163),
+        (319, 326),
+        (150, 150),
+        (164, 164),
+        (169, 169),
+        (327, 378),
+    ];
+    const EXPERT_SUBSET: &[(usize, usize)] = &[
+        (0, 1),
+        (231, 232),
+        (235, 238),
+        (13, 15),
+        (99, 99),
+        (239, 248),
+        (27, 28),
+        (249, 251),
+        (253, 266),
+        (109, 110),
+        (267, 270),
+        (272, 272),
+        (300, 302),
+        (305, 305),
+        (314, 315),
+        (158, 158),
+        (155, 155),
+        (163, 163),
+        (320, 326),
+        (150, 150),
+        (164, 164),
+        (169, 169),
+        (327, 346),
+    ];
+    let runs = if subset { EXPERT_SUBSET } else { EXPERT };
+    runs.iter().flat_map(|&(first, last)| first..=last)
 }
 
 /// fontTools' renaming of repeated names: the second `a` becomes `a.1` (or `a.2` when `a.1` is
@@ -976,6 +1039,8 @@ pub struct XmlWriter {
     used: Rc<Cell<usize>>,
     /// The budget for `used`.
     limit: usize,
+    /// Items decoded so far ([`Self::work`]), shared like `used`.
+    worked: Rc<Cell<usize>>,
     bitmap_form: BitmapForm,
     /// Bitmap images written to files of their own; a writer dropped unappended drops them.
     images: Vec<ImageFile>,
@@ -995,6 +1060,7 @@ impl Default for XmlWriter {
             tree: true,
             used: Rc::new(Cell::new(0)),
             limit: MAX_TTX_OUTPUT,
+            worked: Rc::new(Cell::new(0)),
             bitmap_form: BitmapForm::Raw,
             images: Vec::new(),
             unicode_names: None,
@@ -1186,6 +1252,19 @@ impl XmlWriter {
         Ok(())
     }
 
+    /// Counts `items` decoded towards [`MAX_TTX_WORK`]. What a writer decodes and may not write
+    /// (an overlapped range, a point past the glyph's points) costs no output, so it is counted
+    /// here; the count is kept when the text of a failed table is dropped.
+    pub(crate) fn work(&self, items: usize) -> Result<()> {
+        // A writer with a smaller budget for its text has a smaller one here, in proportion.
+        let limit = self.limit / (MAX_TTX_OUTPUT / MAX_TTX_WORK);
+        self.worked.set(self.worked.get().saturating_add(items));
+        if self.worked.get() > limit {
+            return Err(TablesError::TooLarge { what: "the items decoded for the text dump", limit });
+        }
+        Ok(())
+    }
+
     /// The text written so far.
     pub fn finish(self) -> String {
         self.out
@@ -1213,6 +1292,7 @@ impl XmlWriter {
             tree: self.tree,
             used: Rc::clone(&self.used),
             limit: self.limit,
+            worked: Rc::clone(&self.worked),
             bitmap_form: self.bitmap_form,
             images: Vec::new(),
             unicode_names: self.unicode_names.clone(),

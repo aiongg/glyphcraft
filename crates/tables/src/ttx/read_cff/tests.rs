@@ -196,3 +196,43 @@ fn ttx_read_keeps_a_cff_table_whose_strings_text_cannot_carry() {
     assert_eq!(font.get(*b"CFF ").unwrap(), cff.as_slice(), "the control byte and the rest of the table are kept");
     assert!(warnings.iter().any(|w| w.contains("control character")), "{warnings:?}");
 }
+
+/// CFF holds its strings as Latin-1: a character past it is an error, as in fontTools, not the low byte of its code.
+#[test]
+fn a_string_that_is_not_latin_1_is_refused() {
+    let read = |notice: &str| {
+        let text = BOUNDS_TTX.replacen("<Notice value=\"", &format!("<Notice value=\"{notice}"), 1);
+        import(SfntFont::new(Flavour::Cff), &text, &ImportOptions::default())
+    };
+    assert!(read("\u{a9} ").unwrap().get(*b"CFF ").unwrap().windows(2).any(|w| w == [0xA9, b' ']));
+    let error = read("\u{201c}").unwrap_err().to_string();
+    assert!(error.contains("CFF string"), "{error}");
+}
+
+/// Format 0 counts the glyphs up to the last encoded one in a byte; past 255 the encoding goes in format 1.
+#[test]
+fn an_encoding_that_reaches_past_glyph_255_is_written_as_ranges() {
+    let charset: Vec<String> = std::iter::once(".notdef".to_string()).chain((1..300).map(|i| format!("g{i}"))).collect();
+    let mut codes = vec![".notdef".to_string(); 256];
+    for (code, name) in codes[0x20..].iter_mut().zip(&charset[200..]) {
+        name.clone_into(code);
+    }
+    let bytes = super::encoding_bytes(&charset, &codes).unwrap();
+    let expected = [vec![1, 200], vec![0; 2 * 199], vec![0x20, 99]].concat();
+    assert_eq!(bytes, expected);
+}
+
+#[test]
+fn a_cff2_variation_store_whose_rows_do_not_fit_its_regions_is_refused() {
+    let store = |shorts: u16, row: &str| {
+        let axis = "<VarRegionAxis><StartCoord value=\"0\"/><PeakCoord value=\"1\"/><EndCoord value=\"1\"/></VarRegionAxis>";
+        let data = format!("<NumShorts value=\"{shorts}\"/><VarRegionIndex value=\"0\"/><Item value=\"{row}\"/>");
+        let text = format!("<VarStore><VarRegionList><Region>{axis}</Region></VarRegionList><VarData>{data}</VarData></VarStore>");
+        super::compile_var_store(&parse(&text).unwrap())
+    };
+    assert!(store(1, "[300]").unwrap().ends_with(&[1, 44]));
+    // Each row would be padded with zeros to 32,767 words.
+    for (shorts, row) in [(32_767, "[300]"), (1, "[]"), (1, "[1, 2]")] {
+        assert!(store(shorts, row).is_err(), "{shorts} {row}");
+    }
+}

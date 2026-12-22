@@ -12,8 +12,8 @@
 //! there too, but [`super::var`] writes them.
 //!
 //! Known differences:
-//! - Name comments decode UTF-16 records and ASCII Macintosh records only; a name found only
-//!   in another legacy encoding is reported as missing from the name table.
+//! - A name found only in a legacy East Asian encoding, with characters past ASCII, is reported in
+//!   comments as missing from the name table.
 //! - A coverage or class definition table whose ranges list more than
 //!   [`crate::limits::MAX_LAYOUT_ITEMS`] glyphs, and tables nested so deep that their elements
 //!   would pass [`crate::limits::MAX_TTX_DEPTH`] (only possible through extension lookups
@@ -25,12 +25,14 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
+use super::core::name;
 use super::{XmlWriter, fixed_to_str};
 use engine::{Reader, Walker};
 
@@ -167,8 +169,8 @@ fn inline(w: &mut XmlWriter, name: &str, text: &str) {
 
 fn fvar(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
     let table = read_fvar(data)?;
-    let names = font.get(*b"name");
-    let debug = |id: u16| names.and_then(|n| debug_name(n, i64::from(id)));
+    let names = font.get(*b"name").map(DebugNames::new);
+    let debug = |id: u16| names.as_ref().and_then(|n| n.get(i64::from(id)));
     for axis in &table.axes {
         if let Some(name) = debug(axis.name_id) {
             w.blank();
@@ -290,15 +292,13 @@ fn meta(data: &[u8], w: &mut XmlWriter) -> Result<()> {
         let offset = usize::try_from(be_u32(record, 4).unwrap_or(0)).unwrap_or(usize::MAX);
         let length = usize::try_from(be_u32(record, 8).unwrap_or(0)).unwrap_or(usize::MAX);
         let bytes = data.get(offset.min(data.len())..data.len().min(offset.saturating_add(length))).unwrap_or_default();
-        if (tag == "dlng" || tag == "slng") && std::str::from_utf8(bytes).is_err() {
-            return Err(TablesError::invalid(format!("the '{tag}' entry of the 'meta' table is not UTF-8")));
-        }
         maps.insert(tag, bytes);
     }
     for (tag, bytes) in maps {
         if tag == "dlng" || tag == "slng" {
+            let text = std::str::from_utf8(bytes).map_err(|_| TablesError::invalid(format!("the '{tag}' entry of the 'meta' table is not UTF-8")))?;
             w.open("text", &[("tag", &tag)]);
-            w.text(std::str::from_utf8(bytes).unwrap_or_default());
+            w.text(text);
             w.close("text");
         } else {
             w.open("hexdata", &[("tag", &tag)]);
@@ -315,41 +315,64 @@ fn meta(data: &[u8], w: &mut XmlWriter) -> Result<()> {
 
 // ── Names for comments ─────────────────────────────────────────────────────────────────────────
 
-/// The text of name `id` as fontTools' `getDebugName` gives it: the first record for an
-/// English platform (Macintosh language 0, Windows 0x409), else the last that decodes. Only
-/// UTF-16 and ASCII Macintosh records are decoded here.
+/// The text of name `id` in the `name` table `data` (see [`DebugNames`]).
 pub(crate) fn debug_name(data: &[u8], id: i64) -> Option<String> {
-    let count = be_u16(data, 2)?;
-    let storage = usize::from(be_u16(data, 4)?);
-    let mut some = None;
-    for i in 0..usize::from(count) {
-        let at = 6usize.checked_add(i.checked_mul(12)?)?;
-        let (platform, encoding, language, name_id) = (be_u16(data, at)?, be_u16(data, at + 2)?, be_u16(data, at + 4)?, be_u16(data, at + 6)?);
-        if i64::from(name_id) != id {
-            continue;
-        }
-        let (length, offset) = (usize::from(be_u16(data, at + 8)?), usize::from(be_u16(data, at + 10)?));
-        let start = storage.checked_add(offset)?;
-        let Some(bytes) = data.get(start..start.checked_add(length)?) else { continue };
-        let text = match (platform, encoding) {
-            (0, _) | (3, 0 | 1 | 10) => {
-                if !bytes.len().is_multiple_of(2) {
-                    continue;
-                }
-                let units = bytes.chunks(2).map(|p| u16::from_be_bytes([p.first().copied().unwrap_or(0), p.get(1).copied().unwrap_or(0)]));
-                match char::decode_utf16(units).collect::<std::result::Result<String, _>>() {
-                    Ok(t) => t,
-                    Err(_) => continue,
-                }
-            }
-            (1, 0) if bytes.is_ascii() => bytes.iter().map(|b| char::from(*b)).collect(),
-            _ => continue,
-        };
-        let english = matches!((platform, language), (1, 0) | (3, 0x409));
-        some = Some(text);
-        if english {
-            break;
-        }
+    DebugNames::new(data).get(id).map(|n| n.to_string())
+}
+
+/// The names of a `name` table as fontTools' `getDebugName` gives them: the first record for an
+/// English platform (Macintosh language 0, Windows 0x409) that decodes, else the last that does.
+///
+/// A dump asks for the same few names at every feature, axis and value, and a font can hold
+/// 65,535 records of 64 KB each, so the records are indexed once and each name decoded once.
+pub(crate) struct DebugNames<'a> {
+    data: &'a [u8],
+    /// Name id to its record numbers, in table order.
+    records: OnceCell<HashMap<u16, Vec<u16>>>,
+    found: RefCell<HashMap<u16, Option<Rc<str>>>>,
+}
+
+impl<'a> DebugNames<'a> {
+    pub(crate) fn new(data: &'a [u8]) -> Self {
+        DebugNames { data, records: OnceCell::new(), found: RefCell::new(HashMap::new()) }
     }
-    some.filter(|t| !t.is_empty())
+
+    pub(crate) fn get(&self, id: i64) -> Option<Rc<str>> {
+        let id = u16::try_from(id).ok()?;
+        if let Some(name) = self.found.borrow().get(&id) {
+            return name.clone();
+        }
+        let name = self.find(id);
+        self.found.borrow_mut().insert(id, name.clone());
+        name
+    }
+
+    fn find(&self, id: u16) -> Option<Rc<str>> {
+        let records = self.records.get_or_init(|| self.index()).get(&id)?;
+        let english = |i: &&u16| matches!((self.field(**i, 0), self.field(**i, 4)), (Some(1), Some(0)) | (Some(3), Some(0x409)));
+        let text = records.iter().filter(english).find_map(|i| self.text(*i));
+        let text = text.or_else(|| records.iter().rev().find_map(|i| self.text(*i)))?;
+        (!text.is_empty()).then(|| Rc::from(text))
+    }
+
+    fn index(&self) -> HashMap<u16, Vec<u16>> {
+        let mut out: HashMap<u16, Vec<u16>> = HashMap::new();
+        for i in 0..be_u16(self.data, 2).unwrap_or(0) {
+            let Some(id) = self.field(i, 6) else { break };
+            out.entry(id).or_default().push(i);
+        }
+        out
+    }
+
+    /// The 16-bit field `at` bytes into record `i`.
+    fn field(&self, i: u16, at: usize) -> Option<u16> {
+        be_u16(self.data, 6 + 12 * usize::from(i) + at)
+    }
+
+    fn text(&self, i: u16) -> Option<String> {
+        let (length, offset) = (usize::from(self.field(i, 8)?), usize::from(self.field(i, 10)?));
+        let start = usize::from(be_u16(self.data, 4)?) + offset;
+        let bytes = self.data.get(start..start + length)?;
+        name::decode(bytes, name::encoding(self.field(i, 0)?, self.field(i, 2)?, self.field(i, 4)?))
+    }
 }
