@@ -2445,6 +2445,315 @@ on, so the engine track, where oracles prove correctness, goes first.
   - H6.dump.1: dump prints the raw listing for GDEF (spot level 4) and glyf (spot level 3, without instruction
     disassembly); the GPOS and CFF raw listings are not written.
   - H7.open.3: opening a variable font reads kerning at every master (GDEF variation deltas per master location).
+  - H2.int.1: static instances interpolate layer guides, hint place numbers and annotation positions; guides sharing a
+    name match in order.
+  - H2.int.2: per-master Family Alignment Zones interpolate; zone and TrueType zone or stem count mismatches between
+    masters are reported.
+  - H2.path.2: Offset Curve, Make Stroke and Expand Outline keep quadratic layers quadratic.
+  - H2.ps.2: a static instance warns which glyphs do not get the main master's TrueType hints because their paths
+    differ.
+  - H3.hint.2: PostScript and TrueType glyph autohinting take brace, bracket and backup layers, and the hints land on
+    that layer.
+  - H7.cli.1: run reads control-channel requests from standard input (--session) and takes --undo-group, a TOML
+    --params-file and repeated --in.
+  - H7.cli.2: end-to-end tests of convert, info, source diff and merge, dehint, stems and commands.
+  - H7.cli.3: check outlines skips unchanged UFO glyphs by a hash cache (--all, --clear-cache); audit.glyphHashes lists
+    the hashes.
+  - H7.cmpl.1: project compile works out vendor ID, unique ID, Panose weight and proportion, xAvgCharWidth, strikeout,
+    fsType and GDEF classes as makeotf does.
+  - H7.crash.1: hostile-input tests for VOLT, FontDame and PDF; VOLT and FontDame list searches are indexed and ligature
+    counts are budgeted.
+  - H7.crash.2: tests of the limits of the AFM, PFM, kerning text, encoding, namelist and metrics readers.
+  - H7.drag.1: path.slideNode slides a node along its path by a distance.
+  - H7.dump.1: dump prints raw listings for CFF font information and CFF2.
+  - H7.dump.2: dump prints raw listings for EBLC, bloc, META, SING, feat, fdsc, TYP1, CID and MMVR.
+  - H7.enc.1: file.exportEncodingFile, font.exportNamelist, and createMissing for font.renameGlyphsByNamelist.
+  - H7.fea.1: in static exports, vrt2 targets without a vertical advance take the replaced glyph's horizontal advance.
+  - H7.fv.1: smart filters test master compatibility, last change date, aligned width, corner glyphs, base string and
+    glyph data entry.
+  - H7.meas.1: autometer.quickMeasure gives distances from a guide, a metric or an anchor.
+  - H7.open.1: opening a compiled font reads mark, mkmk, ligature and cursive positioning into anchors; lookups it
+    cannot reproduce stay code.
+  - H7.open.2: opening a variable font turns glyph-switching feature variations into alternate layers.
+  - H7.open.4: opening a compiled font reads the legacy kern table when GPOS has no kern feature, into every master.
+  - H7.open.5: opening a variable font keeps its TrueType or CFF2 hinting at every master.
+  - H7.open.6: opening a .pfa or .pfb reads the AFM, else PFM, beside it into the default master.
+  - H7.open.7: opening a variable font writes GPOS value, anchor and caret variations as variable values in feature
+    code.
+  - H7.open.9: opening a compiled font turns GDEF ligature carets into caret anchors and GDEF classes into category
+    overrides.
+  - H7.open.10: opening a variable font gives anchors their positions at every master and intermediate location.
+  - H7.path.1: path.makeArc joins two open paths, or closes one, with an arc that follows their end directions.
+  - H7.proof.1: text proof runs take their own font, from up to 8 open documents or compiled fonts.
+  - H7.qa.1: the duplicate full name check also reports names equal in their first 31 characters.
+  - H7.snap.1: snapping uses the edge and centre line of thick guides, marker cross lines and each guide's magnetism.
+  - H7.tags.1: copy and paste attributes carry a glyph's tags.
+  - H7.test.1: engine tests for hints.remove, previous glyph, coordinate mapping, colour reset and sharing status.
+  - H8.ctl.1: engine.queries and MCP run_queries answer up to 64 read-only queries at one revision.
+  - H8.ctl.2: live previews run headless: the control channel and MCP begin, preview, commit and cancel an interaction.
+  - H8.ctl.3: document.inspect reports view-only, format, face, undo and redo per document, plus the interaction and
+    projects.
+  - H8.doc.1: docs/engine-api.md describes the engine's surfaces for hosts.
+  - H8.ev.1: command events carry the label, the document and the changed areas and glyphs.
+  - H8.ev.2: interaction events report begin, preview, commit and cancel.
+  - H8.ev.3: switching the active document raises a document event.
+  - H8.ev.4: the control channel pushes events to subscribers (events.subscribe, events.unsubscribe).
+  - H8.ev.5: events.list and list_events filter by kind, document and limit, with paging.
+  - H8.ev.6: the headless tool driver logs tool and selection events.
+  - H8.ev.7: settings changes and changes to extensions or glyph data raise events.
+  - H8.key.1: shortcuts.resolve names the command a key runs in a place; headless edit.key can use menu shortcuts.
+  - H8.mcp.1: MCP serves font info, masters, instances, glyphs, features and kerning as resources, most of them
+    subscribable.
+  - H8.menu.1: menus.bar answers the menu bar with shortcuts, availability, Undo/Redo labels, recent files and dynamic
+    rows.
+  - H8.q.1: editView.allMastersItems lists what Show All Masters draws.
+  - H8.ref.1: one parser reads each command's parameter and result keys from its documentation.
+  - H8.ref.2: command lists with detail give parameter keys, result keys and an input schema.
+  - H8.ref.3: cargo xtask commands-doc writes the command reference.
+  - H8.ref.5: a test compares the reply keys of the panel queries with their documentation.
+  - H8.ref.6: control.methods describes each headless method's parameters and result.
+  - H8.ref.4a: a panel spec lists 66 panels with their queries, commands and refresh events.
+  - H8.ref.4b: cargo xtask panels validates the panel spec and writes its document.
+  - H8.test.1: engine tests for trusted devices, collection list, all-masters path edits, WOFF compress and other
+    commands.
+  - H8.wasm.1: the browser build keeps files in memory (files.put, get, list, remove) and opens and saves from them.
+  - H8.wasm.2: the other path readers and writers work on the memory file store in the browser.
+  - H8.wasm.3: file versions and font.convert work in the browser build, so commands.list is the same everywhere.
+  - H9.api.1: edit.history lists undo and redo steps; undo and redo take a document and a step count.
+  - H9.api.2: history steps report what changed, and document.changesSince compares an earlier revision with the current
+    font.
+  - H9.api.3: settings.schema and font.settings.schema describe every preference and Other Settings key.
+  - H9.api.4: font.glyphOutlines returns filled outlines of many glyphs in pages, at a master or location.
+  - H9.api.5: commands.search finds commands by label, menu path and id, with shortcut and availability.
+  - H9.bmp.1: bitmap.importStrikes can place a strike's bitmaps as background images.
+  - H9.bmp.2: bitmap.importStrikes reads strikes from TTF, OTF, OTB and WOFF files.
+  - H9.cff.1: font.compile can warn about CFF glyphs without stem hints.
+  - H9.cff.2: font.compile builds CID-keyed static CFF from a source without a collection.
+  - H9.clip.1: paste reads GLIF and .glyphs text; copy and cut also give GLIF.
+  - H9.cmpl.1: the meta table writes appl, bild and any four-character tag; bad tags warn.
+  - H9.crash.2: tests of the plist and .glyphs readers against truncated, deeply nested and malformed input.
+  - H9.crash.3: tests that commands taking lists and text refuse oversized input and leave the font unchanged.
+  - H9.dump.1: the normalised dump writes CFF2 outlines as paths and sorts extra post names.
+  - H9.dump.2: tests show normalised GPOS text does not depend on lookup order or extension wrapping.
+  - H9.guide.1: unprefixed CJK and design grid guides apply only to Han, Hangul, Kana and Bopomofo glyphs.
+  - H9.hist.1: undo history has a 1 GiB memory budget and drops the oldest steps past it.
+  - H9.match.1: selection.move and adding corner and cap components can match all compatible layers in one step.
+  - H9.ovl.1: removing overlaps keeps contour order and start points.
+  - H9.qa.1: tables.regenerateKern rebuilds the kern table from GPOS; audit.fix can pick a check's alternative fix.
+  - H9.var.1: variable exports write cross-axis mappings into avar version 2.
+  - H10.afm.1: AFM kerning pairs written as hex codes are read.
+  - H10.cli.1: font.freezeFeatures and features freeze remap the cmap through chosen substitution lookups.
+  - H10.cmpl.1: font.compile can write the Debg table of lookup names (compile --debug-lookups).
+  - H10.col.1: radial gradients in non-square boxes draw and round-trip as ellipses.
+  - H10.col.2: opening a COLR v1 font applies its transformation paints.
+  - H10.doc.1: stored Edit View texts can be set and read, and Write DisplayStrings off keeps them out of saved files.
+  - H10.fea.1: tokens in feature and stylistic set names expand at compile.
+  - H10.fmt.1: .glyphs saves keep designspace-only axis data.
+  - H10.img.1: PSD images open: Edit View, UFO image conversion and sbix take them.
+  - H10.info.1: Scale to UPM also scales shape groups and quartic, Hobby and spiral paths.
+  - H10.int.1: Ignore out of bounds instances leaves instances beyond the masters out of static exports.
+  - H10.int.2: variable export runs setting filters on intermediate and alternate layers too.
+  - H10.names.1: instance name listings show the TrueType autohinter's version suffix.
+  - H10.pdf.1: PDF rendering draws images and axial and radial shadings.
+  - H10.ps.1: the autohinter can report near misses (autohint -v).
+  - H10.svg.1: SVG fonts read and write vertical kerning, and accept Unicode ranges.
+  - H10.tt.1: TrueType control instructions take glyph indexes, ranges and script and feature style lines.
+  - H10.tt.2: the autohinting family suffix renames an autohinted TrueType font.
+  - H10.ttx.1: TTX import splits GSUB and GPOS tables that overflow.
+  - H10.ufo.1: UFO component flags and the overlap flag reach the compiled glyf table.
+  - H10.var.1: variable exports keep stylistic set, character variant, size menu and name block labels.
+  - H11.act.1: actions.list and actions.plan turn an action on many glyphs into command steps.
+  - H11.anchor.1: a name given right after adding an anchor or annotation joins that undo step; anchor.checkName checks
+    names.
+  - H11.audit.1: queries list audit results, plan how to reveal one and save a profile draft.
+  - H11.ax.1: queries give axis mapping points, suggested points and the cross-axis mapping draft.
+  - H11.clip.1: queries classify clipboard text and name the command a paste runs for a given target.
+  - H11.close.1: app.closePlan lists which documents and projects ask before closing.
+  - H11.code.1: queries answer feature code editing, bracket pairs, find steps and gutter marks.
+  - H11.con.1: console lines are parsed and completed headless, and macro lines accept key=value.
+  - H11.cp.1: custom parameter editors run headless, with named bits, PANOSE digits and record tables with validation.
+  - H11.disp.1: layer.display gives node marks and fills; anchor.markCloud gives the mark cloud.
+  - H11.dlg.1: the engine holds dialog fields, checks values and runs OK's command (dialog.describe, check, params).
+  - H11.dlg.2: the engine covers the dialogs of export, baselines, CID, strikes, statuses, palettes, filters and more.
+  - H11.dup.1: context and dynamic menus give the command steps each item runs, and power nudge is a switch.
+  - H11.dup.2: Font Info rows, hint badges, Space Center wrapping and cell marks answer as the window shows them.
+  - H11.ev.1: editView.layout and editView.hit give the laid-out Edit View text and what a point hits.
+  - H11.ev.2: editView.pointer and editView.key edit Edit View text headless.
+  - H11.ev.3: Edit View features, text copy and paste, and showing a kerning pair in a tab run headless.
+  - H11.file.1: queries describe the file picker a command needs and classify a file by name.
+  - H11.fv.1: fontView.listRows and fontView.visibleGlyphs give List View rows and the shown order.
+  - H11.fv.2: List View cells are edited headless and move by Tab and Return.
+  - H11.fv.3: queries give Font View selection after a click and what the Info box edits.
+  - H11.info.1: one Font Info or project row edit runs as one undo step.
+  - H11.kern.1: kerning.setPairs takes set, add and scale text; queries plan batches, and previews list each row.
+  - H11.kern.2: queries step through kerning pair and phrase lists and turn text into glyph names.
+  - H11.lay.1: the Layers palette's row menu and drop run headless.
+  - H11.num.1: numeric fields parse expressions and metrics keys and commit them headless.
+  - H11.prev.1: preview lines, preview location and the Edit View preview line are queries.
+  - H11.print.1: font.proof has a print preset (paper, layout, glyphs, point size), and font.proofStyles lists styles.
+  - H11.res.1: queries turn command replies into status notices and export results into rows.
+  - H11.rule.1: rules.schema and rules.apply edit smart filter rule trees.
+  - H11.sc.1: Space Center takes tracking, line spacing and a beam, and answers arrow keys, drags and hit tests.
+  - H11.sel.1: Info box handle and box edits and the gradient stop list are commands.
+  - H11.small.1: optional names for smart properties and feature classes, smart pole toggle, part name suggestion and
+    search prefix.
+  - H11.small.2: queries answer the hinting dialogs: zone list and edit, PostScript review state and debug plan.
+  - H11.tgt.1: commands.resolveTargets fills a command's targets from the view and selection, or says why it cannot.
+  - H11.tool.1: the headless tool driver takes the canvas view and returns dialog requests.
+  - H11.tool.2: the headless tools move, scale and crop images and drag gradient knobs.
+  - H11.tool.3: the headless tools drag compatibility lines and TrueType instruction badges.
+  - H11.tp.1: Text Preview find, replace and run editing are queries.
+  - H11.tv.1: tables.tree and tables.byteRange browse a table tree and a record's bytes.
+  - H11.view.1: the tab set (order, next and previous, close left, reopen) works without the window.
+  - H.out.2: variable fonts name Weight and Optical Size axes and take the designspace origin from the default source.
+  - H.out.4: project compile follows makeotf in OS/2 values, names, Mac Roman cmap, CFF notices and mirrored components.
+  - H.path.2: the OpenCorners source builds identically to the reference compilers.
+  - P12.cli.2: an undefined-glyph check for feature code, and renaming glyphs rewrites feature code in sources.
+  - P12.cli.3: a shaping regression check runs a project's shaping test files.
+  - P12.cli.4: a language shaping check reports missing exemplars, .notdef, unattached marks and unjoined letters.
+  - P12.cli.5: check --fix repairs font files, writing new files unless --in-place.
+  - P12.cli.6: check interpolation takes several master files, and to-quadratic converts two UFOs compatibly.
+  - P12.cli.7: reordering glyphs rewrites colour, bitmap, math, variation and kerning tables in compiled fonts.
+  - P12.cli.9: compile takes autohint options, mixed or cubic TrueType curves, compatibility repair and split contours.
+  - P12.cli.11: transform, outlines and hints.remove work on sources, with tolerance and filtering options.
+  - P12.cli.12: font.proof takes sources, Type 1 and bare CFF, face names, glyph notes and CFF2 hints.
+  - P12.cli.13: variations map inverts avar 2, with reachable, analyze and plot commands.
+  - P12.cli.14: tables show decodes many more tables, from STAT and MATH to the variation, colour, bitmap and CFF
+    tables.
+  - P12.cli.16: font.mergeMasters and compile --master-finder build a variable TrueType font from compiled masters.
+  - P12.cli.17: merging masters varies differing GPOS values, anchors and carets, and merges CFF masters into CFF2.
+  - P12.cli.18: glyph set files, tabular kerning checks, contextual ligatures and STAT instance names in checks.
+  - P12.cli.21: check modules declare their scope, and profiles can add, exclude and override module checks.
+  - P12.cli.22: checks and audit.run take FontBakery check ids and config files.
+  - P12.compile.1: stroke widths and positions interpolate, and glyphs whose masters disagree are reported.
+  - P12.compile.2: anchors and ligature carets of variable fonts vary over their glyph's own intermediate layers.
+  - P12.compile.3: variable fonts apply axis subsets and split discrete axes.
+  - P12.compile.4: each UFO master's features.fea compiles statically and merges into variable values.
+  - P12.compile.5: variable and interpolatable exports draw stroked glyphs.
+  - P12.compile.6: outline and variation work of a compile runs on several threads, capped by --jobs.
+  - P12.compile.7: up to 1,024 intermediate locations, each drawing only the glyphs with a source there.
+  - P12.compile.8: translated axis, instance and STAT names and UFO public.fontInfo compile.
+  - P12.compile.9: editing an axis or master updates everything that names it.
+  - P12.compile.10: instances, checks and Match Masters stay inside a discrete sub-space, and sub-spaces are listed.
+  - P12.compile.11: compatibility checks list crossings with the fitting shape order and more designspace problems.
+  - P12.compile.12: project compiles follow makeotf 5.0.1 in Unicode and code page ranges, names and CFF values.
+  - P12.components.1: removing or listing corner, cap, segment and brush glyphs accounts for where they are used.
+  - P12.components.2: power-guide links follow node edits, shape order and glyph removal.
+  - P12.components.3: mirrored corners keep their anchors, and sized corner layers that vary width and height are used.
+  - P12.components.4: each corner, cap, segment and brush is fitted on its own; unfitted ones are listed.
+  - P12.components.5: bases joined towards the left start at 0 with their full width.
+  - P12.components.6: UFO export and smart component outlines draw attachments, smart and pinned components.
+  - P12.components.7: Use as Master keeps a smart glyph's poles; Dimensions fields and script heights read glyph data.
+  - P12.components.8: magnetic guides snap from every dragged node and the box, and to background components and
+    anchors.
+  - P12.components.9: mirroring takes caps, Select All takes attachments, and attachment setters can match layers.
+  - P12.components.10: compatibility views compare outlines with corners, caps, segments and brushes fitted.
+  - P12.components.11: metric lines and alignment zone edges take power-guide links.
+  - P12.components.12: Magnet guide band and marker gestures, and suggestions that depend on timing and Cmd.
+  - P12.files.1: variable exports honour Scale to UPM, Autohint and Export Folder, and Disable Masters takes master ids.
+  - P12.files.2: exports honour unitsPerEm, italicAngle and every long parameter spelling; the specific level wins.
+  - P12.files.3: a script's italic angle and shoulder height reach spacing, anchors, filters, guides and snapping.
+  - P12.files.5: woff fontinfo becomes WOFF and WOFF2 metadata, and opened metadata blocks are written back.
+  - P12.files.6: images travel with saves between .glyphs, package, native and UFO.
+  - P12.files.11: font.customParameters.effective and move, and export warnings for parameters without effect.
+  - P12.files.12: newer .glyphcraft files open view-only; a setting compresses large native files.
+  - P12.files.13: variable CFF2 rounds to hundredths on a grid below 1 and follows cff.roundTolerance.
+  - P12.layout.1: static exports, checks and previews compile variable values and variations at the font's location.
+  - P12.layout.2: variable CFF2 exports and autohinting hint each master on its overlap-free outline.
+  - P12.layout.3: tokens and predicates read propagated anchors, and tokens in variable table fields vary.
+  - P12.layout.4: autohint hints a compiled static TrueType font on its own points.
+  - P12.layout.5: UFO autohint hint data is read, and written by the PostScript autohinter.
+  - P12.layout.6: the autohinter takes bare CFF and Type 1 fonts, and glyph patterns take groups.
+  - P12.layout.7: Update adds language systems for joining scripts, limits fractions and names Mongolian ligatures.
+  - P12.layout.9: includes work inside blocks; FSType spellings, CID ranges and production names are accepted.
+  - P12.layout.10: feature warnings for late or unusual language statements, short FontRevision and shadowed class
+    pairs.
+  - P12.layout.11: \d, \w and \1 in searches and replace, flex on CFF glyphs without stem hints, and groupMarkClasses.
+  - P12.layout.12: TrueType instruction lists mark what a variable export drops, and previews can hint through cvar.
+  - P12.outlines.1: an Erase tool deletes nodes and segments; Delete takes a handle as its segment.
+  - P12.outlines.2: selection and path focus commands run headless.
+  - P12.outlines.4: path.expandOutline can keep masters compatible.
+  - P12.outlines.7: Find/Replace Outline can match rotated and scaled outlines.
+  - P12.outlines.8: font.referenceGlyph draws a glyph from another font file.
+  - P12.outlines.9: .glyphs and UFO saves report what they lose of cap axes, masks and contour names.
+  - P12.outlines.10: displayed aids include nudge roles, and arrows can slide a node along its path.
+  - P12.outlines.11: Condense/Extend, Change x-Height and Change Weight move anchors and unaligned components.
+  - P12.outlines.12: the unfilledLoops font parameter erases outward loops at export and in previews.
+  - P12.surfaces.1: the window's commands are listed headless, with menus, search and shortcuts per platform.
+  - P12.surfaces.2: the Extension Manager works without the window, including downloads, sync and install.
+  - P12.surfaces.3: Text Preview font files, waterfall and rendering are queries.
+  - P12.surfaces.4: attribute colours take palette entries, and attributes can be removed and gradient geometry set.
+  - P12.surfaces.5: the control channel and headless MCP gain settings, recovery, extensions, External Preview and
+    editing tools.
+  - P12.surfaces.6: reporters switch from the engine, shortcuts carry macro parameters and script.readText reads a
+    script.
+  - P12.surfaces.7: the settings schema adds labels and help; appearance.resolve and app.licences are new queries.
+  - P12.surfaces.8: every menu command has help text, shown by commands.help, search and tooltips.
+  - P12.surfaces.9: help text for the commands in no menu.
+  - P12.surfaces.10: font.glyphArtwork, colour and palette options for preview lines, and more window content export
+    options.
+  - P12.surfaces.11: bitmap pixel regions move, flip, copy and paste, headless included.
+  - P12.surfaces.12: dialog queries answer for the kerning dialogs, Overlay Fonts, filter forms and macro arguments.
+  - P12.surfaces.14: queries answer file questions, the open report and whether a file changed on disk.
+  - P12.tests.0: the reference test suites are pinned for fetching.
+  - P12.tests.1: static instances rename kerning in rule swaps and apply public.fontInfo and categories.
+  - P12.tests.2: designspace axis maps shift values outside their ends and refuse two outputs for one input.
+  - P12.tests.3: kerning groups that differ between UFO masters are read per master.
+  - P12.tests.4: fixes to smart component poles, corners beside coincident nodes and stray off-curve nodes.
+  - P12.tests.5: feature file suites are compared with their expected tables and error lines.
+  - P12.tests.6: the subsetter handles more AAT and other tables, MATH and empty glyf, with reference cases as tests.
+  - P12.tests.7: entry.1 and .RTL cursive pairs attach, cursive direction follows GSUB, and double attachment warns.
+  - P12.tests.8: partial instances rebase every condition format and handle broken avar maps.
+  - P12.tests.10: one test runs about 430 boolean and outline reference cases.
+  - P12.tests.11: feature compiler cases as tests; glyph ranges keep their last member and contradicting rules warn.
+  - P12.tests.12: variable fonts are compared with expected tables, and merging masters writes translated axis names.
+  - P12.tests.13: ufo2ft's transformations, dottedCircle, contour sort and reverse filters apply at compile.
+  - P12.tests.19: scaling the em scales VARC, and TTX compile splits more overflowing subtables.
+  - P12.text.3: sample text commands, and Edit View texts follow glyph renames and removals.
+  - P12.text.4: related glyphs, a paged table comparison, encoding filters and encoding slots.
+  - P12.text.5: Font View has sections, list filter characters, CJK blocks and vertical list columns.
+  - P12.text.6: glyph data composition, anchors and character info, and sorting by composition.
+  - P12.text.7: custom filter files appear as sidebar sections, and a system-wide Info folder is read.
+  - P12.text.8: spacing.autoSpace takes its method from the settings when none is given.
+  - REV.4: Space Center positions on wrapped rows are right, and a composite of a base with *origin stays put under
+    filters.
+  - REV.5: a mark shared with a lookup that stays code keeps its anchor, and some cursive and caret data stays code.
+  - AUD.1: CFF and TrueType assembly readers check limits and bound memory on hostile fonts.
+  - AUD.2: Knife and Add Extremes keep quadratic nodes; fixes to strokes, Reconnect Nodes, Remove Overlap and tracing.
+  - AUD.3: about 40 fixes to UFO, designspace and UFOZ loading and saving, including lost data and hangs.
+  - AUD.4: .glyphs loading and saving keep more names, flags and files, and report version 2 losses.
+  - AUD.5: about 45 fixes to feature code compiling and generation.
+  - AUD.6: 25 fixes to the hinting and autohinting of masks, zones, lists and links.
+  - AUD.7: safe fixes no longer delete bow ties or unlike shapes; many wrong or missed check results are fixed.
+  - AUD.8: fixes to static instances, alternate sets, kerning groups and intermediate layer alignment.
+  - AUD.9: fixes to kern feature reading, Update Metrics order, Text Preview, Space Center limits and UPM scaling.
+  - AUD.10: SVG reference bombs are refused, unimported content is reported, and bitmap and render work is bounded.
+  - AUD.11: fixes to subset, dehint and optimize, with limits on shared data.
+  - AUD.12: fixes to instancing of CFF2 values, feature variations, conditions and names.
+  - AUD.13: fixes to merging, converting and reordering compiled fonts.
+  - AUD.14: fixes to native save losses, non-finite numbers, unbounded outlines and renames into corners.
+  - AUD.15: the oracle reports differences it used to hide; fixes to SFD italics, PDF import and proof drawing.
+  - AUD.16: auto-space and copy-metrics replies keep composites, and no whole-file command writes over its input.
+  - AUD.17: fixes to cross-axis mappings, CID removal, collections, export options and context menus.
+  - AUD.18: fixes to hint, file and attachment losses, split dumps, export profiles and outside changes.
+  - AUD.19: further fixes to engine commands from feature expansion to hint description.
+  - AUD.20: further fixes to engine commands from hint display to layout files.
+  - AUD.21: fixes to outline options, locked glyphs, hint instructions, metrics import and reverse contours.
+  - AUD.22: automation roots cover script and merge paths, and proofs never overwrite inputs.
+  - AUD.23: input files are no longer overwritten, transforms respect locks, and more work is capped.
+  - AUD.24: opening a compiled font keeps more of colour fonts, metrics, names, variations and mark sets.
+  - AUD.25: TTX reading and writing bound hostile input, and wrong bytes are fixed.
+  - AUD.26: outline repair, table rewriting and layout readers refuse or bound input they cannot handle.
+  - AUD.27: fixes to sessions with previews, tool gestures, Magnet hints, hidden guides and redirects.
+  - AUD.29: fixes to production and nice names, predicates, classes, search and badges.
+  - FIX.4: the compatibility view marks a closed path's closing segment incompatible when node counts differ.
+  - FIX.8: native files keep a newer build's keys, plus fixes to renames, Update, PDF units and UFO colour lists.
+  - Review and fix packages: 7 more (FIX.5, FIX.6, REV.8, REV.6, FIX.9, FIX.7, FIX.11) settle review findings and repair
+    tests.
+  - Corrected in testing: boolean results have no extra nodes, slivers or empty contours; feature code compiles as
+    feaLib does; layers that differ only in anchors export as variable; Replace All works after Find All; an opened font
+    takes its English family name first; an export or a save asks before it writes over a designspace's own UFOs that
+    another program changed.
 
 ## Milestones
 
