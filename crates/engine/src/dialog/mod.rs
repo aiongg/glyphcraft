@@ -22,8 +22,12 @@ mod guide_properties;
 mod guide_scope;
 mod import;
 pub mod interp;
+mod kerning;
 mod layers;
+mod macro_args;
 pub mod master_color;
+mod module;
+mod overlay;
 mod path;
 pub mod primitive_measurements;
 pub mod rename_by_namelist;
@@ -62,6 +66,10 @@ pub const SPECS: &[&[DialogSpec]] = &[
     rename_by_namelist::SPECS,
     status_definitions::SPECS,
     layers::SPECS,
+    kerning::SPECS,
+    overlay::SPECS,
+    module::SPECS,
+    macro_args::SPECS,
 ];
 
 fn specs() -> impl Iterator<Item = &'static DialogSpec> {
