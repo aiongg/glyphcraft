@@ -17,6 +17,17 @@ const CLEAN_UP: Option<FixSpec> = Some(FixSpec {
     description: "Delete the pairs that name a missing glyph or an empty group.",
 });
 
+/// Fixes the kerning checks offer after their first, by check id.
+pub(super) const MORE_FIXES: &[(&str, FixSpec)] = &[(
+    "check.kerning.kernTable",
+    FixSpec {
+        id: "regenerateKern",
+        command: Some("tables.regenerateKern"),
+        safe: false,
+        description: "Replace the kern table with one format 0 table of the font's GPOS pair kerning between encoded glyphs.",
+    },
+)];
+
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.kerning.kernTable",
