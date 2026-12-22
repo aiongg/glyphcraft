@@ -536,7 +536,9 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     {
         Arc::make_mut(&mut font.info).params.0.push(Param::new(ORIGIN, Value::String(default_id.as_str().into())));
     }
+    warnings.extend(crate::shapedata::read(&mut font));
     crate::glyphkeys::read(&mut font, &default_id);
+    warnings.extend(crate::shapedata::read_images(&mut font));
     crate::libkeys::read(&mut font, true, &default_id);
     warnings.extend(crate::glyphkeys::read_warnings(&font));
     warnings.extend(crate::colorkeys::read(&mut font));
