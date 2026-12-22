@@ -707,6 +707,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
     s.edit("Remove Master", |font| {
+        let hints = HintLists::of(font);
         Arc::make_mut(&mut font.masters).retain(|m| !ids.contains(&m.id));
         for gi in 0..font.glyphs.len() {
             let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| ids.contains(&l.master)));
@@ -737,7 +738,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
         }
         // A new master may get a removed one's id, and must not find its results ignored.
         super::axis_refs::edit_ignored(font, |entry| !entry.get("master").and_then(Plist::as_str).is_some_and(|m| ids.contains(m)));
-        Ok(())
+        hints.follow_main(&p, font)
     })?;
     Ok(json!({"removed": ordered, "warnings": warnings}))
 }
@@ -750,8 +751,9 @@ fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
     let ids: Vec<String> = order.moved.iter().filter_map(|i| font.masters.get(*i)).map(|m| m.id.clone()).collect();
     if order.changes() {
         s.edit("Reorder Masters", |font| {
+            let hints = HintLists::of(font);
             font.masters = Arc::new(order.order.iter().filter_map(|i| font.masters.get(*i).cloned()).collect());
-            Ok(())
+            hints.follow_main(&p, font)
         })?;
     }
     Ok(json!({"master": ids.first(), "masters": ids, "index": order.to, "indices": order.indices()}))

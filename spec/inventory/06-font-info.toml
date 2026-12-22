@@ -1329,6 +1329,7 @@ notes = "Documented, not yet observed. Removing the last master is refused (the 
 guesses = [
   "Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Disable Masters, Link Metrics With Master, Get Hints From Master, Variable Font Origin, Variation Font Origin) stay, as do components pinned to it, and the command's result names them in a warning; removing such a master in the reference app settles both.",
   "An instance's manual interpolation weight for a removed master is dropped with it; removing a master an instance with manual interpolation uses in the reference app settles it.",
+  "When another master becomes the one hints are taken from (the first is removed or moved, or Get Hints From Master changes), TrueType instructions stay on the zone or stem of the same metric or name, and turn to automatic when the new master has none; removing the first master of a font whose masters have zones on different metrics in the reference app settles it.",
 ]
 observe = [
   "In font B (m7-two), remove Bold, then try to remove the last master: note what happens to the instances, the brace layer and the Link Metrics With Master parameter, and whether the last removal is refused.",
