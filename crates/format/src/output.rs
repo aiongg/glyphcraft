@@ -7,6 +7,7 @@
 //!   folder has its name, the file is read-only) still fails.
 //! - With [`set_no_clobber`], a file or folder that exists and that this process did not write is
 //!   not replaced.
+//! - While a [`Protected`] lives, the files and folders it names are not written to.
 //! - A folder or file that is *held* ([`hold`]) never reaches the disk: what is written there stays in
 //!   memory, and [`held`] gives it back. It carries working files through a dry run, and the
 //!   command line's standard input and output through commands that read and write paths.
@@ -56,6 +57,8 @@ struct State {
     held_bytes: usize,
     /// What this process wrote, while no-clobber is on.
     own: BTreeSet<PathBuf>,
+    /// What [`protect`] names, canonical.
+    protected: Vec<PathBuf>,
 }
 
 static DRY_RUN: AtomicBool = AtomicBool::new(false);
@@ -69,6 +72,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     held: BTreeMap::new(),
     held_bytes: 0,
     own: BTreeSet::new(),
+    protected: Vec::new(),
 });
 
 fn state() -> MutexGuard<'static, State> {
@@ -373,8 +377,45 @@ pub(crate) fn note_written(path: &Path) {
     }
 }
 
-/// With [`set_no_clobber`], refuses a `path` that exists and that this process did not write.
+static HAS_PROTECTED: AtomicBool = AtomicBool::new(false);
+
+/// Ends what [`protect`] began.
+#[must_use = "the files are protected while this lives"]
+pub struct Protected(());
+
+impl Drop for Protected {
+    fn drop(&mut self) {
+        HAS_PROTECTED.store(false, Ordering::Relaxed);
+        state().protected.clear();
+    }
+}
+
+/// Refuses, for the whole process and until the answer is dropped, to write to `paths` or inside
+/// those that are folders: the inputs of a run that must stay as they are. Paths that do not exist
+/// are left out, since no output can replace them. A second call replaces the paths of the first.
+pub fn protect<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> Protected {
+    let paths: Vec<PathBuf> = paths.into_iter().filter_map(|p| std::fs::canonicalize(p.as_ref()).ok()).collect();
+    HAS_PROTECTED.store(!paths.is_empty(), Ordering::Relaxed);
+    state().protected = paths;
+    Protected(())
+}
+
+/// Whether `path`, or the nearest folder above it that exists, is protected or lies in a
+/// protected folder.
+fn is_protected(path: &Path) -> bool {
+    if !HAS_PROTECTED.load(Ordering::Relaxed) {
+        return false;
+    }
+    let Some(place) = key(path).ancestors().find_map(|a| std::fs::canonicalize(a).ok()) else { return false };
+    state().protected.iter().any(|p| place.starts_with(p))
+}
+
+/// Refuses a `path` that [`protect`] names and, with [`set_no_clobber`], one that exists and that
+/// this process did not write.
 pub fn check_clobber(path: &Path) -> Result<(), FormatError> {
+    if is_protected(path) {
+        return Err(FormatError::Io(format!("{} is an input of this run: give another output", path.display())));
+    }
     crate::rollback::note(path);
     if !NO_CLOBBER.load(Ordering::Relaxed) || std::fs::symlink_metadata(path).is_err() || state().own.contains(&key(path)) {
         return Ok(());
@@ -506,5 +547,24 @@ mod tests {
         assert!(held(&root.join("metainfo.plist")).is_none());
         assert_eq!(held(&sibling).as_deref(), Some(&b"other"[..]));
         release_under(&sibling);
+    }
+
+    #[test]
+    fn a_protected_file_is_not_written_until_the_run_ends() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-protect-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("In.ufo");
+        std::fs::create_dir_all(&folder).unwrap();
+        let file = dir.join("in.ttf");
+        std::fs::write(&file, b"font").unwrap();
+        let guard = protect([file.clone(), folder.clone(), dir.join("missing.ttf")]);
+        assert!(crate::write_atomic(&dir.join("In.ufo").join("..").join("in.ttf"), b"x").is_err(), "another spelling of the same file");
+        assert!(crate::write_atomic(&folder.join("lib.plist"), b"x").is_err(), "a new file inside an input folder");
+        crate::write_atomic(&dir.join("out.ttf"), b"x").unwrap();
+        crate::write_atomic(&dir.join("missing.ttf"), b"x").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"font");
+        drop(guard);
+        crate::write_atomic(&file, b"x").unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
