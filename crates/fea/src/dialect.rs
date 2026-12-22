@@ -604,13 +604,13 @@ impl Pass<'_> {
         let mut in_force = only.to_string();
         if languages.len() > 1 || repeated {
             // Named alone first, a language takes the lookups that go to it because it is declared.
-            for language in &languages {
+            for &language in &languages {
                 if !system(language).is_some_and(|s| feature.named.contains(&s)) {
                     before.push_str(&format!("language {language} {options}; "));
                 }
             }
         }
-        feature.named.extend(languages.iter().filter(|l| **l != "dflt").filter_map(|l| system(l)));
+        feature.named.extend(languages.iter().filter(|l| **l != "dflt").filter_map(|l| system(*l)));
         if languages.len() > 1 || repeated {
             if !self.takes(file, span.clone(), before.len()) {
                 return;
@@ -640,7 +640,7 @@ impl Pass<'_> {
                 continue;
             }
             let tag = |text: &str| Tag::new_checked(text.as_bytes()).ok();
-            self.out.languages.insert(tag(&text)?, languages.iter().filter_map(|l| tag(l)).collect());
+            self.out.languages.insert(tag(&text)?, languages.iter().filter_map(|l| tag(*l)).collect());
             return Some(text);
         }
         None
@@ -792,7 +792,7 @@ impl Pass<'_> {
             _ => first_mark.checked_sub(1),
         };
         let (Some(keyword), Some(begins), Some(last_mark), Some(by)) =
-            (tokens.first(), begins.and_then(|i| tokens.get(i)), tokens.iter().rfind(|t| marks(t)), tokens.get(by))
+            (tokens.first(), begins.and_then(|i| tokens.get(i)), tokens.iter().rfind(|t| marks(*t)), tokens.get(by))
         else {
             return false;
         };
