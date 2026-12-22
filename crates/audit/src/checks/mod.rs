@@ -15,6 +15,7 @@ pub(crate) mod layout;
 pub(crate) mod metrics_font;
 pub(crate) mod metrics_widths;
 pub(crate) mod names;
+pub(crate) mod shaping;
 pub(crate) mod sources;
 pub(crate) mod style_linking;
 pub(crate) mod tables;
