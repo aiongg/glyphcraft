@@ -1,0 +1,1363 @@
+//! GlyphCraft's own lib keys: the font, master and instance data that no UFO file, designspace
+//! element or glyphsLib key holds, so that a document saved as a UFO or a designspace and opened
+//! again is the document that was saved (`docs/spec/30-source-formats.md` § 3.1a has every key and
+//! its form).
+//!
+//! Font data goes to the default source's `lib.plist`, a master's to its own UFO's, an instance's
+//! to its element's `<lib>` (in a UFO of its own: to the lib too), and a glyph's to the lib of its
+//! GLIF in the default source. Other tools keep keys they do not know.
+//!
+//! **Only what is needed.** [`stow`] writes the font without its glyphs, reads it back, and stores
+//! what came back differently ([`records`]). A document the files hold entirely gets no key.
+//!
+//! **The file wins.** [`unstow`] puts the stored data back, writes and reads that the same way, and
+//! compares the result with what the file says: where they differ, another tool changed the file,
+//! and its value replaces ours. An entry that is damaged, or that a newer version wrote, stays in
+//! the lib's user data and is reported; it never keeps a file from opening.
+//!
+//! **An unedited save changes nothing.** What this version would store otherwise than the file has
+//! it is remembered at opening ([`READ_AS`]), and the file's form stays until the data is edited.
+
+mod codec;
+mod features;
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, design_value};
+use glyphcraft_model::{
+    Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
+    Property, StemDef, side_group, ufo_side,
+};
+use glyphcraft_plist::{Dict, Str, Value};
+
+use crate::fontinfo::number;
+use crate::ufo::{self, FilesFrom};
+use crate::{designspace, libkeys};
+use codec::{
+    Def, Fields, INSTANCE_ORDER, INSTANCE_PARAMS, INSTANCE_PROPERTIES, Item, MAX_LIST, Metric, axes_of, axes_value, changed_names, defs_of,
+    defs_value, instance_fields, items_of, list, list_of, list_value, location_of, location_value, num, pairs_of, pairs_value, same_defs, same_list,
+    set_instance_field, set_setting, settings_fields, string, take_theirs, text, values_for, zones_of, zones_value,
+};
+
+// The font's, in the default source.
+const SETTINGS: &str = "com.glyphcraft.settings";
+const FONT_PARAMS: &str = "com.glyphcraft.font.customParameters";
+const FONT_PROPERTIES: &str = "com.glyphcraft.font.properties";
+const DATE: &str = "com.glyphcraft.font.date";
+const FEATURES: &str = "com.glyphcraft.features";
+const CONTEXTUAL: &str = "com.glyphcraft.kerning.contextual";
+const FLIPPED: &str = "com.glyphcraft.kerning.flippedGlyphs";
+// The font's, in a UFO of its own.
+const AXES: &str = "com.glyphcraft.axes";
+const INSTANCES: &str = "com.glyphcraft.instances";
+// A master's.
+const MASTER: &str = "com.glyphcraft.master";
+const MASTER_PARAMS: &str = "com.glyphcraft.master.customParameters";
+const MASTER_PROPERTIES: &str = "com.glyphcraft.master.properties";
+const METRICS: &str = "com.glyphcraft.metrics";
+const ZONES: &str = "com.glyphcraft.alignmentZones";
+const STEMS: &str = "com.glyphcraft.stems";
+const NUMBERS: &str = "com.glyphcraft.numbers";
+const RIGHT_TO_LEFT: &str = "com.glyphcraft.kerning.rightToLeft";
+const VERTICAL: &str = "com.glyphcraft.kerning.vertical";
+/// An instance's, in its element's lib.
+const INSTANCE: &str = "com.glyphcraft.instance";
+/// A glyph's, in the lib of its GLIF.
+const GLYPH: &str = "com.glyphcraft.glyph";
+
+/// Every key of a `lib.plist`.
+const LIB_KEYS: [&str; 18] = [
+    SETTINGS,
+    FONT_PARAMS,
+    FONT_PROPERTIES,
+    DATE,
+    FEATURES,
+    CONTEXTUAL,
+    FLIPPED,
+    AXES,
+    INSTANCES,
+    MASTER,
+    MASTER_PARAMS,
+    MASTER_PROPERTIES,
+    METRICS,
+    ZONES,
+    STEMS,
+    NUMBERS,
+    RIGHT_TO_LEFT,
+    VERTICAL,
+];
+
+/// The font's record (UFO family) of the entries a file has in another form than this version
+/// stores: owner → key → `{"now": what this version stores, "file": what the file has}`, either
+/// left out for none.
+const READ_AS: &str = "ownKeysReadAs";
+/// The parameters a designspace document holds as elements; their values are compared there.
+const IN_DOCUMENT: [&str; 2] = [AXIS_MAPPINGS, ORIGIN];
+/// The most entries a warning names.
+const MAX_NAMED: usize = 10;
+
+/// The files a font is written to or read from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Doc<'a> {
+    /// The document as one UFO, that of its only master.
+    Ufo(&'a str),
+    /// One master of a document that stays elsewhere, as a UFO.
+    Part(&'a str),
+    Designspace,
+}
+
+impl Doc<'_> {
+    /// The parameters whose values another part of the files holds.
+    fn elsewhere(self) -> &'static [&'static str] {
+        if self == Doc::Designspace { &IN_DOCUMENT } else { &[] }
+    }
+}
+
+fn is_own(key: &str) -> bool {
+    LIB_KEYS.contains(&key)
+}
+
+/// Whether a master is a layer of another source's UFO, which has no lib of its own.
+fn is_layer(m: &Master) -> bool {
+    m.extra.get(Family::Designspace, "layer").is_some()
+}
+
+/// The masters with a `lib.plist` in `doc`, by place.
+fn libs(font: &Font, doc: Doc<'_>) -> Vec<usize> {
+    let has = |m: &Master| match doc {
+        Doc::Ufo(id) | Doc::Part(id) => m.id == id,
+        Doc::Designspace => !is_layer(m),
+    };
+    font.masters.iter().enumerate().filter(|(_, m)| has(m)).map(|(i, _)| i).collect()
+}
+
+/// The master whose lib holds the font's data.
+fn default_lib(font: &Font, doc: Doc<'_>) -> Option<usize> {
+    let all = libs(font, doc);
+    let id = libkeys::default_id(font);
+    all.iter().copied().find(|i| font.masters.get(*i).is_some_and(|m| m.id == id)).or(all.first().copied())
+}
+
+/// Whether `doc` is the whole document in one UFO, whose lib then holds the axes and instances.
+fn holds_family(font: &Font, doc: Doc<'_>) -> bool {
+    matches!(doc, Doc::Ufo(_)) && font.masters.len() == 1
+}
+
+// ── what the files give back ───────────────────────────────────────────────────────────────────
+
+/// The font without its glyphs, kerning, feature code, files and our own keys, to be written and
+/// read for what the files hold of the rest. Of the kept property lists, what those need goes too.
+fn skeleton(font: &Font, doc: Doc<'_>) -> Font {
+    const DROPPED: [&str; 9] = [
+        "groups.plist",
+        "kerning.plist",
+        "layercontents.plist",
+        "contents",
+        "layerinfo",
+        "missingLayers",
+        "skippedGlifs",
+        "features.fea",
+        ufo::FEATURES_KEY,
+    ];
+    let family = holds_family(font, doc) || doc == Doc::Designspace;
+    let mut f = font.clone();
+    f.glyphs = GlyphTable::default();
+    f.kerning = Arc::default();
+    f.features = Arc::default();
+    f.groups = Arc::default();
+    f.files = Arc::default();
+    f.bitmap_strikes = Arc::default();
+    f.display_strings = Arc::default();
+    if f.extra.get(Family::Ufo, READ_AS).is_some() {
+        Arc::make_mut(&mut f.extra).remove(Family::Ufo, READ_AS);
+    }
+    if !family {
+        f.axes = Arc::default();
+        f.instances = Arc::default();
+    }
+    if f.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some()) {
+        for i in Arc::make_mut(&mut f.instances) {
+            i.user_data.0.entries.retain(|(k, _)| k.as_str() != INSTANCE);
+        }
+    }
+    let masters = Arc::make_mut(&mut f.masters);
+    if let Doc::Ufo(id) | Doc::Part(id) = doc {
+        masters.retain(|m| m.id == id);
+    }
+    let per_glyph = |k: &str| k.starts_with("com.schriftgestaltung.Glyphs.glyphUserData.") || k.starts_with("com.schriftgestaltung.layerOrder");
+    let listed = |k: &str| ["public.glyphOrder", "public.skipExportGlyphs", "public.postscriptNames", "public.openTypeCategories"].contains(&k);
+    for m in masters {
+        m.user_data.0.entries.retain(|(k, _)| !is_own(k.as_str()) && !per_glyph(k.as_str()));
+        m.extra.retain(|e| e.family != Family::Ufo || !DROPPED.contains(&e.key.as_str()));
+        if let Some(Value::Dict(lib)) = m.extra.get(Family::Ufo, "lib.plist") {
+            let kept = lib.entries.iter().filter(|(k, _)| !is_own(k.as_str()) && !per_glyph(k.as_str()) && !listed(k.as_str())).cloned().collect();
+            m.extra.insert(Family::Ufo, "lib.plist", Value::Dict(Dict { entries: kept, ..Default::default() }));
+        }
+    }
+    f
+}
+
+/// `font` written to the files of `doc` and read again, without our own keys being looked at.
+fn trip(font: &Font, doc: Doc<'_>) -> Option<Font> {
+    let (back, instances) = match doc {
+        Doc::Ufo(_) | Doc::Part(_) => (ufo::read_plain(&ufo::write_plain(font).ok()?).ok()?.0, 0),
+        Doc::Designspace => {
+            let w = designspace::write_plain(font).ok()?;
+            (designspace::read_sources_plain(&w.document, &w.ufos).ok()?, font.instances.len())
+        }
+    };
+    (back.masters.len() == font.masters.len() && back.instances.len() == instances).then_some(back)
+}
+
+/// What the files of `doc` give back of `font`, without our keys.
+fn visible(font: &Font, doc: Doc<'_>) -> Option<Font> {
+    trip(&skeleton(font, doc), doc)
+}
+
+/// The master of `back`, read from the files of `doc`, that is the font's master `i`.
+fn back_master<'a>(back: &'a Font, i: usize, doc: Doc<'_>) -> Option<&'a Master> {
+    back.masters.get(if doc == Doc::Designspace { i } else { 0 })
+}
+
+// ── writing: what the files lose ───────────────────────────────────────────────────────────────
+
+/// The entries to store: per master and per instance (by place), key → value.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Records {
+    masters: BTreeMap<usize, BTreeMap<&'static str, Value>>,
+    instances: BTreeMap<usize, Value>,
+}
+
+impl Records {
+    fn put(&mut self, master: usize, key: &'static str, v: Option<Value>) {
+        if let Some(v) = v {
+            self.masters.entry(master).or_default().insert(key, v);
+        }
+    }
+
+    /// Whether some master has an entry for one of `keys`.
+    fn any(&self, keys: &[&str]) -> bool {
+        self.masters.values().any(|m| keys.iter().any(|k| m.contains_key(k)))
+    }
+}
+
+/// The items of `back` that the comparison with `ours` is about: what a document states by itself
+/// ([`IN_DOCUMENT`]) is no difference.
+fn comparable<'a>(ours: &[Param], back: &'a [Param], doc: Doc<'_>) -> Cow<'a, [Param]> {
+    let made = |p: &Param| doc.elsewhere().contains(&p.name.as_str()) && !ours.iter().any(|o| o.name == p.name);
+    if back.iter().any(made) { Cow::Owned(back.iter().filter(|p| !made(p)).cloned().collect()) } else { Cow::Borrowed(back) }
+}
+
+fn params_record(ours: &[Param], back: &[Param], doc: Doc<'_>) -> Option<Value> {
+    let back = comparable(ours, back, doc);
+    if same_list(ours, &back, doc.elsewhere()) { None } else { list_value(ours, &back, doc.elsewhere()) }
+}
+
+fn properties_record(ours: &[Property], back: &[Property]) -> Option<Value> {
+    if same_list(ours, back, &[]) { None } else { list_value(ours, back, &[]) }
+}
+
+/// The entries of `fields` that `back` does not have the same.
+fn differing(mut fields: Fields, back: &Fields) -> Fields {
+    fields.0.retain(|k, v| back.0.get(k) != Some(&*v));
+    fields
+}
+
+fn metric_defs(defs: &[MetricDef]) -> Vec<Metric> {
+    defs.iter().cloned().map(Metric).collect()
+}
+
+/// A master's fields with no list of their own: its flag, and the name parts and icon a lib key
+/// reads back as not stated.
+fn master_fields(m: &Master, axes: Option<usize>) -> Fields {
+    let mut f = Fields::default();
+    f.opt("customName", m.name_parts.custom.as_deref().map(text));
+    f.opt("iconName", m.icon.as_deref().map(text));
+    f.opt("location", axes.map(|n| location_value(&m.location, n)));
+    f.flag("visible", m.visible);
+    f.opt("weight", m.name_parts.weight.as_deref().map(text));
+    f.opt("width", m.name_parts.width.as_deref().map(text));
+    f
+}
+
+/// The places of the instances as a designspace lists them: the static ones, then the variable
+/// fonts.
+fn document_order(instances: &[Instance]) -> Vec<usize> {
+    let variable = |i: &usize| instances.get(*i).is_some_and(|i| i.kind.as_deref() == Some("variable"));
+    let (variables, statics): (Vec<usize>, Vec<usize>) = (0..instances.len()).partition(variable);
+    statics.into_iter().chain(variables).collect()
+}
+
+/// An instance's entry, given what the files say of it; `None` when they say everything.
+fn instance_record(i: &Instance, back: &Instance, axes: usize, place: Option<usize>, in_element: bool) -> Option<Value> {
+    let mut mine = differing(instance_fields(i, axes), &instance_fields(back, axes));
+    if in_element {
+        // The element's lib is the user data.
+        mine.0.remove("userData");
+    }
+    if !same_list(&i.params.0, &back.params.0, &[]) {
+        mine.opt(INSTANCE_PARAMS, list_value(&i.params.0, &back.params.0, &[]));
+    }
+    if !same_list(&i.properties.0, &back.properties.0, &[]) {
+        mine.opt(INSTANCE_PROPERTIES, list_value(&i.properties.0, &back.properties.0, &[]));
+    }
+    mine.opt(INSTANCE_ORDER, place.and_then(|p| u32::try_from(p).ok()).map(|p| number(f64::from(p))));
+    (!mine.0.is_empty()).then(|| mine.value())
+}
+
+/// What `back`, read from the files of `doc`, lacks of `font`. (The kerning and the feature code
+/// are not in `back`; [`kerning_records`] and [`features::record`] have them.)
+fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
+    let mut out = Records::default();
+    let Some(default) = default_lib(font, doc) else { return out };
+    let masters: Vec<(usize, &Master, &Master)> =
+        libs(font, doc).into_iter().filter_map(|i| Some((i, font.masters.get(i)?, back_master(back, i, doc)?))).collect();
+    let info = &font.info;
+    let settings = differing(settings_fields(&info.settings), &settings_fields(&back.info.settings));
+    out.put(default, SETTINGS, (!settings.0.is_empty()).then(|| settings.value()));
+    out.put(default, FONT_PARAMS, params_record(&info.params.0, &back.info.params.0, doc));
+    out.put(default, FONT_PROPERTIES, properties_record(&info.properties.0, &back.info.properties.0));
+    if info.date != back.info.date {
+        out.put(default, DATE, Some(info.date.as_deref().map_or(Value::Bool(false), text)));
+    }
+    let family = holds_family(font, doc);
+    if family {
+        if !font.axes.is_empty() {
+            out.put(default, AXES, axes_value(&font.axes));
+        }
+        if !font.instances.is_empty() && font.instances.len() <= MAX_LIST {
+            let plain = Instance::default();
+            let items = font.instances.iter().map(|i| instance_record(i, &plain, 0, None, false).unwrap_or_else(|| Fields::default().value()));
+            out.put(default, INSTANCES, Some(list(items.collect())));
+        }
+    }
+    // The definitions go into every lib, so that each UFO says what its values are.
+    let (metrics, back_metrics) = (metric_defs(&font.metrics), metric_defs(&back.metrics));
+    let metrics_differ = !same_defs(&metrics, &back_metrics) || masters.iter().any(|(_, m, b)| m.metric_values != b.metric_values);
+    let stems_differ = !same_defs(&font.stems, &back.stems) || masters.iter().any(|(_, m, b)| m.stem_values != b.stem_values);
+    let numbers_differ = !same_defs(&font.numbers, &back.numbers) || masters.iter().any(|(_, m, b)| m.number_values != b.number_values);
+    for (i, m, b) in masters {
+        let axes = (family || doc == Doc::Designspace).then_some(font.axes.len()).filter(|n| *n > 0);
+        let mut fields = differing(master_fields(m, axes), &master_fields(b, axes));
+        if family && b.location.is_empty() && !m.location.is_empty() {
+            fields.put("location", location_value(&m.location, 0));
+        }
+        out.put(i, MASTER, (!fields.0.is_empty()).then(|| fields.value()));
+        out.put(i, MASTER_PARAMS, params_record(&m.params.0, &b.params.0, doc));
+        out.put(i, MASTER_PROPERTIES, properties_record(&m.properties.0, &b.properties.0));
+        if metrics_differ {
+            out.put(i, METRICS, defs_value(&metrics, &m.metric_values));
+        }
+        if m.zones != b.zones {
+            out.put(i, ZONES, zones_value(&m.zones));
+        }
+        if stems_differ {
+            out.put(i, STEMS, defs_value(&font.stems, &m.stem_values));
+        }
+        if numbers_differ {
+            out.put(i, NUMBERS, defs_value(&font.numbers, &m.number_values));
+        }
+    }
+    if doc == Doc::Designspace {
+        let order = document_order(&font.instances);
+        let moved = order.iter().enumerate().any(|(n, i)| n != *i);
+        for (n, i) in order.iter().enumerate() {
+            let (Some(inst), Some(b)) = (font.instances.get(*i), back.instances.get(n)) else { continue };
+            if let Some(v) = instance_record(inst, b, font.axes.len(), moved.then_some(*i), true) {
+                out.instances.insert(*i, v);
+            }
+        }
+    }
+    out
+}
+
+// ── kerning ────────────────────────────────────────────────────────────────────────────────────
+
+/// The side of a right-to-left pair as a left-to-right table names it, and back.
+fn flip(side: &str) -> String {
+    for (a, b) in [("@MMK_L_", "@MMK_R_"), ("public.kern1.", "public.kern2.")] {
+        if let Some(g) = side.strip_prefix(a) {
+            return format!("{b}{g}");
+        }
+        if let Some(g) = side.strip_prefix(b) {
+            return format!("{a}{g}");
+        }
+    }
+    side.to_string()
+}
+
+/// A side as `kerning.plist` names it.
+fn file_side(side: &str) -> String {
+    ufo_side(side).into_owned()
+}
+
+/// The glyphs right-to-left pairs are about, by name or through a group, that are in a group: their
+/// two groups change places in `groups.plist`, as glyphsLib writes them (`builder/groups.py`,
+/// `_get_glyphs_with_rtl_kerning`).
+fn flipped_glyphs(font: &Font, masters: &[String]) -> Vec<String> {
+    let mut names: HashSet<&str> = HashSet::new();
+    let (mut lefts, mut rights): (HashSet<&str>, HashSet<&str>) = (HashSet::new(), HashSet::new());
+    let sides = font.kerning.rtl.0.iter().filter(|m| masters.contains(&m.master)).flat_map(|m| &m.firsts);
+    for side in sides.flat_map(|f| std::iter::once(f.first.as_str()).chain(f.seconds.iter().map(|(s, _)| s.as_str()))) {
+        match side_group(side) {
+            Some(g) if side.starts_with("@MMK_R_") || side.starts_with("public.kern2.") => lefts.insert(g),
+            Some(g) => rights.insert(g),
+            None => names.insert(side),
+        };
+    }
+    let in_pairs = |g: &Glyph| {
+        let k = &g.kern_groups;
+        names.contains(g.name.as_str())
+            || k.left.as_deref().is_some_and(|g| lefts.contains(g))
+            || k.right.as_deref().is_some_and(|g| rights.contains(g))
+    };
+    let grouped = |g: &Glyph| g.kern_groups.left.is_some() || g.kern_groups.right.is_some();
+    font.glyphs.iter().filter(|g| grouped(g) && in_pairs(g)).map(|g| g.name.clone()).collect()
+}
+
+fn flip_groups(font: &mut Font, glyphs: &[String]) {
+    for name in glyphs {
+        if let Some(mut g) = font.glyphs.get_mut(name) {
+            let k = &mut g.kern_groups;
+            std::mem::swap(&mut k.left, &mut k.right);
+        }
+    }
+}
+
+/// Puts one master's right-to-left pairs among its left-to-right ones, their sides changed over,
+/// as glyphsLib writes them (`builder/kerning.py`). Where both tables have a pair, the file gets the
+/// right-to-left value; the other values are returned, spelled as the left-to-right table spells
+/// them.
+fn merge_pairs(ltr: &mut Vec<KernFirst>, rtl: &[KernFirst]) -> Vec<KernFirst> {
+    let mut hidden: Vec<KernFirst> = Vec::new();
+    let mut firsts: HashMap<String, usize> = ltr.iter().enumerate().map(|(i, f)| (file_side(&f.first), i)).collect();
+    for f in rtl {
+        let first = flip(&f.first);
+        let at = *firsts.entry(file_side(&first)).or_insert_with(|| {
+            ltr.push(KernFirst { first: first.clone(), seconds: Vec::new() });
+            ltr.len() - 1
+        });
+        let Some(target) = ltr.get_mut(at) else { continue };
+        let mut seconds: HashMap<String, usize> = target.seconds.iter().enumerate().map(|(i, (s, _))| (file_side(s), i)).collect();
+        let mut under = KernFirst { first: target.first.clone(), seconds: Vec::new() };
+        for (second, value) in &f.seconds {
+            let second = flip(second);
+            match seconds.get(&file_side(&second)).and_then(|i| target.seconds.get_mut(*i)) {
+                Some(slot) => under.seconds.push((slot.0.clone(), std::mem::replace(&mut slot.1, *value))),
+                None => {
+                    seconds.insert(file_side(&second), target.seconds.len());
+                    target.seconds.push((second, *value));
+                }
+            }
+        }
+        if !under.seconds.is_empty() {
+            hidden.push(under);
+        }
+    }
+    hidden
+}
+
+/// Takes the pairs of `rtl` out of the file's left-to-right ones, with the values the file has now;
+/// a pair the file no longer has was taken out by another tool. `hidden` gives the left-to-right
+/// values [`merge_pairs`] wrote over.
+fn split_pairs(ltr: &mut Vec<KernFirst>, rtl: Vec<KernFirst>, hidden: &[KernFirst]) -> Vec<KernFirst> {
+    let covered: HashMap<(String, String), f64> =
+        hidden.iter().flat_map(|f| f.seconds.iter().map(|(s, v)| ((file_side(&f.first), file_side(s)), *v))).collect();
+    let firsts: HashMap<String, usize> = ltr.iter().enumerate().map(|(i, f)| (file_side(&f.first), i)).collect();
+    // The pairs that are not left-to-right ones, by place.
+    let mut gone: HashMap<usize, HashSet<usize>> = HashMap::new();
+    let mut out = Vec::new();
+    for f in rtl {
+        let first = file_side(&flip(&f.first));
+        let Some(at) = firsts.get(&first).copied() else { continue };
+        let Some(source) = ltr.get_mut(at) else { continue };
+        let places: HashMap<String, usize> = source.seconds.iter().enumerate().map(|(i, (s, _))| (file_side(s), i)).collect();
+        let mut seconds = Vec::with_capacity(f.seconds.len());
+        for (second, _) in f.seconds {
+            let key = file_side(&flip(&second));
+            let Some(i) = places.get(&key).copied() else { continue };
+            let Some(slot) = source.seconds.get_mut(i) else { continue };
+            seconds.push((second, slot.1));
+            match covered.get(&(first.clone(), key)) {
+                Some(v) => slot.1 = *v,
+                None => {
+                    gone.entry(at).or_default().insert(i);
+                }
+            }
+        }
+        if !seconds.is_empty() {
+            out.push(KernFirst { first: f.first, seconds });
+        }
+    }
+    for (at, seconds) in &gone {
+        if let Some(f) = ltr.get_mut(*at) {
+            let mut i = 0;
+            f.seconds.retain(|_| {
+                i += 1;
+                !seconds.contains(&(i - 1))
+            });
+        }
+    }
+    let mut i = 0;
+    ltr.retain(|f| {
+        i += 1;
+        !(f.seconds.is_empty() && gone.contains_key(&(i - 1)))
+    });
+    out
+}
+
+/// The kerning entries, with the pairs and groups of `font` put where the files have them.
+fn kerning_records(font: &mut Font, doc: Doc<'_>, out: &mut Records) {
+    let Some(default) = default_lib(font, doc) else { return };
+    let ids: Vec<(usize, String)> = libs(font, doc).into_iter().filter_map(|i| Some((i, font.masters.get(i)?.id.clone()))).collect();
+    let of = |t: &KernTable, id: &str| t.0.iter().find(|m| m.master == id).filter(|m| !m.firsts.is_empty()).cloned();
+    for (i, id) in &ids {
+        out.put(*i, VERTICAL, of(&font.kerning.vertical, id).map(|m| pairs_value(&m.firsts)));
+    }
+    if !font.kerning.context.is_empty() && font.kerning.context.len() <= MAX_LIST {
+        let written = |id: &str| doc == Doc::Designspace || ids.iter().any(|(_, i)| i == id);
+        let item = |c: &KernContext| {
+            let mut f = Fields::default();
+            f.put("context", text(&c.context));
+            let values = c.values.iter().filter(|(m, _)| written(m)).map(|(m, v)| (Str::new(m.as_str()), number(*v))).collect();
+            f.put("values", Value::Dict(Dict { entries: values, ..Default::default() }));
+            f.value()
+        };
+        out.put(default, CONTEXTUAL, Some(list(font.kerning.context.iter().map(item).collect())));
+    }
+    if font.kerning.rtl.is_empty() {
+        return;
+    }
+    let names: Vec<String> = ids.iter().map(|(_, id)| id.clone()).collect();
+    let flipped = flipped_glyphs(font, &names);
+    flip_groups(font, &flipped);
+    out.put(default, FLIPPED, (!flipped.is_empty()).then(|| list(flipped.iter().map(|n| text(n)).collect())));
+    let kerning = Arc::make_mut(&mut font.kerning);
+    for (i, id) in &ids {
+        let Some(rtl) = of(&kerning.rtl, id) else { continue };
+        if !kerning.ltr.0.iter().any(|m| m.master == *id) {
+            kerning.ltr.0.push(MasterKerning { master: id.clone(), firsts: Vec::new() });
+        }
+        let Some(ltr) = kerning.ltr.0.iter_mut().find(|m| m.master == *id) else { continue };
+        let hidden = merge_pairs(&mut ltr.firsts, &rtl.firsts);
+        let mut f = Fields::default();
+        f.opt("leftToRight", (!hidden.is_empty()).then(|| pairs_value(&hidden)));
+        f.put("pairs", pairs_value(&rtl.firsts));
+        out.put(*i, RIGHT_TO_LEFT, Some(f.value()));
+    }
+}
+
+/// `font` with its right-to-left kerning where a UFO has it, and none of our keys: for UFOs that are
+/// built from a source, not kept as one.
+pub(crate) fn with_merged_kerning(font: &Font, master: &str) -> Font {
+    let mut out = font.clone();
+    kerning_records(&mut out, Doc::Part(master), &mut Records::default());
+    out
+}
+
+/// The two parts of a [`RIGHT_TO_LEFT`] entry.
+fn rtl_of(v: &Value) -> Option<(Vec<KernFirst>, Vec<KernFirst>)> {
+    let d = v.as_dict()?;
+    if d.entries.iter().any(|(k, _)| !["leftToRight", "pairs"].contains(&k.as_str())) {
+        return None;
+    }
+    let hidden = match d.get("leftToRight") {
+        None => Vec::new(),
+        Some(v) => pairs_of(v)?,
+    };
+    Some((pairs_of(d.get("pairs")?)?, hidden))
+}
+
+fn contexts_of(v: &Value) -> Option<Vec<KernContext>> {
+    items_of(v, |v| {
+        let d = v.as_dict().filter(|d| d.len() == 2)?;
+        let values = d.get("values")?.as_dict()?.entries.iter().map(|(k, v)| Some((k.as_str().to_string(), num(v)?))).collect::<Option<_>>()?;
+        Some(KernContext { context: string(d.get("context")?)?, values })
+    })
+}
+
+// ── glyphs ─────────────────────────────────────────────────────────────────────────────────────
+
+/// The glyph data stored in the lib of its GLIF.
+fn glyph_fields(g: &Glyph) -> Fields {
+    let mut f = Fields::default();
+    f.opt("bottomKerningGroup", g.kern_groups.bottom.as_deref().map(text));
+    f.opt("topKerningGroup", g.kern_groups.top.as_deref().map(text));
+    f
+}
+
+/// Takes one of [`glyph_fields`]; `false` when it is not one.
+fn set_glyph_field(g: &mut Glyph, key: &str, v: &Value) -> bool {
+    match key {
+        "bottomKerningGroup" => string(v).map(|s| g.kern_groups.bottom = Some(s)).is_some(),
+        "topKerningGroup" => string(v).map(|s| g.kern_groups.top = Some(s)).is_some(),
+        _ => false,
+    }
+}
+
+/// The layer whose GLIF holds the glyph's data: its layer of the default source, else of the first
+/// source that has the glyph.
+fn data_layer(g: &Glyph, masters: &[String]) -> Option<usize> {
+    masters.iter().find_map(|id| g.layers.iter().position(|l| l.is_master_layer() && l.master == *id))
+}
+
+/// The ids of the masters with a lib, the default one first.
+fn lib_ids(font: &Font, doc: Doc<'_>) -> Vec<String> {
+    let default = default_lib(font, doc);
+    let mut all = libs(font, doc);
+    all.sort_by_key(|i| Some(*i) != default);
+    all.into_iter().filter_map(|i| Some(font.masters.get(i)?.id.clone())).collect()
+}
+
+fn stow_glyphs(font: &mut Font, doc: Doc<'_>) {
+    let masters = lib_ids(font, doc);
+    let found: Vec<(usize, usize, Value)> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, g)| {
+            let fields = glyph_fields(g);
+            (!fields.0.is_empty()).then_some(())?;
+            Some((i, data_layer(g, &masters)?, fields.value()))
+        })
+        .collect();
+    for (i, li, v) in found {
+        if let Some(mut g) = font.glyphs.get_mut_at(i)
+            && let Some(l) = g.layers.get_mut(li)
+        {
+            let v = with_rest(Some(v), l.info.user_data.get(GLYPH));
+            if let Some(v) = v {
+                l.info.user_data.0.insert(GLYPH, v);
+            }
+        }
+    }
+}
+
+/// The parts of a dictionary entry `take` takes, taken; the others, as an entry of their own.
+fn taken(v: &Value, mut take: impl FnMut(&str, &Value) -> bool) -> Option<Value> {
+    let Some(d) = v.as_dict() else { return Some(v.clone()) };
+    let rest: Vec<(Str, Value)> = d.entries.iter().filter(|(k, v)| !take(k.as_str(), v)).cloned().collect();
+    (!rest.is_empty()).then(|| Value::Dict(Dict { entries: rest, ..Default::default() }))
+}
+
+/// `now` with the parts of the entry `kept` it does not have: those were not understood when the
+/// file was read.
+fn with_rest(now: Option<Value>, kept: Option<&Value>) -> Option<Value> {
+    match (now, kept) {
+        (Some(Value::Dict(mut d)), Some(Value::Dict(rest))) => {
+            for (k, v) in &rest.entries {
+                if d.get(k.as_str()).is_none() {
+                    d.insert(k.as_str(), v.without_spellings());
+                }
+            }
+            d.entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+            Some(Value::Dict(d))
+        }
+        (Some(v), _) => Some(v),
+        (None, kept) => kept.cloned(),
+    }
+}
+
+/// The names of the unknown or damaged parts of an entry that stayed.
+fn rest_names(key: &str, rest: &Value) -> Vec<String> {
+    match rest.as_dict() {
+        Some(d) => d.entries.iter().map(|(k, _)| format!("`{key}` › `{}`", k.as_str())).collect(),
+        None => vec![format!("`{key}`")],
+    }
+}
+
+fn unstow_glyphs(font: &mut Font, bad: &mut Vec<String>) {
+    let found: Vec<(usize, usize)> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .flat_map(|(i, g)| g.layers.iter().enumerate().map(move |(li, l)| (i, li, l)))
+        .filter(|(_, _, l)| l.info.user_data.get(GLYPH).is_some())
+        .map(|(i, li, _)| (i, li))
+        .collect();
+    let mut done: HashSet<usize> = HashSet::new();
+    for (i, li) in found {
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        let g: &mut Glyph = &mut g;
+        let Some(v) = g.layers.get(li).and_then(|l| l.info.user_data.get(GLYPH)).cloned() else { continue };
+        // Another master's copy of the entry stays with its layer.
+        let rest = if done.insert(i) { taken(&v, |k, v| set_glyph_field(g, k, v)) } else { Some(v) };
+        if let Some(rest) = &rest {
+            bad.extend(rest_names(GLYPH, rest).into_iter().map(|n| format!("{n} of glyph `{}`", g.name)));
+        }
+        if let Some(l) = g.layers.get_mut(li) {
+            set_entry(&mut l.info.user_data.0, GLYPH, rest);
+            l.info.tidy();
+        }
+    }
+}
+
+// ── stow ───────────────────────────────────────────────────────────────────────────────────────
+
+fn set_entry(d: &mut Dict, key: &str, v: Option<Value>) {
+    match v {
+        Some(v) => d.insert(key, v),
+        None => d.entries.retain(|(k, _)| k.as_str() != key),
+    }
+}
+
+/// The entries of the font's data in the files of `doc`, `font` getting its kerning as the files
+/// have it.
+fn all_records(font: &mut Font, doc: Doc<'_>) -> Records {
+    let mut out = visible(font, doc).map(|back| records(font, &back, doc)).unwrap_or_default();
+    if let Some(i) = default_lib(font, doc) {
+        out.put(i, FEATURES, features::record(&font.features));
+    }
+    kerning_records(font, doc, &mut out);
+    out
+}
+
+fn master_owner(m: &Master) -> String {
+    format!("master {}", m.id)
+}
+
+fn instance_owner(i: usize) -> String {
+    format!("instance {i}")
+}
+
+/// The entry to write for `key` of `owner`: what the file had while this version still stores what
+/// it did when the file was read, else `now` with what was not understood.
+fn settled(font: &Font, owner: &str, key: &str, now: Option<Value>, kept: Option<&Value>) -> Option<Value> {
+    let read = font.extra.get(Family::Ufo, READ_AS).and_then(Value::as_dict);
+    let entry = read.and_then(|d| d.get(owner)).and_then(Value::as_dict).and_then(|d| d.get(key)).and_then(Value::as_dict);
+    if let Some(e) = entry
+        && e.get("now") == now.as_ref()
+    {
+        return e.get("file").cloned();
+    }
+    with_rest(now, kept)
+}
+
+/// `font` with its data that the files of `doc` have no place for in lib keys (the masters', the
+/// instances' and the glyphs' user data) and its right-to-left kerning where a UFO has it.
+pub(crate) fn stow(font: &Font, doc: Doc<'_>) -> Font {
+    let mut out = font.clone();
+    let found = all_records(&mut out, doc);
+    let mut set: Vec<(usize, &'static str, Option<Value>)> = Vec::new();
+    for i in libs(font, doc) {
+        let Some(m) = font.masters.get(i) else { continue };
+        let owner = master_owner(m);
+        for key in LIB_KEYS {
+            let now = found.masters.get(&i).and_then(|r| r.get(key)).cloned();
+            let kept = m.user_data.get(key);
+            let v = settled(font, &owner, key, now, kept);
+            if v.as_ref() != kept {
+                set.push((i, key, v));
+            }
+        }
+    }
+    if !set.is_empty() {
+        let masters = Arc::make_mut(&mut out.masters);
+        for (i, key, v) in set {
+            if let Some(m) = masters.get_mut(i) {
+                set_entry(&mut m.user_data.0, key, v);
+            }
+        }
+    }
+    if doc == Doc::Designspace {
+        let mut set: Vec<(usize, Option<Value>)> = Vec::new();
+        for (i, inst) in font.instances.iter().enumerate() {
+            let kept = inst.user_data.get(INSTANCE);
+            let v = settled(font, &instance_owner(i), INSTANCE, found.instances.get(&i).cloned(), kept);
+            if v.as_ref() != kept {
+                set.push((i, v));
+            }
+        }
+        if !set.is_empty() {
+            let instances = Arc::make_mut(&mut out.instances);
+            for (i, v) in set {
+                if let Some(inst) = instances.get_mut(i) {
+                    set_entry(&mut inst.user_data.0, INSTANCE, v);
+                }
+            }
+        }
+    }
+    stow_glyphs(&mut out, doc);
+    out
+}
+
+// ── unstow ─────────────────────────────────────────────────────────────────────────────────────
+
+/// The entry `key` of the master at `i`, read by `read` and taken out of the user data; a damaged
+/// one stays and is named in `bad`.
+fn claim<T>(font: &mut Font, i: usize, key: &str, bad: &mut Vec<String>, read: impl FnOnce(&Font, &Value) -> Option<T>) -> Option<T> {
+    let v = font.masters.get(i)?.user_data.get(key)?.clone();
+    let Some(found) = read(font, &v) else {
+        bad.push(format!("`{key}` of master `{}`", font.masters.get(i).map(|m| m.name.as_str()).unwrap_or_default()));
+        return None;
+    };
+    if let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) {
+        set_entry(&mut m.user_data.0, key, None);
+    }
+    Some(found)
+}
+
+/// [`claim`] for a dictionary whose parts are taken one by one by `take`; the others stay.
+fn claim_parts(font: &mut Font, i: usize, key: &str, bad: &mut Vec<String>, mut take: impl FnMut(&mut Font, &str, &Value) -> bool) {
+    let Some(v) = font.masters.get(i).and_then(|m| m.user_data.get(key)).cloned() else { return };
+    let rest = taken(&v, |k, v| take(font, k, v));
+    if let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) {
+        if let Some(rest) = &rest {
+            bad.extend(rest_names(key, rest).into_iter().map(|n| format!("{n} of master `{}`", m.name)));
+        }
+        set_entry(&mut m.user_data.0, key, rest);
+    }
+}
+
+fn set_master_field(m: &mut Master, key: &str, v: &Value) -> bool {
+    // What the file states elsewhere stays.
+    let keep = |slot: &mut Option<String>| {
+        let ok = v.as_str().is_some();
+        if slot.is_none() {
+            *slot = string(v);
+        }
+        ok
+    };
+    match key {
+        "customName" => keep(&mut m.name_parts.custom),
+        "iconName" => keep(&mut m.icon),
+        "location" => location_of(v).map(|l| m.location = l).is_some(),
+        "visible" => v.as_bool().map(|b| m.visible = b).is_some(),
+        "weight" => keep(&mut m.name_parts.weight),
+        "width" => keep(&mut m.name_parts.width),
+        _ => false,
+    }
+}
+
+/// The font's definitions, and the values of the masters with a lib, by place.
+type Defs<T> = (Vec<T>, Vec<(usize, Vec<<T as Def>::Value>)>);
+
+/// The definitions of the font and every master's values, from the entries `key`: the font's
+/// definitions are the default source's. A master without an entry keeps the values the file gives
+/// (`values_of`) for the definitions the file has (`plain`).
+fn claim_defs<T: Def>(
+    font: &mut Font,
+    doc: Doc<'_>,
+    key: &str,
+    bad: &mut Vec<String>,
+    plain: &[T],
+    values_of: fn(&Master) -> &Vec<T::Value>,
+) -> Option<Defs<T>> {
+    let default = default_lib(font, doc)?;
+    let read = |_: &Font, v: &Value| defs_of::<T>(v);
+    let Some((defs, own)) = claim(font, default, key, bad, read) else {
+        // Values without the font's definitions say nothing.
+        let left =
+            libs(font, doc).into_iter().filter(|i| *i != default).filter_map(|i| font.masters.get(i)).filter(|m| m.user_data.get(key).is_some());
+        bad.extend(left.map(|m| format!("`{key}` of master `{}`", m.name)));
+        return None;
+    };
+    let mut values = vec![(default, own)];
+    for i in libs(font, doc).into_iter().filter(|i| *i != default) {
+        let v = match claim(font, i, key, bad, read) {
+            Some((d, v)) => values_for(&defs, &d, &v),
+            None => values_for(&defs, plain, font.masters.get(i).map(|m| values_of(m).as_slice()).unwrap_or_default()),
+        };
+        values.push((i, v));
+    }
+    Some((defs, values))
+}
+
+/// Puts the entries of the masters' and instances' user data back into the fields of `font`, which
+/// was read from the files of `doc`. Damaged ones stay and are named in `bad`.
+fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
+    let Some(default) = default_lib(font, doc) else { return };
+    let read = font.clone();
+    claim_parts(font, default, SETTINGS, bad, |f, k, v| set_setting(&mut Arc::make_mut(&mut f.info).settings, k, v));
+    if let Some(p) = claim(font, default, FONT_PARAMS, bad, |f, v| list_of::<Param>(v, &f.info.params.0)) {
+        let info = Arc::make_mut(&mut font.info);
+        // The document's own parameters stay.
+        let made = info.params.0.iter().filter(|q| doc.elsewhere().contains(&q.name.as_str()) && !p.iter().any(|p| p.name == q.name));
+        info.params.0 = p.iter().chain(made).cloned().collect();
+    }
+    if let Some(p) = claim(font, default, FONT_PROPERTIES, bad, |f, v| list_of::<Property>(v, &f.info.properties.0)) {
+        Arc::make_mut(&mut font.info).properties.0 = p;
+    }
+    let date = |_: &Font, v: &Value| if v.as_bool() == Some(false) { Some(None) } else { string(v).map(Some) };
+    if let Some(d) = claim(font, default, DATE, bad, date) {
+        Arc::make_mut(&mut font.info).date = d;
+    }
+    if holds_family(font, doc) {
+        if let Some(a) = claim(font, default, AXES, bad, |_, v| axes_of(v)) {
+            font.axes = Arc::new(a);
+        }
+        let read = |_: &Font, v: &Value| {
+            items_of(v, |v| {
+                let (inst, rest, _) = instance_of(v, &Instance::default());
+                rest.is_none().then_some(inst)
+            })
+        };
+        if let Some(i) = claim(font, default, INSTANCES, bad, read) {
+            font.instances = Arc::new(i);
+        }
+    }
+    // Metrics, stems and numbers.
+    let plain = metric_defs(&read.metrics);
+    if let Some((defs, values)) = claim_defs::<Metric>(font, doc, METRICS, bad, &plain, |m| &m.metric_values) {
+        // A master that is a layer of a UFO has the values of that UFO's.
+        let file = |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(Value::as_str).map(str::to_string);
+        let by_file: HashMap<String, Vec<MetricValue>> =
+            values.iter().rev().filter_map(|(i, v)| Some((file(font.masters.get(*i)?)?, v.clone()))).collect();
+        font.metrics = Arc::new(defs.into_iter().map(|d| d.0).collect());
+        let masters = Arc::make_mut(&mut font.masters);
+        for m in masters.iter_mut().filter(|m| is_layer(m)) {
+            if let Some(v) = file(m).and_then(|f| by_file.get(&f)) {
+                m.metric_values = v.clone();
+            }
+        }
+        for (i, v) in values {
+            if let Some(m) = masters.get_mut(i) {
+                m.metric_values = v;
+            }
+        }
+    }
+    if let Some((defs, values)) = claim_defs::<StemDef>(font, doc, STEMS, bad, &read.stems, |m| &m.stem_values) {
+        font.stems = Arc::new(defs);
+        let masters = Arc::make_mut(&mut font.masters);
+        for (i, v) in values {
+            if let Some(m) = masters.get_mut(i) {
+                m.stem_values = v;
+            }
+        }
+    }
+    if let Some((defs, values)) = claim_defs::<NumberDef>(font, doc, NUMBERS, bad, &read.numbers, |m| &m.number_values) {
+        font.numbers = Arc::new(defs);
+        let masters = Arc::make_mut(&mut font.masters);
+        for (i, v) in values {
+            if let Some(m) = masters.get_mut(i) {
+                m.number_values = v;
+            }
+        }
+    }
+    for i in libs(font, doc) {
+        claim_parts(font, i, MASTER, bad, |f, k, v| Arc::make_mut(&mut f.masters).get_mut(i).is_some_and(|m| set_master_field(m, k, v)));
+        let params = claim(font, i, MASTER_PARAMS, bad, |f, v| list_of::<Param>(v, &f.masters.get(i)?.params.0));
+        let properties = claim(font, i, MASTER_PROPERTIES, bad, |f, v| list_of::<Property>(v, &f.masters.get(i)?.properties.0));
+        let zones = claim(font, i, ZONES, bad, |_, v| zones_of(v));
+        if params.is_none() && properties.is_none() && zones.is_none() {
+            continue;
+        }
+        let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) else { continue };
+        if let Some(p) = params {
+            m.params.0 = p;
+        }
+        if let Some(p) = properties {
+            m.properties.0 = p;
+        }
+        if let Some(z) = zones {
+            m.zones = z;
+        }
+    }
+    if doc == Doc::Designspace && font.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some()) {
+        for inst in Arc::make_mut(&mut font.instances) {
+            let Some(v) = inst.user_data.get(INSTANCE).cloned() else { continue };
+            let (mut made, rest, _) = instance_of(&v, inst);
+            if let Some(rest) = &rest {
+                bad.extend(rest_names(INSTANCE, rest).into_iter().map(|n| format!("{n} of instance `{}`", inst.name)));
+            }
+            set_entry(&mut made.user_data.0, INSTANCE, rest);
+            *inst = made;
+        }
+    }
+}
+
+/// The instance an entry and what the file says of it (`visible`) give, the parts that were not
+/// understood, and its place in the document.
+fn instance_of(v: &Value, visible: &Instance) -> (Instance, Option<Value>, Option<usize>) {
+    let mut out = visible.clone();
+    let mut order = None;
+    let rest = taken(v, |k, v| match k {
+        INSTANCE_PARAMS => list_of::<Param>(v, &visible.params.0).map(|p| out.params.0 = p).is_some(),
+        INSTANCE_PROPERTIES => list_of::<Property>(v, &visible.properties.0).map(|p| out.properties.0 = p).is_some(),
+        INSTANCE_ORDER => place_of(v).map(|p| order = Some(p)).is_some(),
+        _ => set_instance_field(&mut out, k, v),
+    });
+    (out, rest, order)
+}
+
+fn place_of(v: &Value) -> Option<usize> {
+    let n = num(v).filter(|n| n.fract() == 0.0 && (0.0..1e9).contains(n))?;
+    // In range and whole, so the conversion is exact.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some(n as usize)
+}
+
+/// Gives the instances the order their entries in the files (`read`) state, when they state one.
+fn reorder(font: &mut Font, read: &Font) {
+    let place = |i: &Instance| i.user_data.get(INSTANCE).and_then(Value::as_dict).and_then(|d| d.get(INSTANCE_ORDER)).and_then(place_of);
+    let places: Vec<Option<usize>> = read.instances.iter().map(place).collect();
+    if places.len() != font.instances.len() || places.iter().all(Option::is_none) {
+        return;
+    }
+    // An instance another tool added comes last.
+    let mut order: Vec<usize> = (0..places.len()).collect();
+    order.sort_by_key(|i| places.get(*i).copied().flatten().unwrap_or(usize::MAX));
+    font.instances = Arc::new(order.into_iter().filter_map(|i| font.instances.get(i).cloned()).collect());
+}
+
+/// Whether a master's own value is what the default source's files show for the font's `name`.
+fn shown_by_default<T: Item>(items: &[T], name: &str) -> bool {
+    items.iter().any(|i| i.on() && i.name() == name)
+}
+
+/// Gives `ours` what another tool changed: the values of `file`, as read, that differ from what the
+/// files of `ours` say (`base`). Returns whether anything did.
+fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
+    let Some(default) = default_lib(ours, doc) else { return false };
+    let mut any = false;
+    // The font's lists. The default source's files show its master's own value over the font's.
+    let names = changed_names(&base.info.params.0, &file.info.params.0, doc.elsewhere());
+    for n in names {
+        any = true;
+        if ours.masters.get(default).is_some_and(|m| shown_by_default(&m.params.0, &n))
+            && let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(default)
+        {
+            take_theirs(&mut m.params.0, &file.info.params.0, &n);
+        } else {
+            take_theirs(&mut Arc::make_mut(&mut ours.info).params.0, &file.info.params.0, &n);
+        }
+    }
+    for n in changed_names(&base.info.properties.0, &file.info.properties.0, &[]) {
+        any = true;
+        if ours.masters.get(default).is_some_and(|m| shown_by_default(&m.properties.0, &n))
+            && let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(default)
+        {
+            take_theirs(&mut m.properties.0, &file.info.properties.0, &n);
+        } else {
+            take_theirs(&mut Arc::make_mut(&mut ours.info).properties.0, &file.info.properties.0, &n);
+        }
+    }
+    if base.info.date != file.info.date {
+        any = true;
+        Arc::make_mut(&mut ours.info).date = file.info.date.clone();
+    }
+    // Stems: by direction, in order; another number of them is another list.
+    let (stems, base_stems) = (ours.stems.clone(), base.stems.clone());
+    if !same_defs(&base_stems, &file.stems) {
+        any = true;
+        ours.stems = file.stems.clone();
+        for (m, f) in Arc::make_mut(&mut ours.masters).iter_mut().zip(file.masters.iter()) {
+            m.stem_values = f.stem_values.clone();
+        }
+    }
+    let same_stems = same_defs(&base_stems, &file.stems);
+    // The font's stem of each of the file's: the horizontal ones first.
+    let of_file: Vec<usize> =
+        [true, false].into_iter().flat_map(|h| stems.iter().enumerate().filter(move |(_, d)| d.horizontal == h).map(|(i, _)| i)).collect();
+    for i in libs(ours, doc) {
+        let (Some(b), Some(f)) = (back_master(base, i, doc), file.masters.get(i)) else { continue };
+        let params = changed_names(&b.params.0, &f.params.0, doc.elsewhere());
+        let properties = changed_names(&b.properties.0, &f.properties.0, &[]);
+        let metrics: Vec<(MetricDef, MetricValue)> = file
+            .metrics
+            .iter()
+            .enumerate()
+            .filter_map(|(k, d)| {
+                let now = f.metric_values.get(k).copied()?;
+                let was = base.metrics.iter().position(|b| b.kind == d.kind).and_then(|k| b.metric_values.get(k)).copied();
+                (was != Some(now)).then(|| (d.clone(), now))
+            })
+            .collect();
+        let stem_values: Vec<(usize, f64)> = if same_stems {
+            let was = |k: usize| b.stem_values.get(k).copied();
+            f.stem_values.iter().enumerate().filter(|(k, v)| was(*k) != Some(**v)).filter_map(|(k, v)| Some((*of_file.get(k)?, *v))).collect()
+        } else {
+            Vec::new()
+        };
+        let (added, gone): (Vec<_>, Vec<_>) =
+            (f.zones.iter().filter(|z| !b.zones.contains(z)).copied().collect(), b.zones.iter().filter(|z| !f.zones.contains(z)).copied().collect());
+        let moved = doc == Doc::Designspace && !same_place(&b.location, &f.location, ours.axes.len());
+        let lists = params.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty();
+        if lists && added.is_empty() && gone.is_empty() && !moved {
+            continue;
+        }
+        any = true;
+        for (d, v) in metrics {
+            // The one whose value the file states: the plain metric of its kind.
+            let plain = ours.metrics.iter().position(|o| o.kind == d.kind && o.name.is_none() && o.filter.is_none());
+            let at = plain.unwrap_or_else(|| {
+                Arc::make_mut(&mut ours.metrics).push(MetricDef::new(&d.kind));
+                ours.metrics.len() - 1
+            });
+            let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
+            if m.metric_values.len() <= at {
+                m.metric_values.resize(at + 1, MetricValue::default());
+            }
+            if let Some(slot) = m.metric_values.get_mut(at) {
+                *slot = v;
+            }
+        }
+        let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
+        for n in params {
+            take_theirs(&mut m.params.0, &f.params.0, &n);
+        }
+        for n in properties {
+            take_theirs(&mut m.properties.0, &f.properties.0, &n);
+        }
+        for (k, v) in stem_values {
+            if let Some(slot) = m.stem_values.get_mut(k) {
+                *slot = v;
+            }
+        }
+        // A zone of the file may be the overshoot of a metric it has no key for.
+        for z in gone {
+            match m.zones.iter().position(|o| *o == z) {
+                Some(k) => {
+                    m.zones.remove(k);
+                }
+                None => {
+                    if let Some(v) = m.metric_values.iter_mut().find(|v| v.pos == z.pos && v.over == z.size) {
+                        v.over = 0.0;
+                    }
+                }
+            }
+        }
+        m.zones.extend(added);
+        if moved {
+            m.location = f.location.clone();
+        }
+    }
+    if doc == Doc::Designspace {
+        let axes = ours.axes.len();
+        for (k, (b, f)) in base.instances.iter().zip(file.instances.iter()).enumerate() {
+            let (was, now) = (instance_fields(b, axes), instance_fields(f, axes));
+            let fields: Vec<(&str, &Value)> =
+                now.0.iter().filter(|(key, v)| **key != "userData" && was.0.get(*key) != Some(*v)).map(|(k, v)| (*k, v)).collect();
+            let params = changed_names(&b.params.0, &f.params.0, &[]);
+            let properties = changed_names(&b.properties.0, &f.properties.0, &[]);
+            if fields.is_empty() && params.is_empty() && properties.is_empty() {
+                continue;
+            }
+            any = true;
+            let Some(inst) = Arc::make_mut(&mut ours.instances).get_mut(k) else { continue };
+            for (key, v) in fields {
+                set_instance_field(inst, key, v);
+            }
+            for n in params {
+                take_theirs(&mut inst.params.0, &f.params.0, &n);
+            }
+            for n in properties {
+                take_theirs(&mut inst.properties.0, &f.properties.0, &n);
+            }
+        }
+    }
+    any
+}
+
+fn same_place(a: &[f64], b: &[f64], axes: usize) -> bool {
+    (0..axes).all(|i| design_value(a, i) == design_value(b, i))
+}
+
+/// Puts the kerning and the feature data back.
+fn restore_text(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
+    let Some(default) = default_lib(font, doc) else { return };
+    let features = claim(font, default, FEATURES, bad, |f, v| features::apply(v, &f.features));
+    if let Some((f, all)) = features {
+        if !all {
+            bad.push(format!("`{FEATURES}`, where the feature code was edited since"));
+        }
+        font.features = Arc::new(f);
+    }
+    if let Some(c) = claim(font, default, CONTEXTUAL, bad, |_, v| contexts_of(v)) {
+        Arc::make_mut(&mut font.kerning).context = c;
+    }
+    let (mut vertical, mut rtl) = (Vec::new(), Vec::new());
+    for i in libs(font, doc) {
+        let Some(id) = font.masters.get(i).map(|m| m.id.clone()) else { continue };
+        if let Some(firsts) = claim(font, i, VERTICAL, bad, |_, v| pairs_of(v)) {
+            vertical.push(MasterKerning { master: id.clone(), firsts });
+        }
+        if let Some((pairs, hidden)) = claim(font, i, RIGHT_TO_LEFT, bad, |_, v| rtl_of(v)) {
+            let kerning = Arc::make_mut(&mut font.kerning);
+            let Some(at) = kerning.ltr.0.iter().position(|m| m.master == id) else { continue };
+            let Some(ltr) = kerning.ltr.0.get_mut(at) else { continue };
+            let firsts = split_pairs(&mut ltr.firsts, pairs, &hidden);
+            if ltr.firsts.is_empty() {
+                kerning.ltr.0.remove(at);
+            }
+            if !firsts.is_empty() {
+                rtl.push(MasterKerning { master: id, firsts });
+            }
+        }
+    }
+    if !vertical.is_empty() {
+        Arc::make_mut(&mut font.kerning).vertical = KernTable::new(vertical);
+    }
+    if !rtl.is_empty() {
+        Arc::make_mut(&mut font.kerning).rtl = KernTable::new(rtl);
+    }
+    // Pairs that stay left-to-right ones, their entry being damaged, need the groups as they are.
+    if font.masters.iter().any(|m| m.user_data.get(RIGHT_TO_LEFT).is_some()) {
+        return;
+    }
+    if let Some(names) = claim(font, default, FLIPPED, bad, |_, v| v.as_array()?.items.iter().map(string).collect::<Option<Vec<String>>>()) {
+        flip_groups(font, &names);
+    }
+}
+
+/// Puts the data of our lib keys back into `font`, just read from the files of `doc`, and returns
+/// what could not be read, as warnings.
+pub(crate) fn unstow(font: &mut Font, doc: Doc<'_>) -> Vec<String> {
+    let read = font.clone();
+    let mut bad: Vec<String> = Vec::new();
+    let in_libs =
+        libs(font, doc).into_iter().any(|i| font.masters.get(i).is_some_and(|m| m.user_data.0.entries.iter().any(|(k, _)| is_own(k.as_str()))));
+    let in_instances = doc == Doc::Designspace && font.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some());
+    let mut warnings = Vec::new();
+    if in_libs || in_instances {
+        restore(font, doc, &mut bad);
+        match visible(font, doc) {
+            Some(base) => {
+                take_edits(font, &base, &read, doc);
+                reorder(font, &read);
+            }
+            None => {
+                *font = read.clone();
+                bad.push("the entries of the font, its masters and instances, which do not give a font that can be written".into());
+            }
+        }
+        restore_text(font, doc, &mut bad);
+    }
+    unstow_glyphs(font, &mut bad);
+    if let Err(e) = font.check() {
+        *font = read.clone();
+        bad = vec![format!("every entry ({e})")];
+    }
+    if !bad.is_empty() {
+        let more = bad.len().saturating_sub(MAX_NAMED);
+        bad.truncate(MAX_NAMED);
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        warnings
+            .push(format!("some of the data GlyphCraft keeps in lib keys could not be used and stays in the lib as it is: {}{more}", bad.join(", ")));
+    }
+    remember(font, &read, doc);
+    warnings
+}
+
+/// Records where this version stores something else than the files `read` came from have
+/// ([`READ_AS`]).
+fn remember(font: &mut Font, read: &Font, doc: Doc<'_>) {
+    let mut scratch = font.clone();
+    let found = all_records(&mut scratch, doc);
+    let mut out = Dict::new();
+    let mut note = |owner: String, key: &str, now: Option<&Value>, kept: Option<&Value>, file: Option<&Value>| {
+        if with_rest(now.cloned(), kept).as_ref() == file {
+            return;
+        }
+        let mut e = Dict::new();
+        for (k, v) in [("file", file), ("now", now)] {
+            if let Some(v) = v {
+                e.insert(k, v.without_spellings());
+            }
+        }
+        if out.get(&owner).is_none() {
+            out.insert(owner.as_str(), Value::Dict(Dict::new()));
+        }
+        if let Some(Value::Dict(d)) = out.get_mut(&owner) {
+            d.insert(key, Value::Dict(e));
+        }
+    };
+    for i in libs(font, doc) {
+        let (Some(m), Some(r)) = (font.masters.get(i), read.masters.get(i)) else { continue };
+        for key in LIB_KEYS {
+            note(master_owner(m), key, found.masters.get(&i).and_then(|r| r.get(key)), m.user_data.get(key), r.user_data.get(key));
+        }
+    }
+    if doc == Doc::Designspace {
+        // The files' instances, in the document's order.
+        let files: Vec<Option<&Value>> = read.instances.iter().map(|i| i.user_data.get(INSTANCE)).collect();
+        let place = |v: &Option<&Value>| v.and_then(Value::as_dict).and_then(|d| d.get(INSTANCE_ORDER)).and_then(place_of);
+        let mut order: Vec<usize> = (0..files.len()).collect();
+        order.sort_by_key(|i| files.get(*i).and_then(place).unwrap_or(usize::MAX));
+        let ordered = files.iter().any(|v| place(v).is_some());
+        for (i, inst) in font.instances.iter().enumerate() {
+            let at = if ordered { order.get(i).copied() } else { Some(i) };
+            let file = at.and_then(|k| files.get(k)).copied().flatten();
+            note(instance_owner(i), INSTANCE, found.instances.get(&i), inst.user_data.get(INSTANCE), file);
+        }
+    }
+    if !out.is_empty() {
+        Arc::make_mut(&mut font.extra).insert(Family::Ufo, READ_AS, Value::Dict(out));
+    }
+}
+
+// ── losses ─────────────────────────────────────────────────────────────────────────────────────
+
+/// Which data comes back whole from the files, with our keys: what a loss report leaves out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Carried {
+    /// Properties, parameters and the date, of the font and the masters.
+    pub info: bool,
+    /// The font's settings and the masters' names and flags.
+    pub settings: bool,
+    /// Metrics, alignment zones, stems and numbers.
+    pub design: bool,
+    /// The instances (in a UFO of its own: and the axes).
+    pub instances: bool,
+    pub features: bool,
+}
+
+/// Writes `font` without its glyphs to the files `files` names and reads it back with our keys, for
+/// what is still not the same.
+pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
+    let docs: Vec<Doc<'_>> = if files == FilesFrom::Designspace {
+        vec![Doc::Designspace]
+    } else {
+        let whole = files == FilesFrom::Single && font.masters.len() == 1;
+        font.masters.iter().map(|m| if whole { Doc::Ufo(&m.id) } else { Doc::Part(&m.id) }).collect()
+    };
+    let f = &font.features;
+    let features = match features::record(f) {
+        None => [&f.prefixes, &f.classes, &f.features].iter().all(|l| l.len() <= MAX_LIST),
+        Some(v) => {
+            let read = crate::features::read(&glyphcraft_model::feature_text::write(&font.features));
+            features::apply(&v, &read).is_some_and(|(f, all)| all && features::record(&f) == Some(v))
+        }
+    };
+    let mut out = Carried { info: true, settings: true, design: true, instances: true, features };
+    for doc in docs {
+        let bare = skeleton(font, doc);
+        let back = trip(&stow(&bare, doc), doc).map(|mut back| {
+            // A UFO of its own may give its master another id.
+            let id = back.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+            unstow(&mut back, if doc == Doc::Designspace { doc } else { Doc::Ufo(&id) });
+            back
+        });
+        let Some(back) = back else { return Carried { info: false, settings: false, design: false, instances: false, features } };
+        let left = records(&bare, &back, doc);
+        out.info &= !left.any(&[FONT_PARAMS, FONT_PROPERTIES, DATE, MASTER_PARAMS, MASTER_PROPERTIES]);
+        out.settings &= !left.any(&[SETTINGS, MASTER]);
+        out.design &= !left.any(&[METRICS, ZONES, STEMS, NUMBERS]);
+        let same = |a: &Instance, b: &Instance| instance_record(a, b, bare.axes.len(), None, false).is_none();
+        out.instances &= !matches!(doc, Doc::Part(_))
+            && bare.instances.len() == back.instances.len()
+            && bare.instances.iter().zip(back.instances.iter()).all(|(a, b)| same(a, b))
+            && (doc == Doc::Designspace || axes_value(&bare.axes) == axes_value(&back.axes));
+    }
+    out
+}
+
+/// The kerning no lib holds: that of masters that are layers of another source's UFO.
+pub(crate) fn kerning_losses(font: &Font, designspace: bool) -> Vec<String> {
+    let layer = |id: &str| designspace && font.masters.iter().any(|m| m.id == id && is_layer(m));
+    let k = &font.kerning;
+    let n: usize = [&k.rtl, &k.vertical]
+        .into_iter()
+        .flat_map(|t| t.0.iter())
+        .filter(|m| layer(&m.master))
+        .flat_map(|m| m.firsts.iter())
+        .map(|f| f.seconds.len())
+        .sum();
+    if n > 0 { vec![format!("right-to-left and vertical kerning pairs of masters that are layers of another UFO ({n})")] } else { Vec::new() }
+}
+
+#[cfg(test)]
+#[path = "ownkeys_tests.rs"]
+mod tests;

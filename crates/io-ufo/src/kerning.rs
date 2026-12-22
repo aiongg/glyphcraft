@@ -100,23 +100,6 @@ pub(crate) fn is_name_list(v: &Value) -> bool {
     v.as_array().is_some_and(|a| a.items.iter().all(|i| i.as_str().is_some()))
 }
 
-/// The kinds of kerning data [`losses`] reports, as its lines begin.
-pub const KERNING_LOSSES: [&str; 4] =
-    ["right-to-left kerning pairs", "vertical kerning pairs", "contextual kerning", "the glyphs' top and bottom kerning groups"];
-
-/// What a UFO's `kerning.plist` and `groups.plist` have no place for, one line per kind with a
-/// count: a UFO holds left-to-right pairs and first and second side groups only.
-pub fn losses(font: &glyphcraft_model::Font) -> Vec<String> {
-    let k = &font.kerning;
-    let counts = [
-        k.rtl.pair_count(),
-        k.vertical.pair_count(),
-        k.context.len(),
-        font.glyphs.iter().filter(|g| g.kern_groups.top.is_some() || g.kern_groups.bottom.is_some()).count(),
-    ];
-    KERNING_LOSSES.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(what, n)| format!("{what} ({n})")).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

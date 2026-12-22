@@ -4,6 +4,10 @@
 //! features' stored data). This list is fixed; a package that needs another key adds it here in
 //! its own change.
 //!
+//! The lib keys that hold model fields a UFO or designspace has no place for are not user data and
+//! not in this list: `glyphcraft_io_ufo` writes and reads them (`docs/spec/30-source-formats.md`
+//! § 3.1a).
+//!
 //! Values are plist values (dictionaries, arrays, strings, numbers); each constant's doc gives
 //! the shape and the package that reads and writes it.
 
