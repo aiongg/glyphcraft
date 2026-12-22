@@ -1,7 +1,7 @@
 //! Behaviour tests: gestures in, actions out.
 
 use glyphcraft_geom::{BezPath, Point};
-use glyphcraft_model::{Alignment, Anchor, Component, Font, Guide, Layer, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Alignment, Anchor, Component, Font, Glyph, Guide, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 use crate::event::PointerKind::{DoubleClick, Down, Drag, Move, Up};
@@ -392,6 +392,23 @@ fn snapping_prefers_nodes_over_guides() {
     let moving = Moving::from_selection(&scene, &points(&[(0, 2)]));
     let s = snap(&scene, &view, Point::new(101.0, 102.0), &moving, 4.0);
     assert_eq!(s.kind, Some(SnapKind::Guide));
+}
+
+/// A `shoulderHeight` is the snap line of the glyphs it is for, in place of the x-height.
+#[test]
+fn drags_snap_to_the_shoulder_height_in_place_of_the_x_height() {
+    let mut font = Font::new("Test");
+    let mut beh = Glyph::new("beh-ar");
+    beh.layers.push(Layer::new("m01", 600.0));
+    font.glyphs.push(beh);
+    let masters = std::sync::Arc::make_mut(&mut font.masters);
+    masters[0].params.set("shoulderHeight", glyphcraft_model::plist::Value::String("620".into()));
+    let at = |glyph: &str, y: f64| {
+        let scene = Scene::from_font(&font, glyph, None).unwrap();
+        snap(&scene, &View::default(), Point::new(250.0, y), &Moving::default(), 4.0).point.y
+    };
+    assert_eq!((at("beh-ar", 622.0), at("beh-ar", 502.0)), (620.0, 502.0));
+    assert_eq!((at("a", 622.0), at("a", 502.0)), (622.0, 500.0));
 }
 
 #[test]

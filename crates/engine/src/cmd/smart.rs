@@ -5,7 +5,7 @@
 //! Properties are matched by name everywhere: the poles on the smart glyph's layers and the values
 //! stored on its components name the property they belong to.
 
-use glyphcraft_model::smart::MAX_SMART_POLE_LAYERS;
+use glyphcraft_model::smart::{MAX_SMART_POLE_LAYERS, is_smart_glyph};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, MAX_PART_PROPERTIES, PartProperty, Shape, SmartPole, SmartValue};
 use serde_json::{Value, json};
 
@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Smart Properties",
             [],
             None,
-            "{glyph: name} the glyph's properties and, for every layer, the pole it holds for each property → {glyph, smart: bool (the glyph has properties), properties: [{name, min, max, toggle}], layers: [{id, name, master, poles: [{property, pole: \"min\" | \"max\"}]}]} (`toggle`: the range runs from 0 to 1, an on/off switch)",
+            "{glyph: name} the glyph's properties and, for every layer, the pole it holds for each property → {glyph, smart: bool (the glyph has properties), canBeSmart: bool (it counts as a smart glyph with or without properties: it has some, its name starts with `_smart.` or `_part.`, or it is a CJK radical or a Hangul Jamo), properties: [{name, min, max, toggle}], layers: [{id, name, master, poles: [{property, pole: \"min\" | \"max\"}]}]} (`toggle`: the range runs from 0 to 1, an on/off switch)",
             has_doc,
             list_properties
         )
@@ -449,6 +449,7 @@ fn toggle_pole(s: &mut Session, p: &Value) -> Result<Value> {
 fn list_properties(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("smartGlyph.listProperties", p)?;
     let name = p.str("glyph")?;
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let g = font.glyph(name).ok_or_else(|| no_glyph(&p, name))?;
     let properties: Vec<Value> = g.info.parts.iter().map(property_json).collect();
@@ -460,7 +461,13 @@ fn list_properties(s: &mut Session, p: &Value) -> Result<Value> {
             json!({"id": l.id, "name": layer_name(font, l), "master": l.master, "poles": poles})
         })
         .collect();
-    Ok(json!({"glyph": g.name, "smart": !g.info.parts.is_empty(), "properties": properties, "layers": layers}))
+    Ok(json!({
+        "glyph": g.name,
+        "smart": !g.info.parts.is_empty(),
+        "canBeSmart": is_smart_glyph(g, &data),
+        "properties": properties,
+        "layers": layers,
+    }))
 }
 
 // ── Components ──────────────────────────────────────────────────────────────────────────────────

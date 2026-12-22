@@ -1060,6 +1060,14 @@ milestone = "M6"
 summary = "A glyph is a smart glyph when its name starts with _smart. or _part. ; in addition every CJK radical glyph and every Korean base glyph is smart. Components that point at a smart glyph are smart components."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
+notes = "Documented, not yet observed. `glyphcraft_model::smart::is_smart_glyph` decides it from the glyph's properties, name, code points and glyph data; `smartGlyph.listProperties` returns it as `canBeSmart`, and Info for Selection (`selection.infoCommand`) uses it. A component draws by interpolation once its glyph has properties."
+guesses = [
+  "The Korean base glyphs are the Hangul Jamo (U+1100 to U+11FF and the extended blocks A and B); compatibility Jamo and syllables are not among them.",
+  "A CJK radical glyph is one encoded in CJK Radicals Supplement or Kangxi Radicals (U+2E80 to U+2FDF), or a suffixed variant of one; a unified ideograph used as a radical is not.",
+]
+observe = [
+  "Open a glyph for U+1100, one for U+3131 and one for U+2F08, none with properties, select nothing and choose Edit › Info for Selection: each that opens Smart Glyph Settings counts as a smart glyph.",
+]
 
 [[behavior]]
 id = "smart.layersHoldVariants"
@@ -1068,7 +1076,7 @@ milestone = "M6"
 summary = "The alternative shapes of a smart glyph live on extra layers of that glyph (smart layers), added with the plus button of the Layers palette. A new layer is named with the current date and time and should be renamed, by double-clicking, to describe the variant (Narrow, Low Contrast)."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. The file format stores the properties per glyph (`partsSettings`) and the pole per layer (`partSelection`, 1 bottom, 2 top); a smart layer belongs to one master (`associatedMasterId`), so each master has its own smart layers (file-format specification v3)."
+notes = "Documented, not yet observed. The file format stores the properties per glyph (`partsSettings`) and the pole per layer (`partSelection`, 1 bottom, 2 top); a smart layer belongs to one master (`associatedMasterId`), so each master has its own smart layers (file-format specification v3). `layers.useAsMaster` leaves the master layer the pole assignments it had."
 
 [[behavior]]
 id = "smart.layersMustBeCompatible"
@@ -1105,11 +1113,10 @@ milestone = "M6"
 summary = "Opens the Smart Glyph Settings (tabs Properties and Layers) for a smart glyph. Reached from the component context menu, or with Edit › Info for Selection (Cmd+Alt+I) while in the smart glyph."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. A window that blocks nothing; open: false closes it. In Edit View, Edit › Info for Selection in a smart glyph with nothing selected opens this window (M6.32); a smart glyph is one with properties, or one named `_smart.…` or `_part.…` (documented), so the first property can be added from this window; the component context menu's Show Smart Glyph Settings opens it for the clicked component's glyph."
+notes = "Documented, not yet observed. A window that blocks nothing; open: false closes it. In Edit View, Edit › Info for Selection in a smart glyph with nothing selected opens this window (M6.32); a smart glyph is one with properties, one named `_smart.…` or `_part.…`, a CJK radical or a Hangul Jamo (`smart.glyphDetection`), so the first property can be added from this window; the component context menu's Show Smart Glyph Settings opens it for the clicked component's glyph."
 guesses = [
   "Info for Selection in a smart glyph with nodes or other objects selected opens the Selection Info panel; trying it with a node selected in a smart glyph in the reference app settles it.",
   "With no glyph given, the window shows the edited glyph, else the first glyph selected in Font View; using Info for Selection in the reference app with nothing selected in a smart glyph settles it.",
-  "CJK radical and Korean base glyphs, which the handbook also counts as smart glyphs, open the Selection Info window until they have a property; Info for Selection in such a glyph in the reference app settles it.",
 ]
 
 [[command]]
@@ -1216,7 +1223,7 @@ kind = "engine"
 params = "{glyph: name}"
 area = "components"
 milestone = "M6"
-summary = "Read-only query returning a smart glyph's properties (name, min, max) and the pole each layer holds for each property. Our addition for headless use."
+summary = "Read-only query returning a smart glyph's properties (name, min, max), the pole each layer holds for each property, and whether the glyph counts as a smart glyph without properties (`canBeSmart`). Our addition for headless use."
 ref = "Reusing Shapes › Smart Components › Setting up Smart Glyphs"
 status = "inferred"
 own = true

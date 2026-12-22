@@ -214,6 +214,7 @@ milestone = "M3"
 summary = "Which measurement fields the Dimensions section offers follows the script assigned to the current glyph. That script can be overridden per glyph through Edit > Info for Selection."
 ref = "Palette › Dimensions"
 status = "handbook"
+notes = "Documented, not yet observed. `dimensions.getValues` with a glyph reads the script the glyph stores, else the one the glyph data gives for its name and code points."
 
 [[behavior]]
 id = "dimensions.noEffectOnFont"
@@ -538,7 +539,7 @@ milestone = "M3"
 summary = "Restores a backup layer: its content becomes the master layer's content, the previous master content is saved to a newly created backup layer, and the restored backup is removed. Dragging a backup row onto a master row does the same."
 ref = "Palette › Layers › Backup Layers"
 status = "handbook"
-notes = "Dropping a backup row on its own master's row runs this command (M3.40)."
+notes = "Dropping a backup row on its own master's row runs this command (M3.40). The master layer keeps its name, its visibility and its layer attributes: in a smart glyph, the ends of the properties it draws. The new backup has none of these attributes."
 guesses = [
   "Use as Master takes backup layers only (Palette question 4).",
 ]

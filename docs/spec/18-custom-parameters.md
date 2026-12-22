@@ -366,8 +366,8 @@ Nothing here reaches the exported font.
 | `ascender` | ? | Per-script ascender used for glyphs of that script while editing. | - |
 | `capHeight` | ? | Per-script cap height used for glyphs of that script while editing. | - |
 | `descender` | ? | Per-script descender used for glyphs of that script while editing. | - |
-| `shoulderHeight` | ? | Shoulder-height metric line for Middle Eastern and South/Southeast Asian scripts. | - |
-| `smallCapHeight` | ? | Small-cap height metric line. | - |
+| `shoulderHeight` | ? | Shoulder-height metric line in place of the x-height for Middle Eastern and South/Southeast Asian scripts. | - |
+| `smallCapHeight` | ? | Small-cap height metric line in place of the x-height for small caps. | - |
 
 ### Editing grids and guides
 

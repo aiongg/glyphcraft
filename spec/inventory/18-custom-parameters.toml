@@ -2020,12 +2020,14 @@ kind = "number"
 area = "guides-metrics"
 milestone = "M3"
 effect = "ui"
-summary = "Integer height shown as a metric line instead of the x-height in glyphs of those scripts. Automatic alignment-zone creation takes it into account."
+summary = "Integer height shown as a metric line instead of the x-height in glyphs of Middle Eastern, South Asian and Southeast Asian scripts. Automatic alignment-zone creation takes it into account."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft (M3.43): `glyphcraft_model::shown_metrics` adds a `shoulder height` line, from the entry for the glyph's script else the entry without one; the canvas draws it with the other metric lines. It does not replace the x-height line and is not a snap target."
+notes = "Documented, not yet observed. GlyphCraft: `glyphcraft_model::shown_metrics` puts a `shoulder height` line in place of the x-height line, with its overshoot, in `guide.displayLines`, the canvas, its zones and snapping. The entry for the glyph's script (as stored, else as the glyph data gives it) applies, else, in a glyph of those scripts, the entry without a script. Automatic zone creation does not exist."
 guesses = [
-  "The shoulder height shows beside the x-height line, not in its place, and the tools do not snap to it.",
+  "The scripts are those the Unicode Standard's chapters on the Middle East, South Asia and Southeast Asia (Indonesia and the Philippines included) cover, as far as the glyph data names them, and Tibetan; N'Ko, Adlam and Mongolian are not among them.",
+  "An entry with a script prefix (`greek: 480`) applies to glyphs of that script, whichever it is.",
+  "A small cap shows the small-cap height when both parameters apply, and a font without an x-height metric shows the shoulder height as a line of its own.",
 ]
 
 [[parameter]]
@@ -2038,7 +2040,7 @@ effect = "ui"
 summary = "Integer height that takes the place of the x-height line for small-cap glyphs while metrics are visible. Automatic alignment-zone creation takes it into account."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft (M3.43): for a glyph whose case is small caps, `glyphcraft_model::shown_metrics` puts it in place of the x-height line (the entry for the glyph's script, else the entry without one), in `guide.displayLines`, the canvas, its zones and snapping."
+notes = "Documented, not yet observed. GlyphCraft (M3.43): for a glyph whose case is small caps, as stored or else as the glyph data gives it (`a.sc`), `glyphcraft_model::shown_metrics` puts it in place of the x-height line (the entry for the glyph's script, else the entry without one), in `guide.displayLines`, the canvas, its zones and snapping."
 
 [[parameter]]
 name = "strikeoutPosition"
