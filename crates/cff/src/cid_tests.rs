@@ -48,6 +48,7 @@ fn sample() -> CidFont {
         top: TopDict { version: Some("1.0".into()), family_name: Some("CidTest".into()), ..TopDict::default() },
         ros: Ros { registry: "Test".into(), ordering: "Latin1".into(), supplement: 2 },
         cid_count: None,
+        version: None,
         font_dicts: vec![
             FontDict { name: "CidTest-Regular-Alphabetic".into(), private: private([-10, 0, 700, 710]), widths: Widths::Optimise },
             FontDict { name: "CidTest-Regular-Lower".into(), private: private([-12, 0, 500, 512]), widths: Widths::Optimise },

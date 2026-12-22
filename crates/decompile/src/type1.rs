@@ -1937,6 +1937,14 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     if let Some(c) = top.copyright.as_ref().or(top.notice.as_ref()) {
         info.properties.set("copyrights", c, true);
     }
+    if let (Some(_), Some(notice)) = (&top.copyright, &top.notice) {
+        info.properties.set("trademarks", notice, true);
+    }
+    for (key, text) in [("postscriptFullName", &top.full_name), ("postscriptWeightName", &top.weight)] {
+        if let Some(text) = text.as_ref().filter(|t| !t.trim().is_empty()) {
+            info.params.set(key, Value::String(Str::new(text.as_str())));
+        }
+    }
     // As a compiled font's name ID 6: stated only when the export would make another.
     let family_for_name = clean_name(&family_name);
     if !ps.font_name.is_empty() && ps.font_name != crate::info::default_postscript_name(&family_for_name, &clean_name(&style)) {

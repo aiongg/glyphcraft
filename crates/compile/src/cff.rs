@@ -365,6 +365,8 @@ pub(crate) fn top_dict(font: &Resolved, info: &Info, project: Option<&crate::mak
     let stated = text(font, "postscriptFullName", &["postscriptFullName"])
         .or_else(|| font.style.as_ref().and_then(|_| text(font, "postscriptFullNames", &[])))
         .map(str::to_string);
+    // The source's own family, whatever the menu names say.
+    let family = project.and_then(|p| p.family.clone()).unwrap_or(family);
     let (version, notice, copyright, full) = match project {
         Some(p) => (p.version.clone(), project_notice(trademark), project_notice(copyright), p.full_name.clone()),
         None => (

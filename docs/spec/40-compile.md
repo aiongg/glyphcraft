@@ -971,7 +971,7 @@ same synthetic CID-keyed UFO and CMaps the CID data, sub-fonts, Private values, 
 | What | makeotf | GlyphCraft |
 |---|---|---|
 | charstring coordinates | fractions kept | two decimals in a project compile, as makeotf; otherwise rounded, as every GlyphCraft CFF (`compile.cffRoundTolerance`) |
-| `CIDFontVersion` | the source's version numbers (2.005 for 2 and 5) | not written |
+| `CIDFontVersion` | the source's version numbers (2.005 for 2 and 5) | the same in a project compile; otherwise not written |
 | a `Copyright` with `©` | the sign's UTF-8 bytes | in a project compile `©` spelt `Copyright`, as makeotf writes a name-keyed font's |
 | `defaultWidthX`, `nominalWidthX` | its own choice per sub-font | fontTools' method per sub-font |
 | no Unicode CMap given | stops | encodes the source's own code points |
@@ -983,9 +983,14 @@ names; glyph n is CID n whatever the glyph names say; one Font DICT, named after
 name, holds the font's Private DICT; `post` stays format 3, so the glyph names are gone. The
 table is built CID-keyed by the writer above (`CidOptions::convert`), not converted afterwards
 as makeotf does with `convertfonttocid.py`. makeotf splits the glyphs into sub-fonts when the
-project's fontinfo file defines FDDict groups; GlyphCraft writes one sub-font (a guess on the
-compile row). A source with its own collection keeps it, with a warning when `cidKeyed` names a
+project's fontinfo file defines FDDict groups, and so does a project compile
+(`crates/compile/src/cid/fddict.rs`); any other compile writes one sub-font. A source with its own collection keeps it, with a warning when `cidKeyed` names a
 collection other than an Identity one. Variable and TrueType fonts are not touched.
+
+**The reference's expected files.** `crates/engine/tests/engine/makeotf_expected.rs` builds the
+sources of AFDKO's `makeotf_test.py` and compares every table with the file that suite expects
+(P12.tests.15); its `ACCEPTED` list holds the differences that are meant, each with its reason.
+makeotf 5.0.1 writes those files' values too, but for one mapping of a newer CMap file.
 
 **Project compile against makeotf.** A project compile (`font.compile` with project
 parameters) builds what makeotf 5.0.1 builds from a UFO (`compile.makeotfMetrics`). It follows
@@ -1029,6 +1034,14 @@ makeotf in these points:
   flipped component keeps its point order, so its contours run the other way round (H.out.4). In double
   precision, a point at 18.8049629256 in a component moved by 512 lands at 530.81 instead of
   makeotf's 530.80.
+- Without a FontMenuNameDB entry, a source that is not a UFO is named by its PostScript name, and
+  so is any source a FontMenuNameDB does not list: family before the first hyphen, and the rest as
+  the Macintosh name ID 17 alone.
+- A TrueType source built as TrueType keeps its glyph order and code points; a
+  GlyphOrderAndAliasDB that is applied must list the same glyphs in the same order.
+- A CID-keyed source, and one whose feature code has a `table vmtx` block, gets `vhea`, `vmtx`
+  and `VORG`. A source without a `.notdef` gets an empty one.
+- `bumpVersion` changes the `FontRevision` of the feature code, as `-rev` does.
 - `GDEF` holds the glyph classes makeotf makes (marks, mark-to-base bases, ligatures, ligature
   components) when the code has a mark class or a lookup flag other than right-to-left and no
   `GlyphClassDef` (H7.cmpl.1).
@@ -1059,7 +1072,8 @@ makeotf in these points:
   semicolons: `1.000;UKWN;Synth-Light`.
 - A name-keyed font gets a Mac Roman `cmap` subtable (platform 1, encoding 0, language 0) beside
   the Unicode ones: each code maps to the glyph its Mac Roman character maps to, and tab and
-  return map to the space glyph. It is format 6 from the lowest to the highest mapped code when a
+  return map to the space glyph. `cidMacScript` and `cidMacLanguage` (`-cs`, `-cl`) set its
+  encoding and language ids and tell the Chinese code pages apart. It is format 6 from the lowest to the highest mapped code when a
   glyph id is above 255 or that is smaller than format 0's 262 bytes, else format 0. A CID-keyed
   font keeps the subtable of its Macintosh CMap, or the stub (§ CID-keyed CFF above).
 
@@ -1088,7 +1102,6 @@ These differences are ours on purpose:
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
 | feature records | one per language system, even when two point to the same lookups | one shared record where fea-rs can share it | same lookups for every script and language |
 | a CFF `FullName` with characters outside ASCII | their UTF-8 bytes | Latin-1, `?` for characters it lacks, with a warning | the CFF table's strings are read as Latin-1 |
-| `-cs` for a name-keyed font | also chooses between the Chinese code pages | not used, with a warning | the Macintosh script options are read for CID-keyed fonts only |
 | a `lookupflag` that changes between two rules of one type in a feature block | stops: "Lookup flags different from previous rules in this block" | a new lookup with the new flags, as fea-rs and feaLib build it | a font builds where makeotf builds none; every case makeotf accepts (a flag change at a change of rule type, the same flags stated again) groups the same in both |
 | class pair subtables | classes numbered in the order the feature code names them, the first first class in class 0; `-skco` adds an empty class record at the end | sorted by size, the largest first class in class 0, as feaLib and fea-rs | every pair gets the same value; the pair positioning builder sorts its classes (`compile.kernClassOptimisation`) |
 

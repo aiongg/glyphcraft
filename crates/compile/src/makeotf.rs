@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::ufo_instance::{file_has, read_from_ufo};
-use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved};
+use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, GlyphTable, Param, Params, Resolved, SourceFormat};
 use read_fonts::tables::cmap::PlatformId;
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::FontBuilder;
@@ -871,7 +871,7 @@ pub fn menu_records(entry: &MenuEntry, bold: bool, italic: bool) -> Vec<MenuReco
         }
     }
     let mut out = Vec::new();
-    for s in slots {
+    for s in slots.iter().copied() {
         let family = find(&entry.family, s).or_else(|| find(&entry.family, english));
         let Some(family) = family else { continue };
         let compatible = find(&entry.compatible, s).filter(|c| *c != family);
@@ -886,6 +886,10 @@ pub fn menu_records(entry: &MenuEntry, bold: bool, italic: bool) -> Vec<MenuReco
         if let Some(style) = find(&entry.style, s).filter(|st| st != link) {
             add(17, style);
         }
+    }
+    // A style named for a language whose family is not named.
+    for n in entry.style.iter().filter(|n| n.explicit && !slots.contains(&slot(n)) && n.text != link && !n.text.is_empty()) {
+        out.push(MenuRecord { id: 17, platform: n.platform, encoding: n.encoding, language: n.language, text: n.text.clone() });
     }
     if let Some(m) = &entry.mac_full {
         out.push(MenuRecord { id: 18, platform: 1, encoding: 0, language: 0, text: m.clone() });
@@ -905,6 +909,11 @@ pub struct Project {
     pub features: Option<String>,
     /// The folder that feature file's `include` statements read from.
     pub feature_dir: Option<std::path::PathBuf>,
+    /// The text of the `fontinfo` file, whose `FDDict` sets split a font made CID-keyed.
+    pub fontinfo: Option<String>,
+    /// Only TrueType fonts are built. A compiled source then keeps its glyph order and its own
+    /// code points, as the reference keeps those of a TrueType source.
+    pub truetype: bool,
     /// The CMap and variation sequence files the project file names, read by the caller.
     pub cid: crate::cid::CidOptions,
 }
@@ -931,6 +940,52 @@ pub struct Finish {
     /// A Mac Roman `cmap` subtable added when the font has no Macintosh subtable
     /// ([`mac_roman_subtable`]).
     pub mac_roman_cmap: bool,
+    /// The script and language ids of that subtable; `None`: 0.
+    pub mac_script: Option<u16>,
+    pub mac_language: Option<u16>,
+    /// The typographic style (name ID 17) is only a Macintosh name, as the reference writes one
+    /// it takes from the PostScript name.
+    pub no_windows_style: bool,
+}
+
+/// The menu names the reference takes from a PostScript name when no FontMenuNameDB entry gives
+/// them: the family before the first hyphen and, for the Macintosh only, the style after it.
+fn entry_from_postscript_name(name: &str) -> MenuEntry {
+    let (family, style) = name.split_once('-').unwrap_or((name, ""));
+    let record = |platform, encoding, language, text: &str, explicit| MenuName { platform, encoding, language, text: text.into(), explicit };
+    MenuEntry {
+        family: vec![record(3, 1, 0x409, family, false)],
+        style: if style.is_empty() { Vec::new() } else { vec![record(1, 0, 0, style, true)] },
+        ..MenuEntry::default()
+    }
+}
+
+/// The advance of the empty `.notdef` the reference gives a source that has none: a compiled or
+/// Type 1 font, and a UFO.
+const MISSING_NOTDEF_WIDTH: f64 = 250.0;
+const MISSING_NOTDEF_WIDTH_UFO: f64 = 500.0;
+
+/// `font` with an empty `.notdef` in front of its glyphs.
+fn with_empty_notdef(font: &mut Font) {
+    let width = if font.source.format == SourceFormat::Binary { MISSING_NOTDEF_WIDTH } else { MISSING_NOTDEF_WIDTH_UFO };
+    let mut notdef = glyphcraft_model::Glyph::new(crate::order::NOTDEF);
+    notdef.layers = font.masters.iter().map(|m| glyphcraft_model::Layer::new(m.id.clone(), width)).collect();
+    let mut glyphs = vec![Arc::new(notdef)];
+    glyphs.extend(font.glyphs.as_arcs().iter().filter(|g| g.name != crate::order::NOTDEF).cloned());
+    font.glyphs = GlyphTable::from_glyphs(glyphs);
+}
+
+/// A GlyphOrderAndAliasDB that keeps the glyph order and names of a TrueType source and gives
+/// each glyph the first of its code points, in the order the reference sorts them: as hex text.
+fn aliases_of_truetype(font: &Font) -> Vec<GlyphAlias> {
+    font.glyphs
+        .iter()
+        .map(|g| GlyphAlias {
+            final_name: g.name.clone(),
+            source_name: g.name.clone(),
+            code_points: g.unicodes.iter().copied().min_by_key(|c| format!("{c:04X}")).into_iter().collect(),
+        })
+        .collect()
 }
 
 /// The source as the project compile builds it, with what the compile needs to know.
@@ -941,6 +996,8 @@ pub struct Prepared {
     pub subroutinize: bool,
     /// For [`Options::project`].
     pub finish: Finish,
+    /// Whether the source is CID-keyed or its export makes it so by a parameter.
+    pub cid_keyed: bool,
     pub warnings: Vec<String>,
 }
 
@@ -1068,8 +1125,15 @@ fn weight_class(params: &Params) -> Option<i64> {
 
 /// The `version` string the reference writes into the CFF table: the source's two version
 /// numbers joined by a point, one alone when a UFO states only that one, `None` when it states
-/// neither. A number the font has although the file does not state it counts as stated.
+/// neither. A number the font has although the file does not state it counts as stated. An opened
+/// font's version is a number: at least one decimal, no zeros after it.
 fn cff_version(font: &Font) -> Option<String> {
+    if font.source.format == SourceFormat::Binary {
+        // An opened font's minor version is in thousandths.
+        let text = format!("{}.{:03}", font.version_major, font.version_minor);
+        let short = text.trim_end_matches('0');
+        return Some(if short.ends_with('.') { format!("{short}0") } else { short.to_string() });
+    }
     let ufo = font.default_master().ok().filter(|m| read_from_ufo(font, m));
     let part = |value: u16, key: &str| (value != 0 || ufo.is_none_or(|m| file_has(m, key))).then(|| value.to_string());
     match (part(font.version_major, "versionMajor"), part(font.version_minor, "versionMinor")) {
@@ -1117,22 +1181,45 @@ impl Project {
         // left out.
         let stated = font.default_target().ok().and_then(|target| crate::drawing::resolve(&font, &target).ok());
         let trademark = stated.as_ref().and_then(|resolved| property_text(resolved, "trademarks", &["trademark"]));
-        let version = cff_version(&font);
+        let cid_keyed = glyphcraft_model::cid::is_cid_keyed(&font)
+            || stated.as_ref().is_some_and(|resolved| resolved.params.get(crate::cid::ROS_PARAM).is_some());
+        let compiled_source = font.source.format == SourceFormat::Binary;
+        // A CID-keyed font's version is its CIDFontVersion; only a source that is not compiled
+        // states a version string beside it.
+        let version = if cid_keyed && compiled_source { None } else { cff_version(&font) };
+        let cid_version = cid_keyed.then_some((font.version_major, font.version_minor));
+        let family = stated.as_ref().map(|resolved| {
+            property_text(resolved, "preferredFamilyNames", &["openTypeNamePreferredFamilyName"]).unwrap_or_else(|| resolved.family_name.clone())
+        });
         let underline = stated.as_ref().map(|resolved| underline_defaults(&font, resolved)).unwrap_or_default();
         for (param, value) in underline {
             set_master_param(&mut font, param, value);
         }
         let mut warnings = Vec::new();
-        let rename = s.apply_goadb && self.aliases.is_some();
+        if !cid_keyed && !font.glyphs.iter().any(|g| g.name == crate::order::NOTDEF && g.export) {
+            warnings.push("the font has no `.notdef` glyph; it gets an empty one".into());
+            with_empty_notdef(&mut font);
+        }
+        let named = s.apply_goadb && self.aliases.is_some();
+        // A TrueType source keeps its glyph order, whatever the options say.
+        let kept_order = (self.truetype && compiled_source && !named).then(|| aliases_of_truetype(&font));
+        if let (true, true, Some(aliases)) = (self.truetype && compiled_source, named, &self.aliases)
+            && !font.glyphs.iter().map(|g| g.name.as_str()).eq(aliases.iter().map(|a| a.source_name.as_str()))
+        {
+            return err(
+                "the GlyphOrderAndAliasDB lists other glyphs than the TrueType font, or in another order: a TrueType font keeps its glyph order",
+            );
+        }
+        let rename = named || kept_order.is_some();
         if s.apply_goadb && self.aliases.is_none() {
             warnings.push(
                 "renaming and ordering by a GlyphOrderAndAliasDB was asked for, but none was given: the source's names and order are kept".into(),
             );
         }
-        if s.subset_to_goadb && !rename {
+        if s.subset_to_goadb && !named {
             warnings.push("leaving out the glyphs a GlyphOrderAndAliasDB does not list needs the glyphs renamed by it; every glyph is kept".into());
         }
-        let aliases: &[GlyphAlias] = self.aliases.as_deref().unwrap_or(&[]);
+        let aliases: &[GlyphAlias] = kept_order.as_deref().or(self.aliases.as_deref()).unwrap_or(&[]);
         let by_source: HashMap<&str, &GlyphAlias> = aliases.iter().map(|a| (a.source_name.as_str(), a)).collect();
 
         // The name each glyph is written under, and its code points.
@@ -1282,16 +1369,18 @@ impl Project {
             Some(e) => e,
             None => {
                 if self.menu_db.is_some() {
-                    warnings.push(format!(
-                        "the FontMenuNameDB has no [{postscript}] entry: the menu names come from the source's family and style names"
-                    ));
+                    warnings.push(format!("the FontMenuNameDB has no [{postscript}] entry: the menu names come from the PostScript name"));
                 }
                 let family = property_text(&resolved, "preferredFamilyNames", &["openTypeNamePreferredFamilyName"])
                     .unwrap_or_else(|| resolved.family_name.clone());
                 let style = property_text(&resolved, "preferredSubfamilyNames", &["openTypeNamePreferredSubfamilyName"])
                     .unwrap_or_else(|| resolved.style_name.clone());
                 let plain = |text: String| vec![MenuName { platform: 3, encoding: 1, language: 0x409, text, explicit: false }];
-                made = MenuEntry { family: plain(family), style: plain(style), ..MenuEntry::default() };
+                made = if self.menu_db.is_some() || compiled_source {
+                    entry_from_postscript_name(&postscript)
+                } else {
+                    MenuEntry { family: plain(family), style: plain(style), ..MenuEntry::default() }
+                };
                 &made
             }
         };
@@ -1324,6 +1413,7 @@ impl Project {
                 push_master_param(&mut font, "Prevent Name ID", Value::Number(glyphcraft_model::plist::Number::int(i64::from(id))));
             }
         }
+        let no_windows_style = records.iter().any(|r| r.id == 17) && english(17).is_none();
         set_master_param(&mut font, "Export Mac Name Table Entries", Value::Bool(!s.omit_mac_names));
 
         let stated = weight_class(&resolved.params);
@@ -1342,19 +1432,22 @@ impl Project {
             stub_dsig: s.stub_dsig,
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
-            metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark, version }),
+            metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark, version, family, cid_version }),
             os2: Some(s.os2_plan()?),
             licence: s.licence.clone(),
             mac_roman_cmap: true,
+            mac_script: s.mac_script,
+            mac_language: s.mac_language,
+            no_windows_style,
         };
-        Ok(Prepared { font, subroutinize: s.subroutinize, finish, warnings })
+        Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, warnings })
     }
 }
 
 // ---------- the compiled font ----------
 
-/// The 8-byte `DSIG` of a release build: version 1, no signatures, flags 1.
-pub const STUB_DSIG: [u8; 8] = [0, 0, 0, 1, 0, 0, 0, 1];
+/// The 8-byte `DSIG` of a release build: version 1, no signatures, no flags.
+pub const STUB_DSIG: [u8; 8] = [0, 0, 0, 1, 0, 0, 0, 0];
 
 /// Adds a stub `DSIG` and a Mac Roman `cmap` subtable, replaces the Unicode `cmap` subtables by
 /// stubs and sets the `OS/2` selection bits and version, as `f` asks. Every other table is copied
@@ -1385,7 +1478,7 @@ pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), cr
     if f.stub_cmap4 || f.mac_roman_cmap {
         let mut table = font.table_data(cmap).map(|d| d.as_bytes().to_vec()).unwrap_or_default();
         if f.mac_roman_cmap {
-            table = with_mac_roman(&font, table).map_err(table_error)?;
+            table = with_mac_roman(&font, table, f.mac_script.unwrap_or(0), f.mac_language.unwrap_or(0)).map_err(table_error)?;
         }
         if f.stub_cmap4 {
             let stub = stub_cmap4(&font, &mut compiled.warnings).map_err(table_error)?;
@@ -1612,9 +1705,9 @@ fn mac_roman_subtable(map: impl Fn(char) -> Option<u16>) -> Option<Vec<u8>> {
 }
 
 /// `table` (a `cmap`, empty when the font has none) with the Mac Roman subtable of
-/// [`mac_roman_subtable`] added as platform 1, encoding 0, unless it has a Macintosh subtable
-/// already (a CID-keyed build writes its own) or no code maps to a glyph.
-fn with_mac_roman(font: &FontRef, table: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
+/// [`mac_roman_subtable`] added as platform 1 with the ids `script` and `language`, unless it has
+/// a Macintosh subtable already (a CID-keyed build writes its own) or no code maps to a glyph.
+fn with_mac_roman(font: &FontRef, table: Vec<u8>, script: u16, language: u16) -> std::result::Result<Vec<u8>, String> {
     let bad = || "the cmap cannot be read".to_string();
     if table.is_empty() {
         return Ok(table);
@@ -1624,12 +1717,17 @@ fn with_mac_roman(font: &FontRef, table: Vec<u8>) -> std::result::Result<Vec<u8>
         return Ok(table);
     }
     let charmap = font.cmap().map_err(|e| e.to_string())?;
-    let Some(subtable) = mac_roman_subtable(|ch| charmap.map_codepoint(ch).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|g| *g != 0)) else {
+    let Some(mut subtable) = mac_roman_subtable(|ch| charmap.map_codepoint(ch).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|g| *g != 0))
+    else {
         return Ok(table);
     };
+    // The language follows the format and the length in formats 0 and 6.
+    if let Some(slot) = subtable.get_mut(4..6) {
+        slot.copy_from_slice(&language.to_be_bytes());
+    }
     // Each record and the bytes of its subtable; records that shared a subtable share it again.
     let mut entries: Vec<(u16, u16, Option<usize>)> = records.iter().map(|r| (r.0, r.1, Some(r.2))).collect();
-    entries.push((1, 0, None));
+    entries.push((1, script, None));
     entries.sort_by_key(|&(p, e, _)| (p, e));
     let count = u16::try_from(entries.len()).map_err(|_| bad())?;
     let body_at = 4 + 8 * entries.len();

@@ -31,6 +31,7 @@ pub(super) fn read(p: &Params, options: &mut Options) -> Result<()> {
         mac_language: id("cidMacLanguage")?,
         uvs: file("uvsFile")?,
         convert: cid_keyed(p)?,
+        fontinfo: None,
     };
     Ok(())
 }

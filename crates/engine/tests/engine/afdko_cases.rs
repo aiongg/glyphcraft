@@ -138,7 +138,7 @@ fn run_in(s: &mut Session, id: &str, params: Value) -> Result<Value, String> {
     s.execute(id, &params).map_err(|e| format!("{id}: {e}"))
 }
 
-fn read_text(path: &Path) -> Result<String, String> {
+pub(crate) fn read_text(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -151,7 +151,7 @@ fn read_font(path: &Path) -> Result<SfntFont, String> {
 }
 
 /// The root element of a dump the suite expects.
-fn read_dump(path: &Path) -> Result<Element, String> {
+pub(crate) fn read_dump(path: &Path) -> Result<Element, String> {
     ttx::parse(&read_text(path)?).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -195,13 +195,13 @@ fn refused(what: &str, result: Result<Value, String>, part: &str) -> Option<Stri
 
 /// `font` with `tables` as the dump `root` gives them, bounds and maxima kept as written; no
 /// tables named takes them all.
-fn with_expected(font: SfntFont, root: &Element, tables: &[Tag]) -> Result<SfntFont, String> {
+pub(crate) fn with_expected(font: SfntFont, root: &Element, tables: &[Tag]) -> Result<SfntFont, String> {
     ttx::import_tree(font, root, &ImportOptions { tables: tables.to_vec(), keep_bounds: true })
         .map_err(|e| format!("the expected dump cannot be imported: {e}"))
 }
 
 /// One table of `font` as an element tree, without the fields that say when it was written.
-fn tree(font: &SfntFont, tag: Tag) -> Result<Element, String> {
+pub(crate) fn tree(font: &SfntFont, tag: Tag) -> Result<Element, String> {
     let text = ttx::dump(font, &DumpOptions { tables: vec![tag], strict: true, ..DumpOptions::default() }).map_err(|e| e.to_string())?;
     let root = ttx::parse(&text).map_err(|e| e.to_string())?;
     let mut table = root.child(&ttx::tag_to_xml(tag)).cloned().ok_or("the dump lacks the table")?;
@@ -308,9 +308,9 @@ const AREA_SHARE: f64 = 0.003;
 
 /// A glyph as it is drawn.
 #[derive(Default)]
-struct Drawn {
-    advance: f64,
-    contours: Vec<BezPath>,
+pub(crate) struct Drawn {
+    pub(crate) advance: f64,
+    pub(crate) contours: Vec<BezPath>,
 }
 
 impl Drawn {
@@ -347,7 +347,7 @@ impl OutlinePen for Drawn {
 }
 
 /// Every glyph of `font` by name, drawn at the user location `at`.
-fn drawn(font: &SfntFont, at: &[(&str, f32)]) -> Result<BTreeMap<String, Drawn>, String> {
+pub(crate) fn drawn(font: &SfntFont, at: &[(&str, f32)]) -> Result<BTreeMap<String, Drawn>, String> {
     let names = ttx::glyph_order(font).map_err(|e| e.to_string())?;
     let bytes = glyphcraft_tables::write(font, &WriteOptions::default()).map_err(|e| e.to_string())?;
     let font = FontRef::new(&bytes).map_err(|e| e.to_string())?;
