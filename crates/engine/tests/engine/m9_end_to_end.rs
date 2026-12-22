@@ -608,11 +608,11 @@ fn a_hundred_thousand_mapping_points() {
 
 #[test]
 fn nan_and_infinite_coordinates() {
-    probe("NaN master", &mut hostile(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::NAN]));
-    probe("infinite master", &mut hostile(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::INFINITY]));
-    probe(
+    probe_or_refused("NaN master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::NAN]));
+    probe_or_refused("infinite master", built(1, 2, |f| Arc::make_mut(&mut f.masters)[1].location = vec![f64::INFINITY]));
+    probe_or_refused(
         "NaN instance",
-        &mut hostile(1, 2, |f| Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: vec![f64::NAN], ..Default::default() })),
+        built(1, 2, |f| Arc::make_mut(&mut f.instances).push(Instance { name: "Odd".into(), location: vec![f64::NAN], ..Default::default() })),
     );
     for (what, coordinate) in [("NaN layer", f64::NAN), ("infinite layer", f64::NEG_INFINITY), ("far layer", 900_000.0), ("huge layer", 1e300)] {
         probe_or_refused(
