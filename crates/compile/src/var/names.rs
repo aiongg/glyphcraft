@@ -78,6 +78,12 @@ impl NameAllocator {
         Self { fixed, ..Self::new() }
     }
 
+    /// The allocator with `first` as the next free ID (at least [`FIRST_FONT_NAME_ID`]), for a font
+    /// that has font-specific names already.
+    pub fn starting_at(self, first: u16) -> Self {
+        Self { next: first.max(FIRST_FONT_NAME_ID), ..self }
+    }
+
     /// The ID of `text`: the one it already has, else the next free one. Fails past
     /// [`LAST_FONT_NAME_ID`].
     pub fn id_for(&mut self, text: &str) -> Result<NameId, CompileError> {

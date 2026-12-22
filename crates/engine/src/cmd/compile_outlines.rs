@@ -48,7 +48,7 @@ const CFF_KEYS: [&str; 6] = ["roundTolerance", "optimize", "maxSubrs", "optimize
 
 /// The parameters of options with no counterpart, each with why it is refused.
 const REFUSED: [(&str, &str); 9] = [
-    ("masterFinder", "variable fonts are built from the source's masters, not from compiled master files"),
+    ("masterFinder", "a compile draws the source's own masters; font.mergeMasters merges compiled masters"),
     ("sparseGlyphs", "a sparse master is a master layer that leaves glyphs out, read from the source itself"),
     (
         "roundInstances",

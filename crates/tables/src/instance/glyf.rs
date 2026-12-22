@@ -43,7 +43,7 @@ const FLAG_OVERLAP_SIMPLE: u8 = 0x40;
 const KEPT_POINT_FLAGS: u8 = FLAG_ON_CURVE | FLAG_OVERLAP_SIMPLE | 0x80;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Simple {
+pub(crate) struct Simple {
     pub bbox: [i16; 4],
     pub end_pts: Vec<u16>,
     pub instructions: Vec<u8>,
@@ -52,7 +52,7 @@ pub(super) struct Simple {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Component {
+pub(crate) struct Component {
     pub flags: u16,
     pub gid: u16,
     /// Offsets (when [`ARGS_ARE_XY_VALUES`]); fractional once moved.
@@ -66,13 +66,13 @@ pub(super) struct Component {
 }
 
 impl Component {
-    fn is_xy(&self) -> bool {
+    pub(crate) fn is_xy(&self) -> bool {
         self.flags & ARGS_ARE_XY_VALUES != 0
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Composite {
+pub(crate) struct Composite {
     pub bbox: [i16; 4],
     pub components: Vec<Component>,
     /// `Some` when the glyph has an instruction block, even an empty one.
@@ -80,7 +80,7 @@ pub(super) struct Composite {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Glyph {
+pub(crate) enum Glyph {
     Empty,
     Simple(Simple),
     Composite(Composite),
@@ -99,7 +99,7 @@ impl Glyph {
 
 /// Advance and side bearing of every glyph, from `hmtx` or `vmtx`.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Metrics {
+pub(crate) struct Metrics {
     pub advances: Vec<u16>,
     pub bearings: Vec<i16>,
 }
@@ -122,7 +122,7 @@ fn bad(what: impl Into<String>) -> TablesError {
 
 /// Reads `hmtx` (with `hhea`) or `vmtx` (with `vhea`) for `glyphs` glyphs. Glyphs past the long
 /// metrics share the last advance; missing side bearings read as 0.
-pub(super) fn read_metrics(mtx: &[u8], hea: &[u8], glyphs: usize) -> Result<Metrics> {
+pub(crate) fn read_metrics(mtx: &[u8], hea: &[u8], glyphs: usize) -> Result<Metrics> {
     let long = usize::from(u16_at(hea, 34).ok_or_else(|| bad("the metrics header table is too short"))?);
     if long == 0 && glyphs > 0 {
         return Err(bad("the metrics header says there are no long metrics"));
@@ -145,7 +145,7 @@ pub(super) fn read_metrics(mtx: &[u8], hea: &[u8], glyphs: usize) -> Result<Metr
 
 /// The metrics table and its number of long metrics: trailing glyphs that share the last advance
 /// keep only their side bearing, as fontTools writes it.
-pub(super) fn write_metrics(m: &Metrics) -> (Vec<u8>, u16) {
+pub(crate) fn write_metrics(m: &Metrics) -> (Vec<u8>, u16) {
     let n = m.advances.len();
     let mut long = n;
     if let Some(&last) = m.advances.last() {
@@ -164,7 +164,7 @@ pub(super) fn write_metrics(m: &Metrics) -> (Vec<u8>, u16) {
 }
 
 /// Every glyph of `glyf` as located by `loca`.
-pub(super) fn read_glyf(glyf: &[u8], loca: &[u8], long_loca: bool, glyphs: usize) -> Result<Vec<Glyph>> {
+pub(crate) fn read_glyf(glyf: &[u8], loca: &[u8], long_loca: bool, glyphs: usize) -> Result<Vec<Glyph>> {
     let offset = |i: usize| -> Option<usize> {
         if long_loca { u32_at(loca, 4 * i).map(|v| v as usize) } else { u16_at(loca, 2 * i).map(|v| 2 * usize::from(v)) }
     };
@@ -318,7 +318,7 @@ fn parse_composite(b: &[u8], bbox: [i16; 4]) -> std::result::Result<Glyph, Strin
 
 /// `glyf` and `loca` for `glyphs`, each glyph padded to four bytes, and whether `loca` is long
 /// (short when every offset fits, as fontTools chooses).
-pub(super) fn write_glyf(glyphs: &[Glyph]) -> Result<(Vec<u8>, Vec<u8>, bool)> {
+pub(crate) fn write_glyf(glyphs: &[Glyph]) -> Result<(Vec<u8>, Vec<u8>, bool)> {
     let mut glyf = Vec::new();
     let mut offsets = Vec::with_capacity(glyphs.len() + 1);
     for (g, glyph) in glyphs.iter().enumerate() {
@@ -743,7 +743,7 @@ pub(super) fn set_overlap_flags(glyphs: &mut [Glyph]) {
 
 /// Whether a glyph has an outline that counts for font-wide bounds (fontTools skips glyphs with
 /// no contours).
-pub(super) fn has_outline(g: &Glyph) -> bool {
+pub(crate) fn has_outline(g: &Glyph) -> bool {
     match g {
         Glyph::Empty => false,
         Glyph::Simple(s) => !s.end_pts.is_empty(),

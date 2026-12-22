@@ -20,6 +20,8 @@
 //!   instances' format. The instances are compiled into a scratch folder inside the destination
 //!   and staged at their real paths only once every layout is replaced, so a run that fails
 //!   leaves the destination as it was.
+//!
+//! `font.mergeMasters` finds the masters of a designspace the same way ([`designspace_masters`]).
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -29,6 +31,7 @@ use glyphcraft_interp::Designspace;
 use glyphcraft_model::plist::Value as PValue;
 use glyphcraft_model::{Family, Font, SourceFormat};
 use glyphcraft_tables::interpolate_layout::MAX_LAYOUT_MASTERS;
+use glyphcraft_tables::merge_masters::{MAX_MASTERS, Master};
 use glyphcraft_tables::sfnt::{SfntFont, Tag};
 use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
@@ -40,7 +43,7 @@ use crate::params::Params;
 use crate::{EngineError, Result};
 
 /// fontTools' default pattern.
-const DEFAULT_FINDER: &str = "master_ttf_interpolatable/{stem}.ttf";
+pub(in crate::cmd) const DEFAULT_FINDER: &str = "master_ttf_interpolatable/{stem}.ttf";
 
 /// The folder fontmake writes the master UFOs of a `.glyphs` source into.
 const GLYPHS_MASTER_DIR: &str = "master_ufo";
@@ -112,8 +115,65 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
 }
 
 /// The folder relative paths of a source are resolved against.
-fn source_dir(input: &Path) -> &Path {
+pub(in crate::cmd) fn source_dir(input: &Path) -> &Path {
     input.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."))
+}
+
+/// The designspace at `input` without its UFOs, for [`designspace_masters`].
+pub(in crate::cmd) fn read_designspace(input: &Path) -> Result<Font> {
+    if !input.extension().is_some_and(|e| e.eq_ignore_ascii_case("designspace")) {
+        return Err(EngineError::Unsupported(format!(
+            "compiled masters are merged as a designspace places them, and {} is not one",
+            input.display()
+        )));
+    }
+    let (text, stubs) = stubbed(input)?;
+    Ok(glyphcraft_io_ufo::designspace::read_sources(&text, &stubs)?)
+}
+
+/// The text of the designspace at `input`, and an empty UFO for each one it names.
+fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, BTreeMap<String, Vec<u8>>>)> {
+    let read = file_io::read_input(input)?;
+    let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", input.display())))?;
+    let mut stubs = BTreeMap::new();
+    for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text)? {
+        stubs.insert(rel, stub_ufo());
+    }
+    Ok((text, stubs))
+}
+
+/// The compiled master of every source of `ds`, a designspace of the font [`read_designspace`]
+/// read from `input`, found as the module notes say. A source that is a layer of a UFO has a
+/// master of its own, named `{stem}-{layer}` as fontmake names it.
+pub(in crate::cmd) fn designspace_masters(p: &Params<'_>, input: &Path, font: &Font, ds: &Designspace, finder: &str) -> Result<Vec<Master>> {
+    if ds.masters().len() > MAX_MASTERS {
+        return Err(EngineError::Unsupported(format!("merging more than {MAX_MASTERS} masters")));
+    }
+    let mut infos: Vec<_> = ds.masters().iter().collect();
+    infos.sort_by_key(|m| m.index);
+    let dir = source_dir(input);
+    let mut out = Vec::with_capacity(infos.len());
+    for info in infos {
+        let master = font.masters.get(info.index).ok_or_else(|| p.bad(format!("source `{}` is missing", info.name)))?;
+        let text = |key: &str| master.extra.get(Family::Designspace, key).and_then(|v| v.as_str());
+        let file = text("filename").unwrap_or_default();
+        let file = match text("layer") {
+            None => PathBuf::from(file),
+            Some(layer) if layer.contains(['/', '\\']) => {
+                return Err(p.bad(format!("source `{}` is the layer `{layer}`, whose name cannot be part of a file name", master.id)));
+            }
+            Some(layer) => {
+                let (stem, ext) = split_ext(file);
+                PathBuf::from(format!("{stem}-{layer}{ext}"))
+            }
+        };
+        let compiled = open_master(p, &dir.join(file), finder, dir)?;
+        // An end of an axis read through its map can miss 1 by a rounding error.
+        let snap = |v: f64| if (v.abs() - 1.0).abs() < 1.0e-9 { v.signum() } else { v };
+        let location = ds.to_normalized(&info.location).map_err(|e| p.bad(e.to_string()))?.0.into_iter().map(snap).collect();
+        out.push(Master { name: master.id.clone(), font: compiled, location });
+    }
+    Ok(out)
 }
 
 /// The compiled masters of a source, in its masters' order, with the model that weighs them.
@@ -395,12 +455,7 @@ fn read_source(input: &Path) -> Result<Font> {
     let ext = input.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     match ext.as_str() {
         "designspace" => {
-            let read = file_io::read_input(input)?;
-            let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", input.display())))?;
-            let mut stubs = BTreeMap::new();
-            for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text)? {
-                stubs.insert(rel, stub_ufo());
-            }
+            let (text, stubs) = stubbed(input)?;
             Ok(glyphcraft_io_ufo::designspace::read(&text, &stubs)?)
         }
         "glyphs" | "glyphspackage" => {
