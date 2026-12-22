@@ -5,6 +5,9 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::*;
+use glyphcraft_model::Font;
+
+use crate::changes;
 use crate::params::Params;
 use crate::{DocState, EngineError, HistoryEntry};
 
@@ -12,6 +15,8 @@ use crate::{DocState, EngineError, HistoryEntry};
 const MAX_STEPS: i64 = 1_000;
 /// Steps `edit.history` lists when the call gives no `limit`.
 const DEFAULT_HISTORY_LIMIT: usize = 100;
+/// Most glyph names one `edit.history` step lists in its `changes`.
+const MAX_STEP_GLYPHS: usize = 50;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -38,9 +43,18 @@ pub fn specs() -> Vec<CommandSpec> {
             "Undo History",
             [],
             None,
-            "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved}], redo: [{label, revision, saved}], undoCount, redoCount, savedAt}. `document` is a document's id; without it the active document. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it.",
+            "{document?: id, limit?: number = 100} → {document, steps: [{label, revision, saved, changes}], redo: [{label, revision, saved, changes}], undoCount, redoCount, savedAt}. `document` is a document's id; without it the active document. `steps` lists the undo steps newest first and `redo` the redo steps next first, each at most `limit` (at most 1,000). A step's `revision` is the document's revision while that step's font was current; `saved` is true for the step that holds the font as last saved. `changes` ({areas, glyphs, glyphsTruncated?, glyphOrder?}, at most 50 glyph names) is what the step's change did: for an undo step, between its font and the next newer one; for a redo step, what redoing it changes. `savedAt`: `current` when the document is unmodified, `undo:N` or `redo:N` (N counted from 0 in listing order) for the step that holds the saved font, null when no kept step holds it.",
             has_doc,
             history
+        ),
+        cmd!(query
+            "document.changesSince",
+            "Changes Since Revision",
+            [],
+            None,
+            "{document?: id, revision: number} → {document, from, to, changes: {areas, glyphs, glyphsTruncated?, glyphOrder?} | null, reason?}. Compares the font the document had at `revision` (the current one, or one an undo or redo step keeps) with the current font, `to` being the current revision: the areas that differ and at most 1,000 glyph names. A revision the history no longer holds gives `changes: null` and a `reason`, not an error: reload everything then. `document` is a document's id; without it the active document.",
+            has_doc,
+            changes_since
         ),
     ]
 }
@@ -122,9 +136,19 @@ fn redo(s: &mut Session, p: &Value) -> Result<Value> {
     step_through(s, p, true)
 }
 
-/// One listed step.
-fn step_json(doc: &DocState, entry: &HistoryEntry) -> Value {
-    json!({ "label": entry.label.as_ref(), "revision": entry.revision, "saved": Arc::ptr_eq(&entry.font, &doc.saved) })
+/// One listed step, with what the change between `older` and `newer` did.
+fn step_json(doc: &DocState, entry: &HistoryEntry, older: &Font, newer: &Font) -> Value {
+    let mut c = changes::between(older, newer);
+    if c.glyphs.len() > MAX_STEP_GLYPHS {
+        c.glyphs.truncate(MAX_STEP_GLYPHS);
+        c.glyphs_truncated = true;
+    }
+    json!({
+        "label": entry.label.as_ref(),
+        "revision": entry.revision,
+        "saved": Arc::ptr_eq(&entry.font, &doc.saved),
+        "changes": c.to_json(),
+    })
 }
 
 /// Where the saved font is: `current`, `undo:N`, `redo:N` (N in listing order), or null.
@@ -149,8 +173,24 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let i = doc_position(s, &p)?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
-    let steps: Vec<Value> = doc.history.undo.iter().rev().take(limit).map(|e| step_json(doc, e)).collect();
-    let redo: Vec<Value> = doc.history.redo.iter().rev().take(limit).map(|e| step_json(doc, e)).collect();
+    // An undo step's change led from its font to the next newer font: the next step's, or the current one.
+    let undo = &doc.history.undo;
+    let steps: Vec<Value> = (0..undo.len())
+        .rev()
+        .take(limit)
+        .filter_map(|j| {
+            let e = undo.get(j)?;
+            let newer = undo.get(j + 1).map_or(&doc.font, |n| &n.font);
+            Some(step_json(doc, e, &e.font, newer))
+        })
+        .collect();
+    // A redo step's change leads from the font before it (the current one for the next step) to its own.
+    let mut older = &doc.font;
+    let mut redo = Vec::new();
+    for e in doc.history.redo.iter().rev().take(limit) {
+        redo.push(step_json(doc, e, older, &e.font));
+        older = &e.font;
+    }
     Ok(json!({
         "document": doc.id,
         "steps": steps,
@@ -159,4 +199,31 @@ fn history(s: &mut Session, p: &Value) -> Result<Value> {
         "redoCount": doc.history.redo.len(),
         "savedAt": saved_at(doc),
     }))
+}
+
+/// The font the document had at `revision`: the current one, or the one an undo or redo step keeps.
+fn font_at(doc: &DocState, revision: u64) -> Option<&Arc<Font>> {
+    if revision == doc.revision {
+        return Some(&doc.font);
+    }
+    doc.history.undo.iter().rev().chain(&doc.history.redo).find(|e| e.revision == revision).map(|e| &e.font)
+}
+
+fn changes_since(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("document.changesSince", p)?;
+    let revision = p.opt_int("revision", 0, i64::MAX)?.ok_or_else(|| p.bad("`revision` is required"))?;
+    let i = doc_position(s, &p)?;
+    let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
+    let then = u64::try_from(revision).ok().and_then(|r| font_at(doc, r));
+    let out = match then {
+        Some(then) => json!({ "document": doc.id, "from": revision, "to": doc.revision, "changes": changes::between(then, &doc.font).to_json() }),
+        None => json!({
+            "document": doc.id,
+            "from": revision,
+            "to": doc.revision,
+            "changes": Value::Null,
+            "reason": format!("revision {revision} is not in the history"),
+        }),
+    };
+    Ok(out)
 }
