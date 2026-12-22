@@ -597,12 +597,13 @@ and a `kind`:
 |---|---|---|
 | `command` | `command`, `label`, `ok`, `revision`, `error?`, `document`, `changes?`, `documents?` | a command ran, from any source: a request, a menu, a key, a panel. `revision` is the active document's after it. `document` is the id of the document the command changed, else the active one. A command that succeeded has `changes` (see below); one that changed several documents (a batch) has `documents: [{document, changes}]` instead. Read-only queries are left out |
 | `document` | `action` (`opened`, `saved`, `closed`), `document`, `title`, `path` | a document was opened, saved (also under a new path) or closed |
+| `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
 
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
 `Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
-query, an interaction's commit, and the documents found opened, saved or closed before and after each of them and
+query, interactions (begun, previewed, committed, cancelled), and the documents found opened, saved or closed before and after each of them and
 when the ring is read; `dialog` events stay the window's. MCP's `list_events` tool reads it headless.
 
 `changes` says what a command changed in its document, so a host re-reads only that: `{areas, glyphs,
@@ -613,7 +614,7 @@ source format). `glyphs` lists the glyphs changed, added or removed, at most 1,0
 changed. `glyphOrder: true` says the glyphs both states have are in a new order. A command that changed nothing has
 empty lists. Undo and redo carry the same summary, and an interaction's commit compares with the font the
 interaction began from. Documents a command opened or closed have no `changes`: their `document` events say so.
-The window's ring does not carry `label`, `document` and `changes` yet; the engine session's does.
+The window's ring does not carry `label`, `document`, `changes` or `interaction` events yet; the engine session's does.
 
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.

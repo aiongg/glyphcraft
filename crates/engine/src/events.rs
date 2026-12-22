@@ -97,6 +97,22 @@ impl EventLog {
         self.push("command", Value::Object(data));
     }
 
+    /// An interaction (a drag, a dialog's live preview) `begun`, `previewed`, `committed` or `cancelled`, on
+    /// `document`, with `fields` of its own. A `previewed` entry takes the place of the newest entry when that is a
+    /// `previewed` one too (of the same interaction: every interaction starts with `begun`), so a long drag keeps
+    /// one entry, with a new sequence number each time.
+    pub(crate) fn interaction(&mut self, action: &'static str, label: &str, document: u64, fields: Map<String, Value>) {
+        let replaces = |e: &Event| e.kind == "interaction" && e.data.get("action").and_then(Value::as_str) == Some("previewed");
+        if action == "previewed" && self.ring.back().is_some_and(replaces) {
+            self.ring.pop_back();
+        }
+        let mut data = fields;
+        data.insert("action".into(), json!(action));
+        data.insert("label".into(), json!(clip(label)));
+        data.insert("document".into(), json!(document));
+        self.push("interaction", Value::Object(data));
+    }
+
     /// Something failed that was not a command run.
     pub(crate) fn error(&mut self, message: &str) {
         self.push("error", json!({"message": clip(message)}));
