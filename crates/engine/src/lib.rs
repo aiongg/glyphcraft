@@ -31,6 +31,7 @@ pub mod crash_reports;
 pub mod dialog;
 pub mod events;
 pub(crate) mod export_steps;
+pub use export_steps::filtered_master;
 pub mod extension_index;
 pub mod extensions;
 pub mod external_autohint;
