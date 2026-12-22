@@ -25,7 +25,7 @@
 //! | the same in a feature block with a `condition`, or with a `language` after the lookup that inherits the rules before it | the lookup moved before the feature block, which stays whole |
 //! | `standalone lookup …` outside any block | the keyword dropped |
 //! | `sub @A by @B [x];`, `sub @A by @B @One;` | the one-member class written as its glyph, so it repeats |
-//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once; each repeat starts under the `condition` its `language` statement stood under |
+//! | `language A B C;` and the statements up to the next `script`, `language` or the block's end | the statement and the statements once per tag; a named lookup block is written once and referred to by name after that, and a class definition is written once; each repeat starts under the `condition` and with the lookup flags its `language` statement stood under, and a repeated reference is followed by the flags its block sets |
 //! | `sub @A by @B @C;` | unchanged: the compiler reads it |
 //!
 //! A feature entry is lowered with its `feature tag { … } tag;` wrapper: the `standalone`
@@ -80,8 +80,9 @@ pub fn lower_after(code: &str, variable: bool, state: &mut FileState) -> Result<
     if code.len() > MAX_LOWER_BYTES {
         return Err(vec![error(0..0, format!("the feature code is larger than {} MB", MAX_LOWER_BYTES >> 20))]);
     }
+    let first_system = state.first_system.clone();
     let (text, map) = Lowering::new(code, variable, state).run()?;
-    match split_languages(&text, variable) {
+    match split_languages(&text, variable, first_system) {
         Ok(None) => Ok((text, map)),
         Ok(Some((split, split_map))) => Ok((split, OffsetMap::compose(&map, &split_map))),
         Err(found) => Err(found.into_iter().map(|d| Diagnostic { span: map.source_range(d.span.clone()), ..d }).collect()),
@@ -877,7 +878,7 @@ impl<'a> Lowering<'a> {
     }
 
     fn record(&mut self, kind: RecordKind, words: &[&str]) {
-        let tag = |i: usize| words.get(i).map(|w| w.trim_matches('"').trim_end().to_string()).unwrap_or_default();
+        let tag = |i: usize| words.get(i).map(|w| tag_text(w)).unwrap_or_default();
         if let RecordKind::System = kind {
             let system = (tag(1), tag(2));
             if self.state.first_system.as_ref().is_none_or(|first| system < *first) {
@@ -1037,7 +1038,7 @@ fn single_glyph(name: &str) -> bool {
 const LANGUAGE_OPTIONS: &[&str] = &["exclude_dflt", "include_dflt", "excludeDFLT", "includeDFLT", "required"];
 
 /// A `language` statement with several tags in a feature block, and the rules after it.
-struct LanguageSection {
+struct LanguageSection<'t> {
     statement: Range<usize>,
     tags: Vec<String>,
     options: String,
@@ -1047,29 +1048,85 @@ struct LanguageSection {
     /// (range, what the repeats have in its place).
     once: Vec<(Range<usize>, String)>,
     /// The `condition` statement in effect at the section's start (`condition;` for none).
-    condition: String,
+    condition: &'t str,
+    /// The lookup flags there.
+    flags: Flags<'t>,
+    /// The offset behind each statement of the section that sets the flags, and the flags.
+    flag_changes: Vec<(usize, &'t str)>,
     /// The `condition` statements in the section, and whether each is a bare `condition;`.
     conditions: Vec<(Range<usize>, bool)>,
+}
+
+/// The `lookupflag` statement without flags.
+const NO_FLAGS: &str = "lookupflag 0;";
+/// Most conditions the flags are followed under: more than a feature block may have
+/// (`fea_variable.rs`).
+const MAX_FLAG_CONDITIONS: usize = 4_096;
+
+/// The lookup flags in force in a feature block. A static font has the rules of a `condition`, and
+/// the flags set there, or not, by its location; what follows needs the statements of both cases. In
+/// a variable font the rules of a condition become a block of their own, which starts without flags
+/// and leaves none.
+#[derive(Clone, PartialEq, Eq)]
+struct Flags<'t> {
+    variable: bool,
+    /// The last `lookupflag` statement outside conditions, then the last under each condition since,
+    /// in order: (`condition` statement, `lookupflag` statement).
+    set: Vec<(&'t str, &'t str)>,
+}
+
+impl<'t> Flags<'t> {
+    fn new(variable: bool) -> Self {
+        Self { variable, set: vec![(BARE_CONDITION, NO_FLAGS)] }
+    }
+
+    /// A `condition` statement.
+    fn enter(&mut self, condition: &'t str) {
+        if self.variable {
+            self.set.truncate(1);
+            if condition != BARE_CONDITION {
+                self.set.push((condition, NO_FLAGS));
+            }
+        }
+    }
+
+    /// `statement` sets the flags under `condition`.
+    fn state(&mut self, condition: &'t str, statement: &'t str) {
+        if condition == BARE_CONDITION {
+            self.set.clear();
+        } else {
+            self.set.retain(|(known, _)| *known != condition);
+            if self.set.len() > MAX_FLAG_CONDITIONS {
+                self.set.remove(1);
+            }
+        }
+        self.set.push((condition, statement));
+    }
 }
 
 /// The second pass over already lowered text: `language A B C;` and the statements that follow
 /// it, up to the next `script` or `language` statement or the end of the feature block, become
 /// `language A;` with the statements, then the same for B and C. A named lookup block is
 /// written once, and the repeats refer to it by name; so is a class definition, which holds from
-/// there to the end of the text. For the `variable` target the repeats leave out the rules of a
+/// there to the end of the text. The rules of a repeat have the lookup flags they have for the first
+/// language. A feature block starts in `first_system`, or an earlier one the text declares before it.
+/// For the `variable` target the repeats leave out the rules of a
 /// `condition` in the section: those go to a feature variation, which has no language. `None` when
 /// the text has no such statement.
-fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
+fn split_languages(text: &str, variable: bool, mut first_system: Option<(String, String)>) -> Result<Option<(String, OffsetMap)>, Vec<Diagnostic>> {
     let mut out = Out::new(text);
     let mut lexer = Lexer::new(text);
     // For each open brace: whether it opened a feature block.
     let mut stack: Vec<bool> = Vec::new();
     let mut stmt_start = true;
     let mut feature_pending = false;
-    let mut section: Option<LanguageSection> = None;
+    let mut section: Option<LanguageSection<'_>> = None;
     let mut grown = text.len();
     let mut no_anonymous = false;
-    let mut condition = BARE_CONDITION.to_string();
+    let mut condition = BARE_CONDITION;
+    let mut flags = Flags::new(variable);
+    // The script and language in force in the feature block.
+    let mut system = (String::new(), String::new());
     while let Some(tok) = lexer.next_significant() {
         if stmt_start
             && stack.is_empty()
@@ -1089,6 +1146,10 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
                 if stack.len() >= MAX_NESTING_DEPTH {
                     return Err(vec![error(tok.range(), format!("blocks nest more than {MAX_NESTING_DEPTH} deep"))]);
                 }
+                if feature_pending {
+                    flags = Flags::new(variable);
+                    system = first_system.clone().unwrap_or_else(|| ("DFLT".to_string(), "dflt".to_string()));
+                }
                 stack.push(std::mem::take(&mut feature_pending));
                 stmt_start = true;
                 continue;
@@ -1096,9 +1157,9 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
             Kind::Punct(b'}') => {
                 if stack.pop() == Some(true) {
                     if let Some(open) = section.take() {
-                        close_section(&mut out, text, open, tok.start, &mut grown, variable)?;
+                        close_section(&mut out, text, open, tok.start, &mut grown, &flags)?;
                     }
-                    condition = BARE_CONDITION.to_string();
+                    condition = BARE_CONDITION;
                 }
                 stmt_start = true;
                 continue;
@@ -1113,9 +1174,12 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
             "feature" => feature_pending = true,
             "script" | "language" if in_feature => {
                 if let Some(open) = section.take() {
-                    close_section(&mut out, text, open, tok.start, &mut grown, variable)?;
+                    close_section(&mut out, text, open, tok.start, &mut grown, &flags)?;
                 }
                 if lexer.text(tok) == "script" {
+                    if clears_flags(&lexer, &mut system) {
+                        flags.state(condition, NO_FLAGS);
+                    }
                     continue;
                 }
                 let mut ahead = lexer.clone();
@@ -1133,6 +1197,9 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
                         _ => break None,
                     }
                 };
+                if let Some(last) = tags.last() {
+                    system.1.clone_from(last);
+                }
                 if let Some(end) = end
                     && tags.len() > 1
                 {
@@ -1142,9 +1209,42 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
                         options,
                         start: end,
                         once: Vec::new(),
-                        condition: condition.clone(),
+                        condition,
+                        flags: flags.clone(),
+                        flag_changes: Vec::new(),
                         conditions: Vec::new(),
                     });
+                }
+            }
+            "languagesystem" if stack.is_empty() => {
+                let mut ahead = lexer.clone();
+                let mut tag = || ahead.next_significant().map(|t| tag_text(ahead.text(t)));
+                if let (Some(script), Some(language)) = (tag(), tag()) {
+                    let declared = (script, language);
+                    if first_system.as_ref().is_none_or(|first| declared < *first) {
+                        first_system = Some(declared);
+                    }
+                }
+            }
+            // In a lookup block of the feature too: the flags hold behind it.
+            word @ ("lookupflag" | "script") if stack.first() == Some(&true) => {
+                let mut ahead = lexer.clone();
+                let end = loop {
+                    match ahead.next_significant() {
+                        Some(t) if t.is(b';') => break Some(t.end),
+                        Some(t) if !t.is(b'{') && !t.is(b'}') => {}
+                        _ => break None,
+                    }
+                };
+                let Some(end) = end else { continue };
+                let statement = match word {
+                    "script" if !clears_flags(&lexer, &mut system) => continue,
+                    "script" => NO_FLAGS,
+                    _ => text.get(tok.start..end).unwrap_or(NO_FLAGS),
+                };
+                flags.state(condition, statement);
+                if let Some(open) = section.as_mut() {
+                    open.flag_changes.push((end, statement));
                 }
             }
             "condition" if in_feature => {
@@ -1164,7 +1264,8 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
                 if end.saturating_sub(tok.start) > MAX_CONDITION_BYTES {
                     return Err(vec![error(tok.start..end, format!("a `condition` statement is longer than {MAX_CONDITION_BYTES} bytes"))]);
                 }
-                condition = text.get(tok.start..end).unwrap_or(BARE_CONDITION).to_string();
+                condition = if bare { BARE_CONDITION } else { text.get(tok.start..end).unwrap_or(BARE_CONDITION) };
+                flags.enter(condition);
                 if let Some(open) = section.as_mut() {
                     open.conditions.push((tok.start..end, bare));
                 }
@@ -1229,12 +1330,28 @@ fn split_languages(text: &str, variable: bool) -> Result<Option<(String, OffsetM
         }
     }
     if let Some(open) = section.take() {
-        close_section(&mut out, text, open, text.len(), &mut grown, variable)?;
+        close_section(&mut out, text, open, text.len(), &mut grown, &flags)?;
     }
     if !out.changed {
         return Ok(None);
     }
     Ok(Some(out.finish()))
+}
+
+/// A script or language tag as [`FileState`] keeps it.
+fn tag_text(word: &str) -> String {
+    word.trim_matches('"').trim_end().to_string()
+}
+
+/// Whether the `script` statement whose keyword `lexer` has read clears the lookup flags: not when it
+/// names the script in force with the default language. `system` becomes the one it sets.
+fn clears_flags(lexer: &Lexer<'_>, system: &mut (String, String)) -> bool {
+    let mut ahead = lexer.clone();
+    let script = ahead.next_significant().map(|t| tag_text(ahead.text(t))).unwrap_or_default();
+    let named = (script, "dflt".to_string());
+    let clears = *system != named;
+    *system = named;
+    clears
 }
 
 /// What the code of a prefix writes at its top level that Update would otherwise add.
@@ -1291,21 +1408,22 @@ const BARE_CONDITION: &str = "condition;";
 /// Longest `condition` statement read when languages are written out.
 const MAX_CONDITION_BYTES: usize = 4_096;
 
-/// Writes the first language in place of the statement and the repeats at `end`.
+/// Writes the first language in place of the statement and the repeats at `end`, where the lookup
+/// flags are `flags`.
 fn close_section(
     out: &mut Out<'_>,
     text: &str,
-    section: LanguageSection,
+    section: LanguageSection<'_>,
     end: usize,
     grown: &mut usize,
-    variable: bool,
+    flags: &Flags<'_>,
 ) -> Result<(), Vec<Diagnostic>> {
     let rules = text.get(section.start..end).unwrap_or_default();
     let mut repeat = String::with_capacity(rules.len());
     // What a repeat writes instead of a range of the section: that of `once`, and nothing for
     // conditional rules that stand in a feature variation once already.
     let mut instead = section.once;
-    if variable && section.condition == BARE_CONDITION {
+    if flags.variable && section.condition == BARE_CONDITION {
         let mut open: Option<usize> = None;
         for (range, bare) in &section.conditions {
             match (open, *bare) {
@@ -1330,6 +1448,14 @@ fn close_section(
         }
         repeat.push_str(text.get(copied..range.start).unwrap_or_default());
         repeat.push_str(with);
+        // The flags a lookup block sets hold behind it. Those of rules left out do not.
+        let changes = section.flag_changes.partition_point(|(at, _)| *at <= range.end);
+        if !with.is_empty()
+            && let Some((_, statement)) = changes.checked_sub(1).and_then(|i| section.flag_changes.get(i)).filter(|(at, _)| *at > range.start)
+        {
+            repeat.push(' ');
+            repeat.push_str(statement);
+        }
         copied = range.end;
     }
     repeat.push_str(text.get(copied..end).unwrap_or_default());
@@ -1339,13 +1465,34 @@ fn close_section(
         Some((last, _)) => (format!("\n{}", section.condition), format!("\n{}", text.get(last.clone()).unwrap_or(BARE_CONDITION))),
         None => (String::new(), String::new()),
     };
-    let per_language = repeat.len().saturating_add(reset.len()).saturating_add(after.len()).saturating_add(32);
+    // The flags in force behind the `condition` statement of a repeat, and what sets those of the
+    // section's start.
+    let unchanged = match (flags.variable && !section.conditions.is_empty(), section.condition == BARE_CONDITION) {
+        (false, _) => section.flags.set == flags.set,
+        (true, true) => section.flags.set.first() == flags.set.first(),
+        (true, false) => section.flags.set.last().is_none_or(|(_, statement)| *statement == NO_FLAGS),
+    };
+    let (reset, flags_again) = match section.flags.set.as_slice() {
+        _ if unchanged => (reset, String::new()),
+        [(_, statement)] => (reset, format!(" {statement}")),
+        [.., (condition, statement)] if *condition == section.condition => (reset, format!(" {statement}")),
+        // Set under other conditions, which the location may or may not meet.
+        set => {
+            let size = set.iter().fold(0usize, |n, (condition, statement)| n.saturating_add(condition.len()).saturating_add(statement.len()));
+            if size > MAX_LOWER_BYTES.saturating_sub(*grown) {
+                return Err(vec![too_large(section.statement.clone())]);
+            }
+            let mut again = String::with_capacity(size);
+            for (condition, statement) in set {
+                again.push_str(&format!("\n{condition}\n{statement}"));
+            }
+            (format!("{again}\n{}", section.condition), String::new())
+        }
+    };
+    let per_language = repeat.len().saturating_add(flags_again.len()).saturating_add(reset.len()).saturating_add(after.len()).saturating_add(32);
     *grown = grown.saturating_add(per_language.saturating_mul(section.tags.len()));
     if *grown > MAX_LOWER_BYTES {
-        return Err(vec![error(
-            section.statement.clone(),
-            format!("the feature code grows past {} MB when its languages are written out one by one", MAX_LOWER_BYTES >> 20),
-        )]);
+        return Err(vec![too_large(section.statement.clone())]);
     }
     let mut tags = section.tags.iter();
     let first = tags.next().map(String::as_str).unwrap_or_default();
@@ -1354,11 +1501,16 @@ fn close_section(
     for tag in tags {
         inserted.push_str(&reset);
         inserted.push_str(&format!("\nlanguage {tag}{};", section.options));
+        inserted.push_str(&flags_again);
         inserted.push_str(&repeat);
     }
     inserted.push_str(&after);
     out.replace(end..end, &inserted);
     Ok(())
+}
+
+fn too_large(statement: Range<usize>) -> Diagnostic {
+    error(statement, format!("the feature code grows past {} MB when its languages are written out one by one", MAX_LOWER_BYTES >> 20))
 }
 
 #[cfg(test)]

@@ -452,6 +452,82 @@ fn languages_written_out_keep_their_rules_out_of_a_condition() {
     );
 }
 
+/// The flags of the lookups `ccmp` has for a language, sorted: a repeat lists a named lookup before its
+/// own rules.
+fn latin_flags(code: &str, language: &[u8; 4]) -> Vec<u16> {
+    let table = gsub(code);
+    let flags = lookup_flags(&table);
+    let mut found: Vec<u16> = latin_lookups(&table, b"ccmp", language).into_iter().map(|i| flags[usize::from(i)]).collect();
+    found.sort_unstable();
+    found
+}
+
+#[test]
+fn a_repeated_rule_has_the_flags_it_has_for_the_first_language() {
+    // `lookupflag` with other flags in each place, so that a flag from the wrong place shows.
+    let before = ["", "lookupflag IgnoreMarks;", "lookup k { lookupflag IgnoreMarks; sub f by a; } k;"];
+    let parts = [
+        "sub a by b;",
+        "lookupflag RightToLeft;",
+        "lookupflag 0;",
+        "lookup n { lookupflag IgnoreLigatures; sub c by d; } n;",
+        "lookup n { sub c by d; } n;",
+        "lookup n { sub c by d; lookupflag IgnoreBaseGlyphs; sub e by f; } n;",
+    ];
+    for before in before {
+        for (i, first) in parts.iter().enumerate() {
+            for second in parts.iter().skip(if i > 2 { 0 } else { i + 1 }).filter(|p| i < 3 || !p.starts_with("lookup n")) {
+                for flags in ["", "lookupflag RightToLeft;", "lookupflag 0;"] {
+                    let body = format!("{first} {second} sub i by a; {flags} sub A by a;");
+                    let code = |tags: &str| {
+                        static_text(&format!(
+                            "languagesystem latn dflt; feature ccmp {{ script latn; {before} language {tags} exclude_dflt; {body} }} ccmp;"
+                        ))
+                    };
+                    let (alone, repeated) = (code("AZE"), code("AZE CRT TRK"));
+                    let want = latin_flags(&alone, b"AZE ");
+                    for language in [b"AZE ", b"CRT ", b"TRK "] {
+                        assert_eq!(latin_flags(&repeated, language), want, "{repeated}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_repeat_restores_the_flags_under_the_conditions_they_were_set_under() {
+    // (target, code, lowered)
+    let cases = [
+        (
+            false,
+            "lookupflag 1; language A B; sub a by b; lookupflag 0; sub c by d;",
+            "lookupflag 1; language A; sub a by b; lookupflag 0; sub c by d; \nlanguage B; lookupflag 1; sub a by b; lookupflag 0; sub c by d; ",
+        ),
+        // A static font may have the rules of the condition or not: with them their flags hold.
+        (
+            false,
+            "condition 600 < wght; lookupflag 1; condition; language A B; lookupflag 2; sub a by b;",
+            "condition 600 < wght; lookupflag 1; condition; language A; lookupflag 2; sub a by b; \ncondition;\nlookupflag 0;\ncondition 600 < wght;\nlookupflag 1;\ncondition;\nlanguage B; lookupflag 2; sub a by b; ",
+        ),
+        // In a variable font they are a block of their own, and nothing of their flags is left behind it.
+        (
+            true,
+            "lookupflag 1; language A B; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f;",
+            "lookupflag 1; language A; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f; \ncondition;\nlanguage B; sub a by b;  sub e by f; \ncondition;",
+        ),
+        // The same flags at both ends need no statement.
+        (
+            false,
+            "lookupflag 1; language A B; lookupflag 2; sub a by b; lookupflag 1; sub c by d;",
+            "lookupflag 1; language A; lookupflag 2; sub a by b; lookupflag 1; sub c by d; \nlanguage B; lookupflag 2; sub a by b; lookupflag 1; sub c by d; ",
+        ),
+    ];
+    for (variable, body, want) in cases {
+        assert_eq!(lower(&format!("feature locl {{ {body} }} locl;"), variable).unwrap().0, format!("feature locl {{ {want}}} locl;"), "{body}");
+    }
+}
+
 #[test]
 fn a_one_member_class_of_an_earlier_text_repeats_too() {
     // featureCode.multipleSubstitutionSingletons: a class entry is a text of its own.
