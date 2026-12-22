@@ -1212,6 +1212,14 @@ fn split_languages(text: &str, mut first_system: Option<(String, String)>) -> Re
                     }
                 }
             }
+            // In a lookup block of the feature too: a `script` statement behind it clears the flags
+            // unless this one left the default language.
+            "language" if stack.first() == Some(&true) => {
+                let mut ahead = lexer.clone();
+                if let Some(tag) = ahead.next_significant() {
+                    system.1 = tag_text(ahead.text(tag));
+                }
+            }
             // In a lookup block of the feature too: the flags hold behind it.
             word @ ("lookupflag" | "script") if stack.first() == Some(&true) => {
                 let mut ahead = lexer.clone();
