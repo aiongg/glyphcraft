@@ -158,6 +158,13 @@ fn width_and_margins_from_numbers_and_other_glyphs() {
     assert_eq!(at(&b), parts(&[("b", 50.0, 0.0)]));
     assert_eq!(width(&b), 650.0);
 
+    // `infinity` reads as a number too; the glyph is meant.
+    let mut g = readme_font();
+    put(&mut g, "infinity", 820.0, rect(40.0, 100.0, 780.0, 400.0), &[]);
+    assert_eq!(width(&build(&g, "X = b ^ infinity")), 820.0);
+    let refused = build_rule(&f, None, &no_kern, &one("X = b ^ infinity"), &["m01".to_string()]);
+    assert!(refused.is_err(), "no such glyph, and not a usable number");
+
     // Quoted names may hold operators.
     let b = build(&f, r#"X = b ^ "b", "b-1" * 2"#);
     assert_eq!(at(&b), parts(&[("b", 0.0, 0.0)]));
