@@ -140,11 +140,21 @@ pub struct CompileRequest<'a> {
     pub lookup_per_rule_type: bool,
     /// Records where each lookup came from ([`Compiled::lookup_debug`]), for the `Debg` table.
     pub debug_lookups: bool,
-    /// Condition sets, each a `(axis tag, minimum, maximum)` in user coordinates, whose `variation`
-    /// blocks all apply wherever their conditions hold, as the reference app's `condition` statements
-    /// do. Of other blocks, the first that holds is the one a shaper applies.
-    pub overlaid: &'a [Vec<(Tag, f64, f64)>],
+    /// The feature blocks whose rules all apply wherever their conditions hold, as those behind the
+    /// reference app's `condition` statements do, though the code has them as `variation` blocks. Of
+    /// other `variation` blocks, the first that holds is the one a shaper applies.
+    pub overlaid: &'a [ConditionBlock],
     pub limits: Limits,
+}
+
+/// The condition sets of the `variation` blocks one feature block was made into, for
+/// [`CompileRequest::overlaid`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConditionBlock {
+    pub feature: Tag,
+    /// Each a list of `(axis tag, minimum, maximum)` in user coordinates. They are in order: the
+    /// first that holds has all the rules of the block that apply there.
+    pub regions: Vec<Vec<(Tag, f64, f64)>>,
 }
 
 impl<'a> CompileRequest<'a> {
