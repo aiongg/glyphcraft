@@ -27,6 +27,7 @@ fn summary(events: &[Value]) -> Vec<String> {
         .map(|e| match e["kind"].as_str().unwrap() {
             "command" => format!("command {} {}", e["command"].as_str().unwrap(), e["ok"]),
             "document" => format!("document {} {}", e["action"].as_str().unwrap(), e["title"].as_str().unwrap_or("-")),
+            "settings" => format!("settings {}", e["keys"]),
             other => format!("{other} {}", e["message"].as_str().unwrap_or_default()),
         })
         .collect()
@@ -54,6 +55,7 @@ fn commands_and_documents_are_recorded_in_order_and_queries_are_left_out() {
             "command glyph.newGlyph true",
             "command file.saveAs true",
             "document saved Ev",
+            r#"settings ["file.recentDocuments"]"#,
             "command file.save true",
             "document saved Ev",
             "command file.close true",
@@ -62,13 +64,13 @@ fn commands_and_documents_are_recorded_in_order_and_queries_are_left_out() {
         ]
     );
     let seqs: Vec<u64> = page.events.iter().map(|e| e["seq"].as_u64().unwrap()).collect();
-    assert_eq!(seqs, (1..=11).collect::<Vec<_>>(), "numbered from 1 without gaps");
-    assert_eq!((page.last, page.dropped), (11, false));
+    assert_eq!(seqs, (1..=12).collect::<Vec<_>>(), "numbered from 1 without gaps");
+    assert_eq!((page.last, page.dropped), (12, false));
     assert_eq!(page.events[5]["path"], json!(path.display().to_string()));
     assert_eq!(page.events[5]["document"], page.events[1]["document"], "the same document id throughout");
-    assert!(page.events[8]["revision"].is_null(), "no active document after the close");
-    assert!(page.events[10]["document"].is_null(), "none is active after the last one closed");
-    assert_eq!(page.events[10]["previous"], page.events[1]["document"]);
+    assert!(page.events[9]["revision"].is_null(), "no active document after the close");
+    assert!(page.events[11]["document"].is_null(), "none is active after the last one closed");
+    assert_eq!(page.events[11]["previous"], page.events[1]["document"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
