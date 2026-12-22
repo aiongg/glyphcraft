@@ -821,7 +821,9 @@ How GlyphCraft draws guides and snaps to them (our decisions where the handbook 
   metrics show, and the CJK grid, CJK guide box and design grid as dotted lines. The design grid
   reads its values as a horizontal and a vertical step in units, drawn over the CJK box, or over
   the glyph's width and metric span when no CJK grid is set: our reading of a parameter the
-  handbook does not explain.
+  handbook does not explain. These three parameters without a script prefix are drawn only in
+  glyphs of the han, hangul, kana or bopomofo script (as stored, else as the glyph data gives it);
+  a prefixed one is drawn in glyphs of its script.
 
 How GlyphCraft edits guides on the canvas (Select tool; documented, not yet observed):
 
