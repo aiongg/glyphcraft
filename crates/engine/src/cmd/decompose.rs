@@ -6,7 +6,7 @@
 //! A component is replaced by what the editor draws for it: a smart component by its outline
 //! interpolated at its values ([`smart::component_shapes`]), any other by its base glyph's layer
 //! (chosen as anchor propagation chooses it, [`base_layer`]) with that layer's corner components
-//! fitted in ([`corner::insert_corners`]), moved by the component's transform. A contour under a
+//! fitted in ([`glyphcraft_model::attach::fit_layer`]), moved by the component's transform. A contour under a
 //! mirroring transform is reversed, as export decomposition reverses it. Decomposed shapes take
 //! the component's place in the layer's shape order, and the layer's hints are renumbered so they
 //! keep pointing at the same nodes.
@@ -218,18 +218,16 @@ impl<'f, 'b> Expander<'f, 'b> {
             Err(reason) => self.warnings.push(format!("the smart component `{}` was decomposed from its base layer: {reason}", c.glyph)),
         }
         let from = base_layer(font, base, layer, c).ok_or_else(|| format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master))?;
-        let attached = match glyphcraft_model::attach::insert_attachments(font, from) {
-            Ok(shapes) => shapes,
-            Err(e) => {
-                self.warnings.push(format!("glyph `{}` was decomposed without its cap components, segment components and brushes: {e}", c.glyph));
-                None
+        let cornered = match glyphcraft_model::attach::fit_layer(font, from) {
+            Ok(Some(fit)) => {
+                for f in fit.failed {
+                    self.warnings.push(format!("glyph `{}` was decomposed without its {f}", c.glyph));
+                }
+                Some(fit.shapes)
             }
-        };
-        let fitted = if attached.is_some() { Ok(attached) } else { corner::insert_corners(font, from) };
-        let cornered = match fitted {
-            Ok(shapes) => shapes,
+            Ok(None) => None,
             Err(e) => {
-                self.warnings.push(format!("glyph `{}` was decomposed without its corner components: {e}", c.glyph));
+                self.warnings.push(format!("glyph `{}` was decomposed without its corners and attachments: {e}", c.glyph));
                 None
             }
         };

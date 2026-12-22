@@ -736,3 +736,23 @@ fn layers_that_vary_both_sizes_of_a_corner_override_the_sum() {
         assert_eq!(got, stem_with(upright, &[], &drawn, &[], (1.0, 1.0)), "{} layers, {w} by {h}", layers.len());
     }
 }
+
+/// Two corners, one of which cannot be fitted: the other is fitted as if it were alone, on a later
+/// node of the same path too, and the bad one is named with its place in the hints.
+#[test]
+fn one_bad_corner_leaves_the_others_fitted() {
+    let mut font = Font::new("Half");
+    add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+    add_glyph(&mut font, "_corner.dot", &[], &["o:(0,50,l)"]);
+    add_glyph(&mut font, "I", &[], &["c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)"]);
+    set_hints(&mut font, "I", vec![CornerHint::new("_corner.one", 0, 2).to_hint()]);
+    let alone = fitted(&font, "I");
+    for bad in [CornerHint::new("_corner.dot", 0, 0), CornerHint::new("_corner.one", 7, 0)] {
+        set_hints(&mut font, "I", vec![bad.to_hint(), CornerHint::new("_corner.one", 0, 2).to_hint()]);
+        let layer = font.glyph("I").unwrap().layer("m01").unwrap();
+        let (shapes, failed) = fit_corners(&font, layer).unwrap().unwrap();
+        assert_eq!(shapes, alone, "{bad:?}");
+        assert_eq!(failed.iter().map(|f| f.hint).collect::<Vec<_>>(), [0], "{bad:?}");
+        assert!(insert_corners(&font, layer).is_err());
+    }
+}
