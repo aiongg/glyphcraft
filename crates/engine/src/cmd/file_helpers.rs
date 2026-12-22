@@ -36,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids]} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched → {reverted: [names], unchanged: [names]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids]} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched → {reverted: [names], unchanged: [names]}",
             has_doc,
             revert_glyph
         )
@@ -142,6 +142,28 @@ enum Revert {
     Layers { name: String, layers: Vec<Layer> },
 }
 
+/// `old`, a glyph of `saved`, as `font` can hold it: without layers of masters deleted since the save, and with a layer for
+/// each master added since, the one `current` has or, for a deleted glyph, an empty one.
+fn restored(font: &Font, saved: &Font, old: &Glyph, current: Option<&Glyph>) -> Glyph {
+    let mut glyph = old.clone();
+    glyph.layers.retain(|l| font.master(&l.master).is_ok());
+    match current {
+        Some(current) => {
+            for (i, layer) in current.layers.iter().enumerate() {
+                if saved.master(&layer.master).is_err() {
+                    glyph.layers.insert(i.min(glyph.layers.len()), layer.clone());
+                }
+            }
+        }
+        None => {
+            let width = glyph.layers.first().map_or(0.0, |l| l.width);
+            let added = font.masters.iter().filter(|m| saved.master(&m.id).is_err());
+            glyph.layers.extend(added.map(|m| Layer::new(m.id.as_str(), width)));
+        }
+    }
+    glyph
+}
+
 fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.revertGlyph", p)?;
     let saved = Arc::clone(&s.doc()?.saved);
@@ -188,12 +210,13 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         let current = font.glyph(name);
         match &layer_ids {
             None => {
-                if current.is_some_and(|g| same_glyph(g, old)) {
+                let glyph = restored(font, &saved, old, current.map(|g| &**g));
+                if current.is_some_and(|g| **g == glyph) {
                     unchanged.push(name.clone());
                     continue;
                 }
                 let restore_at = if current.is_some() { None } else { Some(saved.glyphs.position(name).unwrap_or(usize::MAX)) };
-                plan.push(Revert::Whole { glyph: Glyph::clone(old), restore_at });
+                plan.push(Revert::Whole { glyph, restore_at });
                 reverted.push(name.clone());
             }
             Some(ids) => {
@@ -215,6 +238,9 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                             any_layer = true;
                             let at = old.layers.iter().position(|l| l.id == *id).unwrap_or(layers.len()).min(layers.len());
                             layers.insert(at, b.clone());
+                        }
+                        (None, Some(_)) if saved.master(id).is_err() && font.master(id).is_ok() => {
+                            return Err(p.bad(format!("`layers`: `{id}` is the layer of a master added since the save, which every glyph has")));
                         }
                         (None, Some(i)) => {
                             any_layer = true;
