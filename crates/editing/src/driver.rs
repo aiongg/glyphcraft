@@ -164,6 +164,8 @@ pub struct ToolSession {
     in_call: bool,
     /// The time of the pointer event being handled, when its request gave one.
     event_time: Option<f64>,
+    /// The event being handled is a drag that another drag follows at once ([`ToolSettings::drag_follows`]).
+    drag_follows: bool,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -201,6 +203,7 @@ impl ToolSession {
             image_sizes: ImageSizes::default(),
             in_call: false,
             event_time: None,
+            drag_follows: false,
         }
     }
 
@@ -366,6 +369,8 @@ impl ToolSession {
         let mut errors = Vec::new();
         for (i, ev) in events.iter().enumerate() {
             self.event_time = times.get(i).copied().flatten();
+            let drags = |e: &PointerEvent| e.kind == PointerKind::Drag && e.pos.x.is_finite() && e.pos.y.is_finite();
+            self.drag_follows = drags(ev) && events.get(i.saturating_add(1)).is_some_and(drags);
             let open = session.interaction().is_some();
             let out = self.run_tool(session, |toolbox, handles, cx| {
                 handles.sync(cx);
@@ -386,6 +391,7 @@ impl ToolSession {
             }
         }
         self.event_time = None;
+        self.drag_follows = false;
         let report = self.report(session, errors);
         self.record_changes(session, before);
         Ok(report)
@@ -502,6 +508,7 @@ impl ToolSession {
         .with_drag_aids(|id| session.settings().get(id).ok());
         self.options.apply_to(&mut settings);
         settings.event_time = self.event_time;
+        settings.drag_follows = self.drag_follows;
         settings
     }
 

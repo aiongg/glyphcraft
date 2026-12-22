@@ -47,6 +47,9 @@ pub struct ToolSettings {
     /// The time of the pointer event being handled, in milliseconds from any fixed start, when
     /// the caller knows it.
     pub event_time: Option<f64>,
+    /// The pointer event being handled is a drag that another drag of the same request follows at
+    /// once, so nobody sees its preview. A tool that previews a whole stroke waits for the last.
+    pub drag_follows: bool,
 }
 
 impl Default for ToolSettings {
@@ -66,6 +69,7 @@ impl Default for ToolSettings {
             tt_direction: Default::default(),
             suggest_activation: Default::default(),
             event_time: None,
+            drag_follows: false,
         }
     }
 }

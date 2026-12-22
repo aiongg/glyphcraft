@@ -7,7 +7,8 @@
 //! empty cell adds a pixel in every cell it crosses, and one that starts on a pixel removes them.
 //!
 //! While the button is down the stroke so far is previewed on the interaction's snapshot, so the
-//! pixels show as they are painted. On release the preview is dropped and the whole stroke runs
+//! pixels show as they are painted. Each preview holds the whole stroke, so of several drags in one
+//! request only the last is previewed ([`ToolSettings::drag_follows`](crate::ToolSettings)). On release the preview is dropped and the whole stroke runs
 //! once as one command: one undo step, and the result the shell reads to offer Add Pixel Glyph
 //! when the font has no glyph named `pixel` (`dialog.addPixelGlyph`).
 
@@ -27,6 +28,8 @@ pub const MAX_STROKE_POINTS: usize = 10_000;
 #[derive(Clone, Debug, Default)]
 pub struct PixelTool {
     stroke: Option<Vec<Point>>,
+    /// The stroke has positions the last preview lacks.
+    unshown: bool,
 }
 
 impl PixelTool {
@@ -60,17 +63,22 @@ impl Tool for PixelTool {
                 out.push(Action::Begin { label: "Pixel".into() });
                 out.push(Action::Preview { invocation: Self::invocation(cx, &stroke) });
                 self.stroke = Some(stroke);
+                self.unshown = false;
                 out
             }
             PointerKind::Drag => {
                 let Some(stroke) = self.stroke.as_mut() else { return Output::default() };
-                if stroke.last() == Some(&ev.pos) {
+                if stroke.last() != Some(&ev.pos) {
+                    if stroke.len() >= MAX_STROKE_POINTS {
+                        stroke.pop();
+                    }
+                    stroke.push(ev.pos);
+                    self.unshown = true;
+                }
+                if !self.unshown || cx.settings.drag_follows {
                     return Output::handled();
                 }
-                if stroke.len() >= MAX_STROKE_POINTS {
-                    stroke.pop();
-                }
-                stroke.push(ev.pos);
+                self.unshown = false;
                 Output::with(Action::Preview { invocation: Self::invocation(cx, stroke) })
             }
             PointerKind::Up => {
@@ -131,6 +139,35 @@ mod tests {
             }
             other => panic!("not a command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_previews_of_a_long_stroke_sent_at_once_hold_no_more_positions_than_it_has() {
+        let layer = Layer::new("m01", 600.0);
+        let scene = Scene::new("A", "m01", &layer);
+        let selection = Selection::new();
+        let cx = |drag_follows| Context {
+            scene: &scene,
+            view: View::default(),
+            selection: &selection,
+            settings: ToolSettings { drag_follows, ..ToolSettings::default() },
+        };
+        let mut tool = PixelTool::default();
+        tool.pointer(&cx(false), &event(PointerKind::Down, 0.0, 0.0));
+        let last = 2_000;
+        let mut previewed = Vec::new();
+        for i in 1..=last {
+            let out = tool.pointer(&cx(i < last), &event(PointerKind::Drag, f64::from(i), 0.0));
+            assert!(out.handled);
+            previewed.extend(out.actions.iter().map(|a| stroke_of(a).as_array().map_or(0, Vec::len)));
+        }
+        assert_eq!(previewed, [2_001], "one preview, of the whole stroke");
+
+        // A last drag that does not move still shows the positions before it.
+        tool.pointer(&cx(true), &event(PointerKind::Drag, 0.0, 50.0));
+        let still = tool.pointer(&cx(false), &event(PointerKind::Drag, 0.0, 50.0));
+        assert_eq!(still.actions.first().map(|a| stroke_of(a)[2_001].clone()), Some(json!([0.0, 50.0])));
+        assert_eq!(tool.pointer(&cx(false), &event(PointerKind::Drag, 0.0, 50.0)).actions, Vec::new());
     }
 
     #[test]
