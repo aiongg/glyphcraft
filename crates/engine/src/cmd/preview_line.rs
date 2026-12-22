@@ -27,7 +27,7 @@ use glyphcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Sha
 use serde_json::{Map, Value, json};
 
 use super::preview::{MAX_RENDER_GLYPHS, MAX_RENDER_HEIGHT, MIN_RENDER_HEIGHT, preview_range};
-use super::stroke::{OpenCorners, layer_outline};
+use super::stroke::{CornerCache, OpenCorners};
 use super::*;
 use crate::color_drawing::{ColorArt, ColorFiles, Content, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
 use crate::interp_cache::view_master_id;
@@ -438,17 +438,12 @@ fn drawn(layout: &Layout) -> impl Iterator<Item = (&Arc<str>, f64, f64, usize)> 
     })
 }
 
-fn joined(parts: Vec<BezPath>) -> BezPath {
-    parts.into_iter().fold(BezPath::new(), |mut all, part| {
-        all.extend(part.elements().iter().copied());
-        all
-    })
-}
-
 /// `layer` of `name` as it is filled: strokes expanded, masks applied, open corners closed.
-pub(super) fn filled(font: &Font, corners: &OpenCorners, master: &str, name: &str, layer: &Layer) -> BezPath {
-    let outline = layer_outline(font, layer).map(joined).unwrap_or_else(|_| font.outline(name, master).unwrap_or_default());
-    corners.filled(master, name, &outline).unwrap_or(outline)
+pub(super) fn filled(font: &Font, corners: &OpenCorners, cache: &CornerCache, name: &str, layer: &Layer) -> BezPath {
+    corners.fill(font, name, layer, cache).unwrap_or_else(|_| {
+        let outline = font.outline(name, &layer.master).unwrap_or_default();
+        corners.filled(&layer.master, name, &outline).unwrap_or(outline)
+    })
 }
 
 /// The line the parameters ask for. `invert` draws Master Colors for a dark ground.
@@ -562,6 +557,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     let mut files = ColorFiles::default();
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };
     let corners = OpenCorners::of(&view);
+    let cache = s.corner_cache.clone();
     let mut found: HashMap<&str, (Option<Arc<ColorArt>>, BezPath)> = HashMap::new();
     let mut out = Line {
         glyphs: Vec::new(),
@@ -608,7 +604,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
                     None => cell_color(source, source.glyph(name)?, mode, &mut src),
                 }
             });
-            let outline = if art.is_some() { BezPath::new() } else { filled(&view, &corners, &master, name, layer) };
+            let outline = if art.is_some() { BezPath::new() } else { filled(&view, &corners, &cache, name, layer) };
             (art, outline)
         });
         if want_placed {
