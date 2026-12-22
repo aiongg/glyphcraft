@@ -817,11 +817,11 @@ write = true
 spec = "docs/spec/30-source-formats.md#211-kerning"
 area = "import-export"
 milestone = "M5"
-summary = "Our own tab-separated exchange format for one master: kerning lines `first<TAB>second<TAB>value` where a side starting with `@` names a kerning group, group membership lines, and optional metrics lines giving LSB, RSB, width and metrics keys per glyph. It exists because AFM cannot hold groups or keys and the reference's own metrics file is undocumented; it is also what the Kerning window copies as text."
+summary = "Our own tab-separated exchange format for one master: kerning lines `first<TAB>second<TAB>value` where a side starting with `@` names a kerning group, group membership lines, and optional metrics lines giving LSB, RSB, width and metrics keys, and TSB, BSB, vertical width, vertical origin and their keys, per glyph. It exists because AFM cannot hold groups or keys and the reference's own metrics file is undocumented; it is also what the Kerning window copies as text."
 ref = "Import & Export › Exporting Metrics (the reference's undocumented Metrics File is the model for the content)"
 status = "inferred"
 own = true
-notes = "Lines: an optional `kerning-text<TAB>1` header, `master` and `direction` lines, `group<TAB>side<TAB>name<TAB>member…` lines (a long group continues on further lines), `metrics<TAB>glyph<TAB>lsb<TAB>rsb<TAB>width<TAB>leftKey<TAB>rightKey<TAB>widthKey` lines and three-field pair lines in command spelling. The module doc of `crates/spacing/src/kerning_text.rs` is the full description. Limits: 16 MB, lines of 4,096 bytes, 500,000 pairs, values from -32,768 to 32,767."
+notes = "Lines: an optional `kerning-text<TAB>1` or `kerning-text<TAB>2` header, `master` and `direction` lines, `group<TAB>side<TAB>name<TAB>member…` lines (a long group continues on further lines), `metrics<TAB>glyph<TAB>lsb<TAB>rsb<TAB>width<TAB>leftKey<TAB>rightKey<TAB>widthKey` lines and three-field pair lines in command spelling. Version 2 adds `vmetrics<TAB>glyph<TAB>tsb<TAB>bsb<TAB>vertWidth<TAB>vertOrigin<TAB>topKey<TAB>bottomKey<TAB>vertWidthKey<TAB>vertOriginKey` lines and lets several `direction` lines each apply to the pairs after it; in version 1, and without a header, one `direction` line applies to every pair. Version 2 is written only for a file that uses either. The module doc of `crates/spacing/src/kerning_text.rs` is the full description. Limits: 16 MB, lines of 4,096 bytes, 500,000 pairs, values from -32,768 to 32,767."
 
 [[format]]
 id = "fea-kern"
@@ -832,10 +832,10 @@ write = true
 spec = "https://adobe-type-tools.github.io/afdko/OpenTypeFeatureFileSpecification.html#6.b"
 area = "import-export"
 milestone = "M8"
-summary = "Writes a master's kerning as a `kern` feature with class definitions and pair-positioning rules, and reads simple pair rules (glyph or class on each side, x-advance only) from a `kern` or `dist` feature back into kerning and groups. Contextual rules, device adjustments and value records that change more than the advance are left as feature code."
+summary = "Writes a master's kerning as a `kern` feature, and its vertical kerning as a `vkrn` feature, with class definitions and pair-positioning rules, and reads simple pair rules (glyph or class on each side, one advance) from a `kern`, `dist` or `vkrn` feature back into kerning and groups. Contextual rules, device adjustments and value records that change more than the advance are left as feature code."
 ref = "AFDKO OpenTypeFeatureFileSpecification › GPOS pair adjustment; Import & Export › Importing OpenType Features"
 status = "docs"
-notes = "Written by file.exportFeatures with format fea-kern (M8.22): group classes, then one lookup per direction with glyph pairs, glyph–group pairs as enum rules and group pairs in that order. Read by metrics.importKerning (H4.io.1): classes become kerning groups, rules become pairs of the chosen master; file.importFeatures keeps a kern feature as feature code."
+notes = "Written by file.exportFeatures with format fea-kern (M8.22): group classes, then one lookup per direction with glyph pairs, glyph–group pairs as enum rules and group pairs in that order; vertical pairs in `vkrn` change the y advance alone. Read by metrics.importKerning (H4.io.1): classes become kerning groups, rules become pairs of the chosen master; file.importFeatures keeps a kern feature as feature code."
 
 # ───────────────────────────── Tool formats ─────────────────────────────
 

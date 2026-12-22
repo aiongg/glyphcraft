@@ -91,6 +91,9 @@ Destinations:
     (`export.metricsFileIsComplete`).
   - AFM File: for other editors; cannot hold group kerning or metrics keys
     (`export.afmIsLossy`).
+- GlyphCraft's Metrics File is kerning-text (`kerning-text` in 30-formats.toml). The dialog writes
+  the pairs of every direction, the groups on four sides, and the horizontal and vertical metrics
+  with their keys; the command writes one direction unless told `all`.
 
 ## 2. Source formats and saving
 
@@ -245,6 +248,11 @@ Other rules:
 
 - An imported value that contradicts automatic alignment switches alignment off for those
   components, unless Keep Aligned Components is ticked (`import.metricsBreaksAutoAlignment`).
+- The modes concern the horizontal metrics. A kerning-text file's vertical metrics lines set the
+  vertical width, vertical origin and vertical keys as they stand, after the horizontal values
+  (our choice, in the guesses of `file.importMetrics`).
+- Kerning in a kerning-text file replaces the master's pairs direction by direction, one table for
+  each direction the file names.
 - Default scope is all glyphs. Selected Glyphs limits it to the Font View selection, and an
   empty selection means all glyphs (`import.metricsSelectedGlyphs`).
 - Kerning values between Glyphs files: copy and paste in the Kerning window
@@ -253,6 +261,11 @@ Other rules:
 ### 4.3 Feature files (`file.importFeatures`, File › Import › Features…)
 
 Pick a `.fea` file (AFDKO feature syntax); its features are added to Font Info › Features.
+
+GlyphCraft also writes a master's kerning as feature code (`file.exportFeatures` with `fea-kern`)
+and reads such code back into pairs and groups (`metrics.importKerning`): horizontal pairs in
+`kern`, vertical pairs in `vkrn` with `@MMK_T_` (bottom group of the upper glyph) and `@MMK_B_`
+(top group of the lower glyph) classes.
 
 ## 5. Pasting from vector drawing applications
 

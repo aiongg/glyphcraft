@@ -302,6 +302,9 @@ fn kerning_paste_refuses_hostile_kerning_text() {
     }
     refused(&mut s, "kerning.pastePairs", json!({"text": "A\tV\t1", "pairs": [{"left": "A", "right": "V", "value": 1}]}));
     refused(&mut s, "kerning.pastePairs", json!({"text": "A\tV\t1", "onConflict": "merge"}));
+    let several = "kerning-text\t2\ndirection\tltr\nA\tV\t1\ndirection\trtl\nA\tV\t2\n";
+    let e = refused(&mut s, "kerning.pastePairs", json!({"text": several}));
+    assert!(e.contains("several directions"), "{e}");
 }
 
 /// Kerning-text written from Inter Roman's Regular master reads back equal, and copying all its
