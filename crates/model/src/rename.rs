@@ -3,10 +3,11 @@
 //!
 //! [`rename_glyphs`] renames several glyphs at once and rewrites every reference the model holds
 //! by name: components (in layers and their backgrounds), metrics keys (of the glyph and of its
-//! layers), kerning pairs, UFO groups and the `glyphOrder` parameter of the font and its
-//! instances. Text the model does not parse into glyph names (feature code, kerning contexts,
-//! other custom parameters, hints, display strings) is left alone; the report lists where an old
-//! name still occurs there.
+//! layers), corner, cap, segment and brush components, kerning pairs, UFO groups, the `glyphOrder`
+//! parameter of the font and its instances, the links of global power guides, `MATH` variants and
+//! the CID map. Text the model does not parse into glyph names (feature code, kerning contexts,
+//! other custom parameters, other hints, display strings) is left alone; the report lists where an
+//! old name still occurs there.
 //!
 //! Every rename happens in one pass with one name map, so chains and swaps (`a` → `b` while
 //! `b` → `c`) work. [`crate::place_by_sort_key`] moves renamed glyphs to the place the default sort key
@@ -18,7 +19,14 @@ use std::sync::Arc;
 use glyphcraft_plist::{Str, Value};
 use serde::Serialize;
 
-use crate::{Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, KernTable, MetricsKeys, ModelError, Params, Shape, check_name, side_group};
+use crate::cid::CID_MAP_KEY;
+use crate::{
+    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data, side_group,
+};
+
+/// The user data of a glyph or layer that holds its `MATH` size variants and assemblies: glyph names
+/// in lists, alone or first in an assembly's part.
+const MATH_VARIANTS_KEY: &str = "com.nagwa.MATHPlugin.variants";
 
 /// One glyph renamed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -99,6 +107,8 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
 
     update_kerning(font, &map, &mut report);
     update_groups(font, &map, &mut report.updated);
+    update_power_guides(font, &map, &mut report.updated);
+    update_cid_map(font, &map, &mut report.updated);
     update_glyph_order(font, &map, &mut report.updated);
     if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| map.contains_key(g.glyph.as_str()))) {
         crate::strike::rename_in_strikes(Arc::make_mut(&mut font.bitmap_strikes).as_mut_slice(), &map);
@@ -185,13 +195,70 @@ fn shapes_refer(shapes: &[Shape], map: &Names) -> bool {
     shapes.iter().any(|s| matches!(s, Shape::Component(c) if map.contains_key(c.glyph.as_str())))
 }
 
+/// The glyph a corner, cap, segment or brush component's hint names.
+fn hint_glyph(h: &Hint) -> Option<&str> {
+    if !(crate::corner::is_corner(h) || crate::attach::is_attachment(h)) {
+        return None;
+    }
+    h.value.as_dict()?.get("name")?.as_str()
+}
+
+fn hints_refer(hints: &[Hint], map: &Names) -> bool {
+    hints.iter().any(|h| hint_glyph(h).is_some_and(|n| map.contains_key(n)))
+}
+
+/// Whether a string in `v` is an old name.
+fn strings_refer(v: &Value, map: &Names) -> bool {
+    let mut found = false;
+    v.visit(&mut |x| found |= x.as_str().is_some_and(|s| map.contains_key(s)));
+    found
+}
+
+fn variants_refer(data: &UserData, map: &Names) -> bool {
+    data.get(MATH_VARIANTS_KEY).is_some_and(|v| strings_refer(v, map))
+}
+
 fn glyph_refers(g: &Glyph, map: &Names) -> bool {
     keys_refer(&g.info.metrics_keys, map)
+        || variants_refer(&g.info.user_data, map)
         || g.layers.iter().any(|l| {
             shapes_refer(&l.shapes, map)
                 || keys_refer(&l.info.metrics_keys, map)
-                || l.info.background.as_ref().is_some_and(|b| shapes_refer(&b.shapes, map))
+                || hints_refer(&l.info.hints, map)
+                || variants_refer(&l.info.user_data, map)
+                || l.info.background.as_ref().is_some_and(|b| shapes_refer(&b.shapes, map) || hints_refer(&b.hints, map))
         })
+}
+
+fn update_hints(hints: &mut [Hint], map: &Names, place: &dyn Fn() -> String, out: &mut Vec<GlyphReference>) {
+    for h in hints {
+        let Some((old, new)) = hint_glyph(h).and_then(|n| map.get_key_value(n)) else { continue };
+        if let Value::Dict(d) = &mut h.value {
+            out.push(reference(old, place()));
+            d.insert("name", Value::String(Str::new(*new)));
+        }
+    }
+}
+
+/// Renames every string in `v` that is an old name.
+fn update_strings(v: &mut Value, map: &Names, place: &dyn Fn() -> String, out: &mut Vec<GlyphReference>) {
+    match v {
+        Value::String(s) => {
+            if let Some((old, new)) = map.get_key_value(s.as_str()) {
+                out.push(reference(old, place()));
+                *s = Str::new(*new);
+            }
+        }
+        Value::Array(a) => a.items.iter_mut().for_each(|x| update_strings(x, map, place, out)),
+        Value::Dict(d) => d.entries.iter_mut().for_each(|(_, x)| update_strings(x, map, place, out)),
+        Value::Number(_) | Value::Data(_) | Value::Bool(_) | Value::Date(_) => {}
+    }
+}
+
+fn update_variants(data: &mut UserData, map: &Names, place: &dyn Fn() -> String, out: &mut Vec<GlyphReference>) {
+    if let Some(v) = data.0.get_mut(MATH_VARIANTS_KEY) {
+        update_strings(v, map, place, out);
+    }
 }
 
 fn update_shapes(shapes: &mut [Shape], map: &Names, place: &dyn Fn() -> String, out: &mut Vec<GlyphReference>) {
@@ -233,25 +300,39 @@ fn update_glyph(g: &mut Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
     if keys_refer(&g.info.metrics_keys, map) {
         update_keys(&mut g.info.metrics_keys, map, &|field| format!("metrics key `{field}` of `{name}`"), out);
     }
+    if variants_refer(&g.info.user_data, map) {
+        update_variants(&mut g.info.user_data, map, &|| format!("math variants of `{name}`"), out);
+    }
     for l in &mut g.layers {
         let id = l.id.clone();
         update_shapes(&mut l.shapes, map, &|| format!("component in `{name}`, layer `{id}`"), out);
         if keys_refer(&l.info.metrics_keys, map) {
             update_keys(&mut l.info.metrics_keys, map, &|field| format!("metrics key `{field}` of `{name}`, layer `{id}`"), out);
         }
-        if l.info.background.as_ref().is_some_and(|b| shapes_refer(&b.shapes, map))
+        if hints_refer(&l.info.hints, map) {
+            update_hints(&mut l.info.hints, map, &|| format!("corner or cap component in `{name}`, layer `{id}`"), out);
+        }
+        if variants_refer(&l.info.user_data, map) {
+            update_variants(&mut l.info.user_data, map, &|| format!("math variants of `{name}`, layer `{id}`"), out);
+        }
+        if l.info.background.as_ref().is_some_and(|b| shapes_refer(&b.shapes, map) || hints_refer(&b.hints, map))
             && let Some(b) = l.info.background.as_mut()
         {
             update_shapes(&mut b.shapes, map, &|| format!("background component in `{name}`, layer `{id}`"), out);
+            update_hints(&mut b.hints, map, &|| format!("background corner or cap component in `{name}`, layer `{id}`"), out);
         }
     }
 }
 
-/// Hints (corner, cap and brush components among them) keep their data unparsed: report them.
+/// Hints keep their data unparsed: report the old names in it. The glyph a corner, cap, segment or
+/// brush component names has been renamed.
 fn hints_using(g: &Glyph, map: &Names, out: &mut Vec<GlyphReference>) {
     for l in &g.layers {
         let background = l.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default();
         for h in l.info.hints.iter().chain(background) {
+            if hint_glyph(h).is_some() {
+                continue;
+            }
             for old in strings_mentioning(&h.value, map) {
                 out.push(reference(old, format!("hint in `{}`, layer `{}`", g.name, l.id)));
             }
@@ -286,7 +367,7 @@ fn table_refers(t: &KernTable, map: &Names) -> bool {
 
 /// Renames the glyph sides of one direction's pairs. A renamed side that meets a side already
 /// spelled with the new name (a pair left over for a glyph that did not exist) merges with it;
-/// the pair listed later wins, as when the file is read.
+/// the pair listed later wins.
 fn update_table(t: &mut KernTable, direction: &str, map: &Names, out: &mut Vec<GlyphReference>) {
     for m in &mut t.0 {
         if !m.firsts.iter().any(|f| renamed_side(&f.first, map).is_some() || f.seconds.iter().any(|(s, _)| renamed_side(s, map).is_some())) {
@@ -363,6 +444,47 @@ fn update_groups(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
                 *m = new.to_string();
             }
         }
+    }
+}
+
+/// The nodes global power guides move ([`guide_data::Link`]).
+fn update_power_guides(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
+    let refers = |g: &crate::Guide| guide_data::stored_links(g).is_some_and(|v| strings_refer(v, map));
+    if !font.masters.iter().any(|m| m.guides.iter().any(refers)) {
+        return;
+    }
+    for m in Arc::make_mut(&mut font.masters) {
+        let place = format!("power guide of master `{}`", m.name);
+        for g in m.guides.iter_mut().filter(|g| refers(g)) {
+            if let Some(mut links) = guide_data::stored_links(g).cloned() {
+                update_strings(&mut links, map, &|| place.clone(), out);
+                guide_data::store_links(g, links);
+            }
+        }
+    }
+}
+
+/// The glyphs' CIDs ([`crate::cid`]), kept by glyph name in the masters' or the font's user data. An
+/// entry left over for a glyph that did not exist gives way to the renamed glyph's.
+fn update_cid_map(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
+    let refers =
+        |data: &UserData| data.get(CID_MAP_KEY).and_then(Value::as_dict).is_some_and(|d| d.entries.iter().any(|(k, _)| map.contains_key(k.as_str())));
+    let mut rename = |data: &mut UserData| {
+        let Some(Value::Dict(d)) = data.0.get_mut(CID_MAP_KEY) else { return };
+        let taken: HashSet<&str> = d.entries.iter().filter_map(|(k, _)| map.get(k.as_str()).copied()).collect();
+        d.entries.retain(|(k, _)| map.contains_key(k.as_str()) || !taken.contains(k.as_str()));
+        for (k, _) in &mut d.entries {
+            if let Some((old, new)) = map.get_key_value(k.as_str()) {
+                out.push(reference(old, "the CID map".to_string()));
+                *k = Str::new(*new);
+            }
+        }
+    };
+    if font.masters.iter().any(|m| refers(&m.user_data)) {
+        Arc::make_mut(&mut font.masters).iter_mut().for_each(|m| rename(&mut m.user_data));
+    }
+    if refers(&font.info.user_data) {
+        rename(&mut Arc::make_mut(&mut font.info).user_data);
     }
 }
 
@@ -519,6 +641,73 @@ mod tests {
         assert_eq!(r.still_used, [GlyphReference { name: "A".into(), place: "feature `liga`".into() }]);
         assert_eq!(r.updated.len(), 7, "{:?}", r.updated);
         assert!(f.glyph("A").is_none() && f.glyph("A.alt").is_some());
+    }
+
+    #[test]
+    fn corners_power_guides_math_variants_and_the_cid_map_follow() {
+        use crate::attach::{CapHint, cap_hint};
+        use crate::corner::{CornerHint, corner_hint};
+        use guide_data::Link;
+        let mut f = font();
+        for n in ["_corner.a", "_cap.a"] {
+            f.add_glyph(n, Vec::new(), 0.0).unwrap();
+        }
+        let list = |names: &[&str]| Value::Array(Array { items: names.iter().map(|n| Value::String((*n).into())).collect(), ..Default::default() });
+        {
+            let mut g = f.glyph_mut("A").unwrap();
+            g.layers[0].info.hints = vec![CornerHint::new("_corner.a", 0, 1).to_hint(), CapHint::new("_cap.a", 0, 2).to_hint()];
+            g.layers[0].info.background = Some(crate::Background { hints: vec![CornerHint::new("_corner.a", 0, 0).to_hint()], ..Default::default() });
+            let mut v = glyphcraft_plist::Dict::new();
+            v.insert("vVariants", list(&["B", "O"]));
+            g.info.user_data.0.insert(MATH_VARIANTS_KEY, Value::Dict(v));
+        }
+        let m = &mut Arc::make_mut(&mut f.masters)[0];
+        let mut guide = crate::Guide::default();
+        guide_data::set_links(&mut guide, &[Link::global("B", 0, 1), Link::global("O", 0, 1)]).unwrap();
+        m.guides.push(guide);
+        let mut cids = glyphcraft_plist::Dict::new();
+        for (name, cid) in [("A", 1), ("B", 2), ("B.new", 9)] {
+            cids.insert(name, Value::Number(glyphcraft_plist::Number::int(cid)));
+        }
+        m.user_data.0.insert(CID_MAP_KEY, Value::Dict(cids));
+
+        let pairs = names(&[("_corner.a", "_corner.b"), ("_cap.a", "_corner.a"), ("B", "B.new")]);
+        let r = rename_glyphs(&mut f, &pairs).unwrap();
+        let a = f.glyph("A").unwrap();
+        let info = &a.layers[0].info;
+        assert_eq!(corner_hint(&info.hints[0]).unwrap().unwrap(), CornerHint::new("_corner.b", 0, 1));
+        assert_eq!(cap_hint(&info.hints[1]).unwrap().unwrap(), CapHint::new("_corner.a", 0, 2));
+        assert_eq!(corner_hint(&info.background.as_ref().unwrap().hints[0]).unwrap().unwrap().name, "_corner.b");
+        let variants = a.info.user_data.get(MATH_VARIANTS_KEY).and_then(Value::as_dict).unwrap();
+        assert_eq!(variants.get("vVariants"), Some(&list(&["B.new", "O"])));
+        let m = &f.masters[0];
+        assert_eq!(guide_data::links(&m.guides[0]), [Link::global("B.new", 0, 1), Link::global("O", 0, 1)]);
+        let cids = m.user_data.get(CID_MAP_KEY).and_then(Value::as_dict).unwrap();
+        let got: Vec<(&str, f64)> = cids.entries.iter().map(|(k, v)| (k.as_str(), v.as_num().unwrap().as_f64())).collect();
+        assert_eq!(got, [("A", 1.0), ("B.new", 2.0)], "the entry left over for the new name goes");
+        assert!(r.still_used.is_empty(), "{:?}", r.still_used);
+        assert_eq!(r.updated.len(), 6, "{:?}", r.updated);
+    }
+
+    #[test]
+    fn a_bitmap_left_over_for_the_new_name_gives_way() {
+        use crate::{BitmapReference, BitmapStrike, StrikeGlyph};
+        let mut f = font();
+        let mut strike = BitmapStrike::new(12, 1);
+        let to = |glyph: &str| BitmapReference { glyph: glyph.into(), x: 0, y: 0 };
+        // The font has no glyph `X`; the bitmap file it was read from did.
+        strike.glyphs = vec![
+            StrikeGlyph { references: vec![to("X"), to("B")], ..StrikeGlyph::empty("A", 10) },
+            StrikeGlyph::empty("X", 99),
+            StrikeGlyph::empty("B", 5),
+        ];
+        f.bitmap_strikes = Arc::new(vec![strike]);
+        assert_eq!(f.check(), Ok(()));
+        rename_glyphs(&mut f, &names(&[("A", "X")])).unwrap();
+        assert_eq!(f.check(), Ok(()));
+        let glyphs: Vec<(&str, i32)> = f.bitmap_strikes[0].glyphs.iter().map(|g| (g.glyph.as_str(), g.advance)).collect();
+        assert_eq!(glyphs, [("X", 10), ("B", 5)]);
+        assert_eq!(f.bitmap_strikes[0].glyphs[0].references, [to("B")]);
     }
 
     #[test]
