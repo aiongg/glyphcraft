@@ -43,7 +43,9 @@ use glyphcraft_features::var_info::StaticLocation;
 use glyphcraft_features::{
     EntryDiagnostic, EntryKind, EntryRef, FeatureError, MAX_ENTRY_BYTES, MasterValues, SourceMap, Target, TargetValues, assemble,
 };
-use glyphcraft_model::{Features, Font, Snippet};
+use glyphcraft_model::cid::CidFont;
+use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::{Features, Font, Snippet, is_ufo_family};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
@@ -421,6 +423,31 @@ pub(super) fn glyph_order(font: &Font) -> Vec<String> {
     names
 }
 
+/// The glyph order a check compiles against: the names of [`glyph_order`], with production names
+/// accepted as an export accepts them, and CIDs in a CID-keyed font.
+pub(super) fn compiler_order(font: &Font, data: &GlyphData) -> std::result::Result<GlyphOrder, Diagnostic> {
+    let order = GlyphOrder::new(glyph_order(font))?;
+    // An export of UFO sources takes production names from the glyphs only.
+    let from_data = !is_ufo_family(font.source.format);
+    let production: Vec<(&str, String)> = font
+        .glyphs
+        .as_arcs()
+        .iter()
+        .filter(|g| g.export)
+        .filter_map(|g| {
+            let stored = g.info.production.clone();
+            let name = stored.or_else(|| from_data.then(|| data.lookup(&g.name, &g.unicodes).production_name.value))?;
+            Some((g.name.as_str(), name))
+        })
+        .collect();
+    let order = order.with_production_names(production.iter().map(|(name, p)| (*name, p.as_str())));
+    Ok(match CidFont::read(font) {
+        Ok(Some(cid)) => order.with_cids(cid.cid_map()),
+        // An unreadable CID map leaves CIDs naming no glyph; `check.cid` reports the map.
+        _ => order,
+    })
+}
+
 /// A diagnostic about no entry.
 pub(super) fn request_diagnostic(message: impl Into<String>) -> EntryDiagnostic {
     EntryDiagnostic { place: None, diagnostic: Diagnostic::request(Severity::Error, message) }
@@ -470,6 +497,13 @@ pub(crate) fn prepare(
     for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
         g.name.hash(&mut hasher);
         g.unicodes.hash(&mut hasher);
+    }
+    // Code may name glyphs by production name or CID.
+    for g in font.glyphs.as_arcs().iter().filter(|g| g.export) {
+        g.info.production.hash(&mut hasher);
+    }
+    if let Ok(Some(cid)) = CidFont::read(font) {
+        cid.cids.hash(&mut hasher);
     }
     // The code's variable values and condition sets are read at the master's location.
     if let Some(at) = StaticLocation::of_target(values) {
@@ -637,7 +671,6 @@ fn compile_state(
             FeatureState { revision, master: master.to_string(), diagnostics: vec![request_diagnostic(other.to_string())], ..FeatureState::default() }
         }
         Ok(Prepared { map, files, hash, code_hash, includes, keyed: includes_keyed }) => {
-            let names = glyph_order(font);
             let key = BuildKey { doc: of.doc, revision, master: of.master, hash, includes, keyed: includes_keyed, force: of.force };
             match previous.filter(|prev| !of.force && includes_keyed && prev.source_hash == hash && prev.master == master) {
                 Some(prev) => {
@@ -661,7 +694,7 @@ fn compile_state(
                     };
                     FeatureState { revision, diagnostics, preview, code_hash, ..prev.as_ref().clone() }
                 }
-                None => match GlyphOrder::new(names) {
+                None => match compiler_order(font, &cx.glyph_data) {
                     Err(d) => FeatureState {
                         revision,
                         master: master.to_string(),

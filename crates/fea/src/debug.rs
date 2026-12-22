@@ -155,8 +155,8 @@ pub(crate) struct Positions<'a> {
     pub(crate) rewritten: Option<&'a str>,
     /// The file and byte offset in it of a position in the compiled tree.
     pub(crate) locate: &'a dyn Fn(usize) -> Option<(String, usize)>,
-    /// The byte offset in a file as written of an offset in the text fea-rs read it as.
-    pub(crate) source: &'a dyn Fn(&str, usize) -> usize,
+    /// The file as written, and the byte offset in it, of an offset in a file as fea-rs read it.
+    pub(crate) source: &'a dyn Fn(&str, usize) -> (String, usize),
 }
 
 /// One lookup as fea-rs writes it: the table (`true` for `GPOS`), the lookup index, the place
@@ -216,10 +216,7 @@ pub(crate) fn build(
                 }
             },
         });
-        wanted.push(at.map(|(file, offset)| {
-            let offset = (positions.source)(&file, offset);
-            (file, offset)
-        }));
+        wanted.push(at.map(|(file, offset)| (positions.source)(&file, offset)));
     }
     let places = resolve_places(&wanted, sources);
     for (entry, place) in raw.into_iter().zip(places) {

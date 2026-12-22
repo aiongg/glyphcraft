@@ -99,7 +99,11 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let instance = req.instance.filter(|_| is_static && info.is_some());
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
-    let mut lifted = crate::lift::lift(&files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
+    let mut lifted = crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
+    if req.glyph_order.has_aliases() {
+        let rewritten = on_big_stack(|| Ok(crate::alias::rewrites(&root, &lifted.files, req.glyph_order, &limits)))?;
+        lifted.replace_names(rewritten, &limits)?;
+    }
     resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
     // refusal of its variable values to the compile.
@@ -580,7 +584,7 @@ fn worded(text: &str) -> String {
 
 /// Puts fea-rs's messages about the code [`crate::split`] wrote out back at the place in the
 /// files the code came from.
-struct Remap<'a> {
+pub(crate) struct Remap<'a> {
     tree: &'a ParseTree,
     root: &'a str,
     files: &'a Loaded,
@@ -609,7 +613,7 @@ enum Origin {
 }
 
 impl<'a> Remap<'a> {
-    fn new(tree: &'a ParseTree, root: &'a str, files: &'a Loaded, inserts: Vec<(usize, usize)>, max_steps: usize) -> Self {
+    pub(crate) fn new(tree: &'a ParseTree, root: &'a str, files: &'a Loaded, inserts: Vec<(usize, usize)>, max_steps: usize) -> Self {
         let mut shift = 0usize;
         let inserts = inserts.into_iter().map(|(at, len)| {
             let start = at.saturating_add(shift);
@@ -652,7 +656,7 @@ impl<'a> Remap<'a> {
     }
 
     /// The file, and the byte offset in it, of `pos` in the written-out code.
-    fn place(&self, pos: usize) -> Option<(String, usize)> {
+    pub(crate) fn place(&self, pos: usize) -> Option<(String, usize)> {
         let start = self.original(pos, false)?;
         self.locate(start, start).map(|(file, range)| (file, range.start))
     }

@@ -4,6 +4,9 @@
 //! `fea.legacy.except`, `fea.anonymous`; H.fea.1: `fea.var.tableValues`, `fea.var.locationDef`;
 //! H4.fea.1: `fea.table.vmtx`).
 //!
+//! First the code of includes inside blocks fea-rs cannot include into is put in place, and CIDs
+//! are written as glyph names (`splice.rs`).
+//!
 //! | Statement | What happens |
 //! |---|---|
 //! | `CaretSlopeRise`, `CaretSlopeRun` (hhea, vhea), `CaretOffset` (vhea), the subscript, superscript and strikeout fields of `OS/2` | written as spaces; the value is kept ([`Lifted::apply_hhea`] and the others add it to the result) |
@@ -23,6 +26,7 @@
 //! | a quoted tag after `feature`, `script`, `language`, `languagesystem` or a block's closing brace | the bare tag, with a warning (`fea.tagQuoted`) |
 //! | `pos a 80 0 -160 0;` | `pos a <80 0 -160 0>;`, with a warning (`fea.legacy.bareValueRecord`) |
 //! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
+//! | `fsType N;`, or `FSType` with an octal or hexadecimal number (`fea.table.os2.fsType`) | `FSType` with the decimal number |
 //! | `pos x base a <anchor 250 450> mark @TOP' y;`, `pos x cursive a' <anchor 0 0> <anchor 500 0> y;` (H2.ot.3) | a named lookup holding the attachment rule without its context goes in before the enclosing block, and the rule becomes `pos x a @TOP' lookup inline_attachment_1 y;` |
 //!
 //! Before those, [`Lifter::variable_values`] rewrites the variable values outside table blocks
@@ -35,9 +39,8 @@
 //! Line breaks outside the rewritten pieces stay where they are, and [`Lifted::source`] takes a
 //! place in the rewritten text back to the file.
 //!
-//! Each file is read by itself (fea-rs reads an include statement outside every block or in a
-//! feature block only, so no table block goes over into another file), once and without
-//! recursion.
+//! Each file is read by itself (the include statements left are outside every block or in a
+//! feature block, so no table block goes over into another file), once and without recursion.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
@@ -48,6 +51,8 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
+use crate::alias::Rewrites;
+use crate::splice::{SpliceMap, Spliced};
 use crate::variations::Info;
 use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Location, Metric, MetricsValues, Os2Values, Severity, Tag};
 
@@ -71,7 +76,7 @@ const MAX_ANCHOR_NAMES: usize = 65_536;
 const MAX_VMTX_VALUES: usize = 2 * crate::MAX_GLYPHS;
 
 /// Text one of these does not appear in holds none of the statements.
-const MARKERS: [&str; 18] = [
+const MARKERS: [&str; 19] = [
     "except",
     "anon",
     "rsub",
@@ -90,6 +95,7 @@ const MARKERS: [&str; 18] = [
     "#",
     "ignore",
     "\u{feff}",
+    "Type",
 ];
 /// Most members one glyph range is expanded to.
 const MAX_RANGE_MEMBERS: usize = 65_536;
@@ -104,6 +110,10 @@ const INLINE_LOOKUP: &str = "inline_attachment_";
 /// The code without the statements, and what they said.
 pub(crate) struct Lifted {
     pub(crate) files: Loaded,
+    /// Where the text came from before anything else was rewritten.
+    spliced: SpliceMap,
+    /// Per file whose production names were replaced, which happens last: where, in order.
+    aliases: HashMap<String, Vec<Placed>>,
     /// Per file whose variable values were rewritten, which happens first: where, in order.
     values: HashMap<String, Vec<Placed>>,
     /// Per file whose text the statements changed after that: where, in order.
@@ -279,16 +289,38 @@ fn rewrite(text: &str, edits: Vec<Edit>) -> (String, Vec<Placed>) {
 }
 
 impl Lifted {
-    /// The byte offset in `file` as written of `pos` in its rewritten text.
-    pub(crate) fn source(&self, file: &str, pos: usize) -> usize {
+    /// `pos` in the rewritten text of `file` as an offset in the spliced text of `file`.
+    fn unrewritten(&self, file: &str, pos: usize) -> usize {
+        let pos = self.aliases.get(file).map_or(pos, |edits| source_of(edits, pos));
         let pos = self.edits.get(file).map_or(pos, |edits| source_of(edits, pos));
         self.values.get(file).map_or(pos, |edits| source_of(edits, pos))
     }
 
-    /// A message about the rewritten text as one about the file.
+    /// The file as written, and the byte offset in it, of `pos` in the rewritten text of `file`.
+    pub(crate) fn source(&self, file: &str, pos: usize) -> (String, usize) {
+        self.spliced.position(file, self.unrewritten(file, pos))
+    }
+
+    /// A message about the rewritten text as one about the files.
     pub(crate) fn place(&self, d: Diagnostic) -> Diagnostic {
-        let span = self.source(&d.file, d.span.start)..self.source(&d.file, d.span.end);
-        Diagnostic { span: span.start..span.end.max(span.start), ..d }
+        let start = self.unrewritten(&d.file, d.span.start);
+        let end = self.unrewritten(&d.file, d.span.end).max(start);
+        let (file, span) = self.spliced.locate(&d.file, start..end);
+        Diagnostic { file, span, ..d }
+    }
+
+    /// Replaces the text of some files by `rewritten`, keeping the places.
+    pub(crate) fn replace_names(&mut self, rewritten: Rewrites, limits: &Limits) -> Result<(), Vec<Diagnostic>> {
+        let mut texts = BTreeMap::new();
+        for (path, edits) in rewritten {
+            let Some(text) = self.files.get(&path) else { continue };
+            let edits = edits.into_iter().map(|(range, with)| Edit { range, with }).collect();
+            let (text, placed) = rewrite(text, edits);
+            texts.insert(path.clone(), Arc::from(text));
+            self.aliases.insert(path, placed);
+        }
+        self.files = with_texts(&self.files, texts, limits)?;
+        Ok(())
     }
 
     pub(crate) fn apply_hhea(&self, values: &mut MetricsValues) {
@@ -437,9 +469,26 @@ fn os2_field<'a>(values: &'a mut Os2Values, keyword: &str) -> Option<&'a mut Opt
     OS2_FIELDS.iter().find(|(name, _)| *name == keyword).map(|(_, field)| field(values))
 }
 
-/// `files` without the statements of this module, their variable values read with `scope`.
-/// Errors name the files as written.
-pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
+/// The code reached from `root` without the statements of this module: includes inside blocks
+/// put in place, CIDs written as names, variable values read with `scope`. Errors name the files
+/// as written.
+pub(crate) fn lift(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
+    let Spliced { files, map, warnings } = crate::splice::splice(root, files, order, limits)?;
+    let place = |d: &mut Diagnostic| (d.file, d.span) = map.locate(&d.file, d.span.clone());
+    let mut out = lift_spliced(&files, order, limits, scope).map_err(|mut errors| {
+        errors.iter_mut().for_each(place);
+        errors
+    })?;
+    out.warnings.iter_mut().chain(&mut out.anonymous_warnings).for_each(place);
+    out.warnings.splice(0..0, warnings);
+    for variable in &mut out.variables {
+        (variable.file, variable.span) = map.locate(&variable.file, variable.span.clone());
+    }
+    out.spliced = map;
+    Ok(out)
+}
+
+fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scope) -> Result<Lifted, Vec<Diagnostic>> {
     let marked = files.values().any(|text| MARKERS.iter().any(|m| text.contains(m)));
     let mut lifter = Lifter::new(files, order, limits, HashMap::new());
     let mut values: HashMap<String, Vec<Placed>> = HashMap::new();
@@ -515,26 +564,26 @@ fn with_texts(files: &Loaded, texts: BTreeMap<String, Arc<str>>, limits: &Limits
 // Tokens
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Word,
     Str,
     Punct(u8),
 }
 
 #[derive(Clone, Copy)]
-struct Tok {
-    kind: Kind,
-    start: usize,
-    end: usize,
+pub(crate) struct Tok {
+    pub(crate) kind: Kind,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 impl Tok {
-    fn is(self, byte: u8) -> bool {
+    pub(crate) fn is(self, byte: u8) -> bool {
         self.kind == Kind::Punct(byte)
     }
 }
 
-fn word(text: &str, tok: Tok) -> &str {
+pub(crate) fn word(text: &str, tok: Tok) -> &str {
     if tok.kind == Kind::Word { text.get(tok.start..tok.end).unwrap_or("") } else { "" }
 }
 
@@ -543,7 +592,7 @@ fn is_punct(b: u8) -> bool {
 }
 
 /// The token at or after `pos`, comments skipped.
-fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
+pub(crate) fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
     loop {
         match *bytes.get(pos)? {
             b if b.is_ascii_whitespace() => pos += 1,
@@ -787,6 +836,8 @@ impl<'a> Lifter<'a> {
             inline_names: None,
             out: Lifted {
                 files: files.clone(),
+                spliced: SpliceMap::default(),
+                aliases: HashMap::new(),
                 values: HashMap::new(),
                 edits: HashMap::new(),
                 hhea: MetricsValues::default(),
@@ -1080,6 +1131,7 @@ impl Lifter<'_> {
                 }
                 self.remove(file, span);
             }
+            ("FSType" | "fsType", Some(Table::Os2)) => self.fs_type(file, keyword, rest, span),
             ("LigatureCaretByDev", Some(Table::Gdef)) => self.device_carets(file, *first, rest, span),
             ("VertOriginY", Some(Table::Vmtx)) => self.vmtx(file, VmtxField::Origin, keyword, rest, span),
             ("VertAdvanceY", Some(Table::Vmtx)) => self.vmtx(file, VmtxField::Advance, keyword, rest, span),
@@ -1212,7 +1264,7 @@ impl Lifter<'_> {
                     let (range, last) = match next(i) {
                         "-" => (expand(bare, next(i + 1).trim_start_matches('\\')), i + 1),
                         to if to.len() > 1 && to.starts_with('-') => (expand(bare, to.trim_start_matches('-')), i),
-                        _ if bare.contains('-') && self.order.id(bare).is_none() => (self.split_range(bare), first),
+                        _ if bare.contains('-') && !self.order.has_name(bare) => (self.split_range(bare), first),
                         _ => continue,
                     };
                     let (Some(range), Some(end)) = (range, tokens.get(last).map(|t| t.end)) else { continue };
@@ -1224,7 +1276,7 @@ impl Lifter<'_> {
                         continue;
                     };
                     self.range_members = left;
-                    let kept: Vec<&str> = range.names.iter().map(String::as_str).filter(|n| self.order.id(n).is_some()).collect();
+                    let kept: Vec<&str> = range.names.iter().map(String::as_str).filter(|n| self.order.has_name(n)).collect();
                     let missing = range.names.len() - kept.len();
                     if missing == 0 && !range.counts {
                         continue;
@@ -1250,7 +1302,7 @@ impl Lifter<'_> {
     /// is no range, or could be more than one.
     fn split_range(&self, name: &str) -> Option<RangeNames> {
         let splits = || name.match_indices('-').filter_map(|(at, _)| Some((name.get(..at)?, name.get(at + 1..)?)));
-        let known: Vec<(&str, &str)> = splits().filter(|(from, to)| self.order.id(from).is_some() && self.order.id(to).is_some()).take(2).collect();
+        let known: Vec<(&str, &str)> = splits().filter(|(from, to)| self.order.has_name(from) && self.order.has_name(to)).take(2).collect();
         match known.as_slice() {
             [] => splits().find_map(|(from, to)| expand(from, to)),
             [(from, to)] => expand(from, to),
@@ -1619,6 +1671,29 @@ impl Lifter<'_> {
                 None
             }
         }
+    }
+
+    /// `fsType N;` and `FSType` with an octal (`010`) or hexadecimal (`0x0008`) number, written
+    /// as fea-rs reads it. Anything else is left to fea-rs.
+    fn fs_type(&mut self, file: &mut File<'_>, keyword: &str, rest: &[Tok], span: Range<usize>) {
+        let [value] = rest else { return };
+        let number = word(file.text, *value);
+        if !number.starts_with(|c: char| c.is_ascii_digit()) {
+            return;
+        }
+        let (digits, radix) = match number.strip_prefix("0x").or_else(|| number.strip_prefix("0X")) {
+            Some(hex) => (hex, 16),
+            None if number.len() > 1 && number.starts_with('0') => (number, 8),
+            None => (number, 10),
+        };
+        if keyword == "FSType" && radix == 10 {
+            return;
+        }
+        let parsed = digits.bytes().all(|b| char::from(b).is_digit(radix)).then(|| u64::from_str_radix(digits, radix).ok()).flatten();
+        let Some(parsed) = parsed else {
+            return self.error(file.path, span, format!("`{number}` is not a decimal, octal (leading 0) or hexadecimal (leading 0x) number"));
+        };
+        file.edits.push(Edit { range: span.start..value.end, with: format!("FSType {parsed}") });
     }
 
     fn remove(&mut self, file: &mut File<'_>, span: Range<usize>) {
@@ -2022,7 +2097,7 @@ mod tests {
 
     fn lifted(code: &str) -> Lifted {
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
-        lift(&files, &GlyphOrder::default(), &Limits::default(), Scope::default()).unwrap_or_else(|d| panic!("{d:?}"))
+        lift("f.fea", &files, &GlyphOrder::default(), &Limits::default(), Scope::default()).unwrap_or_else(|d| panic!("{d:?}"))
     }
 
     #[test]
@@ -2033,9 +2108,9 @@ mod tests {
         assert!(text.contains("ignore sub x' a, y' a; sub [a b]' by c;"), "{text}");
         assert_eq!(text.lines().count(), code.lines().count());
         for needle in ["y", "sub [a", "c;", "sub d", "table vhea", "vhea;"] {
-            assert_eq!(out.source("f.fea", text.find(needle).unwrap()), code.find(needle).unwrap(), "{needle}");
+            assert_eq!(out.source("f.fea", text.find(needle).unwrap()).1, code.find(needle).unwrap(), "{needle}");
         }
-        assert_eq!(out.source("f.fea", text.len()), code.len());
+        assert_eq!(out.source("f.fea", text.len()).1, code.len());
     }
 
     #[test]
@@ -2072,11 +2147,11 @@ mod tests {
             "\"x rsub",
         ] {
             let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(code))]));
-            let _ = lift(&files, &GlyphOrder::default(), &Limits::default(), Scope::default());
+            let _ = lift("f.fea", &files, &GlyphOrder::default(), &Limits::default(), Scope::default());
         }
         let many = "anon a { } ".repeat(50_000);
         let files: Loaded = Arc::new(BTreeMap::from([("f.fea".to_string(), Arc::from(many.as_str()))]));
-        assert!(lift(&files, &GlyphOrder::default(), &Limits::default(), Scope::default()).is_ok());
+        assert!(lift("f.fea", &files, &GlyphOrder::default(), &Limits::default(), Scope::default()).is_ok());
     }
 }
 
