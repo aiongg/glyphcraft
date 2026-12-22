@@ -50,7 +50,7 @@ not defined in the handbook; see Open questions).
 | Control | Command | Effect |
 |---|---|---|
 | left and right fields | `fitCurve.setRange` | lower and upper percentage |
-| eight round buttons | `fitCurve.applyStep {step}` (Ctrl+Alt+1 … Ctrl+Alt+8; see Open questions 11) | step 1 = left value, step 8 = right value, steps 2 to 7 evenly between |
+| eight round buttons | `fitCurve.applyStep {step}` (Ctrl+Alt+1 … Ctrl+Alt+8, with Shift as well on Windows and Linux; see Open questions 11) | step 1 = left value, step 8 = right value, steps 2 to 7 evenly between |
 | plus / minus | `fitCurve.increase`, `fitCurve.decrease` | lengthen or shorten uniformly |
 | scale button | `fitCurve.balanceHandles` | balance the two handles, keeping the overall curvature |
 | grey marker | `fitCurve.getHandleLength` | current length of the selected handle |
