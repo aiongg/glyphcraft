@@ -311,11 +311,23 @@ fn check_outlines_repairs_a_font_file_to_a_new_file() {
     assert_eq!(std::fs::read(&otf).unwrap(), input, "the input is not changed");
     assert_eq!(cli(&["check", "outlines", out_s.as_str(), "-g", "A", "--fail-on", "warn"]).0, 0);
 
-    // An empty glyph has no repair: it is still reported, and nothing is written.
+    // Nothing to repair: the output is a copy, for the script that reads it next; a dry run and --in-place write nothing.
+    let again = dir.join("Again.otf");
+    let again_s = again.to_string_lossy().into_owned();
+    let clean = ["check", "outlines", out_s.as_str(), "-g", "A", "--fail-on", "warn", "--fix"];
+    let (code, stdout, stderr) = cli(&[&clean[..], &["-o", again_s.as_str(), "--dry-run"]].concat());
+    assert!(code == 0 && !again.exists(), "{stdout} {stderr}");
+    let (code, stdout, stderr) = cli(&[&clean[..], &["-o", again_s.as_str()]].concat());
+    assert_eq!(code, 0, "{stdout} {stderr}");
+    assert_eq!(std::fs::read(&again).unwrap(), std::fs::read(&out).unwrap());
+    let (code, stdout, stderr) = cli(&[&clean[..], &["--in-place"]].concat());
+    assert!(code == 0 && !format!("{stdout}{stderr}").contains("wrote"), "{stdout} {stderr}");
+
+    // An empty glyph has no repair: it is still reported, and the output is a copy too.
     let none = dir.join("None.otf");
     let (code, stdout, stderr) = cli(&["check", "outlines", otf.as_str(), "-g", "C", "--fail-on", "info", "--fix", "-o", none.to_str().unwrap()]);
     assert_eq!(code, 1, "{stdout} {stderr}");
-    assert!(!none.exists());
+    assert_eq!(std::fs::read(&none).unwrap(), input);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

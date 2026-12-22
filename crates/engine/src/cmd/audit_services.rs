@@ -528,7 +528,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Outlines",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. noClobber refuses to replace an existing output and dryRun writes nothing; both, like the output parameters, are for font files only. Repairing a variable font file is refused → the result document of audit.run on the input (without `results` when quiet), with `examined`: [glyph names the run covered, in font order] and `skipped`: [glyph names of the selection that `skipGlyphs` left out]; with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on the open document, and `remaining`: the same checks after the repair",
+            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. noClobber refuses to replace an existing output and dryRun writes nothing; both, like the output parameters, are for font files only. When no glyph changed, `output` or `outputDir` gets a copy of the input, and inPlace writes nothing (its `fix.output` is null). Repairing a variable font file is refused → the result document of audit.run on the input (without `results` when quiet), with `examined`: [glyph names the run covered, in font order] and `skipped`: [glyph names of the selection that `skipGlyphs` left out]; with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on the open document, and `remaining`: the same checks after the repair",
             always,
             check_outlines
         )
@@ -755,8 +755,9 @@ fn glyph_hashes(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "hashes": hashes }))
 }
 
-/// Repairs the glyphs `options` names in the font file at `input`. Returns what was done and,
-/// when a file was written, its path.
+/// Repairs the glyphs `options` names in the font file at `input`. Returns what was done and, when a
+/// repaired file was written, its path. An `output` or `outputDir` gets a copy of the input when no
+/// glyph changed, as checkoutlinesufo copies its input to -o first: whoever reads it next finds a font.
 fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &OutlineOptions) -> Result<(Value, Option<PathBuf>)> {
     let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)?;
@@ -765,9 +766,13 @@ fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &Outl
         return Err(EngineError::Unsupported(format!("repairing the outlines of a {} file: convert it to a TTF or OTF first", read.kind.name())));
     }
     let output = file_io::output_path(input, request, "", None)?;
-    // An empty glyph list would select every glyph; nothing reported means nothing to do.
+    let named = request.output.is_some() || request.output_dir.is_some();
+    // An empty glyph list would select every glyph; nothing reported means nothing to repair.
     if options.glyphs.is_empty() {
-        return Ok((json!({"output": Value::Null, "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
+        if named && !dry {
+            file_io::write_output(&output, &read.bytes, request)?;
+        }
+        return Ok((json!({"output": named.then_some(&output), "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
     }
     let font = glyphcraft_tables::read(&read.bytes, 0)?;
     // A new charstring or outline would drop the glyph's variation data.
@@ -783,13 +788,15 @@ fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &Outl
     let repaired = glyphcraft_tables::outlines::repair_report(&font, &options)?;
     let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": renamed(&checks, &f.glyph), "reason": f.reason})).collect();
     let changed: Vec<String> = repaired.result.changed.iter().map(|g| renamed(&checks, g)).collect();
-    let write = !changed.is_empty();
-    if write && !dry {
+    let repair = !changed.is_empty();
+    if repair && !dry {
         let bytes = glyphcraft_tables::write(&repaired.result.font, &glyphcraft_tables::WriteOptions::default())?;
         file_io::write_output(&output, &bytes, request)?;
+    } else if named && !dry {
+        file_io::write_output(&output, &read.bytes, request)?;
     }
-    let result = json!({"output": write.then_some(&output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
-    Ok((result, (write && !dry && !dry_process).then_some(output)))
+    let result = json!({"output": (repair || named).then_some(&output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
+    Ok((result, (repair && !dry && !dry_process).then_some(output)))
 }
 
 /// The reference's clean-up of each glyph its fix changed, on every layer audit.fix changed
