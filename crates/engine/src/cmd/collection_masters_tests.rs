@@ -36,3 +36,33 @@ fn faces_that_cannot_interpolate_or_share_a_place_are_refused() {
     let err = merge(vec![member(0, face("Regular", 500.0), 400, 5), member(1, face("Bold", 560.0), 400, 5)]).unwrap_err().to_string();
     assert!(err.contains("share a place"), "{err}");
 }
+
+#[test]
+fn a_member_keeps_its_stems_zones_and_parameters_as_a_master() {
+    use glyphcraft_model::{AlignmentZone, StemDef};
+    let with = |style: &str, w: f64, stem: f64, zone: f64| {
+        let mut f = face(style, w);
+        f.stems = std::sync::Arc::new(vec![StemDef { name: "vStem0".into(), ..Default::default() }]);
+        let m = std::sync::Arc::make_mut(&mut f.masters).first_mut().unwrap();
+        m.stem_values = vec![stem];
+        m.zones = vec![AlignmentZone { pos: 700.0, size: zone }];
+        f
+    };
+    let regular = with("Regular", 500.0, 80.0, 10.0);
+    let bold = with("Bold", 560.0, 140.0, 14.0);
+    let (font, warnings) = merge(vec![member(0, regular.clone(), 400, 5), member(1, bold.clone(), 700, 5)]).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!((font.masters[1].stem_values.clone(), font.masters[1].zones[0].size), (vec![140.0], 14.0));
+
+    // Other stems cannot be lined up, so the loss is reported; so are other kerning groups, once there is kerning.
+    let mut other = bold;
+    std::sync::Arc::make_mut(&mut other.stems)[0].horizontal = true;
+    other.glyph_mut("A").unwrap().kern_groups.right = Some("Alpha".into());
+    std::sync::Arc::make_mut(&mut other.kerning).ltr.0.push(glyphcraft_model::MasterKerning { master: "m01".into(), firsts: Default::default() });
+    let (font, warnings) = merge(vec![member(0, regular, 400, 5), member(1, other, 700, 5)]).unwrap();
+    assert!(font.masters[1].stem_values.is_empty());
+    assert!(
+        warnings.iter().any(|w| w.contains("stem widths of member 1")) && warnings.iter().any(|w| w.contains("kerning groups of member 1")),
+        "{warnings:?}"
+    );
+}

@@ -119,7 +119,31 @@ pub(super) fn merge(mut members: Vec<Member>) -> Result<(Font, Vec<String>)> {
         if masters.iter().any(|o| o.name == name) {
             name = format!("{name} {}", m.face);
         }
-        masters.push(Master { id: id.clone(), name, location: place(m.weight, m.width), metric_values: values, ..Default::default() });
+        // Stems and numbers are font-wide lists with a value per master: they carry over when the lists agree.
+        let stems = m.font.stems.len() == font.stems.len() && m.font.stems.iter().zip(font.stems.iter()).all(|(a, b)| a.horizontal == b.horizontal);
+        let numbers = m.font.numbers.iter().map(|n| &n.name).eq(font.numbers.iter().map(|n| &n.name));
+        if !stems && !own.stem_values.is_empty() {
+            warnings.push(format!("the stem widths of member {} are not kept: member {base_face} has other stems", m.face));
+        }
+        if !numbers && !own.number_values.is_empty() {
+            warnings.push(format!("the numbers of member {} are not kept: member {base_face} has others", m.face));
+        }
+        let kerned = [&m.font.kerning.ltr, &m.font.kerning.rtl, &m.font.kerning.vertical].iter().any(|t| t.0.iter().any(|k| k.master == own.id));
+        if kerned && font.glyphs.iter().any(|g| m.font.glyph(&g.name).is_some_and(|o| o.kern_groups != g.kern_groups)) {
+            warnings.push(format!(
+                "the kerning groups of member {} differ from those of member {base_face}, which the document has: check the group kerning of master {name}",
+                m.face
+            ));
+        }
+        masters.push(Master {
+            id: id.clone(),
+            name,
+            location: place(m.weight, m.width),
+            metric_values: values,
+            stem_values: if stems { own.stem_values.clone() } else { Vec::new() },
+            number_values: if numbers { own.number_values.clone() } else { Vec::new() },
+            ..own.clone()
+        });
         for g in font.glyphs.iter().map(|g| g.name.clone()).collect::<Vec<_>>() {
             let Some(layer) = m.font.glyph(&g).and_then(|o| o.layer(&own.id)).cloned() else { continue };
             let mut layer = layer;
