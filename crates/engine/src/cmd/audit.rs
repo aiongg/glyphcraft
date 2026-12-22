@@ -26,6 +26,7 @@ use serde_json::{Map, Value, json};
 
 use super::audit_config_file;
 use super::audit_services::EngineServices;
+use super::glyph_selector::{Rules, names_in, unknown_warnings};
 use super::*;
 use crate::params::Params;
 use crate::{DocState, EngineError, work};
@@ -546,15 +547,16 @@ pub(super) fn selection_param(p: &Params, font: &Font, warnings: &mut Vec<String
         Some(_) => entries.extend(p.strings("glyphs")?.into_iter().map(str::to_string)),
     }
     if let Some(path) = p.opt_str("glyphFile")? {
-        entries.push(read_glyph_file(std::path::Path::new(path))?);
+        entries.extend(super::glyph_selector::file_items(&read_glyph_file(std::path::Path::new(path))?));
     }
     if p.get("glyphs").is_none() && p.get("glyphFile").is_none() {
         return Ok(None);
     }
     let refs: Vec<&str> = entries.iter().map(String::as_str).collect();
-    let sel = audit::run::select_glyphs(font, &refs);
-    warnings.extend(sel.warnings);
-    Ok(Some(sel.glyphs.into_iter().collect()))
+    let rules = Rules { cid_or_index: true, ..Rules::WARN.with_name_ranges() };
+    let (names, unknown) = names_in(font, &refs, rules).map_err(|why| p.bad(format!("the glyph selection: {why}")))?;
+    warnings.extend(unknown_warnings(&unknown));
+    Ok(Some(names.into_iter().collect()))
 }
 
 /// Largest glyph list file read, in bytes.

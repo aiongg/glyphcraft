@@ -17,19 +17,17 @@ use glyphcraft_tables::convert::{PsSource, read_postscript};
 use glyphcraft_tables::merge::{
     Duplicates, LayoutMode, MapHeader, MergeOptions, glyph_font_dicts, merge_with_report, parse_cid_info, parse_glyph_map,
 };
-use glyphcraft_tables::reorder::{glyph_code_points, glyph_names};
+use glyphcraft_tables::reorder::glyph_names;
 use glyphcraft_tables::sfnt::parse_tag;
 use glyphcraft_tables::ttx::{ImportOptions, import_tree};
 use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, OutputRequest};
+use super::glyph_selector::{Lists, Roster, Rules};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-
-/// Most items one glyph selector may list.
-const MAX_SELECTOR_ITEMS: usize = 65_536;
 
 /// The commands of this module.
 pub fn specs() -> Vec<CommandSpec> {
@@ -252,35 +250,17 @@ fn read_item(p: &Params<'_>, index: usize, item: &Value, notes: &mut Vec<String>
         header = MapHeader { ps_name: parsed.ps_name, language_group: parsed.language_group };
         map = parsed.entries;
     }
-    let include = selector_items(&item_params, "glyphs")?;
-    let exclude = selector_items(&item_params, "excludeGlyphs")?;
+    let lists = Lists::read(&item_params)?;
     let fd = font_dict_list(&item_params, "fd")?;
     let exclude_fd = font_dict_list(&item_params, "excludeFd")?;
-    if include.is_none() && exclude.is_none() && fd.is_none() && exclude_fd.is_none() {
+    if lists.is_none() && fd.is_none() && exclude_fd.is_none() {
         return Ok(Item { font, map, header, program });
     }
-    let mut mapped: HashMap<u32, usize> = HashMap::new();
-    for (at, list) in glyph_code_points(&font)?.iter().enumerate() {
-        for cp in list {
-            mapped.entry(*cp).or_insert(at);
-        }
-    }
-    let resolve = |items: &[String]| -> Result<Vec<bool>> {
-        let mut set = vec![false; names.len()];
-        for item in items {
-            select(item, &places, &mapped, &mut set).map_err(|m| p.bad(format!("font {}: {m}", index + 1)))?;
-        }
-        Ok(set)
-    };
-    let mut chosen = match &include {
-        Some(items) => resolve(items)?,
+    let roster = Roster::of_sfnt(names.clone(), &font, &lists.all())?;
+    let mut chosen = match lists.choose(&item_params, &roster, Rules::REFUSE, |_| false).map_err(|e| of_font(p, index, e))? {
+        Some(picked) => (0..names.len()).map(|g| picked.glyphs.contains(&g)).collect(),
         None => vec![true; names.len()],
     };
-    if let Some(items) = &exclude {
-        for (c, x) in chosen.iter_mut().zip(resolve(items)?) {
-            *c &= !x;
-        }
-    }
     if fd.is_some() || exclude_fd.is_some() {
         let Some(dicts) = &font_dicts else {
             return Err(p.bad(format!("font {}: `fd` and `excludeFd` select Font DICTs of a CID-keyed font; this font is name-keyed", index + 1)));
@@ -316,50 +296,12 @@ fn font_dict_list(p: &Params<'_>, key: &str) -> Result<Option<Vec<u64>>> {
     }
 }
 
-/// A selector given as a list of strings or as one comma- or space-separated string.
-fn selector_items(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
-    let items: Vec<String> = match p.get(key) {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::String(s)) => s.split([',', ' ']).filter(|w| !w.is_empty()).map(str::to_string).collect(),
-        Some(Value::Array(a)) => {
-            a.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| p.bad(format!("`{key}` items must be strings")))).collect::<Result<_>>()?
-        }
-        Some(_) => return Err(p.bad(format!("`{key}` must be a string or a list of strings"))),
-    };
-    if items.len() > MAX_SELECTOR_ITEMS {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_SELECTOR_ITEMS} items")));
+/// A refused glyph list, saying which font it belongs to.
+fn of_font(p: &Params<'_>, index: usize, e: EngineError) -> EngineError {
+    match e {
+        EngineError::BadParams { message, .. } => p.bad(format!("font {}: {message}", index + 1)),
+        other => other,
     }
-    Ok(Some(items))
-}
-
-/// Marks the glyphs one selector item names: `*`, a glyph id (`gid12`), a code point (`U+0041`)
-/// or a glyph name.
-fn select(item: &str, places: &HashMap<&str, usize>, mapped: &HashMap<u32, usize>, set: &mut [bool]) -> std::result::Result<(), String> {
-    if item == "*" {
-        set.iter_mut().for_each(|s| *s = true);
-        return Ok(());
-    }
-    if let Some(at) = places.get(item) {
-        if let Some(s) = set.get_mut(*at) {
-            *s = true;
-        }
-        return Ok(());
-    }
-    if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
-        let cp = u32::from_str_radix(hex, 16).map_err(|_| format!("`{item}` is not a code point"))?;
-        let at = mapped.get(&cp).ok_or_else(|| format!("no glyph is mapped to {item}"))?;
-        if let Some(s) = set.get_mut(*at) {
-            *s = true;
-        }
-        return Ok(());
-    }
-    if let Some(g) = item.strip_prefix("gid").and_then(|t| t.parse::<usize>().ok()) {
-        let count = set.len();
-        let s = set.get_mut(g).ok_or_else(|| format!("glyph {g} does not exist: the font has {count} glyphs"))?;
-        *s = true;
-        return Ok(());
-    }
-    Err(format!("no glyph is named `{item}`"))
 }
 
 #[cfg(test)]

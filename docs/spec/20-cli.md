@@ -227,7 +227,10 @@ a document. `docs/cli-options.md` › Shared behaviours lists what each subcomma
 
 - **Collections** (`cli.global.faceSelection`): `--face N`, `--face PostScriptName`, `--face all`.
 - **Glyph lists** (`cli.global.glyphSelector`): names, `gid` numbers, `/CID`, `U+XXXX`, ranges with
-  `..` (or `-` between two numbers), `re:` patterns, `*`; file variants read the same items.
+  `..` (or `-` between two numbers, CIDs or code points), `re:` patterns, `*`; file variants read the same
+  items, with `#` comments. One reader serves every command (`crates/engine/src/cmd/glyph_selector.rs`). A
+  glyph's name as written wins over any other reading. An item the font has no glyph for is refused, or
+  warned about and left out where the reference tool does that (`autohint`, `stems`, `check`).
 - **Locations** (`cli.global.locationSyntax`): `wght=600 wdth=85`; ranges `wght=400:700`; `opsz=drop`.
 - **Table tags** (`cli.global.tableTags`): padded to four characters; file-name-safe form for extraction.
 - **Lists** (`cli.global.listValues`): `--opt=a,b`; `--opt=+c,-a` edits the default; `*`; empty.

@@ -128,7 +128,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("ufo-structure", "package|zip", "", "UFO output: a folder (default) or a zipped UFOZ"),
     OptSpec::value("skip-export-key", "public|glyphs", "", "UFO output: where non-exporting glyphs are listed (a compiled font has none)"),
     OptSpec::value("timestamp", "keep|now|SECONDS", "", "head.modified: keep it, the current time, or seconds since 1970"),
-    OptSpec::value("glyphs", "SELECTOR", "", "keep only these glyphs and .notdef: names, glyph ids, ranges (3-9), U+0041"),
+    OptSpec::value("glyphs", "SELECTOR", "", "keep only these glyphs and .notdef: names, glyph ids, /CID, U+XXXX, ranges (A..Z, 3-9), re:PATTERN, *"),
     OptSpec::value("exclude-glyphs", "SELECTOR", "", "leave these glyphs out"),
     OptSpec::list("fd-select", "N,...", "", "keep only the glyphs of these Font DICTs (CID-keyed CFF or CFF2, numbered from 0)"),
     OptSpec::list("exclude-fd", "N,...", "", "leave out the glyphs of these Font DICTs"),
