@@ -66,7 +66,7 @@
 //! Formats`, `DisableAllAutomaticBehaviour` (M2.10).
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -105,6 +105,9 @@ const MAX_DECOMPOSED_ELEMENTS: usize = 20_000_000;
 /// variable export reach; each takes a pass over the font. Layers past it are exported unfiltered,
 /// with a warning.
 const MAX_SPECIAL_LAYER_PASSES: usize = 64;
+
+/// Most glyphs a warning names.
+const MAX_NAMED_GLYPHS: usize = 20;
 
 /// Where two design locations count as the same (as the model's resolution).
 const SAME_LOCATION: f64 = 1e-9;
@@ -204,7 +207,9 @@ pub fn filtered_master(font: &Font, master: &str, warnings: &mut Vec<String>) ->
 /// changes every source of a glyph alike. Every PreFilter runs before any Filter, and between the
 /// two the whole font is scaled to the setting's Scale to UPM, else the font's; before Filter,
 /// the components of the special layers are drawn as outlines, as the masters' are
-/// ([`decompose_special_layers`]). The compile refuses outlines the filters leave incompatible.
+/// ([`decompose_special_layers`]). A glyph whose sources Offset Curve leaves incompatible takes the
+/// outlines it gets with Keep Compatible instead (`filter.offsetCurve.keepCompatible`), with a
+/// warning. The compile refuses outlines the filters otherwise leave incompatible.
 /// `font` may already hold the strings of `extra` as Filter parameters of its own
 /// (`font.compile` adds them for its static fonts).
 pub(crate) fn prepare_variable<'f>(
@@ -252,34 +257,27 @@ pub(crate) fn prepare_variable<'f>(
     } else {
         font.masters.iter().map(|m| (m.id.clone(), special_layers(font, &m.id))).collect()
     };
-    if !pre.is_empty() {
-        for (master, layers) in &specials {
-            crate::work::check()?;
-            out = Cow::Owned(run_filters(out.into_owned(), master, &pre, &mut notes)?);
-            out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &pre, None, &mut notes)?);
-        }
-    }
-    if let Some(upm) = upm.filter(|u| *u != out.units_per_em) {
-        crate::work::check()?;
-        let label = instance.map(|inst| inst.name.as_str()).filter(|name| !name.is_empty()).unwrap_or("the variable font");
-        out = Cow::Owned(scaled(&out, upm, label, &mut notes)?);
-    }
-    if !post.is_empty() {
-        let disabled =
-            [own, Some(&font.info.params)].into_iter().flatten().find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag)).unwrap_or(false);
-        // Every source at once: a special layer's components draw the special layers of their bases too.
-        let mut placed = out.into_owned();
-        bake_origin_where(&mut placed, |l| l.is_master_layer() || is_special(l));
-        out = Cow::Owned(placed);
-        let drawn = decompose_special_layers(&out, &specials, &mut notes);
-        for (master, _) in &specials {
-            crate::work::check()?;
-            let decomposed = decompose_master(&out, master, ctx.data, !disabled, &mut notes);
-            out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
-        }
-        for (master, layers) in &specials {
-            crate::work::check()?;
-            out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, &post, Some(&drawn), &mut notes)?);
+    let steps = VariableSteps {
+        specials: &specials,
+        upm,
+        label: instance.map(|inst| inst.name.as_str()).filter(|name| !name.is_empty()).unwrap_or("the variable font"),
+        propagates: ![own, Some(&font.info.params)]
+            .into_iter()
+            .flatten()
+            .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
+            .unwrap_or(false),
+        data: ctx.data,
+    };
+    let offsets = pre.iter().chain(&post).any(FilterStep::is_offset_curve);
+    let before = offsets.then(|| out.clone());
+    out = steps.run(out, &pre, &post, &mut notes)?;
+    if let Some(before) = before {
+        let broken = incompatible_glyph_names(&out, setting);
+        if !broken.is_empty() {
+            let (pre, post) = (keeping_compatible(pre), keeping_compatible(post));
+            // It reports what the first run has reported.
+            let again = steps.run(before, &pre, &post, &mut Vec::new())?;
+            out = Cow::Owned(take_compatible(out.into_owned(), &again, setting, broken, &mut notes));
         }
     }
     // Every master says the same of a filter that could not be used.
@@ -289,6 +287,89 @@ pub(crate) fn prepare_variable<'f>(
         }
     }
     Ok(out)
+}
+
+/// What the filter steps of a variable font need besides the font and the strings.
+struct VariableSteps<'a> {
+    specials: &'a [(String, SpecialLayers)],
+    upm: Option<u16>,
+    /// What the font is called in messages.
+    label: &'a str,
+    /// Composites keep the anchors they inherit.
+    propagates: bool,
+    data: &'a GlyphData,
+}
+
+impl VariableSteps<'_> {
+    /// `out` with `pre` run, then scaled, then `post` run, on every source.
+    fn run<'f>(&self, mut out: Cow<'f, Font>, pre: &[FilterStep], post: &[FilterStep], notes: &mut Vec<String>) -> Result<Cow<'f, Font>> {
+        let specials = self.specials;
+        if !pre.is_empty() {
+            for (master, layers) in specials {
+                crate::work::check()?;
+                out = Cow::Owned(run_filters(out.into_owned(), master, pre, notes)?);
+                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, pre, None, notes)?);
+            }
+        }
+        if let Some(upm) = self.upm.filter(|u| *u != out.units_per_em) {
+            crate::work::check()?;
+            out = Cow::Owned(scaled(&out, upm, self.label, notes)?);
+        }
+        if !post.is_empty() {
+            // Every source at once: a special layer's components draw the special layers of their bases too.
+            let mut placed = out.into_owned();
+            bake_origin_where(&mut placed, |l| l.is_master_layer() || is_special(l));
+            out = Cow::Owned(placed);
+            let drawn = decompose_special_layers(&out, specials, notes);
+            for (master, _) in specials {
+                crate::work::check()?;
+                let decomposed = decompose_master(&out, master, self.data, self.propagates, notes);
+                out = Cow::Owned(run_filters(decomposed, master, post, notes)?);
+            }
+            for (master, layers) in specials {
+                crate::work::check()?;
+                out = Cow::Owned(filter_special_layers(out.into_owned(), master, layers, post, Some(&drawn), notes)?);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// `steps` with Keep Compatible on for every Offset Curve.
+fn keeping_compatible(mut steps: Vec<FilterStep>) -> Vec<FilterStep> {
+    for step in &mut steps {
+        let offset = step.is_offset_curve();
+        if let FilterStep::BuiltIn { keep_compatible, .. } = step {
+            *keep_compatible = offset;
+        }
+    }
+    steps
+}
+
+/// The exported glyphs of the variable font of `setting` whose sources are not compatible. None
+/// for a font that cannot be checked, which the compile reports.
+fn incompatible_glyph_names(font: &Font, setting: Option<usize>) -> Vec<String> {
+    let list = glyphcraft_compile::var::incompatible_glyphs(font, setting).unwrap_or_default();
+    list.into_iter().map(|(name, _)| name).collect()
+}
+
+/// `font` with each of the `broken` glyphs that is compatible in `again` taken from there, and one
+/// warning naming them.
+fn take_compatible(mut font: Font, again: &Font, setting: Option<usize>, broken: Vec<String>, warnings: &mut Vec<String>) -> Font {
+    let still: HashSet<String> = incompatible_glyph_names(again, setting).into_iter().collect();
+    let mut taken = Vec::new();
+    for name in broken.into_iter().filter(|name| !still.contains(name)) {
+        let (Some(new), Ok(mut glyph)) = (again.glyph(&name), font.glyph_mut(&name)) else { continue };
+        *glyph = new.clone();
+        taken.push(name);
+    }
+    if !taken.is_empty() {
+        let list = taken.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+        let more = taken.len().saturating_sub(MAX_NAMED_GLYPHS);
+        let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+        warnings.push(format!("Offset Curve left the masters of {list}{rest} incompatible, so it ran with Keep Compatible on these glyphs"));
+    }
+    font
 }
 
 /// Whether a Filter or PreFilter value asks for something: an empty text does not.
@@ -501,10 +582,17 @@ fn with_autohint(mut font: Font, index: usize) -> Font {
 
 /// One Filter or PreFilter string to run.
 enum FilterStep {
-    /// A built-in filter, run through `filter.apply`.
-    BuiltIn { param: &'static str, text: String },
+    /// A built-in filter, run through `filter.apply`. `keep_compatible` runs an Offset Curve
+    /// with Keep Compatible on.
+    BuiltIn { param: &'static str, text: String, keep_compatible: bool },
     /// An installed filter module.
     Module(ModuleStep),
+}
+
+impl FilterStep {
+    fn is_offset_curve(&self) -> bool {
+        matches!(self, FilterStep::BuiltIn { text, .. } if crate::cmd::filter::is_offset_curve(text))
+    }
 }
 
 /// A filter module named by a filter string, with its parameters resolved.
@@ -526,7 +614,7 @@ fn usable(strings: Vec<(&'static str, String)>, warnings: &mut Vec<String>) -> R
     for (param, text) in strings {
         let builtin_error = match crate::cmd::filter::parse_filter_string(&text) {
             Ok(_) => {
-                out.push(FilterStep::BuiltIn { param, text });
+                out.push(FilterStep::BuiltIn { param, text, keep_compatible: false });
                 continue;
             }
             Err(e) => e,
@@ -596,10 +684,13 @@ fn run_filters(mut font: Font, master: &str, steps: &[FilterStep], warnings: &mu
     let layers = [master.to_string()];
     for step in steps {
         match step {
-            FilterStep::BuiltIn { param, text } => match crate::cmd::filter::run_filter_string(&mut s, text, &layers) {
-                Ok(result) => left_as_they_were(&result, param, text, warnings),
-                Err(e) => warnings.push(format!("the {param} parameter \"{text}\" was not used: {e}")),
-            },
+            FilterStep::BuiltIn { param, text, keep_compatible } => {
+                let run = if *keep_compatible { crate::cmd::filter::run_offset_compatible } else { crate::cmd::filter::run_filter_string };
+                match run(&mut s, text, &layers) {
+                    Ok(result) => left_as_they_were(&result, param, text, warnings),
+                    Err(e) => warnings.push(format!("the {param} parameter \"{text}\" was not used: {e}")),
+                }
+            }
             FilterStep::Module(m) => run_module(&mut s, master, m, warnings)?,
         }
     }
