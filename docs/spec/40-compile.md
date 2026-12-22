@@ -463,10 +463,10 @@ reference compilers.
 | post | S O V C | read-fonts | write-fonts | helper only for 2.0; 3.0 by setting fields |
 | glyf | S V | read-fonts | write-fonts | no instruction assembler; no cubic outlines |
 | loca | S V | read-fonts | write-fonts | none |
-| CFF  | O | read-fonts | none-yet | whole writer: DICTs, INDEXes, charsets, charstrings, specialiser, subroutiniser, CID structures |
+| CFF | O | read-fonts | own | no version 1 writer in the crate; `glyphcraft_cff` writes DICTs, INDEXes, charsets, charstrings, subroutines and CID structures |
 | CFF2 | C | read-fonts | own (M9.13, M12.25c, M12.25d, H.out.5) | hints only where every source's hints share one structure |
 | vhea, vmtx | s o v c | read-fonts | write-fonts | none |
-| VORG | o c | read-fonts | none-yet | generated code exists in the repository but is not compiled into the crate |
+| VORG | o c | read-fonts | own | generated code is not compiled into the crate |
 | GSUB | s o v c | read-fonts | write-fonts | none (contextual lookups assembled by fea-rs) |
 | GPOS | s o v c | read-fonts | write-fonts | none |
 | GDEF | s o v c | read-fonts | write-fonts | none |
@@ -484,11 +484,11 @@ reference compilers.
 | fpgm, prep | s v | own (raw bytes) | own | assembler and disassembler |
 | COLR | s o v c | read-fonts | write-fonts | none in the crate; v1 variable paints need our source model |
 | CPAL | s o v c | read-fonts | write-fonts | none |
-| sbix | s v | read-fonts | write-fonts | builder from placed images |
-| SVG  | s o | read-fonts | none-yet | document index writer, SVG generation |
-| CBDT (+CBLC) | s | read-fonts | none-yet | both writers |
+| sbix | s v | read-fonts | own | built from placed images |
+| SVG | s o | read-fonts | own | document index writer, SVG generation |
+| CBDT (+CBLC) | s | read-fonts | own | the crate writes neither |
 | EBDT (+EBLC, EBSC) | s | read-fonts | own | written from bitmap strikes by bitmap.exportStrikes; font.compile passes them through |
-| kern | s | read-fonts | none-yet | format 0 writer |
+| kern | s | read-fonts | own | format 0 writer (`compile/src/kern_table.rs`) |
 | meta | s o v c | read-fonts | write-fonts | none |
 | DSIG | s o v c | read-fonts | write-fonts | stub only; no signing |
 | hdmx | s | read-fonts | own | computed from interpreter runs (`deviceTables`) |
@@ -501,8 +501,8 @@ reference compilers.
 Containers: read-fonts reads collections (`CollectionRef`); nothing in fontations reads or writes
 WOFF or WOFF2, and `TTCHeader` writing panics as unsupported.
 
-Counts from the inventory: 50 table rows, of which 32 are written with write-fonts, 4 are trivial
-"own" byte arrays and 14 have no writer yet.
+Counts from the inventory: 50 table rows, of which 31 are written with write-fonts, 15 with our own
+writers and 4 (JSTF, morx, kerx, trak) are only passed through.
 
 ---
 
@@ -1293,8 +1293,8 @@ the binary only; compilation never changes the source.
 7. **CFF2 table order.** write-fonts and fontTools both pick the CFF physical order only when a
    `CFF ` table is present, so CFF2 fonts get the TrueType list. Harmless, but confirm that this is
    what fontmake-built CFF2 fonts look like before our oracle diff treats order as significant.
-8. **post 3.0 for release TrueType fonts.** fontc lists dropping glyph names as a to-do. Decide
-   whether release presets drop names and how production renaming interacts with it.
+8. **post 3.0 for release TrueType fonts.** fontc lists dropping glyph names as a to-do.
+   **Decided** (the owner, 2026-12-22): makeotf mode writes `post` 3.0 for release TrueType fonts.
 9. **Subroutiniser parity.** compreffor, cffsubr and makeotf's subroutiniser produce different
    byte streams for the same outlines. The oracle can only compare decoded outlines and total size,
    not bytes; define the size budget we accept (for example within a few percent of cffsubr).
@@ -1342,8 +1342,8 @@ the binary only; compilation never changes the source.
     Check newer write-fonts releases before writing our own.
 17. **STAT format 4.** write-fonts can write it and fontc does not emit it; decide whether our
     Font Info exposes multi-axis labels.
-    **For M9:** not written, as fontc; STAT comes from the derivation fontc and glyphsLib share
-    (`docs/plans/M9.md` § 3).
+    **Decided** (the owner, 2026-12-22): Font Info holds them, and they are read and written. The other
+    STAT records come from the derivation fontc and glyphsLib share (`docs/plans/M9.md` § 3).
 18. **GDEF class inference.** fontc infers base and ligature classes from anchors for Glyphs
     sources only. Our native sources carry Glyphs-style categories, so we need to state which rule
     applies to them and to UFO imports.

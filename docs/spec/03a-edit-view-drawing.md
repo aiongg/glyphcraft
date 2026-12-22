@@ -789,7 +789,7 @@ which reads value 2 as subtract, also the native path attribute `maskMode: inter
 attribute decides the mode whatever the version; a UFO keeps it in
 `com.glyphcraft.pathAttributes`.
 `filter.shapeOrder` takes the new order as a list of every shape index; hints that refer to a path
-by index are not renumbered.
+by index follow it (`crates/hinting/src/remap.rs`).
 The Shape Order dialog lists the layer's shapes with the bottom shape (shape 0) first; each row
 names the shape's index and kind (`2: Path (4 nodes)`, `3: Component A`). A row dragged onto
 another takes its place, the canvas previews the order, and OK is one undo step.
@@ -1050,12 +1050,13 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     with incompatible masters; whether alternate and intermediate layers are included for
     commands other than Correct Path Direction.
     **Answered for M3 (our decision, 2026-10-09):** nodes are matched by address. A layer whose
-    structure differs is skipped and listed in the result (`skipped: [{layer, reason}]`). Alternate
-    and intermediate layers are included only by Correct Path Direction, as the handbook says.
+    structure differs is skipped and listed in the result (`skipped: [{layer, reason}]`). Intermediate
+    and alternate layers that match take part (§ 11 › In all masters).
 12. **Super-smooth**: the construction used for star and raindrop nodes, the minimum straight
     length, and what points export emits.
     **Deferred** to the interaction-fidelity pass: without the construction, a guess would change
-    exported outlines. The super-smooth rows carry the reason in `notes`.
+    exported outlines. The super-smooth rows carry the reason in `notes`. The owner keeps it deferred
+    (2026-12-22).
 13. **Align Selection**: the tie-break when width equals height; how the transformation origin
     maps to the target coordinate; which point moves when handles of smooth nodes are involved.
     **Answered for M3 (our decision, 2026-10-09):** when width equals height, the selection aligns
@@ -1064,7 +1065,7 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
 14. **Open Corner**: the exact overlap geometry, the invisibility threshold, behaviour when stem
     values are missing.
     **Answered for M3 (our decision, 2026-10-09):** the overlap is half the master's first vertical
-    stem by half its first horizontal stem, or 20 units when the master has no stems. The
+    stem by half its first horizontal stem, or 4% of the em when the master has no stems (§ 13). The
     invisibility threshold stays open; overlap removal at export takes the small triangle away.
 15. **Reconnect Nodes** on four or more nodes: pairing rule when distances tie.
     **Answered for M3 (our decision, 2026-10-09):** ties go to the lower address first.
@@ -1114,7 +1115,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     would confirm or correct this.
 22. **Pen points**: units and zero direction of the angle; interpolation law behind the
     progression values; default progression.
-    **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`.
+    **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`. The
+    owner keeps them deferred (2026-12-22).
 23. **Mask**: interaction with components and with stroked paths; export behaviour.
     **Answered for M3 (our decision, 2026-10-09):** a mask subtracts from every shape below it,
     components included (decomposed for the operation); stroked shapes are expanded first; export

@@ -2717,7 +2717,7 @@ milestone = "M12"
 summary = "In an alignment-zone pair the first value is larger than the second (BlueValues, OtherBlues and the family variants). The fix sorts each pair."
 ref = "comparefamily single-face test 32"
 status = "docs"
-notes = "Message code: `unordered-pair`, one per pair. The fix waits for the Font Info commands (M7) and reports only until then."
+notes = "Message code: `unordered-pair`, one per pair. The fix is font.info.sortZones."
 
 [[check]]
 id = "check.hinting.blueZoneSeparation"
@@ -4688,7 +4688,7 @@ milestone = "M3"
 summary = "Outline fixes run in a fixed order: coincident points, flat curves and collinear lines first, then overlap removal, then tiny-contour removal, then collinear lines once more, because overlap removal can create new collinear nodes and slivers."
 ref = "AFDKO checkoutlinesufo (do_overlap_removal, do_cleanup)"
 status = "docs"
-notes = "The layer steps audit.fix builds run in the order of docs/spec/21-qa.md § 5 › Fix calls (steps 7 to 33): clear empty glyphs, the component steps (flatten, delete repeats, decompose, realign), close open paths, delete duplicate contours, erase open corners, Tidy up Paths, Remove Overlap, delete tiny contours, Tidy up Paths again (only after an overlap removal), Correct Path Direction, Add Extremes and inflections, convert the curve type, set smooth, align handles, harmonize, snap handles, snap to metric lines, start points, start points that differ between masters, Round Coordinates, then repeated anchors, default anchors, widths from keys and mark widths. Before each step the layer is checked again (glyph checks on the glyph); results of compiled instances are fixed on every master layer of their source glyph from the selection's findings, since a layer cannot be compiled on its own. The contour-order part of fixCompatibility is not built: its result does not carry the proposed order."
+notes = "The layer steps audit.fix builds run in the order of docs/spec/21-qa.md § 5 › Fix calls (steps 7 to 33): clear empty glyphs, the component steps (flatten, delete repeats, decompose, realign), close open paths, delete duplicate contours, erase open corners, Tidy up Paths, Remove Overlap, delete tiny contours, Tidy up Paths again (only after an overlap removal), Correct Path Direction, Add Extremes and inflections, convert the curve type, set smooth, align handles, harmonize, snap handles, snap to metric lines, start points, start points that differ between masters, Round Coordinates, then repeated anchors, default anchors, widths from keys and mark widths. Before each step the layer is checked again (glyph checks on the glyph); results of compiled instances are fixed on every master layer of their source glyph from the selection's findings, since a layer cannot be compiled on its own. fixCompatibility reorders shapes by the order its contour-order result carries, before it reverses paths and moves start nodes."
 guesses = ["The findings of binary checks are not computed again between layer steps; their calls (widths, anchors, emptying a glyph) do not depend on point addresses. Comparing with a run that recompiles before each step would settle whether it matters."]
 
 [[behavior]]

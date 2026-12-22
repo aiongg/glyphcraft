@@ -122,22 +122,22 @@ directory.
 |---|---|
 | Waves 1 to 13 | M14.3 (built), M8.25, M2.10, M13.40, M12.81, M12.71, M13.79, M3.30, M13.20b, M10.33, M10.21c, X.suite3, M6.22 |
 | Tail (to 51.3%) | M12.72, M3.25, M14.9, M13.67, M13.82, M12.82, M1.10, M12.83, M3.31, M9.31, M1.12, M8.34, M3.32, M5.23, M9.38, M9.39, M14.10, M9.28, M9.33, M9.37, M9.35, M3.34, M3.35, M2.9, M2.11, M5.21, M13.21c, M6.23 (then the writer M6.24), M10.38, M10.39, M8.33 |
-| Waiting | M14.7, M14.8 (upstream); M3.27, M3.38 (decisions); then the writer M13.75 |
+| Deferred | M3.27, M3.38 |
 | Closes | M6.19, M7.20, M8.24, M9.26, M10.32, M11.20, M12.65, M13.61 |
 
 ## 6. Open decisions
 
-Each question is open. The packages named wait on it; nothing else does.
+The packages named wait on a question only where its answer says so.
 
-| # | Question | Options | Waiting |
+| # | Question | Answer | Packages |
 |---|---|---|---|
-| 1 | Reopen the deferred drawing features: super-smooth nodes, the Select All Layers tool, pen points, master stroke colour (M3 plan § 7) | keep them deferred; build them on recorded guesses; build each one a public video shows | M3.27, M3.28, M3.38, part of M14.6 |
-| 2 | Auto-spacing target if no model reaches a 10% median error on Inter | accept the best model; switch to an absolute target (median within 2% of the em) | the close-out of M13.20b |
-| 3 | Targets for M13.21c | a Rand index of at least 0.6 for Build Groups and a median of at most 20 units for auto-kerning; other targets | M13.21c's verdict (the package can run first) |
-| 4 | Move the Glyph Data Editor rows from M14 to M4 | move; keep in M14 | M4.22, M4.23 |
-| 5 | An in-app Emoji & Symbols picker | the macOS system picker only; an in-app picker; both | M5.31 |
-| 7 | Amend decision 0005 for a `script` module kind, macro step results and a `format` module kind | approve each; refuse | M13.72, M13.73, M13.75, M13.77 |
-| 8 | Merge the upstream craft-keymap pull requests 164 and 186 | merge; wait | M14.7, M14.8 |
+| 1 | Reopen the deferred drawing features: super-smooth nodes, the Select All Layers tool, pen points, master stroke colour (M3 plan § 7) | Build Select All Layers with the master stroke colour; super-smooth nodes and pen points stay deferred (the owner, 2026-12-22) | M3.28 built; M3.27, M3.38 and part of M14.6 deferred |
+| 2 | Auto-spacing target if no model reaches a 10% median error on Inter | Accept the best model (the owner, 2026-12-22) | M13.20b |
+| 3 | Targets for M13.21c | A Rand index of at least 0.6 for Build Groups and a median of at most 20 units for auto-kerning (the owner, 2026-12-22) | M13.21c |
+| 4 | Move the Glyph Data Editor rows from M14 to M4 | The rows stay in M14 | M4.22 built; M4.23 is window work |
+| 5 | An in-app Emoji & Symbols picker: the macOS system picker only, an in-app picker, or both | Open | M5.31 |
+| 7 | Amend decision 0005 for a `script` module kind, macro step results and a `format` module kind | Approved (the owner, 2026-12-22) | M13.72, M13.73, M13.75, M13.77 |
+| 8 | Merge the upstream craft-keymap pull requests 164 and 186 | Not needed: M14.22 and M14.23 build on craft-keymap as pinned | M14.7, M14.8 replaced |
 
 Settled by standing rules, so no package waits on them:
 

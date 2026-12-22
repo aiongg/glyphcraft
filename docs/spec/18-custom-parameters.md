@@ -745,7 +745,8 @@ Value types the appendix does not give
   reader (numbers, bit numbers, code page numbers or `bit N`). The others stay open for their
   milestones.
 - `Master Color`, `Master Stroke Color`, `Master Background Color` and their Dark variants: typed
-  "string"; the colour notation is not given. **Open for M11 and M14.**
+  "string"; the colour notation is not given. **Decided:** `R,G,B` or `R,G,B,A` from 0
+  to 255, a list of numbers, or `#RRGGBB(AA)`.
 - `Default Layer Width` is typed integer but accepts `script: value`; `Point To Unit Ratio` is typed
   float but described as an integer; `SBIX to SVG` is typed integer but described as a switch.
   **Answered for Point To Unit Ratio:** any finite number above 0 is accepted (catalogue kind
@@ -755,8 +756,10 @@ Value types the appendix does not give
 
 Apparent duplicates and conflicting descriptions
 - `Optimize Variable Deltas` and `Variable Font Optimize Deltas` have identical descriptions.
-  Aliases, or old and new name? Which one does the reference write? **Open for M9.**
-- `Variable Font Origin` and `Variation Font Origin`: same question. **Open for M9.**
+  Aliases, or old and new name? Which one does the reference write? **Decided:** both are read as one
+  switch (guess on the row).
+- `Variable Font Origin` and `Variation Font Origin`: same question. **Decided:** the second is read as
+  an older name of the first (guess on the row).
 - `Variable Font Style Name` and `variableStyleName` carry the description of
   `Variable Font Family Name` (they say "family name"). Presumably style names; how do they relate
   to `Variable SubfamilyName` and `variableStyleNames`, and which name IDs does each set? **Open
@@ -798,7 +801,7 @@ Behaviour left unclear
   winDescent (as a distance below the baseline), departing from the handbook's words. **Settled
   by M5.**
 - `superscriptYOffset`: "positive goes below the baseline" looks copied from the subscript entry.
-  **Open for M2's row.**
+  **Decided:** the value is written as given.
 - `Name Table Entry`: default language printed as 0x0049; the Windows English id is 0x0409. The
   range "0 to 65536" presumably means 0 to 65535. **Answered:** read as 0x0409 and 0–65535, as M2's
   reader does.
@@ -827,11 +830,13 @@ Behaviour left unclear
   missing. **Guess** on the rows: relative to the host's folder unless absolute; a missing file
   is a warning. Check 50.
 - `Family Alignment Zones`: which table entry it writes (presumably the CFF family blues) is not
-  stated; `TTFFamilyZonesThreshold` uses a font-level `TTFZones` instead. **Open for M10.**
-- `Get Hints From Master`: value is a master name or id? **Open for M10.**
+  stated; `TTFFamilyZonesThreshold` uses a font-level `TTFZones` instead. **Decided:** CFF `FamilyBlues` and
+  `FamilyOtherBlues`.
+- `Get Hints From Master`: value is a master name or id? **Decided:** either.
 - `Disable Masters`, `Variable Font Origin`, `Link Metrics With Master`: masters referenced by name;
   behaviour with duplicate names. **Open for M9; Link Metrics With Master settled by M5.**
-- `Keep UI-Font Bounding Box`: stated as Oriya only; confirm. **Open for M8.**
+- `Keep UI-Font Bounding Box`: stated as Oriya only; confirm. The generated `cjct` never stacks
+  conjuncts, so the parameter changes nothing (guess on the row).
 - `ROS`: whether glyph naming or CID assignment requirements apply for the non-Identity
   collections. **Open for M12**, where the row moved.
 - `Export Mac Name Table Entries` and `Compatible name Table`: interaction. **Decided:** Compatible

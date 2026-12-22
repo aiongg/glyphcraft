@@ -152,7 +152,7 @@ read = "read-fonts"
 write = "own"
 area = "compile"
 milestone = "M2"
-summary = "Cubic outlines as Type 2 charstrings plus Name, Top DICT, String, Global Subr, Charset, CharStrings, Private DICT and Local Subr structures, and FDArray/FDSelect for CID-keyed fonts. read-fonts parses all of it and evaluates charstrings. write-fonts 0.54.0 cannot write it: generated/generated_cff.rs has header, INDEX, FDSelect and charset structs but is not included by any module, and there is no DICT encoder, charstring encoder, specialiser or subroutiniser. fontc has no CFF output at all. Our own writer is crates/cff (M2.3a): name-keyed, unhinted, unsubroutinised. The compiler writes it for Flavour::Cff (M2.3b): over the corpus, 320 of 331 tables decode to fontmake's outlines within half a unit (the rest are source-reading differences) and 195 are byte-identical to fontmake's at --optimize-cff 1."
+summary = "Cubic outlines as Type 2 charstrings plus Name, Top DICT, String, Global Subr, Charset, CharStrings, Private DICT and Local Subr structures, and FDArray/FDSelect for CID-keyed fonts. read-fonts parses all of it and evaluates charstrings. write-fonts 0.54.0 cannot write it: generated/generated_cff.rs has header, INDEX, FDSelect and charset structs but is not included by any module, and there is no DICT encoder, charstring encoder, specialiser or subroutiniser. fontc has no CFF output at all. Our own writer is crates/cff (M2.3a): name-keyed or CID-keyed, with the source's hints; subroutines are added when the compile asks for them. The compiler writes it for Flavour::Cff (M2.3b): over the corpus, 320 of 331 tables decode to fontmake's outlines within half a unit (the rest are source-reading differences) and 195 are byte-identical to fontmake's at --optimize-cff 1."
 ref = "read-fonts src/ps/cff/, src/ps/cs.rs; write-fonts src/ps/cff.rs, generated/generated_cff.rs; fontc fontbe/src/font.rs; fontmake USAGE.md; AFDKO docs/MakeOTFUserGuide.md; oracle runs against fontmake 3.12.1 (M2.3b)"
 status = "observed"
 
@@ -194,7 +194,7 @@ milestone = "M8"
 summary = "Substitution lookups compiled from feature code, plus single-substitution lookups and a FeatureVariations table generated from designspace rules or Glyphs bracket layers. write-fonts has typed tables for every lookup type, contextual formats 1 to 3, extension lookups and FeatureVariations with condition formats 1 to 5, and builders for single, multiple, alternate and ligature substitution; contextual and reverse-chain lookups are assembled by fea-rs."
 ref = "write-fonts src/tables/gsub.rs, gsub/builders.rs, generated/generated_layout.rs; fontc fea-rs/src/compile/, fontbe/src/features/feature_variations.rs"
 status = "docs"
-notes = "Static builds from M8.7 (`crates/compile/src/layout.rs`): compiled through fea-rs from the target's feature code; compared with fontc and fontmake lookup by lookup by the oracle harness. Feature variations are M9's."
+notes = "Static builds from M8.7 (`crates/compile/src/layout.rs`): compiled through fea-rs from the target's feature code; compared with fontc and fontmake lookup by lookup by the oracle harness. Variable builds add FeatureVariations (M9)."
 
 [[table]]
 tag = "GPOS"
@@ -206,7 +206,7 @@ milestone = "M8"
 summary = "Positioning lookups from feature code plus generated kern/dist, mark, mkmk, abvm, blwm and curs lookups. Values that vary across masters are written as VariationIndex references into the GDEF item variation store. write-fonts has builders for single, pair (glyph and class), cursive, mark-to-base, mark-to-ligature and mark-to-mark positioning, value records and anchors with device or variation deltas."
 ref = "write-fonts src/tables/gpos.rs, gpos/builders.rs, gpos/value_record.rs; fontc fontbe/src/features/kern.rs, marks.rs"
 status = "docs"
-notes = "Static builds from M8.7: the code's lookups with the generated kern, dist, mark, mkmk, abvm, blwm and curs lookups merged by fea-rs; compared with fontc and fontmake lookup by lookup. Variation deltas are M9's."
+notes = "Static builds from M8.7: the code's lookups with the generated kern, dist, mark, mkmk, abvm, blwm and curs lookups merged by fea-rs; compared with fontc and fontmake lookup by lookup. Variable builds write variation deltas (M9)."
 
 [[table]]
 tag = "GDEF"
@@ -331,10 +331,7 @@ milestone = "M9"
 summary = "Variable cubic outlines: charstrings with blend operators, a variation store, FDArray/Private DICTs with blended hint values, no glyph names, no widths and no encoding. read-fonts parses it and evaluates blends. write-fonts 0.54.0 exposes only a Cff2Header struct (raw Top DICT bytes and raw trailing bytes) and Index::from_items; DICT encoding, charstring encoding with blend, the variation store placement and subroutinisation are missing. fontc does not produce it; fontmake does with -o variable-cff2 and AFDKO with buildmasterotfs plus buildcff2vf."
 ref = "write-fonts src/ps/cff/v2.rs, generated/generated_cff2.rs; read-fonts src/ps/cff/v2.rs, blend.rs; fontmake README.md; AFDKO docs/CFF2_Support.md; fontTools varLib/cff.py, cffLib (MIT)"
 status = "docs"
-notes = "Written by `glyphcraft_cff::cff2` (M9.13): header, Top DICT (FontMatrix when the em is not 1000, CharStrings, FDSelect, FDArray, vstore), an empty global subroutine INDEX, one Font DICT per Private DICT with an FDSelect (format 0 or 3, the smaller, format 3 on a tie) when there are several (H.out.5: one per sub-font of a CID-keyed source), a Private DICT whose blue zones, stems, BlueScale, BlueShift and BlueFuzz are blended where the masters differ, and an item variation store with one region list per set of sources. Charstrings use one generic operator per segment (no specialisation, no subroutines, no hints); consecutive varying operands share one blend while the 513-operand stack has room, and a run is split where it has not. Relative coordinates and deltas are rounded with fontTools' tolerance of 0.01, so fractional deltas stay fractional as fontmake writes them. The variable font is larger than fontmake's, which subroutinises and specialises."
-guesses = [
-  "Charstrings are not specialised or subroutinised; byte size against fontmake's output would show whether that is worth doing.",
-]
+notes = "Written by `glyphcraft_cff::cff2` (M9.13): header, Top DICT (FontMatrix when the em is not 1000, CharStrings, FDSelect, FDArray, vstore), an empty global subroutine INDEX, one Font DICT per Private DICT with an FDSelect (format 0 or 3, the smaller, format 3 on a tie) when there are several (H.out.5: one per sub-font of a CID-keyed source), a Private DICT whose blue zones, stems, BlueScale, BlueShift and BlueFuzz are blended where the masters differ, and an item variation store with one region list per set of sources. Charstrings are specialised into the short operators and carry the masters' hints, blended; subroutines are added when the compile asks for them; consecutive varying operands share one blend while the 513-operand stack has room, and a run is split where it has not. Relative coordinates and deltas are rounded with fontTools' tolerance of 0.01, so fractional deltas stay fractional as fontmake writes them. The variable font is larger than fontmake's, which subroutinises and specialises."
 
 # ---------------------------------------------------------------------------------------------------
 # Tables: hinting (M10)
@@ -484,7 +481,7 @@ notes = "Written by crates/compile/src/extras.rs for a CFF font with vertical me
 tag = "kern"
 flavour = ["ttf"]
 read = "read-fonts"
-write = "none-yet"
+write = "own"
 area = "compile"
 milestone = "M12"
 summary = "Legacy pair kerning (format 0 subtables). read-fonts reads the OpenType and Apple variants; write-fonts cannot write it and neither fontc nor fontmake's documented pipeline produces one. We would flatten GPOS pair kerning into a format 0 subtable on request for old software."
@@ -1871,7 +1868,7 @@ milestone = "M12"
 summary = "A source becomes CID-keyed when it declares a Registry-Ordering-Supplement and a glyph name to CID map, or when its export has the ROS custom parameter (export.cidMapping gives the CIDs); optional font dictionaries (hint values per glyph group) are selected by groups named FDArraySelect.<index>[.<label>]. Glyphs are written in CID order whatever the editing order. The CFF table is CID-keyed: ROS first in the Top DICT, CIDCount the highest CID plus one, the CID font name in the Name INDEX, a charset of CIDs, an FDSelect and one Font DICT per sub-font with its FontName and its own Private DICT (hint values as the sub-font gives them, defaultWidthX and nominalWidthX per sub-font); post is format 3. makeotf -cn can also convert a name-keyed CFF to CID-keyed with the Adobe-Identity-0 ordering as an experimental post step."
 ref = "AFDKO docs/CIDKeyedUFOGuide.md; python/afdko/makeotf.py (-cn); makeotf 5.0.1 and tx run on a synthetic CID-keyed UFO (M12.41)"
 status = "observed"
-notes = "Built by crates/cff/src/cid.rs and crates/compile/src/cid.rs (M12.41). Observed with makeotf 5.0.1: the Top DICT, FDArray, FDSelect (format 0 when smaller), Private values per sub-font, CIDCount, the glyph order and post 3.0. makeotf keeps fractional charstring coordinates where GlyphCraft rounds them, as every GlyphCraft CFF does (compile.cffRoundTolerance), (a project compile keeps two decimals, as makeotf 5.0.1 keeps 450.257 as 450.26 in a CID-keyed font; P12.compile.12), writes CIDFontVersion, and chooses its own widths per sub-font. The subroutiniser gives each sub-font its own local subroutines. -cn is not built."
+notes = "Built by crates/cff/src/cid.rs and crates/compile/src/cid.rs (M12.41). Observed with makeotf 5.0.1: the Top DICT, FDArray, FDSelect (format 0 when smaller), Private values per sub-font, CIDCount, the glyph order and post 3.0. makeotf keeps fractional charstring coordinates where GlyphCraft rounds them, as every GlyphCraft CFF does (compile.cffRoundTolerance), (a project compile keeps two decimals, as makeotf 5.0.1 keeps 450.257 as 450.26 in a CID-keyed font; P12.compile.12), writes CIDFontVersion, and chooses its own widths per sub-font. The subroutiniser gives each sub-font its own local subroutines. makeotf's -cn is `compile --cid-keyed`."
 guesses = [
   "A sub-font with a PrivateDict takes only the values it gives, CFF defaults for the rest, and one without a PrivateDict takes the font's hinting values; a makeotf build of a UFO with a sub-font that lacks a PrivateDict, or one that sets only BlueValues, would settle it.",
   "A glyph in no FDArraySelect group is written with sub-font 0, with a warning; a makeotf build of a UFO with such a glyph would settle it.",
