@@ -7,6 +7,7 @@ mod audit;
 mod brands;
 mod cli_options;
 mod codecs;
+mod commands_doc;
 mod corpus;
 mod glyphdata;
 mod glyphdata_check;
@@ -54,6 +55,10 @@ commands:
                   count the reference options mapped in docs/spec/20-cli.md that the command line accepts
                   (from `glyphcraft-cli commands --cli --json`, or FILE holding its output) and write
                   docs/cli-options.md; reports only, fails nothing
+  commands-doc [--check]
+                  write docs/commands.md, the reference of every engine command: menu, shortcut, parameter
+                  table and result keys from the params doc (--check: fail if the file is out of date;
+                  not part of ci)
   assets          check that every asset has a row in ASSETS.md and that no font binary is in the repository
   brands          check that user-visible text names no other vendor's products
   layers          enforce the crate dependency layering (docs/architecture.md)
@@ -108,6 +113,7 @@ fn main() -> ExitCode {
         Some("observe") => observe::run(&root(), rest.contains(&"--check")),
         Some("paramcatalog") => paramcatalog::run(&root(), rest.contains(&"--check")),
         Some("cli-options") => cli_options::run(&root(), &rest),
+        Some("commands-doc") => commands_doc::run(&root(), rest.contains(&"--check")),
         Some("assets") => assets::run(&root()),
         Some("brands") => brands::run(&root()),
         Some("layers") => cmd_layers(),
