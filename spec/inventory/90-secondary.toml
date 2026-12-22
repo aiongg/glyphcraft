@@ -45,10 +45,10 @@ label = "Describe Display Aids"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [names], combScale?: number, beamY?: number} → {glyph, layer, master, side, width, aids: [...]}"
+params = "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [names], combScale?: number, beamY?: number, nudgeRoles?: {points: [[shape, node]]}} → {glyph, layer, master, side, width, aids: [...]}"
 area = "drawing"
 milestone = "M13"
-summary = "Query returning the display aids the canvas draws in front of a layer's outline, as data: Tunni lines and points, handle tensions in percent, curve lengths, index numbers of contours, segments, nodes, components and anchors, the metrics beam with the sidebearings measured on it, and the curvature comb with its steps at smooth joins. Each aid is asked for by name; positions are in font units. Our own command: the canvas overlay calls the same function."
+summary = "Query returning the display aids the canvas draws in front of a layer's outline, as data: Tunni lines and points, handle tensions in percent, curve lengths, index numbers of contours, segments, nodes, components and anchors, the metrics beam with the sidebearings measured on it, and the curvature comb with its steps at smooth joins. Each aid is asked for by name; `nudgeRoles` adds the status of each on-curve node (moved, x-servant, y-servant, both or static, with declared servants marked) when the given points move. Positions are in font units. Our own command: the canvas overlay calls the same function."
 ref = "Glyphs tutorial › Harmonization (curvature comb); Edit View options"
 status = "inferred"
 own = true
@@ -240,7 +240,7 @@ summary = "Switches the node-dragging mode in which the unselected neighbours of
 ref = "FontLab 8 What's new › Edit & refine › Contour tool"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: an engine command that flips the user setting editing.powerNudge, which the Select tool reads when a move starts; the setting lasts across sessions, as FontLab's toggle does. Holding C for temporary use and the per-node status display are not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: an engine command that flips the user setting editing.powerNudge, which the Select tool reads when a move starts; the setting lasts across sessions, as FontLab's toggle does. `layer.displayAids` with `nudgeRoles` reports the status of each on-curve node; holding C for temporary use is not built. Documented, not yet observed in the reference app."
 guesses = [
   "From each moved node the walk goes both ways along the contour over unselected smooth nodes that are not extremes (a handle horizontal or vertical) and stops at the first corner node, extreme or locked node, which stays fixed; FontLab does not document how it sorts fixed from servant points, and moving one node of a contour with intermediate smooth nodes in FontLab would settle it.",
   "A servant moves by the drag times its position between the fixed node and the moved node on each axis (by length along the contour where the two share that coordinate), its handles with it; between two moved nodes, or towards an open end, servants move by the whole drag; FontLab says only that servants move proportionally.",
@@ -263,7 +263,7 @@ summary = "Declares the selected nodes as servants on the x or y axis so they al
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Servant declarations; Clear Genius & Servant)"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: the link is stored in the node's user data (com.glyphcraft.servant), so .glyphs and UFO keep it. A declared servant follows moves of its neighbours in the Select tool with Power Nudge on or off, as FontLab documents, and is placed by the same walk and proportions as Power Nudge's servants. The per-node status display is not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: the link is stored in the node's user data (com.glyphcraft.servant), so .glyphs and UFO keep it. A declared servant follows moves of its neighbours in the Select tool with Power Nudge on or off, as FontLab documents, and is placed by the same walk and proportions as Power Nudge's servants. `layer.displayAids` with `nudgeRoles` reports the status of each on-curve node and marks the declared ones. Documented, not yet observed in the reference app."
 guesses = [
   "axis both declares a servant on both axes; FontLab offers only X-Servant and Y-Servant, and turning both on for one node in FontLab would show whether that is possible.",
   "A declared servant follows only when it is reached from a moved node over other servants (or Power Nudge's smooth nodes), not from anywhere on the contour; FontLab does not say which edits count as neighbouring.",
@@ -277,7 +277,7 @@ summary = "A slide drag moves a node along its existing curve without changing t
 ref = "FontLab 8 What's new › Edit & refine › Contour tool (Slide); RoboFont reference › Editing Tool"
 status = "docs"
 origin = "fontlab"
-notes = "GlyphCraft: Shift+Alt-drag on a node in the Select tool, one interaction and one undo step. The segment slid into is cut at the new place exactly; at a smooth node between two curves the other segment and the slid-over piece become one curve, which is exact when the two came from cutting one curve; past an open end the end curve is extended. Headless, `path.slideNode` slides a node by a distance of arc length with the same cut and merge, for the arrow keys to call; the Slide toggle in the toolbox and its arrow-key binding belong to the window and are not built. Documented, not yet observed in the reference app."
+notes = "GlyphCraft: Shift+Alt-drag on a node in the Select tool, one interaction and one undo step. The segment slid into is cut at the new place exactly; at a smooth node between two curves the other segment and the slid-over piece become one curve, which is exact when the two came from cutting one curve; past an open end the end curve is extended. Headless, `path.slideNode` slides a node by a distance of arc length with the same cut and merge, and the headless tool session's `slide` option makes the arrow keys call it; the Slide toggle in the toolbox belongs to the window and is not built. Documented, not yet observed in the reference app."
 guesses = [
   "Only an open end slides past the end; FontLab also extends at a sharp node, which needs a curve where GlyphCraft has a corner, and sliding past a sharp node in FontLab would show what it adds.",
   "At a corner node, or next to a line, the other segment keeps its far handle and its near handle moves with the node, so that segment changes shape; FontLab says the shape is preserved without saying how in this case.",
@@ -302,6 +302,7 @@ origin = "fontlab"
 notes = "The arrow-key form of `nodes.slideAlongCurve`, built headless on the slide drag's moves (`glyphcraft_tools::drag_aids::slide_moves_at`). A slide stops just short of the next node; past an open end it extends at most the end segment's own length again. One undo step. Documented, not yet observed in the reference app."
 guesses = [
   "The step is a distance along the curve (arc length) in font units, positive toward the next node; the reference's notes say only that arrow keys slide the node.",
+  "Right and Up slide toward the next node, Left and Down back, whichever way the outline runs on screen; the reference's notes do not say which arrow goes which way.",
   "A slide does not continue past the next node into the following segment; it stops just short of it, as the drag does.",
   "Slid points keep their exact positions on the curve instead of landing on the grid, so the curve keeps its shape.",
 ]

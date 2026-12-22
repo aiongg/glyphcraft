@@ -40,6 +40,12 @@ pub const KEYMAP: &[KeyBinding] = &[
         command: "selection.move",
         note: "the font's increments: plain, Shift, Cmd; Alt moves only the selected points, Ctrl+Alt nudges",
     },
+    KeyBinding {
+        keys: "Left, Right, Up, Down",
+        when: "editView",
+        command: "path.slideNode",
+        note: "with sliding on and one on-curve node selected: Right and Up slide forward, Left and Down back, by the font's increments (plain, Shift, Cmd)",
+    },
     KeyBinding { keys: "Return", when: "editView", command: "path.toggleNodeType", note: "the selected on-curve nodes" },
     KeyBinding { keys: "Return", when: "editView", command: "anchor.editName", note: "with one anchor selected alone" },
     KeyBinding { keys: "Alt+Return", when: "editView", command: "path.toggleNodeTypeKeepingOutline", note: "the selected on-curve nodes" },
@@ -145,6 +151,12 @@ pub fn edit_view_key(cx: &Context<'_>, ev: &KeyEvent) -> Option<Action> {
             };
             if !step.is_finite() {
                 return None;
+            }
+            if cx.settings.slide && !m.alt && !m.ctrl {
+                let distance = if matches!(ev.key, Key::Right | Key::Up) { step } else { -step };
+                if let Some(invocation) = crate::drag_aids::slide_key(scene, sel, distance) {
+                    return Some(Action::Run { invocation });
+                }
             }
             let mode = if m.alt && m.ctrl {
                 MoveMode::Nudge
