@@ -6,7 +6,11 @@ use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_model::{Component, Font, Path, Shape};
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
-use write_fonts::tables::gpos::{Gpos, PositionLookupList};
+use write_fonts::tables::gdef::{CaretValue, Gdef, LigCaretList, LigGlyph};
+use write_fonts::tables::gpos::{
+    AnchorTable, BaseArray, BaseRecord, Gpos, MarkArray, MarkBasePosFormat1, MarkRecord, PairPos, PairSet, PairValueRecord, PositionLookup,
+    PositionLookupList, ValueRecord,
+};
 use write_fonts::tables::gsub::{Gsub, SubstitutionLookup, SubstitutionLookupList};
 use write_fonts::tables::layout::{
     Condition, CoverageFormat1, CoverageTable, Feature, FeatureList, FeatureRecord, LangSys, Lookup, LookupFlag, Script, ScriptList, ScriptRecord,
@@ -15,7 +19,8 @@ use write_fonts::tables::layout::{
 use write_fonts::types::GlyphId16;
 
 use super::*;
-use crate::instance::full::full_instance;
+use crate::instance::InstanceOptions;
+use crate::instance::full::{full_instance, full_instance_with};
 use crate::instance::glyf::{Glyph, Metrics, read_glyf, read_metrics, write_glyf};
 use crate::instance::static_tables::put_u16;
 use crate::merge::layout::single_subst;
@@ -545,11 +550,152 @@ fn masters_that_cannot_make_a_font_are_refused() {
         (vec![master("Light", f(), 0.5), master("Bold", f(), 1.0)], "default location"),
         (vec![light(), master("Bold", other_units, 1.0)], "units per em"),
         (vec![light(), master("Bold", variable, 1.0)], "variable font itself"),
-        (vec![light(), master("Bold", cff, 1.0)], "CFF masters"),
+        (vec![light(), master("Bold", cff, 1.0)], "mixes TrueType and CFF"),
     ] {
         let e = refused(&masters, &plan(&axes));
         assert!(e.contains(why), "{why}: {e}");
     }
     let e = refused(&[light(), master("Bold", f(), 1.0)], &MergePlan { exclude: &[*b"glyf"], ..plan(&axes) });
     assert!(e.contains("'glyf'"), "{e}");
+}
+
+/// A rectangle font whose `GPOS` kerns `A` against `pairs` and hangs `acutecomb`'s stand-in `C`
+/// on `B` at (`anchor`, 500), and whose `GDEF` has one caret in `B` at `caret`.
+fn with_layout(pairs: &[(&str, i16)], anchor: i16, caret: i16) -> SfntFont {
+    let mut f = font(&[("A", 200.0, 600.0)]);
+    let id = |f: &SfntFont, name: &str| GlyphId16::new(u16::try_from(gid(f, name)).unwrap());
+    let cover = |glyphs: Vec<GlyphId16>| CoverageTable::format_1(glyphs);
+    let set = PairSet::new(
+        pairs.iter().map(|(second, v)| PairValueRecord::new(id(&f, second), ValueRecord::new().with_x_advance(*v), ValueRecord::new())).collect(),
+    );
+    let pair = PairPos::format_1(cover(vec![id(&f, "A")]), vec![set]);
+    let marks = MarkArray::new(vec![MarkRecord::new(0, AnchorTable::format_1(10, 20))]);
+    let bases = BaseArray::new(vec![BaseRecord::new(vec![Some(AnchorTable::format_1(anchor, 500))])]);
+    let mark = MarkBasePosFormat1::new(cover(vec![id(&f, "C")]), cover(vec![id(&f, "B")]), marks, bases);
+    let lookups = vec![
+        PositionLookup::Pair(Lookup::new(LookupFlag::empty(), vec![pair])),
+        PositionLookup::MarkToBase(Lookup::new(LookupFlag::empty(), vec![mark])),
+    ];
+    let scripts = ScriptList::new(vec![ScriptRecord::new(OtTag::new(b"DFLT"), Script::new(Some(LangSys::new(vec![0])), vec![]))]);
+    let features = FeatureList::new(vec![FeatureRecord::new(OtTag::new(b"kern"), Feature::new(None, vec![0, 1]))]);
+    let gpos = Gpos::new(scripts, features, PositionLookupList::new(lookups));
+    f.insert(*b"GPOS", write_fonts::dump_table(&gpos).unwrap());
+    let mut gdef = Gdef::default();
+    gdef.lig_caret_list = Some(LigCaretList::new(cover(vec![id(&f, "B")]), vec![LigGlyph::new(vec![CaretValue::format_1(caret)])])).into();
+    f.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
+    f
+}
+
+/// The kerning of `A` against each second glyph, the base anchor's x and the caret of the static
+/// font at `wght`.
+fn layout_at(font: &SfntFont, wght: f64) -> (Vec<(usize, i16)>, i16, i16) {
+    let made = full_instance(font, &[(WGHT, wght)]).unwrap();
+    let gpos: Gpos = read_fonts::tables::gpos::Gpos::read(FontData::new(made.get(*b"GPOS").unwrap())).unwrap().to_owned_table();
+    let (mut kerns, mut anchor) = (Vec::new(), 0);
+    for lookup in &gpos.lookup_list.lookups {
+        match &**lookup {
+            PositionLookup::Pair(l) => {
+                for sub in &l.subtables {
+                    let PairPos::Format1(t) = &**sub else { panic!("not pairs of glyphs") };
+                    for r in t.pair_sets.iter().flat_map(|s| &s.pair_value_records) {
+                        kerns.push((usize::from(r.second_glyph.to_u16()), r.value_record1.x_advance.unwrap_or(0)));
+                    }
+                }
+            }
+            PositionLookup::MarkToBase(l) => {
+                let a = l.subtables[0].base_array.base_records[0].base_anchors[0].as_ref().unwrap();
+                anchor = match a {
+                    AnchorTable::Format1(a) => a.x_coordinate,
+                    AnchorTable::Format2(a) => a.x_coordinate,
+                    AnchorTable::Format3(a) => a.x_coordinate,
+                };
+            }
+            _ => panic!("another lookup"),
+        }
+    }
+    let gdef: Gdef = read_fonts::tables::gdef::Gdef::read(FontData::new(made.get(*b"GDEF").unwrap())).unwrap().to_owned_table();
+    let caret = match &*gdef.lig_caret_list.as_ref().unwrap().lig_glyphs[0].caret_values[0] {
+        CaretValue::Format1(c) => c.coordinate,
+        CaretValue::Format3(c) => c.coordinate,
+        CaretValue::Format2(_) => panic!("a point caret"),
+    };
+    (kerns, anchor, caret)
+}
+
+#[test]
+fn positioning_and_carets_that_differ_vary() {
+    // The pair of `A` and `C` is kerned in the bold master only.
+    let light = master("Light", with_layout(&[("B", -50)], 100, 250), 0.0);
+    let bold = master("Bold", with_layout(&[("B", -90), ("C", -40)], 300, 350), 1.0);
+    let (b, c) = (gid(&light.font, "B"), gid(&light.font, "C"));
+    let made = merged(&[light.clone(), bold.clone()]).font;
+    assert_eq!(layout_at(&made, 400.0), (vec![(b, -50), (c, 0)], 100, 250));
+    assert_eq!(layout_at(&made, 600.0), (vec![(b, -70), (c, -20)], 200, 300));
+    assert_eq!(layout_at(&made, 800.0), (vec![(b, -90), (c, -40)], 300, 350));
+
+    // The values that vary need the store in GDEF.
+    let e = refused(&[light.clone(), bold.clone()], &MergePlan { exclude: &[*b"GDEF"], ..plan(&wght()) });
+    assert!(e.contains("'GDEF'"), "{e}");
+    let without = merge_masters(&[light, bold], &MergePlan { exclude: &[*b"GPOS", *b"GDEF"], ..plan(&wght()) }).unwrap().font;
+    assert!(without.get(*b"GPOS").is_none() && without.get(*b"GDEF").is_none());
+}
+
+#[test]
+fn carets_that_differ_in_number_are_refused() {
+    let light = master("Light", with_layout(&[("B", -50)], 100, 250), 0.0);
+    let mut other = with_layout(&[("B", -50)], 100, 250);
+    let b = GlyphId16::new(u16::try_from(gid(&other, "B")).unwrap());
+    let mut gdef = Gdef::default();
+    let two = LigGlyph::new(vec![CaretValue::format_1(200), CaretValue::format_1(400)]);
+    gdef.lig_caret_list = Some(LigCaretList::new(CoverageTable::format_1(vec![b]), vec![two])).into();
+    other.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
+    let e = refused(&[light, master("Bold", other, 1.0)], &plan(&wght()));
+    assert!(e.contains("'GDEF'") && e.contains("`B`") && e.contains("`Bold`"), "{e}");
+}
+
+/// A compiled CFF font whose glyphs `boxes` are rectangles from 50 to `right`, `width` wide.
+fn cff_font(boxes: &[(&str, f64, f64)]) -> SfntFont {
+    let mut f = Font::new("Merge Sans");
+    for (name, right, width) in boxes {
+        let mut g = f.glyph_mut(name).unwrap();
+        g.layers[0].width = *width;
+        g.layers[0].shapes.push(Shape::Path(Path::rect(50.0, 0.0, *right, 700.0)));
+    }
+    let made = compile(&f, &f.default_target().unwrap(), Flavour::Cff, &Options::default()).unwrap();
+    crate::read(&made.bytes, 0).unwrap()
+}
+
+/// The operations of the glyph `id` in the `CFF ` table of `font`, and its advance.
+fn cff_glyph(font: &SfntFont, id: usize) -> (Vec<glyphcraft_decompile::type1::PsOp>, u16) {
+    let ps = glyphcraft_decompile::bare_cff::read_cff(font.get(*b"CFF ").unwrap(), &mut Vec::new()).unwrap();
+    (ps.glyphs[id].ops.clone(), metrics_of(font).advances[id])
+}
+
+#[test]
+fn cff_masters_become_a_cff2_font() {
+    let light = cff_font(&[("A", 250.0, 500.0)]);
+    let bold = cff_font(&[("A", 351.0, 641.0)]);
+    let made = merged(&[master("Light", light.clone(), 0.0), master("Bold", bold.clone(), 1.0)]).font;
+    assert!(made.get(*b"CFF2").is_some() && made.get(*b"CFF ").is_none());
+    assert!(made.get(*b"gvar").is_none() && made.get(*b"HVAR").is_some());
+    let a = gid(&light, "A");
+    let at = |wght: f64| {
+        let options = InstanceOptions { downgrade_cff2: true, ..InstanceOptions::default() };
+        let instance = full_instance_with(&made, &[(WGHT, wght)], &options).unwrap();
+        cff_glyph(&instance, a)
+    };
+    // The names CFF2 does not store are in `post`.
+    assert_eq!(gid(&made, "A"), a);
+    for (master, wght) in [(&light, 400.0), (&bold, 800.0)] {
+        assert_eq!(at(wght), cff_glyph(master, a), "at {wght}");
+    }
+    assert_eq!(at(500.0).1, 535, "a quarter of the way between the advances");
+    assert_ne!(at(500.0).0, at(400.0).0);
+
+    let mut two = cff_font(&[("A", 351.0, 641.0), ("B", 300.0, 600.0)]);
+    let e = refused(&[master("Light", light.clone(), 0.0), master("Bold", two.clone(), 1.0)], &plan(&wght()));
+    assert!(e.contains("`B`"), "an outline the default master does not have: {e}");
+    two.remove(*b"CFF ");
+    let e = refused(&[master("Light", light, 0.0), master("Bold", two, 1.0)], &plan(&wght()));
+    assert!(e.contains("'CFF '"), "{e}");
 }

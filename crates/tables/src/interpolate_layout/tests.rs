@@ -136,7 +136,7 @@ fn incompatible_masters_are_refused_as_fonttools_refuses_them() {
 #[test]
 fn the_classifier_refines_and_orders_classes_as_fonttools_does() {
     let names: Vec<String> = ["a", "b", "c", "d", "e"].iter().map(|s| s.to_string()).collect();
-    let ctx = Ctx { scalars: vec![1.0], remap: vec![None], names, base: 0 };
+    let ctx = Ctx { scalars: vec![1.0], remap: vec![None], names, base: 0, variable: None };
     // Master classes {a,b,c} {d} and {a,b} {c,d,e}: the refinement is {a,b} {c} {d} {e},
     // largest first, then by sorted names.
     let classes = pair::classify_for_test(&ctx, &[&[0, 1, 2], &[3], &[0, 1], &[2, 3, 4]]);
@@ -145,7 +145,7 @@ fn the_classifier_refines_and_orders_classes_as_fonttools_does() {
 
 #[test]
 fn values_round_half_up_after_weighting() {
-    let ctx = Ctx { scalars: vec![0.5, 0.5], remap: vec![None, None], names: Vec::new(), base: 0 };
+    let ctx = Ctx { scalars: vec![0.5, 0.5], remap: vec![None, None], names: Vec::new(), base: 0, variable: None };
     assert_eq!(ctx.value([-3, 0]).unwrap(), -1);
     assert_eq!(ctx.value([3, 0]).unwrap(), 2);
     assert!(ctx.value([32767, 32767 * 3]).is_err());
@@ -253,7 +253,7 @@ fn masters_share_one_size_budget() {
 }
 
 fn ctx(masters: usize) -> Ctx {
-    Ctx { scalars: vec![1.0 / masters as f64; masters], remap: vec![None; masters], names: Vec::new(), base: 0 }
+    Ctx { scalars: vec![1.0 / masters as f64; masters], remap: vec![None; masters], names: Vec::new(), base: 0, variable: None }
 }
 
 #[test]

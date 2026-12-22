@@ -278,12 +278,12 @@ chosen by the kind of source and by `--format`:
 | Source | Formats | Route |
 |---|---|---|
 | native project, `.glyphs`, designspace, UFO(s) | all | full compile: preprocess glyphs, build every table |
-| designspace + `--master-finder` | `variable` | merge already compiled TrueType masters into a variable font (fontTools `varLib` style; *Compiled masters* below) |
+| designspace + `--master-finder` | `variable`, `variable-cff2` | merge already compiled TrueType or CFF masters into a variable font (fontTools `varLib` style; *Compiled masters* below) |
 | bare CFF / OTF / Type 1 / TrueType | `otf`, `ttf` | keep the outlines, build cmap, name, OS/2, hhea, post, layout from feature code, menu-name file and GOADB (AFDKO `makeotf` / `addfeatures` style) |
 | bare CFF2 variable font | `variable-cff2` | as above, with variable feature code; `fvar`, `avar`, `HVAR` are carried over, `MVAR` merged when `--keep-mvar` |
 
 **Compiled masters.** `compile X.designspace --master-finder TEMPLATE` runs `font.mergeMasters`, a port of
-fontTools' `varLib.build` for TrueType masters (`crates/tables/src/merge_masters`). The designspace is read
+fontTools' `varLib.build` (`crates/tables/src/merge_masters`). The designspace is read
 without its UFOs. A source that names a font or TTX file is that master; otherwise TEMPLATE names the file from the
 source's file name, relative to the designspace's folder. A source that is a layer has the stem `{stem}-{layer}`,
 the name fontmake gives it.
@@ -295,14 +295,22 @@ the name fontmake gives it.
   sparse masters.
 - The default master's TrueType instructions are kept when `fpgm`, `prep`, the glyph programs and the number of
   control values agree; `cvar` then varies the control values. Otherwise all hinting is left out, with a warning.
+- CFF masters give a `CFF2` table in place of `CFF `, with blended outlines and Private DICT values (a sparse
+  master has no say in the Private DICT) and the glyph names in `post`. A glyph keeps its hints when every master
+  has the same stems and hint masks, and otherwise has none, with a warning. A vertical origin varies where the
+  default master has a `VORG` table. `--format variable` or `variable-cff2` refuses masters of the other kind.
+- `GPOS` values and anchors and `GDEF` ligature carets that differ between masters keep the default master's value
+  and get deltas in a variation store in `GDEF`. A kerning pair that a master lacks counts as what its lookup gives
+  the pair, else zero. The lookups, features, glyph classes, mark sets, caret counts and the set of anchors must
+  agree.
 - `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
   `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
 - `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
   `<designspace>-VF.ttf`.
 - Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
-  the default location, CFF masters, and `GDEF`, `GPOS`, `GSUB`, `BASE` or version 1 `COLR` tables that differ between
-  full masters. `--exclude-table GPOS` builds without a table that differs. Merging layout values and CFF masters is
-  open work.
+  the default location, TrueType mixed with CFF masters, CID-keyed CFF or `CFF2` masters, `seac` glyphs, `GPOS` or
+  `GDEF` tables that cannot be merged, and `GSUB`, `BASE` or version 1 `COLR` tables that differ between full
+  masters. `--exclude-table` builds without such a table.
 
 **Built (M2, M2.8).** `--format ttf|otf|variable|variable-cff2` (and `--variable`), `--container
 plain|woff|woff2`, `-o`/`--output-dir`, `--output-layout flat|by-format`, `--name-by
@@ -442,7 +450,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | buildcff2vf | `-k / --keep-glyph-names` | --post-format 2 |  |
 | buildcff2vf | `--omit-mac-names` | --no-mac-names |  |
 | buildcff2vf | `-c / --check-compat` | --check-compatibility=fix |  |
-| buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master layer that leaves glyphs out, and compiled CFF masters are not merged |  |
+| buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master (layer or compiled font) that leaves glyphs out |  |
 | buildcff2vf | `-v / --version` | -v / --version |  |
 | varLib | designspace | SOURCE with --format variable |  |
 | varLib | `-o / -d / --output-dir` | -o / --output-dir |  |
@@ -450,7 +458,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | varLib | `--disable-iup` | --no-optimize-gvar |  |
 | varLib | `--no-colr-layer-reuse` | --no-colr-layer-reuse |  |
 | varLib | `--drop-implied-oncurves` | --drop-implied-oncurves |  |
-| varLib | `--master-finder` | --master-finder | relative to the designspace's folder; TrueType masters |
+| varLib | `--master-finder` | --master-finder | relative to the designspace's folder |
 | varLib | `--variable-fonts` | --variable-fonts |  |
 | varLib | `-v / --verbose / -q / --quiet` | -v / -q |  |
 | fontmake | `-g / --glyphs-path, -u / --ufo-paths, -m / --mm-designspace, positional` | SOURCE (kind detected from content) |  |
