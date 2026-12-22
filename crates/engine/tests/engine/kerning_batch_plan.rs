@@ -119,6 +119,7 @@ fn a_batch_plan_takes_its_pairs_from_each_source_without_repeats() {
         |text: &str| pairs(&query(&mut s, "kerning.batchPlan", json!({"kind": "autoKern", "source": "typed", "glyphs": ["A"], "typed": text})));
     assert_eq!(typed("Round, T Round @o Work/Caps"), [pair("A", "o"), pair("A", "V"), pair("A", "T"), pair("A", "@o"), pair("A", "A")]);
     assert_eq!(typed("Two Words"), [pair("A", "T")]);
+    assert_eq!(typed("@o Round"), [pair("A", "@o"), pair("A", "o")], "a group first");
 
     // Every stored pair over the masters, once each.
     let plan = query(&mut s, "kerning.batchPlan", json!({"kind": "autoKern", "source": "all"}));

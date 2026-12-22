@@ -188,8 +188,8 @@ fn typed_sides(s: &mut Session, p: &Params, text: &str) -> Result<Vec<String>> {
     let mut names: Vec<&str> = Vec::new();
     if !is_side(&*s, text) {
         names.push(text);
-        names.extend(words.iter().copied().filter(|w| *w != text && w.len() <= MAX_NAME_LEN + 1 && !is_side(&*s, w)));
     }
+    names.extend(words.iter().copied().filter(|w| *w != text && w.len() <= MAX_NAME_LEN + 1 && !is_side(&*s, w)));
     let mut filters: HashMap<&str, Vec<String>> = HashMap::new();
     if !names.is_empty() {
         let found = super::font_view::filters_glyphs(s, &names)?;

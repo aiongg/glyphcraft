@@ -142,6 +142,31 @@ fn derived_glyph_commands_refuse_bad_parameters_and_change_nothing() {
     assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before);
 }
 
+#[test]
+fn a_composite_whose_base_cannot_be_made_is_skipped_and_a_disabled_feature_is_named() {
+    let mut s = fixture();
+    s.edit("accented", |f| {
+        f.add_glyph("Iacute", vec![0xCD], 300.0)?;
+        f.glyph_mut("Iacute")?.layers[0].shapes.push(Shape::Component(Component::new("I", 0.0, 0.0)));
+        f.glyph_mut("I")?.layers.clear();
+        std::sync::Arc::make_mut(&mut f.features).features.push(glyphcraft_model::Snippet {
+            name: "smcp".into(),
+            disabled: true,
+            ..Default::default()
+        });
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addSmallCaps", json!({"glyphs": ["H", "I", "Iacute"]}));
+    assert_eq!(out["glyphs"], json!(["h.sc"]), "{out}");
+    let skipped = out["skipped"].as_array().unwrap();
+    assert!(skipped.iter().any(|k| k["glyph"] == "Iacute" && k["reason"].as_str().unwrap().contains("i.sc")), "{out}");
+    assert!(s.font().unwrap().glyph("iacute.sc").is_none());
+    let smcp = out["features"].as_array().unwrap().iter().find(|f| f["tag"] == "smcp").unwrap();
+    assert_eq!((smcp["action"].as_str(), smcp["disabled"].as_bool()), (Some("appended"), Some(true)));
+    assert!(out["warnings"].to_string().contains("`smcp` is disabled"), "{out}");
+}
+
 /// `i.sc` and `dotlessi.sc` both come from `I`; an accented small capital is built on `I`'s own one.
 #[test]
 fn a_component_points_at_the_small_cap_of_its_own_base() {
