@@ -39,15 +39,15 @@ const DEFAULT_FEATURE_FILES: [&str; 2] = ["features", "features.fea"];
 /// for, as the reference looks for them.
 const LEVELS_UP: usize = 4;
 
-/// Whether the parameters ask for a project compile.
+/// Whether the parameters ask for a project compile. `projectDefaults: false`, its default, does not.
 pub(super) fn requested(p: &Params) -> bool {
-    KEYS.iter().any(|k| p.get(k).is_some_and(|v| !v.is_null()))
+    KEYS.iter().any(|k| p.get(k).is_some_and(|v| *v != serde_json::Value::Bool(false)))
 }
 
 /// The project the parameters describe, with notes about settings it does not use; `None` for
 /// an ordinary compile. `source` is the document's path.
 pub(super) fn read(p: &Params, source: Option<&Path>) -> Result<Option<(Project, Vec<String>)>> {
-    if !KEYS.iter().any(|k| p.get(k).is_some_and(|v| !v.is_null())) {
+    if !requested(p) {
         return Ok(None);
     }
     let defaults = p.bool_or("projectDefaults", false)?;
@@ -175,7 +175,7 @@ pub(super) fn output_path(p: &Params) -> Result<Option<PathBuf>> {
 }
 
 /// Applies `project` to `font` and sets the compile options it decides: the finishing steps,
-/// subroutinising unless `subroutinize` is given, and overlaps kept, as the reference never
+/// subroutinising unless `subroutinize` or `cff.optimize` has decided it, and overlaps kept, as the reference never
 /// removes them, unless `outlines.removeOverlaps` is given.
 pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut glyphcraft_compile::Options) -> Result<Prepared> {
     let prepared = project.prepare(font).map_err(|e| p.bad(e.to_string()))?;
@@ -197,7 +197,7 @@ pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut 
     }
     given.mac_script = given.mac_script.or(from_project.mac_script);
     given.mac_language = given.mac_language.or(from_project.mac_language);
-    if !p.get("subroutinize").is_some_and(|v| !v.is_null()) {
+    if options.subroutinize.is_none() {
         options.subroutinize = Some(prepared.subroutinize);
     }
     if !p.get("outlines").and_then(|o| o.get("removeOverlaps")).is_some_and(|v| !v.is_null()) {

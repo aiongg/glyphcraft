@@ -380,9 +380,9 @@ fontTools does.
 
 | Where | Options | How |
 |---|---|---|
-| Compile options | `cff.roundTolerance`, `cff.optimize`, `cff.maxSubrs`, `cff.optimizeWidths`, `outlines.autoUseMyMetrics`, `autohint`, `glyphData` | Passed to the static compile. The CFF options apply to a static `CFF ` table only; `CFF2` keeps its own rounding and the default subroutine cap |
+| Compile options | `cff.roundTolerance`, `cff.optimize`, `cff.maxSubrs`, `cff.optimizeWidths`, `outlines.autoUseMyMetrics`, `autohint`, `glyphData` | Passed to the static compile; `autohint`, `cff.warnUnhinted` and `uvsFile` also to a variable one. The other CFF options apply to a static `CFF ` table only; `CFF2` keeps its own rounding and the default subroutine cap |
 | A copy of the font | `glyphs`, `notdef: "replace"`, `productionNames`, `bumpVersion` | Glyphs outside the subset stop exporting, so the feature assembly drops them as it drops any non-exporting glyph; the subset keeps `.notdef` and every glyph a kept glyph's components use. `replace` removes the source's `.notdef`, so the compiler draws one. `productionNames` sets or clears the *Don't use Production Names* parameter |
-| The built bytes | `postFormat: 3`, `excludeTables`, `tables` | Each static font is rewritten after its build: `post` keeps its 32-byte header as version 3, the excluded tables are left out, and the tables named are also written as raw files. Not with a variable format or a collection |
+| The built bytes | `postFormat: 3`, `excludeTables`, `tables` | Each static or variable font is rewritten after its build: `post` keeps its 32-byte header as version 3, the excluded tables are left out, and the tables named are also written as raw files. Not with an interpolatable format or a collection |
 
 fontmake's `--cff-round-tolerance`, `--optimize-cff`, `--max-subrs` and `--optimize-widths` are
 the models. GlyphCraft keeps the source's `defaultWidthX` and `nominalWidthX` unless asked;
