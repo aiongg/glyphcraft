@@ -50,7 +50,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_geom::BezPath;
 use glyphcraft_model::param_names::{self, ParamKey};
 use glyphcraft_model::pinned::is_redirected;
-use glyphcraft_model::{Font, Layer, ResolvedGlyph, Shape, Target};
+use glyphcraft_model::{Font, ResolvedGlyph, Shape, Target};
 use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
 
@@ -932,21 +932,30 @@ impl Output {
         let (names, edited) = crate::export_params::exported_set(font, font.resolve(&target)?, options)?;
         let exported: HashSet<String> = crate::left_out::exported(&names, &edited).collect();
         let drawn = crate::left_out::reached(&names, &edited, exported.iter().cloned().collect(), |name, bases| {
-            bases.retain(|base| !drawn_into_masters(font, name, base));
+            let pinned = pinned_bases(font, name);
+            bases.retain(|base| !pinned.contains(base.as_str()) && !is_smart(font, base));
         });
         Ok(Self { exported, drawn })
     }
 }
 
-/// Whether [`crate::prepare_source`] writes the components of `base` in the glyph `name` as paths of
-/// each master: smart components and pinned ones. What they draw is then compared as part of `name`.
-fn drawn_into_masters(font: &Font, name: &str, base: &str) -> bool {
-    let smart = font.glyph(base).is_some_and(|g| !g.info.parts.is_empty());
-    smart
-        || font.glyph(name).is_some_and(|g| {
-            let pinned = |l: &Layer, s: &Shape| matches!(s, Shape::Component(c) if c.glyph == base && is_redirected(font, c, l));
-            g.layers.iter().any(|l| l.shapes.iter().any(|s| pinned(l, s)))
+/// The glyphs whose components in the glyph `name` are pinned to a layer. [`crate::prepare_source`]
+/// writes these components, and smart ones ([`is_smart`]), as paths of each master, so what they
+/// draw is compared as part of `name`.
+fn pinned_bases<'a>(font: &'a Font, name: &str) -> HashSet<&'a str> {
+    let layers = font.glyph(name).into_iter().flat_map(|g| &g.layers);
+    let components = layers.flat_map(|l| l.shapes.iter().map(move |s| (l, s)));
+    components
+        .filter_map(|(l, s)| match s {
+            Shape::Component(c) if is_redirected(font, c, l) => Some(c.glyph.as_str()),
+            _ => None,
         })
+        .collect()
+}
+
+/// Whether the glyph `base` has smart settings.
+fn is_smart(font: &Font, base: &str) -> bool {
+    font.glyph(base).is_some_and(|g| !g.info.parts.is_empty())
 }
 
 /// The glyphs `output` draws whose shapes are not compatible in every master of `designspace`, each
